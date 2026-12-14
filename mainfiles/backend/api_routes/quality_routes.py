@@ -182,8 +182,11 @@ async def humanize_quality(payload: HumanizeIn, user=Depends(get_current_user)):
     change list, and the honest boundary note. The original message
     is never replaced automatically; the caller shows both."""
     rewritten, changes = natural_rewrite(payload.text)
+    # P16-REF2: structural findings a rewrite must not guess at ride
+    # along as detect-only advice (rule-of-three, false ranges, ...).
     return {"original": payload.text, "rewritten": rewritten,
-            "changes": changes, "note": HONEST_NOTE}
+            "changes": changes, "note": HONEST_NOTE,
+            "structure": detect_structure(payload.text)}
 
 
 @router.post("/quality/report")

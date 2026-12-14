@@ -1,7 +1,20 @@
 """
 api_routes/providers_routes.py — provider key management, live model refresh,
 web search, and inaccessible-model maintenance endpoints.
+
+P3-28 (#31 open-notebook, ADAPT): provider role defaults — after a
+provider key tests successfully, "auto-assign defaults" records which
+catalogue model serves the language role and which (if any) serves the
+embedding role. The language default is consulted by
+``providers.default_model_id``; the embedding default is recorded only
+(Sangam embeddings stay local ONNX MiniLM — wiring provider embeddings
+into the Chroma embedding function is out of scope). The model now
+lives in ``backend/models.py`` (moved in the Phase 3 close-out
+re-baseline — the provider layer must not import the HTTP layer,
+SG-0131); it needs one Alembic revision (coordinator adds it).
 """
+from datetime import UTC, datetime
+
 from fastapi import Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,15 +22,47 @@ from .. import llm, websearch
 from ..auth import get_current_user
 from ..config import APP_VERSION, PROJECT_ROOT, settings
 from ..database import get_db
-from ..models import ProviderKey
+from ..models import ProviderKey, ProviderRoleDefault
 from ..schemas import (
+    ProviderKeyEntryOut,
     ProviderKeyIn,
     ProviderKeyOut,
+    ProviderKeyPatchIn,
     ProviderModelEntry,
     ProviderStatus,
     RefreshModelsOut,
 )
 from .common import logger, router
+
+
+def _role_default_out(row: ProviderRoleDefault) -> dict:
+    return {
+        "provider_id": row.provider_id,
+        "language_model": row.language_model,
+        "embedding_model": row.embedding_model,
+        "embedding_source": row.embedding_source,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def _pick_role_models(provider_id: str, models: list[dict]) -> tuple[str | None, str | None, str]:
+    """P3-28: deterministic role pick over a tested catalogue.
+    Language = first model whose id does not contain "embed";
+    embedding = first model whose id does (case-insensitive).
+    Without an embedding model the embedding role stays local."""
+    language = None
+    embedding = None
+    for model in models:
+        raw = str(model.get("id", ""))
+        if not raw:
+            continue
+        app_id = f"{provider_id}::{raw}"
+        if "embed" in raw.lower():
+            if embedding is None:
+                embedding = app_id
+        elif language is None:
+            language = app_id
+    return language, embedding, ("provider" if embedding else "local")
 
 
 @router.get("/settings/providers", response_model=list[ProviderKeyOut])
@@ -35,19 +80,45 @@ async def list_provider_keys(
     ``legacy=True`` with NO masked fragment, since the viewer does not
     own that key and it is never resolved for them.
     """
-    from ..provider_keys import list_provider_key_rows
+    from ..provider_keys import (
+        key_entry_out,
+        list_model_lockouts,
+        list_provider_key_rows,
+        primary_order,
+    )
 
     db_keys = await llm.get_db_keys(db, user_id=user.id)
     rows = await list_provider_key_rows(db, user.id)
     legacy_ids = {row.provider_id for row in rows if row.user_id is None}
+    # P7-5: the caller's pool per provider + active model lockouts,
+    # so Settings shows every key's honest state (healthy / cooldown
+    # / terminal / disabled / model-locked), masked only.
+    pools: dict[str, list] = {}
+    for row in rows:
+        if row.user_id == user.id:
+            pools.setdefault(row.provider_id, []).append(row)
+    lockouts = await list_model_lockouts(db, user.id)
+    lockouts_by_key: dict[str, list] = {}
+    for lock in lockouts:
+        if lock.provider_key_id:
+            lockouts_by_key.setdefault(lock.provider_key_id, []).append(lock)
+
+    def _entries(pid: str) -> list[ProviderKeyEntryOut]:
+        return [ProviderKeyEntryOut(**key_entry_out(
+            row, lockouts_by_key.get(row.id, [])))
+            for row in primary_order(pools.get(pid, []))]
+
     out = []
     for pid, meta in llm.list_providers_static().items():
         if meta["local"]:
             continue
+        entries = _entries(pid)
         db_key = db_keys.get(pid)
         if db_key:
             masked = f"{db_key[:6]}···{db_key[-4:]}" if len(db_key) > 10 else "···"
-            out.append(ProviderKeyOut(provider_id=pid, label=meta["label"], linked=True, masked_key=masked))
+            out.append(ProviderKeyOut(
+                provider_id=pid, label=meta["label"], linked=True,
+                masked_key=masked, keys=entries, key_count=len(entries)))
         elif pid in legacy_ids:
             out.append(ProviderKeyOut(provider_id=pid, label=meta["label"], linked=True, masked_key=None, legacy=True))
         elif meta["env_key_set"]:
@@ -88,11 +159,24 @@ async def set_provider_key(
 
     static = llm.list_providers_static()
 
+    from ..provider_keys import clear_key_health, clear_model_lockouts
+
     existing = await get_owned_provider_key_row(db, provider_id, user.id)
     if existing:
         existing.api_key = api_key
+        if payload.label:
+            existing.label = payload.label.strip()
+        # P7-5: re-entering a key is the operator fixing it — a
+        # terminal/cooled/locked primary becomes selectable again.
+        clear_key_health(existing)
+        existing.enabled = True
+        await clear_model_lockouts(
+            db, user_id=user.id, provider_key_id=existing.id)
+        _clear_chain_connection(user.id, provider_id, existing.id)
     else:
-        db.add(ProviderKey(provider_id=provider_id, user_id=user.id, api_key=api_key))
+        db.add(ProviderKey(
+            provider_id=provider_id, user_id=user.id, api_key=api_key,
+            label=payload.label.strip(), priority=payload.priority))
     audit_provider_key(db, user_id=user.id, action="provider_key.set", provider_id=provider_id)
     await db.commit()
 
@@ -129,6 +213,15 @@ async def test_provider_key(
     if not api_key:
         raise HTTPException(status_code=422, detail="API key cannot be blank")
 
+    return await _test_provider_key_models(provider_id, api_key)
+
+
+async def _test_provider_key_models(provider_id: str, api_key: str) -> RefreshModelsOut:
+    """P3-28: shared key test behind the key-test endpoint and
+    auto-assign — one fetch-then-probe behaviour (SG-0397): an empty
+    catalogue fetch is followed by a key probe so a rejected key is
+    distinguishable from an empty catalogue or an unreachable
+    provider. Never raises for a transient blip (success=False)."""
     config = llm.registry.get_config(provider_id)
     if config is None:
         raise HTTPException(status_code=404, detail="Provider not found")
@@ -149,7 +242,7 @@ async def test_provider_key(
             timeout_seconds=20.0,
         )
         if not models:
-            from ..providers.model_discovery import probe_provider_key
+            from ..providers.model_discovery import probe_provider_key  # noqa: PLC0415 — lazy: discovery imports httpx
 
             probe = await probe_provider_key(api_key, config)
             if probe.outcome == "invalid_key":
@@ -175,6 +268,71 @@ async def test_provider_key(
     except Exception as exc:  # noqa: BLE001 — never 5xx on a transient blip
         logger.warning("test_provider_key(%s) failed: %s", provider_id, exc)
         return RefreshModelsOut(provider_id=provider_id, success=False, count=0, models=[])
+
+
+@router.post("/settings/providers/{provider_id}/auto-assign")
+async def auto_assign_provider_defaults(
+    provider_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P3-28 (#31 open-notebook, ADAPT): test the linked key, then
+    assign language/embedding roles automatically — open-notebook's
+    "Auto-assign Defaults" pattern. A failing test assigns NOTHING
+    (``success: false``, no row written). Language = first
+    non-embedding catalogue model; embedding = first model with
+    "embed" in its id, else the role stays local. The stored language
+    model is consulted by ``providers.default_model_id``."""
+    from ..providers.config_validation import validate_provider_configuration  # noqa: PLC0415 — lazy: matches the key endpoints' pattern
+
+    report = validate_provider_configuration(provider_id, api_key="x")
+    if not report.checks.get("registered"):
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
+    if report.checks.get("local"):
+        raise HTTPException(status_code=400, detail="Local runtimes don't use an API key")
+
+    keys = await llm.get_db_keys(db, user_id=user.id)
+    api_key = keys.get(provider_id)
+    if not api_key:
+        raise HTTPException(status_code=400, detail="No API key linked for this provider")
+
+    result = await _test_provider_key_models(provider_id, api_key)
+    if not result.success:
+        return {"provider_id": provider_id, "success": False,
+                "count": 0, "models": [],
+                "key_invalid": result.key_invalid, "assigned": None}
+    raw_models = [{"id": m.id, "name": m.name} for m in result.models]
+    language, embedding, embedding_source = _pick_role_models(provider_id, raw_models)
+    row = await db.get(ProviderRoleDefault, (provider_id, user.id))
+    if row is None:
+        row = ProviderRoleDefault(provider_id=provider_id, user_id=user.id)
+        db.add(row)
+    row.language_model = language
+    row.embedding_model = embedding
+    row.embedding_source = embedding_source
+    row.updated_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(row)
+    return {"provider_id": provider_id, "success": True,
+            "count": result.count,
+            "models": [{"id": m.id, "name": m.name} for m in result.models],
+            "assigned": _role_default_out(row)}
+
+
+@router.get("/settings/providers/{provider_id}/role-defaults")
+async def get_provider_role_defaults(
+    provider_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P3-28: read the stored auto-assigned roles for one provider.
+    404 when nothing was ever assigned (and for unknown providers)."""
+    if provider_id not in llm.list_providers_static():
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
+    row = await db.get(ProviderRoleDefault, (provider_id, user.id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="No role defaults assigned for this provider")
+    return _role_default_out(row)
 
 
 @router.delete("/settings/providers/{provider_id}/key", status_code=204)
@@ -212,6 +370,144 @@ async def delete_provider_key(
         await delete_provider_key_row(db, provider_id, existing.user_id)
         audit_provider_key(db, user_id=user.id, action="provider_key.delete", provider_id=provider_id)
         await db.commit()
+
+
+
+def _clear_chain_connection(user_id: str, provider_id: str, connection_id: str) -> None:
+    """Forget in-process bench/terminal/lockout state (manual fix)."""
+    try:
+        from ..providers.fallback_chain import get_fallback_chain
+
+        get_fallback_chain().clear_connection_state(
+            user_id, provider_id, connection_id)
+    except Exception:  # noqa: BLE001 — reporting state only
+        pass
+
+
+def _validate_pool_provider(provider_id: str, api_key: str) -> None:
+    """Same 404/400/422 order as the legacy key PUT (SG-0541)."""
+    from ..providers.config_validation import validate_provider_configuration
+
+    report = validate_provider_configuration(provider_id, api_key=api_key)
+    if not report.checks.get("registered"):
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {provider_id}")
+    if report.checks.get("local"):
+        raise HTTPException(status_code=400, detail="Local runtimes don't use an API key")
+    if not api_key:
+        raise HTTPException(status_code=422, detail="API key cannot be blank")
+
+
+@router.post(
+    "/settings/providers/{provider_id}/keys",
+    response_model=ProviderKeyEntryOut, status_code=201)
+async def add_provider_pool_key(
+    provider_id: str, payload: ProviderKeyIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Add another key to the caller's pool for a provider (P7-5).
+
+    The pool rotates on 429/auth/model failures instead of benching
+    the provider. Label + priority are the operator's; selection is
+    priority, then least-recently-used.
+    """
+    from ..provider_keys import audit_provider_key, key_entry_out
+
+    api_key = payload.api_key.strip()
+    _validate_pool_provider(provider_id, api_key)
+    row = ProviderKey(
+        provider_id=provider_id, user_id=user.id, api_key=api_key,
+        label=payload.label.strip(), priority=payload.priority)
+    db.add(row)
+    audit_provider_key(db, user_id=user.id, action="provider_key.set", provider_id=provider_id)
+    await db.commit()
+    await db.refresh(row)
+    return ProviderKeyEntryOut(**key_entry_out(row))
+
+
+@router.patch(
+    "/settings/providers/{provider_id}/keys/{key_id}",
+    response_model=ProviderKeyEntryOut)
+async def patch_provider_pool_key(
+    provider_id: str, key_id: str, payload: ProviderKeyPatchIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Edit one pool key: label/priority/enabled, replace its secret,
+    or manually re-enable it (``reset_health`` clears terminal /
+    cooldown / model lockouts). Another account's key is a 404."""
+    from ..provider_keys import (
+        audit_provider_key,
+        clear_key_health,
+        clear_model_lockouts,
+        get_pool_key_by_id,
+        key_entry_out,
+        list_model_lockouts,
+    )
+
+    row = await get_pool_key_by_id(db, key_id, user.id)
+    if row is None or row.provider_id != provider_id:
+        raise HTTPException(status_code=404, detail="Provider key not found")
+    if payload.label is not None:
+        row.label = payload.label.strip()
+    if payload.priority is not None:
+        row.priority = payload.priority
+    if payload.enabled is not None:
+        row.enabled = payload.enabled
+    if payload.api_key is not None:
+        row.api_key = payload.api_key.strip()
+        clear_key_health(row)
+        row.enabled = True
+        await clear_model_lockouts(db, user_id=user.id, provider_key_id=row.id)
+        _clear_chain_connection(user.id, provider_id, row.id)
+        audit_provider_key(db, user_id=user.id, action="provider_key.set", provider_id=provider_id)
+    elif payload.reset_health:
+        clear_key_health(row)
+        row.enabled = True
+        await clear_model_lockouts(db, user_id=user.id, provider_key_id=row.id)
+        _clear_chain_connection(user.id, provider_id, row.id)
+    await db.commit()
+    await db.refresh(row)
+    lockouts = [lock for lock in await list_model_lockouts(db, user.id, provider_id)
+                if lock.provider_key_id == row.id]
+    return ProviderKeyEntryOut(**key_entry_out(row, lockouts))
+
+
+@router.delete(
+    "/settings/providers/{provider_id}/keys/{key_id}", status_code=204)
+async def delete_provider_pool_key(
+    provider_id: str, key_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Remove one pool key (siblings keep serving)."""
+    from ..provider_keys import (
+        audit_provider_key,
+        delete_pool_key_by_id,
+        get_pool_key_by_id,
+    )
+
+    row = await get_pool_key_by_id(db, key_id, user.id)
+    if row is None or row.provider_id != provider_id:
+        raise HTTPException(status_code=404, detail="Provider key not found")
+    db.expunge(row)
+    await delete_pool_key_by_id(db, key_id, user.id)
+    _clear_chain_connection(user.id, provider_id, key_id)
+    audit_provider_key(db, user_id=user.id, action="provider_key.delete", provider_id=provider_id)
+    await db.commit()
+
+
+@router.post("/settings/providers/{provider_id}/keys/{key_id}/reenable",
+             response_model=ProviderKeyEntryOut)
+async def reenable_provider_pool_key(
+    provider_id: str, key_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Manually re-enable a terminal/cooled/model-locked key (P7-5)."""
+    return await patch_provider_pool_key(
+        provider_id, key_id, ProviderKeyPatchIn(reset_health=True),
+        db=db, user=user)
 
 
 @router.get("/settings/providers/{provider_id}/models/refresh", response_model=RefreshModelsOut)
@@ -275,15 +571,49 @@ async def refresh_provider_models(
         return RefreshModelsOut(provider_id=provider_id, success=False, count=0, models=[])
 
 
+async def _websearch_choice(db, current_user) -> str:
+    """The user's saved search-provider choice, or "auto".
+
+    Direct callers (tests, internal reuse) may not pass a real
+    session/user — the FastAPI ``Depends`` defaults are not usable
+    objects — so anything without a callable ``get`` and a string
+    user id falls back to the configured provider via "auto".
+    """
+    import json as _json
+
+    if not callable(getattr(db, "get", None)) \
+            or not isinstance(getattr(current_user, "id", None), str):
+        return "auto"
+    from ..models import UserPreference
+    pref = await db.get(UserPreference, current_user.id)
+    try:
+        blob = _json.loads(pref.settings_json) if pref and pref.settings_json else {}
+    except (ValueError, TypeError):
+        blob = {}
+    return str(blob.get("webSearchProvider") or "auto") if isinstance(blob, dict) else "auto"
+
+
+@router.get("/websearch/providers")
+async def get_websearch_providers(db: AsyncSession = Depends(get_db),
+                                  current_user=Depends(get_current_user)):
+    """Provider choices for Settings; keys reported as present/absent."""
+    choice = await _websearch_choice(db, current_user)
+    effective, note = websearch.resolve_provider(choice)
+    return {**websearch.provider_status(), "choice": choice,
+            "effective": effective, "note": note}
+
+
 @router.get("/websearch")
 async def get_websearch(
     q: str, max_results: int = 5, expected_search_provider: websearch.WebSearchProvider | None = None,
+    db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
 ):
-    """Live web search. Works out of the box via DuckDuckGo (no key); upgrade
-    by setting WEB_SEARCH_PROVIDER + WEB_SEARCH_API_KEY in .env."""
+    """Live web search. Works out of the box via DuckDuckGo (no key); the
+    user's provider choice (Personalization) wins when configured."""
     if not q or not q.strip():
         raise HTTPException(status_code=422, detail="Query (q) is required")
-    provider = websearch.configured_search_provider()
+    choice = await _websearch_choice(db, current_user)
+    provider, provider_note = websearch.resolve_provider(choice)
     if expected_search_provider is not None and expected_search_provider != provider:
         raise HTTPException(status_code=409, detail="The web search provider changed. Review the new provider and search again.")
     try:
@@ -293,6 +623,7 @@ async def get_websearch(
     return {
         "query": q,
         "provider": provider,
+        "provider_note": provider_note,
         "results": [
             {"title": r.title, "url": r.url, "snippet": r.snippet} for r in results
         ],
@@ -320,7 +651,12 @@ async def health():
 
 @router.get("/version")
 async def app_version():
-    """Report the running version and the optional operator-configured release."""
+    """Report the running version and the optional operator-configured release.
+
+    Also the Ollama-inbound version endpoint: Ollama clients GET
+    /api/version and read {"version": ...}; the extra keys are ignored
+    by them (P8-FIX-3 — one handler, no duplicate route).
+    """
     return _version_payload()
 
 
@@ -439,7 +775,7 @@ async def about_document(name: str):
     try:
         text = resolved.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        raise HTTPException(status_code=404, detail="Document unavailable")
+        raise HTTPException(status_code=404, detail="Document unavailable") from None
     return PlainTextResponse(text)
 
 

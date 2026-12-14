@@ -26,34 +26,52 @@ from datetime import UTC, datetime
 
 # D-OPT6-4: absolute import (OPT-4 precedent) so the new name adds no
 # TID252 to the relative-import block below.
-from backend.workflows import clear_workflow_run_controls
+from backend.workflows import (  # noqa: F401
+    WorkflowVersion,
+    app_form_schema,
+    check_template_refs,
+    clear_workflow_run_controls,
+    definition_diff,
+    parse_workflow_bundle,
+    plan_partial_rerun,
+    plan_rerun_from_step,
+    workflow_bundle,
+)
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import desc, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..automations import parse_schedule
-from ..contracts import PaginationParams
+from ..contracts import PaginationParams, redact_error_message
 from ..database import get_db
 from ..jsonutil import loads_or
-from ..models import Workflow, WorkflowRun, WorkflowRunEvent
+from ..models import UserPreference, Workflow, WorkflowRun, WorkflowRunEvent
 from ..workflows import (
+    NoModelAvailable,
     WorkflowError,
+    ai_assist,
+    test_single_node,
+    validate_workflow_trigger,
+    _existing_idempotent_run,
     _record_workflow_event,
     create_resumed_run_row,
     execute_workflow_run_background,
     request_workflow_run_cancel,
     request_workflow_run_pause,
     run_summary,
+    playground_step,
     run_workflow_row,
     validate_definition,
 )
 from .common import public_router, router
 
 #: All run statuses (used to validate the ?status= filter).
-RUN_STATUSES = {"pending", "running", "succeeded", "failed",
+RUN_STATUSES = {"pending", "running", "succeeded",
+                "succeeded_with_errors", "failed",
                 "awaiting_input", "paused", "cancelled", "interrupted"}
 
 
@@ -77,11 +95,37 @@ def _run_out(run: WorkflowRun, definition: dict | None = None) -> dict:
     # listed/pollable with its other fields intact.
     node_results = loads_or(run.node_results_json, {})
     summary = run_summary(definition or {}, node_results)
+    # P10-AUTO history inspection: steps in definition order, each
+    # with what it saw, what it gave, attempts and timing — the
+    # run-history view renders this directly.
+    node_types = {n["id"]: n.get("type")
+                  for n in (definition or {}).get("nodes") or []
+                  if isinstance(n, dict) and n.get("id")}
+    ordered = [nid for nid in node_types if nid in node_results]
+    ordered += [nid for nid in node_results if nid not in node_types]
+    steps = [{
+        "node_id": nid, "type": node_types.get(nid),
+        "status": (node_results.get(nid) or {}).get("status"),
+        "input": (node_results.get(nid) or {}).get("input"),
+        "output": (node_results.get(nid) or {}).get("output"),
+        "error": (node_results.get(nid) or {}).get("error"),
+        "reason": (node_results.get(nid) or {}).get("reason"),
+        "attempts": (node_results.get(nid) or {}).get("attempts", 0),
+        "attempt_errors": (node_results.get(nid) or {}).get(
+            "attempt_errors", []),
+        "retry_delays": (node_results.get(nid) or {}).get(
+            "retry_delays", []),
+        "duration_ms": (node_results.get(nid) or {}).get("duration_ms"),
+        "started_at": (node_results.get(nid) or {}).get("started_at"),
+        "finished_at": (node_results.get(nid) or {}).get("finished_at"),
+        "pinned": bool((node_results.get(nid) or {}).get("pinned")),
+    } for nid in ordered]
     return {
         "id": run.id, "workflow_id": run.workflow_id, "status": run.status,
         "input": loads_or(run.input_json, {}),
         "output": loads_or(run.output_json, {}),
         "node_results": node_results,
+        "steps": steps,
         # D-WF-8 (SG-0645): derived final summary — completed/failed/
         # skipped/awaiting_input/pending counts + the blocked node.
         "summary": summary,
@@ -129,8 +173,21 @@ async def _queue_background_run(db: AsyncSession, wf: Workflow, run_input: dict,
         replay_of=replay_of,
         started_at=datetime.now(UTC),
     )
+    wf_id = wf.id  # scalar: a rollback below expires the row
     db.add(run)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # P19-AUTO-AGENT: a concurrent request with the same
+        # idempotency key inserted first (partial unique index).
+        # Return that run; do not queue a duplicate execution.
+        await db.rollback()
+        if idempotency_key:
+            existing = await _existing_idempotent_run(
+                db, wf_id, idempotency_key)
+            if existing is not None:
+                return existing
+        raise
     await db.refresh(run)
     background_tasks.add_task(execute_workflow_run_background, run.id, user.id)
     return run
@@ -146,6 +203,22 @@ class WorkflowIn(BaseModel):
 class RunIn(BaseModel):
     input: dict = {}
     idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value: str | None) -> str | None:
+        # P19-AUTO-AGENT: internal namespaces are not user keys. A
+        # "sangam-resume-scope:" key would impersonate a resume's
+        # inherited intent scope (and escape the uniqueness index);
+        # a "sched:" key would collide with a scheduler slot.
+        if value is not None and not value.strip():
+            return None
+        if value and value.startswith(
+                ("sangam-resume-scope:", "sched:")):
+            raise ValueError(
+                "idempotency_key uses a reserved prefix; "
+                "choose a different key")
+        return value
 
 class WorkflowPreviewIn(BaseModel):
     definition: dict
@@ -166,9 +239,262 @@ async def preview_workflow(payload: WorkflowPreviewIn, user=Depends(get_current_
     try:
         order = validate_definition(payload.definition)
     except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     nodes = {node["id"]: node["type"] for node in payload.definition["nodes"]}
-    return {"nodes": [{"id": node_id, "type": nodes[node_id]} for node_id in order]}
+    return {"nodes": [{"id": node_id, "type": nodes[node_id]} for node_id in order],
+            "warnings": check_template_refs(payload.definition)}
+
+
+
+# --- P7-15 graph canvas: catalogue, templates, playground, external lane ---
+# Defined before /workflows/{workflow_id} so the literal segments win.
+
+@router.get("/workflows/catalog")
+async def workflow_catalog(user=Depends(get_current_user)):
+    """Typed node catalogue the canvas palette/forms render from."""
+    from ..graph_canvas import node_catalog
+
+    return {"node_types": node_catalog()}
+
+
+@router.get("/workflows/templates")
+async def workflow_templates(user=Depends(get_current_user)):
+    """Starter templates gallery (definitions, not yet saved)."""
+    from ..graph_canvas import templates
+
+    return {"templates": templates()}
+
+
+class TemplateIn(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/workflows/templates/{template_id}/instantiate", status_code=201)
+async def instantiate_template(template_id: str, payload: TemplateIn,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Create a real workflow from a gallery template."""
+    from ..graph_canvas import template_by_id
+
+    template = template_by_id(template_id)
+    if template is None:
+        raise HTTPException(status_code=404, detail="Template not found")
+    definition = template["definition"]
+    try:
+        validate_definition(definition)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    wf = Workflow(
+        id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
+        name=(payload.name or template["name"]).strip() or template["name"],
+        # P10-AUTO: a template starts paused/manual — the human
+        # reviews it, then switches it on. Nothing auto-activates.
+        definition_json=json.dumps(definition), trigger="manual",
+        enabled=False,
+        webhook_token=secrets.token_urlsafe(24),
+        webhook_secret=secrets.token_urlsafe(32), )
+    db.add(wf)
+    await db.commit()
+    await db.refresh(wf)
+    return _wf_out(wf)
+
+
+class PlaygroundIn(BaseModel):
+    definition: dict
+    input: dict = Field(default_factory=dict)
+    outputs: dict = Field(default_factory=dict)
+    node_results: dict = Field(default_factory=dict)
+    steps: int = Field(default=1, ge=1, le=50)
+
+
+@router.post("/workflows/playground/step")
+async def playground(payload: PlaygroundIn, db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Step a (possibly unsaved) graph by N nodes; persists nothing.
+
+    The client holds the checkpoint (outputs + node_results) between
+    steps — succeeded nodes are reused, never re-executed.
+    """
+    try:
+        return await playground_step(
+            payload.definition, payload.input, payload.outputs,
+            payload.node_results, steps=payload.steps, db=db, user_id=user.id)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+
+
+class TestNodeIn(BaseModel):
+    node: dict
+    input: dict = Field(default_factory=dict)
+    node_outputs: dict = Field(default_factory=dict)
+
+
+@router.post("/workflows/test-node")
+async def test_node(payload: TestNodeIn, db: AsyncSession = Depends(get_db),
+                    user=Depends(get_current_user)):
+    """Test one step with sample input; persists nothing (P9-AUTO)."""
+    try:
+        return await test_single_node(
+            payload.node, payload.input, payload.node_outputs,
+            db=db, user_id=user.id)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+
+
+class AiAssistIn(BaseModel):
+    mode: str = Field(max_length=16)
+    description: str = Field(min_length=1, max_length=4000)
+    definition: dict | None = None
+
+
+@router.post("/workflows/ai-assist")
+async def ai_assist_route(payload: AiAssistIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Describe-it drafting/editing/explaining (P9-AUTO).
+
+    Returns a draft for the canvas — never saves, never activates.
+    No model connected is an honest 409; hand-building still works.
+    """
+    try:
+        return await ai_assist(payload.mode, payload.description,
+                               payload.definition, db=db, user_id=user.id)
+    except NoModelAvailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+
+
+async def _external_base_url(db: AsyncSession, user_id: str) -> str | None:
+    """The caller's own graph-server URL, local hosts only."""
+    from ..voice_engine import is_local_url, normalize_base_url
+
+    pref = await db.get(UserPreference, user_id)
+    if not pref or not pref.settings_json:
+        return None
+    try:
+        stored = json.loads(pref.settings_json)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(stored, dict):
+        return None
+    base = normalize_base_url(stored.get("graphServerBaseUrl"))
+    return base if base and is_local_url(base) else None
+
+
+def _checked_external_url(raw: str) -> str:
+    from ..voice_engine import is_local_url, normalize_base_url
+
+    base = normalize_base_url(raw)
+    if base is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a full http(s) URL, e.g. http://127.0.0.1:8188")
+    if not is_local_url(base):
+        raise HTTPException(
+            status_code=422,
+            detail="Only a server on this machine or your local network "
+                   "can be connected — Sangam never calls a public host here")
+    return base
+
+
+@router.get("/workflows/external/status")
+async def external_status(db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Honest state of the user-run graph-server lane."""
+    from ..graph_canvas import probe_external
+
+    base = await _external_base_url(db, user.id)
+    if base is None:
+        return {"configured": False, "reachable": False, "base_url": None,
+                "detail": "Not configured — connect a graph server you run "
+                          "yourself (for example on http://127.0.0.1:8188). "
+                          "Sangam does not install or bundle one."}
+    return {"configured": True, "base_url": base,
+            **await probe_external(base)}
+
+
+class ExternalConfigIn(BaseModel):
+    base_url: str = Field(default="", max_length=2048)
+
+
+@router.put("/workflows/external/config")
+async def external_config(payload: ExternalConfigIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    from ..settings_blob import settings_write_lock
+
+    async with settings_write_lock(user.id):
+        """Save (or clear, with an empty URL) the caller's graph server."""
+        base = _checked_external_url(payload.base_url) if payload.base_url.strip() else ""
+        pref = await db.get(UserPreference, user.id)
+        if pref is None:
+            pref = UserPreference(user_id=user.id)
+            db.add(pref)
+        from ..settings_blob import SettingsBlobCorrupt, parse_settings_blob
+
+        try:
+            stored = parse_settings_blob(pref.settings_json, for_write=True)
+        except SettingsBlobCorrupt as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        stored["graphServerBaseUrl"] = base
+        pref.settings_json = json.dumps(stored)
+        await db.commit()
+        return {"configured": bool(base), "base_url": base or None}
+@router.post("/workflows/external/test")
+async def external_test(payload: ExternalConfigIn, user=Depends(get_current_user)):
+    """Probe a candidate graph-server URL without saving it."""
+    from ..graph_canvas import probe_external
+
+    base = _checked_external_url(payload.base_url)
+    return {"base_url": base, **await probe_external(base)}
+
+
+class ExternalSubmitIn(BaseModel):
+    prompt: dict
+
+
+@router.post("/workflows/external/submit", status_code=202)
+async def external_submit(payload: ExternalSubmitIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Queue a prompt graph on the caller's own graph server."""
+    from ..graph_canvas import GraphCanvasError, submit_external
+
+    base = await _external_base_url(db, user.id)
+    if base is None:
+        raise HTTPException(
+            status_code=409,
+            detail="No graph server configured — connect your own server first")
+    try:
+        return await submit_external(base, payload.prompt)
+    except GraphCanvasError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 — unreachable server, said plainly
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not reach your graph server ({type(exc).__name__})") from exc
+
+
+@router.get("/workflows/external/jobs/{prompt_id}")
+async def external_job(prompt_id: str, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """Poll one queued prompt on the caller's graph server."""
+    from ..graph_canvas import GraphCanvasError, poll_external
+
+    base = await _external_base_url(db, user.id)
+    if base is None:
+        raise HTTPException(
+            status_code=409,
+            detail="No graph server configured — connect your own server first")
+    try:
+        return await poll_external(base, prompt_id)
+    except GraphCanvasError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not reach your graph server ({type(exc).__name__})") from exc
 
 
 @router.post("/workflows", status_code=201)
@@ -177,13 +503,10 @@ async def create_workflow(payload: WorkflowIn, db: AsyncSession = Depends(get_db
     try:
         validate_definition(payload.definition)
     except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if payload.trigger != "manual":
-        from ..automations import validate_automation
-
-        err = validate_automation(payload.trigger, "agent")
-        if err:
-            raise HTTPException(status_code=422, detail=err)
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    err = validate_workflow_trigger(payload.trigger)
+    if err:
+        raise HTTPException(status_code=422, detail=err)
     wf = Workflow(
         id=f"wf-{uuid.uuid4().hex[:12]}",
         user_id=user.id,
@@ -193,7 +516,9 @@ async def create_workflow(payload: WorkflowIn, db: AsyncSession = Depends(get_db
         webhook_token=secrets.token_urlsafe(24),
         webhook_secret=secrets.token_urlsafe(24),
         enabled=payload.enabled,
-        next_run=parse_schedule(payload.trigger) if payload.trigger != "manual" else None,
+        next_run=(parse_schedule(payload.trigger)
+                  if payload.trigger != "manual"
+                  and not payload.trigger.startswith("event:") else None),
     )
     db.add(wf)
     await db.commit()
@@ -229,17 +554,23 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
     try:
         validate_definition(payload.definition)
     except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     # D-STAB6-3: a corrupt stored definition compares as {} — it
     # differs from any valid payload, so the update bumps the version
     # and overwrites it with the valid definition.
+    err = validate_workflow_trigger(payload.trigger)
+    if err:
+        raise HTTPException(status_code=422, detail=err)
     if loads_or(wf.definition_json, {}) != payload.definition:
+        await _snapshot_version(db, wf)
         wf.version = (wf.version or 1) + 1
     wf.name = payload.name
     wf.definition_json = json.dumps(payload.definition)
     wf.trigger = payload.trigger
     wf.enabled = payload.enabled
-    wf.next_run = parse_schedule(payload.trigger) if payload.trigger != "manual" else None
+    wf.next_run = (parse_schedule(payload.trigger)
+                   if payload.trigger != "manual"
+                   and not payload.trigger.startswith("event:") else None)
     wf.updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(wf)
@@ -265,21 +596,34 @@ async def run_workflow(workflow_id: str, payload: RunIn,
     Returns 202 with the run row immediately — a slow node never
     blocks the response — and the run completes in the background;
     poll ``GET /workflows/{id}/runs/{run_id}`` (or the Activity feed)
-    for live status. An idempotency key that matches a finished run
+    for live status. An idempotency key that matches a finished or in-flight run
     returns that run without re-executing.
     """
     wf = await _get_owned_workflow(db, user, workflow_id)
     definition = _definition_of(wf)
+    # P11-AUTO-AGENT: idempotency first — a replay (including one
+    # still running) returns the existing run; it must neither
+    # execute twice nor 429 against the daily cap it already used.
     if payload.idempotency_key:
-        existing = (await db.execute(
-            select(WorkflowRun).where(
-                WorkflowRun.workflow_id == wf.id,
-                WorkflowRun.idempotency_key == payload.idempotency_key,
-                WorkflowRun.status.in_(["succeeded", "failed"]),
-            )
-        )).scalars().first()
+        existing = await _existing_idempotent_run(
+            db, wf.id, payload.idempotency_key)
         if existing:
             return _run_out(existing, definition)
+    cap = (definition.get("settings") or {}).get("max_runs_per_day")
+    if isinstance(cap, int) and cap > 0:
+        from sqlalchemy import func as _func
+
+        today = datetime.now(UTC).date()
+        count = (await db.execute(
+            select(_func.count()).where(
+                WorkflowRun.workflow_id == wf.id,
+                _func.date(WorkflowRun.started_at) == today.isoformat())
+        )).scalar_one()
+        if count >= cap:
+            raise HTTPException(
+                status_code=429,
+                detail=f"This automation already ran {count} time(s) "
+                       f"today (its daily cap is {cap}).")
     run = await _queue_background_run(
         db, wf, payload.input, background_tasks, user,
         idempotency_key=payload.idempotency_key)
@@ -287,13 +631,16 @@ async def run_workflow(workflow_id: str, payload: RunIn,
 
 
 @router.get("/workflows/{workflow_id}/runs")
-async def list_runs(workflow_id: str, db: AsyncSession = Depends(get_db),
+async def list_runs(workflow_id: str, limit: int = 100,
+                    db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     wf = await _get_owned_workflow(db, user, workflow_id)
     definition = _definition_of(wf)
+    # P9-BACKEND: bounded (newest first) — runs accumulate per execution.
     rows = (await db.execute(
         select(WorkflowRun).where(WorkflowRun.workflow_id == workflow_id)
         .order_by(desc(WorkflowRun.started_at))
+        .limit(max(1, min(limit, 500)))
     )).scalars().all()
     return {"runs": [_run_out(r, definition) for r in rows]}
 
@@ -393,13 +740,182 @@ async def export_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
     })
 
 
+class AppRunIn(BaseModel):
+    inputs: dict = Field(default_factory=dict)
+
+
+@router.get("/workflows/{workflow_id}/app")
+async def workflow_app_form(workflow_id: str, db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    """App Mode (P3-76, D-P3-76-3): publish a workflow as a simple
+    form — named inputs only, derived from definition.app.inputs or
+    {{input.x}} references. No graph, no other fields."""
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    return {"workflow_id": wf.id, **app_form_schema(_definition_of(wf), wf.name)}
+
+
+@router.post("/workflows/{workflow_id}/app/run", status_code=202)
+async def workflow_app_run(workflow_id: str, payload: AppRunIn,
+                           background_tasks: BackgroundTasks,
+                           db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """Run the App Mode form: unknown inputs and missing required
+    inputs are 422; the run itself is the normal background run."""
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    schema = app_form_schema(_definition_of(wf), wf.name)
+    known = {item["name"]: item for item in schema["inputs"]}
+    unknown = sorted(set(payload.inputs) - set(known))
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown app input(s): {', '.join(unknown)} "
+                   f"(this app takes: {', '.join(sorted(known)) or 'none'})")
+    run_input = {}
+    for name, item in known.items():
+        if name in payload.inputs:
+            run_input[name] = payload.inputs[name]
+        elif item.get("default") is not None:
+            run_input[name] = item["default"]
+        elif item.get("required"):
+            raise HTTPException(status_code=422, detail=f"Missing required input: {name}")
+    run = await _queue_background_run(db, wf, run_input, background_tasks, user)
+    return {**_run_out(run, _definition_of(wf)), "app_title": schema["title"]}
+
+
+class RerunChangedIn(BaseModel):
+    input_patch: dict | None = None
+
+
+
+class RerunPlanIn(BaseModel):
+    definition: dict | None = None
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/rerun-plan")
+async def rerun_plan(workflow_id: str, run_id: str, payload: RerunPlanIn,
+                     db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Preview partial re-execution (P7-15): which nodes would re-run
+    vs be reused, against the saved definition or an unsaved canvas
+    draft supplied by the client. Executes nothing."""
+    wf, old = await _get_owned_run(db, user, workflow_id, run_id)
+    definition = payload.definition or _definition_of(wf)
+    try:
+        plan = plan_partial_rerun(definition, loads_or(old.node_results_json, {}))
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    return {"run_id": old.id, "plan": plan}
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/rerun-changed", status_code=202)
+async def rerun_changed(workflow_id: str, run_id: str, payload: RerunChangedIn,  # noqa: PLR0913,PLR0917 — FastAPI route signature (path/body/tasks/db/user)
+                        background_tasks: BackgroundTasks,
+                        db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """Partial re-execution (P3-76): re-run only changed steps (and
+    their downstream dependents) of a previous run against the
+    current definition; unchanged succeeded steps are reused from
+    the checkpoint. The plan is returned with the new run."""
+    wf, old = await _get_owned_run(db, user, workflow_id, run_id)
+    definition = _definition_of(wf)
+    try:
+        plan = plan_partial_rerun(definition, loads_or(old.node_results_json, {}))
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    old_results = loads_or(old.node_results_json, {})
+    old_outputs = loads_or(old.output_json, {})
+    resume_results = {nid: old_results[nid] for nid in plan["reuse"]
+                      if nid in old_results}
+    resume_outputs = {nid: old_outputs[nid] for nid in plan["reuse"]
+                      if nid in old_outputs}
+    merged = loads_or(old.input_json, {})
+    if payload.input_patch:
+        merged.update(payload.input_patch)
+    run = WorkflowRun(
+        id=f"wfr-{uuid.uuid4().hex[:12]}",
+        workflow_id=wf.id, user_id=wf.user_id, status="running",
+        input_json=json.dumps(merged),
+        output_json=json.dumps(resume_outputs),
+        node_results_json=json.dumps(resume_results),
+        replay_of=old.id, started_at=datetime.now(UTC),
+    )
+    db.add(run)
+    await db.flush()
+    await _record_workflow_event(
+        db, run, "run.partial_rerun",
+        f"Partial re-execution of {old.id}: re-running "
+        f"{', '.join(plan['rerun']) or 'nothing'}; reusing "
+        f"{', '.join(plan['reuse']) or 'nothing'}"
+        + (" (old run has no node fingerprints, so nothing was "
+           "provably unchanged)" if plan["fingerprints_missing"] else ""))
+    await db.commit()
+    await db.refresh(run)
+    background_tasks.add_task(execute_workflow_run_background, run.id, user.id)
+    return {**_run_out(run, definition), "plan": plan}
+
+
+class RerunFromStepIn(BaseModel):
+    node_id: str = Field(min_length=1, max_length=200)
+    input_patch: dict | None = None
+
+
+@router.post("/workflows/{workflow_id}/runs/{run_id}/rerun-from-step",
+             status_code=202)
+async def rerun_from_step(workflow_id: str, run_id: str,  # noqa: PLR0913,PLR0917 — FastAPI route signature
+                          payload: RerunFromStepIn,
+                          background_tasks: BackgroundTasks,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Re-run from one step (P10-AUTO): that step and everything
+    downstream run again against the current definition; steps that
+    succeeded before and are not downstream are reused from the
+    checkpoint. Owner-scoped; the plan is returned with the new run."""
+    wf, old = await _get_owned_run(db, user, workflow_id, run_id)
+    definition = _definition_of(wf)
+    try:
+        plan = plan_rerun_from_step(
+            definition, loads_or(old.node_results_json, {}),
+            payload.node_id)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    old_results = loads_or(old.node_results_json, {})
+    old_outputs = loads_or(old.output_json, {})
+    resume_results = {nid: old_results[nid] for nid in plan["reuse"]
+                      if nid in old_results}
+    resume_outputs = {nid: old_outputs[nid] for nid in plan["reuse"]
+                      if nid in old_outputs}
+    merged = loads_or(old.input_json, {})
+    if payload.input_patch:
+        merged.update(payload.input_patch)
+    run = WorkflowRun(
+        id=f"wfr-{uuid.uuid4().hex[:12]}",
+        workflow_id=wf.id, user_id=wf.user_id, status="running",
+        input_json=json.dumps(merged),
+        output_json=json.dumps(resume_outputs),
+        node_results_json=json.dumps(resume_results),
+        replay_of=old.id, started_at=datetime.now(UTC),
+    )
+    db.add(run)
+    await db.flush()
+    await _record_workflow_event(
+        db, run, "run.rerun_from_step",
+        f"Re-run from step {payload.node_id} of {old.id}: re-running "
+        f"{', '.join(plan['rerun']) or 'nothing'}; reusing "
+        f"{', '.join(plan['reuse']) or 'nothing'}")
+    await db.commit()
+    await db.refresh(run)
+    background_tasks.add_task(execute_workflow_run_background, run.id, user.id)
+    return {**_run_out(run, definition), "plan": plan}
+
+
 @router.post("/workflows/{workflow_id}/runs/{run_id}/pause", status_code=202)
 async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
-    """Pause a running run (D-WF-4, SG-0635). The pause takes effect
-    at the next node boundary — a node already executing finishes
-    first — and the checkpoint is kept, so the run resumes from
-    there. Returns 202; poll the run until status is ``paused``.
+    """Pause a running run (D-WF-4, SG-0635). P12-AUTO-AGENT: the
+    pause interrupts a long step promptly (Wait/HTTP/loop/agent or a
+    retry backoff) instead of waiting for it to finish; the
+    interrupted step stays pending and re-runs on resume, and the
+    checkpoint is kept. Returns 202; poll until status is ``paused``.
 
     D-OPT6-4: the run is re-read after the request is recorded. If it
     finished in the meantime, the pause arrived too late and this
@@ -416,10 +932,12 @@ async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(ge
     request_workflow_run_pause(run.id)
     await _record_workflow_event(
         db, run, "run.pause_requested",
-        "Pause requested; takes effect at the next node boundary.")
+        "Pause requested; a long step stops promptly and re-runs "
+        "on resume.")
     await db.commit()
     await db.refresh(run)
-    if run.status in ("succeeded", "failed", "cancelled", "interrupted"):
+    if run.status in ("succeeded", "succeeded_with_errors", "failed",
+                      "cancelled", "interrupted"):
         clear_workflow_run_controls(run.id)
         raise HTTPException(
             status_code=409,
@@ -430,25 +948,56 @@ async def pause_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(ge
 @router.post("/workflows/{workflow_id}/runs/{run_id}/cancel", status_code=202)
 async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
-    """Cancel a running or paused run (D-WF-4, SG-0635). Takes effect
-    at the next node boundary; completed node outputs are kept and
-    the run ends ``cancelled``. Returns 202; poll until terminal.
+    """Cancel a running, paused or awaiting-input run (D-WF-4,
+    SG-0635). P12-AUTO-AGENT: a running run's long step is
+    interrupted promptly; a paused/awaiting run has no executor, so
+    it is cancelled here and now (before, cancelling a paused run
+    returned 202 and nothing ever happened, and an awaiting-input
+    run could not be cancelled at all). Completed node outputs are
+    kept and the run ends ``cancelled``. Returns 202.
 
     D-OPT6-4: same late-arrival check as pause — if the run finished
     between the status check and the recorded request, this returns
     409 ``run already finished (<status>)`` instead of a 202 that
-    looks like success.
+    looks like success. Phase 4 milestone: ``cancelled`` is excluded
+    from that check — with instant nodes the executor can honour this
+    very cancel and mark the run cancelled before the re-read, which
+    is the cancel succeeding, not arriving too late (the adversarial
+    probe caught the 409 live). Only a run that ended some other way
+    (succeeded/failed/interrupted) beat the cancel.
     """
     wf, run = await _get_owned_run(db, user, workflow_id, run_id)
-    if run.status not in ("running", "paused"):
+    if run.status not in ("running", "paused", "awaiting_input"):
         raise HTTPException(status_code=409, detail=f"run is {run.status}, not cancellable")
     request_workflow_run_cancel(run.id)
     await _record_workflow_event(
         db, run, "run.cancel_requested",
-        "Cancel requested; takes effect at the next node boundary.")
+        "Cancel requested; a long step stops promptly.")
+    if run.status in ("paused", "awaiting_input"):
+        # No executor is running to honour the flag: finalize here.
+        results = loads_or(run.node_results_json, {})
+        if isinstance(results, dict):
+            for result in results.values():
+                if isinstance(result, dict) and result.get(
+                        "status") == "awaiting_input":
+                    result["status"] = "pending"
+                    result["reason"] = "cancelled while waiting for input"
+                    result.pop("prompt", None)
+            run.node_results_json = json.dumps(results)
+        run.status = "cancelled"
+        run.error = None
+        run.finished_at = datetime.now(UTC)
+        clear_workflow_run_controls(run.id)
+        await _record_workflow_event(
+            db, run, "run.cancelled",
+            "Cancelled while paused; completed step outputs kept.")
+        from ..notifications import record_workflow_run_notification
+
+        await record_workflow_run_notification(db, run, wf.name)
     await db.commit()
     await db.refresh(run)
-    if run.status in ("succeeded", "failed", "cancelled", "interrupted"):
+    if run.status in ("succeeded", "succeeded_with_errors", "failed",
+                      "interrupted"):
         clear_workflow_run_controls(run.id)
         raise HTTPException(
             status_code=409,
@@ -477,7 +1026,7 @@ async def resume_run(workflow_id: str, run_id: str, payload: ResumeIn,
             human_input=payload.human_input or None,
             input_patch=payload.input_patch)
     except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     background_tasks.add_task(execute_workflow_run_background, new_run.id, user.id)
     return _run_out(new_run, _definition_of(wf))
 
@@ -505,7 +1054,7 @@ async def redirect_run(workflow_id: str, run_id: str, payload: RedirectIn,
         new_run = await create_resumed_run_row(
             wf, db, run, input_patch=payload.input_patch)
     except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     await _record_workflow_event(
         db, new_run, "run.redirected",
         f"Redirected from {run.id}; input patch keys: "
@@ -548,7 +1097,7 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
     raw_body = await request.body()
     try:
         payload = json.loads(raw_body or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):  # P16-STRESS: deep nesting
         raise HTTPException(status_code=400, detail="Invalid JSON body") from None
     wf = await db.get(Workflow, workflow_id)
     authed = False
@@ -565,3 +1114,107 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
         raise HTTPException(status_code=422, detail="Workflow is disabled")
     run = await run_workflow_row(wf, db, payload if isinstance(payload, dict) else {})
     return _run_out(run, _definition_of(wf))
+
+
+# --- P8-LIFE-1: version history, bundle share, bulk run ---
+
+async def _snapshot_version(db: AsyncSession, wf: Workflow) -> None:
+    """Keep the previous definition (capped at 50 per workflow)."""
+    if WorkflowVersion is None:
+        return
+    db.add(WorkflowVersion(
+        workflow_id=wf.id, user_id=wf.user_id, version=wf.version or 1,
+        name=wf.name, definition_json=wf.definition_json))
+    rows = (await db.execute(select(WorkflowVersion).where(
+        WorkflowVersion.workflow_id == wf.id)
+        .order_by(desc(WorkflowVersion.created_at)))).scalars().all()
+    for old in rows[49:]:
+        await db.delete(old)
+
+
+@router.get("/workflows/{workflow_id}/versions")
+async def list_workflow_versions(workflow_id: str, db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    rows = (await db.execute(select(WorkflowVersion).where(
+        WorkflowVersion.workflow_id == wf.id, WorkflowVersion.user_id == user.id)
+        .order_by(desc(WorkflowVersion.created_at)).limit(50))).scalars().all()
+    current = _definition_of(wf)
+    return {"current_version": wf.version, "versions": [{
+        "id": r.id, "version": r.version, "name": r.name,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "diff_from_current": definition_diff(loads_or(r.definition_json, {}), current),
+    } for r in rows]}
+
+
+@router.post("/workflows/{workflow_id}/versions/{version_id}/restore")
+async def restore_workflow_version(workflow_id: str, version_id: str,
+                                   db: AsyncSession = Depends(get_db),
+                                   user=Depends(get_current_user)):
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    row = await db.get(WorkflowVersion, version_id)
+    if row is None or row.workflow_id != wf.id or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Version not found")
+    definition = loads_or(row.definition_json, {})
+    try:
+        validate_definition(definition)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    await _snapshot_version(db, wf)  # restoring is itself undoable
+    wf.name = row.name or wf.name
+    wf.definition_json = json.dumps(definition)
+    wf.version = (wf.version or 1) + 1
+    wf.updated_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(wf)
+    return _wf_out(wf)
+
+
+@router.get("/workflows/{workflow_id}/bundle")
+async def export_workflow_bundle(workflow_id: str, db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    return workflow_bundle(wf.name, _definition_of(wf))
+
+
+class BundleImportIn(BaseModel):
+    bundle: dict
+    name: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/workflows/import-bundle", status_code=201)
+async def import_workflow_bundle(payload: BundleImportIn,
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    try:
+        name, definition = parse_workflow_bundle(payload.bundle)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    wf = Workflow(
+        id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
+        name=payload.name or name, definition_json=json.dumps(definition),
+        # Importing never activates: paused + manual until reviewed.
+        trigger="manual", enabled=False, webhook_token=secrets.token_urlsafe(24),
+        webhook_secret=secrets.token_urlsafe(24), next_run=None)
+    db.add(wf)
+    await db.commit()
+    await db.refresh(wf)
+    return _wf_out(wf)
+
+
+class BulkRunIn(BaseModel):
+    inputs: list[dict] = Field(min_length=1, max_length=20)
+
+
+@router.post("/workflows/{workflow_id}/bulk-run", status_code=202)
+async def bulk_run_workflow(workflow_id: str, payload: BulkRunIn,
+                            background_tasks: BackgroundTasks,
+                            db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    """Queue one run per input (max 20); ids returned for polling."""
+    wf = await _get_owned_workflow(db, user, workflow_id)
+    runs = []
+    for run_input in payload.inputs:
+        run = await _queue_background_run(db, wf, run_input, background_tasks, user)
+        runs.append({"id": run.id, "status": run.status})
+    return {"workflow_id": wf.id, "runs": runs, "count": len(runs)}

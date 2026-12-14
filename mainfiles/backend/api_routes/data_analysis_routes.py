@@ -21,6 +21,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
+from ..contracts import redact_error_message
 from ..data_analysis import (
     STEP_NAMES,
     DataAnalysisError,
@@ -111,7 +112,7 @@ async def create_dataset(payload: DatasetIn, db: AsyncSession = Depends(get_db),
     try:
         dataset = parse_csv(payload.csv_text)
     except DataAnalysisError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     row = DataAnalysisDataset(
         id=new_id(), user_id=user.id, name=payload.name.strip(),
         csv_text=payload.csv_text, source_sha256=dataset_sha256(payload.csv_text),
@@ -260,7 +261,7 @@ async def create_run(payload: RunIn, background_tasks: BackgroundTasks,
                 raise DataAnalysisError(
                     f"verify_claim needs a known operation, got {claim.get('operation')!r}.")
     except DataAnalysisError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     if needs_confirmation(dataset) and not payload.confirmed:
         raise HTTPException(status_code=409, detail={
             "detail": "Dataset is large; confirm before running.",

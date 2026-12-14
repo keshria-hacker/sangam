@@ -22,12 +22,64 @@ from ..config import settings
 from ..database import get_db
 from ..document import extract_text, truncate_preview
 from ..models import Message, Project, ProjectFile, UploadedFile
-from ..rag import delete_document_chunks, index_document
+from ..rag import chunk_text, delete_document_chunks, get_indexed_chunk, index_document
 from ..schemas import FileUploadOut
-from .common import ALLOWED_MIME_TYPES, router, validate_upload_file
+from .common import (
+    ALLOWED_MIME_TYPES,
+    file_text_matches,
+    router,
+    validate_upload_file,
+)
 from .projects_routes import lock_owned_project
 
 logger = logging.getLogger(__name__)
+
+# P12-CAPABILITY: plain-language file kinds for the Files filter.
+# Extensions are the upload allow-list's own set, grouped the way a
+# person looks for a file ("show me my photos"), not by MIME type.
+FILE_KINDS: dict[str, tuple[str, ...]] = {
+    "documents": ("pdf", "docx", "txt", "md", "pptx", "html", "xml",
+                  "odt", "odp"),
+    "images": ("png", "jpg", "jpeg", "gif", "webp"),
+    "code": ("py", "java", "js", "c", "cpp", "cs", "go", "rs", "php",
+             "sql", "r"),
+    "data": ("csv", "xlsx", "json", "ods"),
+}
+
+
+FILE_SORTS = ("newest", "oldest", "name", "name_desc", "largest", "smallest")
+
+
+async def _ingest_chunk_params(db: AsyncSession, user_id: str) -> dict:
+    """Chunking parameters ingest uses for this user (P7-11b tuning).
+
+    The passage viewer's deterministic re-chunk must use the same
+    parameters, or its chunk indices/neighbours/count drift from the
+    indexed chunks a citation anchor points at (P21 milestone: the
+    P21 chunker fix exposed the drift — ingest 300/50 vs re-chunk
+    500/100 put the marker in different chunks)."""
+    params: dict = {"chunk_size": 500, "overlap": 100}
+    try:
+        import json as _json
+
+        from ..models import UserPreference as _UP
+        from ..preferences import resolve_retrieval_tuning as _tuning
+
+        _pref = await db.get(_UP, user_id)
+        _blob = _json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
+        _t = _tuning(_blob if isinstance(_blob, dict) else {})
+        params["chunk_size"] = max(50, _t["chunkSize"] // 4)
+        params["overlap"] = min(params["chunk_size"] - 1, _t["chunkOverlap"] // 4)
+        if isinstance(_blob, dict):
+            _mode = str(_blob.get("chunkMode") or "paragraph")
+            _separator = str(_blob.get("chunkSeparator") or "")[:200]
+            if _mode != "paragraph" or _separator:
+                params["mode"] = _mode
+                params["separator"] = _separator
+    except Exception:  # noqa: BLE001 — chunking prefs never block upload/view
+        pass
+    return params
+
 
 @router.get("/files")
 async def list_files(
@@ -37,12 +89,32 @@ async def list_files(
     q: str = Query(default="", max_length=150),
     offset: int = Query(default=0, ge=0),
     project_id: str | None = None,
+    kind: str | None = None,
+    sort: str = "newest",
     cursor_created_at: datetime | None = None,
     cursor_id: str | None = Query(default=None, min_length=1, max_length=12),
 ):
-    """List upload metadata, optionally limited to one of the user's projects."""
+    """List upload metadata, optionally limited to one of the user's projects.
+
+    P13-CAPABILITY: ``sort`` is newest (default, cursor paging),
+    oldest, name (A-Z), name_desc (Z-A, P14-CAPABILITY), largest or smallest
+    (offset paging; ties break by name then id so pages are stable).
+    """
     if (cursor_created_at is None) != (cursor_id is None) or (offset and cursor_id is not None):
         raise HTTPException(status_code=422, detail="Use an offset or both file cursor fields.")
+    if kind is not None and kind not in FILE_KINDS:
+        raise HTTPException(
+            status_code=422,
+            detail="kind must be one of: " + ", ".join(sorted(FILE_KINDS)))
+    if sort not in FILE_SORTS:
+        raise HTTPException(
+            status_code=422,
+            detail="sort must be one of: " + ", ".join(FILE_SORTS))
+    if cursor_id is not None and sort != "newest":
+        raise HTTPException(
+            status_code=422,
+            detail="File cursors only work with sort=newest; "
+                   "use offset for other sorts.")
 
     # SQLite keeps the original date spelling, while cursors carry parsed datetimes.
     stored_stamp = cast(UploadedFile.created_at, String)
@@ -68,15 +140,17 @@ async def list_files(
         query = query.join(ProjectFile, ProjectFile.file_id == UploadedFile.id).where(
             ProjectFile.project_id == project_id,
         )
+    if kind is not None:
+        query = query.where(
+            func.lower(UploadedFile.extension).in_(FILE_KINDS[kind]))
     if name := q.strip():
         # OPT-7 (D-OPT7-3): a search term matches the filename OR the
         # extracted text (already stored on the row) — the same match
         # project search already does. Filename-only search used to
         # return an empty list with no hint that content was never tried.
-        query = query.where(or_(
-            UploadedFile.filename.icontains(name, autoescape=True),
-            UploadedFile.extracted_text.icontains(name, autoescape=True),
-        ))
+        # P15-PERF: same predicate; opt-in FTS candidate filter when
+        # SANGAM_FILES_FTS=1, plain LIKE scan by default.
+        query = query.where(file_text_matches(name))
     if cursor_created_at is not None:
         if cursor_created_at.tzinfo is not None:
             try:
@@ -87,8 +161,18 @@ async def list_files(
         query = query.where(
             (sort_stamp < cursor_stamp) | ((sort_stamp == cursor_stamp) & (UploadedFile.id > cursor_id))
         )
+    order = {
+        "newest": (sort_stamp.desc(), UploadedFile.id),
+        "oldest": (sort_stamp.asc(), UploadedFile.id),
+        "name": (func.lower(UploadedFile.filename), UploadedFile.id),
+        "name_desc": (func.lower(UploadedFile.filename).desc(), UploadedFile.id),
+        "largest": (UploadedFile.size_bytes.desc(),
+                    func.lower(UploadedFile.filename), UploadedFile.id),
+        "smallest": (UploadedFile.size_bytes.asc(),
+                     func.lower(UploadedFile.filename), UploadedFile.id),
+    }[sort]
     rows = (await db.execute(query.order_by(
-        sort_stamp.desc(), UploadedFile.id,
+        *order,
     ).offset(offset).limit(51))).mappings().all()
     response.headers["Cache-Control"] = "private, no-store"
     return {"files": [dict(row) for row in rows[:50]], "has_more": len(rows) > 50}
@@ -98,6 +182,68 @@ async def list_files(
 async def preview_file(file_id: str, response: Response, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     response.headers["Cache-Control"] = "private, no-store"
     return await read_file_preview(file_id, db, user.id)
+
+
+@router.get("/files/{file_id}/passage")
+async def file_passage(  # noqa: PLR0913, PLR0917 — FastAPI handler parameters
+    file_id: str,
+    response: Response,
+    chunk_index: int | None = Query(default=None, ge=0, le=100_000),
+    element_id: str | None = Query(default=None, max_length=200),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P4-G1 (G-08, D-P4G1-5): the exact chunk a citation points at.
+
+    Same ``visible_to`` gate as the text preview (owner, or legacy
+    readable per SG-0094/SG-0147; another owner's file is the same
+    404 as a missing one). The passage is the indexed chunk when the
+    vector index has it, else the same-index chunk from re-chunking
+    the stored extracted text with the ingest chunker (deterministic,
+    so the anchor still lands on the cited text). An anchor that
+    resolves to nothing is an honest 404 — never a guessed passage.
+    Neighbouring chunks ride along so the viewer can highlight the
+    passage in context."""
+    response.headers["Cache-Control"] = "private, no-store"
+    if chunk_index is None and not element_id:
+        raise HTTPException(
+            status_code=422,
+            detail="Give a chunk_index or element_id to open a passage.")
+    record = await _load_visible_upload(db, file_id, user.id)
+    indexed = await run_in_threadpool(
+        get_indexed_chunk, record.id, chunk_index, element_id)
+    _params = await _ingest_chunk_params(db, user.id)
+    chunks = (chunk_text(record.extracted_text, **_params)
+              if record.extracted_text else [])
+    if indexed is not None:
+        passage = indexed["text"]
+        resolved_index = indexed["chunk_index"]
+        before, after = indexed["before"], indexed["after"]
+        if chunk_index is not None and chunks and 0 <= chunk_index < len(chunks):
+            # Fill neighbours the index could not supply (e.g. the
+            # index was pruned) from the deterministic re-chunk.
+            before = before or (chunks[chunk_index - 1] if chunk_index > 0 else "")
+            after = after or (chunks[chunk_index + 1]
+                              if chunk_index + 1 < len(chunks) else "")
+    elif chunk_index is not None and 0 <= chunk_index < len(chunks):
+        passage = chunks[chunk_index]
+        resolved_index = chunk_index
+        before = chunks[chunk_index - 1] if chunk_index > 0 else ""
+        after = chunks[chunk_index + 1] if chunk_index + 1 < len(chunks) else ""
+    else:
+        raise HTTPException(
+            status_code=404,
+            detail="That passage is no longer in this file. "
+                   "The file may have changed since the citation was made.")
+    return {
+        "file_id": record.id,
+        "filename": record.filename,
+        "chunk_index": resolved_index,
+        "chunk_count": len(chunks) or None,
+        "before": before,
+        "passage": passage,
+        "after": after,
+    }
 
 
 async def read_file_preview(file_id: str, db: AsyncSession, user_id: str) -> FileUploadOut:
@@ -360,7 +506,7 @@ async def delete_owned_upload(
     file_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ) -> Response:
     """Remove an owned upload and its search chunks. Incomplete cleanup can be retried."""
-    from .notebooks_routes import NotebookSource
+    from ..models import NotebookSource
     from ..crawl_job import CrawlPage
 
     ownership = (UploadedFile.id == file_id, UploadedFile.owner_id == user.id)
@@ -530,7 +676,6 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
         hint="Archives (.zip) are not supported as files.",
     )
 
-    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     file_id = uuid.uuid4().hex[:12]
     stored_name = f"{file_id}_{filename}"
     stored_path = settings.UPLOAD_DIR / stored_name
@@ -542,7 +687,20 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
     # so a failure mid-upload cannot leak one.
     upload_slot = concurrency.acquire_or_raise("upload", user.id)
     try:
-        await run_in_threadpool(stored_path.write_bytes, contents)
+        try:
+            settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            await run_in_threadpool(stored_path.write_bytes, contents)
+        except OSError as error:
+            # P6-C: disk-full / permission failure is an honest 507
+            # naming storage, not a bare 500. The finally below
+            # removes any partial file; no row is created.
+            logger.warning("Upload storage write failed (%s)",
+                           type(error).__name__)
+            raise HTTPException(
+                status_code=507,
+                detail="The file could not be saved: storage is full "
+                       "or not writable. Free some space and try again.",
+            ) from error
         extracted = await run_in_threadpool(extract_text, stored_path, extension)
         # OPT-7 (D-OPT7-1): image extraction without OCR (or a failed OCR
         # attempt) yields a bracketed placeholder, not document text.
@@ -556,7 +714,20 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
         if extracted:
             # Index before exposing the row so a concurrent delete cannot race
             # a still-running index write. No database write lock is held here.
-            await run_in_threadpool(index_document, file_id, extracted, filename)
+            # P7-11b: user chunking settings (chars -> approx tokens),
+            # shared with the passage viewer's re-chunk.
+            _params = await _ingest_chunk_params(db, user.id)
+            _chunks = await run_in_threadpool(
+                index_document, file_id, extracted, filename, **_params)
+            # P7-3 ledger: local ONNX embedding is a known zero cost.
+            if isinstance(_chunks, int) and _chunks > 0:
+                from ..budgets import record_usage as _record_usage
+
+                await _record_usage(
+                    db, user.id, modality="embedding",
+                    provider="local", model="local-embedding",
+                    input_tokens=max(1, len(extracted) // 4),
+                    estimated_cost_usd=0.0, worst_case_cost_usd=0.0)
         if project_id:
             await lock_owned_project(db, project_id, user.id)
         record = UploadedFile(id=file_id, owner_id=user.id, filename=filename, stored_path=str(stored_path),

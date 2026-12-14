@@ -1,0 +1,1175 @@
+"""calendar_events.py — single-user calendar core (Phase 7 P7-8).
+
+Idea sources (ideas only, no code/branding): personal calendar with
+recurrence, reminders and an agent tool, plus iCal import/subscribe
+(the shape surveyed in the Phase 7 inventories). Everything here is
+Sangam's own stdlib implementation — no iCalendar/dateutil dependency.
+
+Design:
+* Owner-scoped rows. Instants are stored as naive UTC in the database
+  (the house convention) together with the event's IANA ``timezone``;
+  recurrence is anchored to the local wall-clock time in that zone, so
+  a weekly 09:00 Asia/Kolkata event stays 09:00 local across DST in
+  zones that have it. API instants are ISO-8601 with ``Z``.
+* Recurrence is a small JSON rule: freq daily|weekly|monthly|yearly,
+  interval, optional by_weekday (weekly), until (inclusive local date)
+  or count, plus exdates (occurrence-start UTC instants removed —
+  the basic exception mechanism; editing one occurrence is
+  exception + a new standalone event). Monthly/yearly skip invalid
+  dates (31 Jan monthly skips February; 29 Feb yearly skips non-leap
+  years) rather than clamping to a different day.
+* Reminders are minutes-before offsets. ``fire_due_reminders`` records
+  one in-app notification per (event, occurrence, offset) through
+  ``notifications.record_notification`` — dedup key makes re-ticks
+  no-ops, and the existing dispatch fans out to Gotify / notify
+  channels under the ``calendar_reminder`` event type (opt-in toggles,
+  default off). A reminder fires when its instant has passed and the
+  event has not ended; stale reminders for long-past events do not
+  fire (the occurrence must still be upcoming or in progress).
+* iCal: a bounded parser (unfolding, VEVENT, DTSTART/DTEND/DURATION,
+  DATE all-day, TZID, RRULE subset FREQ/INTERVAL/COUNT/UNTIL/BYDAY,
+  EXDATE, VALARM trigger minutes, UID dedup) and a serializer for
+  export. Unsupported RRULE parts are counted and reported, never
+  silently approximated. Subscription URLs may carry a secret path,
+  so they are stored encrypted and only the host is shown back.
+* CalDAV is deliberately NOT in this batch (recorded in evidence):
+  two-way sync needs per-server auth + ETag/CTag reconciliation and
+  LAN servers are blocked by the SSRF guard; iCal subscribe/import/
+  export covers the read path honestly first.
+
+Tables live here on the shared ``Base`` (the gotify.py precedent);
+``database.init_db`` imports this module so ``create_all`` sees them,
+and the Alembic revision mirrors the schema.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import uuid
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+    select,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .database import Base  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+from .security import decrypt_field, encrypt_field
+
+logger = logging.getLogger("sangam.calendar")
+
+FREQS = ("daily", "weekly", "monthly", "yearly")
+MAX_REMINDERS = 5
+MAX_REMINDER_MINUTES = 40320  # 4 weeks
+MAX_OCCURRENCES_PER_QUERY = 1000
+MAX_EXPANSION_STEPS = 20000
+MAX_ICS_BYTES = 5_000_000
+MAX_ICS_EVENTS = 2000
+# P13-STRESS: exdates ride in recurrence_json and are loaded
+# into a set on every expansion; cap them like COUNT.
+MAX_EXDATES = 1000
+
+
+def _safe_recurrence(raw: Any) -> dict | None:
+    """Stored recurrence JSON -> validated rule or None (P9-STRESS:
+    one corrupt row must not break listing/export/reminders)."""
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, TypeError):
+        return None
+    try:
+        return validate_recurrence(value)
+    except Exception:  # noqa: BLE001 — corrupt shape degrades to none
+        return None
+
+
+def _safe_reminders(raw: Any) -> list[int]:
+    try:
+        value = json.loads(raw or "[]") if isinstance(raw, str) else raw
+    except (ValueError, TypeError):
+        return []
+    try:
+        return validate_reminders(value)
+    except Exception:  # noqa: BLE001
+        return []
+WEEKDAY_CODES = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+
+
+class CalendarError(ValueError):
+    """Validation failure; the message is safe to return (422)."""
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+class CalendarEvent(Base):
+    __tablename__ = "calendar_events"
+    __table_args__ = (
+        UniqueConstraint("user_id", "external_uid",
+                         name="uq_calendar_events_user_external_uid"),
+        Index("ix_calendar_events_user_starts", "user_id", "starts_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    location: Mapped[str] = mapped_column(String(200), default="")
+    # Naive UTC instants (house convention) + the wall-clock zone.
+    starts_at: Mapped[datetime] = mapped_column(DateTime)
+    ends_at: Mapped[datetime] = mapped_column(DateTime)
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    all_day: Mapped[bool] = mapped_column(Boolean, default=False)
+    color: Mapped[str] = mapped_column(String(16), default="")
+    recurrence_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reminder_minutes_json: Mapped[str] = mapped_column(Text, default="[]")
+    source: Mapped[str] = mapped_column(String(16), default="manual")
+    external_uid: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    subscription_id: Mapped[str | None] = mapped_column(
+        ForeignKey("calendar_subscriptions.id", ondelete="CASCADE"),
+        nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(UTC).replace(tzinfo=None))
+
+
+class CalendarSubscription(Base):
+    __tablename__ = "calendar_subscriptions"
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    # Private iCal links carry a secret in the path/query: encrypted at
+    # rest, never returned (only the host is shown).
+    url_encrypted: Mapped[bytes] = mapped_column(LargeBinary)
+    url_host: Mapped[str] = mapped_column(String(200), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(UTC).replace(tzinfo=None))
+
+    def url(self) -> str:
+        return decrypt_field(self.url_encrypted)
+
+
+# ---------------------------------------------------------------------------
+# Time helpers
+# ---------------------------------------------------------------------------
+
+def zone(name: str | None) -> ZoneInfo:
+    try:
+        return ZoneInfo((name or "UTC").strip() or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        raise CalendarError(f"Unknown timezone: {name!r}") from None
+
+
+def parse_instant(value: Any, tz_name: str = "UTC") -> datetime:
+    """Parse an ISO instant to aware UTC. Naive input is read as wall
+    time in ``tz_name``; a bare date is midnight in that zone."""
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, str) and value.strip():
+        text = value.strip().replace("Z", "+00:00") if value.strip().endswith("Z") else value.strip()
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError:
+            raise CalendarError(f"Not an ISO-8601 datetime: {value!r}") from None
+    else:
+        raise CalendarError("A datetime is required")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=zone(tz_name))
+    try:
+        return dt.astimezone(UTC)
+    except OverflowError:
+        raise CalendarError(
+            "Datetime is outside the supported range") from None
+
+
+def iso_utc(dt: datetime) -> str:
+    """Aware-or-naive-UTC datetime -> ISO-8601 with Z."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _naive_utc(dt: datetime) -> datetime:
+    return dt.astimezone(UTC).replace(tzinfo=None)
+
+
+# ---------------------------------------------------------------------------
+# Validation / normalisation of an event payload
+# ---------------------------------------------------------------------------
+
+def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branch per rule field
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise CalendarError("recurrence must be an object or null")
+    freq = str(raw.get("freq") or "").lower()
+    if freq not in FREQS:
+        raise CalendarError(f"recurrence.freq must be one of {', '.join(FREQS)}")
+    try:
+        interval = int(raw.get("interval") or 1)
+    except (TypeError, ValueError, OverflowError):
+        raise CalendarError("recurrence.interval must be an integer") from None
+    if not 1 <= interval <= 366:
+        raise CalendarError("recurrence.interval must be between 1 and 366")
+    rule: dict[str, Any] = {"freq": freq, "interval": interval}
+    by_weekday = raw.get("by_weekday")
+    if by_weekday:
+        if freq != "weekly":
+            raise CalendarError("recurrence.by_weekday is only supported for weekly")
+        if not isinstance(by_weekday, list) or len(by_weekday) > 100:
+            raise CalendarError("recurrence.by_weekday must be integers 0-6")
+        try:
+            days = sorted({int(d) for d in by_weekday})
+        except (TypeError, ValueError, OverflowError):
+            raise CalendarError("recurrence.by_weekday must be integers 0-6") from None
+        if any(d < 0 or d > 6 for d in days):
+            raise CalendarError("recurrence.by_weekday entries must be 0 (Mon) to 6 (Sun)")
+        rule["by_weekday"] = days
+    if raw.get("count") is not None:
+        try:
+            count = int(raw["count"])
+        except (TypeError, ValueError, OverflowError):
+            raise CalendarError("recurrence.count must be an integer") from None
+        if not 1 <= count <= 1000:
+            raise CalendarError("recurrence.count must be between 1 and 1000")
+        rule["count"] = count
+    if raw.get("until"):
+        until = str(raw["until"]).strip()
+        try:
+            date.fromisoformat(until[:10])
+        except ValueError:
+            raise CalendarError("recurrence.until must be an ISO date") from None
+        rule["until"] = until[:10]
+    exdates = raw.get("exdates") or []
+    if exdates:
+        if not isinstance(exdates, list) or len(exdates) > MAX_EXDATES:
+            raise CalendarError(
+                f"recurrence.exdates may hold at most {MAX_EXDATES} dates")
+        rule["exdates"] = sorted({iso_utc(parse_instant(e)) for e in exdates})
+    return rule
+
+
+def validate_reminders(raw: Any) -> list[int]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise CalendarError("reminder_minutes must be a list of minutes-before")
+    if len(raw) > 1000:  # flood guard; dedupe below keeps semantics
+        raise CalendarError(f"At most {MAX_REMINDERS} reminders per event")
+    try:
+        out = sorted({int(m) for m in raw})
+    except (TypeError, ValueError, OverflowError):
+        raise CalendarError("reminder_minutes must be integers") from None
+    if len(out) > MAX_REMINDERS:
+        raise CalendarError(f"At most {MAX_REMINDERS} reminders per event")
+    if any(m < 0 or m > MAX_REMINDER_MINUTES for m in out):
+        raise CalendarError(
+            f"reminder_minutes entries must be 0 to {MAX_REMINDER_MINUTES}")
+    return out
+
+
+def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = None) -> dict:  # noqa: PLR0912 — create/update field merge
+    """Validate a create/update payload into column values.
+
+    On update, missing keys keep the existing row's values.
+    """
+    def pick(key, current):
+        return payload[key] if key in payload and payload[key] is not None else current
+
+    tz_name = str(pick("timezone", existing.timezone if existing else "UTC") or "UTC")
+    zone(tz_name)  # validate
+    all_day = bool(pick("all_day", existing.all_day if existing else False))
+    title = str(pick("title", existing.title if existing else "") or "").strip()
+    if not title:
+        raise CalendarError("title is required")
+    if len(title) > 200:
+        raise CalendarError("title must be at most 200 characters")
+
+    if "starts_at" in payload and payload["starts_at"]:
+        starts = parse_instant(payload["starts_at"], tz_name)
+    elif existing is not None:
+        starts = existing.starts_at.replace(tzinfo=UTC)
+    else:
+        raise CalendarError("starts_at is required")
+    if "ends_at" in payload and payload["ends_at"]:
+        ends = parse_instant(payload["ends_at"], tz_name)
+    elif existing is not None:
+        # Keep the duration when only the start moved.
+        try:
+            ends = starts + (existing.ends_at - existing.starts_at)
+        except OverflowError:
+            raise CalendarError(
+                "ends_at is too far in the future") from None
+    else:
+        try:
+            ends = starts + timedelta(days=1) if all_day \
+                else starts + timedelta(hours=1)
+        except OverflowError:
+            raise CalendarError(
+                "starts_at is too far in the future") from None
+    if all_day:
+        # All-day spans are whole local dates, end exclusive.
+        z = zone(tz_name)
+        start_date = starts.astimezone(z).date()
+        end_date = ends.astimezone(z).date()
+        if end_date <= start_date:
+            try:
+                end_date = start_date + timedelta(days=1)
+            except OverflowError:
+                raise CalendarError(
+                    "starts_at is too far in the future") from None
+        starts = datetime.combine(start_date, time.min, z).astimezone(UTC)
+        ends = datetime.combine(end_date, time.min, z).astimezone(UTC)
+    elif ends <= starts:
+        raise CalendarError("ends_at must be after starts_at")
+
+    if "recurrence" in payload:
+        recurrence = validate_recurrence(payload["recurrence"])
+    elif existing is not None and existing.recurrence_json:
+        recurrence = _safe_recurrence(existing.recurrence_json)
+    else:
+        recurrence = None
+    if "reminder_minutes" in payload:
+        reminders = validate_reminders(payload["reminder_minutes"])
+    elif existing is not None:
+        reminders = _safe_reminders(existing.reminder_minutes_json)
+    else:
+        reminders = []
+    color = str(pick("color", existing.color if existing else "") or "")
+    if color and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        raise CalendarError("color must be a #rrggbb hex colour")
+    return {
+        "title": title,
+        "description": str(pick("description", existing.description if existing else "") or "")[:10000],
+        "location": str(pick("location", existing.location if existing else "") or "")[:200],
+        "starts_at": _naive_utc(starts),
+        "ends_at": _naive_utc(ends),
+        "timezone": tz_name,
+        "all_day": all_day,
+        "color": color,
+        "recurrence_json": json.dumps(recurrence) if recurrence else None,
+        "reminder_minutes_json": json.dumps(reminders),
+    }
+
+
+def event_out(ev: CalendarEvent) -> dict:
+    return {
+        "id": ev.id,
+        "title": ev.title,
+        "description": ev.description,
+        "location": ev.location,
+        "starts_at": iso_utc(ev.starts_at),
+        "ends_at": iso_utc(ev.ends_at),
+        "timezone": ev.timezone,
+        "all_day": bool(ev.all_day),
+        "color": ev.color,
+        "recurrence": _safe_recurrence(ev.recurrence_json),
+        "reminder_minutes": _safe_reminders(ev.reminder_minutes_json),
+        "source": ev.source,
+        "external_uid": ev.external_uid,
+        "subscription_id": ev.subscription_id,
+        "created_at": iso_utc(ev.created_at) if ev.created_at else None,
+        "updated_at": iso_utc(ev.updated_at) if ev.updated_at else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Recurrence expansion
+# ---------------------------------------------------------------------------
+
+def _skip_floor(floor: date | None, last: date | None,
+                keep_last_periods: int, period_days: int) -> date | None:
+    """P17-PERF: effective skip target, clamped so a finished series
+    still yields its last ``keep_last_periods`` periods of candidates
+    (the caller may need the last non-excepted occurrence)."""
+    if floor is None or os.environ.get("SANGAM_CALENDAR_SKIP") == "0":
+        return None
+    if last is not None:
+        floor = min(floor, last - timedelta(
+            days=keep_last_periods * period_days))
+    return floor
+
+
+def _candidate_local_starts(ev: CalendarEvent, rule: dict, z: ZoneInfo,  # noqa: PLR0912, PLR0915 — four freq generators in one place
+                            *, floor: date | None = None,
+                            keep_last_periods: int = 0):
+    """Yield occurrence local start datetimes in order (pre-exdate).
+
+    P17-PERF: ``floor`` is the earliest candidate date the caller
+    cares about. Daily/weekly series skip arithmetically to it
+    (``produced`` is set to the exact count of candidates before the
+    skip point, so count/until semantics are identical to walking
+    every step; pinned by test_p17_perf_stress against the
+    SANGAM_CALENDAR_SKIP=0 kill switch). The step cap now counts
+    iterated candidates only — a daily series older than the cap no
+    longer resolves to a decades-past date. Monthly/yearly iterate
+    as before (a century of months is ~1,200 cheap steps).
+    """
+    start_local = ev.starts_at.replace(tzinfo=UTC).astimezone(z)
+    freq, interval = rule["freq"], int(rule.get("interval") or 1)
+    until = date.fromisoformat(rule["until"]) if rule.get("until") else None
+    count = rule.get("count")
+    produced = 0
+    steps = 0
+
+    def emit(candidate: datetime):
+        nonlocal produced
+        if candidate < start_local:
+            return None
+        if until is not None and candidate.date() > until:
+            return False  # past until: stop
+        produced += 1
+        if count is not None and produced > count:
+            return False
+        return candidate
+
+    if freq == "daily":
+        day = start_local.date()
+        last = until
+        if count is not None:
+            count_last = day + timedelta(days=(count - 1) * interval)
+            last = min(last, count_last) if last else count_last
+        eff = _skip_floor(floor, last, keep_last_periods, interval)
+        if eff is not None and eff > day:
+            skip = -(-(eff - day).days // interval)  # ceil
+            if count is not None:
+                skip = min(skip, count - 1)
+            produced = skip
+            day += timedelta(days=skip * interval)
+        while steps < MAX_EXPANSION_STEPS:
+            steps += 1
+            got = emit(datetime.combine(day, start_local.timetz().replace(tzinfo=None), z))
+            if got is False:
+                return
+            if got is not None:
+                yield got
+            day += timedelta(days=interval)
+    elif freq == "weekly":
+        days = rule.get("by_weekday") or [start_local.weekday()]
+        monday = start_local.date() - timedelta(days=start_local.weekday())
+        period_days = 7 * interval
+        last = until
+        if count is not None:
+            periods = -(-count // len(days))
+            count_last = monday + timedelta(
+                days=(periods - 1) * period_days + max(days))
+            last = min(last, count_last) if last else count_last
+        eff = _skip_floor(floor, last, keep_last_periods, period_days)
+        if eff is not None and eff > monday:
+            skip_periods = (eff - monday).days // period_days
+            if skip_periods > 0:
+                valid_first = sum(
+                    1 for wd in days
+                    if monday + timedelta(days=wd) >= start_local.date())
+                produced = valid_first + (skip_periods - 1) * len(days)
+                monday += timedelta(days=skip_periods * period_days)
+        while steps < MAX_EXPANSION_STEPS:
+            for wd in days:
+                steps += 1
+                day = monday + timedelta(days=wd)
+                got = emit(datetime.combine(
+                    day, start_local.timetz().replace(tzinfo=None), z))
+                if got is False:
+                    return
+                if got is not None:
+                    yield got
+            monday += timedelta(weeks=interval)
+    elif freq == "monthly":
+        year, month = start_local.year, start_local.month
+        while steps < MAX_EXPANSION_STEPS:
+            steps += 1
+            try:
+                day = date(year, month, start_local.day)
+            except ValueError:
+                day = None  # e.g. 31 Feb: skip, never clamp
+            if day is not None:
+                got = emit(datetime.combine(
+                    day, start_local.timetz().replace(tzinfo=None), z))
+                if got is False:
+                    return
+                if got is not None:
+                    yield got
+            elif until is not None and date(year, month, 1) > until:
+                return
+            month += interval
+            year, month = year + (month - 1) // 12, (month - 1) % 12 + 1
+    else:  # yearly
+        year = start_local.year
+        while steps < MAX_EXPANSION_STEPS:
+            steps += 1
+            try:
+                day = date(year, start_local.month, start_local.day)
+            except ValueError:
+                day = None  # 29 Feb in a non-leap year
+            if day is not None:
+                got = emit(datetime.combine(
+                    day, start_local.timetz().replace(tzinfo=None), z))
+                if got is False:
+                    return
+                if got is not None:
+                    yield got
+            elif until is not None and date(year, 1, 1) > until:
+                return
+            year += interval
+
+
+def expand_event(ev: CalendarEvent, window_start: datetime,
+                 window_end: datetime) -> list[dict]:
+    """Occurrences overlapping [window_start, window_end) (aware UTC)."""
+    duration = ev.ends_at - ev.starts_at
+    rule = _safe_recurrence(ev.recurrence_json)
+    out: list[dict] = []
+    if not rule:
+        start = ev.starts_at.replace(tzinfo=UTC)
+        if start < window_end and start + duration > window_start:
+            out.append(_occurrence(ev, start, duration, recurring=False))
+        return out
+    z = zone(ev.timezone)
+    exdates = set(rule.get("exdates") or [])
+    # P17-PERF: candidates ending before the window are filtered
+    # below anyway; skip straight to the window (1-day tz margin).
+    floor = (window_start - duration).astimezone(z).date() \
+        - timedelta(days=1)
+    for local_start in _candidate_local_starts(ev, rule, z, floor=floor):
+        start = local_start.astimezone(UTC)
+        if start >= window_end:
+            break
+        if start + duration <= window_start:
+            continue
+        if iso_utc(start) in exdates:
+            continue
+        out.append(_occurrence(ev, start, duration, recurring=True))
+        if len(out) >= MAX_OCCURRENCES_PER_QUERY:
+            break
+    return out
+
+
+def next_or_last_occurrence(ev: CalendarEvent,
+                            now: datetime) -> tuple[datetime, datetime] | None:
+    """P13-CAPABILITY: the occurrence a person searching means.
+
+    For a recurring series: the first occurrence not yet over (the
+    next time it happens), or — when the series has finished — its
+    last occurrence. Never the long-past series start. ``now`` is
+    aware UTC; returns aware ``(start, end)`` or None when the series
+    produces no occurrence at all (e.g. every date excepted).
+    Bounded by the same expansion step cap as ``expand_event``.
+    """
+    duration = ev.ends_at - ev.starts_at
+    rule = _safe_recurrence(ev.recurrence_json)
+    if not rule:
+        start = ev.starts_at.replace(tzinfo=UTC)
+        return start, start + duration
+    z = zone(ev.timezone)
+    exdates = set(rule.get("exdates") or [])
+    last: datetime | None = None
+    # P17-PERF: skip to around now, but keep enough trailing periods
+    # that a finished series still yields its last non-excepted
+    # occurrence (at most len(exdates) consecutive exceptions).
+    floor = (now - duration).astimezone(z).date() - timedelta(days=2)
+    for local_start in _candidate_local_starts(
+            ev, rule, z, floor=floor,
+            keep_last_periods=len(exdates) + 2):
+        start = local_start.astimezone(UTC)
+        if iso_utc(start) in exdates:
+            continue
+        if start + duration > now:
+            return start, start + duration
+        last = start
+    if last is None:
+        return None
+    return last, last + duration
+
+
+def _occurrence(ev: CalendarEvent, start: datetime, duration: timedelta,
+                *, recurring: bool) -> dict:
+    base = event_out(ev)
+    base.update({
+        "event_id": ev.id,
+        "occurrence_start": iso_utc(start),
+        "occurrence_end": iso_utc(start + duration),
+        "is_recurring": recurring,
+    })
+    return base
+
+
+async def list_occurrences(db, user_id: str, window_start: datetime,
+                           window_end: datetime) -> list[dict]:
+    rows = (await db.execute(
+        select(CalendarEvent).where(CalendarEvent.user_id == user_id)
+    )).scalars().all()
+    occurrences: list[dict] = []
+    for ev in rows:
+        occurrences.extend(expand_event(ev, window_start, window_end))
+    occurrences.sort(key=lambda o: (o["occurrence_start"], o["title"]))
+    return occurrences[:MAX_OCCURRENCES_PER_QUERY]
+
+
+# ---------------------------------------------------------------------------
+# Reminders
+# ---------------------------------------------------------------------------
+
+async def fire_due_reminders(db, *, user_id: str | None = None,
+                             now: datetime | None = None) -> dict:
+    """Record due reminders as in-app notifications (+ push fan-out).
+
+    Idempotent: the notification dedup key is
+    ``calendar:{event}:{occurrence}:{offset}`` so re-ticks, restarts
+    and overlapping loops never duplicate. The caller commits.
+    """
+    from .notifications import record_notification  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+
+    now = now or datetime.now(UTC)
+    query = select(CalendarEvent)
+    if user_id:
+        query = query.where(CalendarEvent.user_id == user_id)
+    rows = (await db.execute(query)).scalars().all()
+    fired = 0
+    for ev in rows:
+        offsets = _safe_reminders(ev.reminder_minutes_json)
+        if not offsets:
+            continue
+        # Look back over occurrences still in progress and ahead to the
+        # furthest offset, so a reminder due exactly now is seen.
+        horizon = now + timedelta(minutes=max(offsets) + 1)
+        lookback = now - (ev.ends_at - ev.starts_at) - timedelta(minutes=1)
+        for occ in expand_event(ev, lookback, horizon):
+            start = parse_instant(occ["occurrence_start"])
+            end = parse_instant(occ["occurrence_end"])
+            if end <= now:
+                continue  # event already over: never fire stale
+            for offset in offsets:
+                if start - timedelta(minutes=offset) > now:
+                    continue
+                when = ("now" if offset == 0 else
+                        f"in {offset} minute{'s' if offset != 1 else ''}")
+                dedup_key = f"calendar:{ev.id}:{occ['occurrence_start']}:{offset}"
+                from .models import Notification  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+                already = (await db.execute(select(Notification.id).where(
+                    Notification.dedup_key == dedup_key))).first()
+                note = await record_notification(
+                    db, user_id=ev.user_id,
+                    dedup_key=dedup_key,
+                    kind="calendar_reminder",
+                    title=f"{ev.title} starts {when}",
+                    body=(f"{ev.title} · {occ['occurrence_start']} "
+                          f"({ev.timezone})"
+                          + (f" · {ev.location}" if ev.location else ""))[:2000],
+                    source_type="calendar", source_id=ev.id,
+                )
+                if note is not None and already is None:
+                    fired += 1
+    return {"fired": fired, "checked_events": len(rows)}
+
+
+async def start_calendar_reminder_loop() -> None:
+    """Background reminder + subscription-refresh loop (lifespan).
+
+    Runs unless TEST_MODE=1 (tests call ``fire_due_reminders``
+    directly). Every minute: due reminders for all accounts;
+    subscriptions re-sync at most hourly. Best-effort — a failure is
+    logged and the loop continues; in-app rows are the guarantee.
+    """
+    if os.environ.get("TEST_MODE") == "1":
+        return
+    while True:
+        await asyncio.sleep(60)
+        try:
+            from .database import AsyncSessionLocal  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+            async with AsyncSessionLocal() as db:
+                await fire_due_reminders(db)
+                await db.commit()
+                await refresh_stale_subscriptions(db)
+        except Exception:  # noqa: BLE001 — loop must survive
+            logger.warning("calendar reminder tick failed", exc_info=True)
+
+
+# ---------------------------------------------------------------------------
+# iCal parse / serialise
+# ---------------------------------------------------------------------------
+
+def _unescape_ics(text: str) -> str:
+    return (text.replace("\\n", "\n").replace("\\N", "\n")
+            .replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\"))
+
+
+def _escape_ics(text: str) -> str:
+    return (text.replace("\\", "\\\\").replace("\n", "\\n")
+            .replace(",", "\\,").replace(";", "\\;"))
+
+
+def _parse_ics_datetime(value: str, params: dict) -> tuple[datetime, str, bool]:
+    """(aware UTC, tz name, all_day) for a DTSTART/DTEND value."""
+    value = value.strip()
+    if params.get("VALUE") == "DATE" or re.fullmatch(r"\d{8}", value):
+        day = datetime.strptime(value, "%Y%m%d").date()
+        tz_name = params.get("TZID") or "UTC"
+        return (datetime.combine(day, time.min, zone(tz_name)).astimezone(UTC),
+                tz_name, True)
+    tz_name = params.get("TZID") or "UTC"
+    if value.endswith("Z"):
+        dt = datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+        return dt, tz_name if params.get("TZID") else "UTC", False
+    dt = datetime.strptime(value, "%Y%m%dT%H%M%S")
+    return dt.replace(tzinfo=zone(tz_name)).astimezone(UTC), tz_name, False
+
+
+_DURATION_RE = re.compile(
+    r"^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$")
+
+
+def _parse_duration(value: str) -> timedelta:
+    match = _DURATION_RE.match(value.strip())
+    if not match:
+        raise CalendarError(f"Unsupported iCal duration: {value!r}")
+    sign = -1 if match.group(1) == "-" else 1
+    weeks, days, hours, minutes, seconds = (
+        int(g or 0) for g in match.groups()[1:])
+    try:
+        return sign * timedelta(weeks=weeks, days=days, hours=hours,
+                                minutes=minutes, seconds=seconds)
+    except OverflowError:
+        raise CalendarError(
+            f"iCal duration is unreasonably large: {value!r}") from None
+
+
+def _parse_rrule(value: str) -> tuple[dict | None, list[str]]:  # noqa: PLR0912 — one branch per RRULE part
+    """RRULE subset -> recurrence rule + unsupported parts (reported)."""
+    parts: dict[str, str] = {}
+    for chunk in value.split(";"):
+        if "=" in chunk:
+            key, val = chunk.split("=", 1)
+            parts[key.strip().upper()] = val.strip()
+    freq = parts.get("FREQ", "").lower()
+    if freq not in FREQS:
+        return None, [f"FREQ={parts.get('FREQ', '')}"]
+    try:
+        interval = int(parts.get("INTERVAL") or 1)
+    except ValueError:
+        return None, ["INTERVAL"]
+    if not 1 <= interval <= 366:
+        return None, [f"INTERVAL={interval}"]
+    rule: dict[str, Any] = {"freq": freq, "interval": interval}
+    unsupported = []
+    for key in parts:
+        if key not in ("FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY"):
+            unsupported.append(key)
+    if parts.get("COUNT"):
+        try:
+            count = int(parts["COUNT"])
+        except ValueError:
+            return None, ["COUNT"]
+        if not 1 <= count <= 1000:
+            return None, [f"COUNT={count}"]
+        rule["count"] = count
+    if parts.get("UNTIL"):
+        until = parts["UNTIL"]
+        if re.fullmatch(r"\d{8}", until):
+            rule["until"] = datetime.strptime(until, "%Y%m%d").date().isoformat()
+        elif until.endswith("Z"):
+            dt = datetime.strptime(until, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+            rule["until"] = dt.date().isoformat()
+        else:
+            unsupported.append("UNTIL")
+    if parts.get("BYDAY"):
+        days = []
+        for code in parts["BYDAY"].split(","):
+            code = code.strip().upper()  # noqa: PLW2901 — normalising in place
+            if code in WEEKDAY_CODES and freq == "weekly":
+                days.append(WEEKDAY_CODES.index(code))
+            else:
+                unsupported.append(f"BYDAY={code}")
+        if days:
+            rule["by_weekday"] = sorted(set(days))
+    return rule, unsupported
+
+
+def _parse_ics_property(current: dict, line: str, in_alarm: bool,
+                        unsupported: list[str]) -> None:
+    """One iCal property line into the in-progress event.
+
+    Raises on malformed values; parse_ics marks that one event
+    bad and skips it instead of aborting the whole feed
+    (P9-STRESS)."""
+    name_params, _, value = line.partition(":")
+    bits = name_params.split(";")
+    name = bits[0].strip().upper()
+    params = {}
+    for bit in bits[1:]:
+        if "=" in bit:
+            k, v = bit.split("=", 1)
+            params[k.strip().upper()] = v.strip().strip('"')
+    if in_alarm:
+        if name == "TRIGGER" and value.strip().startswith("-"):
+            try:
+                minutes = int(-_parse_duration(value).total_seconds() // 60)
+                if 0 <= minutes <= MAX_REMINDER_MINUTES:
+                    current["reminder_minutes"].append(minutes)
+            except CalendarError:
+                unsupported.append("TRIGGER")
+        return
+    if name == "UID":
+        current["external_uid"] = value.strip()[:200]
+    elif name == "SUMMARY":
+        current["title"] = _unescape_ics(value)[:200]
+    elif name == "DESCRIPTION":
+        current["description"] = _unescape_ics(value)[:10000]
+    elif name == "LOCATION":
+        current["location"] = _unescape_ics(value)[:200]
+    elif name in ("DTSTART", "DTEND"):
+        dt, tz_name, all_day = _parse_ics_datetime(value, params)
+        current[name.lower()] = dt
+        if name == "DTSTART":
+            current["timezone"] = tz_name
+            current["all_day"] = all_day
+    elif name == "DURATION":
+        current["duration"] = _parse_duration(value)
+    elif name == "RRULE":
+        rule, bad = _parse_rrule(value)
+        current["recurrence"] = rule
+        unsupported.extend(bad)
+    elif name == "EXDATE":
+        for chunk in value.split(","):
+            if chunk.strip():
+                if len(current["exdates"]) >= MAX_EXDATES:
+                    raise CalendarError(
+                        f"event has more than {MAX_EXDATES} EXDATEs")
+                dt, _, _ = _parse_ics_datetime(chunk, params)
+                current["exdates"].append(iso_utc(dt))
+
+
+def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per iCal property
+    """Parse iCalendar text into event payloads + honest skip counts."""
+    if len(text.encode("utf-8", "ignore")) > MAX_ICS_BYTES:
+        raise CalendarError("iCal file is too large (5 MB limit)")
+    # Unfold continuation lines (RFC 5545 §3.1).
+    lines: list[str] = []
+    for raw in re.split(r"\r\n|\n|\r", text):
+        if raw[:1] in (" ", "\t") and lines:
+            lines[-1] += raw[1:]
+        elif raw.strip():
+            lines.append(raw)
+    if "BEGIN:VCALENDAR" not in lines:
+        # P12 milestone: a wrong/malformed file used to import as a
+        # successful zero events. It is not a calendar; say so.
+        raise CalendarError(
+            "That file is not an iCalendar (.ics) file — "
+            "no BEGIN:VCALENDAR was found in it.")
+    events: list[dict] = []
+    skipped = 0
+    unsupported: list[str] = []
+    current: dict | None = None
+    in_alarm = False
+    for line in lines:
+        if line == "BEGIN:VEVENT":
+            current = {"reminder_minutes": [], "exdates": []}
+            continue
+        if line == "END:VEVENT":
+            if current is not None:
+                try:
+                    events.append(_finish_ics_event(current))
+                except (CalendarError, ValueError, KeyError, OverflowError):
+                    skipped += 1
+                if len(events) > MAX_ICS_EVENTS:
+                    # P12-STRESS: this used to break silently — the
+                    # import reported success with the tail dropped,
+                    # and a subscription sync then deleted every
+                    # local event past the cap as "stale". Refuse
+                    # honestly so nothing is half-imported.
+                    raise CalendarError(
+                        f"iCal file has more than {MAX_ICS_EVENTS:,} "
+                        "events; split it into smaller files and "
+                        "import each part.")
+            current = None
+            continue
+        if current is None:
+            continue
+        if line == "BEGIN:VALARM":
+            in_alarm = True
+            continue
+        if line == "END:VALARM":
+            in_alarm = False
+            continue
+        try:
+            _parse_ics_property(current, line, in_alarm, unsupported)
+        except (CalendarError, ValueError, KeyError, OverflowError):
+            current["_bad"] = True
+        continue
+    return {"events": events, "skipped": skipped,
+            "unsupported": sorted(set(unsupported))}
+
+
+def _finish_ics_event(raw: dict) -> dict:
+    if raw.get("_bad"):
+        raise CalendarError("VEVENT with a malformed property")
+    if not raw.get("title") or "dtstart" not in raw:
+        raise CalendarError("VEVENT without SUMMARY/DTSTART")
+    starts: datetime = raw["dtstart"]
+    if "dtend" in raw:
+        ends = raw["dtend"]
+    elif "duration" in raw:
+        ends = starts + raw["duration"]
+    else:
+        ends = starts + timedelta(days=1 if raw.get("all_day") else 0)
+        if ends == starts:
+            ends = starts + timedelta(hours=1)
+    # duration may push ends past datetime.max (P13-STRESS)
+    recurrence = raw.get("recurrence")
+    if recurrence and raw.get("exdates"):
+        recurrence = {**recurrence, "exdates": sorted(set(raw["exdates"]))}
+    return {
+        "title": raw["title"],
+        "description": raw.get("description", ""),
+        "location": raw.get("location", ""),
+        "starts_at": iso_utc(starts),
+        "ends_at": iso_utc(ends),
+        "timezone": raw.get("timezone", "UTC"),
+        "all_day": bool(raw.get("all_day")),
+        "recurrence": recurrence,
+        "reminder_minutes": sorted(set(raw.get("reminder_minutes") or []))[:MAX_REMINDERS],
+        "external_uid": raw.get("external_uid"),
+    }
+
+
+def _fold(line: str) -> str:
+    out = []
+    while len(line.encode()) > 73:
+        cut = 73
+        while len(line[:cut].encode()) > 73:
+            cut -= 1
+        out.append(line[:cut])
+        line = " " + line[cut:]
+    out.append(line)
+    return "\r\n".join(out)
+
+
+def _ics_dt(dt: datetime, tz_name: str, all_day: bool) -> tuple[str, str]:
+    """(property suffix, value) for DTSTART/DTEND."""
+    aware = dt.replace(tzinfo=UTC)
+    if all_day:
+        local = aware.astimezone(zone(tz_name))
+        return ";VALUE=DATE", local.strftime("%Y%m%d")
+    if tz_name and tz_name != "UTC":
+        local = aware.astimezone(zone(tz_name))
+        return f";TZID={tz_name}", local.strftime("%Y%m%dT%H%M%S")
+    return "", aware.strftime("%Y%m%dT%H%M%SZ")
+
+
+def export_ics(events: list[CalendarEvent]) -> str:
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0",
+             "PRODID:-//Sangam//Calendar//EN", "CALSCALE:GREGORIAN"]
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    for ev in events:
+        lines.append("BEGIN:VEVENT")
+        lines.append(f"UID:{ev.external_uid or f'sangam-{ev.id}@sangam'}")
+        lines.append(f"DTSTAMP:{stamp}")
+        suffix, value = _ics_dt(ev.starts_at, ev.timezone, ev.all_day)
+        lines.append(f"DTSTART{suffix}:{value}")
+        suffix, value = _ics_dt(ev.ends_at, ev.timezone, ev.all_day)
+        lines.append(f"DTEND{suffix}:{value}")
+        lines.append(f"SUMMARY:{_escape_ics(ev.title)}")
+        if ev.description:
+            lines.append(f"DESCRIPTION:{_escape_ics(ev.description)}")
+        if ev.location:
+            lines.append(f"LOCATION:{_escape_ics(ev.location)}")
+        rule = _safe_recurrence(ev.recurrence_json)
+        if rule:
+            rrule = f"FREQ={rule['freq'].upper()}"
+            if int(rule.get("interval") or 1) != 1:
+                rrule += f";INTERVAL={rule['interval']}"
+            if rule.get("by_weekday"):
+                rrule += ";BYDAY=" + ",".join(
+                    WEEKDAY_CODES[d] for d in rule["by_weekday"])
+            if rule.get("count"):
+                rrule += f";COUNT={rule['count']}"
+            if rule.get("until"):
+                rrule += ";UNTIL=" + rule["until"].replace("-", "")
+            lines.append(f"RRULE:{rrule}")
+            for exdate in rule.get("exdates") or []:
+                dt = parse_instant(exdate).replace(tzinfo=None)
+                suffix, value = _ics_dt(dt, ev.timezone, ev.all_day)
+                lines.append(f"EXDATE{suffix}:{value}")
+        for offset in _safe_reminders(ev.reminder_minutes_json):
+            lines += ["BEGIN:VALARM", "ACTION:DISPLAY",
+                      f"TRIGGER:-PT{int(offset)}M",
+                      f"DESCRIPTION:{_escape_ics(ev.title)}", "END:VALARM"]
+        lines.append("END:VEVENT")
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(_fold(line) for line in lines) + "\r\n"
+
+
+# ---------------------------------------------------------------------------
+# Import / subscription sync (shared upsert)
+# ---------------------------------------------------------------------------
+
+async def upsert_imported_events(db, user_id: str, payloads: list[dict], *,
+                                 source: str,
+                                 subscription_id: str | None = None) -> dict:
+    """Insert/update by (user, external_uid); uid-less events insert.
+
+    Returns counts. The caller commits.
+    """
+    imported = updated = 0
+    seen_uids: set[str] = set()
+    for payload in payloads:
+        uid = payload.get("external_uid")
+        values = normalise_event_payload(
+            {k: v for k, v in payload.items() if k != "external_uid"})
+        existing = None
+        if uid:
+            seen_uids.add(uid)
+            existing = (await db.execute(select(CalendarEvent).where(
+                CalendarEvent.user_id == user_id,
+                CalendarEvent.external_uid == uid))).scalars().first()
+        if existing is not None:
+            for key, value in values.items():
+                setattr(existing, key, value)
+            existing.source = source
+            existing.subscription_id = subscription_id
+            updated += 1
+        else:
+            db.add(CalendarEvent(
+                user_id=user_id, external_uid=uid, source=source,
+                subscription_id=subscription_id, **values))
+            imported += 1
+    await db.flush()
+    return {"imported": imported, "updated": updated, "seen_uids": seen_uids}
+
+
+async def sync_subscription(db, sub: CalendarSubscription, *,
+                            fetch=None) -> dict:
+    """Fetch + upsert one subscription; stale feed events are removed.
+
+    ``fetch`` is injectable for tests. Never raises: the outcome is
+    recorded on the row (``last_error``) and returned honestly.
+    """
+    from .ingest_url import IngestUrlError, validate_url  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+
+    url = sub.url()
+    if url.lower().startswith("webcal://"):
+        url = "https://" + url[len("webcal://"):]
+    try:
+        validate_url(url)  # SSRF guard: public hosts only, no credentials
+        if fetch is not None:
+            text = await fetch(url)
+        else:
+            text = await _fetch_ics(url)
+        parsed = parse_ics(text)
+        if not parsed["events"]:
+            # P9-STRESS: a 200 HTML error page / empty / truncated
+            # feed parses to zero events; treating that as "delete
+            # everything from this feed" is mass data loss on a
+            # transient glitch. Keep old events, report honestly.
+            existing = (await db.execute(select(CalendarEvent.id).where(
+                CalendarEvent.subscription_id == sub.id).limit(1))
+            ).scalars().first()
+            if existing is not None:
+                raise CalendarError(
+                    "Subscription feed returned no readable events; "
+                    "keeping the previously synced events.")
+        result = await upsert_imported_events(
+            db, sub.user_id, parsed["events"], source="subscription",
+            subscription_id=sub.id)
+        stale = (await db.execute(select(CalendarEvent).where(
+            CalendarEvent.subscription_id == sub.id))).scalars().all()
+        removed = 0
+        for ev in stale:
+            if ev.external_uid and ev.external_uid not in result["seen_uids"]:
+                await db.delete(ev)
+                removed += 1
+        sub.last_synced_at = datetime.now(UTC).replace(tzinfo=None)
+        sub.last_error = None
+        await db.commit()
+        return {"ok": True, "imported": result["imported"],
+                "updated": result["updated"], "removed": removed,
+                "skipped": parsed["skipped"],
+                "unsupported": parsed["unsupported"]}
+    except Exception as exc:  # noqa: BLE001 — recorded, not raised
+        await db.rollback()
+        message = str(exc)[:500] or exc.__class__.__name__
+        if isinstance(exc, IngestUrlError):
+            message = str(exc)
+        sub.last_error = message
+        await db.commit()
+        return {"ok": False, "error": message}
+
+
+async def _fetch_ics(url: str) -> str:
+    from .ingest_url import (  # noqa: PLC0415 — lazy: avoids import cycle
+        BodyTooLarge,
+        pinned_stream,
+        read_capped,
+        resolve_url,
+    )
+    # P15-STRESS: pinned to the validated addresses, not re-resolved.
+    async with pinned_stream(
+            resolve_url(url), "GET",
+            headers={"Accept": "text/calendar"},
+            timeout=15.0) as response:
+        if response.status_code != 200:
+            raise CalendarError(
+                f"Subscription fetch failed with HTTP {response.status_code} "
+                "(redirects are not followed)")
+        try:
+            # P9-BACKEND: streaming cap — the 5 MB limit now bounds
+            # memory during download, not after it.
+            body = await read_capped(response, MAX_ICS_BYTES)
+        except BodyTooLarge:
+            raise CalendarError(
+                "Subscription feed is too large (5 MB limit)") from None
+    return body.decode("utf-8", "replace")
+
+
+async def refresh_stale_subscriptions(db, *, max_age_hours: int = 1) -> int:
+    cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=max_age_hours)
+    rows = (await db.execute(select(CalendarSubscription).where(
+        CalendarSubscription.enabled.is_(True)))).scalars().all()
+    refreshed = 0
+    for sub in rows:
+        if sub.last_synced_at is None or sub.last_synced_at <= cutoff:
+            await sync_subscription(db, sub)
+            refreshed += 1
+    return refreshed
+
+
+def subscription_out(sub: CalendarSubscription) -> dict:
+    return {
+        "id": sub.id,
+        "name": sub.name,
+        "url_host": sub.url_host,
+        "enabled": bool(sub.enabled),
+        "last_synced_at": iso_utc(sub.last_synced_at) if sub.last_synced_at else None,
+        "last_error": sub.last_error,
+        "created_at": iso_utc(sub.created_at) if sub.created_at else None,
+    }
+
+
+def encrypt_subscription_url(url: str) -> bytes:
+    return encrypt_field(url)

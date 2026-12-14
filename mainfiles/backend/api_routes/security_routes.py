@@ -21,6 +21,7 @@ shared router AND registers the security tables with Base.metadata):
   POST   /security/runs/{run_id}/browser/pause
   POST   /security/runs/{run_id}/browser/resume
   GET    /security/runs/{run_id}/browser/barrier
+  GET    /security/runs/{run_id}/browser/judge
   GET    /security/runs/{run_id}/browser/live
   GET    /security/runs/{run_id}/browser/screenshots/{filename}
   GET    /security/runs/{run_id}/downloads
@@ -50,6 +51,21 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from backend.browser_replay import (
+    RecordingError,
+    app_fingerprint,
+    assert_report_honest,
+    build_recording,
+    build_replay_report,
+    compact_report_json,
+    first_failed_step,
+    healed_action_list,
+    load_recording,
+    save_recording,
+    step_results,
+    stop_marker,
+    validate_recording_name,
+)
 from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -63,33 +79,43 @@ from ..browser_agent import (
     BrowserResult,
     build_fill_plan,
     cancel_marker_exists,
+    cancel_marker_path,
     clear_browser_cancel,
     clear_browser_live,
     clear_browser_pause,
     clear_browser_paused,
     clear_browser_progress,
+    clear_browser_secrets,
     clear_cancel_marker,
     clear_pause_marker,
     consequential_action,
     create_cancel_marker,
     create_pause_marker,
     detect_access_barrier,
+    extract_secrets,
     get_browser_live,
     get_browser_paused,
     get_browser_review,
+    get_browser_secrets,
     is_browser_cancel_requested,
     is_browser_pause_requested,
     pause_marker_exists,
+    pause_marker_path,
     plan_hash_for_actions,
     read_browser_progress,
+    redact_actions,
+    redact_secrets_from_results,
+    rehydrate_actions,
     request_browser_cancel,
     request_browser_pause,
     run_browser_actions,
     set_browser_live,
     store_browser_paused,
     store_browser_review,
+    store_browser_secrets,
     validate_actions,
 )
+from ..browser_judge import judge_browser_run
 from ..database import get_db
 from ..jsonutil import loads_or
 from ..security_catalog import (
@@ -158,11 +184,107 @@ class PhaseIn(BaseModel):
 
 class BrowserIn(BaseModel):
     mode: str
-    actions: list[dict] = Field(min_length=1, max_length=50)
+    # P3-42: exactly one of `actions` / `replay_name` (both or neither
+    # is a 422 — enforced in run_browser). `actions` lost its
+    # min_length=1 here so a replay request can omit it; an empty
+    # non-replay list is rejected in run_browser, and the review
+    # endpoint rejects it via validate_actions.
+    actions: list[dict] = Field(default_factory=list, max_length=50)
     # SG-0650/SG-0657 (D-BR-2): the review_id from
     # POST .../browser/review. Required when the action list contains
     # a consequential action; ignored otherwise.
     review_id: str | None = None
+    # P3-17: execution mode — "selector" (CSS selectors, the default)
+    # or "ultrafast" (accessibility-tree role+name addressing via
+    # `a11y` refs on click/type/submit + the `a11y_snapshot` action).
+    execution_mode: str = "selector"
+    # P3-42 (verified-action replay cache): replay a stored recording
+    # instead of supplying actions. `replay_prefix_actions` are setup
+    # steps (e.g. login) executed before the recorded steps and never
+    # recorded; `replay_strict` fails the replay on a stale step
+    # instead of self-healing. `record_as` stores the verified
+    # sequence of THIS run under that name (`record_from` marks where
+    # the recordable flow starts; `record_verify_contains` is the
+    # substring the final extract must contain; `record_fallbacks`
+    # maps recorded-step index -> one fallback locator).
+    replay_name: str | None = None
+    replay_strict: bool = False
+    replay_prefix_actions: list[dict] = Field(default_factory=list,
+                                              max_length=50)
+    record_as: str | None = None
+    record_from: int = 0
+    record_verify_contains: str | None = None
+    record_fallbacks: dict[str, dict] = Field(default_factory=dict)
+
+
+def _consequential_target(consequential: dict) -> str:
+    """Display form of a consequential action's target for audit
+    summaries: the selector, or role/name for an ultrafast (P3-17)
+    a11y-addressed action."""
+    selector = consequential.get("selector")
+    if isinstance(selector, str) and selector:
+        return selector
+    a11y = consequential.get("a11y")
+    if isinstance(a11y, dict):
+        return f"{a11y.get('role') or '?'}/{a11y.get('name') or '?'}"
+    return "?"
+
+
+# ------------------------------------------------- P3-17 post-run judge
+# Shared by the browser POST and resume: build the judge trace from
+# the finished invocation (actions REDACTED — a secret value must
+# never reach the model prompt; screenshot paths are basenames only),
+# run the judge, and shape the audit row. The verdict JSON is kept
+# small enough for the audit row's 2000-char poc_reference: gotchas
+# are dropped from the end until it fits (the verdict stays valid
+# JSON — truncation would corrupt it).
+
+_JUDGE_POC_MAX_CHARS = 1900
+
+
+def _browser_judge_trace(*, mode: str, actions: list[dict],
+                         result: BrowserResult, barrier: dict | None,
+                         downloads: list[dict]) -> dict:
+    return {
+        "mode": mode,
+        "execution_mode": result.execution_mode,
+        "actions": redact_actions(actions),
+        "results": result.results,
+        "screenshot_paths": [Path(p).name for p in result.screenshot_paths],
+        "downloads": [{"filename": d.get("filename"),
+                       "size_bytes": d.get("size_bytes")}
+                      for d in downloads],
+        "barrier": barrier,
+        "cancelled": result.cancelled,
+        "paused": result.paused,
+        "out_of_scope": result.out_of_scope,
+        "out_of_scope_urls": result.out_of_scope_urls,
+    }
+
+
+def _judge_summary(judge: dict) -> str:
+    """One-line human summary of a verdict for the audit row."""
+    if not judge.get("available"):
+        return ("Browser judge unavailable — "
+                f"{judge.get('model_error') or 'no model configured'}")
+    if judge.get("success"):
+        return f"Browser judge: SUCCESS — {judge.get('description') or ''}"[:500]
+    return ("Browser judge: FAILED — "
+            f"{judge.get('failure_reason') or judge.get('description') or ''}")[:500]
+
+
+def _judge_poc_reference(judge: dict) -> str:
+    """Compact verdict JSON that fits the audit row (valid JSON is
+    preserved by dropping gotchas, never by truncating mid-string)."""
+    verdict = {**judge, "gotchas": list(judge.get("gotchas") or [])}
+    encoded = json.dumps(verdict, separators=(",", ":"))
+    while len(encoded) > _JUDGE_POC_MAX_CHARS and verdict["gotchas"]:
+        verdict["gotchas"].pop()
+        encoded = json.dumps(verdict, separators=(",", ":"))
+    if len(encoded) > _JUDGE_POC_MAX_CHARS:
+        verdict["description"] = str(verdict.get("description") or "")[:100]
+        encoded = json.dumps(verdict, separators=(",", ":"))
+    return encoded
 
 
 class ResumeIn(BaseModel):
@@ -691,6 +813,13 @@ async def review_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Dep
         raise HTTPException(status_code=403, detail="Browser security-test is not approved on this run")
     if payload.mode not in ("automation", "security-test"):
         raise HTTPException(status_code=422, detail=f"Unknown browser mode: {payload.mode}")
+    # P3-17: reject an unknown execution mode before anything runs
+    # (validate_actions would also reject it, but only after the
+    # downloads are fetched for non-consequential lists).
+    if payload.execution_mode not in ("selector", "ultrafast"):
+        raise HTTPException(status_code=422, detail=(
+            "Unknown browser execution_mode: "
+            f"{payload.execution_mode!r}; expected 'selector' or 'ultrafast'"))
     patterns = await _patterns(db, user.id)
     if not check_scope(run.target, patterns):
         raise HTTPException(status_code=403, detail="Target is out of scope at browser time")
@@ -705,7 +834,8 @@ async def review_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Dep
                 raise HTTPException(status_code=403,
                                     detail=f"Action {i}: {exc}") from exc
     try:
-        clean = validate_actions(payload.actions, patterns=patterns)
+        clean = validate_actions(payload.actions, patterns=patterns,
+                                 execution_mode=payload.execution_mode)
     except BrowserActionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     plan = build_fill_plan(clean)
@@ -767,22 +897,104 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     A fresh browser POST on a run with a paused session supersedes it
     (the session is cleared up front; a later POST is a new list, not
     a resume — same contract as cancel).
+
+    P3-42 (verified-action replay cache): `replay_name` replays a
+    stored recording instead of caller-supplied actions — zero model
+    calls, the report in the response says which steps replayed,
+    healed, or woke the agent, and `replay_strict` fails instead of
+    self-healing. `record_as` stores this run's verified sequence
+    (judge success, or a final extract containing
+    `record_verify_contains`) as a recording for later replays; a
+    re-record with the same name overwrites the old one.
     """
     run = await _get_run(db, user.id, run_id)
     if run.status != "executed":
         raise HTTPException(status_code=409, detail="Run must be approved/executed before browser use")
-    if payload.mode == "automation" and not run.browser_automation_approved:
+    # P3-42: resolve a replay / record request before the mode gates —
+    # a replay runs under the RECORDING's mode/execution_mode, not the
+    # payload's, and exactly one of `actions` / `replay_name` must be
+    # given. Recordings are validated here (422) so a bad name or an
+    # out-of-range record_from fails before anything runs.
+    recording: dict | None = None
+    replay_prefix: list[dict] = []
+    if payload.replay_name is not None:
+        if payload.actions:
+            raise HTTPException(status_code=422, detail=(
+                "Pass either actions or replay_name, not both"))
+        if payload.record_as is not None:
+            raise HTTPException(status_code=422, detail=(
+                "Cannot record while replaying — replay first, then "
+                "record the fresh run"))
+        try:
+            recording = load_recording(payload.replay_name)
+        except RecordingError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        replay_prefix = list(payload.replay_prefix_actions)
+        if any(isinstance(a, dict) and a.get("action") == "download"
+               for a in replay_prefix):
+            raise HTTPException(status_code=422, detail=(
+                "replay_prefix_actions cannot contain downloads"))
+        payload_mode = recording["mode"]
+        payload_execution_mode = recording["execution_mode"]
+    else:
+        if not payload.actions:
+            raise HTTPException(status_code=422, detail=(
+                "actions must be a non-empty list"))
+        if payload.replay_prefix_actions:
+            raise HTTPException(status_code=422, detail=(
+                "replay_prefix_actions needs replay_name"))
+        if payload.replay_strict:
+            raise HTTPException(status_code=422, detail=(
+                "replay_strict needs replay_name"))
+        payload_mode = payload.mode
+        payload_execution_mode = payload.execution_mode
+    if payload.record_as is not None:
+        try:
+            validate_recording_name(payload.record_as)
+        except RecordingError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if payload.record_from < 0 \
+                or payload.record_from >= len(payload.actions):
+            raise HTTPException(status_code=422, detail=(
+                "record_from is outside the action list"))
+        if any(isinstance(a, dict) and a.get("action") == "download"
+               for a in payload.actions):
+            raise HTTPException(status_code=422, detail=(
+                "A run containing downloads cannot be recorded"))
+        if payload.record_verify_contains is not None \
+                and not payload.record_verify_contains.strip():
+            raise HTTPException(status_code=422, detail=(
+                "record_verify_contains must be a non-empty string"))
+    # The effective list: prefix + recorded steps for a replay, the
+    # caller's list otherwise. Everything below runs on this list.
+    effective_actions: list[dict] = (
+        replay_prefix + [dict(s["action"]) for s in recording["steps"]]
+        if recording is not None else list(payload.actions))
+    if payload_mode == "automation" and not run.browser_automation_approved:
         raise HTTPException(status_code=403, detail="Browser automation is not approved on this run")
-    if payload.mode == "security-test" and not run.browser_security_approved:
+    if payload_mode == "security-test" and not run.browser_security_approved:
         raise HTTPException(status_code=403, detail="Browser security-test is not approved on this run")
-    if payload.mode not in ("automation", "security-test"):
-        raise HTTPException(status_code=422, detail=f"Unknown browser mode: {payload.mode}")
+    if payload_mode not in ("automation", "security-test"):
+        raise HTTPException(status_code=422, detail=f"Unknown browser mode: {payload_mode}")
+    # P3-17: reject an unknown execution mode before anything runs
+    # (validate_actions would also reject it, but only after the
+    # downloads are fetched for non-consequential lists).
+    if payload_execution_mode not in ("selector", "ultrafast"):
+        raise HTTPException(status_code=422, detail=(
+            "Unknown browser execution_mode: "
+            f"{payload_execution_mode!r}; expected 'selector' or 'ultrafast'"))
+    # P3-17: the secrets in this plan (name + value), collected
+    # defensively from the raw actions — malformed entries are ignored
+    # here (validation rejects them before anything runs) and the
+    # values are used only to scrub results and to vault them for a
+    # later resume; they are never logged, audited, or returned.
+    secrets = extract_secrets(effective_actions)
     patterns = await _patterns(db, user.id)
     if not check_scope(run.target, patterns):
         raise HTTPException(status_code=403, detail="Target is out of scope at browser time")
     # SG-0652 authoritative gate: every navigate/download URL is
     # checked before anything runs; the first failure rejects all.
-    for i, action in enumerate(payload.actions):
+    for i, action in enumerate(effective_actions):
         if isinstance(action, dict) and action.get("action") in ("navigate", "download"):
             try:
                 validate_download_url(str(action.get("url") or ""), patterns)
@@ -796,13 +1008,19 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     # BEFORE any download fetch or driver call. Non-consequential
     # lists skip this gate (and the early validation) entirely, so
     # the existing flow for them is unchanged.
-    raw_consequential = [consequential_action(a) for a in payload.actions
+    # P3-42: a replay gates the setup prefix only — the recorded
+    # steps are guaranteed non-consequential (build_recording
+    # refuses them), so reviewing the prefix is the whole gate.
+    gate_actions = (replay_prefix if recording is not None
+                  else effective_actions)
+    raw_consequential = [consequential_action(a) for a in gate_actions
                          if isinstance(a, dict)]
     raw_consequential = [c for c in raw_consequential if c is not None]
     confirmed_consequential: list[dict] = []
     if raw_consequential:
         try:
-            clean_actions = validate_actions(payload.actions, patterns=patterns)
+            clean_actions = validate_actions(gate_actions, patterns=patterns,
+                                             execution_mode=payload_execution_mode)
         except BrowserActionError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         wanted_hash = plan_hash_for_actions(clean_actions)
@@ -842,6 +1060,10 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     clear_pause_marker(profile_dir)
     if get_browser_paused(run.id) is not None:
         clear_browser_paused(run.id)
+        # P3-17: a superseded pause drops its vaulted secrets too —
+        # the abandoned plan's values must not linger for a later
+        # resume to pick up.
+        clear_browser_secrets(run.id)
         db.add(audit_row(
             run.id, user.id, "browser.pause_abandoned",
             "Paused browser run superseded by a new browser run"))
@@ -851,9 +1073,9 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
     # SG-0652: downloads are fetched server-side, never via the driver.
     # Split first so the route knows whether a driver run is needed at
     # all before fetching anything.
-    download_urls = [str(a.get("url") or "") for a in payload.actions
+    download_urls = [str(a.get("url") or "") for a in effective_actions
                      if isinstance(a, dict) and a.get("action") == "download"]
-    driver_actions = [a for a in payload.actions
+    driver_actions = [a for a in effective_actions
                       if not (isinstance(a, dict) and a.get("action") == "download")]
 
     async def _fetch_download(url: str) -> dict:
@@ -875,7 +1097,7 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
         # ever see the run in flight (crawl_job.py is the precedent).
         # run_browser_actions takes no DB session, so off-thread
         # execution is safe here.
-        set_browser_live(run.id, payload.mode)
+        set_browser_live(run.id, payload_mode)
         try:
             # SG-0655: check the flag between download fetches, so a
             # cancel during this phase stops later downloads; files
@@ -903,23 +1125,26 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                 # SG-0655 (D-BR2-4): pause during downloads — the
                 # remainder is the unfetched downloads plus every
                 # driver action (the driver never started).
-                download_actions = [a for a in payload.actions
+                download_actions = [a for a in effective_actions
                                     if isinstance(a, dict)
                                     and a.get("action") == "download"]
                 paused_remaining = (download_actions[len(downloads):]
                                     + driver_actions)
-                result = BrowserResult(mode=payload.mode, results=[],
+                result = BrowserResult(mode=payload_mode, results=[],
                                        screenshot_paths=[], paused=True,
-                                       paused_index=0)
+                                       paused_index=0,
+                                       execution_mode=payload_execution_mode)
             elif cancelled:
                 # SG-0655 pre-start cancel: skip the driver entirely.
-                result = BrowserResult(mode=payload.mode, results=[],
-                                       screenshot_paths=[], cancelled=True)
+                result = BrowserResult(mode=payload_mode, results=[],
+                                       screenshot_paths=[], cancelled=True,
+                                       execution_mode=payload_execution_mode)
             else:
                 try:
                     result = await asyncio.to_thread(
-                        run_browser_actions, payload.mode, driver_actions,
-                        profile_dir, patterns=patterns)
+                        run_browser_actions, payload_mode, driver_actions,
+                        profile_dir, patterns=patterns,
+                        execution_mode=payload_execution_mode)
                 except BrowserActionError as exc:
                     raise HTTPException(status_code=422, detail=str(exc)) from exc
                 except BrowserDriverUnavailable as exc:
@@ -956,7 +1181,7 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
         # the cancel endpoint accepts it, and the flag is checked
         # between fetches (same yield discipline as the driver branch);
         # already-saved files stay saved.
-        set_browser_live(run.id, payload.mode)
+        set_browser_live(run.id, payload_mode)
         try:
             for url in download_urls:
                 await asyncio.sleep(0)
@@ -979,14 +1204,141 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
         if paused:
             # SG-0655 (D-BR2-4): pause during downloads — the
             # remainder is the unfetched downloads.
-            download_actions = [a for a in payload.actions
+            download_actions = [a for a in effective_actions
                                 if isinstance(a, dict)
                                 and a.get("action") == "download"]
             paused_remaining = download_actions[len(downloads):]
-        result = BrowserResult(mode=payload.mode, results=[], screenshot_paths=[],
+        result = BrowserResult(mode=payload_mode, results=[], screenshot_paths=[],
                                cancelled=cancelled, paused=paused,
-                               paused_index=0 if paused else None)
-    db.add(audit_row(run.id, user.id, f"browser.{payload.mode}",
+                               paused_index=0 if paused else None,
+                               execution_mode=payload_execution_mode)
+    # P3-17: scrub secret values out of the results once more before
+    # they reach an audit row or the response. The wrapper already
+    # scrubbed them for the real driver path; this covers an injected
+    # / fake driver that returns them anyway.
+    result.results = redact_secrets_from_results(result.results, secrets)
+    # P3-42: replay heal pass (pass 2) + report inputs. `executed_actions`
+    # is what actually ran (the healed list when pass 2 ran) — the judge
+    # trace below uses it, not the requested list.
+    executed_actions: list[dict] = effective_actions
+    replay_pass1_results: list[dict] | None = None
+    replay_pass2_results: list[dict] | None = None
+    if recording is not None:
+        replay_pass1_results = [
+            dict(r) if isinstance(r, dict) else r for r in result.results]
+        if (not cancelled and not paused and not result.out_of_scope
+                and stop_marker(replay_pass1_results) is None):
+            pass1_steps = step_results(
+                replay_pass1_results, len(replay_prefix),
+                len(recording["steps"]))
+            failed_idx = first_failed_step(step_results=pass1_steps)
+            if (failed_idx is not None and not payload.replay_strict
+                    and isinstance(
+                        recording["steps"][failed_idx].get("fallback"),
+                        dict)):
+                healed_actions: list[dict] | None = None
+                try:
+                    healed_actions = healed_action_list(
+                        prefix_actions=replay_prefix,
+                        steps=recording["steps"], failed_index=failed_idx)
+                except RecordingError:
+                    healed_actions = None
+                if healed_actions is not None:
+                    # A recording never contains downloads, and neither
+                    # does the prefix (validated above) — the healed
+                    # list goes to the driver whole. Pass 2 runs in a
+                    # SCRATCH profile (<profile>/replay-heal), not the
+                    # run's profile: pass 1 already performed the
+                    # setup there (e.g. logged in), so re-running the
+                    # login prefix in the same profile would fail
+                    # spuriously — each hidden login field costs a 15s
+                    # driver timeout and the failures would be
+                    # invisible in the replay report. A clean-room
+                    # re-execution re-runs the setup for real. The
+                    # driver still polls the RUN's own cancel/pause
+                    # markers, and pass-2 screenshots are merged back
+                    # into the run's screenshots dir below.
+                    heal_profile = profile_dir / "replay-heal"
+                    set_browser_live(run.id, payload_mode)
+                    pass2_cancelled = False
+                    pass2_paused = False
+                    try:
+                        pass2 = await asyncio.to_thread(
+                            run_browser_actions, payload_mode,
+                            healed_actions, heal_profile,
+                            patterns=patterns,
+                            execution_mode=payload_execution_mode,
+                            cancel_file=cancel_marker_path(profile_dir),
+                            pause_file=pause_marker_path(profile_dir))
+                        # Same synchronous capture as pass 1: no await
+                        # between the driver returning and this check.
+                        pass2_cancelled = (
+                            pass2.cancelled
+                            or is_browser_cancel_requested(run.id)
+                            or cancel_marker_exists(profile_dir))
+                        pass2_paused = pass2.paused
+                    except BrowserActionError as exc:
+                        raise HTTPException(
+                            status_code=422, detail=str(exc)) from exc
+                    except BrowserDriverUnavailable as exc:
+                        raise HTTPException(
+                            status_code=503, detail=str(exc)) from exc
+                    finally:
+                        clear_browser_live(run.id)
+                        clear_browser_cancel(run.id)
+                        clear_cancel_marker(profile_dir)
+                        clear_browser_pause(run.id)
+                        clear_pause_marker(profile_dir)
+                    pass2.results = redact_secrets_from_results(
+                        pass2.results, secrets)
+                    # Merge pass-2 screenshots into the run's own
+                    # screenshots dir (same basenames overwrite the
+                    # pass-1 shots — the healed run is the one that
+                    # stands) and drop the scratch profile.
+                    import shutil as _shutil
+
+                    try:
+                        heal_shots = heal_profile / "screenshots"
+                        main_shots = profile_dir / "screenshots"
+                        if heal_shots.is_dir():
+                            main_shots.mkdir(parents=True, exist_ok=True)
+                            for shot in heal_shots.iterdir():
+                                if not shot.is_file():
+                                    continue
+                                target = main_shots / shot.name
+                                _shutil.copyfile(shot, target)
+                                for result in pass2.results:
+                                    if isinstance(result, dict) \
+                                            and result.get("screenshot") \
+                                            == str(shot):
+                                        result["screenshot"] = str(target)
+                            pass2.screenshot_paths = [
+                                str(main_shots / Path(p).name)
+                                for p in pass2.screenshot_paths]
+                    except OSError as exc:
+                        # P4-B2 (P2-11): replay results may reference
+                        # screenshots that were never copied — log it
+                        # so a missing-screenshot replay is diagnosable.
+                        import logging as _logging
+
+                        _logging.getLogger(__name__).warning(
+                            "Heal screenshot copy failed: %s", exc)
+                    finally:
+                        _shutil.rmtree(heal_profile, ignore_errors=True)
+                    replay_pass2_results = [
+                        dict(r) if isinstance(r, dict) else r
+                        for r in pass2.results]
+                    result = pass2
+                    cancelled = pass2_cancelled
+                    paused = pass2_paused
+                    executed_actions = healed_actions
+                    if paused:
+                        idx = (pass2.paused_index
+                               if isinstance(pass2.paused_index, int)
+                               else len(healed_actions))
+                        paused_remaining = healed_actions[
+                            max(0, min(idx, len(healed_actions))):]
+    db.add(audit_row(run.id, user.id, f"browser.{payload_mode}",
                      f"Browser actions: {len(result.results)}; "
                      f"screenshots: {', '.join(result.screenshot_paths) or 'none'}"
                      + (f"; downloads: {', '.join(d['filename'] for d in downloads)}"
@@ -1016,23 +1368,34 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
         # SG-0655 (D-BR2-4): hold the remainder for resume — the
         # durable record is the audit row; the session itself is
         # in-process (lost on restart, like the live/cancel flags).
+        # P3-17: store_browser_paused redacts the remaining actions
+        # internally (secret values become `<secret:name>` markers);
+        # the real values go in the vault so resume can still type
+        # them. No vault when the plan holds no secrets.
         store_browser_paused(run.id, {
-            "mode": payload.mode, "remaining_actions": paused_remaining,
+            "mode": payload_mode,
+            "execution_mode": payload_execution_mode,
+            "remaining_actions": paused_remaining,
             "patterns": patterns,
-            "completed": len(payload.actions) - len(paused_remaining),
-            "total": len(payload.actions)})
+            "completed": len(effective_actions) - len(paused_remaining),
+            "total": len(effective_actions)})
+        if secrets:
+            store_browser_secrets(run.id, secrets)
         db.add(audit_row(
             run.id, user.id, "browser.paused",
             f"Browser run paused after "
-            f"{len(payload.actions) - len(paused_remaining)} action(s); "
+            f"{len(effective_actions) - len(paused_remaining)} action(s); "
             f"{len(paused_remaining)} remaining"))
     if confirmed_consequential:
         # SG-0657 (D-BR-2): the executed confirmation, audited per
         # action — purpose + selector only, never filled values.
+        # P3-17: an ultrafast consequential action has no selector;
+        # the audit names its role/name instead.
         db.add(audit_row(
             run.id, user.id, "browser.submit_confirmed",
             "Consequential browser action confirmed by review: "
-            + "; ".join(f"{c['action']} ({c['purpose']}) on {c['selector']}"
+            + "; ".join(f"{c['action']} ({c['purpose']}) on "
+                        f"{_consequential_target(c)}"
                         for c in confirmed_consequential)[:500]))
     # SG-0656: detection-only. A login / CAPTCHA / access-denied barrier
     # stops the run (no auto-retry, no bypass, no login attempt) and is
@@ -1053,6 +1416,92 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
             # summary above is unchanged.
             poc_reference=json.dumps(
                 {"kind": barrier["kind"], "url": barrier_url})))
+    # P3-17: post-run judge. A paused invocation is NOT judged (its
+    # trace is incomplete — the resumed invocation is judged at its
+    # end); a finished or cancelled invocation is. The judge never
+    # raises and never fails this response; the verdict is stored as
+    # a `browser.judged` audit row (verdict JSON in poc_reference)
+    # and carried inline in the response.
+    judge: dict | None = None
+    if not paused:
+        judge = await judge_browser_run(
+            _browser_judge_trace(mode=payload_mode,
+                                 actions=executed_actions,
+                                 result=result, barrier=barrier,
+                                 downloads=downloads),
+            db=db, user_id=user.id)
+        db.add(audit_row(run.id, user.id, "browser.judged",
+                         _judge_summary(judge),
+                         poc_reference=_judge_poc_reference(judge)))
+    # P3-42: replay report + recording. The report is built from the
+    # pass-1 results (and pass-2 when a heal ran) and honesty-checked
+    # before it is stored or returned; the recording is stored only
+    # when the run verified (build_recording enforces the gate) and
+    # never when a barrier / out-of-scope stop fired.
+    replay_report: dict | None = None
+    replay_record: dict | None = None
+    if recording is not None and replay_pass1_results is not None:
+        recorded_actions = [dict(s["action"])
+                            for s in recording["steps"]]
+        current_fp = app_fingerprint(recorded_actions)
+        stored_fp = recording.get("app_fingerprint") or {}
+        fingerprint_changed = (
+            stored_fp.get("targets_hash") != current_fp["targets_hash"]
+            or (stored_fp.get("commit") not in (None, "unknown")
+                and current_fp["commit"] != "unknown"
+                and stored_fp.get("commit") != current_fp["commit"]))
+        replay_report = build_replay_report(
+            recording=recording, prefix_len=len(replay_prefix),
+            pass1_results=replay_pass1_results,
+            pass2_results=replay_pass2_results,
+            strict=payload.replay_strict,
+            fingerprint_changed=fingerprint_changed, model_calls=0)
+        assert_report_honest(replay_report)
+        db.add(audit_row(
+            run.id, user.id, "browser.replayed",
+            f"Replay {recording['name']}: {replay_report['status']} — "
+            f"{replay_report['replayed_count']} replayed, "
+            f"{replay_report['healed_count']} healed, "
+            f"{len(replay_report['needs_agent'])} need the agent; "
+            "0 model calls",
+            poc_reference=compact_report_json(replay_report)))
+    if payload.record_as is not None and not paused and not cancelled:
+        if barrier is not None or result.out_of_scope:
+            replay_record = {
+                "recorded": False, "name": payload.record_as,
+                "reason": ("access barrier detected" if barrier is not None
+                           else "navigation left the approved scope")}
+            db.add(audit_row(
+                run.id, user.id, "browser.replay_not_recorded",
+                f"Replay {payload.record_as} not recorded: "
+                f"{replay_record['reason']}"))
+        else:
+            record_actions = effective_actions[payload.record_from:]
+            record_results = list(result.results)[payload.record_from:]
+            try:
+                new_recording = build_recording(
+                    name=payload.record_as, actions=record_actions,
+                    results=record_results, source_run_id=run.id,
+                    judge=judge,
+                    verify_contains=payload.record_verify_contains,
+                    fallbacks=payload.record_fallbacks,
+                    mode=payload_mode,
+                    execution_mode=payload_execution_mode)
+                save_recording(new_recording)
+                replay_record = {"recorded": True,
+                                 "name": payload.record_as,
+                                 "steps": len(record_actions)}
+                db.add(audit_row(
+                    run.id, user.id, "browser.replay_recorded",
+                    f"Recorded replay {payload.record_as}: "
+                    f"{len(record_actions)} verified step(s)"))
+            except RecordingError as exc:
+                replay_record = {"recorded": False,
+                                 "name": payload.record_as,
+                                 "reason": str(exc)}
+                db.add(audit_row(
+                    run.id, user.id, "browser.replay_not_recorded",
+                    f"Replay {payload.record_as} not recorded: {exc}"[:500]))
     await db.commit()
     # SG-0653 (D-S8): clean browser state out of the run profile now that
     # the audit rows are committed; screenshots/downloads are kept for
@@ -1072,9 +1521,13 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
             "paused": paused,
             "paused_actions_remaining": len(paused_remaining) if paused else 0,
             "barrier": barrier,
+            "judge": judge,
+            "execution_mode": result.execution_mode,
             "stopped": barrier is not None or result.out_of_scope or paused,
             "out_of_scope": result.out_of_scope,
-            "out_of_scope_urls": result.out_of_scope_urls}
+            "out_of_scope_urls": result.out_of_scope_urls,
+            "replay": replay_report,
+            "replay_record": replay_record}
 
 
 @router.post("/security/runs/{run_id}/browser/cancel")
@@ -1185,6 +1638,8 @@ async def resume_browser(run_id: str, payload: ResumeIn,
     if payload.abandon:
         clear_browser_paused(run.id)
         clear_browser_pause(run.id)
+        # P3-17: abandoning drops the vaulted secrets too.
+        clear_browser_secrets(run.id)
         clear_pause_marker(profile_dir)
         try:
             from ..browser_agent import cleanup_browser_profile
@@ -1209,11 +1664,32 @@ async def resume_browser(run_id: str, payload: ResumeIn,
     patterns = await _patterns(db, user.id)
     if not check_scope(run.target, patterns):
         raise HTTPException(status_code=403, detail="Target is out of scope at browser time")
-    remaining = session["remaining_actions"]
+    # P3-17: the paused session stores REDACTED actions (secret values
+    # are `<secret:name>` markers there); rehydrate the real values
+    # from the vault before validating. A secret missing from the
+    # vault (the process restarted since the pause) is a clean 409 —
+    # resume must never type the marker into the page.
+    execution_mode = session.get("execution_mode", "selector")
+    if execution_mode not in ("selector", "ultrafast"):
+        raise HTTPException(status_code=422, detail=(
+            f"Unknown browser execution_mode: {execution_mode!r}"))
+    remaining = rehydrate_actions(session["remaining_actions"],
+                                  get_browser_secrets(run.id))
+    missing_secret = next(
+        (a.get("_secret_missing") for a in remaining
+         if isinstance(a, dict) and a.get("_secret_missing")), None)
+    if missing_secret is not None:
+        raise HTTPException(status_code=409, detail=(
+            f"Paused browser run cannot resume: the secret "
+            f"'{missing_secret}' is no longer available (the server "
+            "restarted since the pause) — re-review the action list "
+            "and run it again instead"))
     try:
-        clean_remaining = (validate_actions(remaining, patterns=patterns)
+        clean_remaining = (validate_actions(remaining, patterns=patterns,
+                                           execution_mode=execution_mode)
                            if remaining else [])
-        clean_queued = (validate_actions(payload.actions, patterns=patterns)
+        clean_queued = (validate_actions(payload.actions, patterns=patterns,
+                                         execution_mode=execution_mode)
                         if payload.actions else [])
     except BrowserActionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1249,10 +1725,17 @@ async def resume_browser(run_id: str, payload: ResumeIn,
                 "review_id"))
     # Consume the session before running: a second pause stores a
     # fresh one, and a fresh browser POST supersedes a stale one.
+    # P3-17: consuming also drops the vault — a second pause stores
+    # its own vault from the combined plan below.
     clear_browser_paused(run.id)
+    clear_browser_secrets(run.id)
     clear_browser_pause(run.id)
     clear_pause_marker(profile_dir)
     clear_browser_progress(profile_dir)
+    # P3-17: the secrets in the resumed plan (rehydrated values from
+    # the vault + any queued secrets), for result scrubbing and for a
+    # second pause's vault.
+    resumed_secrets = extract_secrets(combined)
     download_urls = [str(a.get("url") or "") for a in combined
                      if isinstance(a, dict) and a.get("action") == "download"]
     driver_actions = [a for a in combined
@@ -1284,15 +1767,18 @@ async def resume_browser(run_id: str, payload: ResumeIn,
                                 + driver_actions)
             result = BrowserResult(mode=mode, results=[],
                                    screenshot_paths=[], paused=True,
-                                   paused_index=0)
+                                   paused_index=0,
+                                   execution_mode=execution_mode)
         elif cancelled:
             result = BrowserResult(mode=mode, results=[],
-                                   screenshot_paths=[], cancelled=True)
+                                   screenshot_paths=[], cancelled=True,
+                                   execution_mode=execution_mode)
         elif driver_actions:
             try:
                 result = await asyncio.to_thread(
                     run_browser_actions, mode, driver_actions,
-                    profile_dir, patterns=patterns)
+                    profile_dir, patterns=patterns,
+                    execution_mode=execution_mode)
             except BrowserActionError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             except BrowserDriverUnavailable as exc:
@@ -1313,6 +1799,11 @@ async def resume_browser(run_id: str, payload: ResumeIn,
         clear_cancel_marker(profile_dir)
         clear_browser_pause(run.id)
         clear_pause_marker(profile_dir)
+    # P3-17: scrub secret values out of the results once more before
+    # they reach an audit row or the response (covers an injected /
+    # fake driver that returns them anyway).
+    result.results = redact_secrets_from_results(result.results,
+                                                 resumed_secrets)
     db.add(audit_row(run.id, user.id, "browser.resumed",
                      f"Browser run resumed: {len(clean_remaining)} remaining"
                      f" + {len(clean_queued)} queued action(s); "
@@ -1335,11 +1826,17 @@ async def resume_browser(run_id: str, payload: ResumeIn,
             f"Browser run cancelled after {len(result.results)} action(s); "
             "partial results kept"))
     if paused:
+        # P3-17: store_browser_paused redacts the remaining actions
+        # internally; the resumed plan's secrets go in the vault so
+        # the next resume can still type them.
         store_browser_paused(run.id, {
-            "mode": mode, "remaining_actions": paused_remaining,
+            "mode": mode, "execution_mode": execution_mode,
+            "remaining_actions": paused_remaining,
             "patterns": patterns,
             "completed": len(combined) - len(paused_remaining),
             "total": len(combined)})
+        if resumed_secrets:
+            store_browser_secrets(run.id, resumed_secrets)
         db.add(audit_row(
             run.id, user.id, "browser.paused",
             f"Browser run paused after "
@@ -1349,7 +1846,8 @@ async def resume_browser(run_id: str, payload: ResumeIn,
         db.add(audit_row(
             run.id, user.id, "browser.submit_confirmed",
             "Consequential browser action confirmed by review: "
-            + "; ".join(f"{c['action']} ({c['purpose']}) on {c['selector']}"
+            + "; ".join(f"{c['action']} ({c['purpose']}) on "
+                        f"{_consequential_target(c)}"
                         for c in combined_consequential)[:500]))
     barrier = detect_access_barrier(result.results)
     if barrier is not None:
@@ -1363,6 +1861,18 @@ async def resume_browser(run_id: str, payload: ResumeIn,
             + (f" at {barrier_url[:200]}" if barrier_url else ""),
             poc_reference=json.dumps(
                 {"kind": barrier["kind"], "url": barrier_url})))
+    # P3-17: post-run judge, same contract as the browser POST — a
+    # paused resume is not judged (its trace is incomplete).
+    judge: dict | None = None
+    if not paused:
+        judge = await judge_browser_run(
+            _browser_judge_trace(mode=mode, actions=combined,
+                                 result=result, barrier=barrier,
+                                 downloads=downloads),
+            db=db, user_id=user.id)
+        db.add(audit_row(run.id, user.id, "browser.judged",
+                         _judge_summary(judge),
+                         poc_reference=_judge_poc_reference(judge)))
     await db.commit()
     # A paused resume skips cleanup, like the browser POST — the
     # profile state must survive for the next resume.
@@ -1381,6 +1891,8 @@ async def resume_browser(run_id: str, payload: ResumeIn,
             "paused_actions_remaining": len(paused_remaining) if paused else 0,
             "resumed": True, "abandoned": False,
             "barrier": barrier,
+            "judge": judge,
+            "execution_mode": result.execution_mode,
             "stopped": barrier is not None or result.out_of_scope or paused,
             "out_of_scope": result.out_of_scope,
             "out_of_scope_urls": result.out_of_scope_urls}
@@ -1472,6 +1984,57 @@ async def browser_barrier(run_id: str, db: AsyncSession = Depends(get_db),
         barrier = {"kind": kind or "unknown", "url": url,
                    "detected_at": detected_at}
     return {"run_id": run.id, "barrier": barrier}
+
+
+@router.get("/security/runs/{run_id}/browser/judge")
+async def browser_judge(run_id: str, db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """P3-17: the latest post-run judge verdict for a run, for the
+    Security page run detail.
+
+    Owner-checked via _get_run (404 for another account). Reads the
+    latest `browser.judged` audit row and returns its verdict (from
+    the row's `poc_reference`, written as compact JSON by the browser
+    POST / resume). `{judge: null}` when no browser invocation has
+    been judged on the run yet (e.g. only paused invocations so far).
+    An unparseable reference falls back to an unavailable verdict
+    built from the human summary — the endpoint never 500s on a
+    corrupt row. The verdict is durable (an audit row, not an
+    in-process registry), so it survives a restart. No secret values,
+    no typed text, no page text are ever returned — the verdict
+    carries the trace's redacted actions and counts only.
+    """
+    run = await _get_run(db, user.id, run_id)
+    rows = (await db.execute(
+        select(SecurityAudit)
+        .where(SecurityAudit.run_id == run.id,
+               SecurityAudit.action == "browser.judged")
+        .order_by(desc(SecurityAudit.created_at)).limit(1)
+    )).scalars().all()
+    if not rows:
+        return {"run_id": run.id, "judge": None}
+    row = rows[0]
+    judged_at = (row.created_at.isoformat() if row.created_at else None)
+    judge: dict | None = None
+    try:
+        parsed = json.loads(row.poc_reference or "")
+        if isinstance(parsed, dict) and "available" in parsed:
+            judge = parsed
+    except (ValueError, TypeError):
+        judge = None
+    if judge is None:
+        judge = {
+            "available": False, "model": None, "basis": "unavailable",
+            "success": None, "failure_reason": None,
+            "description": row.summary or "Judge verdict unavailable",
+            "prompt_injection_detected": False,
+            "bot_block_or_captcha_detected": False,
+            "gotchas": [], "signals": {}, "model_error": "unparseable record",
+            "judged_at": judged_at,
+        }
+    else:
+        judge = {**judge, "judged_at": judge.get("judged_at") or judged_at}
+    return {"run_id": run.id, "judge": judge}
 
 
 # ------------------------------------------------- SG-0654 live view

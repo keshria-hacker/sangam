@@ -7,8 +7,15 @@ structured extraction, comparison, report generation, cross-file
 synthesis, and section/page segmentation. Inputs are either an owned
 uploaded file (RAG-visible to the caller) or inline text; over-limit
 input is refused with 422 + a bounded preview (D-DOC-4).
+
+P19-PERF: every engine call runs via ``asyncio.to_thread`` — at the
+2M-char cap these are 0.2–0.7 s of CPU each and previously froze the
+event loop (every other request, streaming included) for the duration.
 """
 from __future__ import annotations
+
+import asyncio
+from typing import NoReturn
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
+from ..contracts import redact_error_message
 from ..database import get_db
 from ..document import truncate_preview
 from ..document_capability import (
@@ -114,8 +122,12 @@ async def _input_text(db: AsyncSession, file_id: str | None, text: str | None,
     return _resolve_text(text), "inline text"
 
 
-def _capability_error(exc: DocumentCapabilityError) -> HTTPException:
-    return HTTPException(status_code=422, detail=str(exc))
+def _capability_error(exc: DocumentCapabilityError) -> NoReturn:
+    # P4-B1 (P2-14): this used to RETURN the HTTPException and every
+    # call site had to remember to raise it — one missed ``raise``
+    # would have served a 200 with the exception serialised. The
+    # helper raises now, so the failure shape cannot be lost.
+    raise HTTPException(status_code=422, detail=redact_error_message(str(exc)))
 
 
 @router.post("/documents/summarize")
@@ -123,9 +135,9 @@ async def summarize_document(payload: SummarizeIn, db: AsyncSession = Depends(ge
                              user=Depends(get_current_user)):
     text, name = await _input_text(db, payload.file_id, payload.text, user.id)
     try:
-        result = summarize(text, payload.style, payload.format)
+        result = await asyncio.to_thread(summarize, text, payload.style, payload.format)
     except DocumentCapabilityError as exc:
-        raise _capability_error(exc) from exc
+        _capability_error(exc)
     return {"source": name, **result}
 
 
@@ -134,9 +146,9 @@ async def extract_structured_document(payload: ExtractIn, db: AsyncSession = Dep
                                       user=Depends(get_current_user)):
     text, name = await _input_text(db, payload.file_id, payload.text, user.id)
     try:
-        result = extract_structured(text, payload.schema)
+        result = await asyncio.to_thread(extract_structured, text, payload.schema)
     except DocumentCapabilityError as exc:
-        raise _capability_error(exc) from exc
+        _capability_error(exc)
     return {"source": name, **result}
 
 
@@ -146,9 +158,11 @@ async def compare_document_pair(payload: CompareIn, db: AsyncSession = Depends(g
     text_a, name_a = await _input_text(db, payload.file_id_a, payload.text_a, user.id)
     text_b, name_b = await _input_text(db, payload.file_id_b, payload.text_b, user.id)
     try:
-        result = compare_documents(text_a, text_b, payload.name_a or name_a, payload.name_b or name_b)
+        result = await asyncio.to_thread(
+            compare_documents, text_a, text_b,
+            payload.name_a or name_a, payload.name_b or name_b)
     except DocumentCapabilityError as exc:
-        raise _capability_error(exc) from exc
+        _capability_error(exc)
     return result
 
 
@@ -160,9 +174,9 @@ async def report_from_documents(payload: ReportIn, db: AsyncSession = Depends(ge
         text, name = await _input_text(db, doc.file_id, doc.text, user.id)
         documents.append({"name": doc.name or name, "text": text})
     try:
-        return build_report(payload.title, documents)
+        return await asyncio.to_thread(build_report, payload.title, documents)
     except DocumentCapabilityError as exc:
-        raise _capability_error(exc) from exc
+        _capability_error(exc)
 
 
 @router.post("/documents/synthesize")
@@ -172,14 +186,15 @@ async def synthesize_from_files(payload: SynthesizeIn, db: AsyncSession = Depend
         raise HTTPException(status_code=422, detail="Provide at least one file_id or inline text.")
     files = []
     for file_id in payload.file_ids:
-        text, name = await _owned_file_text(db, file_id, user.id)
+        # _input_text enforces the size cap the file_id path used to skip.
+        text, name = await _input_text(db, file_id, None, user.id)
         files.append({"name": name, "text": text})
     for item in payload.texts:
         files.append({"name": item.name or "inline text", "text": _resolve_text(item.text)})
     try:
-        return synthesize_across_files(files, payload.question)
+        return await asyncio.to_thread(synthesize_across_files, files, payload.question)
     except DocumentCapabilityError as exc:
-        raise _capability_error(exc) from exc
+        _capability_error(exc)
 
 
 @router.get("/documents/{file_id}/segments")
@@ -198,9 +213,9 @@ async def document_segments(file_id: str, db: AsyncSession = Depends(get_db),
     if not path.exists():
         raise HTTPException(status_code=422, detail="The stored original for this file is missing.")
     try:
-        segments = segment_document(path, record.extension)
+        segments = await asyncio.to_thread(segment_document, path, record.extension)
     except Exception as exc:  # noqa: BLE001 — segmentation must never 500
-        raise HTTPException(status_code=422, detail=f"Could not segment this file: {exc}") from exc
+        raise HTTPException(status_code=422, detail=f"Could not segment this file: {redact_error_message(str(exc))}") from exc
     citations = [format_citation(record.filename, seg["page"], seg["section"]) for seg in segments]
     return {"file_id": file_id, "filename": record.filename, "segments": segments,
             "citations": citations}

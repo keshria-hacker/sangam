@@ -1,86 +1,114 @@
-"""api_routes/devices_routes.py — Batch 6: LAN device pairing + management.
+"""api_routes/devices_routes.py — LAN device pairing + management.
 
-Host routes live on the shared router (main.py mounts it behind
-get_current_user, so the host session — or a device token — is
-required). The claim endpoint lives on the public router: the pairing
-code IS the credential there, and it is rate-limited (5 wrong codes per
-client IP → 15-minute lockout, mirroring the login lockout).
+Batch 6 built the pairing core; P7-2b wires the phone flow end to end:
+the QR encodes a URL (``/pair#s=<128-bit secret>``, fragment never
+reaches the server), the phone presents the secret (or the 6-digit
+code manually) to ``/pairing/request``, and host approval binds to
+that requesting device (name/IP/UA shown on the laptop) — approve is
+refused from ``pending``. Claim is poll-style: 202 waiting / 403
+denied / 200 exactly once, issuing the device token as an HttpOnly
+cookie (never in the JSON body, so JS/XSS cannot read it).
+
+Rate limits count FAILURES only (peek-then-record): waiting polls are
+free (the old claim limit counted polls and locked a correct phone
+out in ~10 s). Per-IP 5 failures/15 min, global 20/15 min across IPs,
+per-pairing 10 failed presentations burn the pairing, claim polls get
+a generous 60/min bucket keyed by pairing.
 
   POST   /devices/pairing/start            host; LAN_ENABLED must be on
-  GET    /devices/pairing                  host; pending/approved list (codes included — host only)
+  GET    /devices/pairing                  host; pairing list (codes host-only)
   GET    /devices/pairing/{pairing_id}     host; status
-  POST   /devices/pairing/{pairing_id}/approve  host
-  POST   /devices/pairing/{pairing_id}/deny     host
-  POST   /devices/pairing/claim            public; {code} -> {token, ...} exactly once
-  GET    /devices                        host; paired devices (never hashes/tokens)
+  POST   /devices/pairing/{pairing_id}/approve  host; only from requested
+  POST   /devices/pairing/{pairing_id}/deny     host; pending/requested
+  POST   /devices/pairing/request          public; {secret|code, device_name}
+  POST   /devices/pairing/claim            public; poll -> cookie once
+  GET    /devices                        host; paired devices
   DELETE /devices/{device_id}            host; revoke one device
   POST   /devices/revoke-all             host; revoke all devices
-  GET    /devices/lan                    host; LAN IPs + binding hints
-  GET    /devices/cert                   host; cert fingerprint / existence
-  POST   /devices/cert/regenerate        host; new cert + revoke-all + expire pairings
+  GET    /devices/lan                    host; LAN IPs + bind/TLS state
+  GET    /devices/discovery              host; mDNS status/peers
+  GET    /devices/cert                   host; cert fingerprint
+  POST   /devices/cert/regenerate        host; new cert + revoke-all
 
-Error honesty for claim (unauthenticated callers must not learn whether
-a code exists): unknown/denied/expired/consumed codes all return the
-same generic failure, EXCEPT a correct-but-still-pending code, which
-returns "waiting for host approval" — the phone needs that distinction
-to keep waiting instead of giving up.
+Error honesty: an unverified secret/code always gets the same generic
+404 (no existence oracle). Only a caller who proved possession of the
+secret/code learns waiting/denied — the phone needs that distinction.
+LAN-off request/claim also fails generically (and LanGateMiddleware
+darkens the whole non-loopback surface before routing).
 """
 from __future__ import annotations
 
-import json
 import secrets
 from datetime import UTC, datetime
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth import _hash_token, _issue_token, get_current_user
+from ..auth import (
+    AUTH_COOKIE_NAME,
+    CSRF_COOKIE_NAME,
+    _hash_token,
+    _issue_csrf_token,
+    _issue_token,
+    get_current_user,
+)
+from ..contracts import redact_error_message
 from ..database import get_db
 from ..lan_pairing import (
     CLAIM_FAIL_LIMIT,
     CLAIM_FAIL_WINDOW_S,
+    CLAIM_GLOBAL_FAIL_LIMIT,
     DEVICE_TOKEN_TTL,
+    PAIRING_BURN_LIMIT,
     PAIRING_START_LIMIT,
     PAIRING_START_WINDOW_S,
     PAIRINGS,
+    POLL_LIMIT,
+    POLL_WINDOW_S,
     PairedDevice,
     PendingPairing,
     Pairing,
     as_aware,
+    bound_host,
     cert_info,
     create_pairing,
     expire_all_pairings,
     find_pairing_by_code,
+    find_pairing_by_secret,
     generate_cert,
+    lan_flags_from_blob,
     lan_ipv4_addresses,
+    tls_serving,
 )
 from ..models import UserPreference
 from ..ratelimit_redis import get_rate_limit_store
 from .common import public_router, router
 
-_GENERIC_CLAIM_FAILURE = "invalid or expired code"
+_GENERIC_FAILURE = "invalid or expired code"
+_LIVE = ("pending", "requested", "approved")
 
 
 class PairingStartIn(BaseModel):
     device_name: str | None = None
 
 
-class ClaimIn(BaseModel):
-    code: str
+class PairingPresentIn(BaseModel):
+    pairing_id: str | None = None
+    secret: str | None = None
+    code: str | None = None
+    device_name: str | None = None
+
+
+async def _lan_flags(db: AsyncSession, user_id: str) -> tuple[bool, bool]:
+    pref = await db.get(UserPreference, user_id)
+    return lan_flags_from_blob(pref.settings_json if pref else None)
 
 
 async def _lan_enabled(db: AsyncSession, user_id: str) -> bool:
-    """LAN mode is opt-in and off by default; the toggle lives in the
-    user's settings blob (key LAN_ENABLED, see settings_schema.js)."""
-    pref = await db.get(UserPreference, user_id)
-    if not pref or not pref.settings_json:
-        return False
-    try:
-        return bool(json.loads(pref.settings_json).get("LAN_ENABLED"))
-    except (ValueError, TypeError):
-        return False
+    return (await _lan_flags(db, user_id))[0]
 
 
 def _client_ip(request: Request) -> str:
@@ -90,39 +118,40 @@ def _client_ip(request: Request) -> str:
 
 
 async def _persist_pairing(db: AsyncSession, pairing: Pairing) -> None:
-    """Write a pairing's status back to its DB row (upsert). A row is
-    only created when the code digits are known — a pairing hydrated
-    from the DB after a restart has code=None and its row already
-    exists, so only its status/expiry are updated."""
+    """Upsert the pairing row (hashes only — never raw code/secret)."""
     row = await db.get(PendingPairing, pairing.pairing_id)
     if row is None:
-        if pairing.code is None:
+        if pairing.code_hash() is None:
             return
         row = PendingPairing(
             pairing_id=pairing.pairing_id,
             user_id=pairing.user_id,
             device_name=pairing.device_name,
-            code_hash=_hash_token(pairing.code),
+            code_hash=pairing.code_hash(),
             status=pairing.status,
             created_at=pairing.created_at,
             expires_at=pairing.expires_at,
+            secret_hash=pairing.secret_hash(),
+            requested_ip=pairing.requested_ip,
+            requested_ua=pairing.requested_ua,
+            failed_attempts=pairing.failed_attempts,
         )
         db.add(row)
     else:
         row.status = pairing.status
         row.device_name = pairing.device_name
         row.expires_at = pairing.expires_at
+        row.secret_hash = pairing.secret_hash() or row.secret_hash
+        row.requested_ip = pairing.requested_ip
+        row.requested_ua = pairing.requested_ua
+        row.failed_attempts = pairing.failed_attempts
     await db.commit()
 
 
-async def _hydrate_pairing(db: AsyncSession, pairing_id: str, user_id: str) -> Pairing | None:
-    """Load one pairing from its DB row into the in-memory cache.
-    Returns None when there is no row or it belongs to another user.
-    The hydrated pairing has code=None (hash-only storage); it can
-    still be approved/denied, and a claim rehydrates it with the
-    presented code."""
+async def _hydrate_pairing(db: AsyncSession, pairing_id: str,
+                           user_id: str | None = None) -> Pairing | None:
     row = await db.get(PendingPairing, pairing_id)
-    if row is None or row.user_id != user_id:
+    if row is None or (user_id is not None and row.user_id != user_id):
         return None
     pairing = Pairing.from_row(row)
     pairing.sweep()
@@ -134,9 +163,6 @@ async def _hydrate_pairing(db: AsyncSession, pairing_id: str, user_id: str) -> P
 
 
 async def _hydrate_pairings_for_user(db: AsyncSession, user_id: str) -> None:
-    """Hydrate every DB pairing for this user that is not already in
-    memory (the restart path). In-memory pairings are authoritative and
-    are never overwritten by their rows."""
     result = await db.execute(
         select(PendingPairing).where(PendingPairing.user_id == user_id)
     )
@@ -152,8 +178,6 @@ async def _hydrate_pairings_for_user(db: AsyncSession, user_id: str) -> None:
 
 
 async def _get_pairing(db: AsyncSession, pairing_id: str, user_id: str) -> Pairing:
-    """Host lookup: in-memory first (authoritative while present), DB
-    hydration on a miss (the post-restart case)."""
     pairing = PAIRINGS.get(pairing_id)
     if pairing is not None:
         if pairing.user_id != user_id:
@@ -168,36 +192,101 @@ async def _get_pairing(db: AsyncSession, pairing_id: str, user_id: str) -> Pairi
     return pairing
 
 
-async def _find_pairing_for_claim(db: AsyncSession, code: str) -> Pairing | None:
-    """Claim lookup: in-memory first (preserves live expiry/approval
-    state), then a DB lookup by code hash (the post-restart case, where
-    the presented code rehydrates the pairing with its digits)."""
-    pairing = find_pairing_by_code(code)
-    if pairing is not None:
-        return pairing
-    row = await db.scalar(
-        select(PendingPairing).where(PendingPairing.code_hash == _hash_token(code))
-    )
-    if row is None:
-        return None
-    pairing = Pairing.from_row(row, code=code)
-    pairing.sweep()
-    PAIRINGS[pairing.pairing_id] = pairing
-    if pairing.status == "expired":
+async def _resolve_presented(
+    db: AsyncSession, payload: PairingPresentIn
+) -> tuple[Pairing | None, bool]:
+    """Find the pairing a phone is presenting for and verify the
+    secret/code. Returns (pairing, verified); pairing may be non-None
+    with verified=False only when addressed by pairing_id (the burn
+    counter's target)."""
+    secret = (payload.secret or "").strip()
+    code = (payload.code or "").strip()
+    if payload.pairing_id:
+        pairing = PAIRINGS.get(payload.pairing_id)
+        if pairing is None:
+            pairing = await _hydrate_pairing(db, payload.pairing_id)
+        if pairing is None:
+            return None, False
+        pairing.sweep()
+        verified = pairing.verify_secret(secret) or pairing.verify_code(code)
+        return pairing, verified
+    if secret:
+        pairing = find_pairing_by_secret(secret)
+        if pairing is None:
+            row = await db.scalar(select(PendingPairing).where(
+                PendingPairing.secret_hash == _hash_token(secret)))
+            if row is not None:
+                pairing = Pairing.from_row(row)
+                pairing.sweep()
+                PAIRINGS[pairing.pairing_id] = pairing
+        return pairing, pairing is not None
+    if code:
+        pairing = find_pairing_by_code(code)
+        if pairing is None:
+            row = await db.scalar(select(PendingPairing).where(
+                PendingPairing.code_hash == _hash_token(code)))
+            if row is not None:
+                pairing = Pairing.from_row(row, code=code)
+                pairing.sweep()
+                PAIRINGS[pairing.pairing_id] = pairing
+        return pairing, pairing is not None
+    return None, False
+
+
+async def _check_failure_budget(store, request: Request) -> None:
+    """Failure-only limiting: peek, never record here. Waiting polls
+    and successes are free; only _record_failure spends budget."""
+    ip = _client_ip(request)
+    if await store.is_limited(f"device_claim_fail:{ip}", CLAIM_FAIL_LIMIT, CLAIM_FAIL_WINDOW_S) \
+            or await store.is_limited("device_claim_fail:global",
+                                      CLAIM_GLOBAL_FAIL_LIMIT, CLAIM_FAIL_WINDOW_S):
+        raise HTTPException(status_code=429,
+                            detail="Too many incorrect pairing codes. Try again later.")
+
+
+async def _record_failure(store, request: Request, db: AsyncSession,
+                          pairing: Pairing | None) -> None:
+    await store.record_hit(f"device_claim_fail:{_client_ip(request)}", CLAIM_FAIL_WINDOW_S)
+    await store.record_hit("device_claim_fail:global", CLAIM_FAIL_WINDOW_S)
+    if pairing is not None and pairing.status in _LIVE:
+        pairing.failed_attempts += 1
+        if pairing.failed_attempts >= PAIRING_BURN_LIMIT:
+            pairing.status = "expired"  # burned: even the right secret dies
         await _persist_pairing(db, pairing)
-    return pairing
 
 
-def _lan_url(request: Request) -> str:
-    """First detected LAN IP + the port the API was reached on (8001
-    fallback). Scheme is http: serving TLS requires restarting uvicorn
-    with the generated cert (see the Devices UI note), which this
-    process cannot know about — so the URL never claims https it is not
-    serving."""
+def _pair_url_base(request: Request) -> str:
     ips = lan_ipv4_addresses()
     port = request.url.port or 8001
     host = ips[0] if ips else "127.0.0.1"
-    return f"http://{host}:{port}"
+    scheme = "https" if tls_serving() else "http"
+    return f"{scheme}://{host}:{port}"
+
+
+async def _present_or_fail(payload: PairingPresentIn, request: Request,
+                           db: AsyncSession) -> Pairing:
+    """Shared request/claim front door: budget peek, verify, LAN check.
+    Raises generic 404 / 429; returns the verified pairing."""
+    store = await get_rate_limit_store()
+    await _check_failure_budget(store, request)
+    pairing, verified = await _resolve_presented(db, payload)
+    if pairing is None or not verified:
+        await _record_failure(store, request, db, pairing)
+        raise HTTPException(status_code=404, detail=_GENERIC_FAILURE)
+    if not await _lan_enabled(db, pairing.user_id):
+        # LAN off: generic failure, no oracle (LanGate already darkens
+        # non-loopback; this covers loopback presentation too).
+        raise HTTPException(status_code=404, detail=_GENERIC_FAILURE)
+    return pairing
+
+
+def _mark_requested(pairing: Pairing, payload: PairingPresentIn, request: Request) -> None:
+    if pairing.status == "pending":
+        pairing.status = "requested"
+    if payload.device_name and payload.device_name.strip():
+        pairing.device_name = payload.device_name.strip()[:200]
+    pairing.requested_ip = _client_ip(request)
+    pairing.requested_ua = (request.headers.get("user-agent") or "")[:512] or None
 
 
 # ---------------------------------------------------------------------------
@@ -205,68 +294,51 @@ def _lan_url(request: Request) -> str:
 # ---------------------------------------------------------------------------
 
 @router.post("/devices/pairing/start")
-async def start_pairing(
-    payload: PairingStartIn,
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user),
-):
+async def start_pairing(payload: PairingStartIn, request: Request,
+                        db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
     if not await _lan_enabled(db, user.id):
-        raise HTTPException(
-            status_code=403,
-            detail="LAN mode is off. Turn it on in Settings → Devices first.",
-        )
+        raise HTTPException(status_code=403,
+                            detail="LAN mode is off. Turn it on in Settings → Devices first.")
     store = await get_rate_limit_store()
     allowed, _ = await store.check_limit(
-        f"device_pairing_start:{user.id}", PAIRING_START_LIMIT, PAIRING_START_WINDOW_S
-    )
+        f"device_pairing_start:{user.id}", PAIRING_START_LIMIT, PAIRING_START_WINDOW_S)
     if not allowed:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many pairings started. Try again in a few minutes.",
-        )
+        raise HTTPException(status_code=429,
+                            detail="Too many pairings started. Try again in a few minutes.")
     pairing = create_pairing(user.id, (payload.device_name or "Phone").strip() or "Phone")
-    # The in-memory uniqueness check in create_pairing cannot see codes
-    # created before a restart (in-memory cache empty, rows still live):
-    # regenerate while the new code's hash collides with a live DB row.
-    result = await db.execute(
-        select(PendingPairing).where(
-            PendingPairing.user_id == user.id,
-            PendingPairing.status.in_(["pending", "approved"]),
-        )
-    )
+    result = await db.execute(select(PendingPairing).where(
+        PendingPairing.user_id == user.id,
+        PendingPairing.status.in_(list(_LIVE))))
     now = datetime.now(UTC)
-    live_hashes = {
-        row.code_hash
-        for row in result.scalars().all()
-        if as_aware(row.expires_at) is None or as_aware(row.expires_at) > now
-    }
+    live_hashes = {row.code_hash for row in result.scalars().all()
+                   if as_aware(row.expires_at) is None or as_aware(row.expires_at) > now}
     while _hash_token(pairing.code) in live_hashes:
         pairing.code = f"{secrets.randbelow(900000) + 100000:06d}"
+        pairing._code_hash = _hash_token(pairing.code)
     await _persist_pairing(db, pairing)
     fingerprint = cert_info()["fingerprint_sha256"] or ""
-    lan_url = _lan_url(request)
-    qr_payload = json.dumps(
-        {"url": lan_url, "code": pairing.code, "fingerprint": fingerprint},
-        separators=(",", ":"),
-    )
+    base = _pair_url_base(request)
+    fragment = f"s={pairing.secret}"
+    if fingerprint:
+        fragment += f"&fp={fingerprint[:12]}"
+    pair_url = f"{base}/pair#{fragment}"
     return {
         "pairing_id": pairing.pairing_id,
         "code": pairing.code,
         "device_name": pairing.device_name,
         "status": pairing.status,
         "expires_at": pairing.expires_at.isoformat(),
-        "lan_url": lan_url,
-        "payload": qr_payload,
+        "lan_url": base,
+        "pair_url": pair_url,
+        "payload": pair_url,  # the QR encodes this URL (was JSON pre-P7-2b)
+        "fingerprint": fingerprint,
+        "tls": tls_serving(),
     }
 
 
 @router.get("/devices/pairing")
 async def list_pairings(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    # Hydrate first: after a restart the pending pairings live only in
-    # the DB until this call. Hydrated rows have code=None (hash-only
-    # storage) — the host sees the pairing and can approve it, but the
-    # digits are not recoverable from the DB.
     await _hydrate_pairings_for_user(db, user.id)
     out = []
     for pairing in sorted(PAIRINGS.values(), key=lambda p: p.created_at, reverse=True):
@@ -274,65 +346,87 @@ async def list_pairings(db: AsyncSession = Depends(get_db), user=Depends(get_cur
             continue
         pairing.sweep()
         row = pairing.public()
-        row["code"] = pairing.code  # host-only endpoint: the host shows its own codes
+        row["code"] = pairing.code  # host-only endpoint
         out.append(row)
     return {"pairings": out}
 
 
 @router.get("/devices/pairing/{pairing_id}")
-async def pairing_status(pairing_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def pairing_status(pairing_id: str, db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
     return (await _get_pairing(db, pairing_id, user.id)).public()
 
 
 @router.post("/devices/pairing/{pairing_id}/approve")
-async def approve_pairing(pairing_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def approve_pairing(pairing_id: str, db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
     pairing = await _get_pairing(db, pairing_id, user.id)
-    if pairing.status != "pending":
-        raise HTTPException(status_code=409, detail=f"Pairing is no longer pending (status: {pairing.status})")
+    if pairing.status != "requested":
+        # Approval binds to the requesting device: from pending there
+        # is nobody to approve yet (the old approve-then-race window).
+        raise HTTPException(
+            status_code=409,
+            detail=f"Pairing is not awaiting approval (status: {pairing.status}). "
+                   "The phone must present the QR/code first.")
     pairing.status = "approved"
     await _persist_pairing(db, pairing)
     return pairing.public()
 
 
 @router.post("/devices/pairing/{pairing_id}/deny")
-async def deny_pairing(pairing_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def deny_pairing(pairing_id: str, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
     pairing = await _get_pairing(db, pairing_id, user.id)
-    if pairing.status != "pending":
-        raise HTTPException(status_code=409, detail=f"Pairing is no longer pending (status: {pairing.status})")
+    if pairing.status not in ("pending", "requested"):
+        raise HTTPException(status_code=409,
+                            detail=f"Pairing can no longer be denied (status: {pairing.status})")
     pairing.status = "denied"
     await _persist_pairing(db, pairing)
     return pairing.public()
 
 
 # ---------------------------------------------------------------------------
-# Claim (public — the code is the credential; rate-limited)
+# Request + claim (public — the secret/code is the credential)
 # ---------------------------------------------------------------------------
 
+@public_router.post("/devices/pairing/request")
+async def request_pairing(payload: PairingPresentIn, request: Request,
+                          db: AsyncSession = Depends(get_db)):
+    pairing = await _present_or_fail(payload, request, db)
+    if pairing.status == "denied":
+        raise HTTPException(status_code=403, detail="pairing_denied")
+    if pairing.status not in _LIVE:
+        raise HTTPException(status_code=404, detail=_GENERIC_FAILURE)
+    _mark_requested(pairing, payload, request)
+    await _persist_pairing(db, pairing)
+    return {"pairing_id": pairing.pairing_id, "status": pairing.status}
+
+
 @public_router.post("/devices/pairing/claim")
-async def claim_pairing(payload: ClaimIn, request: Request, db: AsyncSession = Depends(get_db)):
+async def claim_pairing(payload: PairingPresentIn, request: Request,
+                        response: Response, db: AsyncSession = Depends(get_db)):
+    # Generous poll bucket (separate from failure budget): waiting
+    # polls can never lock the phone out.
     store = await get_rate_limit_store()
-    allowed, _ = await store.check_limit(
-        f"device_claim_fail:{_client_ip(request)}", CLAIM_FAIL_LIMIT, CLAIM_FAIL_WINDOW_S
-    )
+    poll_key = f"device_claim_poll:{payload.pairing_id or _client_ip(request)}"
+    allowed, _ = await store.check_limit(poll_key, POLL_LIMIT, POLL_WINDOW_S)
     if not allowed:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many incorrect pairing codes. Try again later.",
-        )
-    code = (payload.code or "").strip()
-    pairing = await _find_pairing_for_claim(db, code) if code else None
-    if pairing is None:
-        raise HTTPException(status_code=404, detail=_GENERIC_CLAIM_FAILURE)
-    if pairing.status == "pending":
-        # Correct code, host has not approved yet: the phone keeps waiting.
-        raise HTTPException(status_code=403, detail="waiting for host approval")
+        raise HTTPException(status_code=429, detail="Polling too fast. Try again in a minute.")
+    pairing = await _present_or_fail(payload, request, db)
+    if pairing.status == "denied":
+        raise HTTPException(status_code=403, detail="pairing_denied")
+    if pairing.status in ("pending", "requested"):
+        _mark_requested(pairing, payload, request)
+        await _persist_pairing(db, pairing)
+        return JSONResponse(status_code=202,
+                            content={"status": "waiting", "pairing_id": pairing.pairing_id})
     if pairing.status != "approved":
-        # denied / expired / claimed: same generic failure, no leak.
-        # Persist a sweep-to-expired so a restarted process agrees.
         if pairing.status == "expired":
             await _persist_pairing(db, pairing)
-        raise HTTPException(status_code=404, detail=_GENERIC_CLAIM_FAILURE)
-    # Approved + unclaimed + unexpired: consume exactly once.
+        raise HTTPException(status_code=404, detail=_GENERIC_FAILURE)
+    # Approved + unclaimed + unexpired: consume exactly once. The raw
+    # token goes only into an HttpOnly cookie — never the JSON body —
+    # plus the CSRF double-submit cookie cookie-auth requires.
     pairing.status = "claimed"
     await _persist_pairing(db, pairing)
     token = _issue_token()
@@ -350,9 +444,16 @@ async def claim_pairing(payload: ClaimIn, request: Request, db: AsyncSession = D
     db.add(device)
     await db.commit()
     await store.reset_limit(f"device_claim_fail:{_client_ip(request)}")
-    # The raw token is returned here and never again.
+    max_age = int(DEVICE_TOKEN_TTL.total_seconds())
+    secure = tls_serving() or request.url.scheme == "https"
+    response.set_cookie(key=AUTH_COOKIE_NAME, value=token, max_age=max_age,
+                        expires=now + DEVICE_TOKEN_TTL, httponly=True,
+                        secure=secure, samesite="lax", path="/")
+    response.set_cookie(key=CSRF_COOKIE_NAME, value=_issue_csrf_token(),
+                        max_age=max_age, expires=now + DEVICE_TOKEN_TTL,
+                        httponly=False, secure=secure, samesite="strict", path="/")
     return {
-        "token": token,
+        "auth": "cookie",
         "device_id": device.id,
         "device_name": device.device_name,
         "expires_at": device.expires_at.isoformat(),
@@ -377,33 +478,29 @@ def _device_row(device: PairedDevice) -> dict:
 
 @router.get("/devices")
 async def list_devices(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    result = await db.execute(
-        select(PairedDevice)
-        .where(PairedDevice.user_id == user.id)
-        .order_by(PairedDevice.created_at.desc())
-    )
+    result = await db.execute(select(PairedDevice)
+                              .where(PairedDevice.user_id == user.id)
+                              .order_by(PairedDevice.created_at.desc()))
     return {"devices": [_device_row(d) for d in result.scalars().all()]}
 
 
 @router.delete("/devices/{device_id}")
-async def revoke_device(device_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def revoke_device(device_id: str, db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
     device = await db.get(PairedDevice, device_id)
     if device is None or device.user_id != user.id:
         raise HTTPException(status_code=404, detail="Device not found")
     if device.revoked_at is None:
         device.revoked_at = datetime.now(UTC)
         await db.commit()
-    # The token stops working immediately: get_current_user rejects revoked rows.
     return {"ok": True, "device_id": device.id, "revoked": True}
 
 
 @router.post("/devices/revoke-all")
-async def revoke_all_devices(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    result = await db.execute(
-        select(PairedDevice).where(
-            PairedDevice.user_id == user.id, PairedDevice.revoked_at.is_(None)
-        )
-    )
+async def revoke_all_devices(db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    result = await db.execute(select(PairedDevice).where(
+        PairedDevice.user_id == user.id, PairedDevice.revoked_at.is_(None)))
     devices = result.scalars().all()
     now = datetime.now(UTC)
     for device in devices:
@@ -413,36 +510,27 @@ async def revoke_all_devices(db: AsyncSession = Depends(get_db), user=Depends(ge
 
 
 # ---------------------------------------------------------------------------
-# mDNS discovery (Wave-2 infra)
-#
-# Advertisement + peer observation only (see backend/mdns.py): stdlib
-# multicast, TTL=1 so nothing leaves the LAN, and OFF unless LAN mode
-# is enabled. Starting discovery here starts the process-wide
-# advertiser; it stops when LAN is off (the endpoint refuses while
-# off, so a stale advertiser is never started from here). QR re-scan
-# stays the fallback when mDNS listening is unavailable.
+# mDNS discovery
 # ---------------------------------------------------------------------------
 
 @router.get("/devices/discovery")
 async def mdns_discovery(request: Request, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
-    if not await _lan_enabled(db, user.id):
-        raise HTTPException(
-            status_code=403,
-            detail="LAN mode is off. Turn it on in Settings → Devices first.",
-        )
-    from ..lan_pairing import lan_ipv4_addresses as _lan_ips
-    from ..mdns import mdns_status, start_mdns
+    from ..mdns import mdns_status, start_mdns, stop_mdns
 
+    if not await _lan_enabled(db, user.id):
+        stop_mdns()
+        raise HTTPException(status_code=403,
+                            detail="LAN mode is off. Turn it on in Settings → Devices first.")
     port = request.url.port or 8001
-    advertiser = start_mdns(port, enabled=True, ips=_lan_ips())
-    status = mdns_status()
+    start_mdns(port, enabled=True, ips=lan_ipv4_addresses())
     return {
-        **status,
-        "lan_ips": _lan_ips(),
+        **mdns_status(),
+        "lan_ips": lan_ipv4_addresses(),
         "port": port,
-        "fallback": ("QR re-scan in Settings → Devices remains the fallback "
-                     "if no peers appear here."),
+        "hostname": "sangam.local",
+        "fallback": "QR re-scan in Settings → Devices remains the fallback "
+                    "if no peers appear here.",
     }
 
 
@@ -451,13 +539,30 @@ async def mdns_discovery(request: Request, db: AsyncSession = Depends(get_db),
 # ---------------------------------------------------------------------------
 
 @router.get("/devices/lan")
-async def lan_info(request: Request, user=Depends(get_current_user)):
+async def lan_info(request: Request, db: AsyncSession = Depends(get_db),
+                   user=Depends(get_current_user)):
     host_header = (request.headers.get("host") or "").split(":")[0].lower()
+    lan_on, require_tls = await _lan_flags(db, user.id)
+    bound = bound_host()
+    # Three honest states for the Devices UI (P7-2b D2).
+    if not lan_on:
+        state = "off"
+    elif bound == "0.0.0.0":
+        state = "reachable"
+    else:
+        state = "loopback_only"
     return {
         "ips": lan_ipv4_addresses(),
         "port": request.url.port or 8001,
         "loaded_via_loopback": host_header in ("localhost", "127.0.0.1", "::1", ""),
         "host_header": host_header,
+        "lan_enabled": lan_on,
+        "require_tls": require_tls,
+        "bound_host": bound,
+        "tls": tls_serving(),
+        "state": state,
+        "pair_url_base": _pair_url_base(request),
+        "mdns_hostname": "sangam.local",
     }
 
 
@@ -467,39 +572,25 @@ async def get_cert(user=Depends(get_current_user)):
 
 
 @router.post("/devices/cert/regenerate")
-async def regenerate_cert(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def regenerate_cert(db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
     try:
         info = generate_cert()
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
-    # A new certificate invalidates every pairing: a phone that pinned the
-    # old fingerprint must not silently trust the new one.
-    result = await db.execute(
-        select(PairedDevice).where(
-            PairedDevice.user_id == user.id, PairedDevice.revoked_at.is_(None)
-        )
-    )
+        raise HTTPException(status_code=503, detail=redact_error_message(str(exc))) from exc
+    result = await db.execute(select(PairedDevice).where(
+        PairedDevice.user_id == user.id, PairedDevice.revoked_at.is_(None)))
     devices = result.scalars().all()
     now = datetime.now(UTC)
     for device in devices:
         device.revoked_at = now
     await db.commit()
-    # Expire pending pairings in memory AND in the DB. The in-memory
-    # count and the DB count must not double-count the same pairing
-    # (a live pairing exists in both): DB rows whose pairing_id was
-    # already expired in memory are updated but not counted again, so a
-    # later restart cannot resurrect them as pending.
-    live_ids = {
-        pid for pid, p in PAIRINGS.items()
-        if p.user_id == user.id and p.status in ("pending", "approved")
-    }
+    live_ids = {pid for pid, p in PAIRINGS.items()
+                if p.user_id == user.id and p.status in _LIVE}
     pairings_expired = expire_all_pairings()
-    result = await db.execute(
-        select(PendingPairing).where(
-            PendingPairing.user_id == user.id,
-            PendingPairing.status.in_(["pending", "approved"]),
-        )
-    )
+    result = await db.execute(select(PendingPairing).where(
+        PendingPairing.user_id == user.id,
+        PendingPairing.status.in_(list(_LIVE))))
     for row in result.scalars().all():
         row.status = "expired"
         if row.pairing_id not in live_ids:
@@ -512,7 +603,7 @@ async def regenerate_cert(db: AsyncSession = Depends(get_db), user=Depends(get_c
         "warning": (
             "Regenerating the certificate invalidated all pairings: "
             f"{len(devices)} device(s) revoked and {pairings_expired} pending pairing(s) expired. "
-            "Every device must pair again, and the server must be restarted with "
-            "--ssl-certfile/--ssl-keyfile to serve the new certificate."
+            "Every device must pair again. Restart with python start.py --lan "
+            "(TLS is served automatically when a certificate exists; --no-tls overrides)."
         ),
     }

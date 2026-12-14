@@ -1,0 +1,584 @@
+"""
+api_routes/quality_loop_routes.py — Phase 3 P3-63: agent quality loop
+(trace -> score -> dataset -> eval -> improve), ideas only from
+overmind-core/overmind (AGPL-3.0, no code reused, no branding).
+
+Endpoints are owner-scoped (another user's run / dataset / criteria
+id returns 404, never a leak of its existence) and read-only over
+the run history: scoring reads already-stored ``AgentRun`` steps —
+``run_history.finish_run`` is never touched, and no hook into the
+run-completion path is added (scoring is on-demand, after the fact).
+
+A quality dataset is a versioned collection of scored traces; an
+eval task (``eval_routes.py``) is a single evaluation job — the two
+are different objects and are not merged here. Compare-models
+re-scores recorded calls only: no live re-runs, no provider calls.
+"""
+
+from __future__ import annotations
+
+import json
+
+from backend.agent_runtime.tool_registry import AgentToolRegistry
+from backend.auth import get_current_user
+from backend.database import get_db
+from backend.models import AgentRun
+from backend.quality_loop import (
+    QualityCriteria,
+    QualityDataset,
+    QualityMeasurement,
+    build_dataset_entry,
+    compare_models,
+    derive_capability_graph,
+    is_low_scoring,
+    measure_improvement,
+    score_dataset_entries,
+    score_trace,
+    validate_criteria,
+)
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .common import router
+
+_MAX_DATASET_ENTRIES = 500
+_MAX_RUNS_SCORED = 500
+
+
+# ---------------------------------------------------------------------------
+# Inputs
+# ---------------------------------------------------------------------------
+
+
+class CriteriaIn(BaseModel):
+    criteria: list[dict] = Field(min_length=1, max_length=50)
+
+    @field_validator("criteria", mode="before")
+    @classmethod
+    def _check(cls, value):
+        return validate_criteria(value)
+
+
+class DatasetIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    created_from: str = Field(default="", max_length=200)
+
+    @field_validator("name", "created_from", mode="before")
+    @classmethod
+    def _strip(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class CollectIn(BaseModel):
+    max_score: float = Field(default=1.0, ge=0.0, le=1.0)
+    capability: str | None = Field(default=None, max_length=64)
+
+
+class MeasurementIn(BaseModel):
+    dataset_name: str = Field(min_length=1, max_length=120)
+    dataset_version: int = Field(ge=1)
+    label: str = Field(min_length=1, max_length=200)
+    before_criteria: list[dict] = Field(min_length=1, max_length=50)
+    after_criteria: list[dict] = Field(min_length=1, max_length=50)
+
+    @field_validator("dataset_name", "label", mode="before")
+    @classmethod
+    def _strip(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("before_criteria", "after_criteria", mode="before")
+    @classmethod
+    def _check_criteria(cls, value):
+        return validate_criteria(value)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _run_trace(row: AgentRun) -> dict:
+    try:
+        steps = json.loads(row.steps_json or "[]")
+    except (ValueError, TypeError):
+        steps = []
+    if not isinstance(steps, list):
+        steps = []
+    return {
+        "run_id": row.id,
+        "kind": row.kind,
+        "model": row.model,
+        "status": row.status,
+        "tokens": row.tokens or 0,
+        "cost_usd": row.cost_usd or 0.0,
+        "steps": steps,
+        "title": row.title,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+def _criteria_out(row: QualityCriteria) -> dict:
+    return {
+        "id": row.id,
+        "capability": row.capability,
+        "version": row.version,
+        "criteria": json.loads(row.criteria_json or "[]"),
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+def _dataset_out(row: QualityDataset) -> dict:
+    entries = json.loads(row.entries_json or "[]")
+    return {
+        "id": row.id,
+        "name": row.name,
+        "version": row.version,
+        "entry_count": len(entries),
+        "entries": entries,
+        "created_from": row.created_from,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+def _measurement_out(row: QualityMeasurement) -> dict:
+    return {
+        "id": row.id,
+        "dataset_name": row.dataset_name,
+        "dataset_version": row.dataset_version,
+        "label": row.label,
+        "before": json.loads(row.before_json or "{}"),
+        "after": json.loads(row.after_json or "{}"),
+        "delta": row.delta,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+async def _latest_criteria(
+    db: AsyncSession, user_id: str, capability: str
+) -> QualityCriteria | None:
+    rows = (
+        (
+            await db.execute(
+                select(QualityCriteria)
+                .where(QualityCriteria.user_id == user_id, QualityCriteria.capability == capability)
+                .order_by(desc(QualityCriteria.version))
+                .limit(1)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return rows[0] if rows else None
+
+
+async def _latest_dataset(db: AsyncSession, user_id: str, name: str) -> QualityDataset | None:
+    rows = (
+        (
+            await db.execute(
+                select(QualityDataset)
+                .where(QualityDataset.user_id == user_id, QualityDataset.name == name)
+                .order_by(desc(QualityDataset.version))
+                .limit(1)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return rows[0] if rows else None
+
+
+async def _pinned_dataset(
+    db: AsyncSession, user_id: str, name: str, version: int
+) -> QualityDataset:
+    rows = (
+        (
+            await db.execute(
+                select(QualityDataset).where(
+                    QualityDataset.user_id == user_id,
+                    QualityDataset.name == name,
+                    QualityDataset.version == version,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Dataset version not found")
+    return rows[0]
+
+
+# ---------------------------------------------------------------------------
+# (a) Capability graph — derived from recorded runs, never hand-authored
+# ---------------------------------------------------------------------------
+
+
+@router.get("/quality-loop/capabilities")
+async def list_capabilities(
+    kind: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """The per-user capability graph, derived deterministically from
+    the user's recorded runs. A capability with no supporting traces
+    is never shown. ``AgentRun`` carries no project column, so the
+    graph is scoped by owner (and optionally run kind), not project.
+    """
+    query = (
+        select(AgentRun)
+        .where(AgentRun.user_id == user.id)
+        .order_by(desc(AgentRun.created_at))
+        .limit(_MAX_RUNS_SCORED)
+    )
+    if kind:
+        query = query.where(AgentRun.kind == kind)
+    rows = (await db.execute(query)).scalars().all()
+    return derive_capability_graph([_run_trace(r) for r in rows])
+
+
+# ---------------------------------------------------------------------------
+# (b) Per-capability criteria + trace scoring
+# ---------------------------------------------------------------------------
+
+
+@router.post("/quality-loop/capabilities/{capability}/criteria", status_code=201)
+async def set_criteria(
+    capability: str,
+    payload: CriteriaIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Define (or redefine) the eval criteria for one capability.
+    Every change creates a new version; old versions are kept so a
+    score's basis stays recoverable."""
+    latest = await _latest_criteria(db, user.id, capability)
+    version = (latest.version + 1) if latest else 1
+    row = QualityCriteria(
+        user_id=user.id,
+        capability=capability,
+        version=version,
+        criteria_json=json.dumps(payload.criteria),
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"criteria": _criteria_out(row)}
+
+
+@router.get("/quality-loop/capabilities/{capability}/criteria")
+async def get_criteria(
+    capability: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """The latest criteria for a capability, or an honest
+    ``defined: False`` — scoring without criteria is never invented."""
+    latest = await _latest_criteria(db, user.id, capability)
+    if latest is None:
+        return {"capability": capability, "defined": False, "criteria": [], "version": 0}
+    out = _criteria_out(latest)
+    out["defined"] = True
+    return out
+
+
+@router.get("/quality-loop/runs/{run_id}/score")
+async def score_run(
+    run_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Score one finished run's trace against its capability's latest
+    criteria. A running run scores nothing (its trace is not final);
+    a capability with no criteria returns ``scored: False`` with the
+    reason, never an invented score."""
+    row = await db.get(AgentRun, run_id)
+    if row is None or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if row.status == "running":
+        raise HTTPException(status_code=409, detail="Run has not finished; its trace is not final")
+    trace = _run_trace(row)
+    criteria_row = await _latest_criteria(db, user.id, row.kind)
+    if criteria_row is None:
+        return {
+            "scored": False,
+            "run_id": run_id,
+            "capability": row.kind,
+            "reason": f"No eval criteria defined for capability {row.kind!r}",
+        }
+    criteria = json.loads(criteria_row.criteria_json or "[]")
+    scored = score_trace(trace, criteria, row.kind, criteria_row.version)
+    scored["scored"] = True
+    scored["run_id"] = run_id
+    return scored
+
+
+# ---------------------------------------------------------------------------
+# (c) Versioned eval dataset
+# ---------------------------------------------------------------------------
+
+
+@router.post("/quality-loop/datasets", status_code=201)
+async def create_dataset(
+    payload: DatasetIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Create a dataset at version 1 (empty). Appends come from
+    ``collect``; a version is never mutated after creation."""
+    existing = await _latest_dataset(db, user.id, payload.name)
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="A dataset with that name already exists")
+    row = QualityDataset(
+        user_id=user.id,
+        name=payload.name,
+        version=1,
+        entries_json="[]",
+        created_from=payload.created_from or "manual",
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"dataset": _dataset_out(row)}
+
+
+@router.get("/quality-loop/datasets")
+async def list_datasets(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Latest version of each of the user's datasets."""
+    rows = (
+        (
+            await db.execute(
+                select(QualityDataset)
+                .where(QualityDataset.user_id == user.id)
+                .order_by(desc(QualityDataset.created_at))
+                .limit(200)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    latest: dict[str, QualityDataset] = {}
+    for row in rows:
+        if row.name not in latest or row.version > latest[row.name].version:
+            latest[row.name] = row
+    return {"datasets": [_dataset_out(r) for r in latest.values()]}
+
+
+@router.post("/quality-loop/datasets/{name}/collect")
+async def collect_into_dataset(
+    name: str,
+    payload: CollectIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Append failed/low-scoring finished traces into a dataset as a
+    NEW version (old versions are never mutated). Entries are
+    redacted on the way in; already-collected traces are not
+    duplicated. Creates no new version when nothing new qualifies.
+    """
+    latest = await _latest_dataset(db, user.id, name)
+    if latest is None:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    entries = json.loads(latest.entries_json or "[]")
+    seen = {e.get("trace_ref") for e in entries}
+    query = (
+        select(AgentRun)
+        .where(AgentRun.user_id == user.id, AgentRun.status != "running")
+        .order_by(desc(AgentRun.created_at))
+        .limit(_MAX_RUNS_SCORED)
+    )
+    if payload.capability:
+        query = query.where(AgentRun.kind == payload.capability)
+    rows = (await db.execute(query)).scalars().all()
+    added: list[dict] = []
+    for row in rows:
+        if row.id in seen or len(entries) + len(added) >= _MAX_DATASET_ENTRIES:
+            continue
+        trace = _run_trace(row)
+        criteria_row = await _latest_criteria(db, user.id, row.kind)
+        if criteria_row is None:
+            continue
+        criteria = json.loads(criteria_row.criteria_json or "[]")
+        scored = score_trace(trace, criteria, row.kind, criteria_row.version)
+        # A trace qualifies when it is low-scoring (any check failed
+        # or the run itself failed); max_score only narrows further
+        # (default 1.0 = no narrowing beyond low-scoring).
+        if not is_low_scoring(trace, scored):
+            continue
+        if scored["score"] > payload.max_score:
+            continue
+        added.append(build_dataset_entry(trace, scored))
+    if not added:
+        return {
+            "dataset": _dataset_out(latest),
+            "added": 0,
+            "version": latest.version,
+            "note": "no new low-scoring traces",
+        }
+    new_row = QualityDataset(
+        user_id=user.id,
+        name=name,
+        version=latest.version + 1,
+        entries_json=json.dumps(entries + added),
+        created_from="collect:low-scoring",
+    )
+    db.add(new_row)
+    await db.commit()
+    await db.refresh(new_row)
+    return {"dataset": _dataset_out(new_row), "added": len(added), "version": new_row.version}
+
+
+@router.get("/quality-loop/datasets/{name}/versions/{version}")
+async def get_dataset_version(
+    name: str,
+    version: int,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Read one pinned dataset version (immutable — a version row is
+    never written after creation)."""
+    row = await _pinned_dataset(db, user.id, name, version)
+    return {"dataset": _dataset_out(row)}
+
+
+@router.post("/quality-loop/datasets/{name}/versions/{version}/score")
+async def score_dataset_version(
+    name: str,
+    version: int,
+    payload: CriteriaIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Re-score a pinned dataset version against supplied criteria —
+    the measurement primitive. No live run, no provider call."""
+    row = await _pinned_dataset(db, user.id, name, version)
+    entries = json.loads(row.entries_json or "[]")
+    aggregate = score_dataset_entries(entries, payload.criteria, name, 1)
+    return {
+        "dataset_name": name,
+        "dataset_version": version,
+        "capability": name,
+        "aggregate": aggregate,
+    }
+
+
+# ---------------------------------------------------------------------------
+# (d) Compare-models — re-scoring recorded calls only
+# ---------------------------------------------------------------------------
+
+
+@router.get("/quality-loop/compare-models")
+async def compare_models_view(
+    dataset: str,
+    version: int,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """For a pinned dataset version, show the same recorded calls
+    re-scored per provider/model from their recorded labels. Calls
+    with no recorded label are counted under ``unlabelled`` and
+    excluded from the per-model table — never guessed."""
+    row = await _pinned_dataset(db, user.id, dataset, version)
+    entries = json.loads(row.entries_json or "[]")
+    result = compare_models(entries)
+    result["dataset_name"] = dataset
+    result["dataset_version"] = version
+    return result
+
+
+# ---------------------------------------------------------------------------
+# (e) Improve measurement — before/after on the pinned version
+# ---------------------------------------------------------------------------
+
+
+@router.post("/quality-loop/measurements", status_code=201)
+async def record_measurement(
+    payload: MeasurementIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Record a prompt/template change's before-score and after-score
+    on one pinned dataset version. Both aggregates are computed here
+    by re-scoring that version (before criteria, then after criteria),
+    so the stored numbers and the pinned version always agree. No
+    automatic prompt rewriting — measurement only, the human decides.
+    """
+    row = await _pinned_dataset(db, user.id, payload.dataset_name, payload.dataset_version)
+    entries = json.loads(row.entries_json or "[]")
+    if not entries:
+        raise HTTPException(
+            status_code=409, detail="Cannot measure against an empty dataset version"
+        )
+    before = score_dataset_entries(entries, payload.before_criteria, payload.dataset_name, 1)
+    after = score_dataset_entries(entries, payload.after_criteria, payload.dataset_name, 1)
+    result = measure_improvement(
+        before, after, payload.dataset_name, payload.dataset_version, payload.label
+    )
+    record = QualityMeasurement(
+        user_id=user.id,
+        dataset_name=payload.dataset_name,
+        dataset_version=payload.dataset_version,
+        label=payload.label,
+        before_json=json.dumps(before),
+        after_json=json.dumps(after),
+        delta=result["delta"],
+    )
+    db.add(record)
+    await db.commit()
+    await db.refresh(record)
+    return {"measurement": _measurement_out(record), **result}
+
+
+@router.get("/quality-loop/measurements")
+async def list_measurements(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """All recorded before/after measurements, newest first — each
+    with the dataset version it was measured against."""
+    rows = (
+        (
+            await db.execute(
+                select(QualityMeasurement)
+                .where(QualityMeasurement.user_id == user.id)
+                .order_by(desc(QualityMeasurement.created_at))
+                .limit(200)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {"measurements": [_measurement_out(r) for r in rows]}
+
+
+# ---------------------------------------------------------------------------
+# D-P63-6 — tool cost tiers (destructiveness was already declared)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/quality-loop/tools/costs")
+async def tool_costs(user=Depends(get_current_user)):
+    """Cost tier + destructiveness per registered tool.
+
+    Destructiveness was already declared in the tree
+    (``ToolDefinition.safety_level`` safe/caution/destructive, plus
+    ``read_only`` / ``requires_confirmation``); this batch added only
+    the missing cost tier (``free`` / ``compute`` / ``llm`` / ``gpu``)
+    to ``ToolDefinition``. Defaults are ``free`` + the tool's own
+    declared safety level — never guessed per tool.
+    """
+    registry = AgentToolRegistry()
+    tools = []
+    for name in sorted(registry.names()):
+        tools.append(
+            {
+                "name": name,
+                "cost_tier": registry.tool_cost_tier(name),
+                "safety_level": registry.tool_safety_level(name),
+            }
+        )
+    return {"tools": tools}

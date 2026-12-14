@@ -10,7 +10,7 @@ import json
 from collections.abc import Iterator
 from typing import Literal
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +30,8 @@ from ..memory import (
     recall,
     save_memory,
 )
-from ..memory.store import memory_export_pages, update_memory
+from ..memory.entities import prune_entity_links_for_memory
+from ..memory.store import list_memories_page, memory_export_pages, update_memory
 from .common import router
 from .memory_access import require_visible_memory, visible_memory_filters
 
@@ -41,6 +42,13 @@ class MemoryIn(BaseModel):
     importance: float | None = Field(default=None, ge=0.0, le=1.0)
     room: str = Field(default="default", max_length=64)
     drawer: str = Field(default="general", max_length=64)
+    # P8-MEM-1: scope is a privacy boundary. project scope requires
+    # project_id of a project the caller owns (validated in route).
+    scope: Literal["personal", "project", "chat"] = "personal"
+    project_id: str = Field(default="", max_length=32)
+    chat_id: str = Field(default="", max_length=32)
+    valid_from: str = Field(default="", max_length=40)
+    valid_until: str = Field(default="", max_length=40)
 
 
 class MemoryOut(BaseModel):
@@ -54,6 +62,14 @@ class MemoryOut(BaseModel):
     score: float | None = None
     room: str = "default"
     drawer: str = "general"
+    scope: str = "personal"
+    project_id: str = ""
+    status: str = "active"
+    source_quote: str = ""
+    origin: str = "legacy"
+    confidence: float = 0.0
+    valid_from: str = ""
+    valid_until: str = ""
 
     @classmethod
     def from_record(cls, record: MemoryRecord, with_score: bool = False) -> "MemoryOut":
@@ -68,42 +84,156 @@ class MemoryOut(BaseModel):
             score=round(record.score, 4) if with_score else None,
             room=record.room,
             drawer=record.drawer,
+            scope=record.scope,
+            project_id=record.project_id,
+            status=record.status,
+            source_quote=record.source_quote,
+            origin=record.origin,
+            confidence=round(record.confidence, 3),
+            valid_from=record.valid_from,
+            valid_until=record.valid_until,
         )
 
 
 @router.get("/memory", response_model=list[MemoryOut])
 async def search_memories(
+    response: Response,
     q: str = "",
     kind: Literal["episodic", "semantic", "procedural"] | None = None,
     limit: int = 20,
+    offset: int = 0,
+    scope_filter: Literal["personal", "project", "chat", "all"] = Query(
+        default="all", alias="scope"),
+    project_id: str = "",
+    status: Literal["active", "pending", "rejected"] | None = None,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Search memories (q) or list recent ones. Ranked best-first on search."""
+    """Search memories (q) or list recent ones. Ranked best-first on search.
+
+    P16-LEFTOVERS: ``offset`` pages both paths (Settings showed only
+    the first 30). The list shape is unchanged for existing callers;
+    paging truth rides in headers — ``X-Sangam-Total`` (exact on the
+    list path; a ranked search has no honest total, so it is absent
+    there) and ``X-Sangam-Has-More``.
+    """
+    if offset < 0:
+        raise HTTPException(status_code=422,
+                            detail="offset must not be negative")
     limit = min(max(1, limit), 100)
     kinds = [MemoryKind(kind)] if kind else None
     scope = await visible_memory_filters(db, user.id)
     if q.strip():
-        records = await recall(q, top_k=limit, kinds=kinds, touch=False, **scope)
+        # Management search sees every scope the caller owns when
+        # scope=all (default): recall per scope and merge by score.
+        # Fetch one past the page to know has_more; a status filter
+        # post-filters, so widen the fetch until the page fills or
+        # recall stops returning more (bounded).
+        # P17-PERF: scope=all used to recall personal+project+chat
+        # per page. With no project_id the project recall provably
+        # returns [] (memory_in_scope requires the id), and with no
+        # context chat the chat recall returns exactly the personal
+        # candidate set (chat records need their chat_id; personal
+        # records pass both) — same merged ranking, 3 recalls -> 1
+        # (2 when a project is named). Explicit scopes unchanged.
+        if scope_filter == "all":
+            wanted = ["personal"] + (["project"] if project_id else [])
+        else:
+            wanted = [scope_filter]
+        fetch_k = offset + limit + 1
+        while True:
+            merged: list[MemoryRecord] = []
+            saturated = False
+            for one in wanted:
+                found = await recall(
+                    q, top_k=fetch_k, kinds=kinds, touch=False, scope=one,
+                    project_id=project_id,
+                    include_pending=status in (None, "pending"), **scope)
+                saturated = saturated or len(found) >= fetch_k
+                merged += found
+            merged.sort(key=lambda r: (r.score, r.id), reverse=True)
+            seen: set[str] = set()
+            ranked = []
+            for record in merged:
+                if record.id not in seen:
+                    seen.add(record.id)
+                    ranked.append(record)
+            if status is not None:
+                ranked = [r for r in ranked if r.status == status]
+            if (len(ranked) > offset + limit or not saturated
+                    or fetch_k >= 1000):
+                break
+            fetch_k = min(1000, fetch_k * 2)
+        records = ranked[offset:offset + limit]
+        response.headers["X-Sangam-Has-More"] = (
+            "true" if len(ranked) > offset + limit else "false")
         return [MemoryOut.from_record(r, with_score=True) for r in records]
-    records = await list_memories(kind=MemoryKind(kind) if kind else None, limit=limit, **scope)
+    records, total = await list_memories_page(
+        kind=MemoryKind(kind) if kind else None, limit=limit,
+        offset=offset,
+        scope=None if scope_filter == "all" else scope_filter,
+        project_id=project_id or None, status=status, **scope)
+    response.headers["X-Sangam-Total"] = str(total)
+    response.headers["X-Sangam-Has-More"] = (
+        "true" if offset + len(records) < total else "false")
     return [MemoryOut.from_record(r) for r in records]
 
 
 @router.post("/memory", response_model=MemoryOut, status_code=201)
-async def create_memory(payload: MemoryIn, user=Depends(get_current_user)):
-    """Explicitly save a memory (the user telling Sangam to remember)."""
+async def create_memory(payload: MemoryIn, db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """Explicitly save a memory (the user telling Sangam to remember).
+
+    P8-MEM-1: the defense scan now runs here too (it was bypassed) —
+    a secret-shaped paste is refused with the pattern names, PII is
+    stored redacted. Project scope requires owning the project.
+    """
+    from ..memory.defense import scan_text
+
+    scan = scan_text(payload.content)
+    if scan["action"] == "block":
+        raise HTTPException(status_code=422, detail={
+            "code": "memory_defense_block",
+            "message": "This looks like a secret, so it was not saved.",
+            "patterns": [f["pattern"] for f in scan["findings"]],
+        })
+    if payload.scope == "project":
+        from sqlalchemy import select as _select
+
+        from ..models import Project
+
+        owned = await db.scalar(_select(Project.id).where(
+            Project.id == payload.project_id, Project.user_id == user.id))
+        if not owned:
+            raise HTTPException(status_code=404, detail="Project not found")
+    if payload.scope == "chat" and not payload.chat_id:
+        raise HTTPException(status_code=422,
+                            detail="chat scope needs a chat_id")
     record = await save_memory(
-        payload.content,
+        scan["redacted_text"],
         user_id=user.id,
         kind=MemoryKind(payload.kind),
         importance=payload.importance if payload.importance is not None else 0.9,
         room=payload.room,
         drawer=payload.drawer,
+        scope=payload.scope,
+        project_id=payload.project_id,
+        chat_id=payload.chat_id,
+        origin="manual",
+        source_quote=scan["redacted_text"],
+        valid_from=payload.valid_from,
+        valid_until=payload.valid_until,
     )
     if record is None:
         raise HTTPException(status_code=500, detail="Could not save memory")
     return MemoryOut.from_record(record)
+
+
+def _export_str(record: MemoryRecord, field: str, default: str = "") -> str:
+    """Export fields are always JSON strings; a record missing a
+    newer field (legacy/mock) exports its default, never a 500."""
+    value = getattr(record, field, default)
+    return value if isinstance(value, str) else default
 
 
 def _memory_export_row(record: MemoryRecord) -> dict:
@@ -121,6 +251,13 @@ def _memory_export_row(record: MemoryRecord) -> dict:
         # owner id ("" for a legacy row). No owner identity
         # (email/name) is ever exported.
         "user_id": record.user_id,
+        "scope": _export_str(record, "scope", "personal"),
+        "project_id": _export_str(record, "project_id", ""),
+        "status": _export_str(record, "status", "active"),
+        "source_quote": _export_str(record, "source_quote", ""),
+        "origin": _export_str(record, "origin", ""),
+        "valid_from": _export_str(record, "valid_from", ""),
+        "valid_until": _export_str(record, "valid_until", ""),
     }
 
 
@@ -187,6 +324,11 @@ class MemoryImportRow(BaseModel):
     drawer: str = Field(default="general", max_length=64)
     # Opaque owner id from the export row; "" or absent = legacy.
     user_id: str = Field(default="", max_length=32)
+    scope: Literal["personal", "project", "chat"] = "personal"
+    project_id: str = Field(default="", max_length=32)
+    source_quote: str = Field(default="", max_length=500)
+    valid_from: str = Field(default="", max_length=40)
+    valid_until: str = Field(default="", max_length=40)
 
 
 @router.post("/memory/import", status_code=201)
@@ -218,6 +360,21 @@ async def import_memories(payload: list[MemoryImportRow],
     imported: list[str] = []
     legacy_count = 0
     for row in payload:
+        # Project scope only restores into a project the importer
+        # owns; otherwise it honestly lands as personal.
+        restore_scope, restore_project = row.scope, row.project_id
+        if restore_scope == "project":
+            from sqlalchemy import select as _select
+
+            from ..models import Project
+
+            owned = await db.scalar(_select(Project.id).where(
+                Project.id == restore_project,
+                Project.user_id == user.id)) if restore_project else None
+            if not owned:
+                restore_scope, restore_project = "personal", ""
+        if restore_scope == "chat":
+            restore_scope = "personal"  # chat ids never re-link on import
         record = await save_memory(
             row.content,
             user_id=row.user_id,
@@ -225,6 +382,13 @@ async def import_memories(payload: list[MemoryImportRow],
             importance=row.importance if row.importance is not None else 0.9,
             room=row.room,
             drawer=row.drawer,
+            scope=restore_scope,
+            project_id=restore_project,
+            source_quote=row.source_quote,
+            origin="import",
+            valid_from=row.valid_from,
+            valid_until=row.valid_until,
+            defense_scan=True,
         )
         if record is None:
             raise HTTPException(status_code=500, detail="Could not import memories")
@@ -320,6 +484,11 @@ async def forget_memories(payload: MemoryForgetIn, db: AsyncSession = Depends(ge
                 continue
         if await delete_memory(r.id):
             deleted.append(r.id)
+            # P4-B2 (P2-9): drop the dead memory's entity links too;
+            # commit once after the loop, not per row.
+            await prune_entity_links_for_memory(db, r.id)
+    if deleted:
+        await db.commit()
     return {"deleted": len(deleted), "ids": deleted}
 
 
@@ -335,13 +504,16 @@ async def remove_memory(memory_id: str, db: AsyncSession = Depends(get_db), user
     await require_visible_memory(db, user.id, memory_id)
     if not await delete_memory(memory_id):
         raise HTTPException(status_code=500, detail="Could not delete memory")
+    # P4-B2 (P2-9): the memory is gone — drop its entity links too.
+    await prune_entity_links_for_memory(db, memory_id)
+    await db.commit()
     return {"deleted": memory_id}
 
 
 @router.post("/memory/consolidate")
 async def run_consolidation(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Decay stale memories and prune dead ones. Safe to run on a schedule."""
-    return await consolidate(**await visible_memory_filters(db, user.id))
+    return await consolidate(db=db, **await visible_memory_filters(db, user.id))
 
 
 class MemoryMoveIn(BaseModel):
@@ -397,3 +569,175 @@ async def move_memory(memory_id: str, payload: MemoryMoveIn,
     if not updated:
         raise HTTPException(status_code=500, detail="Could not move memory")
     return MemoryOut.from_record(updated)
+
+
+# --- P8-MEM-1 depth: summary / audit / check / review / sweep ---
+
+async def _all_visible_records(db: AsyncSession, user_id: str) -> list[MemoryRecord]:
+    scope = await visible_memory_filters(db, user_id)
+    return await list_memories(limit=200, **scope)
+
+
+@router.get("/memory/summary")
+async def get_memory_summary(db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Deterministic living summary: counts by scope/kind/status,
+    per-project groups, recent items. No model-generated claims."""
+    from sqlalchemy import select as _select
+
+    from ..memory.depth import memory_summary
+    from ..models import Project
+
+    records = await _all_visible_records(db, user.id)
+    names = dict((await db.execute(_select(Project.id, Project.name).where(
+        Project.user_id == user.id))).all())
+    return memory_summary(records, names)
+
+
+@router.get("/memory/summary.md")
+async def get_memory_summary_markdown(db: AsyncSession = Depends(get_db),
+                                      user=Depends(get_current_user)):
+    """The summary as a plain Markdown page (living wiki export)."""
+    from fastapi.responses import PlainTextResponse
+    from sqlalchemy import select as _select
+
+    from ..memory.depth import memory_summary, summary_markdown
+    from ..models import Project
+
+    records = await _all_visible_records(db, user.id)
+    names = dict((await db.execute(_select(Project.id, Project.name).where(
+        Project.user_id == user.id))).all())
+    return PlainTextResponse(
+        summary_markdown(memory_summary(records, names)),
+        media_type="text/markdown",
+        headers={"Content-Disposition":
+                 "attachment; filename=sangam-memory-summary.md",
+                 "Cache-Control": "private, no-store"})
+
+
+@router.get("/memory/audit")
+async def get_memory_audit(db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """Read-only organisation audit (stated formula, per-signal ratios)."""
+    from ..memory.depth import memory_audit
+
+    return memory_audit(await _all_visible_records(db, user.id))
+
+
+class MemoryCheckIn(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/memory/check")
+async def check_memory_candidate(payload: MemoryCheckIn,
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    """Would this memory conflict with what is already remembered?
+    Deterministic negation/number check; abstains when unclear."""
+    from ..memory.depth import contradiction_check
+
+    records = await _all_visible_records(db, user.id)
+    return contradiction_check(payload.content, records)
+
+
+class MemoryReviewIn(BaseModel):
+    decision: Literal["approve", "reject"]
+
+
+@router.post("/memory/{memory_id}/review")
+async def review_memory(memory_id: str, payload: MemoryReviewIn,
+                        db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """Approve a quarantined (pending) memory into use, or reject it.
+    Rejected memories are kept out of recall and listed as rejected —
+    delete remains the way to erase."""
+    await require_visible_memory(db, user.id, memory_id)
+    updated = await update_memory(
+        memory_id,
+        status="active" if payload.decision == "approve" else "rejected")
+    if not updated:
+        raise HTTPException(status_code=500, detail="Could not review memory")
+    return MemoryOut.from_record(updated)
+
+
+class MemorySweepIn(BaseModel):
+    dry_run: bool = True
+    limit: int = Field(default=200, ge=1, le=1000)
+    scope: Literal["personal", "project"] = "personal"
+    project_id: str = Field(default="", max_length=32)
+
+
+@router.post("/memory/sweep")
+async def sweep_past_chats(payload: MemorySweepIn,
+                           db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """Verbatim sweep over your own past chats (reference chat history).
+
+    Scans your user messages in chats visible to you (project chats
+    only when sweeping into that project, general chats otherwise),
+    keeps sentences the extractor scores as durable, and stores the
+    sentence itself with its source message id. Idempotent: a
+    sentence already swept from the same message is skipped, so
+    re-running resumes instead of duplicating. Dry-run by default.
+    """
+    from sqlalchemy import select as _select
+
+    from ..memory.scoring import score_importance, split_sentences
+    from ..models import Chat, Message, Project
+
+    if payload.scope == "project":
+        owned = await db.scalar(_select(Project.id).where(
+            Project.id == payload.project_id, Project.user_id == user.id))
+        if not owned:
+            raise HTTPException(status_code=404, detail="Project not found")
+    stmt = (_select(Message.id, Message.chat_id, Message.content)
+            .join(Chat, Chat.id == Message.chat_id)
+            .where(Chat.visible_to(user.id), Message.role == "user",
+                   Chat.use_saved_memory.is_(True))
+            .order_by(Message.created_at.desc())
+            .limit(payload.limit))
+    if payload.scope == "project":
+        stmt = stmt.where(Chat.project_id == payload.project_id)
+    else:
+        stmt = stmt.where(Chat.project_id.is_(None))
+    rows = (await db.execute(stmt)).all()
+    existing = await _all_visible_records(db, user.id)
+    seen = {(r.source_message_id, r.content.strip().lower())
+            for r in existing if r.source_message_id}
+    candidates: list[dict] = []
+    for message_id, chat_id, content in rows:
+        for sentence in split_sentences(content or ""):
+            importance, kind = score_importance(sentence)
+            if importance < 0.55:
+                continue
+            if (message_id, sentence.strip().lower()) in seen:
+                continue
+            seen.add((message_id, sentence.strip().lower()))
+            candidates.append({
+                "content": sentence, "kind": str(kind),
+                "importance": importance, "chat_id": chat_id,
+                "source_message_id": message_id,
+            })
+            if len(candidates) >= 100:
+                break
+        if len(candidates) >= 100:
+            break
+    if payload.dry_run:
+        return {"dry_run": True, "scanned_messages": len(rows),
+                "candidates": len(candidates),
+                "preview": [c["content"] for c in candidates[:10]]}
+    saved = 0
+    for cand in candidates:
+        record = await save_memory(
+            cand["content"], kind=MemoryKind(cand["kind"]),
+            chat_id=cand["chat_id"], user_id=user.id,
+            importance=cand["importance"], scope=payload.scope,
+            project_id=payload.project_id,
+            source_quote=cand["content"],
+            source_message_id=cand["source_message_id"],
+            origin="sweep", confidence=cand["importance"],
+            defense_scan=True)
+        if record is not None:
+            saved += 1
+    return {"dry_run": False, "scanned_messages": len(rows),
+            "candidates": len(candidates), "saved": saved}

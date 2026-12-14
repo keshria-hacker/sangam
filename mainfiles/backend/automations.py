@@ -6,36 +6,218 @@ Actions: 'agent' (run agent task), 'chat' (send chat message),
 'briefing' (SG-0724: deliver a deterministic monitored-updates digest
 as a chat message + BriefingDelivery row — no model call, so no live
 provider is needed; a model-written narrative summary stays BLOCKED).
+
+Phase D P3-69 (D-P3-69-2): a cron trigger computes its real next fire
+time (5-field: minute hour day-of-month month day-of-week; lists,
+ranges and steps; standard dom/dow OR semantics when both are
+restricted) in UTC, matching the UTC ``next_run`` storage. Before this,
+any 5-field expression scheduled now+1h, so ``0 9 * * 1`` fired hourly.
+
+Phase 7 P7-10 (programmable automations, idea-level adaptation):
+an automation may carry a cheap declarative ``check`` in its config
+(URL text / workspace file / internal counts, optional regex extract
+and comparison). The check runs first against the persisted state;
+the action — and any model spend — happens only when the check
+detects a change (edge-triggered for threshold/contains comparisons,
+first run is a baseline unless ``fire_on_first``). Every execution
+records an ``AutomationRun`` history row with state before/after and
+a bounded diff. Automations gain an optional expiry/end date,
+weekday/weekend schedules (``weekdays``, ``weekends``, optionally
+``@HH:MM`` UTC, as is ``daily@HH:MM``), run/model-run caps, a
+budget gate before agent runs, and a due-automation tick in the
+existing opt-in scheduler (``SANGAM_RUN_TRIGGERS=1``) so a schedule
+actually fires without a separate trigger row. Deliberately no
+arbitrary-code check: declarative checks cover the watch-this cases
+without executing user code on a timer.
 """
 from __future__ import annotations
 
+import asyncio
+import difflib
+import hashlib
 import json
-from datetime import datetime, timedelta, UTC
+import logging
+import math
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 # SG-0724 (D-WF2-7): the sections a briefing digest may include.
-BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats")
+BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats",
+                     "calendar", "email")
+# Pre-P8-CHAT-2 default: existing briefings without an explicit include
+# keep their old shape; calendar/email join when chosen (daily brief).
+DEFAULT_BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats")
 # SG-0733 reuses the same "needs attention" workflow-run statuses.
-WORKFLOW_ATTENTION_STATUSES = ("failed", "paused", "awaiting_input", "interrupted")
+WORKFLOW_ATTENTION_STATUSES = ("failed", "succeeded_with_errors",
+                               "paused", "awaiting_input", "interrupted")
 # SG-0733: tasks that were started but are not done.
 OPEN_TASK_STATUSES = ("todo", "in_progress", "in_review", "blocked")
 
 
+_DAY_TRIGGER_RE = re.compile(r"^(daily|weekdays|weekends)(?:@([01]\d|2[0-3]):([0-5]\d))?$")
+
+
+def _is_day_trigger(trigger: Any) -> bool:
+    return isinstance(trigger, str) and _DAY_TRIGGER_RE.match(trigger.strip()) is not None
+
+
 def validate_automation(trigger: str, action: str) -> str | None:
     """Return error message or None if valid."""
-    valid_triggers = {"hourly", "daily", "weekly"}
-    if trigger not in valid_triggers and not _is_cron(trigger):
-        return f"Invalid trigger: {trigger}. Use hourly/daily/weekly or cron."
-    if action not in {"agent", "chat", "briefing"}:
-        return f"Invalid action: {action}. Use agent/chat/briefing."
+    # P20-AUTO-AGENT: weak-model shapes (list trigger/action) crashed
+    # on the set-membership hash; refuse them as plain invalid input.
+    # Surrounding whitespace is tolerated (parse_schedule strips too).
+    if not isinstance(trigger, str) or not isinstance(action, str):
+        return ("Invalid trigger/action: both must be text. Use "
+                "hourly/daily/weekly/weekdays/weekends (optionally "
+                "@HH:MM UTC) or cron, with action "
+                "agent/chat/briefing/backup/dependency-brief.")
+    trigger = trigger.strip()
+    valid_triggers = {"hourly", "weekly"}
+    if trigger not in valid_triggers and not _is_day_trigger(trigger) \
+            and not _is_cron(trigger):
+        return (f"Invalid trigger: {trigger}. Use hourly/daily/weekly/"
+                "weekdays/weekends (optionally @HH:MM UTC) or cron.")
+    if action not in {"agent", "chat", "briefing", "backup", "dependency-brief"}:
+        return f"Invalid action: {action}. Use agent/chat/briefing/backup/dependency-brief."
     return None
+
+
+# ---------------------------------------------------------------------------
+# P7-10: declarative check config
+# ---------------------------------------------------------------------------
+
+CHECK_KINDS = ("url", "file", "internal")
+CHECK_SOURCES = ("tasks", "chats", "files", "workflows",
+                 "email_unread", "calendar_today")
+CHECK_COMPARES = ("changed", "contains", "not_contains",
+                  "gt", "gte", "lt", "lte")
+_NUMERIC_COMPARES = ("gt", "gte", "lt", "lte")
+MAX_CHECK_BYTES = 2 * 1024 * 1024
+MAX_RUN_CAP = 10_000
+
+
+def _threshold_text(threshold: Any) -> str:
+    """Text a contains/not_contains check looks for.
+
+    A numeric threshold is real text to look for (0 means look for
+    "0"); only a missing/empty threshold is no text. P20-AUTO-AGENT:
+    ``str(threshold or "")`` refused 0 as empty.
+    """
+    if isinstance(threshold, str):
+        return threshold
+    if isinstance(threshold, bool) or threshold is None:
+        return ""
+    if isinstance(threshold, (int, float)):
+        return str(threshold)
+    return ""
+
+
+def validate_check_config(config: Any) -> str | None:
+    """Validate the optional P7-10 ``check`` block + run caps.
+
+    Returns an error message or None. No check block is valid (a
+    plain scheduled automation); a present-but-malformed block is
+    refused at save time rather than failing silently on schedule.
+    """
+    if not isinstance(config, dict):
+        return "Automation config must be an object."
+    tz_name = config.get("timezone")
+    if tz_name is not None:
+        if not isinstance(tz_name, str) or not tz_name.strip() \
+                or len(tz_name) > 64 or automation_zone(tz_name) is None:
+            return ("timezone must be an IANA name like Asia/Kolkata "
+                    "or Europe/London.")
+    budget = config.get("budget_usd_per_run")
+    if budget is not None and (not isinstance(budget, (int, float))
+                               or isinstance(budget, bool)
+                               or not 0 < float(budget) <= 10_000):
+        return "budget_usd_per_run must be a number above 0 (max 10000)."
+    daily_cap = config.get("max_model_runs_per_day")
+    if daily_cap is not None and (not isinstance(daily_cap, int)
+                                  or isinstance(daily_cap, bool)
+                                  or not 1 <= daily_cap <= MAX_RUN_CAP):
+        return (f"max_model_runs_per_day must be an integer between 1 "
+                f"and {MAX_RUN_CAP}.")
+    for cap_key in ("max_runs", "max_model_runs"):
+        cap = config.get(cap_key)
+        if cap is not None and (not isinstance(cap, int)
+                                or isinstance(cap, bool)
+                                or not 1 <= cap <= MAX_RUN_CAP):
+            return f"{cap_key} must be an integer between 1 and {MAX_RUN_CAP}."
+    check = config.get("check")
+    if check is None:
+        return None
+    if not isinstance(check, dict):
+        return "Check config must be an object."
+    kind = check.get("kind")
+    if kind not in CHECK_KINDS:
+        return f"Check kind must be one of: {', '.join(CHECK_KINDS)}."
+    if kind == "url":
+        url = str(check.get("url") or "").strip()
+        if not url.lower().startswith(("http://", "https://")) or len(url) > 2000:
+            return "URL check needs an http(s) URL."
+    elif kind == "file":
+        path = str(check.get("path") or "").strip()
+        if not path or len(path) > 1000:
+            return "File check needs a path inside the workspace."
+    elif check.get("source") not in CHECK_SOURCES:
+        return f"Internal check source must be one of: {', '.join(CHECK_SOURCES)}."
+    compare = check.get("compare", "changed")
+    if compare not in CHECK_COMPARES:
+        return f"Check compare must be one of: {', '.join(CHECK_COMPARES)}."
+    if compare in _NUMERIC_COMPARES:
+        threshold = check.get("threshold")
+        # P20-AUTO-AGENT: NaN/infinity validated fine, then the edge
+        # trigger never (NaN) or always (inf) fired, silently.
+        if not isinstance(threshold, (int, float)) \
+                or isinstance(threshold, bool) \
+                or not math.isfinite(float(threshold)):
+            return (f"Compare '{compare}' needs a finite numeric "
+                    "threshold.")
+    if compare in ("contains", "not_contains"):
+        if not _threshold_text(check.get("threshold")).strip():
+            return f"Compare '{compare}' needs text to look for."
+    pattern = check.get("extract_regex")
+    if pattern is not None:
+        if not isinstance(pattern, str) or not pattern or len(pattern) > 200:
+            return "extract_regex must be a pattern of at most 200 characters."
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            return f"extract_regex is not a valid pattern: {exc}"
+    for flag in ("fire_on_first", "notify_on_change"):
+        if flag in check and not isinstance(check[flag], bool):
+            return f"Check {flag} must be true or false."
+    return None
+
+
+def parse_expires_at(raw: Any) -> datetime | None:
+    """Parse an expiry/end date: ISO datetime or plain YYYY-MM-DD.
+
+    A plain date means the end of that day (UTC) — "until Friday"
+    includes Friday. Raises ValueError on anything unparseable;
+    None/empty means no expiry.
+    """
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    if isinstance(raw, datetime):
+        return raw if raw.tzinfo else raw.replace(tzinfo=UTC)
+    text = str(raw).strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        day = datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
+        return day + timedelta(days=1) - timedelta(seconds=1)
+    parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def validate_briefing_config(config: Any) -> str | None:
     """Return an error message or None for a briefing action's config."""
     if not isinstance(config, dict):
         return "Briefing config must be an object."
-    include = config.get("include", list(BRIEFING_SECTIONS))
+    include = config.get("include", list(DEFAULT_BRIEFING_SECTIONS))
     if not isinstance(include, list) or not include:
         return "Briefing include must be a non-empty list."
     unknown = [s for s in include if s not in BRIEFING_SECTIONS]
@@ -46,27 +228,673 @@ def validate_briefing_config(config: Any) -> str | None:
     return None
 
 
-def _is_cron(expr: str) -> bool:
+# (min, max) per cron field: minute, hour, day-of-month, month, day-of-week.
+# Day-of-week accepts 0-7 with both 0 and 7 meaning Sunday (POSIX).
+_CRON_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
+
+
+def _cron_number(text: str) -> bool:
+    """A cron numeric token: short ASCII digits only (P20)."""
+    return text.isascii() and text.isdigit() and len(text) <= 9
+
+
+def _parse_cron_field(field: str, lo: int, hi: int) -> set[int] | None:  # noqa: PLR0911 — one return per invalid shape keeps validation readable
+    """One cron field → the set of matching values, or None if invalid.
+
+    Supports ``*``, single values, ``a-b`` ranges, comma lists, and
+    ``/step`` on any of those (``*/15``, ``1-30/2``, ``2/3`` = 2..hi/3).
+    """
+    values: set[int] = set()
+    for part in field.split(","):
+        if not part:
+            return None
+        base, slash, step_text = part.partition("/")
+        step = 1
+        if slash:
+            # P20-AUTO-AGENT: isdigit() accepts non-ASCII digits int()
+            # then rejects, and a 5000-digit field hits Python's
+            # int-conversion limit — both crashed validation instead
+            # of refusing the schedule. ASCII, bounded length only.
+            if not _cron_number(step_text) or int(step_text) < 1:
+                return None
+            step = int(step_text)
+        if base == "*":
+            start, end = lo, hi
+        elif "-" in base:
+            low_text, _, high_text = base.partition("-")
+            if not (_cron_number(low_text) and _cron_number(high_text)):
+                return None
+            start, end = int(low_text), int(high_text)
+            if start > end:
+                return None
+        elif _cron_number(base):
+            start = int(base)
+            end = hi if slash else start
+        else:
+            return None
+        if start < lo or end > hi:
+            return None
+        values.update(range(start, end + 1, step))
+    return values or None
+
+
+def _parse_cron(expr: str) -> list[set[int]] | None:
+    """A 5-field cron expression → per-field value sets, or None."""
+    if not isinstance(expr, str):
+        return None
     parts = expr.strip().split()
-    return len(parts) == 5 and all(p.replace("*", "").replace("/", "").replace("-", "").replace(",", "").isdigit() or p == "*" for p in parts)
+    if len(parts) != 5:
+        return None
+    fields = []
+    for part, (lo, hi) in zip(parts, _CRON_RANGES, strict=True):
+        values = _parse_cron_field(part, lo, hi)
+        if values is None:
+            return None
+        fields.append(values)
+    # Normalise Sunday: 7 → 0 (datetime weekday Mon=0..Sun=6 is
+    # converted at match time; cron here is Sun=0..Sat=6).
+    fields[4] = {0 if v == 7 else v for v in fields[4]}
+    return fields
 
 
-def parse_schedule(trigger: str) -> datetime | None:
-    """Compute next run time."""
-    now = datetime.now(UTC)
-    if trigger == "hourly":
-        return now + timedelta(hours=1)
-    if trigger == "daily":
-        return now + timedelta(days=1)
-    if trigger == "weekly":
-        return now + timedelta(weeks=1)
-    # Cron: simplified — next hour
-    if _is_cron(trigger):
-        return now + timedelta(hours=1)
+def _is_cron(expr: str) -> bool:
+    return _parse_cron(expr) is not None
+
+
+def _cron_next(fields: list[set[int]], expr: str, now: datetime) -> datetime | None:
+    """Next minute boundary after ``now`` matching the cron fields.
+
+    Day matching follows standard cron: when both day-of-month and
+    day-of-week are restricted (neither is ``*``), a day matches when
+    EITHER matches; otherwise both must match. The search is bounded
+    to 4 years so an impossible date (Feb 30) returns None instead of
+    looping forever; such a schedule yields next_run=None, which the
+    UI shows honestly rather than inventing a fire time.
+    """
+    minutes, hours, doms, months, dows = fields
+    parts = expr.strip().split()
+    # P20-AUTO-AGENT: a field starting with "*" (*/1, */2) carries
+    # the star flag in standard cron, so dom/dow combine with AND,
+    # not OR — "0 0 */1 * 1" is Mondays, not every day.
+    dom_restricted = not parts[2].startswith("*")
+    dow_restricted = not parts[4].startswith("*")
+    candidate = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    limit = candidate + timedelta(days=366 * 4)
+    while candidate <= limit:
+        if candidate.month not in months:
+            # Jump to the first day of next month.
+            year = candidate.year + (candidate.month == 12)
+            month = 1 if candidate.month == 12 else candidate.month + 1
+            candidate = candidate.replace(year=year, month=month, day=1,
+                                          hour=0, minute=0)
+            continue
+        cron_dow = (candidate.weekday() + 1) % 7  # Mon=0 → cron Sun=0
+        dom_ok = candidate.day in doms
+        dow_ok = cron_dow in dows
+        day_ok = (dom_ok or dow_ok) if (dom_restricted and dow_restricted) \
+            else (dom_ok and dow_ok)
+        if not day_ok:
+            candidate = (candidate + timedelta(days=1)).replace(hour=0, minute=0)
+            continue
+        if candidate.hour not in hours:
+            candidate = (candidate + timedelta(hours=1)).replace(minute=0)
+            continue
+        if candidate.minute not in minutes:
+            candidate += timedelta(minutes=1)
+            continue
+        return candidate
     return None
 
 
-async def execute_automation(auto: Any, db: Any) -> dict:
+def automation_zone(name: Any):
+    """IANA zone for a config timezone, or None when invalid/empty.
+
+    P8-CHAT-2 timezone-aware scheduling: ``daily@09:00`` and cron fields
+    are wall-clock in this zone (DST handled by ZoneInfo); the stored
+    ``next_run`` stays a UTC instant. No timezone means UTC, unchanged.
+    """
+    if not isinstance(name, str) or not name.strip():
+        return None
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    try:
+        return ZoneInfo(name.strip())
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+def config_timezone(config: Any) -> str | None:
+    """The validated timezone name from an automation config, or None."""
+    if isinstance(config, dict):
+        name = config.get("timezone")
+        if automation_zone(name) is not None:
+            return str(name).strip()
+    return None
+
+
+def parse_schedule(trigger: str, now: datetime | None = None,
+                   tz_name: str | None = None) -> datetime | None:
+    """Compute next run time (UTC). ``now`` is injectable for tests.
+
+    With ``tz_name``, day triggers and cron are evaluated in that
+    zone's wall clock and converted back to UTC; hourly/weekly are
+    elapsed-time triggers and stay zone-independent.
+    """
+    now = now or datetime.now(UTC)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    if isinstance(trigger, str):
+        trigger = trigger.strip()
+    zone = automation_zone(tz_name)
+    if zone is not None and trigger not in ("hourly", "weekly"):
+        local_now = now.astimezone(zone)
+        local_next = parse_schedule(trigger, local_now.replace(tzinfo=UTC))
+        if local_next is None:
+            return None
+        # Re-attach the zone to the wall-clock result. A wall time in a
+        # DST gap resolves with the pre-transition offset (ZoneInfo
+        # fold=0); it still fires that day, never silently skips.
+        wall = local_next.replace(tzinfo=None)
+        return wall.replace(tzinfo=zone).astimezone(UTC)
+    if trigger == "hourly":
+        return now + timedelta(hours=1)
+    if trigger == "weekly":
+        return now + timedelta(weeks=1)
+    day_match = _DAY_TRIGGER_RE.match(trigger.strip()) \
+        if isinstance(trigger, str) else None
+    if day_match:
+        kind, hour, minute = day_match.group(1), day_match.group(2), day_match.group(3)
+        if hour is None:
+            # No explicit time: keep the established daily shape
+            # (same time tomorrow) and step to the next matching day.
+            candidate = now + timedelta(days=1)
+        else:
+            candidate = now.replace(hour=int(hour), minute=int(minute),
+                                    second=0, microsecond=0)
+            if candidate <= now:
+                candidate += timedelta(days=1)
+        # weekday(): Mon=0 .. Sun=6.
+        wanted = (range(7) if kind == "daily"
+                  else range(5) if kind == "weekdays" else (5, 6))
+        while candidate.weekday() not in wanted:
+            candidate += timedelta(days=1)
+        return candidate
+    fields = _parse_cron(trigger)
+    if fields is not None:
+        return _cron_next(fields, trigger, now)
+    return None
+
+
+def _as_aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def compute_next_run(trigger: str, expires_at: datetime | None = None,
+                     now: datetime | None = None,
+                     tz_name: str | None = None) -> datetime | None:
+    """Next fire time, honouring expiry.
+
+    When the next scheduled fire would fall after the expiry, the
+    automation is instead due AT the expiry moment so the scheduler
+    records the expiry (disable + history + notification) rather
+    than leaving a zombie enabled row that never fires again.
+    """
+    now = now or datetime.now(UTC)
+    nxt = parse_schedule(trigger, now, tz_name=tz_name)
+    expiry = _as_aware(expires_at)
+    if expiry is not None and (nxt is None or nxt > expiry):
+        return max(expiry, now)
+    return nxt
+
+
+def missed_schedule_slots(trigger: str, due_at: datetime | None,
+                          now: datetime | None = None,
+                          tz_name: str | None = None) -> int:
+    """Scheduled slots skipped between a due slot and now (P13).
+
+    When Sangam was off (laptop closed over a weekend), the due slot
+    runs once, late — a burst catch-up would spam chats, spend model
+    budget many times over, and re-apply side effects for stale
+    moments. But the later slots must not vanish silently either:
+    this counts them (slots strictly after ``due_at``, up to ``now``)
+    so run history can say plainly how many were skipped. Invalid /
+    manual triggers and a due slot in the future count 0. Bounded:
+    a minutely cron left for a year stops counting at 10,000 rather
+    than looping forever (the note then understates, never hangs).
+    """
+    due = _as_aware(due_at)
+    if due is None or not isinstance(trigger, str):
+        return 0
+    now = _as_aware(now) or datetime.now(UTC)
+    if now <= due:
+        return 0
+    missed = 0
+    cursor = due
+    while missed < 10_000:
+        nxt = parse_schedule(trigger, cursor, tz_name=tz_name)
+        if nxt is None or nxt <= cursor or nxt > now:
+            break
+        missed += 1
+        cursor = nxt
+    return missed
+
+
+def missed_runs_note(missed: int) -> str:
+    """Plain-language history note for skipped slots, or ""."""
+    if not missed:
+        return ""
+    return (f"Ran late: {missed} later scheduled run(s) were missed "
+            "while Sangam was not running and were skipped (not run). ")
+
+
+# ---------------------------------------------------------------------------
+# P7-10: running the cheap check
+# ---------------------------------------------------------------------------
+
+def _check_state(auto: Any) -> dict:
+    try:
+        state = json.loads(getattr(auto, "check_state_json", None) or "{}")
+    except (ValueError, TypeError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+async def _check_value(auto: Any, db: Any, check: dict,
+                       fetcher: Any = None) -> str:
+    """The raw value a check observes. Raises on honest failure
+    (unreachable URL, missing/escaping file) — never invents a value."""
+    kind = check.get("kind")
+    if kind == "url":
+        if fetcher is not None:
+            text = await fetcher(str(check["url"]))
+            return text[0] if isinstance(text, tuple) else str(text)
+        from .ingest_url import fetch_page_text
+
+        text, _content_type = await fetch_page_text(str(check["url"]))
+        return text
+    if kind == "file":
+        from .config import settings
+
+        root = Path(settings.WORKSPACE_ROOT).resolve()
+        raw = Path(str(check["path"])).expanduser()
+        candidate = (raw if raw.is_absolute() else root / raw).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            raise RuntimeError(
+                "File check path must be inside the workspace.") from None
+        if not candidate.is_file():
+            raise RuntimeError(f"File check: no such file: {check['path']}")
+        if candidate.stat().st_size > MAX_CHECK_BYTES:
+            raise RuntimeError("File check: file exceeds the 2 MB check limit.")
+        return candidate.read_bytes().decode("utf-8", errors="replace")
+    # internal: owner-scoped counts + latest row id, so both a count
+    # change and a same-count replacement register as a change.
+    from sqlalchemy import func, select
+
+    user_id = getattr(auto, "user_id", None)
+    source = check.get("source")
+    if source == "tasks":
+        from .goal_models import Task
+
+        stmt = select(func.count(), func.max(Task.id)).where(
+            Task.user_id == user_id, Task.status.in_(OPEN_TASK_STATUSES))
+        label = "open tasks"
+    elif source == "chats":
+        from .models import Chat
+
+        stmt = select(func.count(), func.max(Chat.id)).where(
+            Chat.owner_id == user_id)
+        label = "chats"
+    elif source == "files":
+        from .models import UploadedFile
+
+        stmt = select(func.count(), func.max(UploadedFile.id)).where(
+            UploadedFile.owner_id == user_id,
+            UploadedFile.deletion_pending.is_(False))
+        label = "files"
+    elif source == "email_unread":
+        # P8-CHAT-2 event trigger: new mail. Count + newest id, so a
+        # read-one-arrive-one swap still registers as a change.
+        from .email_inbox import EmailMessageRow
+
+        stmt = select(func.count(), func.max(EmailMessageRow.id)).where(
+            EmailMessageRow.user_id == user_id,
+            EmailMessageRow.seen.is_(False))
+        label = "unread emails"
+    elif source == "calendar_today":
+        # P8-CHAT-2 event trigger: today's events (automation timezone
+        # when set, else UTC). Recurring expansion stays in the
+        # calendar surface; this watches stored starts, honestly.
+        from .calendar_events import CalendarEvent
+
+        try:
+            cfg = json.loads(getattr(auto, "config_json", None) or "{}")
+        except (ValueError, TypeError):
+            cfg = {}
+        if not isinstance(cfg, dict):
+            cfg = {}
+        zone = automation_zone(cfg.get("timezone")) or UTC
+        day_start = datetime.now(zone).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+        lo = day_start.astimezone(UTC).replace(tzinfo=None)
+        hi = lo + timedelta(days=1)
+        stmt = select(func.count(), func.max(CalendarEvent.id)).where(
+            CalendarEvent.user_id == user_id,
+            CalendarEvent.starts_at >= lo, CalendarEvent.starts_at < hi)
+        label = "events today"
+    else:  # workflows needing attention
+        from .models import WorkflowRun
+
+        stmt = select(func.count(), func.max(WorkflowRun.id)).where(
+            WorkflowRun.user_id == user_id,
+            WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES))
+        label = "workflow runs needing attention"
+    count, latest = (await db.execute(stmt)).one()
+    return f"{label}: {count} (latest {latest or 'none'})"
+
+
+def _extract(check: dict, value: str) -> str:
+    pattern = check.get("extract_regex")
+    if not pattern:
+        return value
+    # P13-STRESS: bounded user regex — a catastrophic pattern fails
+    # honestly within the budget instead of hanging the scheduler.
+    from .resource_limits import UserRegexError, user_regex_search  # noqa: PLC0415
+
+    try:
+        matched = user_regex_search(str(pattern)[:200], value,
+                                    flags=re.DOTALL)
+    except UserRegexError as exc:
+        raise RuntimeError(f"Check extract pattern: {exc}") from None
+    if matched is None:
+        raise RuntimeError(
+            "Check extract pattern did not match the observed value.")
+    return matched
+
+
+def _condition(check: dict, extracted: str) -> bool | None:
+    """Edge-trigger condition for threshold/contains compares.
+
+    None for the plain ``changed`` compare (hash comparison decides).
+    A numeric compare over a non-numeric value is an honest check
+    failure, not a silent False.
+    """
+    compare = check.get("compare", "changed")
+    if compare == "changed":
+        return None
+    if compare in ("contains", "not_contains"):
+        present = _threshold_text(check.get("threshold")) in extracted
+        return present if compare == "contains" else not present
+    try:
+        number = float(str(extracted).strip().replace(",", ""))
+        threshold = float(check["threshold"])
+    except (KeyError, TypeError, ValueError):
+        raise RuntimeError(
+            f"Check value {extracted[:80]!r} is not numeric, so the "
+            f"'{compare}' comparison cannot run.") from None
+    # P20-AUTO-AGENT: float() accepts nan/inf/1e999 — comparing
+    # against them silently never/always fires. That is an honest
+    # check failure, like a non-numeric value.
+    if not (math.isfinite(number) and math.isfinite(threshold)):
+        raise RuntimeError(
+            f"Check value {extracted[:80]!r} is not a finite number, "
+            f"so the '{compare}' comparison cannot run.")
+    return {"gt": number > threshold, "gte": number >= threshold,
+            "lt": number < threshold, "lte": number <= threshold}[compare]
+
+
+def _state_for(check: dict, extracted: str, condition: bool | None) -> dict:
+    return {
+        "hash": hashlib.sha256(extracted.encode("utf-8")).hexdigest(),
+        "excerpt": extracted[:500],
+        "condition": condition,
+        "checked_at": datetime.now(UTC).isoformat(),
+    }
+
+
+def _diff_text(before: dict, after: dict) -> str:
+    old = str(before.get("excerpt") or "")
+    new = str(after.get("excerpt") or "")
+    if old == new:
+        return (f"Condition changed: {before.get('condition')} → "
+                f"{after.get('condition')} (value: {new[:200]})")
+    lines = list(difflib.unified_diff(
+        old.splitlines(), new.splitlines(),
+        fromfile="before", tofile="after", lineterm="", n=2))
+    diff = "\n".join(lines) if lines else f"{old[:200]} → {new[:200]}"
+    return diff[:2000]
+
+
+def _record_run(db: Any, *, run_id: str, auto_id: str, user_id: Any,
+                status: str, changed: bool = False,
+                model_invoked: bool = False, before: dict | None = None,
+                after: dict | None = None, diff: str = "",
+                detail: str = "") -> None:
+    from .models import AutomationRun
+
+    db.add(AutomationRun(
+        id=run_id, automation_id=auto_id, user_id=user_id or "",
+        status=status, changed=changed, model_invoked=model_invoked,
+        state_before_json=json.dumps(before or {}),
+        state_after_json=json.dumps(after or {}),
+        diff_text=diff[:2000], detail=detail[:1000]))
+
+
+# P21-AUTO-AGENT: automation ids executing right now in this
+# process. The same automation must never run twice at once —
+# run-now racing the scheduler (or a trigger) duplicated the side
+# effect (two chats, two model spends) and raced check state and
+# run counters, with the loser's commit overwriting the winner's.
+# A second concurrent run is refused honestly, never queued into a
+# duplicate.
+_RUNNING_AUTOMATIONS: set[str] = set()
+
+# P22-AUTO-AGENT: the in-process set cannot see another Sangam
+# process sharing the same database (the P21 leftover). The durable
+# lease on the automation row can: claiming is one conditional
+# UPDATE (free, or heartbeat older than the TTL = crashed holder),
+# a heartbeat task renews it while the run executes, and release
+# only clears our own token — a takeover's lease is never erased by
+# the run it replaced. If the row does not exist (in-memory/fake
+# automation) or the lease columns are unavailable, the in-process
+# guard above is the honest fallback, exactly as before.
+_LEASE_TTL_SECONDS = 180.0
+_LEASE_HEARTBEAT_SECONDS = 45.0
+
+
+def _lease_now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+async def _claim_run_lease(db: Any, auto_id: str) -> str | None | bool:
+    """Claim the durable lease.
+
+    Returns the lease token when claimed, ``False`` when another
+    holder's fresh lease refuses this run, and ``None`` when no
+    durable claim is possible (no row / no lease columns) and the
+    caller should fall back to the in-process guard alone.
+    """
+
+    from sqlalchemy import or_, select, update
+
+    from .models import Automation
+
+    token = f"lease-{uuid.uuid4().hex}"
+    now = _lease_now()
+    stale_before = now - timedelta(seconds=_LEASE_TTL_SECONDS)
+    try:
+        result = await db.execute(
+            update(Automation)
+            .where(Automation.id == auto_id,
+                   or_(Automation.running_token.is_(None),
+                       Automation.running_since.is_(None),
+                       Automation.running_since < stale_before))
+            .values(running_token=token, running_since=now))
+        if result.rowcount:
+            await db.commit()
+            return token
+        # Commit, not rollback: nothing changed, and a rollback
+        # expires the caller's ORM row (reading its name afterwards
+        # raises MissingGreenlet on an AsyncSession).
+        await db.commit()
+        exists = (await db.execute(
+            select(Automation.id).where(Automation.id == auto_id)
+        )).scalar_one_or_none()
+        return False if exists is not None else None
+    except Exception as exc:  # noqa: BLE001 — lease is best-effort
+        try:
+            await db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+            # Another process is writing right now; refusing is the
+            # honest answer, a duplicate run is not.
+            return False
+        logging.getLogger(__name__).warning(
+            "automation lease claim failed for %s: %s", auto_id, exc)
+        return None
+
+
+async def _renew_run_lease(db: Any, auto_id: str, token: str) -> bool:
+    from sqlalchemy import update
+
+    from .models import Automation
+
+    result = await db.execute(
+        update(Automation)
+        .where(Automation.id == auto_id,
+               Automation.running_token == token)
+        .values(running_since=_lease_now()))
+    await db.commit()
+    return bool(result.rowcount)
+
+
+async def _lease_heartbeat(bind: Any, auto_id: str, token: str) -> None:
+    """Renew the lease on its own session until cancelled/lost."""
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    try:
+        while True:
+            await asyncio.sleep(_LEASE_HEARTBEAT_SECONDS)
+            try:
+                async with AsyncSession(bind=bind,
+                                        expire_on_commit=False) as db:
+                    if not await _renew_run_lease(db, auto_id, token):
+                        return  # taken over; nothing left to renew
+            except Exception as exc:  # noqa: BLE001 — retry next beat
+                logging.getLogger(__name__).warning(
+                    "automation lease heartbeat failed for %s: %s",
+                    auto_id, exc)
+    except asyncio.CancelledError:
+        raise
+
+
+async def _release_run_lease(db: Any, auto_id: str, token: str) -> None:
+    """Clear the lease only if it is still ours."""
+
+    from sqlalchemy import update
+
+    from .models import Automation
+
+    async def _clear() -> None:
+        await db.execute(
+            update(Automation)
+            .where(Automation.id == auto_id,
+                   Automation.running_token == token)
+            .values(running_token=None, running_since=None))
+        await db.commit()
+
+    try:
+        await _clear()
+    except Exception:  # noqa: BLE001 — session may hold a failed txn
+        try:
+            await db.rollback()
+            await _clear()
+        except Exception as exc:  # noqa: BLE001 — TTL frees it
+            logging.getLogger(__name__).warning(
+                "automation lease release failed for %s: %s",
+                auto_id, exc)
+            try:
+                await db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+async def execute_automation(auto: Any, db: Any,
+                             due_at: datetime | None = None,
+                             scheduled_now: datetime | None = None) -> dict:
+    """Execute one automation, refusing a concurrent duplicate run."""
+
+    auto_id = getattr(auto, "id", None)
+    # Captured before the claim: a failed claim rolls the session
+    # back, expiring the row — its name must not be read afterwards.
+    auto_name = getattr(auto, "name", "") or auto_id
+    lease_token: str | None = None
+    heartbeat: Any = None
+    if auto_id:
+        if auto_id in _RUNNING_AUTOMATIONS:
+            return _already_running_result(auto_name, auto_id)
+        _RUNNING_AUTOMATIONS.add(auto_id)
+        try:
+            claimed = await _claim_run_lease(db, auto_id)
+        except BaseException:
+            _RUNNING_AUTOMATIONS.discard(auto_id)
+            raise
+        if claimed is False:
+            _RUNNING_AUTOMATIONS.discard(auto_id)
+            return _already_running_result(auto_name, auto_id)
+        lease_token = claimed
+        if lease_token:
+            # The claim commit may expire the row on sessions not
+            # built expire_on_commit=False; reload before execution
+            # reads its attributes.
+            try:
+                await db.refresh(auto)
+            except Exception:  # noqa: BLE001 — execution reads scalars
+                pass
+            try:
+                bind = db.get_bind()
+            except Exception:  # noqa: BLE001 — TTL bounds the lease
+                bind = None
+            if bind is not None:
+                heartbeat = asyncio.create_task(
+                    _lease_heartbeat(bind, auto_id, lease_token))
+    try:
+        return await _execute_automation_once(
+            auto, db, due_at=due_at, scheduled_now=scheduled_now)
+    finally:
+        if heartbeat is not None:
+            heartbeat.cancel()
+            try:
+                await heartbeat
+            except asyncio.CancelledError:
+                pass
+        if auto_id and lease_token:
+            await _release_run_lease(db, auto_id, lease_token)
+        if auto_id:
+            _RUNNING_AUTOMATIONS.discard(auto_id)
+
+
+def _already_running_result(auto_name: str, auto_id: str) -> dict:
+    detail = (f"'{auto_name or auto_id}' is "
+              "already running, so this run was not started "
+              "again. Wait for it to finish, then run it if "
+              "you still need to.")
+    return {"ok": False, "status": "already_running",
+            "changed": False, "model_invoked": False,
+            "diff": "", "detail": detail, "error": detail,
+            "run_id": None, "recipient": None,
+            "missed_runs": 0,
+            "recipient_note": "no provider call"}
+
+
+async def _execute_automation_once(auto: Any, db: Any,
+                                   due_at: datetime | None = None,
+                                   scheduled_now: datetime | None = None) -> dict:
     """Execute an automation's action.
 
     SG-0139 (D-SN-13): the agent action resolves its model BEFORE
@@ -97,7 +925,9 @@ async def execute_automation(auto: Any, db: Any) -> dict:
     try:
         config = json.loads(auto.config_json or "{}")
     except (ValueError, TypeError):
-        pass
+        config = {}
+    if not isinstance(config, dict):
+        config = {}  # corrupt shape must not crash the tick (P9-STRESS)
 
     run_id = f"run-{uuid.uuid4().hex[:12]}"
     user_id = getattr(auto, "user_id", None)
@@ -110,18 +940,37 @@ async def execute_automation(auto: Any, db: Any) -> dict:
     auto_name = getattr(auto, "name", "") or ""
     auto_action = getattr(auto, "action", "") or ""
     auto_trigger = getattr(auto, "trigger", "") or ""
+    # P13-AUTO-AGENT missed-run honesty: the scheduler passes the due
+    # slot; slots after it that also passed are skipped (one late run,
+    # never a burst) and counted into every history detail below.
+    # Manual runs pass no due slot and claim no misses.
+    missed_runs = missed_schedule_slots(
+        auto_trigger, due_at, scheduled_now,
+        tz_name=config_timezone(config)) \
+        if due_at is not None else 0
+    missed_note = missed_runs_note(missed_runs)
     recipient: dict | None = None
     recipient_note: str | None = None
     model_id = ""
+    # P18-AUTO-AGENT: set only when the model is actually called, so
+    # a failure before that (bad task shape, no model) is not
+    # recorded as model spend.
+    agent_model_invoked = False
     if auto.action == "agent":
-        model_id = (config.get("model") or "").strip()
+        # P16-AUTO-AGENT: a non-string model (weak AI draft / hand
+        # edit) used to crash here, before any recording — the row
+        # stayed due and re-crashed every tick with no history.
+        # Treat it as no model named; the recorded failure path
+        # below then advances the schedule honestly.
+        _raw_model = config.get("model")
+        model_id = _raw_model.strip() if isinstance(_raw_model, str) else ""
         if not model_id:
             from .llm import default_model_id
 
             model_id = await default_model_id(db, user_id=user_id) or ""
         if model_id:
             recipient = recipient_for_model(model_id)
-    elif auto.action in ("chat", "briefing"):
+    elif auto.action in ("chat", "briefing", "backup", "dependency-brief"):
         # Deterministic actions: no model call by design.
         recipient_note = "no provider call"
 
@@ -130,29 +979,348 @@ async def execute_automation(auto: Any, db: Any) -> dict:
             return f"recipient {recipient['model']} ({recipient['provider']})"
         return "no provider call"
 
+    # -- P7-10 pre-phase: expiry, caps, cheap check, budget gate. --
+    # Nothing here calls a model. The action below runs only when
+    # there is no check, or the check detected a change.
+    expires_at = _as_aware(getattr(auto, "expires_at", None))
+    check_cfg = config.get("check") if isinstance(config.get("check"), dict) else None
+    before_state = _check_state(auto)
+    after_state: dict = {}
+    diff = ""
+    changed: bool | None = None
+    check_error: Exception | None = None
+    now = datetime.now(UTC)
+
+    def _advance(target: Any) -> None:
+        """Stamp last/next run; disable when a cap is now reached."""
+        target.last_run = datetime.now(UTC)
+        max_runs = config.get("max_runs")
+        if isinstance(max_runs, int) and not isinstance(max_runs, bool) \
+                and (target.total_runs or 0) >= max_runs:
+            target.enabled = False
+            target.next_run = None
+        else:
+            target.next_run = compute_next_run(
+                auto_trigger, expires_at,
+                tz_name=config_timezone(config))
+
+    async def _finish_early(status: str, *, ok: bool, detail: str,
+                            notify: bool, disable: bool = False,
+                            count_run: bool = True) -> dict:
+        detail = missed_note + detail
+        if count_run:
+            auto.total_runs = (auto.total_runs or 0) + 1
+        if disable:
+            auto.enabled = False
+            auto.next_run = None
+            auto.last_run = datetime.now(UTC)
+        else:
+            _advance(auto)
+        _record_run(db, run_id=run_id, auto_id=auto_id, user_id=user_id,
+                    status=status, changed=bool(changed),
+                    before=before_state, after=after_state,
+                    diff=diff, detail=detail)
+        if notify:
+            from .notifications import dedup_key_for_automation_run, record_notification
+
+            await record_notification(
+                db, user_id=user_id,
+                dedup_key=dedup_key_for_automation_run(auto_id, run_id),
+                kind="automation_completed" if ok else "automation_failed",
+                title=f"Automation {auto_name}: {status.replace('_', ' ')}",
+                body=detail, source_type="automation",
+                source_id=auto_id, run_id=run_id)
+        db.add(audit_row(
+            run_id=run_id, user_id=user_id or "", action="automation.run",
+            summary=(f"Automation {auto_name} ({auto_action}) {status}: "
+                     f"{detail} — no provider call.")))
+        await db.commit()
+        return {"ok": ok, "status": status, "changed": bool(changed),
+                "model_invoked": False, "diff": diff, "detail": detail,
+                "run_id": run_id, "recipient": None,
+                "missed_runs": missed_runs,
+                "recipient_note": "no provider call",
+                **({} if ok else {"error": detail})}
+
+    async def _automation_budget_block() -> str | None:
+        """P8-CHAT-2 per-automation budget, checked before model spend.
+
+        ``budget_usd_per_run`` is a worst-case-estimate ceiling for one
+        run (actual per-automation cost is not ledgered, so a
+        cumulative USD cap would be fiction); ``max_model_runs_per_day``
+        counts today's model-invoked runs from history in the
+        automation timezone. Returns a refusal detail or None.
+        """
+        if auto_action != "agent":
+            return None
+        from .run_guardrails import worst_case_estimate
+
+        ceiling = config.get("budget_usd_per_run")
+        if isinstance(ceiling, (int, float)) and not isinstance(ceiling, bool):
+            estimate = worst_case_estimate(
+                str(config.get("task") or "") + diff, steps=5,
+                model_id=model_id or None)
+            est_cost = estimate.get("estimated_cost_usd")
+            if est_cost is not None and float(est_cost) > float(ceiling):
+                return (f"'{auto_name}' did not call the model: the "
+                        f"worst-case estimate ${float(est_cost):.4f} is "
+                        f"above its per-run budget ${float(ceiling):.2f}.")
+        daily_cap = config.get("max_model_runs_per_day")
+        if isinstance(daily_cap, int) and not isinstance(daily_cap, bool):
+            from sqlalchemy import func, select
+
+            from .models import AutomationRun
+
+            zone = automation_zone(config.get("timezone")) or UTC
+            day_start = datetime.now(zone).replace(
+                hour=0, minute=0, second=0, microsecond=0)
+            lo = day_start.astimezone(UTC).replace(tzinfo=None)
+            used = (await db.execute(select(func.count()).where(
+                AutomationRun.automation_id == auto_id,
+                AutomationRun.model_invoked.is_(True),
+                AutomationRun.created_at >= lo))).scalar() or 0
+            if used >= daily_cap:
+                return (f"'{auto_name}' did not call the model: it "
+                        f"already ran the model {used} time(s) today "
+                        f"(daily cap {daily_cap}).")
+        return None
+
+    if expires_at is not None and now >= expires_at:
+        return await _finish_early(
+            "expired", ok=True, disable=True, count_run=False, notify=True,
+            detail=(f"'{auto_name}' reached its end date "
+                    f"({expires_at.isoformat()}) and was disabled. "
+                    "It did not run."))
+    max_runs_cap = config.get("max_runs")
+    if isinstance(max_runs_cap, int) and not isinstance(max_runs_cap, bool) \
+            and (auto.total_runs or 0) >= max_runs_cap:
+        return await _finish_early(
+            "capped", ok=True, disable=True, count_run=False, notify=True,
+            detail=(f"'{auto_name}' reached its run cap "
+                    f"({max_runs_cap}) and was disabled. It did not run."))
+
+    if check_cfg is not None:
+        try:
+            raw_value = await _check_value(auto, db, check_cfg)
+            extracted = _extract(check_cfg, raw_value)
+            condition = _condition(check_cfg, extracted)
+            after_state = _state_for(check_cfg, extracted, condition)
+        except Exception as exc:  # noqa: BLE001 — recorded + raised below
+            check_error = exc
+        if check_error is None:
+            first = not before_state.get("hash")
+            if condition is None:  # plain changed compare
+                changed = (not first
+                           and after_state["hash"] != before_state.get("hash"))
+            else:  # edge-triggered: fire on entering the condition
+                changed = bool(condition) and (
+                    first or not before_state.get("condition"))
+            if first and check_cfg.get("fire_on_first"):
+                changed = True if condition is None else bool(condition)
+            diff = _diff_text(before_state, after_state) if not first else ""
+            if not changed:
+                # Baseline / unchanged: persist state, record history,
+                # spend nothing, notify nobody (that is the point).
+                auto.check_state_json = json.dumps(after_state)
+                status = "baseline" if first else "unchanged"
+                return await _finish_early(
+                    status, ok=True, notify=False,
+                    detail=("Check baseline recorded; the action will run "
+                            "only when this changes."
+                            if first else
+                            "Check ran; nothing changed, so the action "
+                            "and any model call were skipped."))
+            # Changed: caps + budget gate BEFORE any model spend.
+            max_model_cap = config.get("max_model_runs")
+            if auto_action == "agent" and isinstance(max_model_cap, int) \
+                    and not isinstance(max_model_cap, bool) \
+                    and (auto.model_runs or 0) >= max_model_cap:
+                return await _finish_early(
+                    "capped", ok=True, disable=True, notify=True,
+                    detail=(f"Change detected in '{auto_name}', but it "
+                            f"reached its model-run cap ({max_model_cap}) "
+                            "and was disabled without calling the model."))
+            if auto_action == "agent":
+                from .run_guardrails import check_budget, worst_case_estimate
+
+                estimate = worst_case_estimate(
+                    str(config.get("task") or "") + diff, steps=5,
+                    model_id=model_id or None)
+                verdict = await check_budget(
+                    db, user_id or "", "global",
+                    estimated_tokens=estimate["estimated_tokens"],
+                    estimated_cost_usd=estimate["estimated_cost_usd"])
+                if not verdict.allowed:
+                    # State deliberately NOT advanced: the change is
+                    # still pending and will retry on the next run.
+                    return await _finish_early(
+                        "budget_blocked", ok=False, notify=True,
+                        detail=(f"Change detected in '{auto_name}', but "
+                                f"the model was not called: {verdict.reason}"))
+                block = await _automation_budget_block()
+                if block:
+                    return await _finish_early(
+                        "budget_blocked", ok=False, notify=True, detail=block)
+
+    elif auto_action == "agent":
+        # P11-AUTO-AGENT: the lifetime model-run cap applies to plain
+        # scheduled runs too, not only check-triggered ones.
+        max_model_cap = config.get("max_model_runs")
+        if isinstance(max_model_cap, int) \
+                and not isinstance(max_model_cap, bool) \
+                and (auto.model_runs or 0) >= max_model_cap:
+            return await _finish_early(
+                "capped", ok=True, disable=True, notify=True,
+                detail=(f"'{auto_name}' reached its model-run cap "
+                        f"({max_model_cap}) and was disabled without "
+                        "calling the model."))
+        # Plain scheduled agent runs get the same pre-spend budget
+        # gate; a hard-stop budget refuses before the model call.
+        from .run_guardrails import check_budget, worst_case_estimate
+
+        estimate = worst_case_estimate(
+            str(config.get("task") or ""), steps=5,
+            model_id=model_id or None)
+        verdict = await check_budget(
+            db, user_id or "", "global",
+            estimated_tokens=estimate["estimated_tokens"],
+            estimated_cost_usd=estimate["estimated_cost_usd"])
+        if not verdict.allowed:
+            return await _finish_early(
+                "budget_blocked", ok=False, notify=True,
+                detail=(f"'{auto_name}' did not call the model: "
+                        f"{verdict.reason}"))
+        block = await _automation_budget_block()
+        if block:
+            return await _finish_early(
+                "budget_blocked", ok=False, notify=True, detail=block)
+
     try:
+        if check_error is not None:
+            raise check_error
         if auto.action == "agent":
             if not model_id:
                 raise RuntimeError("No model available for automation agent run.")
             # Run agent task (simplified — full SSE in Phase 3 agent engine)
             from .code_agent import run_agent
             task = config.get("task", "")
+            if not isinstance(task, str) or not task.strip():
+                raise RuntimeError(
+                    "This automation has no task text to run. "
+                    "Edit it and add what the agent should do.")
+            if changed:
+                task = (f"{task}\n\nA monitored change was detected:\n"
+                        f"{diff}\nCurrent value:\n"
+                        f"{after_state.get('excerpt', '')}")
             steps = []
+            agent_model_invoked = True
             async for step in run_agent(task, model_id, db, user_id=user_id, max_iterations=5):
                 steps.append({"kind": step.kind, "content": step.content[:500]})
+            # P17-AUTO-AGENT: run_agent reports provider/budget/loop
+            # failures as error steps, not exceptions — recording
+            # those as "completed" was fake success in run history
+            # (success notification, check state advanced so a
+            # detected change was lost). No answer = the task did
+            # not finish: raise so the failure path records it,
+            # counts the model spend, and retries a pending change.
+            # An answer after a recovered error still completes.
+            # A done step carrying real content is also a finish
+            # (plan/lifecycle paths end that way); the max-steps
+            # sentinel is not.
+            finished = any(
+                s["kind"] == "answer" or (
+                    s["kind"] == "done" and s["content"].strip()
+                    and not s["content"].startswith("Reached max steps"))
+                for s in steps)
+            if not finished:
+                errors = [s["content"] for s in steps
+                          if s["kind"] == "error" and s["content"]]
+                raise RuntimeError(
+                    errors[-1] if errors else
+                    "The agent run ended without an answer "
+                    "(it may have run out of steps), so the task "
+                    "did not finish.")
             result = {"ok": True, "steps": len(steps)}
         elif auto.action == "chat":
-            # Chat action: create a chat with the message (simplified)
-            result = {"ok": True, "note": "Chat automation queued"}
+            # Chat action: deliver the message as a real chat (with
+            # the detected diff when a check fired) — no model call.
+            from .models import Chat, Message
+
+            # P18-AUTO-AGENT: agent-drafted chat automations stored
+            # their text under "task" (the handler now writes both);
+            # fall back so existing drafts deliver their text, and
+            # an empty message is a recorded failure, not an empty
+            # chat recorded "completed".
+            # P20-AUTO-AGENT: a non-text message/task (weak draft
+            # shape) delivered its Python repr as a chat recorded
+            # "completed". Take the first text value; a present but
+            # non-text value with no text fallback is a recorded
+            # failure, like an empty message.
+            raw_message = config.get("message")
+            raw_task = config.get("task")
+            message = raw_message if isinstance(raw_message, str) \
+                else raw_task if isinstance(raw_task, str) else ""
+            if not message.strip() and not changed and (
+                    raw_message not in (None, "")
+                    or raw_task not in (None, "")) \
+                    and not isinstance(raw_message, str) \
+                    and not isinstance(raw_task, str):
+                raise RuntimeError(
+                    "This automation's message is not text, so there "
+                    "is nothing to deliver. Edit it and add the "
+                    "message text.")
+            if not message.strip() and not changed:
+                raise RuntimeError(
+                    "This automation has no message to deliver. "
+                    "Edit it and add the message text.")
+            if changed:
+                message = (f"{message}\n\nChange detected:\n{diff}\n"
+                           f"Current value:\n{after_state.get('excerpt', '')}")
+            chat = Chat(title=f"Automation: {auto_name}", owner_id=user_id)
+            db.add(chat)
+            await db.flush()
+            db.add(Message(chat_id=chat.id, role="assistant",
+                           content=message, model="automation"))
+            await db.flush()
+            result = {"ok": True, "chat_id": chat.id,
+                      "note": "Delivered to a new chat"}
         elif auto.action == "briefing":
             # SG-0724 (D-WF2-8): deterministic monitored-updates digest.
             # No model call — the digest is counts + top items from the
             # caller's own rows, so it never needs a live provider.
             result = await _execute_briefing(auto, db, config)
+        elif auto.action == "backup":
+            # P3-74 (#55 K1+K2): scheduled backup job type in the trigger
+            # layer. No model call. A verification failure is a backup
+            # failure (folder kept, record marked) — raised so the
+            # failure notification + streak hygiene below apply.
+            from .backup_jobs import run_backup
+
+            result = await run_backup(db, user_id=user_id,
+                                      automation_id=auto_id, config=config)
+            if not result.get("ok"):
+                raise RuntimeError(result.get("error") or "Backup failed.")
+        elif auto.action == "dependency-brief":
+            # P3-75 A5: scheduled dependency-release brief. Dry-run by
+            # design — ranks supplied release data, filters routine
+            # noise, delivers nothing without a configured channel.
+            from .review_tools import dependency_check, release_brief
+
+            check = dependency_check(str(config.get("manifest") or ""),
+                                     str(config.get("kind") or "requirements"))
+            brief = release_brief(list(config.get("releases") or []))
+            result = {"ok": True, "dry_run": True,
+                      "attention": len(brief["attention"]),
+                      "filtered": brief["filtered"],
+                      "manifest_findings": len(check["findings"]),
+                      "brief": brief["brief"]}
         else:
-            return {"ok": False, "error": "Unknown action"}
+            # P9-STRESS: raise so the failure path records the run,
+            # notifies and advances next_run — returning here left a
+            # poison row due every tick, starving later automations.
+            raise RuntimeError(f"Unknown automation action: {auto_action!r}")
     except Exception as exc:
-        detail = str(exc)[:500]
+        detail = missed_note + str(exc)[:500]
         # The session may be dirty from the failed action; roll it back
         # first so the recording happens in a cleaned session. The
         # rollback expires the automation row, so re-load it before
@@ -179,14 +1347,70 @@ async def execute_automation(auto: Any, db: Any) -> dict:
                     user_id=user_id)
         if auto_action != "briefing":
             target.last_run = datetime.now(UTC)
-            target.next_run = parse_schedule(auto_trigger)
+        # next_run advances even for briefing (P9-STRESS): last_run is
+        # the digest window and stays put, but leaving next_run in the
+        # past re-fires a failing briefing every scheduler tick.
+        target.next_run = compute_next_run(
+            auto_trigger, expires_at, tz_name=config_timezone(config))
+        # P7-10 history: the check state is NOT advanced on failure,
+        # so a detected change retries instead of being lost.
+        if hasattr(target, "total_runs"):
+            target.total_runs = (target.total_runs or 0) + 1
+        # P11-AUTO-AGENT: a failed agent run still spent the model —
+        # count it toward max_model_runs, or failures bypass the cap
+        # forever. P18: only when the model was actually invoked —
+        # a bad task shape / no model is not spend.
+        if agent_model_invoked and hasattr(target, "model_runs"):
+            target.model_runs = (target.model_runs or 0) + 1
+        if auto_id:
+            _record_run(
+                db, run_id=run_id, auto_id=auto_id, user_id=user_id,
+                status="check_failed" if check_error is not None else "failed",
+                changed=bool(changed),
+                model_invoked=agent_model_invoked,
+                before=before_state, after=after_state, diff=diff,
+                detail=detail)
         await record_automation_notification(
-            db, target, run_id=run_id, ok=False, detail=detail)
+            db, target, run_id=run_id, ok=False, detail=detail,
+            event_type="backup_failed" if auto_action == "backup" else None)
+        # P3-74 D-P3-74-4c: auto-disable a scheduled task after 10
+        # consecutive failures when the first is >24h old. Derived from
+        # the durable notifications table; user re-enables manually.
+        if auto_id and hasattr(target, "enabled") and target.enabled:
+            try:
+                from .notifications import record_notification
+                from .notify_channels import (
+                    automation_failure_streak,
+                    should_auto_disable_task,
+                )
+
+                streak, oldest = await automation_failure_streak(
+                    db, user_id=user_id, automation_id=auto_id)
+                if should_auto_disable_task(streak, oldest):
+                    target.enabled = False
+                    await record_notification(
+                        db, user_id=user_id,
+                        dedup_key=f"automation:{auto_id}:auto-disabled:{run_id}",
+                        kind="system_alert",
+                        title=f"Scheduled task {auto_name} auto-disabled",
+                        body=(f"'{auto_name}' failed {streak} times in a row "
+                              f"(first failure {oldest.isoformat() if oldest else 'unknown'}), "
+                              "so Sangam disabled it. Fix the cause, then "
+                              "re-enable it in Automations."),
+                        source_type="automation", source_id=auto_id,
+                        run_id=run_id)
+            except Exception:  # noqa: BLE001 — hygiene never masks the failure
+                pass
         db.add(audit_row(
             run_id=run_id, user_id=user_id or "", action="automation.run",
             summary=(f"Automation {auto_name} ({auto_action}) failed: {detail} — "
                      f"{_recipient_summary()}."),
         ))
+        # P3-29: carry the minted run id on the raised error so the
+        # trigger-fire hook can still post the failure result back to
+        # the account's integrations (the run id is otherwise lost
+        # when execute_automation raises).
+        exc.run_id = run_id  # type: ignore[attr-defined]
         await db.commit()
         raise
 
@@ -194,20 +1418,58 @@ async def execute_automation(auto: Any, db: Any) -> dict:
         detail = f"{result.get('steps', 0)} step(s)"
     elif auto.action == "briefing":
         detail = f"briefing {result.get('briefing_id')}"
+    elif auto.action == "backup":
+        detail = (f"backup {result.get('path')} "
+                  f"({'restore verified' if result.get('verified') else 'not verified'})")
     else:
         detail = ""
-    auto.last_run = datetime.now(UTC)
-    auto.next_run = parse_schedule(auto.trigger)
-    await record_automation_notification(
-        db, auto, run_id=run_id, ok=True, detail=detail)
+    detail = missed_note + detail
+    # P7-10: advance persisted check state only after the action
+    # succeeded (at-least-once: a failed action retries the change).
+    if check_cfg is not None and after_state:
+        auto.check_state_json = json.dumps(after_state)
+    auto.total_runs = (auto.total_runs or 0) + 1
+    if auto.action == "agent":
+        auto.model_runs = (auto.model_runs or 0) + 1
+    _advance(auto)
+    status = "changed" if changed else "completed"
+    _record_run(db, run_id=run_id, auto_id=auto_id, user_id=user_id,
+                status=status, changed=bool(changed),
+                model_invoked=auto.action == "agent",
+                before=before_state, after=after_state, diff=diff,
+                detail=detail)
+    if changed and (check_cfg or {}).get("notify_on_change", True):
+        from .notifications import dedup_key_for_automation_run, record_notification
+
+        await record_notification(
+            db, user_id=user_id,
+            dedup_key=dedup_key_for_automation_run(auto_id, run_id),
+            kind="automation_changed",
+            title=f"Automation {auto_name}: change detected",
+            body=(f"'{auto_name}' detected a change and ran"
+                  + (f" ({detail})" if detail else "") + f".\n{diff[:800]}"),
+            source_type="automation", source_id=auto_id, run_id=run_id)
+    elif changed and not (check_cfg or {}).get("notify_on_change", True):
+        # P18-AUTO-AGENT: the user unchecked "Notify on change" —
+        # history + audit still record the run, but no success
+        # notification is sent (failures still notify).
+        pass
+    else:
+        await record_automation_notification(
+            db, auto, run_id=run_id, ok=True, detail=detail,
+            event_type="backup_succeeded" if auto.action == "backup" else None)
     db.add(audit_row(
         run_id=run_id, user_id=user_id or "", action="automation.run",
         summary=(f"Automation {auto.name} ({auto.action}) ran"
                  + (f": {detail}" if detail else "")
+                 + (f" — change detected: {diff[:200]}" if changed else "")
                  + f" — {_recipient_summary()}."),
     ))
     await db.commit()
     return {**result, "run_id": run_id, "recipient": recipient,
+            "status": status, "changed": bool(changed),
+            "model_invoked": auto.action == "agent", "diff": diff,
+            "missed_runs": missed_runs,
             **({"recipient_note": recipient_note} if recipient_note else {})}
 
 
@@ -220,8 +1482,17 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
 
     user_id = getattr(auto, "user_id", None)
     since = auto.last_run or auto.created_at or datetime.now(UTC)
-    include = config.get("include") or list(BRIEFING_SECTIONS)
-    include = [s for s in include if s in BRIEFING_SECTIONS] or list(BRIEFING_SECTIONS)
+    # P20-AUTO-AGENT: a weak draft's include="tasks" iterated per
+    # character and silently delivered the default sections; a
+    # non-list include crashed the briefing. One named section is
+    # that section; anything unusable keeps the default shape.
+    raw_include = config.get("include")
+    if isinstance(raw_include, str):
+        raw_include = [raw_include]
+    include = [s for s in raw_include if s in BRIEFING_SECTIONS] \
+        if isinstance(raw_include, (list, tuple)) \
+        else list(DEFAULT_BRIEFING_SECTIONS)
+    include = include or list(DEFAULT_BRIEFING_SECTIONS)
     since_label = since.strftime("%Y-%m-%d %H:%M UTC")
     lines = [f"Briefing: {auto.name}", f"Covering activity since {since_label}.", ""]
     counts: dict[str, int] = {}
@@ -281,6 +1552,48 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
             lines.append("- No new chats.")
         lines.append("")
 
+    if "calendar" in include:
+        from .calendar_events import CalendarEvent
+
+        zone = automation_zone(config.get("timezone")) or UTC
+        day_start = datetime.now(zone).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+        lo = day_start.astimezone(UTC).replace(tzinfo=None)
+        rows = (await db.execute(select(CalendarEvent).where(
+            CalendarEvent.user_id == user_id,
+            CalendarEvent.starts_at >= lo,
+            CalendarEvent.starts_at < lo + timedelta(days=1),
+        ).order_by(CalendarEvent.starts_at).limit(10))).scalars().all()
+        counts["calendar"] = len(rows)
+        lines.append("Today on your calendar:")
+        if rows:
+            for ev in rows:
+                when = ev.starts_at.replace(tzinfo=UTC).astimezone(zone)
+                lines.append(f"- {when.strftime('%H:%M')} {ev.title}"
+                             + (f" ({ev.location})" if ev.location else ""))
+        else:
+            lines.append("- Nothing scheduled today.")
+        lines.append("")
+    if "email" in include:
+        from sqlalchemy import func
+
+        from .email_inbox import EmailMessageRow
+
+        unread = (await db.execute(select(func.count()).where(
+            EmailMessageRow.user_id == user_id,
+            EmailMessageRow.seen.is_(False)))).scalar() or 0
+        rows = (await db.execute(select(EmailMessageRow).where(
+            EmailMessageRow.user_id == user_id,
+            EmailMessageRow.seen.is_(False),
+        ).order_by(EmailMessageRow.date_at.desc().nullslast())
+         .limit(5))).scalars().all()
+        counts["email"] = int(unread)
+        lines.append(f"Unread email: {unread}")
+        for msg in rows:
+            lines.append(f"- {msg.subject or '(no subject)'}"
+                         f" — {msg.sender_name or msg.sender}")
+        lines.append("")
+
     content = "\n".join(lines).strip()
     title = f"Briefing: {auto.name}"
     chat = Chat(title=title, owner_id=user_id)
@@ -294,3 +1607,104 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
     await db.flush()
     return {"ok": True, "briefing_id": delivery.id, "chat_id": chat.id,
             "counts": counts}
+
+
+async def fire_due_automations(db: Any, now: datetime | None = None,
+                               limit: int = 20) -> list[dict]:
+    """Fire enabled automations whose ``next_run`` has come (P7-10).
+
+    Before this, an automation's own schedule was display-only: it
+    fired only when a separate run-trigger targeted it. This tick
+    runs inside the existing opt-in scheduler loop
+    (``SANGAM_RUN_TRIGGERS=1``), so nothing runs on a schedule the
+    user did not enable twice over (automation enabled + scheduler
+    env flag). One automation's failure never stops the others;
+    each result is reported honestly. Bounded per tick.
+    """
+    from sqlalchemy import select
+
+    from .models import Automation
+
+    now = now or datetime.now(UTC)
+    rows = (await db.execute(
+        select(Automation).where(
+            Automation.enabled.is_(True),
+            Automation.next_run.is_not(None),
+            Automation.next_run <= now,
+        ).order_by(Automation.next_run).limit(limit)
+    )).scalars().all()
+    results: list[dict] = []
+    for auto in rows:
+        auto_id, auto_name = auto.id, auto.name
+        due_at = auto.next_run
+        try:
+            result = await execute_automation(
+                auto, db, due_at=due_at, scheduled_now=now)
+            results.append({"automation_id": auto_id, "name": auto_name,
+                            "ok": bool(result.get("ok")),
+                            "status": result.get("status", "completed"),
+                            "missed_runs": result.get("missed_runs", 0),
+                            "run_id": result.get("run_id")})
+        except Exception as exc:  # noqa: BLE001 — tick continues
+            results.append({"automation_id": auto_id, "name": auto_name,
+                            "ok": False, "status": "failed",
+                            "error": str(exc)[:300],
+                            "run_id": getattr(exc, "run_id", None)})
+    return results
+
+
+async def compose_daily_brief(db: Any, user_id: str,
+                              tz_name: str | None = None) -> dict:
+    """P8-CHAT-2 daily brief, on demand: calendar today + unread mail +
+    open tasks + runs needing attention. Deterministic, no model call,
+    owner-scoped; the same sections a briefing automation can deliver.
+    """
+    from sqlalchemy import func, select
+
+    from .calendar_events import CalendarEvent
+    from .email_inbox import EmailMessageRow
+    from .goal_models import Task
+    from .models import Workflow, WorkflowRun
+
+    zone = automation_zone(tz_name) or UTC
+    now_local = datetime.now(zone)
+    day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    lo = day_start.astimezone(UTC).replace(tzinfo=None)
+    events = (await db.execute(select(CalendarEvent).where(
+        CalendarEvent.user_id == user_id,
+        CalendarEvent.starts_at >= lo,
+        CalendarEvent.starts_at < lo + timedelta(days=1),
+    ).order_by(CalendarEvent.starts_at).limit(20))).scalars().all()
+    unread = (await db.execute(select(func.count()).where(
+        EmailMessageRow.user_id == user_id,
+        EmailMessageRow.seen.is_(False)))).scalar() or 0
+    top_mail = (await db.execute(select(EmailMessageRow).where(
+        EmailMessageRow.user_id == user_id,
+        EmailMessageRow.seen.is_(False),
+    ).order_by(EmailMessageRow.date_at.desc().nullslast())
+     .limit(5))).scalars().all()
+    tasks = (await db.execute(select(Task).where(
+        Task.user_id == user_id, Task.status.in_(OPEN_TASK_STATUSES),
+    ).order_by(Task.updated_at.desc()).limit(10))).scalars().all()
+    attention = (await db.execute(select(WorkflowRun, Workflow.name).join(
+        Workflow, Workflow.id == WorkflowRun.workflow_id,
+    ).where(
+        WorkflowRun.user_id == user_id,
+        WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES),
+    ).order_by(WorkflowRun.started_at.desc().nullslast()).limit(5))).all()
+    return {
+        "date": now_local.strftime("%Y-%m-%d"),
+        "timezone": str(zone),
+        "calendar": [{
+            "title": ev.title, "location": ev.location,
+            "starts_at": ev.starts_at.replace(tzinfo=UTC)
+                .astimezone(zone).isoformat(),
+            "all_day": bool(ev.all_day)} for ev in events],
+        "email": {"unread": int(unread), "top": [{
+            "subject": m.subject, "sender": m.sender_name or m.sender,
+            "date_at": m.date_at.isoformat() if m.date_at else None}
+            for m in top_mail]},
+        "tasks": [{"title": t.title, "status": t.status} for t in tasks],
+        "attention": [{"workflow": name, "status": r.status}
+                      for r, name in attention],
+    }

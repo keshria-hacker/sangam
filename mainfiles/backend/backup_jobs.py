@@ -1,0 +1,381 @@
+"""backup_jobs.py — scheduled backup job type + restore verification
+(Phase F P3-74, #55 K1+K2; D-P3-74-1).
+
+Mechanism adapted from a self-hosted PaaS scheduled-backup model (cron
+job type, retention count, off-machine copy, monitored recovery); no
+upstream code copied, no names/branding. Credit: THIRD_PARTY_NOTICES.md
++ ADAPTED_CODE_REGISTER.md A106.
+
+Local-first honest equivalent: SQLite online-backup snapshot + Chroma
+directory copy into ``sangam-backup-<ts>-<id>/`` under a user-chosen
+folder (no S3, no Docker, no database servers). Sources are only ever
+copied, never moved or deleted. Retention prunes ONLY folders matching
+the backup naming pattern AND carrying a manifest with the Sangam
+marker. A backup only counts when a restore was proven: verification
+copies the snapshot DB into a scratch dir, opens it, runs
+``integrity_check`` and compares every table row count with the
+manifest; Chroma files are hash-verified against the manifest.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import tempfile
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+from sqlalchemy import Text, desc, select
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .config import BASE_DIR, settings
+from .database import Base
+
+MANIFEST_MARKER = "sangam_backup"
+BACKUP_PREFIX = "sangam-backup-"
+DEFAULT_RETENTION = 7
+MAX_RETENTION = 100
+
+
+class BackupRun(Base):
+    """One backup execution (scheduled or manual), owner-scoped."""
+
+    __tablename__ = "backup_runs"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, index=True)
+    automation_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
+    status: Mapped[str] = mapped_column(Text, default="running")  # running|succeeded|failed
+    destination: Mapped[str] = mapped_column(Text, default="")
+    path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verified: Mapped[bool] = mapped_column(default=False)
+    verify_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    size_bytes: Mapped[int] = mapped_column(default=0)
+    pruned_count: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    finished_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+
+def backup_out(row: BackupRun) -> dict:
+    return {
+        "id": row.id, "automation_id": row.automation_id, "status": row.status,
+        "destination": row.destination, "path": row.path,
+        "verified": bool(row.verified), "verify_detail": row.verify_detail,
+        "size_bytes": row.size_bytes or 0, "pruned_count": row.pruned_count or 0,
+        "error": row.error,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "finished_at": row.finished_at.isoformat() if row.finished_at else None,
+    }
+
+
+def default_destination() -> Path:
+    return BASE_DIR / "history" / "backups"
+
+
+def live_db_path() -> Path | None:
+    """The live SQLite file from DATABASE_URL, or None (in-memory/other)."""
+    url = str(settings.DATABASE_URL)
+    if not url.startswith("sqlite"):
+        return None
+    parsed = urlparse(url)
+    path = unquote(parsed.path or "")
+    if not path or path == "/:memory:" or ":memory:" in url:
+        return None
+    # sqlite+aiosqlite:////abs/path -> path=/abs/path; relative forms keep
+    # their leading slash stripped only when the URL was relative (///rel).
+    if url.startswith(("sqlite:///", "sqlite+aiosqlite:///")) and not url.startswith(
+            ("sqlite:////", "sqlite+aiosqlite:////")):
+        path = path.lstrip("/")
+    return Path(path)
+
+
+def live_chroma_dir() -> Path:
+    env = os.environ.get("CHROMA_DB_PATH")
+    return Path(env) if env else BASE_DIR / ".chromadb"
+
+
+def validate_backup_config(config: Any) -> str | None:
+    if config is None:
+        return None
+    if not isinstance(config, dict):
+        return "Backup config must be an object."
+    destination = config.get("destination", "")
+    if destination is not None and not isinstance(destination, str):
+        return "Backup destination must be a folder path string."
+    retention = config.get("retention", DEFAULT_RETENTION)
+    if not isinstance(retention, int) or isinstance(retention, bool) \
+            or not 1 <= retention <= MAX_RETENTION:
+        return f"Backup retention must be an integer between 1 and {MAX_RETENTION}."
+    verify = config.get("verify", True)
+    if not isinstance(verify, bool):
+        return "Backup verify must be true or false."
+    return None
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _table_counts(db_file: Path) -> dict[str, int]:
+    conn = sqlite3.connect(f"{db_file.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        tables = [r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        # P13-STRESS: quote-escape table names — a table named a"b
+        # made verify report a false "could not be opened".
+        return {t: conn.execute(
+            'SELECT COUNT(*) FROM "' + t.replace('"', '""') + '"'
+        ).fetchone()[0] for t in tables}
+    finally:
+        conn.close()
+
+
+def _snapshot_db(source: Path, dest: Path) -> None:
+    """Consistent online backup of a live SQLite DB (never moves source)."""
+    src = sqlite3.connect(f"{source.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        dst = sqlite3.connect(str(dest))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+
+
+def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 — each integrity check is a branch
+    """Restore-into-scratch verification of an existing backup folder.
+
+    Copies the snapshot DB to a scratch dir, opens it, integrity-checks
+    it and compares table row counts to the manifest; hash-verifies
+    every manifest file. Returns (ok, human detail)."""
+    folder = Path(folder)
+    manifest_path = folder / "manifest.json"
+    if not manifest_path.is_file():
+        return False, "manifest.json is missing — not a Sangam backup folder."
+    if manifest_path.stat().st_size > 10_000_000:
+        return False, "manifest.json is too large to be a Sangam manifest."
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (ValueError, OSError, RecursionError) as exc:
+        return False, f"manifest.json is unreadable: {exc}"
+    if not isinstance(manifest, dict):
+        return False, "manifest.json is not a Sangam backup manifest."
+    if manifest.get(MANIFEST_MARKER) != 1:
+        return False, "manifest.json has no Sangam backup marker."
+    problems: list[str] = []
+    files = manifest.get("files", [])
+    if not isinstance(files, list):
+        return False, "manifest.json files list is malformed."
+    if len(files) > 100_000:
+        return False, "manifest.json lists too many files to verify."
+    folder_resolved = folder.resolve()
+    for entry in files:
+        if not isinstance(entry, dict):
+            problems.append("malformed file entry in manifest")
+            continue
+        rel = entry.get("path", "")
+        # P12-STRESS: a hand-edited manifest must not point verify at
+        # files outside the backup folder (hash/copy of arbitrary paths).
+        target = (folder / rel).resolve() if isinstance(rel, str) else folder
+        if folder_resolved not in target.parents:
+            problems.append(f"file path escapes the backup folder: {rel}")
+        elif not target.is_file():
+            problems.append(f"missing file {rel}")
+        elif _sha256(target) != entry.get("sha256"):
+            problems.append(f"hash mismatch {rel}")
+    database = manifest.get("database")
+    if not isinstance(database, dict):
+        database = {}
+    db_rel = database.get("path", "sangam.db")
+    snapshot = (folder / db_rel).resolve() if isinstance(db_rel, str) else folder
+    if folder_resolved not in snapshot.parents:
+        problems.append(f"database path escapes the backup folder: {db_rel}")
+        snapshot = folder / "__missing__"
+    if snapshot.is_file():
+        scratch = Path(tempfile.mkdtemp(prefix="sangam-backup-verify-"))
+        try:
+            restored = scratch / "restored.db"
+            shutil.copy2(snapshot, restored)
+            conn = sqlite3.connect(f"{restored.resolve().as_uri()}?mode=ro", uri=True)
+            try:
+                integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
+            finally:
+                conn.close()
+            if integrity != "ok":
+                problems.append(f"integrity_check: {integrity}")
+            counts = _table_counts(restored)
+            expected = database.get("table_counts", {})
+            if not isinstance(expected, dict):
+                problems.append("manifest table_counts is malformed")
+                expected = {}
+            if counts != expected:
+                differing = sorted(
+                    t for t in set(counts) | set(expected)
+                    if counts.get(t) != expected.get(t))
+                problems.append(f"row counts differ for: {', '.join(differing)}")
+        except (sqlite3.Error, OSError) as exc:
+            # P13-STRESS: disk-full copying the snapshot to scratch is
+            # a verify failure to report, not an exception to raise.
+            problems.append(f"restored DB could not be verified: {exc}")
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+    else:
+        problems.append(f"missing database snapshot {db_rel}")
+    if problems:
+        return False, "; ".join(problems[:20])[:1000]
+    table_counts = database.get("table_counts", {})
+    tables = len(table_counts) if isinstance(table_counts, dict) else 0
+    files = len(files)
+    return True, (f"Restore verified: DB integrity ok, {tables} table row "
+                  f"counts match, {files} file hashes match.")
+
+
+def _prune_retention(destination: Path, retention: int, keep: Path) -> int:
+    """Delete oldest Sangam backup folders beyond retention. Only
+    folders matching the naming pattern AND carrying a marked manifest
+    are ever removed; anything else in the destination is untouched."""
+    candidates = []
+    for child in destination.iterdir():
+        if not child.is_dir() or not child.name.startswith(BACKUP_PREFIX):
+            continue
+        manifest = child / "manifest.json"
+        try:
+            if manifest.stat().st_size > 10_000_000:
+                continue
+            parsed = json.loads(manifest.read_text(encoding="utf-8"))
+            marked = isinstance(parsed, dict) and parsed.get(MANIFEST_MARKER) == 1
+        except (ValueError, OSError, RecursionError):
+            # P12-STRESS: a corrupt neighbour manifest must not sink
+            # the backup that just succeeded (prune runs after verify).
+            marked = False
+        if marked:
+            candidates.append(child)
+    candidates.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+    pruned = 0
+    for stale in candidates[retention:]:
+        if stale.resolve() == keep.resolve():
+            continue
+        shutil.rmtree(stale)
+        pruned += 1
+    return pruned
+
+
+def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
+                  verify: bool = True, db_path: Path | None = None,
+                  chroma_dir: Path | None = None) -> dict:
+    """Create one backup folder. Synchronous (call via to_thread).
+    Raises ValueError/OSError with an honest message on failure; a
+    verification failure returns ok=False with the folder kept."""
+    destination = Path(destination).expanduser()
+    source_db = Path(db_path) if db_path else live_db_path()
+    source_chroma = Path(chroma_dir) if chroma_dir else live_chroma_dir()
+    if source_db is None:
+        raise ValueError("No SQLite database file is configured (in-memory or "
+                         "non-SQLite DATABASE_URL) — nothing to snapshot.")
+    if not source_db.is_file():
+        raise ValueError(f"Database file not found: {source_db}")
+    dest_resolved = destination.resolve()
+    chroma_resolved = source_chroma.resolve()
+    if dest_resolved == chroma_resolved or chroma_resolved in dest_resolved.parents:
+        raise ValueError("Backup destination must not be inside the vector "
+                         "index directory (the backup would copy itself).")
+    if dest_resolved == Path(dest_resolved.anchor):
+        raise ValueError("Backup destination must not be the filesystem root.")
+    destination.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    folder = destination / f"{BACKUP_PREFIX}{stamp}-{uuid.uuid4().hex[:8]}"
+    folder.mkdir(parents=True)
+    try:
+        snapshot = folder / "sangam.db"
+        _snapshot_db(source_db, snapshot)
+        chroma_present = source_chroma.is_dir()
+        if chroma_present:
+            shutil.copytree(source_chroma, folder / "chromadb")
+        files = []
+        size = 0
+        for path in sorted(folder.rglob("*")):
+            if path.is_file():
+                files.append({"path": str(path.relative_to(folder)),
+                              "sha256": _sha256(path), "size": path.stat().st_size})
+                size += path.stat().st_size
+        manifest = {
+            MANIFEST_MARKER: 1,
+            "created_at": datetime.now(UTC).isoformat(),
+            "database": {"path": "sangam.db", "table_counts": _table_counts(snapshot)},
+            "chromadb_present": chroma_present,
+            "files": files,
+        }
+        (folder / "manifest.json").write_text(
+            json.dumps(manifest, indent=2), encoding="utf-8")
+        size += (folder / "manifest.json").stat().st_size
+    except Exception:
+        # A half-written folder must not look like a backup: remove the
+        # folder we just created (never any source data).
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    verified, detail = (False, "Verification disabled in backup config.")
+    if verify:
+        verified, detail = verify_backup_folder(folder)
+    ok = verified or not verify
+    pruned = _prune_retention(destination, retention, folder) if ok else 0
+    return {"ok": ok, "path": str(folder), "destination": str(destination),
+            "verified": verified, "verify_detail": detail,
+            "size_bytes": size, "pruned_count": pruned,
+            "chromadb_present": chroma_present,
+            "error": None if ok else f"Restore verification failed: {detail}"}
+
+
+async def run_backup(db: Any, *, user_id: str, automation_id: str | None = None,
+                     config: dict | None = None) -> dict:
+    """Record + execute one backup. Caller records the notification
+    (manual route: backup_completed/failed; automation: event override).
+    Flushes/commits the BackupRun row itself so a failure is durable."""
+
+    config = config or {}
+    destination = str(config.get("destination") or "").strip() or str(default_destination())
+    retention = int(config.get("retention") or DEFAULT_RETENTION)
+    verify = bool(config.get("verify", True))
+    row = BackupRun(id=f"bkp-{uuid.uuid4().hex[:12]}", user_id=user_id,
+                    automation_id=automation_id, status="running",
+                    destination=destination)
+    db.add(row)
+    await db.commit()
+    try:
+        result = await asyncio.to_thread(
+            create_backup, destination=Path(destination),
+            retention=retention, verify=verify)
+    except Exception as exc:  # noqa: BLE001 — recorded as a failed backup
+        result = {"ok": False, "path": None, "destination": destination,
+                  "verified": False, "verify_detail": None, "size_bytes": 0,
+                  "pruned_count": 0, "error": f"{type(exc).__name__}: {exc}"[:1000]}
+    row.status = "succeeded" if result["ok"] else "failed"
+    row.path = result.get("path")
+    row.verified = bool(result.get("verified"))
+    row.verify_detail = result.get("verify_detail")
+    row.size_bytes = int(result.get("size_bytes") or 0)
+    row.pruned_count = int(result.get("pruned_count") or 0)
+    row.error = result.get("error")
+    row.finished_at = datetime.now(UTC)
+    await db.commit()
+    return {**result, "id": row.id, "status": row.status}
+
+
+async def list_backups(db: Any, user_id: str, limit: int = 50) -> list[BackupRun]:
+    return list((await db.execute(
+        select(BackupRun).where(BackupRun.user_id == user_id)
+        .order_by(desc(BackupRun.created_at), desc(BackupRun.id))
+        .limit(max(1, min(limit, 100))))).scalars().all())

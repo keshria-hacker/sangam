@@ -12,12 +12,22 @@ image attachments), audiobook (plan + rendered chapters),
 video_frames (video media_id -> ffprobe probe + timestamped frame
 inventory, frames saved as image media attachments), video_summary
 (video media_id -> frame inventory + audio-track transcript +
-deterministic extractive summary, timestamps on the frames).
+deterministic extractive summary, timestamps on the frames),
+local_edit (P16-CAPABILITY: trim/join/GIF/extract/mute/speed/shrink/
+poster for video and trim/join/clean/even-volume/cut-silence/speed/
+volume-fade for audio, run by the system ffmpeg on this computer —
+no AI, no key, no network; see backend/local_media_edit.py),
+video / music (P8-MEDIA-1: prompt -> provider-generated media via
+backend/media_gen.py adapters, polled to completion; the user's
+per-job provider key is held only in the background-task closure
+and NEVER persisted in input_json, so a retry needs the server env
+key or a fresh create — stated in the UI).
 
-Voice cloning is deliberately NOT a kind here: the plan proposed it
-as gated on consent + audit, and the user has not confirmed it.
+Voice cloning and FaceSwap are deliberately NOT kinds here (flagged
+for the user, never silently built).
 """
 import json
+import logging
 import uuid
 from datetime import datetime, UTC
 
@@ -33,8 +43,14 @@ from ..jsonutil import loads_or
 from ..models import MediaJob
 from .common import router
 
+logger = logging.getLogger(__name__)
+
 JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook",
-             "video_frames", "video_summary"}
+             "video_frames", "video_summary", "motion",
+             "video", "music", "local_edit",
+             # P16-REF2: save-from-link (external binary only) and a
+             # local storyboard-to-video render. No new routes.
+             "fetch_url", "storyboard_video"}
 # NOTE on naming: the legacy ``dub`` kind voices a script (text -> audio).
 # True dubbing (source audio -> timed segments -> fitted subtitles) is
 # the separate POST /voice/dub route; it is NOT this kind, and docs/UI
@@ -97,6 +113,31 @@ class MediaJobIn(BaseModel):
     pipeline: dict | None = None
     budget_cap_usd: float | None = None
     chapters: list[dict] | None = None
+    # P3-41 motion explainer studio: Manim-style scene + storyboard steps.
+    # The scene rides input_json (no new table/column, no Alembic).
+    scene_code: str | None = Field(default=None, max_length=20000)
+    steps: list[dict] | None = None
+    quality: str | None = None
+    engine: str | None = None
+    title: str | None = Field(default=None, max_length=200)
+    # P8-MEDIA-1 video/music generation. api_key is per-job only:
+    # stripped before input_json is persisted (see create_media_job).
+    api_key: str | None = Field(default=None, max_length=512)
+    provider_base_url: str | None = Field(default=None, max_length=500)
+    model: str | None = Field(default=None, max_length=200)
+    lyrics: str | None = Field(default=None, max_length=8000)
+    # P16-CAPABILITY local edit: operation id + input media ids +
+    # bounded options (whitelisted in backend/local_media_edit.py).
+    operation: str | None = Field(default=None, max_length=60)
+    media_ids: list[str] | None = Field(default=None, max_length=20)
+    edit_options: dict | None = None
+    duration_seconds: int | None = Field(default=None, ge=1, le=600)
+    # P16-REF2 fetch_url / storyboard_video inputs (bounded in
+    # backend/media_fetch.py and backend/storyboard_video.py).
+    url: str | None = Field(default=None, max_length=2000)
+    fetch_mode: str | None = Field(default=None, max_length=20)
+    max_height: int | None = None
+    scenes: list[dict] | None = Field(default=None, max_length=30)
 
 
 def _transcribe_job_audio(media_id: str, user_id: str) -> dict:
@@ -213,6 +254,8 @@ def _recipient_for_kind(kind: str) -> dict | None:
         from ..image_gen.service import describe_image_recipient
 
         return describe_image_recipient()
+    if kind in ("video", "music"):
+        return None  # resolved inside _run_generation_job (needs input)
     if kind == "video_summary":
         # The transcript half goes to the staged STT engine; the frame
         # inventory is local ffmpeg work and has no engine recipient.
@@ -293,7 +336,119 @@ def _job_out(job: MediaJob) -> dict:
     }
 
 
-async def _execute_media_job(job_id: str, user_id: str) -> None:
+
+async def _run_generation_job(db, job, inp, user_id, *, api_key, result):
+    """P8-MEDIA-1: video/music generation via the provider adapters.
+
+    Create -> poll (mirroring provider status/progress into the job
+    result so the UI poll shows real progress) -> download -> save as
+    owner-scoped media. The per-job key arrives via the background
+    closure only; it is never read from (or written to) input_json.
+    Provider failure/timeout fails the job with the provider's
+    message; cancel between polls keeps the provider job id.
+    """
+    import asyncio
+
+    from starlette.concurrency import run_in_threadpool
+
+    from .. import media_gen
+    from .media_routes import _stored_media_file, load_media_attachment, save_media_file
+
+    kind = job.kind
+    try:
+        cfg = media_gen.resolve_config(
+            kind, base_url=inp.get("provider_base_url"), api_key=api_key,
+            model=inp.get("model"))
+    except media_gen.MediaGenUnavailable as exc:
+        raise RuntimeError(str(exc)) from exc
+    result = {**result, "recipient": cfg.recipient()}
+
+    reference = None
+    if kind == "video" and inp.get("media_id"):
+        att = load_media_attachment(inp["media_id"], user_id=user_id,
+                                    require_owner=False)
+        path = _stored_media_file(att) if att and att.kind == "image" else None
+        if path is None:
+            raise RuntimeError("Reference image not found")
+        reference = path.read_bytes()
+
+    def _create():
+        if kind == "video":
+            return media_gen.create_video_job(
+                cfg, prompt=inp.get("prompt", ""),
+                seconds=inp.get("duration_seconds"), size=inp.get("size"),
+                reference_image=reference)
+        return media_gen.create_music_job(
+            cfg, prompt=inp.get("prompt", ""), lyrics=inp.get("lyrics"),
+            duration_seconds=inp.get("duration_seconds"))
+
+    created = await run_in_threadpool(_create)
+    if isinstance(created, tuple):  # music provider answered synchronously
+        data, mime = created
+        if media_gen._sniff_audio(data) is None:
+            raise RuntimeError(
+                "The music provider returned bytes that are not "
+                "recognisable audio; nothing was saved.")
+        att = save_media_file(data, "generated-music.mp3"
+                              if "mpeg" in mime else "generated-music.wav",
+                              mime, owner_id=user_id)
+        return {**result, "media_id": att.id, "url": att.url,
+                "mime_type": att.mime_type, "provider_status": "completed"}
+
+    provider_job = created
+    import time as _time
+
+    deadline = _time.monotonic() + media_gen.POLL_TIMEOUT_SECONDS
+    while True:
+        result = {**result, "provider_job_id": provider_job.provider_id,
+                  "provider_status": provider_job.status,
+                  "provider_progress": provider_job.progress}
+        if provider_job.status in media_gen.DONE_STATUSES:
+            data, mime = await run_in_threadpool(
+                media_gen.fetch_content, cfg, provider_job)
+            ext = {"video/mp4": "mp4", "audio/mpeg": "mp3",
+                   "audio/wav": "wav", "audio/ogg": "ogg",
+                   "audio/mp4": "m4a"}.get(mime, "bin")
+            att = save_media_file(data, f"generated-{kind}.{ext}", mime,
+                                  owner_id=user_id)
+            return {**result, "media_id": att.id, "url": att.url,
+                    "mime_type": att.mime_type}
+        if provider_job.status in media_gen.FAILED_STATUSES:
+            # Keep provider id/status in the failed result (merged by
+            # the caller's failure path via ``result`` mutation below).
+            job.result_json = json.dumps(result)
+            raise RuntimeError(
+                provider_job.error
+                or f"The {kind} provider reported the job failed.")
+        if is_media_job_cancelled(job.id):
+            job.result_json = json.dumps(result)
+            raise RuntimeError("cancelled")
+        if _time.monotonic() >= deadline:
+            job.result_json = json.dumps(result)
+            raise RuntimeError(
+                f"The {kind} provider job did not finish within "
+                f"{int(media_gen.POLL_TIMEOUT_SECONDS // 60)} minutes "
+                f"(provider job {provider_job.provider_id}, last status "
+                f"{provider_job.status}). It may still finish at the provider.")
+        # Mirror progress for UI polling, then wait one interval in
+        # small slices so cancel stays responsive.
+        job.result_json = json.dumps(result)
+        job.updated_at = datetime.now(UTC)
+        await db.commit()
+        waited = 0.0
+        while waited < media_gen.POLL_INTERVAL_SECONDS:
+            if is_media_job_cancelled(job.id):
+                break
+            await asyncio.sleep(min(0.5, media_gen.POLL_INTERVAL_SECONDS))
+            waited += 0.5
+        if is_media_job_cancelled(job.id):
+            continue
+        provider_job = await run_in_threadpool(
+            media_gen.poll_job, cfg, provider_job.provider_id)
+
+
+async def _execute_media_job(job_id: str, user_id: str,
+                             api_key: str | None = None) -> None:
     """Background worker: run one media job to completion, then mirror
     the outcome onto the RunStore (Runs centre visibility).
 
@@ -332,7 +487,11 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
             record = run_store.create(kind=f"media-{job.kind}", owner_id=user_id,
                                       title=f"Media job: {job.kind}", run_id=job.id)
             record.transition(RunState.RUNNING)
-        except Exception:
+        except Exception as exc:
+            # P4-B2 (P2-11): the media job itself carries status, so
+            # the swallow stays — but a failed run-store record must
+            # be observable (same class as P1-3, quieter).
+            logger.warning("Media job run-store record failed: %s", exc)
             record = None
         inp = loads_or(job.input_json, {})
         # SG-0139 (D-SN-14): resolve the recipient BEFORE the work, so
@@ -454,6 +613,7 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 attachments = generate_images(
                     inp.get("prompt", ""), style=inp.get("style"),
                     size=inp.get("size"), n=int(inp.get("n", 1)), owner_id=user_id,
+                    source_run_id=job.id,
                 )
                 result = {"images": [a.model_dump(mode="json") for a in attachments]}
             elif job.kind == "video_frames":
@@ -491,6 +651,39 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                 else:
                     result["audio_note"] = ("This video has no audio track, "
                                             "so there is no transcript to summarize.")
+            elif job.kind == "fetch_url":
+                # P16-REF2: external downloader on this computer;
+                # no engine recipient (the link host is the source,
+                # recorded plainly in the result).
+                result = _run_fetch_url(inp, user_id)
+            elif job.kind == "storyboard_video":
+                result = _run_storyboard(inp, user_id)
+            elif job.kind == "local_edit":
+                # P16-CAPABILITY: ffmpeg on this computer; no engine
+                # recipient exists and none is recorded.
+                result = _run_local_edit(inp, user_id)
+            elif job.kind == "motion":
+                # P3-41 motion explainer studio: Manim-style scene ->
+                # MP4 + per-step storyboard frames (the manimgx inspect
+                # loop). The scene was AST-gated at create time; the
+                # render runs in a separate interpreter (never imported
+                # into the server). An unavailable engine fails the job
+                # with its message — never a fabricated video.
+                from backend.motion_explainer import (  # noqa: PLC0415 — lazy: branch-local import, same pattern as the other job kinds
+                    persist_motion_result,
+                    render_motion_scene,
+                )
+
+                rendered = await render_motion_scene(
+                    inp.get("scene_code", ""), inp.get("steps"),
+                    quality=inp.get("quality") or "medium",
+                    engine=inp.get("engine") or "auto")
+                result = persist_motion_result(
+                    rendered, user_id, job_id=job.id,
+                    title=inp.get("title"))
+            elif job.kind in ("video", "music"):
+                result = await _run_generation_job(
+                    db, job, inp, user_id, api_key=api_key, result=result)
             else:
                 raise RuntimeError(f"Unknown media job kind: {job.kind}")
             # SG-0139 (D-SN-14): the single-kind branches above reassign
@@ -520,7 +713,9 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
             if is_media_job_cancelled(job_id):
                 # A cancel that landed as the work failed: cancelled
                 # wins over failed, keeping whatever stages completed.
-                partial = dict(result)
+                mirrored = loads_or(job.result_json, {})
+                partial = {**(mirrored if isinstance(mirrored, dict) else {}),
+                           **result}
                 stage_results = locals().get("stage_results")
                 if isinstance(stage_results, dict):
                     partial["stage_results"] = stage_results
@@ -534,7 +729,17 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
             # recipient — ``result`` still carries the pre-work merge
             # (the branches reassign only on success), plus any stage
             # recipients collected before the failure.
-            failed_result = dict(result)
+            # P8-MEDIA-1: a branch may have mirrored partial progress
+            # into job.result_json before failing (provider job id /
+            # status for video/music) — keep it under the merge.
+            mirrored = loads_or(job.result_json, {})
+            failed_result = {**(mirrored if isinstance(mirrored, dict) else {}),
+                             **result}
+            if isinstance(mirrored, dict):
+                for key in ("provider_job_id", "provider_status",
+                            "provider_progress", "recipient"):
+                    if key in mirrored and key not in result:
+                        failed_result[key] = mirrored[key]
             if stage_recipients:
                 failed_result["recipients"] = list(stage_recipients)
             job.result_json = json.dumps(failed_result)
@@ -545,6 +750,126 @@ async def _execute_media_job(job_id: str, user_id: str) -> None:
                     pass
         job.updated_at = datetime.now(UTC)
         await db.commit()
+
+
+def _load_edit_inputs(media_ids: list[str], operation: str, user_id: str):
+    """Resolve local-edit inputs to stored paths, owner-scoped with
+    the same legacy allowance as the video kinds. Wrong kind or a
+    file this account cannot see is a plain error, never a guess."""
+    from ..local_media_edit import OPERATIONS
+    from .media_routes import _stored_media_file, load_media_attachment
+
+    want = OPERATIONS[operation]["kind"]
+    paths = []
+    for media_id in media_ids:
+        attachment = load_media_attachment(
+            media_id, user_id=user_id, require_owner=False)
+        if attachment is None:
+            raise RuntimeError(f"Media not found: {media_id}")
+        if attachment.kind != want:
+            raise RuntimeError(
+                f"{OPERATIONS[operation]['label']} needs {want} files; "
+                f"{media_id} is {attachment.kind}.")
+        path = _stored_media_file(attachment)
+        if path is None:
+            raise RuntimeError(f"Media file not found on disk: {media_id}")
+        paths.append(path)
+    return paths
+
+
+def _run_local_edit(inp: dict, user_id: str) -> dict:
+    import tempfile
+    from pathlib import Path
+
+    from ..local_media_edit import OPERATIONS, run_operation
+    from .media_routes import save_media_file
+
+    operation = inp.get("operation") or ""
+    media_ids = inp.get("media_ids") or ([inp["media_id"]] if inp.get("media_id") else [])
+    paths = _load_edit_inputs(list(media_ids), operation, user_id)
+    with tempfile.TemporaryDirectory(prefix="sangam-local-edit-") as tmp:
+        done = run_operation(operation, paths, Path(tmp), inp.get("edit_options"))
+        att = save_media_file(Path(done["path"]).read_bytes(),
+                              done["filename"], done["mime_type"],
+                              owner_id=user_id)
+    return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
+            "operation": operation,
+            "operation_label": OPERATIONS[operation]["label"],
+            "output": done["output"], "note": done["note"],
+            "ran_on": "this computer"}
+
+
+
+def _run_fetch_url(inp: dict, user_id: str) -> dict:
+    import tempfile
+    from pathlib import Path
+    from urllib.parse import urlparse
+
+    from ..media_fetch import fetch_url
+    from .media_routes import save_media_file
+
+    with tempfile.TemporaryDirectory(prefix="sangam-fetch-") as tmp:
+        done = fetch_url(inp.get("url") or "", Path(tmp),
+                         mode=inp.get("fetch_mode") or "video",
+                         max_height=inp.get("max_height") or 720)
+        att = save_media_file(Path(done["path"]).read_bytes(),
+                              done["filename"], done["mime_type"],
+                              owner_id=user_id)
+    return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
+            "mode": done["mode"], "bytes": done["bytes"],
+            "source_host": urlparse(inp.get("url") or "").hostname,
+            "ran_on": "this computer",
+            "note": "Saved on this computer. Only keep media you "
+                    "have the right to save."}
+
+
+def _run_storyboard(inp: dict, user_id: str) -> dict:
+    import tempfile
+    from pathlib import Path
+
+    from ..storyboard_video import render_storyboard
+    from .media_routes import save_media_file
+
+    with tempfile.TemporaryDirectory(prefix="sangam-storyboard-") as tmp:
+        done = render_storyboard(inp.get("scenes") or [], Path(tmp),
+                                 title=inp.get("title") or "")
+        att = save_media_file(Path(done["path"]).read_bytes(),
+                              done["filename"], done["mime_type"],
+                              owner_id=user_id)
+    return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
+            "scene_count": done["scene_count"], "seconds": done["seconds"],
+            "ran_on": "this computer"}
+
+
+def _validate_motion_payload(payload: MediaJobIn) -> None:
+    """P3-41: validate a motion job up front (422, not a job that fails
+    later) — the AST gate runs here too so a blocked import never even
+    becomes a job."""
+    from backend.motion_explainer import (  # noqa: PLC0415 — lazy: the
+        # motion stack imports the media routes at top level, and this
+        # route module is imported before them at app startup
+        ENGINE_CHOICES,
+        QUALITIES,
+        SceneValidationError,
+        validate_scene_code,
+        validate_steps,
+    )
+
+    if not (payload.scene_code or "").strip():
+        raise HTTPException(status_code=422, detail="motion needs scene_code")
+    if payload.quality is not None and payload.quality not in QUALITIES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown motion quality: {payload.quality}")
+    if payload.engine is not None and payload.engine not in ENGINE_CHOICES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown motion engine: {payload.engine}")
+    try:
+        validate_scene_code(payload.scene_code)
+        validate_steps(payload.steps)
+    except SceneValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/media-jobs", status_code=202)
@@ -564,18 +889,85 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
         raise HTTPException(status_code=422, detail="audiobook needs text or chapters")
     if payload.kind == "image" and not (payload.prompt or "").strip():
         raise HTTPException(status_code=422, detail="image needs prompt")
+    if payload.kind == "motion":
+        _validate_motion_payload(payload)
+    if payload.kind == "local_edit":
+        # Honest unavailable + bad options synchronously (422), not a
+        # job that fails later: no ffmpeg / unknown edit / wrong
+        # files = no job.
+        from ..local_media_edit import LocalEditError, capabilities, validate_operation
+
+        media_ids = payload.media_ids or ([payload.media_id] if payload.media_id else [])
+        if not payload.operation:
+            raise HTTPException(status_code=422, detail="local_edit needs operation")
+        if not media_ids:
+            raise HTTPException(status_code=422, detail="local_edit needs media_ids")
+        if not capabilities()["available"]:
+            raise HTTPException(
+                status_code=422,
+                detail="ffmpeg is not installed on this computer, so local "
+                       "video/audio editing is unavailable here. Install "
+                       "ffmpeg to enable it; nothing was sent anywhere.")
+        try:
+            validate_operation(payload.operation, payload.edit_options, len(media_ids))
+            _load_edit_inputs(list(media_ids), payload.operation, user.id)
+        except (LocalEditError, RuntimeError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.kind == "fetch_url":
+        from ..media_fetch import FetchError, capabilities as _fcaps
+        from ..media_fetch import validate_fetch, validate_fetch_url
+
+        if not (payload.url or "").strip():
+            raise HTTPException(status_code=422, detail="fetch_url needs url")
+        if not _fcaps()["available"]:
+            raise HTTPException(status_code=422, detail=_fcaps()["note"])
+        try:
+            validate_fetch(payload.fetch_mode, payload.max_height)
+            validate_fetch_url(payload.url)
+        except FetchError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.kind == "storyboard_video":
+        from ..storyboard_video import StoryboardError
+        from ..storyboard_video import capabilities as _scaps
+        from ..storyboard_video import validate_scenes
+
+        if not _scaps()["available"]:
+            raise HTTPException(status_code=422, detail=_scaps()["note"])
+        try:
+            validate_scenes(payload.scenes or [])
+        except StoryboardError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.kind in ("video", "music"):
+        if not (payload.prompt or "").strip():
+            raise HTTPException(
+                status_code=422,
+                detail=f"{payload.kind} needs a prompt describing "
+                       f"what to generate")
+        # Honest unavailable, synchronously: no provider/key = no job.
+        from .. import media_gen
+
+        try:
+            media_gen.resolve_config(
+                payload.kind, base_url=payload.provider_base_url,
+                api_key=payload.api_key, model=payload.model)
+        except media_gen.MediaGenUnavailable as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.pipeline is not None:
         from ..media_pipeline.stages import validate_pipeline
         errs = validate_pipeline(payload.pipeline)
         if errs:
             raise HTTPException(status_code=422, detail=errs[0]["message"])
-    if payload.kind in ("video", "clone", "voice_clone", "faceswap"):
+    if payload.kind in ("clone", "voice_clone", "faceswap"):
         raise HTTPException(status_code=422, detail=f"Excluded job kind: {payload.kind}")
+    stored_input = payload.model_dump()
+    # P8-MEDIA-1: a per-job provider key is never persisted. It rides
+    # only in the background-task closure below.
+    job_api_key = stored_input.pop("api_key", None)
     job = MediaJob(
         id=f"mj-{uuid.uuid4().hex[:12]}",
         user_id=user.id,
         kind=payload.kind,
-        input_json=json.dumps(payload.model_dump()),
+        input_json=json.dumps(stored_input),
     )
     db.add(job)
     await db.commit()
@@ -583,14 +975,37 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
     # Framework background tasks (not a bare create_task): Starlette
     # runs these after the response, and they reliably execute under
     # TestClient as well as uvicorn.
-    background_tasks.add_task(_execute_media_job, job.id, user.id)
+    background_tasks.add_task(_execute_media_job, job.id, user.id,
+                              api_key=job_api_key)
     return _job_out(job)
 
 
+@router.get("/media-gen/status")
+async def media_gen_status_route(user=Depends(get_current_user)):
+    """P8-MEDIA-1: honest video/music provider availability for the UI."""
+    from ..media_gen import media_gen_status
+
+    return media_gen_status()
+
+
+@router.get("/media-edit/capabilities")
+async def media_edit_capabilities_route(user=Depends(get_current_user)):
+    """P16-CAPABILITY: honest local-edit availability for the UI."""
+    from ..local_media_edit import capabilities
+    from ..media_fetch import capabilities as fetch_capabilities
+    from ..storyboard_video import capabilities as storyboard_capabilities
+
+    return {**capabilities(), "fetch_url": fetch_capabilities(),
+            "storyboard_video": storyboard_capabilities()}
+
+
 @router.get("/media-jobs")
-async def list_media_jobs(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
     rows = (await db.execute(
-        select(MediaJob).where(MediaJob.user_id == user.id).order_by(desc(MediaJob.created_at))
+        select(MediaJob).where(MediaJob.user_id == user.id)
+        .order_by(desc(MediaJob.created_at))
+        .limit(max(1, min(limit, 500)))
     )).scalars().all()
     return {"jobs": [_job_out(r) for r in rows]}
 

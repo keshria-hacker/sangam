@@ -17,12 +17,10 @@ from .tools.charts import MAX_CHART_ROWS  # single home: tools/charts.py (SG-059
 from .document_capability import (
     DocumentCapabilityError,
     build_report,
-    summarize,
-    validate_schema,
     extract_structured,
 )
 
-ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react")
+ARTIFACT_TYPES = ("doc", "diagram", "chart", "code", "html", "design", "react", "spec", "figure", "sheet", "slides", "poster")
 MAX_ARTIFACT_CONTENT_CHARS = 500_000
 
 _REACT_BANNED = (
@@ -178,7 +176,7 @@ def regenerate_content(artifact_type: str, current_content: str, *,
     if len(current_content or "") > MAX_ARTIFACT_CONTENT_CHARS:
         raise DocumentCapabilityError("Artifact content exceeds the 500,000-character limit.")
     source = source_text if source_text is not None else current_content
-    if artifact_type == "doc":
+    if artifact_type in ("doc", "spec"):
         if source_text is not None:
             if schema is not None:
                 result = extract_structured(source_text, schema)
@@ -203,7 +201,35 @@ def regenerate_content(artifact_type: str, current_content: str, *,
     if artifact_type == "react":
         validate_react_source(source)
         return source
-    if artifact_type in ("code", "html", "design"):
+    if artifact_type == "figure":
+        # P3-23 (#89 anatomy, SVG-only): the figure model is re-audited
+        # (geometry, readouts, no WebGL/shader payload) and canonically
+        # re-serialized; a model that fails its self-audit cannot be
+        # regenerated into a saved figure.
+        from .isometric_figures import validate_figure_content
+
+        return validate_figure_content(source)
+    if artifact_type == "sheet":
+        # P10-SHEET: a workbook re-validates + canonically re-serializes;
+        # legacy CSV becomes a workbook. A damaged workbook is refused.
+        from .spreadsheet import SpreadsheetError, parse_workbook, serialize_workbook
+
+        if not (source or "").strip():
+            raise DocumentCapabilityError("A sheet artifact needs non-empty content to regenerate.")
+        try:
+            return serialize_workbook(parse_workbook(source))
+        except SpreadsheetError as exc:
+            raise DocumentCapabilityError(str(exc)) from exc
+    if artifact_type == "poster":
+        # P10-DESIGN: a poster is its design JSON — re-validate and
+        # canonically re-serialize, like the figure model above.
+        from .poster_design import PosterDesignError, canonical_poster_content
+
+        try:
+            return canonical_poster_content(source)
+        except PosterDesignError as exc:
+            raise DocumentCapabilityError(str(exc)) from exc
+    if artifact_type in ("code", "html", "design", "slides"):
         if not (source or "").strip():
             raise DocumentCapabilityError(f"A {artifact_type} artifact needs non-empty content to regenerate.")
         return source if source_text is not None else (current_content or "")

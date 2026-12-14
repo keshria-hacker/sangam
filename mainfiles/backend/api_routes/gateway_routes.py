@@ -7,13 +7,19 @@ auto-discover LLMs: once configured here, its models appear in the model
 selector automatically. This is Sangam's own UI/API — not Smart gateway's
 dashboard.
 """
+import logging
+
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+logger = logging.getLogger(__name__)
+
 from .. import llm
 from ..auth import get_current_user
+from ..contracts import redact_error_message
 from ..database import get_db
+from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..models import ProviderKey
 from ..provider_keys import (
     audit_provider_key,
@@ -21,7 +27,6 @@ from ..provider_keys import (
 )
 from ..providers.model_discovery import fetch_models_from_provider
 from ..gateway_config import (
-    DEFAULT_CLOUD_ENDPOINT,
     DEFAULT_LOCAL_ENDPOINT,
     get_endpoint,
     set_endpoint,
@@ -63,8 +68,7 @@ async def gateway_status(
     model_count = 0
     if has_key:
         try:
-            import httpx
-            async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
+            async with async_client(timeout=5.0, follow_redirects=False) as client:
                 r = await client.get(
                     f"{endpoint}/models",
                     headers={"Authorization": f"Bearer {api_key}"},
@@ -74,8 +78,11 @@ async def gateway_status(
                     data = r.json()
                     models = data.get("data", []) if isinstance(data, dict) else []
                     model_count = len(models) if isinstance(models, list) else 0
-        except Exception:
-            pass
+        except Exception as exc:
+            # P4-B2 (P2-11): the probe failure is the cause the user
+            # sees as "unreachable" — log it so the cause is
+            # observable instead of indistinguishable from down.
+            logger.warning("Gateway probe failed: %s", exc)
 
     return GatewayStatusOut(
         endpoint=endpoint,
@@ -102,7 +109,7 @@ async def gateway_config(
         try:
             set_endpoint(payload.endpoint)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     if payload.api_key:
         from ..security import encrypt_field
         existing = await get_owned_provider_key_row(db, "gateway", user.id)
@@ -131,7 +138,7 @@ async def gateway_sync(
     try:
         models = await fetch_models_from_provider(api_key, config)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Sync failed: {exc}") from exc
+        raise HTTPException(status_code=502, detail=f"Sync failed: {redact_error_message(str(exc))}") from exc
     return {
         "count": len(models),
         "models": [{"id": m.id, "name": m.name} for m in models[:100]],

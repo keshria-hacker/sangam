@@ -14,27 +14,52 @@ language first, local stopword detector second, never file metadata),
 tools only, answer spoken back via TTS). Real-time two-way conversation
 (SG-0676) is NOT here: it needs a live real-time voice engine, which does
 not exist in this environment — see D-VOICE2-5.
+
+P3-9: a local speech engine (VoiceStudio local-API shape — the engine is
+a separate local service, never vendored) can be configured per account
+via the ``voiceEngineBaseUrl`` setting (existing per-account settings
+store, no new table). ``GET /voice/engine`` reports its detection
+status; ``POST /voice/engine/test`` probes a candidate base URL
+(loopback/private hosts only). TTS/STT routes activate the caller's
+own base URL for that request only, via the voice_engine request
+override — never shared across accounts, never persisted server-side
+beyond the user's own settings blob.
 """
+
 from __future__ import annotations
 
 import base64
+import contextlib
+import json
 import uuid
 
+from backend.analytics import optional_user_id
+from backend.artifact_recipe import build_audio_recipe
+from backend.auth import get_current_user
+from backend.models import UserPreference
+from backend.voice_engine import (
+    detect_engine,
+    is_local_url,
+    normalize_base_url,
+    reset_request_base_url,
+    set_request_base_url,
+)
 from fastapi import Depends, Form, HTTPException, Request, UploadFile
-from starlette.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from ..config import settings
+from ..database import get_db
 from ..document_capability import DocumentCapabilityError
 from ..document_capability import summarize as summarize_transcript
 from ..feature_flags import is_enabled
-from ..database import get_db
 from ..tools.executor import executor
 from ..tools.schemas import ToolCall
 from ..voice import (
     VoiceError,
+    tts_speed_supported,
     detect_audio_language,
     detect_voice_activity,
     list_voices,
@@ -50,9 +75,116 @@ def _require_voice() -> None:
         raise HTTPException(status_code=404, detail="Voice is not enabled")
 
 
+async def _user_local_engine_base_url(db: AsyncSession, user_id: str | None) -> str | None:
+    """The caller's own local-engine base URL from their settings blob.
+
+    Returns None when unset, malformed, or not a local (loopback /
+    private) URL — a per-account URL that is not local is ignored,
+    never probed or called (D-P39-5). Never raises: settings the
+    server cannot read simply mean "no per-account engine".
+    """
+    if not user_id:
+        return None
+    try:
+        pref = await db.get(UserPreference, user_id)
+        if not pref or not pref.settings_json:
+            return None
+        stored = json.loads(pref.settings_json)
+        if not isinstance(stored, dict):
+            return None
+        base = normalize_base_url(stored.get("voiceEngineBaseUrl"))
+        return base if base and is_local_url(base) else None
+    except Exception:  # noqa: BLE001 — unreadable settings = no engine
+        return None
+
+
+@contextlib.asynccontextmanager
+async def _local_engine_scope(request: Request, db: AsyncSession):
+    """Activate the caller's local engine for one request only.
+
+    The override is a contextvar: it is set from the authenticated
+    user's settings blob, used by the service's engine resolution,
+    and reset when the request ends, so one account's engine URL can
+    never leak into another account's TTS/STT.
+    """
+    token = None
+    try:
+        user_id = await optional_user_id(request, db)
+        base = await _user_local_engine_base_url(db, user_id)
+        if base:
+            token = set_request_base_url(base)
+        yield
+    finally:
+        if token is not None:
+            reset_request_base_url(token)
+
+
+class EngineTestIn(BaseModel):
+    base_url: str = Field(min_length=1, max_length=2048)
+
+
+@router.get("/voice/engine")
+async def get_voice_engine(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """Local speech engine status for the caller's configuration.
+
+    Per-account ``voiceEngineBaseUrl`` wins over the operator env var
+    ``VOICE_LOCAL_ENGINE_URL``. ``reachable`` is a live probe result —
+    False with an explanatory detail when nothing is configured or
+    the engine does not answer; never a faked "available".
+    """
+    _require_voice()
+    base = await _user_local_engine_base_url(db, user.id)
+    if base is not None:
+        result = await run_in_threadpool(detect_engine, base)
+        return {"configured": True, "source": "settings", **result}
+    env_base = normalize_base_url(settings.VOICE_LOCAL_ENGINE_URL)
+    if env_base is None:
+        return {
+            "base_url": None,
+            "configured": False,
+            "source": None,
+            "reachable": False,
+            "name": None,
+            "version": None,
+            "detail": "No local speech engine configured.",
+        }
+    result = await run_in_threadpool(detect_engine, env_base)
+    return {"configured": True, "source": "environment", **result}
+
+
+@router.post("/voice/engine/test")
+async def test_voice_engine(payload: EngineTestIn, user=Depends(get_current_user)):
+    """Test connection to a candidate local speech engine base URL.
+
+    Probes only loopback/private hosts (422 otherwise): a local
+    speech engine is a localhost service, and this endpoint must not
+    become a prober for arbitrary hosts. Does not save anything —
+    saving is the ``voiceEngineBaseUrl`` setting via /user/settings.
+    """
+    _require_voice()
+    base = normalize_base_url(payload.base_url)
+    if base is None:
+        raise HTTPException(status_code=422, detail="base_url must be an http(s) URL with a host")
+    if not is_local_url(base):
+        raise HTTPException(
+            status_code=422,
+            detail="Only local engine URLs (localhost or a private network address) can be tested.",
+        )
+    result = await run_in_threadpool(detect_engine, base)
+    return {"configured": True, "source": "test", **result}
+
+
 class TTSIn(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
     voice: str | None = None
+    # P3-76 (D-P3-76-3): save=true persists the audio as a media
+    # attachment carrying its kind="audio" recipe; default keeps the
+    # bare-bytes playback response unchanged.
+    save: bool = False
+    # P8-MEDIA-1: server-side speech speed (0.5-2.0). Sent only to
+    # engines that accept it; the response header says whether it
+    # applied, so the UI never claims a speed the engine ignored.
+    speed: float | None = Field(default=None, ge=0.5, le=2.0)
 
 
 @router.get("/voice/status")
@@ -81,13 +213,37 @@ async def text_to_speech(
     """Synthesize speech; returns audio/wav bytes for immediate playback."""
     _require_voice()
     try:
-        audio, mime = synthesize(payload.text, payload.voice)
+        async with _local_engine_scope(request, db):
+            speed_applied = bool(payload.speed and payload.speed != 1.0
+                                 and tts_speed_supported())
+            audio, mime = synthesize(payload.text, payload.voice,
+                                     speed=payload.speed)
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record
 
-    await _record(db, await optional_user_id(request, db), _ae.VOICE_TTS, {})
-    return Response(content=audio, media_type=mime)
+    user_id = await optional_user_id(request, db)
+    await _record(db, user_id, _ae.VOICE_TTS, {})
+    # P7-3 ledger: engine price is not reported to Sangam — unknown.
+    from backend.budgets import record_usage as _record_usage
+
+    await _record_usage(
+        db, user_id, modality="voice_tts", provider="voice",
+        input_tokens=max(1, len(payload.text) // 4),
+        estimated_cost_usd=None)
+    if payload.save:
+        from .media_routes import save_media_file  # noqa: PLC0415 — lazy: media routes import the voice stack
+
+        ext = "wav" if "wav" in mime else mime.rsplit("/", 1)[-1] or "wav"
+        attachment = save_media_file(
+            audio, f"speech.{ext}", mime, owner_id=user_id,
+            recipe=build_audio_recipe(payload.text, voice=payload.voice,
+                                      engine="tts"))
+        return {"audio": attachment.model_dump(mode="json"),
+                "recipe": attachment.recipe.model_dump(mode="json")
+                if attachment.recipe else None}
+    return Response(content=audio, media_type=mime, headers={
+        "X-Voice-Speed-Applied": "true" if speed_applied else "false"})
 
 
 @router.post("/voice/stt")
@@ -95,8 +251,16 @@ async def speech_to_text(
     request: Request,
     file: UploadFile,
     db: AsyncSession = Depends(get_db),
+    language: str | None = Form(default=None),
+    cleanup: bool = Form(default=False),
+    custom_words: str | None = Form(default=None),
 ):
-    """Transcribe an uploaded audio clip (webm/wav/mp3/ogg/m4a)."""
+    """Transcribe an uploaded audio clip (webm/wav/mp3/ogg/m4a).
+
+    P16-REF2: optional dictation cleanup (spoken punctuation, filler
+    removal) and your-words replacements, deterministic on this
+    computer. The raw transcript rides along when cleanup changes
+    anything, so nothing is hidden."""
     _require_voice()
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
     limit = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
@@ -105,14 +269,87 @@ async def speech_to_text(
         raise HTTPException(status_code=413, detail="Audio file exceeds size limit")
     if not data:
         raise HTTPException(status_code=400, detail="Empty audio file")
+    # P8-MEDIA-1: optional ISO language hint ("en", "hi", ...);
+    # empty/"auto" means detect. Anything else is a plain 422.
+    hint = (language or "").strip().lower()
+    if hint in ("", "auto"):
+        hint = None
+    elif not (2 <= len(hint) <= 5 and hint.replace("-", "").isalpha()):
+        raise HTTPException(status_code=422,
+                            detail="language must be an ISO code like 'en' or 'auto'")
     try:
-        text = await run_in_threadpool(transcribe, data, filename)
+        async with _local_engine_scope(request, db):
+            text = await run_in_threadpool(
+                lambda: transcribe(data, filename, language=hint))
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record
 
-    await _record(db, await optional_user_id(request, db), _ae.VOICE_STT, {})
-    return {"text": text}
+    _uid = await optional_user_id(request, db)
+    await _record(db, _uid, _ae.VOICE_STT, {})
+    from backend.budgets import record_usage as _record_usage
+
+    await _record_usage(
+        db, _uid, modality="voice_stt", provider="voice",
+        estimated_cost_usd=None)
+    out = {"text": text, **({"language_hint": hint} if hint else {})}
+    if cleanup or custom_words:
+        from ..voice.dictation_cleanup import clean_dictation, parse_custom_words
+
+        try:
+            words = parse_custom_words(custom_words)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        cleaned = clean_dictation(text, custom_words=words)
+        out["text"] = cleaned["text"]
+        if cleaned["changed"]:
+            out["raw_text"] = cleaned["raw_text"]
+    return out
+
+
+@router.post("/voice/notes", status_code=201)
+async def create_voice_note(
+    request: Request,
+    file: UploadFile,
+    db: AsyncSession = Depends(get_db),
+    language: str | None = Form(default=None),
+    user=Depends(get_current_user),
+):
+    """P8-MEDIA-1 voice note: keep the recording as your own media,
+    with its transcript when an STT engine is available.
+
+    Unlike the notetaker lane (audio deleted, text only), a voice
+    note keeps the audio. When no STT engine exists the note is
+    still saved and ``transcript`` is honestly null with the reason
+    — never an invented transcript.
+    """
+    _require_voice()
+    filename = (file.filename or "voice-note.webm").rsplit("/", 1)[-1]
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    mime_by_ext = {"webm": "audio/webm", "wav": "audio/wav",
+                   "mp3": "audio/mpeg", "ogg": "audio/ogg",
+                   "m4a": "audio/mp4"}
+    if ext not in mime_by_ext:
+        raise HTTPException(
+            status_code=422,
+            detail="Voice notes must be webm, wav, mp3, ogg or m4a audio")
+    data = await _read_audio_upload(file)
+    from .media_routes import save_media_file
+
+    attachment = save_media_file(data, filename, mime_by_ext[ext],
+                                 owner_id=user.id)
+    hint = (language or "").strip().lower() or None
+    if hint == "auto":
+        hint = None
+    transcript, note = None, None
+    try:
+        async with _local_engine_scope(request, db):
+            transcript = await run_in_threadpool(
+                lambda: transcribe(data, filename, language=hint))
+    except VoiceError as exc:
+        note = f"Saved without a transcript: {exc}"
+    return {"media": attachment.model_dump(mode="json"),
+            "transcript": transcript, "note": note}
 
 
 async def _read_audio_upload(file: UploadFile) -> bytes:
@@ -156,9 +393,11 @@ def _summarize_or_422(transcript: str, style: str, format: str) -> dict:
 
 @router.post("/voice/summarize")
 async def summarize_recording(
+    request: Request,
     file: UploadFile,
     style: str = Form("medium"),
     format: str = Form("paragraph"),
+    db: AsyncSession = Depends(get_db),
 ):
     """Summarize a recording (SG-0683, D-VOICE2-2).
 
@@ -171,7 +410,8 @@ async def summarize_recording(
     data = await _read_audio_upload(file)
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
     try:
-        transcript = await run_in_threadpool(transcribe, data, filename)
+        async with _local_engine_scope(request, db):
+            transcript = await run_in_threadpool(transcribe, data, filename)
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     result = _summarize_or_422(transcript, style, format)
@@ -191,7 +431,11 @@ async def summarize_transcript_text(payload: SummarizeTextIn):
 
 
 @router.post("/voice/detect-language")
-async def detect_recording_language(file: UploadFile):
+async def detect_recording_language(
+    request: Request,
+    file: UploadFile,
+    db: AsyncSession = Depends(get_db),
+):
     """Detect the language of a spoken recording (SG-0684, D-VOICE2-3).
 
     Engine-reported language first, local stopword detector over the
@@ -202,7 +446,8 @@ async def detect_recording_language(file: UploadFile):
     data = await _read_audio_upload(file)
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
     try:
-        return await run_in_threadpool(detect_audio_language, data, filename)
+        async with _local_engine_scope(request, db):
+            return await run_in_threadpool(detect_audio_language, data, filename)
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -249,11 +494,13 @@ def _compose_ask_answer(tool: str, result) -> str:
 
 
 @router.post("/voice/ask")
-async def voice_ask(
+async def voice_ask(  # noqa: PLR0913, PLR0917 — request + db added in P3-9 so the caller's own local engine is activated for this request
+    request: Request,
     file: UploadFile,
     tool: str = Form("web_search"),
     speak: bool = Form(True),
     max_results: int = Form(5),
+    db: AsyncSession = Depends(get_db),
 ):
     """Ask by voice, get a tool answer spoken back (SG-0685, D-VOICE2-4).
 
@@ -275,7 +522,8 @@ async def voice_ask(
     data = await _read_audio_upload(file)
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
     try:
-        transcript = await run_in_threadpool(transcribe, data, filename)
+        async with _local_engine_scope(request, db):
+            transcript = await run_in_threadpool(transcribe, data, filename)
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     call = ToolCall(
@@ -289,7 +537,8 @@ async def voice_ask(
     audio_mime = None
     if speak:
         try:
-            audio, audio_mime = synthesize(answer)
+            async with _local_engine_scope(request, db):
+                audio, audio_mime = synthesize(answer)
         except VoiceError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         audio_b64 = base64.b64encode(audio).decode("ascii")

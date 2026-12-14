@@ -2,8 +2,8 @@
 api_routes/notebooks_routes.py — Batch 4: Research Notebooks
 (notebook-style grouping, Sangam-native).
 
-Tables live here (not models.py), following the Batch 2 precedent:
-importing this module registers them on Base.metadata.
+Tables live in backend/models.py (SG-0131; moved there by P4-B1 —
+a route module must not define tables). This module imports them.
 
   POST   /notebooks
   GET    /notebooks
@@ -52,22 +52,39 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import DateTime, ForeignKey, String, Text, desc, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
 from ..auth import get_current_user
-from ..database import Base, get_db
+from ..database import get_db
+from ..hybrid_retrieval import tokenize
 from ..ingest_url import fetch_page_text, normalize_url
 from ..memory import extract_llm
-from ..models import Chat, Message, ProjectSourceSettings, UploadedFile
+from ..models import (
+    Chat,
+    Message,
+    Notebook,
+    NotebookInsight,
+    NotebookNote,
+    NotebookSavedTransform,
+    NotebookSource,
+    NotebookTransform,
+    UploadedFile,
+)
 from ..note_graph import (
+    STRUCTURAL_MAX_TOKENS,
     NoteLinkIndex,
+    check_touch_budget,
+    count_content_blocks,
+    count_title_links,
     expand_retrieval,
     extract_section,
+    find_unrewritten_references,
     index_note_rows,
     rename_note_propagate,
+    structural_expand_labelled,
 )
 from ..rag_visibility import rag_visible_to
 from .common import router, visible_chat_scope
@@ -81,6 +98,13 @@ __all__ = [
     "create_saved_transform", "list_saved_transforms",
     "list_notebook_insights", "save_insight_as_note",
     "update_notebook_note", "extract_note_section", "expand_note_graph",
+    # P3-28 (#31 open-notebook, ADAPT): chat source picker filter,
+    # built-in transform library + one-click saved-transform run.
+    "notebook_chat_file_filter", "BUILTIN_TRANSFORMS",
+    "list_transform_library", "seed_transform_library",
+    "run_saved_transform",
+    # P7-11: attach-note picker + AI rewrite.
+    "list_all_notes", "rewrite_notebook_note",
 ]
 
 
@@ -125,125 +149,6 @@ def _new_id(prefix: str) -> str:
 
 # ------------------------------------------------------------------ models
 
-class Notebook(Base):
-    __tablename__ = "notebooks"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    name: Mapped[str] = mapped_column(String(200))
-    description: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class NotebookSource(Base):
-    __tablename__ = "notebook_sources"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    kind: Mapped[str] = mapped_column(String(16))  # file | url | note | chat
-    ref: Mapped[str] = mapped_column(String(512))
-    context_mode: Mapped[str] = mapped_column(String(16), default="full")
-    summary_text: Mapped[str] = mapped_column(Text, default="")
-    # Wave-2: ingest-on-add join. URL sources store the ingested
-    # document's file_id here; ingest_status tracks the fetch.
-    file_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
-    ingest_status: Mapped[str] = mapped_column(String(16), default="pending")
-    ingest_error: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class NotebookNote(Base):
-    __tablename__ = "notebook_notes"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    title: Mapped[str] = mapped_column(String(200))
-    content: Mapped[str] = mapped_column(Text, default="")
-    # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): provenance
-    # only, never dereferenced — no code reads these ids back (the note
-    # serializer echoes them; there is no jump-to-source endpoint and
-    # no per-message delete route). The note's content is a copy of the
-    # message, so when the source chat is deleted the note survives
-    # with its origin intact instead of being cleared: the ids record
-    # where the note came from, still true history after the chat is
-    # gone. Deliberately left in place on chat delete.
-    source_chat_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
-    source_message_id: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class ProjectNote(ProjectSourceSettings, Base):
-    __tablename__ = "project_notes"
-
-    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
-    note_id: Mapped[str] = mapped_column(ForeignKey("notebook_notes.id", ondelete="CASCADE"), primary_key=True)
-
-
-class ProjectWebpage(ProjectSourceSettings, Base):
-    __tablename__ = "project_webpages"
-
-    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
-    source_id: Mapped[str] = mapped_column(ForeignKey("notebook_sources.id", ondelete="CASCADE"), primary_key=True)
-
-
-class NotebookTransform(Base):
-    __tablename__ = "notebook_transforms"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    name: Mapped[str] = mapped_column(String(200))
-    prompt: Mapped[str] = mapped_column(Text, default="")
-    output: Mapped[str] = mapped_column(Text, default="")
-    # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): a
-    # historical record of the source ids the transform ran over,
-    # never re-read for execution (_context_entries uses the REQUEST's
-    # source_ids, not this stored list). When a source is deleted the
-    # ids stay as the transform's input record instead of being
-    # stripped; the output is a copy that survives the source.
-    source_ids: Mapped[str] = mapped_column(Text, default="[]")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class NotebookSavedTransform(Base):
-    """A reusable named prompt (reusable Transformation). With
-    ``apply_default`` set, it runs automatically over each new source
-    added to the notebook (best-effort: skipped when no model is
-    configured, never a blocking failure)."""
-    __tablename__ = "notebook_saved_transforms"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    name: Mapped[str] = mapped_column(String(200))
-    prompt: Mapped[str] = mapped_column(Text, default="")
-    apply_default: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class NotebookInsight(Base):
-    """A first-class insight row: model output about one source
-    (or about a transform run when source_id is NULL). Insights are
-    distinct from notes; ``save-as-note`` promotes one into a note
-    with provenance instead of conflating the two."""
-    __tablename__ = "notebook_insights"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), ForeignKey("notebooks.id"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): provenance
-    # only, never dereferenced — the serializer echoes it and
-    # save-as-note copies the content without touching it, so when
-    # the source is deleted the id stays as the insight's origin
-    # record instead of being nulled; the content is a copy that
-    # survives the source. No FK by design (see NotebookTransform).
-    source_id: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
-    transform_name: Mapped[str] = mapped_column(String(200), default="")
-    content: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 # -------------------------------------------------------------- serializers
@@ -525,7 +430,8 @@ async def _context_entries(
             if source.summary_text:
                 fitted, note = _fit(source.summary_text, "summary")
                 entry = {"source_id": source.id, "kind": source.kind,
-                         "ref": source.ref, "mode": "summary"}
+                         "ref": source.ref, "mode": "summary",
+                         "origin": "direct"}
                 if fitted is not None:
                     entry["text"] = fitted
                 if note:
@@ -534,7 +440,8 @@ async def _context_entries(
             elif full_text:
                 fitted, note = _fit(full_text[:500], "summary")
                 entry = {"source_id": source.id, "kind": source.kind,
-                         "ref": source.ref, "mode": "summary"}
+                         "ref": source.ref, "mode": "summary",
+                         "origin": "direct"}
                 if fitted is not None:
                     entry["text"] = fitted
                     entry["note"] = "extractive fallback: first 500 characters"
@@ -546,12 +453,13 @@ async def _context_entries(
             else:
                 entries.append({"source_id": source.id, "kind": source.kind,
                                 "ref": source.ref, "mode": "summary",
-                                "note": unavailable})
+                                "origin": "direct", "note": unavailable})
         else:  # full
             if full_text is not None:
                 fitted, note = _fit(full_text, "full")
                 entry = {"source_id": source.id, "kind": source.kind,
-                         "ref": source.ref, "mode": "full"}
+                         "ref": source.ref, "mode": "full",
+                         "origin": "direct"}
                 if fitted is not None:
                     entry["text"] = fitted
                 if note:
@@ -560,7 +468,7 @@ async def _context_entries(
             else:
                 entries.append({"source_id": source.id, "kind": source.kind,
                                 "ref": source.ref, "mode": "full",
-                                "note": unavailable})
+                                "origin": "direct", "note": unavailable})
     notes = (await db.execute(
         select(NotebookNote).where(
             NotebookNote.user_id == user_id,
@@ -570,13 +478,55 @@ async def _context_entries(
     for note in notes:
         fitted, note_text = _fit(note.content or "", "full")
         entry = {"note_id": note.id, "kind": "note", "ref": note.title,
-                 "mode": "full"}
+                 "mode": "full", "origin": "direct"}
         if fitted is not None:
             entry["text"] = fitted
         if note_text:
             entry["note"] = note_text
         entries.append(entry)
     return entries
+
+
+async def notebook_chat_file_filter(
+    db: AsyncSession, user_id: str, notebook_id: str,
+    excluded_source_ids: list[str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """P3-28 (#31 open-notebook, ADAPT): per-source picker for chat RAG.
+
+    Splits a notebook's RAG-addressable sources into
+    ``(included_file_ids, excluded_file_ids)``. File-kind sources
+    contribute their ``ref`` (the knowledge file id); url-kind sources
+    contribute their ingested ``file_id``. A source lands in the
+    excluded set when its ``context_mode`` is ``"excluded"`` or its id
+    is in ``excluded_source_ids`` (the chat picker's explicit
+    un-checks). Note/chat-kind sources have no Chroma chunks, so they
+    contribute nothing here — their exclusion is still honoured by
+    notebook retrieve (``_context_entries``). Unknown source ids are
+    ignored, never an error; a missing notebook yields ([], []).
+    """
+    extra = set(excluded_source_ids or [])
+    rows = (await db.execute(
+        select(NotebookSource).where(
+            NotebookSource.user_id == user_id,
+            NotebookSource.notebook_id == notebook_id)
+        .order_by(NotebookSource.created_at, NotebookSource.id)
+    )).scalars().all()
+    included: list[str] = []
+    excluded: list[str] = []
+    for source in rows:
+        if source.kind == "file":
+            file_id = source.ref
+        elif source.kind == "url":
+            file_id = source.file_id
+        else:
+            continue
+        if not file_id:
+            continue
+        if source.context_mode == "excluded" or source.id in extra:
+            excluded.append(file_id)
+        else:
+            included.append(file_id)
+    return included, excluded
 
 
 # ---------------------------------------------------------------- notebooks
@@ -756,16 +706,97 @@ async def set_source_context(
 
 
 @router.get("/notebooks/{nb_id}/retrieve")
-async def retrieve_notebook(
+async def retrieve_notebook(  # noqa: PLR0913 — FastAPI route: path + query + deps
     nb_id: str, q: str = Query(min_length=1),
     budget_tokens: int = Query(default=DEFAULT_CONTEXT_BUDGET_TOKENS, ge=0),
+    *, structural: bool = Query(default=False),
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    """Retrieve notebook context. With ``structural=true`` (P3-18,
+    D-P318-1/2/3) the context is augmented with graph neighbours of
+    the query-matched seed notes — parents/children/backlinks, bounded
+    (depth 2, 8 notes, 2000 tokens) and labelled ``origin:
+    "structural"`` with ``relation``/``depth``/``seed_note_id``, so the
+    caller can tell structural additions from direct context. Off by
+    default: direct entries carry ``origin: "direct"`` either way."""
     notebook = await _get_notebook(db, user.id, nb_id)
     entries = await _context_entries(db, user.id, notebook, q,
                                      budget_tokens=budget_tokens)
+    structural_summary: dict = {"enabled": False, "seeds": [],
+                                "added": 0, "trimmed": False}
+    if structural:
+        extra, structural_summary = await _structural_entries(
+            db, user.id, notebook, q)
+        entries.extend(extra)
     return {"notebook_id": notebook.id, "query": q,
-            "budget_tokens": budget_tokens, "context": entries}
+            "budget_tokens": budget_tokens, "context": entries,
+            "structural": structural_summary}
+
+
+async def _structural_entries(
+    db: AsyncSession, user_id: str, notebook: Notebook, q: str,
+) -> tuple[list[dict], dict]:
+    """Graph-added context for a retrieve query (P3-18).
+
+    Seeds are notes whose title/content contains a query content
+    term; neighbours come from :func:`structural_expand_labelled`.
+    Seeds themselves are NOT re-added (they are already direct
+    entries) — only graph-added notes, each labelled structural.
+    Structural text shares its own 2000-token budget, fitted with the
+    same truncation notice as direct context.
+    """
+    summary: dict = {"enabled": True, "seeds": [], "added": 0,
+                     "trimmed": False}
+    terms = tokenize(q)
+    if not terms:
+        return [], summary
+    notes = (await db.execute(
+        select(NotebookNote).where(
+            NotebookNote.user_id == user_id,
+            NotebookNote.notebook_id == notebook.id)
+        .order_by(NotebookNote.created_at, NotebookNote.id)
+    )).scalars().all()
+    seeds = [r.id for r in notes
+             if any(t in (r.title or "").lower()
+                    or t in (r.content or "").lower() for t in terms)]
+    if not seeds:
+        return [], summary
+    idx = (await db.execute(
+        select(NoteLinkIndex).where(NoteLinkIndex.notebook_id == notebook.id)
+    )).scalars().all()
+    expanded = structural_expand_labelled(
+        {r.id: {"id": r.id, "title": r.title, "content": r.content or ""}
+         for r in notes},
+        [{"source_note_id": r.source_note_id,
+          "target_note_id": r.target_note_id} for r in idx],
+        seeds=seeds)
+    summary["seeds"] = [next(r.title for r in notes if r.id == s)
+                        for s in expanded["seeds"]]
+    summary["trimmed"] = expanded["trimmed"]
+    remaining = STRUCTURAL_MAX_TOKENS
+    entries: list[dict] = []
+    for doc in expanded["documents"]:
+        if doc["relation"] == "seed":
+            continue
+        entry = {"note_id": doc["note_id"], "kind": "note",
+                 "ref": doc["title"], "mode": "full",
+                 "origin": "structural", "relation": doc["relation"],
+                 "depth": doc["depth"], "seed_note_id": doc["seed_note_id"]}
+        est = _estimate_tokens(doc["content"])
+        if est <= remaining:
+            entry["text"] = doc["content"]
+            remaining -= est
+        elif remaining > 0:
+            notice = f"[truncated to structural token budget: {STRUCTURAL_MAX_TOKENS} tokens]"
+            chars = max(0, (remaining - _estimate_tokens(notice)) * 4)
+            entry["text"] = doc["content"][:chars] + "\n" + notice
+            entry["note"] = notice
+            remaining = 0
+        else:
+            entry["note"] = "omitted: structural token budget exhausted"
+        entries.append(entry)
+    summary["added"] = len(entries)
+    return entries, summary
 
 
 # ------------------------------------------------- saved transforms + insights
@@ -886,6 +917,141 @@ async def get_notebook_note(
     return _note_out(row, with_links=True)
 
 
+@router.get("/notes")
+async def list_all_notes(
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """The caller's notes across every notebook (P7-11 attach picker).
+
+    Owner-scoped; ``q`` matches title/content. Content is truncated
+    to a preview — attaching sends the note id, and the chat route
+    loads the full text server-side.
+    P15-CAPABILITY: ``q`` wildcards are literal (``%`` used to match
+    every note) and ``offset`` + ``total``/``has_more`` page past
+    the first page instead of older notes being unreachable.
+    """
+    stmt = (select(NotebookNote, Notebook.name)
+            .join(Notebook, Notebook.id == NotebookNote.notebook_id)
+            .where(NotebookNote.user_id == user.id))
+    if q and q.strip():
+        from sqlalchemy import or_
+        needle = q.strip()
+        stmt = stmt.where(or_(
+            NotebookNote.title.icontains(needle, autoescape=True),
+            NotebookNote.content.icontains(needle, autoescape=True)))
+    from sqlalchemy import func
+    total = (await db.execute(
+        select(func.count()).select_from(stmt.subquery()))).scalar() or 0
+    rows = (await db.execute(stmt.order_by(
+        desc(NotebookNote.created_at), desc(NotebookNote.id))
+        .limit(limit).offset(offset))).all()
+    return {"notes": [
+        {"id": note.id, "notebook_id": note.notebook_id,
+         "notebook_name": nb_name, "title": note.title,
+         "preview": (note.content or "")[:240],
+         "created_at": note.created_at.isoformat() if note.created_at else None}
+        for note, nb_name in rows],
+        "total": total, "has_more": offset + len(rows) < total}
+
+
+NOTE_REWRITE_STYLES = {
+    "clearer": "Rewrite for clarity: same meaning, plainer words, tighter sentences.",
+    "shorter": "Rewrite more concisely: keep every fact, cut filler.",
+    "formal": "Rewrite in a formal, professional tone.",
+    "friendly": "Rewrite in a warm, friendly tone.",
+    "fix": "Fix grammar, spelling and punctuation only; change nothing else.",
+}
+
+
+class NoteRewriteIn(BaseModel):
+    style: str = Field(default="clearer", max_length=32)
+    instruction: str = Field(default="", max_length=500)
+    # Exact substring of the note to rewrite; empty = whole note.
+    selection: str = Field(default="", max_length=50_000)
+    apply: bool = False
+    # The exact previewed rewrite to apply (no second model call, so
+    # what the user previewed is what lands). Editing one's own note
+    # is already allowed, so accepting the text is not a new power.
+    rewritten: str = Field(default="", max_length=100_000)
+
+
+@router.post("/notebooks/{nb_id}/notes/{note_id}/rewrite")
+async def rewrite_notebook_note(
+    nb_id: str, note_id: str, payload: NoteRewriteIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """AI-rewrite a note (or an exact selection of it) — P7-11.
+
+    Preview by default: returns the rewritten text and writes
+    nothing. ``apply=true`` splices the rewrite back (selection
+    replaced in place, first occurrence) only after a non-empty
+    model result; no configured model is an honest 503, never
+    fabricated text. A selection that is not in the note is a 422.
+    """
+    await _get_notebook(db, user.id, nb_id)
+    row = await _get_note(db, user.id, nb_id, note_id)
+    if payload.style not in NOTE_REWRITE_STYLES:
+        raise HTTPException(
+            status_code=422,
+            detail="style must be one of " + ", ".join(NOTE_REWRITE_STYLES))
+    original = payload.selection or (row.content or "")
+    if payload.selection and payload.selection not in (row.content or ""):
+        raise HTTPException(
+            status_code=422,
+            detail="The selected text is no longer in this note; "
+                   "reload the note and select again.")
+    if not original.strip():
+        raise HTTPException(status_code=422, detail="The note is empty; nothing to rewrite.")
+    if len(original) > 50_000:
+        raise HTTPException(
+            status_code=422,
+            detail="That text is over 50,000 characters; select a smaller part to rewrite.")
+    if payload.apply and payload.rewritten.strip():
+        rewritten = payload.rewritten.strip()
+        row.content = ((row.content or "").replace(payload.selection, rewritten, 1)
+                       if payload.selection else rewritten)
+        await db.commit()
+        await db.refresh(row)
+        await _rebuild_note_index(db, nb_id)
+        return {"note_id": row.id, "style": payload.style,
+                "original": original, "rewritten": rewritten,
+                "applied": True, "note": _note_out(row, with_links=True)}
+    instruction = NOTE_REWRITE_STYLES[payload.style]
+    if payload.instruction.strip():
+        instruction += f" Extra instruction from the user: {payload.instruction.strip()}"
+    rewritten = await extract_llm.complete_text(
+        db,
+        [{"role": "system",
+          "content": "You rewrite the user's note text. Return only the "
+                     "rewritten text, with no preamble or explanation. "
+                     "Preserve facts, names, numbers and [[wiki links]]."},
+         {"role": "user", "content": f"{instruction}\n\n--- TEXT ---\n{original}"}],
+        max_tokens=4000, user_id=user.id)
+    if rewritten is None:
+        raise HTTPException(
+            status_code=503,
+            detail="No model is configured. Link a provider model first, "
+                   "then try the rewrite again.")
+    rewritten = rewritten.strip()
+    if not rewritten:
+        raise HTTPException(
+            status_code=422, detail="The rewrite came back empty; the note was not changed.")
+    applied = False
+    if payload.apply:
+        row.content = ((row.content or "").replace(payload.selection, rewritten, 1)
+                       if payload.selection else rewritten)
+        await db.commit()
+        await db.refresh(row)
+        await _rebuild_note_index(db, nb_id)
+        applied = True
+    return {"note_id": row.id, "style": payload.style,
+            "original": original, "rewritten": rewritten,
+            "applied": applied, "note": _note_out(row, with_links=True)}
+
+
 class FromChatIn(BaseModel):
     chat_id: str = Field(min_length=1, max_length=64)
     message_id: str | None = None
@@ -962,20 +1128,95 @@ async def get_note_backlinks(
             "via": "scan"}
 
 
+def _rename_preview_payload(rename_result: dict | None,
+                            rows: list, old_title: str,
+                            dangling: list[dict]) -> dict:
+    """The rename plan for ``?preview=true`` (P3-18): updates with
+    per-note occurrence counts + dangling references. Pure — no writes."""
+    updates = []
+    if rename_result:
+        by_title = {r.id: r.title for r in rows}
+        for upd in rename_result["updates"]:
+            updates.append({
+                "note_id": upd["note_id"],
+                "title": by_title.get(upd["note_id"], ""),
+                "occurrences": count_title_links(upd["old_content"], old_title)})
+    return {"preview": True,
+            "renamed": rename_result["renamed"] if rename_result else None,
+            "updates": updates, "updates_count": len(updates),
+            "dangling": dangling,
+            "total_references": len(updates) + len(dangling)}
+
+
+def _enforce_guarded_write(payload: NoteUpdateIn, target_id: str,
+                           rename_result: dict | None) -> None:
+    """Guarded-write budget check (P3-18, D-P318-7). Raises 409 with
+    the mismatch detail when the actual touch set / block count does
+    not fit the declared budget; returns silently when it fits (or
+    when no guarded-write fields were sent at all)."""
+    guarded = [payload.declared_touch_note_ids, payload.max_documents,
+               payload.max_blocks]
+    if all(v is None for v in guarded):
+        return
+    if any(v is None for v in guarded):
+        raise HTTPException(
+            status_code=422,
+            detail="Guarded write needs declared_touch_note_ids, "
+                   "max_documents and max_blocks together.")
+    actual_ids = {target_id}
+    if rename_result:
+        actual_ids |= {u["note_id"] for u in rename_result["updates"]}
+    actual_blocks = (count_content_blocks(payload.content)
+                     if payload.content is not None else 0)
+    if rename_result:
+        actual_blocks += len(rename_result["updates"])
+    check = check_touch_budget(payload.declared_touch_note_ids,
+                               actual_ids, payload.max_documents,
+                               actual_blocks, payload.max_blocks)
+    if not check["ok"]:
+        raise HTTPException(status_code=409, detail={
+            "error": "guarded write aborted: touch budget mismatch",
+            "reason": check["reason"],
+            "declared": sorted(payload.declared_touch_note_ids),
+            "actual": sorted(actual_ids),
+            "missing": check["missing"],
+            "unexpected": check["unexpected"],
+            "actual_blocks": actual_blocks,
+            "max_documents": payload.max_documents,
+            "max_blocks": payload.max_blocks})
+
+
 class NoteUpdateIn(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     content: str | None = None
+    # P3-18 guarded write (D-P318-7): all three required together.
+    # The actual touch set must EQUAL declared_touch_note_ids, and
+    # |actual| <= max_documents, blocks <= max_blocks, else 409 and
+    # nothing is written. Blocks = content paragraphs + 1 per
+    # rewritten backlink note.
+    declared_touch_note_ids: list[str] | None = None
+    max_documents: int | None = Field(default=None, ge=1)
+    max_blocks: int | None = Field(default=None, ge=0)
 
 
 @router.put("/notebooks/{nb_id}/notes/{note_id}")
-async def update_notebook_note(
+async def update_notebook_note(  # noqa: PLR0913 — FastAPI route: path + body + deps
     nb_id: str, note_id: str, payload: NoteUpdateIn,
+    *, preview: bool = Query(default=False),
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     """Update a note. A title change renames through
     rename_note_propagate: every linking doc's [[Old Title]] is
     rewritten to [[New Title]] (piped display text preserved), so
-    renames never silently orphan links."""
+    renames never silently orphan links.
+
+    P3-18: ``?preview=true`` returns the rename plan (updates with
+    per-note occurrence counts + ``dangling`` references the rewriter
+    would miss) and writes nothing. Guarded-write fields abort with
+    409 and nothing written when the actual touch set / block count
+    does not fit the declared budget (exact-match touch set, see
+    ``check_touch_budget``). All writes commit once, so a failure
+    before commit leaves zero notes changed (D-P318-6)."""
     notebook = await _get_notebook(db, user.id, nb_id)
     target = await _get_note(db, user.id, nb_id, note_id)
     rows = (await db.execute(
@@ -983,14 +1224,23 @@ async def update_notebook_note(
         .order_by(NotebookNote.created_at, NotebookNote.id)
     )).scalars().all()
     by_id = {r.id: r for r in rows}
-    updates_applied = 0
+    note_dicts = [{"id": r.id, "title": r.title, "content": r.content or ""}
+                  for r in rows]
+    rename_result = None
+    dangling_before: list[dict] = []
     if payload.title is not None and payload.title != target.title:
-        result = rename_note_propagate(
-            [{"id": r.id, "title": r.title, "content": r.content or ""}
-             for r in rows], target.id, payload.title)
-        if "error" in result:
-            raise HTTPException(status_code=404, detail=result["error"])
-        for upd in result["updates"]:
+        rename_result = rename_note_propagate(note_dicts, target.id,
+                                             payload.title)
+        if "error" in rename_result:
+            raise HTTPException(status_code=404, detail=rename_result["error"])
+        dangling_before = find_unrewritten_references(note_dicts, target.title)
+    if preview:
+        return _rename_preview_payload(rename_result, rows, target.title,
+                                       dangling_before)
+    _enforce_guarded_write(payload, target.id, rename_result)
+    updates_applied = 0
+    if rename_result:
+        for upd in rename_result["updates"]:
             by_id[upd["note_id"]].content = upd["new_content"]
             updates_applied += 1
         target.title = payload.title
@@ -999,13 +1249,24 @@ async def update_notebook_note(
     await db.commit()
     await db.refresh(target)
     await _rebuild_note_index(db, notebook.id)
+    dangling_after: list[dict] = []
+    if rename_result:
+        updated_dicts = [
+            {"id": r.id, "title": (payload.title if r.id == target.id else r.title),
+             "content": (by_id[r.id].content or "")} for r in rows]
+        dangling_after = find_unrewritten_references(
+            updated_dicts, rename_result["renamed"]["old_title"])
     return {"note": _note_out(target, with_links=True),
-            "links_rewritten_in": updates_applied}
+            "links_rewritten_in": updates_applied,
+            "dangling_after_rename": dangling_after}
 
 
 class ExtractSectionIn(BaseModel):
     header_title: str = Field(min_length=1)
     new_title: str = Field(min_length=1, max_length=200)
+    # P3-18 (D-P318-5): preview returns the computed result without
+    # writing anything.
+    preview: bool = False
 
 
 @router.post("/notebooks/{nb_id}/notes/{note_id}/extract-section",
@@ -1024,6 +1285,14 @@ async def extract_note_section(
                              payload.new_title)
     if "error" in result:
         raise HTTPException(status_code=422, detail=result["error"])
+    if payload.preview:
+        return JSONResponse(status_code=200, content={
+            "preview": True,
+            "new_note_title": result["new_note_title"],
+            "new_note_content": result["new_note_content"],
+            "updated_source_content": result["updated_source_content"],
+            "blocks_moved": count_content_blocks(
+                result["new_note_content"])})
     target.content = result["updated_source_content"]
     row = NotebookNote(id=_new_id("nbn"), notebook_id=notebook.id,
                        user_id=user.id, title=payload.new_title,
@@ -1069,17 +1338,18 @@ class TransformIn(BaseModel):
     source_ids: list[str] | None = None
 
 
-@router.post("/notebooks/{nb_id}/transforms", status_code=201)
-async def run_notebook_transform(
-    nb_id: str, payload: TransformIn,
-    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
-):
-    """Render prompt + selected source texts through the default model.
-    Stores the output as a transform AND as a note (never ephemeral).
-    No model -> 503, never fake output."""
-    notebook = await _get_notebook(db, user.id, nb_id)
-    entries = await _context_entries(db, user.id, notebook, q="",
-                                     source_ids=payload.source_ids)
+async def _execute_transform(  # noqa: PLR0913 — shared transform runner: db + identity + name/prompt + sources
+    db: AsyncSession, user_id: str, notebook: Notebook,
+    name: str, prompt: str, *, source_ids: list[str] | None,
+) -> tuple[NotebookTransform, NotebookNote]:
+    """P3-28 (#31 open-notebook, ADAPT): shared transform execution
+    for the ad-hoc ``POST /transforms`` and the one-click
+    saved-transform run. Renders prompt + selected source texts
+    through the default model and stores the output as a transform
+    AND as a note (never ephemeral), plus one insight row per source.
+    No model -> 503, never fake output. Callers commit."""
+    entries = await _context_entries(db, user_id, notebook, q="",
+                                     source_ids=source_ids)
     blocks = []
     for entry in entries:
         if entry.get("text"):
@@ -1090,9 +1360,9 @@ async def run_notebook_transform(
         output = await extract_llm.complete_text(
             db,
             [{"role": "user",
-              "content": f"{payload.prompt}\n\n--- SOURCES ---\n{context}"}],
+              "content": f"{prompt}\n\n--- SOURCES ---\n{context}"}],
             max_tokens=4000,
-            user_id=user.id,
+            user_id=user_id,
         )
     except Exception as exc:  # noqa: BLE001 — provider failure is a 503
         raise HTTPException(
@@ -1102,27 +1372,43 @@ async def run_notebook_transform(
             status_code=503,
             detail="No model is configured, so transforms are unavailable.")
     transform = NotebookTransform(
-        id=_new_id("nbt"), notebook_id=notebook.id, user_id=user.id,
-        name=payload.name, prompt=payload.prompt, output=output,
-        source_ids=json.dumps(payload.source_ids or []))
+        id=_new_id("nbt"), notebook_id=notebook.id, user_id=user_id,
+        name=name, prompt=prompt, output=output,
+        source_ids=json.dumps(source_ids or []))
     db.add(transform)
     note = NotebookNote(
-        id=_new_id("nbn"), notebook_id=notebook.id, user_id=user.id,
-        title=payload.name, content=output)
+        id=_new_id("nbn"), notebook_id=notebook.id, user_id=user_id,
+        title=name, content=output)
     db.add(note)
     # Insight rows: the transform output is also recorded per
     # source, so it can be promoted to a note independently of the
     # transform's own note (insight != note).
-    insight_source_ids = payload.source_ids or [e.get("source_id") for e in entries if e.get("source_id")]
+    insight_source_ids = source_ids or [e.get("source_id") for e in entries if e.get("source_id")]
     if insight_source_ids:
         for sid in insight_source_ids:
             db.add(NotebookInsight(
-                id=_new_id("nbi"), notebook_id=notebook.id, user_id=user.id,
-                source_id=sid, transform_name=payload.name, content=output))
+                id=_new_id("nbi"), notebook_id=notebook.id, user_id=user_id,
+                source_id=sid, transform_name=name, content=output))
     else:
         db.add(NotebookInsight(
-            id=_new_id("nbi"), notebook_id=notebook.id, user_id=user.id,
-            source_id=None, transform_name=payload.name, content=output))
+            id=_new_id("nbi"), notebook_id=notebook.id, user_id=user_id,
+            source_id=None, transform_name=name, content=output))
+    await db.flush()
+    return transform, note
+
+
+@router.post("/notebooks/{nb_id}/transforms", status_code=201)
+async def run_notebook_transform(
+    nb_id: str, payload: TransformIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Render prompt + selected source texts through the default model.
+    Stores the output as a transform AND as a note (never ephemeral).
+    No model -> 503, never fake output."""
+    notebook = await _get_notebook(db, user.id, nb_id)
+    transform, note = await _execute_transform(
+        db, user.id, notebook, payload.name, payload.prompt,
+        source_ids=payload.source_ids)
     await db.commit()
     await db.refresh(transform)
     await db.refresh(note)
@@ -1141,3 +1427,151 @@ async def list_notebook_transforms(
         .order_by(desc(NotebookTransform.created_at), desc(NotebookTransform.id))
     )).scalars().all()
     return {"transforms": [_transform_out(r) for r in rows]}
+
+
+# ------------------------------------------------- built-in transform library
+# P3-28 (#31 open-notebook, ADAPT): named, reusable content
+# transformations (summarise, timeline, FAQ, key claims, plus the
+# P8-DESIGN-1 studio outputs: study guide, flashcards, quiz, briefing,
+# mind-map outline, data table) as
+# prompt templates. Seeded into the notebook's own saved transforms
+# on demand — the library itself stores no rows, so a notebook that
+# never seeds it gains nothing, and seeding twice is a no-op.
+BUILTIN_TRANSFORMS: tuple[dict[str, str], ...] = (
+    {"key": "summarise",
+     "name": "Summarise",
+     "prompt": "Summarise the sources below. Lead with the main point in "
+               "one paragraph, then list the supporting points as bullets. "
+               "Do not add facts that are not in the sources."},
+    {"key": "timeline",
+     "name": "Extract timeline",
+     "prompt": "Extract a timeline from the sources below. List events in "
+               "chronological order with their dates (or 'undated' when no "
+               "date is given), one event per line. Do not invent dates."},
+    {"key": "faq",
+     "name": "FAQ",
+     "prompt": "Write a short FAQ from the sources below: the questions a "
+               "reader would ask, each with a concise answer grounded in "
+               "the sources. Do not add facts that are not in the sources."},
+    {"key": "key-claims",
+     "name": "Key claims",
+     "prompt": "List the key claims made in the sources below, one per "
+               "line, each followed by the evidence the source gives for "
+               "it. Flag any claim the sources do not support."},
+    {"key": "study-guide",
+     "name": "Study guide",
+     "prompt": "Write a study guide from the sources below: the main "
+               "topics in order, the key points under each, and the terms "
+               "a learner must know with a one-line meaning each. Use "
+               "only facts from the sources."},
+    {"key": "flashcards",
+     "name": "Flashcards",
+     "prompt": "Make flashcards from the sources below. One card per "
+               "block, formatted exactly as 'Q: <question>' then "
+               "'A: <short answer>'. Cover the important facts only; "
+               "do not invent facts."},
+    {"key": "quiz",
+     "name": "Quiz",
+     "prompt": "Write a short quiz from the sources below: numbered "
+               "questions first, then an 'Answers' section at the end. "
+               "Every answer must be supported by the sources."},
+    {"key": "briefing",
+     "name": "Briefing",
+     "prompt": "Write a briefing document from the sources below: "
+               "purpose in one sentence, what matters most, risks or "
+               "open questions, and suggested next steps. Ground every "
+               "claim in the sources and flag anything unsupported."},
+    {"key": "mind-map",
+     "name": "Mind map outline",
+     "prompt": "Turn the sources below into a mind-map outline: one "
+               "central topic line, then indented branches and "
+               "sub-branches as a markdown list. Keep labels short and "
+               "use only concepts from the sources."},
+    {"key": "data-table",
+     "name": "Data table",
+     "prompt": "Extract the structured facts from the sources below "
+               "into a markdown table with clear column headings. Leave "
+               "a cell empty rather than guessing a value."},
+)
+
+
+@router.get("/notebooks/{nb_id}/transform-library")
+async def list_transform_library(
+    nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """List the built-in transforms with whether each is already saved
+    in this notebook (matched by name)."""
+    notebook = await _get_notebook(db, user.id, nb_id)
+    saved = (await db.execute(
+        select(NotebookSavedTransform.name).where(
+            NotebookSavedTransform.notebook_id == notebook.id)
+    )).scalars().all()
+    saved_names = set(saved)
+    return {"transforms": [
+        {"key": item["key"], "name": item["name"],
+         "prompt": item["prompt"], "saved": item["name"] in saved_names}
+        for item in BUILTIN_TRANSFORMS
+    ]}
+
+
+@router.post("/notebooks/{nb_id}/transform-library/seed", status_code=201)
+async def seed_transform_library(
+    nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Seed the missing built-in transforms as saved transforms for
+    this notebook. Idempotent by name: re-seeding creates nothing and
+    returns the same rows with ``created: []``."""
+    notebook = await _get_notebook(db, user.id, nb_id)
+    existing = (await db.execute(
+        select(NotebookSavedTransform).where(
+            NotebookSavedTransform.notebook_id == notebook.id)
+    )).scalars().all()
+    by_name = {row.name: row for row in existing}
+    created: list[NotebookSavedTransform] = []
+    for item in BUILTIN_TRANSFORMS:
+        if item["name"] in by_name:
+            continue
+        row = NotebookSavedTransform(
+            id=_new_id("nbt"), notebook_id=notebook.id, user_id=user.id,
+            name=item["name"], prompt=item["prompt"], apply_default=False)
+        db.add(row)
+        created.append(row)
+    if created:
+        await db.commit()
+        for row in created:
+            await db.refresh(row)
+    rows = (await db.execute(
+        select(NotebookSavedTransform).where(
+            NotebookSavedTransform.notebook_id == notebook.id,
+            NotebookSavedTransform.name.in_([i["name"] for i in BUILTIN_TRANSFORMS]))
+        .order_by(NotebookSavedTransform.created_at, NotebookSavedTransform.id)
+    )).scalars().all()
+    return {"saved_transforms": [_saved_transform_out(r) for r in rows],
+            "created": [_saved_transform_out(r) for r in created]}
+
+
+class RunSavedTransformIn(BaseModel):
+    source_ids: list[str] | None = None
+
+
+@router.post("/notebooks/{nb_id}/saved-transforms/{transform_id}/run", status_code=201)
+async def run_saved_transform(
+    nb_id: str, transform_id: str, payload: RunSavedTransformIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """One-click run of a saved transform over ``source_ids`` (or all
+    non-excluded sources when omitted). Same storage and 503 contract
+    as the ad-hoc transform run: transform + note + insight rows."""
+    notebook = await _get_notebook(db, user.id, nb_id)
+    saved = await db.get(NotebookSavedTransform, transform_id)
+    if saved is None or saved.notebook_id != notebook.id:
+        raise HTTPException(status_code=404, detail="Saved transform not found")
+    transform, note = await _execute_transform(
+        db, user.id, notebook, saved.name, saved.prompt,
+        source_ids=payload.source_ids)
+    await db.commit()
+    await db.refresh(transform)
+    await db.refresh(note)
+    await _rebuild_note_index(db, notebook.id)
+    return {"transform": _transform_out(transform),
+            "note": _note_out(note, with_links=True)}

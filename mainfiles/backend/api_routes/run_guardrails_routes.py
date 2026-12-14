@@ -1,0 +1,522 @@
+"""
+api_routes/run_guardrails_routes.py — P3-3 run guardrails API.
+
+* Budgets: per-agent / per-project / global token + spend caps with a
+  spend ledger (``/run-budgets``).
+* Triggers: scheduled routines — cron / webhook / API — with
+  concurrency + catch-up policies (``/run-triggers``). Triggers are
+  created DISABLED and the scheduler is env-gated off by default, so
+  nothing runs on a schedule the user did not ask for.
+* Permission inbox: durable pending approvals that survive restart
+  (``/approvals/pending``, ``/approvals/{id}/decide``).
+* Tool-call journal read: exactly-once record per run
+  (``/runs/{run_id}/tool-journal``).
+
+Sangam-native; no external product names in the API.
+"""
+import json
+import secrets
+from contextlib import suppress
+import uuid
+from datetime import datetime, UTC
+
+from backend.plan_annotation import apply_annotations
+from backend.run_board import EDITED_PREFIX
+from backend.run_events import publish_run_event
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import get_current_user
+from ..database import get_db
+from ..hooks import AgentApproval, transition_approval_row
+from ..models import AgentRun
+from ..run_guardrails import (
+    BUDGET_SCOPES,
+    RunBudget,
+    RunTrigger,
+    ToolCallJournal,
+    fire_trigger_now,
+    new_webhook_token,
+    next_cron_fire,
+    validate_trigger,
+)
+from ..token_hash import hash_token
+from .common import public_router, router
+
+
+# ---------------------------------------------------------------- budgets
+
+class BudgetIn(BaseModel):
+    scope: str  # agent | project | global
+    scope_id: str = ""
+    token_cap: int = Field(default=0, ge=0)
+    cost_cap_usd: float = Field(default=0.0, ge=0.0)
+    warn_fraction: float = Field(default=0.8, ge=0.0, le=1.0)
+    hard_stop: bool = True
+
+
+def _budget_out(row: RunBudget) -> dict:
+    return {
+        "id": row.id, "scope": row.scope, "scope_id": row.scope_id,
+        "token_cap": row.token_cap, "cost_cap_usd": row.cost_cap_usd,
+        "warn_fraction": row.warn_fraction, "hard_stop": row.hard_stop,
+        "spent_tokens": row.spent_tokens,
+        "spent_cost_usd": row.spent_cost_usd,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@router.post("/run-budgets", status_code=201)
+async def create_budget(payload: BudgetIn, db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    if payload.scope not in BUDGET_SCOPES:
+        raise HTTPException(status_code=422,
+                            detail=f"scope must be one of {BUDGET_SCOPES}")
+    scope_id = "" if payload.scope == "global" else payload.scope_id.strip()
+    existing = (await db.execute(
+        select(RunBudget).where(
+            RunBudget.user_id == user.id,
+            RunBudget.scope == payload.scope,
+            RunBudget.scope_id == scope_id,
+        )
+    )).scalars().first()
+    if existing is not None:
+        raise HTTPException(status_code=409,
+                            detail="A budget already exists for this scope.")
+    row = RunBudget(
+        id=f"bud-{uuid.uuid4().hex[:12]}", user_id=user.id,
+        scope=payload.scope, scope_id=scope_id,
+        token_cap=payload.token_cap, cost_cap_usd=payload.cost_cap_usd,
+        warn_fraction=payload.warn_fraction, hard_stop=payload.hard_stop,
+        created_at=datetime.now(UTC))
+    db.add(row)
+    await db.commit()
+    return _budget_out(row)
+
+
+@router.get("/run-budgets")
+async def list_budgets(db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    rows = (await db.execute(
+        select(RunBudget).where(RunBudget.user_id == user.id)
+        .order_by(desc(RunBudget.created_at))
+    )).scalars().all()
+    return {"budgets": [_budget_out(r) for r in rows]}
+
+
+@router.get("/run-budgets/{budget_id}")
+async def get_budget(budget_id: str, db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    row = await db.get(RunBudget, budget_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Budget not found")
+    return _budget_out(row)
+
+
+@router.put("/run-budgets/{budget_id}")
+async def update_budget(budget_id: str, payload: BudgetIn,
+                        db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    row = await db.get(RunBudget, budget_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Budget not found")
+    if payload.scope != row.scope or (
+            payload.scope != "global"
+            and payload.scope_id.strip() != row.scope_id):
+        raise HTTPException(status_code=422,
+                            detail="A budget's scope cannot change; delete and recreate it.")
+    row.token_cap = payload.token_cap
+    row.cost_cap_usd = payload.cost_cap_usd
+    row.warn_fraction = payload.warn_fraction
+    row.hard_stop = payload.hard_stop
+    await db.commit()
+    return _budget_out(row)
+
+
+@router.delete("/run-budgets/{budget_id}")
+async def delete_budget(budget_id: str, db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    row = await db.get(RunBudget, budget_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Budget not found")
+    await db.delete(row)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/run-budgets/{budget_id}/reset")
+async def reset_budget(budget_id: str, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """Zero a budget's spend ledger (caps and policy are untouched)."""
+    row = await db.get(RunBudget, budget_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Budget not found")
+    row.spent_tokens = 0
+    row.spent_cost_usd = 0.0
+    await db.commit()
+    return _budget_out(row)
+
+
+# ---------------------------------------------------------------- triggers
+
+class TriggerIn(BaseModel):
+    name: str
+    kind: str  # cron | webhook | api
+    target_kind: str = "automation"  # automation | agent_task
+    target_id: str | None = None
+    config: dict = {}
+    cron_expr: str | None = None
+    enabled: bool = False  # off by default — never fires until turned on
+    concurrency_policy: str = "skip"
+    catchup_policy: str = "skip"
+
+
+def _trigger_out(row: RunTrigger) -> dict:
+    return {
+        "id": row.id, "name": row.name, "kind": row.kind,
+        "target_kind": row.target_kind, "target_id": row.target_id,
+        "config": json.loads(row.config_json or "{}"),
+        "cron_expr": row.cron_expr, "enabled": row.enabled,
+        "concurrency_policy": row.concurrency_policy,
+        "catchup_policy": row.catchup_policy,
+        "webhook_token_set": bool(row.webhook_token_hash),
+        "last_fired_at": row.last_fired_at.isoformat() if row.last_fired_at else None,
+        "next_fire_at": row.next_fire_at.isoformat() if row.next_fire_at else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@router.post("/run-triggers", status_code=201)
+async def create_trigger(payload: TriggerIn, db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    err = validate_trigger(payload.kind, payload.cron_expr,
+                           payload.target_kind, payload.concurrency_policy,
+                           payload.catchup_policy)
+    if err:
+        raise HTTPException(status_code=422, detail=err)
+    if payload.target_kind == "automation" and payload.target_id:
+        from ..models import Automation
+
+        auto = await db.get(Automation, payload.target_id)
+        if not auto or auto.user_id != user.id:
+            raise HTTPException(status_code=422,
+                                detail="Target automation not found.")
+    now = datetime.now(UTC)
+    row = RunTrigger(
+        id=f"trg-{uuid.uuid4().hex[:12]}", user_id=user.id,
+        name=payload.name[:200], kind=payload.kind,
+        target_kind=payload.target_kind, target_id=payload.target_id,
+        config_json=json.dumps(payload.config or {}),
+        cron_expr=payload.cron_expr,
+        enabled=bool(payload.enabled),
+        concurrency_policy=payload.concurrency_policy,
+        catchup_policy=payload.catchup_policy,
+        next_fire_at=(next_cron_fire(payload.cron_expr, now)
+                      if payload.kind == "cron" else None),
+        created_at=now)
+    raw_token = None
+    if payload.kind == "webhook":
+        raw_token, token_hash = new_webhook_token()
+        row.webhook_token_hash = token_hash
+    db.add(row)
+    await db.commit()
+    out = _trigger_out(row)
+    if raw_token is not None:
+        # Returned once, at creation — the raw token is never stored.
+        out["webhook_token"] = raw_token
+        out["webhook_url"] = f"/api/run-triggers/{row.id}/webhook?token={raw_token}"
+    return out
+
+
+@router.get("/run-triggers")
+async def list_triggers(db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    rows = (await db.execute(
+        select(RunTrigger).where(RunTrigger.user_id == user.id)
+        .order_by(desc(RunTrigger.created_at))
+    )).scalars().all()
+    return {"triggers": [_trigger_out(r) for r in rows]}
+
+
+@router.get("/run-triggers/{trigger_id}")
+async def get_trigger(trigger_id: str, db: AsyncSession = Depends(get_db),
+                      user=Depends(get_current_user)):
+    row = await db.get(RunTrigger, trigger_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Trigger not found")
+    return _trigger_out(row)
+
+
+@router.put("/run-triggers/{trigger_id}")
+async def update_trigger(trigger_id: str, payload: TriggerIn,
+                         db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    row = await db.get(RunTrigger, trigger_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Trigger not found")
+    err = validate_trigger(payload.kind, payload.cron_expr,
+                           payload.target_kind, payload.concurrency_policy,
+                           payload.catchup_policy)
+    if err:
+        raise HTTPException(status_code=422, detail=err)
+    row.name = payload.name[:200]
+    row.kind = payload.kind
+    row.target_kind = payload.target_kind
+    row.target_id = payload.target_id
+    row.config_json = json.dumps(payload.config or {})
+    row.cron_expr = payload.cron_expr
+    row.enabled = bool(payload.enabled)
+    row.concurrency_policy = payload.concurrency_policy
+    row.catchup_policy = payload.catchup_policy
+    if payload.kind == "cron":
+        row.next_fire_at = next_cron_fire(
+            payload.cron_expr, datetime.now(UTC))
+    else:
+        row.next_fire_at = None
+    await db.commit()
+    return _trigger_out(row)
+
+
+@router.delete("/run-triggers/{trigger_id}")
+async def delete_trigger(trigger_id: str, db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    row = await db.get(RunTrigger, trigger_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Trigger not found")
+    await db.delete(row)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/run-triggers/{trigger_id}/fire")
+async def fire_trigger(trigger_id: str, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """Fire a trigger now (manual / API trigger). Works even when the
+    trigger is disabled — an explicit fire is a user action, not a
+    scheduled run — but the concurrency policy still applies, and a
+    manual fire never advances the cron schedule."""
+    row = await db.get(RunTrigger, trigger_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Trigger not found")
+    result = await fire_trigger_now(db, row)
+    if not result.get("fired"):
+        raise HTTPException(status_code=409, detail=result.get("reason", "not fired"))
+    return result
+
+
+@public_router.post("/run-triggers/{trigger_id}/webhook", status_code=201)
+async def webhook_trigger(trigger_id: str, request: Request,
+                          token: str | None = None,
+                          db: AsyncSession = Depends(get_db)):
+    """Webhook trigger: POST with ``?token=<webhook token>`` (or the
+    ``X-Trigger-Token`` header). The token is compared against the
+    stored hash in constant time; a missing or wrong token is 404 —
+    it must not leak that the trigger exists."""
+    row = await db.get(RunTrigger, trigger_id)
+    if not row or row.kind != "webhook":
+        raise HTTPException(status_code=404, detail="Trigger not found")
+    supplied = token or request.headers.get("X-Trigger-Token") or ""
+    expected = row.webhook_token_hash or ""
+    if not supplied or not expected or not secrets.compare_digest(
+            hash_token(supplied), expected):
+        # 404, not 401: a wrong token must not leak that the trigger
+        # exists (same no-leak shape as the workflow webhook).
+        raise HTTPException(status_code=404, detail="Trigger not found")
+    result = await fire_trigger_now(db, row)
+    if not result.get("fired"):
+        raise HTTPException(status_code=409, detail=result.get("reason", "not fired"))
+    return result
+
+
+# ------------------------------------------------------- permission inbox
+
+@router.get("/approvals/pending")
+async def list_pending_approvals(db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    """The permission inbox: pending approval asks for this account,
+    newest first. Rows are durable (AgentApproval) and survive a
+    restart; ownership comes from the run they belong to, so rows
+    with no run link are never listed (they cannot be attributed).
+    """
+    rows = (await db.execute(
+        select(AgentApproval).where(
+            AgentApproval.status == "pending",
+            AgentApproval.run_id.is_not(None),
+            AgentApproval.run_id.in_(
+                select(AgentRun.id).where(AgentRun.user_id == user.id)),
+        ).order_by(desc(AgentApproval.created_at))
+    )).scalars().all()
+    titles: dict[str, str] = {}
+    if rows:
+        runs = (await db.execute(
+            select(AgentRun).where(AgentRun.id.in_(
+                {r.run_id for r in rows if r.run_id}))
+        )).scalars().all()
+        titles = {r.id: r.title for r in runs}
+    return {"approvals": [
+        {"id": r.id, "run_id": r.run_id,
+         "run_title": titles.get(r.run_id or "", ""),
+         "tool": r.tool, "args_summary": r.args_json,
+         "status": r.status,
+         "created_at": r.created_at.isoformat() if r.created_at else None}
+        for r in rows
+    ]}
+
+
+class PlanAnnotationIn(BaseModel):
+    step_id: str
+    text: str | None = Field(default=None, max_length=500)
+    comment: str = Field(default="", max_length=500)
+    skipped: bool = False
+
+
+class DecideIn(BaseModel):
+    approved: bool
+    reason: str = ""
+    # P3-11: reviewer direction supplied with an approval
+    # (edit-and-continue). Only honoured on approval and only
+    # consumed by a waiting stage gate; a denial wins over any edit.
+    edited_instruction: str = ""
+    # P18-PLAN: per-step plan annotations for a build-stage gate
+    # that carries plan steps. Applied against the recorded steps;
+    # the annotated plan becomes the reviewer direction.
+    plan_annotations: list[PlanAnnotationIn] = Field(
+        default_factory=list, max_length=30)
+
+
+def _gate_plan_direction(row, run, payload: DecideIn,
+                         edited: str) -> tuple[str, str]:
+    """P18-PLAN: annotated plan -> (reviewer direction, plan status).
+
+    The steps are read back from the gate row (recorded by the run),
+    never trusted from the client. Annotations need an approval and
+    cannot ride alongside a separate free-text edit (two directions,
+    one would be dropped). Raises HTTPException(422) honestly.
+    """
+    if not payload.approved:
+        raise HTTPException(
+            status_code=422,
+            detail="Plan annotations only apply when approving; "
+                   "rejecting the gate stops the run as it is.")
+    if edited:
+        raise HTTPException(
+            status_code=422,
+            detail="Send either plan annotations or a free-text "
+                   "edit, not both — one direction would be lost.")
+    try:
+        summary = json.loads(row.args_json or "{}")
+    except (TypeError, ValueError):
+        summary = {}
+    plan_steps = summary.get("plan_steps") \
+        if isinstance(summary, dict) else None
+    if row.tool != "stage_gate" or not plan_steps:
+        raise HTTPException(
+            status_code=422,
+            detail="This gate has no plan steps to annotate. "
+                   "Approve it as it is, or add a free-text edit.")
+    try:
+        result = apply_annotations(
+            task=(run.title if run else "") or "",
+            steps=plan_steps, decision="approve",
+            annotations=[a.model_dump()
+                         for a in payload.plan_annotations])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    direction = result["execution_task"] or ""
+    if len(direction) > 12000:
+        raise HTTPException(
+            status_code=422,
+            detail="The annotated plan is too long to pass to "
+                   "the build stage; shorten the steps or notes.")
+    return direction, result["status"]
+
+
+@router.post("/approvals/{approval_id}/decide")
+async def decide_approval(approval_id: str, payload: DecideIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Decide a pending approval exactly once.
+
+    When the run is still waiting on its live gate, the decision
+    wakes it; when the run is gone (restart), the decision is still
+    recorded durably and a resumed run sees it. A second decision
+    is refused (409) — decisions apply once.
+    """
+    from ..code_agent import resolve_approval
+
+    row = await db.get(AgentApproval, approval_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    run = None
+    if row.run_id:
+        run = await db.get(AgentRun, row.run_id)
+        if not run or run.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Approval not found")
+    if row.status != "pending":
+        raise HTTPException(status_code=409,
+                            detail=f"Approval already {row.status}; decisions apply once")
+    # P3-11: an approved-with-edits decision records the edit in the
+    # row reason under the shared prefix, so a gate wait that only
+    # sees the durable row (out-of-band decision) can recover it.
+    edited = (payload.edited_instruction or "").strip()
+    plan_status = None
+    if payload.plan_annotations:
+        edited, plan_status = _gate_plan_direction(
+            row, run, payload, edited)
+    row_reason = payload.reason or None
+    if payload.approved and edited:
+        # A free-text edit keeps its 500-char record cap; an annotated
+        # plan is recorded in full (bounded above), or the build
+        # stage would silently follow half a plan after a restart.
+        cap = 12000 if plan_status else 500
+        row_reason = f"{EDITED_PREFIX}{edited[:cap]}"
+    # P21-AUTO-AGENT: claim the durable row first (exactly-once
+    # transition) and only then wake the live run — two concurrent
+    # decisions, or a decision racing the approval timeout, now
+    # produce one winner and one honest 409 instead of both
+    # "succeeding" with the record flipping to the loser.
+    claimed = await transition_approval_row(
+        db, approval_id,
+        "approved" if payload.approved else "denied",
+        row_reason)
+    if not claimed:
+        raise HTTPException(
+            status_code=409,
+            detail="Approval already decided; decisions apply once")
+    live = resolve_approval(approval_id, payload.approved,
+                            reason=payload.reason or None, owner_id=user.id,
+                            edited_instruction=edited or None)
+    with suppress(Exception):  # fan-out never breaks a decision
+        publish_run_event(user.id, "approvals_changed", approval_id=approval_id)
+    out = {"ok": True, "id": approval_id,
+           "status": "approved" if payload.approved else "denied",
+           "live_run_woken": live}
+    if plan_status:
+        out["plan_status"] = plan_status
+    return out
+
+
+# ------------------------------------------------------- tool-call journal
+
+@router.get("/runs/{run_id}/tool-journal")
+async def get_tool_journal(run_id: str, db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """The persisted tool-call journal for one run: every call's
+    idempotency key, tool, and exactly-once status. Argument values
+    are never exposed — only their hash."""
+    run = await db.get(AgentRun, run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    rows = (await db.execute(
+        select(ToolCallJournal).where(ToolCallJournal.run_id == run_id)
+        .order_by(ToolCallJournal.created_at)
+    )).scalars().all()
+    return {"run_id": run_id, "calls": [
+        {"key": r.key, "tool": r.tool, "status": r.status,
+         "args_hash": r.args_hash,
+         "created_at": r.created_at.isoformat() if r.created_at else None,
+         "completed_at": r.completed_at.isoformat() if r.completed_at else None}
+        for r in rows
+    ]}

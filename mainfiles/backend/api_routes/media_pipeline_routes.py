@@ -28,15 +28,15 @@ import json
 import uuid
 from pathlib import Path
 
-from fastapi import Depends, HTTPException, UploadFile
+from fastapi import Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
+from ..json_store import atomic_write_text
 from ..config import settings
-from ..database import get_db
 from ..diagram_ir import (
+    diagram_density,
     erd_junctions,
     export_html_svg,
     validate_diagram,
@@ -188,7 +188,10 @@ async def diagrams_verify(payload: DiagramVerifyIn, user=Depends(get_current_use
         kwargs["background"] = payload.background
     findings = verify_layout(payload.nodes, accent=payload.accent,
                              accents_used=payload.accents_used, **kwargs)
+    # D-P344-3: density is an advisory, not a validity failure — it is
+    # reported alongside, never folded into `findings`/`valid`.
     return {"valid": findings == [], "findings": findings,
+            "density": diagram_density(payload.nodes),
             "note": "Overlap is checked on the supplied computed geometry. "
                     "Mermaid text has no geometry, so its lint stays "
                     "text-only (see POST /diagrams/lint)."}
@@ -244,7 +247,7 @@ async def create_design_system(payload: DesignSystemIn, user=Depends(get_current
         raise HTTPException(status_code=422, detail=errs[0]["message"])
     sid = f"{user.id}-{uuid.uuid4().hex[:12]}"
     contract["id"] = sid
-    (_design_dir() / f"{sid}.json").write_text(json.dumps(contract), encoding="utf-8")
+    atomic_write_text(_design_dir() / f"{sid}.json", json.dumps(contract))
     return contract
 
 
@@ -291,8 +294,8 @@ async def transform_design_system(sid: str, payload: TransformIn,
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     out["contract"]["id"] = sid
-    (_design_dir() / f"{sid}.json").write_text(json.dumps(out["contract"]),
-                                               encoding="utf-8")
+    atomic_write_text(_design_dir() / f"{sid}.json",
+                      json.dumps(out["contract"]))
     return out
 
 

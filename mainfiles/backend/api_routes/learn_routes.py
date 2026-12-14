@@ -9,14 +9,34 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from backend.kb_sync import WatchedFolder
+from backend.learn.classmates import run_roundtable
+from backend.learn.interactive import generate_interactive, validate_interactive
+from backend.learn.progress import LearnerProgress  # noqa: F401 — registers table
+from backend.learn.pbl import (
+    create_pbl_session,
+    get_pbl_session,
+    list_pbl_sessions,
+    pbl_session_out,
+    review_milestone,
+    submit_milestone,
+)
+from backend.learn.scenario import (
+    advance_scenario,
+    generate_scenario,
+    validate_scenario,
+)
+from backend.learn.slides import generate_slides
+from backend.learn.teaching_profile import load_teaching_profile, save_teaching_profile
+from backend.models import UploadedFile
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from ..config import settings
-from ..feature_flags import is_enabled
 from ..database import get_db
+from ..feature_flags import is_enabled
 from ..learn import LearnError, start_lesson, tutor_feedback
 from ..llm import recipient_for_model
 from .common import router
@@ -39,6 +59,10 @@ class LessonIn(BaseModel):
     topic: str = Field(min_length=1, max_length=500)
     model: str | None = None
     outline: list[LessonOutlineSection] = Field(default_factory=list, max_length=12)
+    # P3-61: "@folder:<id>" / "@file:<id>" scope, or a bare
+    # "folder:<id>" / "file:<id>". An unknown scope is a 400, never a
+    # silent fall-back to unscoped retrieval.
+    scope: str | None = Field(default=None, max_length=100)
 
 
 class FeedbackIn(BaseModel):
@@ -50,6 +74,44 @@ class FeedbackIn(BaseModel):
 
 class OutlineIn(BaseModel):
     topic: str = Field(min_length=1, max_length=500)
+    model: str | None = None
+
+
+class RoundtableIn(BaseModel):
+    topic: str = Field(min_length=1, max_length=500)
+    question: str | None = Field(default=None, max_length=1000)
+    rounds: int = Field(default=1, ge=1, le=3)
+    model: str | None = None
+
+
+class SlidesIn(BaseModel):
+    topic: str = Field(min_length=1, max_length=500)
+    lesson: str = Field(default="", max_length=20000)
+    model: str | None = None
+
+
+class ScenarioIn(BaseModel):
+    topic: str = Field(min_length=1, max_length=500)
+    model: str | None = None
+
+
+class ScenarioAdvanceIn(BaseModel):
+    scenario: dict
+    state: dict[str, str] = Field(default_factory=dict)
+    step_id: str = Field(min_length=1, max_length=100)
+    choice: str = Field(min_length=1, max_length=200)
+
+
+class PBLIn(BaseModel):
+    topic: str = Field(min_length=1, max_length=500)
+    model: str | None = None
+
+
+class MilestoneSubmitIn(BaseModel):
+    text: str = Field(min_length=1, max_length=5000)
+
+
+class MilestoneReviewIn(BaseModel):
     model: str | None = None
 
 
@@ -93,13 +155,18 @@ async def create_lesson(
         lesson = await start_lesson(
             payload.topic, model_id, db,
             outline=[section.model_dump() for section in payload.outline],
+            scope=payload.scope,
+            user_id=user.id,
         )
     except LearnError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    from ..analytics import events as _ae, optional_user_id, record_event as _record
+    from ..analytics import events as _ae
+    from ..analytics import optional_user_id
+    from ..analytics import record_event as _record
 
     await _record(db, await optional_user_id(request, db), _ae.LESSON_STARTED, {})
     return {"topic": lesson.topic, "lesson": lesson.content,
+            "scope": lesson.scope, "sources": lesson.sources,
             "recipient": recipient_for_model(model_id)}
 
 
@@ -169,7 +236,7 @@ Return ONLY the JSON array, no other text."""
         return {"topic": payload.topic, "outline": outline,
                 "recipient": recipient_for_model(model_id)}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Outline generation failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Outline generation failed: {exc}") from exc
 
 
 @router.post("/learn/quiz")
@@ -219,7 +286,7 @@ Return ONLY the JSON array, no other text."""
         return {"topic": payload.topic, "questions": questions,
                 "recipient": recipient_for_model(model_id)}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Quiz generation failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Quiz generation failed: {exc}") from exc
 
 
 @router.post("/learn/grade")
@@ -252,3 +319,285 @@ async def grade_quiz(payload: GradeIn, db: AsyncSession = Depends(get_db)):
         "percentage": round(correct / total * 100, 1) if total else 0,
         "results": results,
     }
+
+
+# ------------------------------------------------- P3-61: multi-agent classroom
+
+@router.get("/learn/scopes")
+async def list_learn_scopes(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Mentionable knowledge scopes for lessons: the caller's watched
+    folders (``folder:<id>``) and Library files (``file:<id>``)."""
+    _require_learn()
+    folders = (await db.execute(
+        select(WatchedFolder).where(WatchedFolder.user_id == user.id)
+        .order_by(WatchedFolder.created_at, WatchedFolder.id).limit(50)
+    )).scalars().all()
+    files = (await db.execute(
+        select(UploadedFile).where(UploadedFile.owner_id == user.id)
+        .order_by(UploadedFile.created_at, UploadedFile.id).limit(50)
+    )).scalars().all()
+    return {
+        "scopes": [
+            {"kind": "folder", "scope": f"folder:{f.id}", "label": f"@{f.id}",
+             "name": f.name or f.path, "detail": f.path}
+            for f in folders
+        ] + [
+            {"kind": "file", "scope": f"file:{f.id}", "label": f"@{f.id}",
+             "name": f.filename, "detail": f.extension}
+            for f in files
+        ],
+    }
+
+
+@router.post("/learn/roundtable")
+async def create_roundtable(
+    payload: RoundtableIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Teacher-moderated roundtable: Sceptic → Applier → Questioner per
+    round (max 3), then a teacher summary."""
+    _require_learn()
+    model_id = await _model_id(payload.model, db, user_id=user.id)
+    try:
+        table = await run_roundtable(
+            payload.topic, payload.question, model_id, db, rounds=payload.rounds)
+    except LearnError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {**table.as_dict(), "recipient": recipient_for_model(model_id)}
+
+
+@router.post("/learn/slides")
+async def create_slides(
+    payload: SlidesIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Teacher produces a slide deck (≤10 slides) from a lesson/topic."""
+    _require_learn()
+    model_id = await _model_id(payload.model, db, user_id=user.id)
+    try:
+        deck = await generate_slides(payload.topic, payload.lesson, model_id, db)
+    except LearnError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {**deck.as_dict(), "recipient": recipient_for_model(model_id)}
+
+
+@router.post("/learn/scenario")
+async def create_scenario(
+    payload: ScenarioIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Teacher produces one deterministic guided scenario for a topic."""
+    _require_learn()
+    model_id = await _model_id(payload.model, db, user_id=user.id)
+    try:
+        scenario = await generate_scenario(payload.topic, model_id, db)
+    except LearnError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {**scenario.as_dict(), "recipient": recipient_for_model(model_id)}
+
+
+@router.post("/learn/scenario/advance")
+async def advance_guided_scenario(payload: ScenarioAdvanceIn):
+    """Deterministic scenario transition — no model call. The scenario
+    JSON is validated first, so a hand-edited scenario cannot smuggle
+    in an impossible transition."""
+    _require_learn()
+    try:
+        scenario = validate_scenario(payload.scenario)
+        return advance_scenario(
+            scenario, dict(payload.state), payload.step_id, payload.choice)
+    except LearnError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class InteractiveIn(BaseModel):
+    type: str = Field(min_length=1, max_length=30)
+    topic: str = Field(default="", max_length=500)
+    material: str = Field(default="", max_length=20000)
+    spec: dict | None = None
+    model: str | None = None
+
+
+@router.post("/learn/interactive")
+async def create_interactive(
+    payload: InteractiveIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Five-type Deep Interactive set (P3-76): simulation, visualization,
+    game, mind_map, programming. A supplied spec is validated
+    deterministically (no model call); otherwise the teacher generates
+    one grounded in the supplied material, using the owner's teaching
+    profile."""
+    _require_learn()
+    if payload.spec is None and not payload.topic.strip():
+        raise HTTPException(status_code=400,
+                            detail="Give a topic or supply a spec.")
+    try:
+        if payload.spec is not None:
+            return validate_interactive(payload.type, payload.spec,
+                                        material=payload.material)
+        model_id = await _model_id(payload.model, db, user_id=user.id)
+        profile = await load_teaching_profile(db, user.id)
+        spec = await generate_interactive(
+            payload.type, payload.topic, model_id, db,
+            material=payload.material, profile=profile)
+        return {**spec, "recipient": recipient_for_model(model_id)}
+    except LearnError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class TeachingProfileIn(BaseModel):
+    level: str | None = None
+    pace: str | None = None
+    example_style: str | None = None
+    concept_callouts: bool | None = None
+
+
+@router.get("/learn/teaching-profile")
+async def get_teaching_profile(db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """The caller's per-owner teaching profile (P3-76)."""
+    return {"profile": await load_teaching_profile(db, user.id)}
+
+
+@router.put("/learn/teaching-profile")
+async def put_teaching_profile(payload: TeachingProfileIn,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    try:
+        profile = await save_teaching_profile(
+            db, user.id, payload.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"profile": profile}
+
+
+@router.post("/learn/pbl")
+async def create_pbl(
+    payload: PBLIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Teacher proposes a project-based learning session for a topic."""
+    _require_learn()
+    model_id = await _model_id(payload.model, db, user_id=user.id)
+    try:
+        row = await create_pbl_session(payload.topic, model_id, db, user.id)
+    except LearnError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {**pbl_session_out(row), "recipient": recipient_for_model(model_id)}
+
+
+@router.get("/learn/pbl")
+async def list_pbl(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """The caller's PBL sessions, newest first."""
+    _require_learn()
+    rows = await list_pbl_sessions(db, user_id=user.id)
+    return {"sessions": [pbl_session_out(row) for row in rows]}
+
+
+@router.get("/learn/pbl/{session_id}")
+async def get_pbl(
+    session_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """One PBL session — owner-scoped (another account's id is a 404)."""
+    _require_learn()
+    row = await get_pbl_session(db, session_id=session_id, user_id=user.id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="PBL session not found")
+    return pbl_session_out(row)
+
+
+@router.post("/learn/pbl/{session_id}/milestones/{milestone_id}/submit")
+async def submit_pbl_milestone(
+    session_id: str,
+    milestone_id: str,
+    payload: MilestoneSubmitIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Learner submits text for a milestone (todo/needs-work → submitted)."""
+    _require_learn()
+    try:
+        row = await submit_milestone(
+            db, session_id=session_id, milestone_id=milestone_id,
+            text=payload.text, user_id=user.id)
+    except LearnError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return pbl_session_out(row)
+
+
+@router.post("/learn/pbl/{session_id}/milestones/{milestone_id}/review")
+async def review_pbl_milestone(
+    session_id: str,
+    milestone_id: str,
+    payload: MilestoneReviewIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Tutor reviews a submitted milestone: done / needs-work + hint."""
+    _require_learn()
+    model_id = await _model_id(payload.model, db, user_id=user.id)
+    try:
+        row = await review_milestone(
+            db, session_id=session_id, milestone_id=milestone_id,
+            model_id=model_id, user_id=user.id)
+    except LearnError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {**pbl_session_out(row), "recipient": recipient_for_model(model_id)}
+
+
+# ------------------------------------------- P8-RESEARCH-1 (C23 depth)
+
+class ProgressIn(BaseModel):
+    kind: str = Field(default="lesson", max_length=30)
+    topic: str = Field(min_length=1, max_length=500)
+    position: float = Field(default=0.0, ge=0)
+    position_label: str = Field(default="", max_length=200)
+    completed: bool = False
+    score: float | None = Field(default=None, ge=0, le=1)
+
+
+@router.post("/learn/progress")
+async def record_learner_progress(payload: ProgressIn,
+                                  db: AsyncSession = Depends(get_db),
+                                  user=Depends(get_current_user)):
+    """Record/sync learner progress (position, completion, score).
+    Idempotent upsert; completion is sticky."""
+    _require_learn()
+    from backend.learn.progress import progress_out, record_progress
+
+    try:
+        row = await record_progress(
+            db, user_id=str(user.id), kind=payload.kind,
+            topic=payload.topic, position=payload.position,
+            position_label=payload.position_label,
+            completed=payload.completed, score=payload.score)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return progress_out(row)
+
+
+@router.get("/learn/progress")
+async def learner_progress(db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """Progress list + completion summary + resume candidates."""
+    _require_learn()
+    from backend.learn.progress import (
+        list_progress, progress_out, progress_summary)
+
+    rows = await list_progress(db, user_id=str(user.id))
+    return {"progress": [progress_out(r) for r in rows],
+            "summary": progress_summary(rows)}

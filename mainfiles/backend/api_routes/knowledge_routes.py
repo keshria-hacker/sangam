@@ -13,14 +13,44 @@ endpoint fall back to web search. The response always shows
 so a weak answer is visible, not silent.
 """
 import asyncio
+from datetime import UTC, datetime
 from itertools import zip_longest
 from typing import Literal
 
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from pydantic import BaseModel, Field
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend import graph_enrichers
+from backend.crawl_job import (
+    clear_crawl_resume_state,
+    load_crawl_resume_state,
+    save_crawl_resume_state,
+)
+from backend.graph_enrichers import EnricherError
+from backend.kb_sync import (  # noqa: F401 — top-level on purpose: importing
+    # this module registers WatchedFolder/WatchedFile with
+    # Base.metadata, so init_db's create_all creates the tables on
+    # every startup (same pattern as the crawl_job import above).
+    WatchedFile,
+    WatchedFolder,
+    WatchedFolderError,
+    _new_id as _kb_new_id,
+    check_stale,
+    delete_watched_folder_files,
+    parse_github_repo,
+    resolve_allowed_path,
+    set_source_token,
+    sync_watched_folder,
+    validate_remote_branch,
+    validate_remote_path,
+    validate_poll_interval,
+    validate_source_kind,
+    watched_folder_out,
+)
+from backend.memory.graph import query_as_of, relation_out
 from ..auth import get_current_user
 from ..code_graph import ensure_fresh_graph
 from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
@@ -44,10 +74,16 @@ from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
     run_crawl,
 )
 from ..database import get_db
+from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..knowledge_graph import build_knowledge_graph
 from ..memory import list_memories
 from ..models import Chat, UploadedFile as UserFile
-from .common import chat_text_matches, router, visible_chat_scope
+from .common import (
+    chat_text_matches,
+    file_text_matches,
+    router,
+    visible_chat_scope,
+)
 from .memory_access import require_visible_memory, visible_memory_filters
 
 
@@ -168,19 +204,21 @@ async def llm_grade_evidence(
     return value if 0.0 <= value <= 1.0 else None
 
 
-@router.get("/knowledge/graph")
-async def get_knowledge_graph(
-    db: AsyncSession = Depends(get_db),
-    user=Depends(get_current_user),
-    include_code: bool = Query(default=False),
-    max_nodes: int = Query(default=200, le=500),
-    as_of: str | None = Query(default=None),
+async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_knowledge_graph (pre-existing); keyword-only options
+    db: AsyncSession, user,
+    *,
+    include_code: bool = False,
+    max_nodes: int = 200,
+    as_of: str | None = None,
+    include_structure: bool = False,
 ):
-    """Unified knowledge graph: memories, documents, code, chats,
-    plus memory-graph relations (entity nodes, predicate edges with
-    confidence + source_ref). ``as_of`` (ISO datetime) filters
+    """Shared loader for GET /knowledge/graph and the P3-62 mind-map
+    view: the unified graph dict (memories, documents, code, chats,
+    memory-graph relations). ``as_of`` (ISO datetime) filters
     relations to those true at that instant; without it, relations
-    true right now are shown."""
+    true right now are shown. ``include_structure`` (P3-25) adds
+    per-document section + element nodes with ``belongs_to`` edges,
+    recomputed from each document's stored text."""
     # Documents (uploaded files)
     files = (await db.execute(select(UserFile).where(UserFile.visible_to(user.id)).limit(100))).scalars().all()
     documents = [
@@ -209,15 +247,20 @@ async def get_knowledge_graph(
                 instant = _dt.fromisoformat(as_of.replace("Z", "+00:00"))
             except ValueError:
                 raise HTTPException(
-                    status_code=422, detail="as_of must be an ISO datetime")
+                    status_code=422, detail="as_of must be an ISO datetime") from None
         else:
             instant = _dt.now(UTC)
         rows = await query_as_of(db, user.id, instant)
         relations = [relation_out(r) for r in rows]
     except HTTPException:
         raise
-    except Exception:
-        relations = []
+    except Exception as exc:
+        # P4-B1 (P1-4): a failed relations query must not render as an
+        # empty graph — the user would believe they have no relations
+        # when the query actually errored.
+        raise HTTPException(
+            status_code=502, detail="graph_unavailable: the memory-graph "
+            "relations query failed") from exc
 
     # Code graph (optional, expensive)
     code_g = None
@@ -225,14 +268,154 @@ async def get_knowledge_graph(
         try:
             # Probe and rebuild against the configured workspace off the event loop.
             code_g, _warning = await asyncio.to_thread(ensure_fresh_graph)
-        except Exception:
-            pass
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502, detail="code_graph_unavailable: the code-graph "
+                "build failed") from exc
+        if code_g is None:
+            # ensure_fresh_graph returns (None, warning) on build
+            # failure instead of raising; the caller asked for code
+            # nodes, so silent omission is the same defect class.
+            raise HTTPException(
+                status_code=502, detail="code_graph_unavailable: the code-graph "
+                "build failed")
+
+    # P3-25: document structures for the belongs_to hierarchy —
+    # recomputed from stored text, only when asked for.
+    structures = None
+    if include_structure:
+        from ..multimodal_rag import structure_out
+
+        structures = [
+            structure_out(f.id, f.filename, f.extracted_text or "")
+            for f in files
+        ]
 
     return build_knowledge_graph(
         memories=memories, documents=documents,
         code_graph=code_g, chats=chat_dicts, max_nodes=max_nodes,
         relations=relations, as_of=as_of,
+        structures=structures if include_structure else None,
     )
+
+
+@router.get("/knowledge/graph")
+async def get_knowledge_graph(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+    include_code: bool = Query(default=False),
+    max_nodes: int = Query(default=200, le=500),
+    as_of: str | None = Query(default=None),
+    include_structure: bool = Query(default=False),
+):
+    """Unified knowledge graph: memories, documents, code, chats,
+    plus memory-graph relations (entity nodes, predicate edges with
+    confidence + source_ref). ``as_of`` (ISO datetime) filters
+    relations to those true at that instant; without it, relations
+    true right now are shown. ``include_structure`` (P3-25) adds
+    per-document section + element nodes with ``belongs_to`` edges,
+    recomputed from each document's stored text."""
+    return await _load_knowledge_graph(
+        db, user, include_code=include_code, max_nodes=max_nodes,
+        as_of=as_of, include_structure=include_structure)
+
+
+@router.get("/knowledge/graph/mind-map")
+async def get_knowledge_mind_map(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+    include_code: bool = Query(default=False),
+    max_nodes: int = Query(default=200, le=500),
+    as_of: str | None = Query(default=None),
+):
+    """Mind-map view for Knowledge collections (P3-62, D-P62-1): the
+    unified knowledge graph rendered as a read-only concept graph
+    (entities, documents, memories as concept nodes; the graph's own
+    relationships as edges). No generated-lesson machinery — the
+    read-only visualisation half of the mind-map idea."""
+    from backend.graph_teaching import mind_map_from_knowledge  # noqa: PLC0415 — lazy: teaching import
+
+    kg = await _load_knowledge_graph(
+        db, user, include_code=include_code, max_nodes=max_nodes,
+        as_of=as_of)
+    return mind_map_from_knowledge(kg)
+
+
+# ------------------------------------------------- graph enrichers (P3-39)
+# Flowsint's enricher pattern, adapted: small typed node-expansion
+# actions. The endpoint returns only the DELTA (nodes/edges to append)
+# — the graph itself is never rewritten here; the frontend merges the
+# delta into the graph it already holds (D-P339-5). A per-enricher
+# failure is reported in ``errors`` with an empty delta, never raised
+# (D-P339-6); only unknown node / unknown enricher / wrong node type
+# are HTTP errors.
+
+@router.get("/knowledge/graph/enrichers")
+async def list_graph_enrichers(user=Depends(get_current_user)):
+    """The enricher registry, for the node menu."""
+    return {"enrichers": graph_enrichers.list_enrichers()}
+
+
+@router.post("/knowledge/graph/enrich")
+async def enrich_graph_node(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Run one enricher on one graph node; return the delta to append."""
+    node_id = (payload.get("node_id") or "").strip()
+    enricher_id = (payload.get("enricher") or "").strip()
+    if not node_id or not enricher_id:
+        raise HTTPException(
+            status_code=400, detail="node_id and enricher are required")
+    known = {e["id"] for e in graph_enrichers.list_enrichers()}
+    if enricher_id not in known:
+        raise HTTPException(
+            status_code=404, detail=f"Unknown enricher: {enricher_id}")
+    if graph_enrichers.node_kind(node_id) == "unknown":
+        raise HTTPException(
+            status_code=404, detail=f"Unknown node: {node_id}")
+    if enricher_id not in {e.id for e in graph_enrichers.enrichers_for(node_id)}:
+        accepted = [e.id for e in graph_enrichers.enrichers_for(node_id)]
+        raise HTTPException(
+            status_code=422,
+            detail=f"Enricher {enricher_id!r} does not accept node "
+                   f"{node_id!r} (type {graph_enrichers.node_kind(node_id)}). "
+                   + (f"Enrichers for this node: {', '.join(accepted)}."
+                      if accepted else
+                      f"No enrichers accept node type "
+                      f"{graph_enrichers.node_kind(node_id)}."))
+    code_g = None
+    relations: list[dict] = []
+    if enricher_id in ("file_imports", "file_dependents",
+                       "symbol_callers", "symbol_callees"):
+        try:
+            code_g, _warning = await asyncio.to_thread(ensure_fresh_graph)
+        except Exception:
+            code_g = None
+        if code_g is None:
+            raise HTTPException(
+                status_code=503, detail="code graph unavailable")
+    elif enricher_id == "entity_related":
+        try:
+            rows = await query_as_of(db, user.id, datetime.now(UTC))
+            relations = [relation_out(r) for r in rows]
+        except Exception as exc:
+            # P4-B1 (P1-4): keep the D-P339-6 contract (200 + errors,
+            # never raised) but report the query failure instead of a
+            # silent empty delta — the frontend merges an empty delta
+            # as "no related entities", which is wrong when the query
+            # errored.
+            return {"enricher": enricher_id, "node_id": node_id,
+                    "nodes": [], "edges": [], "added_nodes": 0, "added_edges": 0,
+                    "errors": [{"enricher": enricher_id,
+                                "error": f"relations query failed: {exc}"}],
+                    "note": f"entity_related failed: relations query failed: {exc}"}
+    try:
+        return await graph_enrichers.run_enricher(
+            enricher_id, node_id, code_graph=code_g, relations=relations)
+    except EnricherError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
 
 
 @router.get("/knowledge/retrieve")
@@ -243,6 +426,8 @@ async def retrieve_knowledge(
     grade_threshold: float = Query(default=0.35, ge=0.0, le=1.0),
     web_fallback: bool = Query(default=False),
     llm_grade: bool = Query(default=False),
+    mode: Literal["hybrid", "vector", "keyword"] = Query(default="hybrid"),
+    exclude_file_ids: str = Query(default=""),
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -263,7 +448,7 @@ async def retrieve_knowledge(
     (``none`` | ``query-rewrite`` | ``web-search``) are always in
     the response, and every citation carries its grade.
     """
-    from ..rag import retrieve_hybrid_chunks
+    from ..multimodal_rag import retrieve_multimodal_chunks
     from ..rag_visibility import rag_visible_file_ids
 
     ids = [f.strip() for f in file_ids.split(",") if f.strip()]
@@ -274,7 +459,33 @@ async def retrieve_knowledge(
     # owned ones out of the global sweep.
     ids = list(await rag_visible_file_ids(
         db, user.id, ids or None, limit=None if ids else 200))
-    results = retrieve_hybrid_chunks(q, ids, top_k=top_k) if ids else []
+    # P8-MEM-1 per-query source control: excluded files never enter
+    # the pool, whatever the mode.
+    _excluded = {f.strip() for f in exclude_file_ids.split(",") if f.strip()}
+    if _excluded:
+        ids = [fid for fid in ids if fid not in _excluded]
+    # P3-25 (#88 RAG-Anything): multimodal retrieval — hybrid results
+    # enriched with belongs_to chains + interpretations, modality-aware
+    # reranked, section-coherent. Same grade / fallback contract.
+    if not ids:
+        results = []
+    elif mode == "keyword":
+        from ..rag import retrieve_keyword_chunks
+
+        results = retrieve_keyword_chunks(q, ids, top_k=top_k)
+    elif mode == "vector":
+        from ..hybrid_retrieval import make_citation
+        from ..rag import retrieve_relevant_chunks
+
+        results = retrieve_relevant_chunks(q, ids, top_k=top_k)
+        for r in results:
+            dist = r.get("score")
+            r["score"] = round(1.0 / (1.0 + dist), 4) \
+                if isinstance(dist, (int, float)) else 0.0
+            r["source"] = "vector"
+            r["citation"] = make_citation(r, query=q)
+    else:
+        results = retrieve_multimodal_chunks(q, ids, top_k=top_k)
     grade, top_score = grade_results(results, threshold=grade_threshold, query=q)
     if llm_grade and results:
         llm_score = await llm_grade_evidence(db, q, results, user_id=user.id)
@@ -283,10 +494,10 @@ async def retrieve_knowledge(
             grade = "strong" if llm_score >= grade_threshold else "weak"
     fallback_used = "none"
     used_query = q
-    if grade == "weak" and ids:
+    if grade == "weak" and ids and mode == "hybrid":
         rewritten = rewrite_query(q)
         if rewritten != q:
-            retried = retrieve_hybrid_chunks(rewritten, ids, top_k=top_k)
+            retried = retrieve_multimodal_chunks(rewritten, ids, top_k=top_k)
             if retried:
                 results = retried
                 used_query = rewritten
@@ -316,10 +527,31 @@ async def retrieve_knowledge(
         citation = r.get("citation") or {}
         citation["grade"] = grade
         r["citation"] = citation
-    return {"query": q, "used_query": used_query, "method": "hybrid",
+    return {"query": q, "used_query": used_query, "method": mode,
             "grade": grade, "top_score": round(top_score, 4),
             "fallback_used": fallback_used,
             "results": results, "web_results": web_results}
+
+
+@router.get("/knowledge/documents/{file_id}/structure")
+async def get_document_structure(
+    file_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P3-25 (#88 RAG-Anything): the belongs_to hierarchy of one
+    document — sections + table/equation/image elements with their
+    chains and structured interpretations, recomputed from the stored
+    extracted text on read (no persisted copy to drift). 404 for an
+    unknown file or one not visible to the caller."""
+    from ..multimodal_rag import structure_out
+
+    record = await db.scalar(select(UserFile).where(
+        UserFile.id == file_id, UserFile.visible_to(user.id)))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return structure_out(record.id, record.filename,
+                         record.extracted_text or "")
 
 
 @router.post("/knowledge/ingest-url")
@@ -341,12 +573,10 @@ async def ingest_url(
     from fastapi import HTTPException
 
     from ..document import truncate_preview
-    from ..config import http_fetch_timeout
     from ..ingest_url import (
         MAX_BODY_BYTES,
         IngestUrlError,
         html_to_text,
-        normalize_url,
         slug_from_url,
         validate_url,
     )
@@ -372,24 +602,27 @@ async def ingest_url(
         validate_url(url)
     except IngestUrlError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # P9-BACKEND: shared streaming capped fetch (was a duplicated
+    # download-then-slice copy of ingest_url.fetch_page_text).
+    from ..ingest_url import BodyTooLarge, get_capped
+
     try:
-        async with httpx.AsyncClient(
-            timeout=http_fetch_timeout(),
-            follow_redirects=False,
-        ) as client:
-            resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+        status, headers, body = await get_capped(
+            url, max_bytes=MAX_BODY_BYTES,
+            headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+    except BodyTooLarge:
+        raise HTTPException(status_code=413, detail="Page exceeds 2 MB ingestion limit") from None
+    except IngestUrlError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Could not fetch URL") from None
-    if resp.status_code in (301, 302, 303, 307, 308):
+    if status in (301, 302, 303, 307, 308):
         raise HTTPException(status_code=422, detail="Redirects are not followed for ingestion")
-    if resp.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"URL returned HTTP {resp.status_code}")
-    content_type = (resp.headers.get("content-type") or "").lower()
+    if status != 200:
+        raise HTTPException(status_code=502, detail=f"URL returned HTTP {status}")
+    content_type = (headers.get("content-type") or "").lower()
     if "text/html" not in content_type and "text/plain" not in content_type:
         raise HTTPException(status_code=415, detail=f"Unsupported content type: {content_type or 'unknown'}")
-    body = resp.content[: MAX_BODY_BYTES + 1]
-    if len(body) > MAX_BODY_BYTES:
-        raise HTTPException(status_code=413, detail="Page exceeds 2 MB ingestion limit")
     text = html_to_text(body.decode("utf-8", errors="replace")) if "text/html" in content_type else body.decode("utf-8", errors="replace").strip()
     if not text:
         raise HTTPException(status_code=422, detail="No readable text found on the page")
@@ -406,16 +639,339 @@ async def ingest_url(
     await db.commit()
     await db.refresh(record)
     chunks = index_document(record.id, text, filename) if text else 0
+    # P21-EXTRACT: index_document returns -1 on failure; reporting
+    # that as chunks_indexed with a success note hid a document
+    # that search/RAG cannot find. Say so plainly.
+    indexed = chunks > 0
     return {
         "file_id": record.id,
         "filename": filename,
         "source_url": url,
         "chars": len(text),
-        "chunks_indexed": chunks,
+        "chunks_indexed": max(chunks, 0),
+        "indexed": indexed,
         "preview": truncate_preview(text),
         "deduped": False,
-        "note": "HTML boilerplate may survive extraction; this is a text stripper, not a reader mode.",
+        "note": ("HTML boilerplate may survive extraction; this is a "
+                 "text stripper, not a reader mode." if indexed else
+                 "Saved, but indexing failed — this page will not "
+                 "appear in knowledge search until it is reindexed."),
     }
+
+
+@router.post("/knowledge/extract")
+async def extract_web_page(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P17-EXTRACT (deepened P18-EXTRACT): read one public web page
+    or document as clean structured content (title, Markdown,
+    headings, classified links, images, spreadsheet-ready tables
+    with CSV/records, structured lists, code blocks, JSON-LD /
+    OpenGraph metadata, discovered feeds; feed/PDF/CSV/JSON URLs
+    return entries/page text/tables/data) — local, provider-free,
+    fetched through the same SSRF-pinned, robots-respecting path as
+    the crawler. ``save: true`` also stores the Markdown as the
+    caller's own knowledge file (owner-scoped dedupe by page slug)
+    and indexes it. Paywalled / JavaScript-only / blocked pages
+    fail plainly; nothing is invented for a page that could not be
+    read."""
+    from ..ingest_url import slug_from_url
+    from ..web_extract import ExtractError, extract_url
+
+    url = str((payload or {}).get("url") or "").strip()
+    save = bool((payload or {}).get("save"))
+    try:
+        result = await extract_url(url)
+    except ExtractError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    result = {**result, "saved": None}
+    if not save:
+        return result
+    from ..rag import index_document
+
+    filename = slug_from_url(result["url"]).removesuffix(".txt") + ".md"
+    existing = (await db.execute(
+        select(UserFile).where(
+            UserFile.filename == filename,
+            UserFile.owner_id == user.id,
+            UserFile.deletion_pending.is_(False))
+    )).scalars().first()
+    if existing is not None and existing.extracted_text:
+        result["saved"] = {
+            "file_id": existing.id, "filename": existing.filename,
+            "chunks_indexed": 0, "deduped": True,
+            "note": "This page is already in your knowledge.",
+        }
+        return result
+    title = result["title"] or filename
+    stored = f"# {title}\n\nSource: {result['url']}\n\n{result['markdown']}"
+    record = UserFile(
+        filename=filename, owner_id=user.id, stored_path="",
+        extension="md", size_bytes=len(stored.encode("utf-8")),
+        extracted_text=stored)
+    db.add(record)
+    await db.commit()
+    await db.refresh(record)
+    chunks = index_document(record.id, stored, filename)
+    # P21-EXTRACT: -1 from index_document is a failure, not a count;
+    # and a truncated extraction must say so in the save note too.
+    note = "Saved to your knowledge."
+    if chunks <= 0:
+        note = ("Saved, but indexing failed — this page will not "
+                "appear in knowledge search until it is reindexed.")
+    if result.get("truncated"):
+        note += " The saved text was truncated at 100,000 characters."
+    result["saved"] = {
+        "file_id": record.id, "filename": filename,
+        "chunks_indexed": max(chunks, 0),
+        "indexed": chunks > 0,
+        "deduped": False,
+        "note": note,
+    }
+    return result
+
+
+# ------------------------------------------------- watched folders (P3-38)
+
+async def _watched_files_count(db: AsyncSession, source_id: str) -> int:
+    return int((await db.scalar(
+        select(func.count()).select_from(WatchedFile).where(
+            WatchedFile.source_id == source_id))) or 0)
+
+
+async def _own_watched_folder(db: AsyncSession, user_id: str, source_id: str):
+    """A watched folder owned by the caller, or None (another
+    account's source is indistinguishable from a missing one)."""
+    source = await db.get(WatchedFolder, source_id)
+    if source is None or source.user_id != user_id:
+        return None
+    return source
+
+
+@router.post("/knowledge/watched-folders")
+async def create_watched_folder(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Create a watched-folder source and run its first sync (P3-38,
+    D-P338-3/4). The path must be an existing directory inside the
+    workspace root (422 otherwise); a second source for the same
+    resolved path is a 409. Returns the source + its sync-status row
+    and the initial sync summary."""
+    raw_kind = str((payload or {}).get("kind") or "folder").strip().lower()
+    raw_path = ((payload or {}).get("path")
+                or (payload or {}).get("url") or "").strip()
+    name = str((payload or {}).get("name") or "").strip()[:200]
+    if not raw_path:
+        raise HTTPException(status_code=422, detail="path is required")
+    remote_branch = ""
+    remote_path = ""
+    try:
+        poll_minutes = validate_poll_interval((payload or {}).get("poll_interval_minutes"))
+        if raw_kind == "github":
+            # P8-CONN-1: repo-scope sync; path stores canonical
+            # owner/name, branch/path scope validated, token encrypted.
+            kind = validate_source_kind("github", raw_path)
+            stored_path = parse_github_repo(raw_path)
+            remote_branch = validate_remote_branch((payload or {}).get("branch"))
+            remote_path = validate_remote_path(
+                (payload or {}).get("remote_path") or (payload or {}).get("folder"))
+            default_name = stored_path
+        elif raw_kind in ("web", "feed"):
+            # P8-EXT-1 watched web page / P8-CONN-1 feed: path stores
+            # the URL and the SSRF guard validates it now and per sync.
+            kind = validate_source_kind(raw_kind, raw_path)
+            stored_path = raw_path
+            default_name = raw_path
+        else:
+            resolved = resolve_allowed_path(raw_path)
+            # P3-76 (D-P3-76-1): folder | git | wiki kinds; bucket
+            # refused honestly (no live bucket source configured).
+            kind = validate_source_kind(raw_kind, resolved)
+            stored_path = str(resolved)
+            default_name = resolved.name
+    except WatchedFolderError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    existing = (await db.execute(
+        select(WatchedFolder).where(
+            WatchedFolder.user_id == user.id,
+            WatchedFolder.path == stored_path,
+            WatchedFolder.kind == kind,
+            WatchedFolder.remote_branch == remote_branch,
+            WatchedFolder.remote_path == remote_path)
+    )).scalars().first()
+    if existing is not None:
+        raise HTTPException(
+            status_code=409, detail="That source is already watched")
+    source = WatchedFolder(
+        id=_kb_new_id("wf"),
+        user_id=user.id,
+        name=name or default_name[:200],
+        path=stored_path,
+        enabled=True,
+        kind=kind,
+        poll_interval_minutes=poll_minutes,
+        remote_branch=remote_branch,
+        remote_path=remote_path,
+    )
+    if kind == "github" and (payload or {}).get("token"):
+        set_source_token(source, str(payload["token"]))
+    db.add(source)
+    await db.commit()
+    await db.refresh(source)
+    summary = await sync_watched_folder(db, source)
+    await db.commit()
+    await db.refresh(source)
+    return {"source": watched_folder_out(
+        source, await _watched_files_count(db, source.id)),
+        "sync": summary}
+
+
+@router.get("/knowledge/watched-folders")
+async def list_watched_folders(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """The caller's watched folders, each with its sync-status row."""
+    sources = (await db.execute(
+        select(WatchedFolder).where(WatchedFolder.user_id == user.id)
+        .order_by(WatchedFolder.created_at, WatchedFolder.id)
+    )).scalars().all()
+    out = []
+    for source in sources:
+        out.append(watched_folder_out(
+            source, await _watched_files_count(db, source.id)))
+    return {"sources": out}
+
+
+@router.get("/knowledge/watched-folders/{source_id}")
+async def get_watched_folder(
+    source_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """One watched folder + the files it currently mirrors."""
+    source = await _own_watched_folder(db, user.id, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Watched folder not found")
+    files = (await db.execute(
+        select(WatchedFile).where(WatchedFile.source_id == source.id)
+        .order_by(WatchedFile.rel_path)
+    )).scalars().all()
+    return {
+        "source": watched_folder_out(
+            source, len(files)),
+        "files": [{
+            "rel_path": f.rel_path, "file_id": f.file_id,
+            "size_bytes": f.size_bytes,
+            "last_synced_at": f.last_synced_at.isoformat()
+            if f.last_synced_at else None,
+        } for f in files],
+    }
+
+
+@router.post("/knowledge/watched-folders/{source_id}/sync")
+async def sync_watched_folder_now(
+    source_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Manual "Sync now" (P3-38, D-P338-3): re-scan the folder and
+    ingest only what changed. A disabled source is a 409 — enable it
+    first. Returns the source + the sync summary."""
+    source = await _own_watched_folder(db, user.id, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Watched folder not found")
+    if not source.enabled:
+        raise HTTPException(
+            status_code=409, detail="Watched folder is disabled; enable it to sync")
+    summary = await sync_watched_folder(db, source)
+    await db.commit()
+    await db.refresh(source)
+    return {"source": watched_folder_out(
+        source, await _watched_files_count(db, source.id)),
+        "sync": summary}
+
+
+@router.post("/knowledge/watched-folders/{source_id}/check")
+async def check_watched_folder_stale(
+    source_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Stale check (P3-76): hash-scan without ingesting; marks the
+    source stale when files changed/vanished/appeared since the last
+    sync. Re-sync is the existing sync endpoint."""
+    source = await _own_watched_folder(db, user.id, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Watched folder not found")
+    result = await check_stale(db, source)
+    await db.commit()
+    await db.refresh(source)
+    return {"source": watched_folder_out(
+        source, await _watched_files_count(db, source.id)),
+        "stale_check": result}
+
+
+@router.patch("/knowledge/watched-folders/{source_id}")
+async def update_watched_folder(
+    source_id: str,
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Rename and/or enable/disable a watched folder. Disabling stops
+    manual sync (409 on sync) but keeps the mirrored files retrievable
+    until the source is deleted."""
+    source = await _own_watched_folder(db, user.id, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Watched folder not found")
+    if (payload or {}).get("name") is not None:
+        source.name = str(payload["name"]).strip()[:200] or source.name
+    if (payload or {}).get("enabled") is not None:
+        source.enabled = bool(payload["enabled"])
+    if source.kind == "github":
+        try:
+            if (payload or {}).get("branch") is not None:
+                source.remote_branch = validate_remote_branch(payload["branch"])
+            if (payload or {}).get("remote_path") is not None:
+                source.remote_path = validate_remote_path(payload["remote_path"])
+        except WatchedFolderError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if (payload or {}).get("token") is not None:
+            # Write-only: empty string clears; value never returned.
+            set_source_token(source, str(payload["token"]))
+    if (payload or {}).get("poll_interval_minutes") is not None:
+        try:
+            source.poll_interval_minutes = validate_poll_interval(
+                payload["poll_interval_minutes"])
+        except WatchedFolderError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await db.commit()
+    await db.refresh(source)
+    return {"source": watched_folder_out(
+        source, await _watched_files_count(db, source.id))}
+
+
+@router.delete("/knowledge/watched-folders/{source_id}")
+async def delete_watched_folder(
+    source_id: str,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Delete a watched folder and its mirrored files (D-P338-8):
+    the source's chunks and ``UploadedFile`` rows are removed, so the
+    folder's content stops being retrievable."""
+    source = await _own_watched_folder(db, user.id, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Watched folder not found")
+    removed = await delete_watched_folder_files(db, source)
+    await db.delete(source)
+    await db.commit()
+    return {"deleted": source_id, "files_removed": removed}
 
 
 # ------------------------------------------------------------ deep crawl
@@ -450,14 +1006,16 @@ async def start_crawl(
     from ..rag import index_document
 
     seed_url = ((payload or {}).get("seed_url") or "").strip()
-    if not seed_url:
+    resume_job_id = (payload or {}).get("resume_job_id") or ""
+    resume_job_id = str(resume_job_id).strip() or None
+    if not seed_url and not resume_job_id:
         raise HTTPException(status_code=422, detail="seed_url is required")
     if not payload.get("approved"):
         raise HTTPException(
-            status_code=422,
-            detail="Crawling requires explicit approval: pass approved: true")
+            status_code=422, detail="Crawling requires explicit approval: pass approved: true"
+        )
     allow_local = bool(payload.get("allow_local", False))
-    if not allow_local:
+    if not allow_local and seed_url:
         try:
             validate_url(seed_url)
         except IngestUrlError as exc:
@@ -471,15 +1029,53 @@ async def start_crawl(
     keywords = [str(k) for k in (payload.get("keywords") or []) if str(k).strip()]
     include_external = bool(payload.get("include_external", False))
     use_browser = bool(payload.get("use_browser", False))
-
-    job = CrawlJob(id=f"crawl-{_uuid.uuid4().hex[:12]}",
-                   user_id=user.id, seed_url=seed_url,
-                   max_depth=max_depth, max_pages=max_pages, status="running")
-    db.add(job)
-    await db.commit()
-    await db.refresh(job)
-    run_record = run_store.create(kind="crawl", owner_id=user.id,
-                                  title=f"Crawl {seed_url}", run_id=job.id)
+    # P3-8: schema extraction (a schema dict -> typed JSON per page,
+    # alongside the text/Markdown output) and deep-crawl resume.
+    extract_schema = payload.get("extract_schema")
+    if extract_schema is not None and not isinstance(extract_schema, dict):
+        raise HTTPException(status_code=422, detail="extract_schema must be an object")
+    resume_state = None
+    resumed_urls: set[str] = set()
+    if resume_job_id:
+        existing = await db.get(CrawlJob, resume_job_id)
+        if existing is None or existing.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Crawl job not found")
+        resume_state = await load_crawl_resume_state(db, resume_job_id)
+        if resume_state is None or not resume_state.get("frontier"):
+            raise HTTPException(
+                status_code=422, detail="Crawl job has no saved frontier to resume from"
+            )
+        job = existing
+        job.status = "running"
+        job.error = ""
+        # A resume may raise the caps: the interrupted job's budget
+        # is what stopped it, so the caller can pass a larger
+        # max_pages/max_depth for the continuation (validated above
+        # like a fresh crawl); without them the job's own caps stand.
+        if payload.get("max_pages") is not None:
+            job.max_pages = max_pages
+        if payload.get("max_depth") is not None:
+            job.max_depth = max_depth
+        await db.commit()
+        await db.refresh(job)
+        resumed_urls = {str(p.get("url")) for p in resume_state.get("pages", [])}
+        seed_url = job.seed_url
+        max_depth, max_pages = job.max_depth, job.max_pages
+    else:
+        job = CrawlJob(
+            id=f"crawl-{_uuid.uuid4().hex[:12]}",
+            user_id=user.id,
+            seed_url=seed_url,
+            max_depth=max_depth,
+            max_pages=max_pages,
+            status="running",
+        )
+        db.add(job)
+        await db.commit()
+        await db.refresh(job)
+    run_record = run_store.create(
+        kind="crawl", owner_id=user.id, title=f"Crawl {seed_url}", run_id=job.id
+    )
     try:
         run_store.transition(run_record.run_id, RunState.RUNNING)
     except Exception:  # noqa: BLE001 — mirror is best-effort
@@ -489,16 +1085,23 @@ async def start_crawl(
     if use_browser:
         fetcher = browser_fetcher(robots_cache=robots_cache)
     else:
+
         async def fetcher(url: str, _cache=robots_cache):
-            return await fetch_page_http(url, robots_cache=_cache,
-                                         allow_local=allow_local)
+            return await fetch_page_http(url, robots_cache=_cache, allow_local=allow_local)
 
     try:
         summary = await run_crawl(
-            seed_url, max_depth=max_depth, max_pages=max_pages,
-            keywords=keywords, include_external=include_external,
-            fetcher=fetcher, validate_discovered=not allow_local,
-            should_stop=lambda: is_crawl_cancelled(job.id))
+            seed_url,
+            max_depth=max_depth,
+            max_pages=max_pages,
+            keywords=keywords,
+            include_external=include_external,
+            fetcher=fetcher,
+            validate_discovered=not allow_local,
+            should_stop=lambda: is_crawl_cancelled(job.id),
+            resume_state=resume_state,
+            extract_schema=extract_schema,
+        )
     except Exception as exc:  # noqa: BLE001 — crawl failure mirrors failed
         job.status = "failed"
         job.error = str(exc)[:500]
@@ -514,35 +1117,67 @@ async def start_crawl(
     cancelled = bool(summary.get("cancelled"))
     response_pages = []
     for page in summary["pages"]:
+        # P3-8 resume: pages already persisted by the interrupted
+        # run are not re-persisted (their text is not in the resumed
+        # state — they already have UserFile/CrawlPage rows).
+        if page.get("url") in resumed_urls:
+            response_pages.append({k: v for k, v in page.items() if k != "text"})
+            continue
         text = page.get("text", "")
         record = UserFile(
-            filename=slug_from_url(page["url"]), owner_id=user.id, stored_path="",
-            extension="txt", size_bytes=len(text.encode("utf-8")),
-            extracted_text=text)
+            filename=slug_from_url(page["url"]),
+            owner_id=user.id,
+            stored_path="",
+            extension="txt",
+            size_bytes=len(text.encode("utf-8")),
+            extracted_text=text,
+        )
         db.add(record)
         await db.flush()
         try:
             index_document(record.id, text, record.filename)
         except Exception:  # noqa: BLE001 — stored text still retrievable
             pass
-        db.add(CrawlPage(id=f"cpg-{_uuid.uuid4().hex[:12]}",
-                         job_id=job.id, url=page["url"],
-                         parent_url=page["parent_url"], depth=page["depth"],
-                         file_id=record.id, title=page.get("title", "")))
+        db.add(
+            CrawlPage(
+                id=f"cpg-{_uuid.uuid4().hex[:12]}",
+                job_id=job.id,
+                url=page["url"],
+                parent_url=page["parent_url"],
+                depth=page["depth"],
+                file_id=record.id,
+                title=page.get("title", ""),
+            )
+        )
         response_pages.append({k: v for k, v in page.items() if k != "text"})
         response_pages[-1]["file_id"] = record.id
     # A cancelled crawl keeps the pages it already fetched (D-R4).
     job.status = "cancelled" if cancelled else "done"
     job.pages_indexed = len(summary["pages"])
     await db.commit()
+    # P3-8: persist the frontier when the crawl stopped with work
+    # left (cancelled, or page budget exhausted with frontier
+    # remaining); clear it when the crawl finished cleanly.
+    resume_state_out = summary.get("resume_state") or {}
+    if cancelled or resume_state_out.get("frontier"):
+        await save_crawl_resume_state(db, job.id, user.id, resume_state_out)
+    else:
+        await clear_crawl_resume_state(db, job.id)
     try:
         run_store.transition(
-            run_record.run_id, RunState.CANCELLED if cancelled else RunState.SUCCEEDED)
+            run_record.run_id, RunState.CANCELLED if cancelled else RunState.SUCCEEDED
+        )
     except Exception:  # noqa: BLE001
         pass
-    return {"job": crawl_job_out(job), "pages": response_pages,
-            "indexed": len(summary["pages"]), "errors": summary["errors"],
-            "cancelled": cancelled}
+    return {
+        "job": crawl_job_out(job),
+        "pages": response_pages,
+        "indexed": len(summary["pages"]),
+        "errors": summary["errors"],
+        "cancelled": cancelled,
+        "resumed": bool(resume_job_id),
+        "resume_state": resume_state_out,
+    }
 
 
 @router.get("/knowledge/crawls/{job_id}")
@@ -593,47 +1228,189 @@ async def search_knowledge(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
     limit: int = Query(default=20, ge=1, le=50),
-    types: list[Literal["memory", "document", "chat"]] | None = Query(default=None),
+    types: list[Literal["memory", "document", "chat", "note"]] | None = Query(default=None),
+    fuzzy: bool = Query(default=False),
+    note_type: str = Query(default="", max_length=40),
+    tag: str = Query(default="", max_length=80),
+    linked_to: str = Query(default="", max_length=200),
 ):
-    """Full-text search across memories, documents, and chats."""
+    """Find across memories, documents, chats and markdown notes.
+
+    P8-MISC-1 (C28): documents match full text (extracted_text), not
+    just filename; fuzzy=true adds subsequence/ratio matching on
+    labels (exact/substring always outranks fuzzy); note_type/tag
+    filter notes by frontmatter; linked_to keeps only results with
+    a knowledge-graph edge to that node id. Default behaviour is the
+    previous substring search, widened to document full text."""
+    from ..search_depth import (frontmatter_matches, fuzzy_matches,
+                                fuzzy_score, linked_ids,
+                                parse_frontmatter)
     q = q.strip()
     if not q:
         return {"query": q, "results": []}
     selected = set(types or ("memory", "document", "chat"))
+    if note_type or tag:
+        selected.add("note")
+
+    def score(label: str) -> float:
+        base = label_match_score(label, q)
+        return max(float(base), fuzzy_score(label, q)) if fuzzy else float(base)
+
     memories = []
     documents = []
     conversations = []
+    notes = []
     if "memory" in selected:
+        records = await _visible_memories(
+            db, user.id, 500 if linked_to else limit, q)
+        if fuzzy and len(records) < limit:
+            seen_mem_ids = {r.id for r in records}
+            records = records + [
+                r for r in await _visible_memories(db, user.id, 200)
+                if r.id not in seen_mem_ids
+                and fuzzy_matches(r.content[:200], q)][:limit - len(records)]
         memories = [
             {"type": "memory", "id": record.id, "label": record.content[:120],
-             "score": label_match_score(record.content[:120], q)}
-            for record in await _visible_memories(db, user.id, limit, q)
+             "score": score(record.content[:120])}
+            for record in records
         ]
     if "document" in selected:
-        files = await db.scalars(
-            select(UserFile).where(UserFile.visible_to(user.id), UserFile.filename.icontains(q, autoescape=True))
-            .order_by(UserFile.filename, UserFile.id).limit(limit)
-        )
-        documents = [{"type": "document", "id": file.id, "label": file.filename,
-                      "score": label_match_score(file.filename, q)} for file in files]
+        # P15-PERF: id+filename only. The old shape loaded every
+        # result's (and fuzzy pool's 500) extracted_text just to read
+        # frontmatter + filename — seeded 3,000 files x 15 KB, the
+        # fuzzy pool alone was ~62 ms CPU vs ~12 ms narrowed, and it
+        # dragged ~7.5 MB of text into Python. Frontmatter can only
+        # exist when the text starts with "---" (parse_frontmatter's
+        # own gate), so fetch the full text only for those few ids;
+        # fields/results are byte-identical.
+        # P21-EXTRACT: rank before limiting, and filter before
+        # limiting. Ordering by filename then LIMIT meant an exact
+        # filename match alphabetically past the first page never
+        # appeared, and a tag/type/linked filter applied after the
+        # limit could return nothing while matches existed beyond
+        # it. The SQL score mirrors label_match_score (SQLite
+        # lower() is ASCII-only; the final Python sort is exact).
+        _esc = (q.lower().replace("\\", "\\\\")
+                .replace("%", "\\%").replace("_", "\\_"))
+        _lname = func.lower(UserFile.filename)
+        _doc_score = case(
+            (_lname == q.lower(), 3),
+            (_lname.like(f"{_esc}%", escape="\\"), 2),
+            (_lname.like(f"%{_esc}%", escape="\\"), 1),
+            else_=0)
+        # P22-RAG-EXTRACT: SQL lower() is ASCII-only, so for a
+        # non-ASCII query the SQL score can rank an exact match as
+        # 0; widen the pool and let the exact Python score cap it.
+        _pool = 500 if (note_type or tag or linked_to
+                        or not q.isascii()) else limit
+        files = list((await db.execute(
+            select(UserFile.id, UserFile.filename).where(
+                UserFile.visible_to(user.id), file_text_matches(q))
+            .order_by(_doc_score.desc(), UserFile.filename, UserFile.id)
+            .limit(_pool)
+        )).all())
+        if fuzzy and len(files) < limit:
+            pool = list((await db.execute(
+                select(UserFile.id, UserFile.filename).where(
+                    UserFile.visible_to(user.id))
+                .order_by(UserFile.filename, UserFile.id).limit(500)
+            )).all())
+            seen_ids = {f.id for f in files}
+            files += [f for f in pool
+                      if f.id not in seen_ids
+                      and fuzzy_matches(f.filename, q)][:limit - len(files)]
+        frontmatter_text: dict[str, str] = {}
+        if files:
+            frontmatter_text = dict((await db.execute(
+                select(UserFile.id, UserFile.extracted_text).where(
+                    UserFile.id.in_([f.id for f in files]),
+                    UserFile.extracted_text.like("---%"))
+            )).all())
+        documents = []
+        for file in files:
+            fields, _body = parse_frontmatter(
+                frontmatter_text.get(file.id) or "")
+            if (note_type or tag) and not frontmatter_matches(
+                    fields, note_type=note_type, tag=tag):
+                continue
+            in_name = q.lower() in file.filename.lower()
+            documents.append({
+                "type": "document", "id": file.id, "label": file.filename,
+                "score": score(file.filename),
+                "match": "filename" if in_name else "full-text",
+                "frontmatter": fields})
+        if not linked_to:
+            documents.sort(key=lambda d: d["score"], reverse=True)
+            documents = documents[:limit]
     if "chat" in selected:
-        chats = await db.scalars(
+        _esc_c = (q.lower().replace("\\", "\\\\")
+                  .replace("%", "\\%").replace("_", "\\_"))
+        _ltitle = func.lower(func.coalesce(Chat.title, ""))
+        _chat_score = case(
+            (_ltitle == q.lower(), 3),
+            (_ltitle.like(f"{_esc_c}%", escape="\\"), 2),
+            (_ltitle.like(f"%{_esc_c}%", escape="\\"), 1),
+            else_=0)
+        chats = list(await db.scalars(
             select(Chat).where(visible_chat_scope(user.id), chat_text_matches(q))
-            .order_by(Chat.updated_at.desc(), Chat.id).limit(limit)
-        )
+            .order_by(_chat_score.desc(), Chat.updated_at.desc(), Chat.id)
+            .limit(500 if linked_to or not q.isascii() else limit)
+        ))
+        if fuzzy and len(chats) < limit:
+            pool = list(await db.scalars(
+                select(Chat).where(visible_chat_scope(user.id))
+                .order_by(Chat.updated_at.desc(), Chat.id).limit(500)))
+            seen_chat_ids = {c.id for c in chats}
+            chats += [c for c in pool
+                      if c.id not in seen_chat_ids
+                      and fuzzy_matches(c.title or "", q)][:limit - len(chats)]
         conversations = [{"type": "chat", "id": chat.id, "label": chat.title,
-                          "score": label_match_score(chat.title, q)} for chat in chats]
-    # FIN-5 (M-P19): one ranking, not three. The old code gave every result
-    # a hardcoded score by type (memory 1.0 / document 0.8 / chat 0.6), so a
-    # memory always outranked a document that matched better. Scores are now
-    # the label match quality above, and the list is stable-sorted by score
-    # over the round-robin (zip_longest) base order — so within a score band
-    # each type keeps its representation, and across bands the better match
-    # wins regardless of type. Python's sort is stable, so equal scores keep
-    # the round-robin order.
-    results = [item for group in zip_longest(memories, documents, conversations) for item in group if item]
+                          "score": score(chat.title or "")} for chat in chats]
+    if "note" in selected:
+        from ..memory.markdown_notes import list_memory_notes, read_memory_note
+        for note in list_memory_notes():
+            fields = {"type": note.get("type", ""), "title": note.get("title", ""),
+                      "created": note.get("created", ""),
+                      "source": note.get("source", "")}
+            full = read_memory_note(note["filename"]) or {}
+            parsed, _b = parse_frontmatter(
+                "---\n" + "\n".join(
+                    f"{k}: {v}" for k, v in fields.items() if v) + "\n---\n")
+            fields = {**parsed, **{k: v for k, v in fields.items() if v}}
+            # Tags live only in the file frontmatter; re-read raw.
+            from ..memory.markdown_notes import notes_dir as _notes_dir
+            try:
+                raw = (_notes_dir() / note["filename"]).read_text(
+                    encoding="utf-8", errors="replace")
+                raw_fields, _rb = parse_frontmatter(raw)
+                fields.update(raw_fields)
+            except OSError:
+                pass
+            if not frontmatter_matches(fields, note_type=note_type, tag=tag):
+                continue
+            haystack = f"{note.get('title', '')} {full.get('content', '')}"
+            if q.lower() in haystack.lower() or (
+                    fuzzy and fuzzy_matches(note.get("title", ""), q)):
+                notes.append({
+                    "type": "note", "id": note["filename"],
+                    "label": note.get("title") or note["filename"],
+                    "score": score(note.get("title") or ""),
+                    "frontmatter": fields})
+            if len(notes) >= limit:
+                break
+    # FIN-5 ranking preserved: stable sort by score over round-robin.
+    results = [item for group in zip_longest(
+        memories, documents, conversations, notes) for item in group if item]
+    if linked_to:
+        graph = await _load_knowledge_graph(db, user)
+        keep = linked_ids(graph, linked_to)
+        results = [r for r in results if str(r["id"]) in keep]
     results.sort(key=lambda item: item["score"], reverse=True)
-    return JSONResponse({"query": q, "results": results[:limit]}, headers={"Cache-Control": "no-store"})
+    return JSONResponse(
+        {"query": q, "results": results[:limit], "fuzzy": fuzzy,
+         "filters": {"note_type": note_type or None, "tag": tag or None,
+                     "linked_to": linked_to or None}},
+        headers={"Cache-Control": "no-store"})
 
 
 @router.get("/knowledge/memory/{memory_id}")
@@ -644,3 +1421,256 @@ async def preview_knowledge_memory(
 ):
     record = await require_visible_memory(db, user.id, memory_id)
     return JSONResponse({"content": record.content}, headers={"Cache-Control": "no-store"})
+
+
+# --- P8-MEM-1: KB status + owner-scoped reindex (danger zone) ---
+
+@router.get("/knowledge/kb-status")
+async def kb_status(db: AsyncSession = Depends(get_db),
+                    user=Depends(get_current_user)):
+    """Your knowledge base at a glance: own files, how many are
+    indexed, total chunks, and (P22-RAG-EXTRACT) how many still
+    carry outdated chunks from an older chunker — the set a
+    refresh-only reindex would touch. Other accounts' files are
+    never counted."""
+    from starlette.concurrency import run_in_threadpool
+
+    from ..rag import CHUNKER_VERSION, chunk_index_summary  # noqa: PLC0415, TID252 — lazy rag import (file convention)
+
+    own = (await db.execute(select(
+        UserFile.id, UserFile.filename,
+        func.length(func.coalesce(UserFile.extracted_text, ""))).where(
+        UserFile.owner_id == user.id,
+        UserFile.deletion_pending.is_(False)))).all()
+    # P16-STRESS: the chunk scan pages the whole vector index —
+    # synchronous Chroma work must not block the event loop (a large
+    # library froze every other request), and an unreachable store
+    # (None) is an honest 503, never a fabricated "0 indexed".
+    summary = await run_in_threadpool(chunk_index_summary)
+    if summary is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Knowledge index is unavailable right now; "
+                   "your files are unchanged. Try again in a moment.")
+    counts = summary["counts"]
+    outdated_ids = summary["outdated"]
+    files = [{"file_id": fid, "filename": name,
+              "chunks": counts.get(fid, 0),
+              "has_text": bool(text_len)}
+             for fid, name, text_len in own]
+    outdated = [f for f in files if f["file_id"] in outdated_ids]
+    return {
+        "files": len(files),
+        "indexed_files": sum(1 for f in files if f["chunks"] > 0),
+        # A file with no extracted text is not "waiting to index".
+        "unindexed_files": [f for f in files
+                            if f["chunks"] == 0 and f["has_text"]][:50],
+        "unindexed_count": sum(1 for f in files
+                               if f["chunks"] == 0 and f["has_text"]),
+        "outdated_files": len(outdated),
+        "outdated": outdated[:50],
+        "chunker_version": CHUNKER_VERSION,
+        "total_chunks": sum(f["chunks"] for f in files),
+    }
+
+
+@router.post("/knowledge/reindex")
+async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params, one per documented knob
+    file_id: str = Query(default=""),
+    mode: Literal["paragraph", "sentence", "heading", "separator"] | None = Query(
+        default=None),
+    separator: str = Query(default="", max_length=200),
+    limit: int = Query(default=200, ge=1, le=200),
+    after: str = Query(default="", max_length=200),
+    only_outdated: bool = Query(default=False),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Re-chunk and re-embed your own files, in resumable batches.
+
+    P22-RAG-EXTRACT: files are processed in stable id order,
+    ``limit`` at a time; pass the returned ``next_after`` as
+    ``after`` to continue, so a caller can show progress, stop
+    between batches, and resume later — the old shape silently
+    capped at 200 files in database order with no way to reach
+    the rest. ``only_outdated`` refreshes just the files whose
+    chunks predate the current chunker (or have text but no
+    chunks). Chunk size/overlap/mode come from your own chunk
+    settings (the same parameters ingest uses) unless ``mode`` /
+    ``separator`` override them — the old hardcoded 500/100
+    paragraph defaults silently re-chunked away from your
+    settings. Owner-scoped: only files you own are touched, each
+    outcome is reported, a failed file keeps its old chunks
+    (safe swap in ``rag.index_document``), and a file whose text
+    is now empty has its stale chunks cleared and says so.
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    from ..rag import chunk_index_summary, delete_document_chunks, index_document  # noqa: PLC0415, TID252 — lazy rag import (file convention)
+    from .files_routes import _ingest_chunk_params  # noqa: PLC0415 — lazy: files_routes import
+
+    params = await _ingest_chunk_params(db, user.id)
+    effective_mode = mode or params.get("mode", "paragraph")
+    effective_separator = separator or params.get("separator", "")
+
+    rows = (await db.execute(select(
+        UserFile.id,
+        func.length(func.coalesce(UserFile.extracted_text, ""))).where(
+        UserFile.owner_id == user.id,
+        UserFile.deletion_pending.is_(False)))).all()
+    if file_id:
+        rows = [row for row in rows if row[0] == file_id]
+        if not rows:
+            raise HTTPException(status_code=404,
+                                detail="Document not found")
+    eligible = sorted(row[0] for row in rows)
+    if only_outdated:
+        summary = await run_in_threadpool(chunk_index_summary)
+        if summary is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Knowledge index is unavailable right now; "
+                       "your files are unchanged. Try again in a moment.")
+        counts = summary["counts"]
+        has_text = {row[0]: bool(row[1]) for row in rows}
+        eligible = [fid for fid in eligible
+                    if fid in summary["outdated"]
+                    or (has_text[fid] and counts.get(fid, 0) == 0)]
+    total = len(eligible)
+    batch_ids = [fid for fid in eligible if fid > after][:limit]
+    remaining = (sum(1 for fid in eligible if fid > batch_ids[-1])
+                 if batch_ids else 0)
+    records = {}
+    if batch_ids:
+        records = {record.id: record for record in (await db.execute(
+            select(UserFile).where(UserFile.id.in_(batch_ids))
+        )).scalars().all()}
+    outcomes = []
+    for fid in batch_ids:
+        record = records.get(fid)
+        if record is None:  # deleted between listing and batch
+            outcomes.append({"file_id": fid, "filename": "",
+                             "chunks": 0, "status": "failed"})
+            continue
+        text = record.extracted_text or ""
+        if not text.strip():
+            cleared = await run_in_threadpool(delete_document_chunks, fid)
+            outcomes.append({
+                "file_id": fid, "filename": record.filename,
+                "chunks": 0,
+                "status": "no-text" if cleared else "failed",
+                "cleared": bool(cleared)})
+            continue
+        chunks = await run_in_threadpool(
+            index_document, fid, text, record.filename,
+            params["chunk_size"], params["overlap"],
+            effective_mode, effective_separator)
+        outcomes.append({
+            "file_id": fid, "filename": record.filename,
+            "chunks": chunks if isinstance(chunks, int) and chunks > 0 else 0,
+            "status": "indexed" if isinstance(chunks, int) and chunks > 0
+                      else "failed",
+        })
+    return {"mode": effective_mode, "files": len(outcomes),
+            "indexed": sum(1 for o in outcomes if o["status"] == "indexed"),
+            "failed": sum(1 for o in outcomes if o["status"] == "failed"),
+            "total": total, "remaining": remaining,
+            "next_after": batch_ids[-1] if remaining else None,
+            "done": remaining == 0,
+            "only_outdated": only_outdated,
+            "outcomes": outcomes}
+
+
+# ------------------------------------------- P8-MISC-1 source-grounded only
+class GroundedAnswerIn(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    file_ids: list[str] = Field(default_factory=list, max_length=50)
+    top_k: int = Field(default=5, ge=1, le=20)
+    model: str | None = Field(default=None, max_length=300)
+
+
+@router.post("/knowledge/grounded-answer")
+async def grounded_answer(payload: GroundedAnswerIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Source-grounded-only answers (C22): reply ONLY from added
+    sources, with clickable citations to the exact passage (quote +
+    offsets from P8-MEM-1). Weak evidence abstains; an answer citing
+    a source that was not retrieved is rejected, not shown."""
+    import re as _re
+
+    from .. import llm as _llm
+    retrieved = await retrieve_knowledge(
+        q=payload.question, file_ids=",".join(payload.file_ids),
+        top_k=payload.top_k, grade_threshold=0.35, web_fallback=False,
+        llm_grade=False, mode="hybrid", exclude_file_ids="",
+        db=db, user=user)
+    results = retrieved.get("results") or []
+    citations = []
+    for i, r in enumerate(results):
+        citation = r.get("citation") or {}
+        citations.append({
+            "n": i + 1,
+            "file_id": citation.get("file_id") or r.get("file_id"),
+            "filename": citation.get("filename") or r.get("filename"),
+            "chunk_index": citation.get("chunk_index"),
+            "quote": citation.get("quote") or citation.get("excerpt") or "",
+            "char_start": citation.get("char_start"),
+            "char_end": citation.get("char_end"),
+            "section_title": citation.get("section_title"),
+        })
+    if not results or retrieved.get("grade") == "weak":
+        return {"answer": None, "abstained": True,
+                "reason": ("Your sources do not contain a strong enough "
+                           "passage to answer this — grounded mode "
+                           "abstains instead of guessing."),
+                "grade": retrieved.get("grade"), "citations": citations}
+    model_id = payload.model
+    if not model_id:
+        try:
+            model_id = await _llm.default_model_id(db, user_id=user.id)
+        except Exception:
+            model_id = None
+    if not model_id:
+        raise HTTPException(status_code=503, detail=(
+            "No model is configured to compose the grounded answer."))
+    sources = "\n\n".join(
+        f"[{c['n']}] {c['filename']}: {c['quote']}" for c in citations)
+    parts = []
+    try:
+        async for chunk in _llm.stream_completion(
+                model_id,
+                [{"role": "system", "content": (
+                    "Answer ONLY from the numbered sources. Every claim "
+                    "must carry a citation like [1]. If the sources do "
+                    "not answer the question, say exactly: "
+                    "NOT IN SOURCES")},
+                 {"role": "user", "content": (
+                     f"Sources:\n{sources}\n\nQuestion: {payload.question}")}],
+                db, temperature=0.0, max_tokens=1024, user_id=user.id,
+                routing_rules=False):
+            parts.append(chunk if isinstance(chunk, str)
+                         else str(getattr(chunk, "text", "") or ""))
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=503,
+            detail=f"Model did not answer: {str(exc)[:200]}") from exc
+    answer = "".join(parts).strip()
+    if not answer or answer.upper().startswith("NOT IN SOURCES"):
+        return {"answer": None, "abstained": True,
+                "reason": "The model found no answer in your sources.",
+                "grade": retrieved.get("grade"), "citations": citations}
+    cited = {int(n) for n in _re.findall(r"\[(\d+)\]", answer)}
+    valid = {c["n"] for c in citations}
+    if not cited or not cited <= valid:
+        return {"answer": None, "abstained": True,
+                "reason": ("The draft answer cited sources that were "
+                           "not retrieved (or none at all), so it was "
+                           "rejected instead of shown."),
+                "grade": retrieved.get("grade"), "citations": citations}
+    return {"answer": answer, "abstained": False,
+            "grade": retrieved.get("grade"),
+            "citations": [c for c in citations if c["n"] in cited],
+            "model": model_id}

@@ -2,12 +2,30 @@
 //
 // Reads ONE JSON object on stdin: { actions: [...], profileDir: "..." }
 //   navigate  { url }                    -> { url, title, status }
-//   click     { selector }
-//   type      { selector, text }
+//   click     { selector }  or { a11y: { role, name, exact? } }
+//   type      { selector, text }  or { a11y: {...}, text }
+//             (+ optional secret: "<name>" — the value is typed but the
+//             result records only "<secret:name>", never the value)
 //   submit    { selector, purpose? }     -> form submit / purchase / message
 //   extract   { selector? }              -> page text (or element text)
 //   extract   { fields: { name: selector, ... } } -> structured records
-//   screenshot { name? }                 -> PNG under profileDir/screenshots/
+//   screenshot { name?, fullPage? }        -> PNG under profileDir/screenshots/
+//     (P3-27: fullPage renders the whole scrollable page for the
+//     pixel-RAG tile reader; default false keeps containment runs
+//     viewport-only.)
+//   a11y_snapshot {}                     -> accessibility tree (capped)
+//
+// P3-17 (ultrafast mode): when the payload carries
+// executionMode "ultrafast", click/type/submit address elements by
+// accessibility-tree role+name via page.getByRole instead of CSS
+// selectors; `a11y_snapshot` returns the CDP
+// Accessibility.getFullAXTree converted to a nested role/name tree
+// (page.accessibility.snapshot() does not exist in playwright-core
+// 1.65.2), serialised and capped at 20,000 chars (truncated: true
+// when cut).
+// The driver never records typed text — a `type` result carries the
+// selector/a11y ref and, when the action names a secret, the
+// "<secret:name>" marker only.
 //
 // Uses an ISOLATED profile dir (a caller-supplied workspace dir), never
 // the user's daily browser profile. Prints ONE JSON object on stdout:
@@ -139,6 +157,56 @@ function detectBarrierSignal(url, title) {
   return null;
 }
 
+// P3-17: convert a flat CDP Accessibility.getFullAXTree node list
+// into a nested {role, name, axId, children} tree. Ignored nodes are
+// dropped and their children promoted; the RootWebArea node is the
+// root (a synthetic one is used if it is itself ignored). Pure, so
+// it can be exercised without a browser. The axId is the CDP AX
+// node id — informational only; actions address elements by
+// role+name via page.getByRole, not by id.
+function buildAxTree(nodes) {
+  const byId = new Map();
+  for (const n of nodes || []) {
+    if (n && typeof n.nodeId === 'string') byId.set(n.nodeId, n);
+  }
+  const convertMany = (ids) => {
+    const out = [];
+    for (const id of ids || []) {
+      const node = byId.get(id);
+      if (!node) continue;
+      if (node.ignored) {
+        out.push(...convertMany(node.childIds));
+        continue;
+      }
+      const entry = {
+        role: typeof node.role?.value === 'string' ? node.role.value : '?',
+        name: typeof node.name?.value === 'string' ? node.name.value : '',
+        axId: node.nodeId,
+      };
+      const kids = convertMany(node.childIds);
+      if (kids.length) entry.children = kids;
+      out.push(entry);
+    }
+    return out;
+  };
+  let root = null;
+  for (const node of byId.values()) {
+    if (node.role?.value === 'RootWebArea') { root = node; break; }
+  }
+  if (!root) {
+    const first = byId.values().next().value;
+    if (!first) return null;
+    const converted = convertMany([first.nodeId]);
+    return converted[0] || null;
+  }
+  if (root.ignored) {
+    return { role: 'RootWebArea', name: '', axId: root.nodeId,
+             children: convertMany(root.childIds) };
+  }
+  const converted = convertMany([root.nodeId]);
+  return converted[0] || null;
+}
+
 function findChromiumExecutable() {
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
     return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
@@ -227,6 +295,28 @@ const main = async () => {
   const page = context.pages()[0] || await context.newPage();
   const results = [];
   const outOfScopeUrls = [];
+  // P3-17 (ultrafast mode): resolve a click/type/submit target — a
+  // CSS selector, or an accessibility-tree ref ({role, name, exact?})
+  // via page.getByRole. Python validates the shape before the run;
+  // an unresolvable ref throws here and lands as a per-action error
+  // result (the loop's try/catch), never a crash.
+  const resolveTarget = (a) => {
+    if (a.a11y && typeof a.a11y === 'object') {
+      return page.getByRole(a.a11y.role, {
+        name: a.a11y.name, exact: a.a11y.exact === true,
+      });
+    }
+    return page.locator(a.selector);
+  };
+  // P3-17: display form of an action's target for the progress file
+  // (selector, or role/name for an a11y-addressed action).
+  const targetDisplay = (a) => {
+    if (a.selector) return a.selector;
+    if (a.a11y && typeof a.a11y === 'object') {
+      return `${a.a11y.role || '?'}/${a.a11y.name || '?'}`;
+    }
+    return null;
+  };
   // SG-0654: progress file, written after each action (best-effort —
   // a failed write never stops the run). Current action + live URL +
   // completed/total only; typed text, extracted text and field values
@@ -317,20 +407,52 @@ const main = async () => {
           results.push({ action: 'navigate', ok: true, url: page.url(), title: await page.title(), status });
           if (await afterMoveOrStop(i)) break;
         } else if (a.action === 'click') {
-          await page.click(a.selector, { timeout: 15000 });
-          results.push({ action: 'click', ok: true, selector: a.selector });
+          await resolveTarget(a).click({ timeout: 15000 });
+          results.push({ action: 'click', ok: true, selector: a.selector || null,
+                         ...(a.a11y ? { a11y: a.a11y } : {}) });
           if (await afterMoveOrStop(i)) break;
         } else if (a.action === 'submit') {
           // SG-0650/SG-0657: a submit is a click on the submit control
           // (form / purchase / message per `purpose`), plus the same
           // scope + barrier re-checks as a click. The route guarantees
           // a matching review exists before the driver ever runs.
-          await page.click(a.selector, { timeout: 15000 });
-          results.push({ action: 'submit', ok: true, selector: a.selector });
+          // P3-17: the control may be addressed by a11y ref instead
+          // of a selector (ultrafast mode).
+          await resolveTarget(a).click({ timeout: 15000 });
+          results.push({ action: 'submit', ok: true, selector: a.selector || null,
+                         ...(a.a11y ? { a11y: a.a11y } : {}) });
           if (await afterMoveOrStop(i)) break;
         } else if (a.action === 'type') {
-          await page.fill(a.selector, a.text ?? '', { timeout: 15000 });
-          results.push({ action: 'type', ok: true, selector: a.selector });
+          await resolveTarget(a).fill(a.text ?? '', { timeout: 15000 });
+          // P3-17: the result never carries the typed text. When the
+          // action names a secret, the marker is recorded so the
+          // trace shows WHICH secret was typed, never its value.
+          results.push({ action: 'type', ok: true, selector: a.selector || null,
+                         ...(a.a11y ? { a11y: a.a11y } : {}),
+                         ...(typeof a.secret === 'string' && a.secret
+                             ? { secret: `<secret:${a.secret}>` } : {}) });
+        } else if (a.action === 'a11y_snapshot') {
+          // P3-17 (ultrafast mode): the accessibility tree the agent
+          // picks role+name targets from. page.accessibility.snapshot()
+          // does not exist in playwright-core 1.65.2 (verified live),
+          // so the tree comes from CDP Accessibility.getFullAXTree,
+          // converted by buildAxTree into a nested role/name tree.
+          // Serialised + capped — a large page's tree is cut at
+          // 20,000 chars with truncated: true, never an unbounded
+          // result.
+          const cdp = await page.context().newCDPSession(page);
+          let tree = null;
+          try {
+            const { nodes } = await cdp.send('Accessibility.getFullAXTree', {});
+            tree = buildAxTree(nodes || []);
+          } finally {
+            try { await cdp.detach(); } catch { /* already closed */ }
+          }
+          const serialized = JSON.stringify(tree || null);
+          const capped = serialized.length > 20000;
+          results.push({ action: 'a11y_snapshot', ok: true,
+                         tree: capped ? serialized.slice(0, 20000) : serialized,
+                         truncated: capped });
         } else if (a.action === 'extract') {
           if (a.fields && typeof a.fields === 'object' && !Array.isArray(a.fields)) {
             // SG-0651: structured extraction — one textContent per
@@ -356,7 +478,9 @@ const main = async () => {
         } else if (a.action === 'screenshot') {
           const name = `${(a.name || 'shot').replace(/[^A-Za-z0-9._-]/g, '_')}.png`;
           const file = path.join(shotDir, name);
-          await page.screenshot({ path: file, fullPage: false });
+          // P3-27: fullPage is opt-in (pixel-RAG tile render); every
+          // other caller keeps the viewport-only screenshot.
+          await page.screenshot({ path: file, fullPage: a.fullPage === true });
           results.push({ action: 'screenshot', ok: true, screenshot: file });
         } else {
           results.push({ action: a.action || '?', ok: false, error: 'unknown action' });
@@ -364,7 +488,7 @@ const main = async () => {
       } catch (err) {
         results.push({ action: a.action || '?', ok: false, error: String(err.message || err).slice(0, 500) });
       }
-      writeProgress(i, a.action, a.selector || null);
+      writeProgress(i, a.action, targetDisplay(a));
     }
   } finally {
     await context.close();

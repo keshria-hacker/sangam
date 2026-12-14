@@ -77,7 +77,7 @@ def _contained(path: str | Path) -> Path:
     try:
         cand.relative_to(root)
     except ValueError:
-        raise HTTPException(422, "Path must stay inside the workspace root.")
+        raise HTTPException(422, "Path must stay inside the workspace root.") from None
     return cand
 
 
@@ -234,7 +234,7 @@ async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), u
                                   domain_seat=domain_seat, chairman=payload.chairman,
                                   profile=panel_name, mode=mode)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     # Persist the verdict + an outcome-ledger entry. Kill criteria are
     # verdict-specific (Batch 13 fix for the old generic "See verdict
     # text"): the verdict stands unless new evidence overturns its
@@ -258,6 +258,61 @@ async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), u
     return out
 
 
+@router.get("/teams/council/lenses")
+async def council_lenses(user: Any = Depends(get_current_user)):
+    """The grounded lens library: method, blind spot and response
+    contract per seat. The classic panel is the first three."""
+    from ..council_mode import PANEL_PROFILES, POLARITY_PAIRS
+    from ..teams.definitions import get_council_lenses
+
+    return {"lenses": [{
+        "id": lens.id, "role": lens.role, "method": lens.method,
+        "blind_spot": lens.blind_spot, "contract": lens.contract,
+    } for lens in get_council_lenses()],
+        "profiles": {k: list(v) for k, v in PANEL_PROFILES.items()},
+        "polarity_pairs": [list(pair) for pair in POLARITY_PAIRS]}
+
+
+class DryRouteIn(BaseModel):
+    question: str
+    profile: str = "classic"
+    members: list[str] | None = None
+    mode: str = "full"
+    models: list[str] | None = None
+    domain_seat: str | None = None
+
+
+@router.post("/teams/council/dry-route")
+async def council_dry_route(payload: DryRouteIn,
+                            user: Any = Depends(get_current_user)):
+    """Dry-route preview: panel, domain seat, seat distribution
+    across models and polarity separation — no model is called."""
+    from ..council_mode import (
+        COUNCIL_MODES, dry_route_preview, select_panel,
+    )
+    from ..teams.definitions import get_council_lenses
+
+    try:
+        mode = (payload.mode or "full").lower()
+        if mode not in COUNCIL_MODES:
+            raise ValueError(f"Unknown council mode: {payload.mode!r}")
+        lenses, panel_name = select_panel(
+            get_council_lenses(), profile=payload.profile,
+            members=payload.members)
+        if mode == "duo" and len(lenses) != 2:
+            raise ValueError("Duo mode needs a 2-lens panel.")
+        if mode == "triad" and len(lenses) != 3:
+            raise ValueError("Triad mode needs a 3-lens panel.")
+        if payload.domain_seat and payload.domain_seat not in {
+                lens.id for lens in lenses}:
+            raise ValueError("domain_seat must be a panel member")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return dry_route_preview(
+        payload.question, lenses, profile=panel_name, mode=mode,
+        models=payload.models, domain_seat=payload.domain_seat)
+
+
 # ---------------------------------------------------------------- debate
 class DebateEstimateIn(BaseModel):
     persona_count: int
@@ -272,10 +327,28 @@ async def debate_estimate(payload: DebateEstimateIn, user: Any = Depends(get_cur
     try:
         return estimate_debate_cost(payload.persona_count, payload.rounds, payload.cost_per_call_usd).to_dict()
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 _DEBATE_JOBS: dict[str, dict[str, Any]] = {}
+_MAX_DEBATE_JOBS = 256
+
+
+def _remember_debate_job(job_id: str, job: dict) -> None:
+    """Register a debate job, bounding the in-memory store (P9-BACKEND).
+
+    Finished jobs are evicted oldest-first past the cap; a running job
+    is never evicted (its stop control / poll must keep working), so a
+    burst of concurrent debates may briefly exceed the cap rather than
+    lose a live job.
+    """
+    _DEBATE_JOBS[job_id] = job
+    while len(_DEBATE_JOBS) > _MAX_DEBATE_JOBS:
+        victim = next((jid for jid, j in _DEBATE_JOBS.items()
+                       if j.get("status") != "running"), None)
+        if victim is None:
+            break
+        del _DEBATE_JOBS[victim]
 
 
 class DebateRunIn(BaseModel):
@@ -337,7 +410,7 @@ async def debate_run(payload: DebateRunIn, db: Any = Depends(get_db), user: Any 
             if pid not in personas:
                 raise HTTPException(422, f"Unknown persona: {pid}")
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     job_id = f"deb-{uuid.uuid4().hex[:12]}"
     stop = threading.Event()
     # SG-0139 (D-SN-13): resolve the recipient BEFORE the background
@@ -352,8 +425,9 @@ async def debate_run(payload: DebateRunIn, db: Any = Depends(get_db), user: Any 
     # SG-0010 (D-UIP2-1): the job records its owner at creation; both
     # GET endpoints 404 for any other account (no-leak discipline, the
     # same as the crawl endpoints) instead of serving the transcript.
-    _DEBATE_JOBS[job_id] = {"status": "running", "result": None, "error": None, "_stop": stop,
-                           "user_id": user.id, "recipient": recipient}
+    _remember_debate_job(job_id, {"status": "running", "result": None, "error": None,
+                                  "_stop": stop, "user_id": user.id,
+                                  "recipient": recipient})
     asyncio.create_task(_run_debate_job(job_id, payload, stop, user_id=user.id))
     return {"job_id": job_id, "status": "running", "recipient": recipient,
             "estimate": estimate_debate_cost(len(payload.persona_ids), payload.rounds,
@@ -403,13 +477,15 @@ async def debate_scenarios(payload: DebateScenarioIn, user: Any = Depends(get_cu
     try:
         return {"topic": payload.topic, "branches": scenario_branches(payload.topic, payload.variables)}
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/teams/debate/jobs/{job_id}/stop")
 async def debate_job_stop(job_id: str, user: Any = Depends(get_current_user)):
     job = _DEBATE_JOBS.get(job_id)
-    if job is None:
+    # P9-BACKEND: same owner gate as both GETs — another account must
+    # not stop (or learn the status of) someone else's debate.
+    if job is None or job.get("user_id") != user.id:
         raise HTTPException(404, "Unknown debate job.")
     job["_stop"].set()
     return {"job_id": job_id, "status": job["status"], "stopped": True}
@@ -446,7 +522,7 @@ async def hive_create_agent(payload: HiveAgentIn, user: Any = Depends(get_curren
         return _dump(hive.create_agent(payload.agent_id, payload.role, cwd=payload.cwd,
                                        session=payload.session, identity=payload.identity))
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/teams/hive/agents/{agent_id}/archive")
@@ -455,7 +531,7 @@ async def hive_archive_agent(agent_id: str, user: Any = Depends(get_current_user
     try:
         return _dump(hive.archive_agent(agent_id))
     except (ValueError, KeyError) as exc:
-        raise HTTPException(404, str(exc))
+        raise HTTPException(404, str(exc)) from exc
 
 
 @router.post("/teams/hive/messages", status_code=201)
@@ -600,7 +676,7 @@ async def worktree_create(payload: WorktreeCreateIn, user: Any = Depends(get_cur
         parent = _workspace_root() / "worktrees"
         return _dump(create_worktree(_contained(payload.repo), parent, payload.name))
     except (WorktreeError, ValueError) as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/teams/worktrees/remove")
@@ -612,7 +688,7 @@ async def worktree_remove(payload: WorktreeRemoveIn, user: Any = Depends(get_cur
         remove_worktree(_contained(payload.repo), parent, payload.name)
         return {"ok": True, "name": payload.name}
     except (WorktreeError, ValueError) as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/teams/worktrees/run")
@@ -622,7 +698,7 @@ async def worktree_run(payload: WorktreeRunIn, user: Any = Depends(get_current_u
     try:
         return run_in_worktree(_contained(payload.path), payload.command, timeout=payload.timeout)
     except (WorktreeError, ValueError) as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/teams/worktrees/annotate")
@@ -633,7 +709,7 @@ async def worktree_annotate(payload: WorktreeAnnotateIn, user: Any = Depends(get
         comments = [ReviewComment(**c) for c in payload.comments]
         return annotate_diff(payload.diff_text, comments)
     except (TypeError, ValueError) as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 # ---------------------------------------------------------------- skills: creator / import / personas
@@ -649,7 +725,11 @@ def _draft_dir(name: str) -> Path:
 class CreatorDraftIn(BaseModel):
     name: str
     description: str
-    body: str
+    body: str = ""
+    # P16-REF: paste a program's --help output and Sangam drafts the
+    # skill body from it (draft only; publish gate unchanged).
+    cli_help: str = ""
+    program: str = ""
     category: str = "misc"
     invocation: str = "both"
     model_invocation: bool = True
@@ -661,7 +741,15 @@ class CreatorDraftIn(BaseModel):
 async def creator_draft(payload: CreatorDraftIn, user: Any = Depends(get_current_user)):
     from ..skills.creator import draft_skill
 
-    path = draft_skill(_draft_dir(payload.name), payload.name, payload.description, payload.body,
+    body = payload.body
+    if payload.cli_help.strip():
+        from ..skills.cli_draft import body_from_cli_help  # noqa: PLC0415
+
+        body = body_from_cli_help(payload.program.strip() or payload.name,
+                                  payload.cli_help)
+    if not body.strip():
+        raise HTTPException(422, "Give the skill a body, or paste a program's help text.")
+    path = draft_skill(_draft_dir(payload.name), payload.name, payload.description, body,
                        category=payload.category, invocation=payload.invocation,
                        model_invocation=payload.model_invocation, tags=payload.tags, triggers=payload.triggers)
     return {"name": payload.name, "dir": str(path)}
@@ -679,7 +767,7 @@ async def creator_evaluate(payload: CreatorEvaluateIn, user: Any = Depends(get_c
     try:
         return evaluate_skill(_draft_dir(payload.name), payload.test_prompts)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 class CreatorPublishIn(BaseModel):
@@ -694,7 +782,7 @@ async def creator_publish(payload: CreatorPublishIn, user: Any = Depends(get_cur
     try:
         return publish_skill(_draft_dir(payload.name), payload.eval_report)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 class ImportPreviewIn(BaseModel):
@@ -711,9 +799,9 @@ async def import_preview(payload: ImportPreviewIn, user: Any = Depends(get_curre
     try:
         return preview_curated_import(payload.owner, payload.repo, payload.skill, payload.ref)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(502, f"Upstream fetch failed: {exc}")
+        raise HTTPException(502, f"Upstream fetch failed: {exc}") from exc
 
 
 class ImportInstallIn(BaseModel):
@@ -727,9 +815,9 @@ async def import_install(payload: ImportInstallIn, user: Any = Depends(get_curre
     try:
         return install_curated(payload.preview)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(502, f"Upstream fetch failed: {exc}")
+        raise HTTPException(502, f"Upstream fetch failed: {exc}") from exc
 
 
 @router.get("/skills/personas")
@@ -771,7 +859,7 @@ async def lesson_from_outline(payload: LessonFromOutlineIn, user: Any = Depends(
     try:
         return lesson_from_outline(payload.topic, payload.outline)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 @dataclasses.dataclass
@@ -836,7 +924,7 @@ async def lesson_player_create(payload: LessonPlayerCreateIn, user: Any = Depend
     try:
         player = LessonPlayer([LessonScene.from_dict(s) for s in payload.scenes])
     except (ValueError, KeyError, TypeError) as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     expires_at = None
     if payload.transient:
         now = monotonic()

@@ -68,10 +68,12 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import parse_qsl, urlparse, urlunparse
+from urllib.parse import parse_qsl, urlparse
 
 import httpx
 import yaml
+
+from .http_client import async_client  # P9-PERF: shared SSL context
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +165,6 @@ class RequestFingerprint:
     def from_httpx(cls, request: httpx.Request, noise_headers, noise_fields) -> "RequestFingerprint":
         parsed = urlparse(str(request.url))
         query = tuple(sorted(parse_qsl(parsed.query, keep_blank_values=True)))
-        clean_path = urlunparse((parsed.scheme, parsed.netloc, parsed.path, "", "", ""))
         body = _strip_noise_fields(request.content or b"", noise_fields)
         headers = tuple(sorted(_canonical_headers(request.headers, noise_headers).items()))
         return cls(request.method.upper(), parsed.netloc.lower(), parsed.path,
@@ -189,6 +190,11 @@ class Cassette:
     response: dict
     noise_headers: list[str] = field(default_factory=list)
     noise_fields: list[str] = field(default_factory=list)
+    # P8-MISC-1 (C28 keploy row): the instant this exchange was
+    # recorded at, so replay can freeze time to it deterministically
+    # (backend.deterministic.deterministic_replay). Old cassettes
+    # without it replay unfrozen, as before.
+    frozen_time: str | None = None
 
     def to_dict(self) -> dict:
         doc: dict = {
@@ -200,6 +206,8 @@ class Cassette:
             doc["noise"] = {"headers": self.noise_headers}
         if self.noise_fields:
             doc.setdefault("noise", {})["body_fields"] = self.noise_fields
+        if self.frozen_time:
+            doc["frozen_time"] = self.frozen_time
         return doc
 
     @classmethod
@@ -211,6 +219,7 @@ class Cassette:
             response=doc.get("response", {}),
             noise_headers=list(noise.get("headers", [])),
             noise_fields=list(noise.get("body_fields", [])),
+            frozen_time=doc.get("frozen_time"),
         )
 
 
@@ -326,9 +335,14 @@ def _response_from_cassette(request: httpx.Request, cas: Cassette) -> httpx.Resp
         content = body.encode("utf-8")
     else:
         content = b""
+    headers = dict(resp.get("headers", {}))
+    if cas.frozen_time:
+        # Replay serves the recorded instant so callers can freeze
+        # their clock to it (deterministic_replay) instead of now.
+        headers["x-sangam-frozen-time"] = cas.frozen_time
     return httpx.Response(
         int(resp.get("status", 200)),
-        headers=dict(resp.get("headers", {})),
+        headers=headers,
         content=content,
         request=request,
     )
@@ -380,7 +394,9 @@ class CassetteTransport(httpx.AsyncBaseTransport):
                 "a secret field (api_key/secret/token/password); re-record with "
                 "allow_secrets=True only if you have inspected the payload")
         headers = _canonical_headers(request.headers, DEFAULT_NOISE_HEADERS)
+        from .deterministic import now as _det_now
         cas = Cassette(
+            frozen_time=_det_now().isoformat(),
             name=cassette_name_for(request),
             request={
                 "method": request.method,
@@ -416,6 +432,6 @@ def cassette_async_client(directory: Path | str | None = None,
     """
     mode = mode or cassette_mode()
     if mode == "off" or directory is None:
-        return httpx.AsyncClient(timeout=timeout, **kwargs)
+        return async_client(timeout=timeout, **kwargs)
     transport = CassetteTransport(directory, mode=mode, upstream=upstream)
-    return httpx.AsyncClient(transport=transport, timeout=timeout, **kwargs)
+    return async_client(transport=transport, timeout=timeout, **kwargs)

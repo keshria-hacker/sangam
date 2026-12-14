@@ -20,16 +20,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import pipeline_agents
+from ..auth import tool_owner_id
 from ..database import get_db
 from ..engineering_pipeline import (
     EngineeringPipeline,
     advance_pipeline,
+    get_visible_pipeline,
     list_stages,
     new_pipeline_id,
     pipeline_out,
     produce_subagent_output,
 )
-from .. import pipeline_agents
 from ..spec_chain import (
     ChainReview,
     PipelineTaskRun,
@@ -61,9 +63,8 @@ class AdvanceIn(BaseModel):
 
 
 async def _get_pipe(db: AsyncSession, pid: str) -> EngineeringPipeline:
-    row = await db.execute(
-        select(EngineeringPipeline).where(EngineeringPipeline.id == pid))
-    pipe = row.scalars().first()
+    # P5-C: owner-or-legacy; wrong-owner is a 404, same as missing.
+    pipe = await get_visible_pipeline(db, pid, tool_owner_id.get())
     if pipe is None:
         raise HTTPException(404, "Engineering pipeline not found")
     return pipe
@@ -72,7 +73,8 @@ async def _get_pipe(db: AsyncSession, pid: str) -> EngineeringPipeline:
 @router.post("/engineering", status_code=201)
 async def create_pipeline(payload: PipelineIn, db: AsyncSession = Depends(get_db)):
     pipe = EngineeringPipeline(id=new_pipeline_id(), title=payload.title,
-                               goal=payload.goal or "")
+                               goal=payload.goal or "",
+                               user_id=tool_owner_id.get())
     db.add(pipe)
     await db.commit()
     return {"id": pipe.id, "title": pipe.title, "goal": pipe.goal,
@@ -81,8 +83,12 @@ async def create_pipeline(payload: PipelineIn, db: AsyncSession = Depends(get_db
 
 @router.get("/engineering")
 async def list_pipelines(db: AsyncSession = Depends(get_db)):
+    owner = tool_owner_id.get()
     rows = await db.execute(
-        select(EngineeringPipeline).order_by(desc(EngineeringPipeline.created_at)))
+        select(EngineeringPipeline)
+        .where(EngineeringPipeline.user_id.is_(None)
+               | (EngineeringPipeline.user_id == owner))
+        .order_by(desc(EngineeringPipeline.created_at)))
     pipes = rows.scalars().all()
     out = []
     for pipe in pipes:
@@ -99,7 +105,7 @@ async def get_pipeline(pid: str, db: AsyncSession = Depends(get_db)):
 
 @router.get("/engineering/{pid}/stages")
 async def get_pipeline_stages(pid: str, db: AsyncSession = Depends(get_db)):
-    pipe = await _get_pipe(db, pid)
+    await _get_pipe(db, pid)  # 404 when missing; the row itself is unused here
     stages = await list_stages(db, pid)
     return [{"id": s.id, "stage": s.stage, "artifact": s.artifact,
              "verdict": s.verdict, "source": s.source} for s in stages]
@@ -151,7 +157,7 @@ async def advance_stage(pid: str, payload: AdvanceIn,
             prerequisite_artifact_id=payload.prerequisite_artifact_id,
             source=source)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     return {"id": row.id, "stage": row.stage, "artifact": row.artifact,
             "verdict": row.verdict, "source": row.source,
             "current_stage": pipe.current_stage}
@@ -242,7 +248,7 @@ async def chain_advance(pid: str, payload: ChainAdvanceIn,
             db, pid, payload.stage, artifact=payload.artifact,
             clarifications=payload.clarifications)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     return {"id": row.id, "stage": row.stage, "artifact": row.artifact}
 
 
@@ -265,7 +271,7 @@ async def chain_run_task(pid: str, task_id: str, payload: TaskRunIn,
         briefs = (task_briefs(by_stage["spec"].artifact, by_stage["tasks"].artifact)
                   if "spec" in by_stage else [])
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     task = next((t for t in tasks if t["id"] == task_id), None)
     if task is None:
         raise HTTPException(404, f"Unknown task {task_id}")

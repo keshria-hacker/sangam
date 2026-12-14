@@ -1,34 +1,78 @@
 """Authenticated project organization for the local Sangam installation."""
 
+import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-import json
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from backend.project_pack import (
+    DEFAULT_MAX_TOKENS_PER_PART,
+    PackSecretsError,
+    pack_sources,
+    pack_summary,
+)
 from fastapi import Depends, HTTPException, Path, Query, Request
-from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError, field_validator, model_validator
+from fastapi.responses import JSONResponse, PlainTextResponse
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import LargeBinary, cast, delete, func, literal, or_, select, union_all, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend import llm
+from backend.providers import get_catalog_model
 from ..auth import get_current_user
 from ..database import get_db
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
-from ..transcript import serialise_transcript_message
-from ..goal_models import TASK_STATUSES, Task, _new_id as _new_task_id_base, task_out
+from ..goal_models import TASK_STATUSES, Task, task_out
+from ..goal_models import _new_id as _new_task_id_base
 from ..models import (
-    Artifact, ArtifactVersion, Chat, ChatMessageShare, ChatShare, Message, Project, ProjectDocument, ProjectFile, ProjectMember,
-    ProjectPlanItem, ProjectSavedReply, UploadedFile, User,
+    Artifact,
+    ArtifactVersion,
+    Chat,
+    ChatMessageShare,
+    ChatShare,
+    Message,
+    Notebook,
+    NotebookNote,
+    NotebookSource,
+    Project,
+    ProjectDocument,
+    ProjectFile,
+    ProjectMember,
+    ProjectNote,
+    ProjectPlanItem,
+    ProjectSavedReply,
+    ProjectWebpage,
+    UploadedFile,
+    User,
 )
 from ..schemas import (
-    MAX_PROJECT_PLAN_ITEMS, ProjectPlanId, ProjectPlanIn, ProjectSourceIn, ProjectSourceKind, ProjectSourceSettingsIn,
+    MAX_PROJECT_PLAN_ITEMS,
+    ProjectPlanId,
+    ProjectPlanIn,
+    ProjectSourceIn,
+    ProjectSourceKind,
+    ProjectSourceSettingsIn,
 )
+from ..transcript import serialise_transcript_message
 from .artifacts_routes import current_artifact_text, locked_reply, stage_reply_document
-from .common import router, visible_chat_scope
-from .notebooks_routes import Notebook, NotebookNote, NotebookSource, ProjectNote, ProjectWebpage
+from .common import (
+    chat_text_matches,
+    file_text_matches,
+    get_user_preference,
+    router,
+    visible_chat_scope,
+)
 
 
 class ProjectIn(BaseModel):
@@ -548,8 +592,15 @@ def _apply_project_input(project: Project, payload: ProjectIn) -> None:
 
 
 @router.get("/projects")
-async def list_projects(archived: bool = False, shared: bool = False, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def list_projects(archived: bool = False, shared: bool = False, q: str = Query(default="", max_length=200), db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    # P15-CAPABILITY: q searches name + instructions (case-insensitive,
+    # wildcards literal) — the project list had no search at all, so a
+    # long list meant scrolling. Archived/shared scoping is unchanged.
     state = Project.archived_at.is_not(None) if archived else Project.archived_at.is_(None)
+    needle = q.strip()
+    match = or_(Project.name.icontains(needle, autoescape=True),
+                Project.instructions.icontains(needle, autoescape=True)) \
+        if needle else None
     if shared:
         # SG-0732 (D-WF2-12): projects shared WITH the caller. The
         # default list stays owned-only; shared entries carry the
@@ -558,14 +609,18 @@ async def list_projects(archived: bool = False, shared: bool = False, db: AsyncS
             select(Project, ProjectMember.role, User.username)
             .join(ProjectMember, ProjectMember.project_id == Project.id)
             .join(User, User.id == Project.user_id)
-            .where(ProjectMember.user_id == user.id, state)
+            .where(ProjectMember.user_id == user.id, state,
+                   *([match] if match is not None else []))
             .order_by(Project.name, Project.id)
         )).all()
         return JSONResponse({"projects": [
             {**_project_settings(project), "role": role, "shared_by": username}
             for project, role, username in rows
         ]}, headers={"Cache-Control": "no-store"})
-    projects = await db.scalars(select(Project).where(Project.user_id == user.id, state).order_by(Project.name, Project.id))
+    projects = await db.scalars(select(Project).where(
+        Project.user_id == user.id, state,
+        *([match] if match is not None else []))
+        .order_by(Project.name, Project.id))
     return JSONResponse({"projects": [_project_settings(project) for project in projects]},
                         headers={"Cache-Control": "no-store"})
 
@@ -713,7 +768,8 @@ async def get_project(project_id: str, db: AsyncSession = Depends(get_db), user=
 
 
 @router.get("/projects/{project_id}/tasks")
-async def list_project_tasks(project_id: str, db: AsyncSession = Depends(get_db),
+async def list_project_tasks(project_id: str, limit: int = 100, offset: int = 0,
+                             db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
     """SG-0093 (D-WS2-6): the project's tasks, oldest first.
 
@@ -722,11 +778,23 @@ async def list_project_tasks(project_id: str, db: AsyncSession = Depends(get_db)
     owner's tasks for this project, never another account's). Anyone
     else gets the same 404 as a missing project.
     """
+    # P19-EVERYDAY: paged with an exact total, like the other task
+    # lists (this one was unbounded).
+    if offset < 0:
+        raise HTTPException(status_code=422,
+                            detail="offset must not be negative")
+    limit = max(1, min(limit, 200))
     project, role = await _readable_project(db, project_id, user.id)
-    rows = (await db.execute(select(Task).where(
-        Task.project_id == project.id, Task.user_id == project.user_id,
-    ).order_by(Task.created_at, Task.id))).scalars().all()
-    return {"project_id": project.id, "role": role, "tasks": [task_out(r) for r in rows]}
+    stmt = select(Task).where(
+        Task.project_id == project.id, Task.user_id == project.user_id)
+    total = await db.scalar(
+        select(func.count()).select_from(stmt.subquery())) or 0
+    rows = (await db.execute(stmt.order_by(Task.created_at, Task.id)
+                             .limit(limit).offset(offset))).scalars().all()
+    return {"project_id": project.id, "role": role,
+            "tasks": [task_out(r) for r in rows], "total": total,
+            "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
 
 
 @router.post("/projects/{project_id}/tasks", status_code=201)
@@ -769,22 +837,21 @@ async def search_project(
         raise HTTPException(status_code=422, detail="Enter a search term.")
 
     limit = 25
+    # P14-PERF: same title-or-message predicate as chat search, so
+    # project search gets the P13 trigram-FTS candidate filter (with
+    # exact LIKE verification) instead of scanning every message
+    # body in the project. Semantics identical by construction.
     chats = (await db.execute(
         select(Chat.id, Chat.title)
-        .where(Chat.project_id == project_id, or_(
-            Chat.title.icontains(term, autoescape=True),
-            Chat.messages.any(Message.content.icontains(term, autoescape=True)),
-        ))
+        .where(Chat.project_id == project_id, chat_text_matches(term))
         .order_by(Chat.updated_at.desc(), Chat.id)
         .limit(limit + 1)
     )).mappings().all()
     files = (await db.execute(
         select(UploadedFile.id, UploadedFile.filename)
         .join(ProjectFile, ProjectFile.file_id == UploadedFile.id)
-        .where(ProjectFile.project_id == project_id, UploadedFile.visible_to(owner_id), or_(
-            UploadedFile.filename.icontains(term, autoescape=True),
-            UploadedFile.extracted_text.icontains(term, autoescape=True),
-        ))
+        .where(ProjectFile.project_id == project_id, UploadedFile.visible_to(owner_id),
+               file_text_matches(term))
         .order_by(UploadedFile.filename, UploadedFile.id)
         .limit(limit + 1)
     )).mappings().all()
@@ -799,8 +866,7 @@ async def search_project(
     )).limit(limit + 1))).mappings().all()
     webpages = (await db.execute(_project_webpages(project_id, owner_id).where(or_(
         NotebookSource.ref.icontains(term, autoescape=True),
-        UploadedFile.filename.icontains(term, autoescape=True),
-        UploadedFile.extracted_text.icontains(term, autoescape=True),
+        file_text_matches(term),
     )).limit(limit + 1))).mappings().all()
     response = {
         "chats": [dict(chat) for chat in chats[:limit]],
@@ -1074,6 +1140,236 @@ async def export_project(project_id: str, include_source_text: bool = False,
     if len(response.body) > MAX_PROJECT_SNAPSHOT_BYTES:
         raise HTTPException(status_code=413, detail="Project snapshot exceeds 32 MiB.")
     return response
+
+
+class PackToChatIn(BaseModel):
+    """P3-50 "Copy to chat": pack the project and attach the pack as the
+    context of a new chat in the project."""
+
+    format: str = Field(default="markdown", pattern="^(markdown|xml)$")
+    model: str | None = Field(default=None, max_length=200)
+    include: str | None = Field(default=None, max_length=2000)
+    ignore: str | None = Field(default=None, max_length=2000)
+    fail_on_secrets: bool = True
+    max_tokens_per_part: int | None = Field(default=None, ge=1)
+
+
+def _parse_glob_param(value: str | None) -> list[str]:
+    """Comma-separated glob query/body param → pattern list."""
+    if not value:
+        return []
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
+async def _pack_project_bundle(  # noqa: PLR0913 — one shared packer: db + project + the four pack options
+    db: AsyncSession, project: Project, *,
+    include_patterns: list[str] | tuple[str, ...] = (),
+    ignore_patterns: list[str] | tuple[str, ...] = (),
+    fail_on_secrets: bool = True,
+    max_tokens_per_part: int | None = DEFAULT_MAX_TOKENS_PER_PART,
+) -> dict:
+    """P3-1 Pack project (+ P3-50 strict secrets, include globs, splitting):
+    pack the project's linked sources (files, saved documents, notes,
+    webpages) into one AI-friendly bundle.
+
+    Reuses the v2 export's source queries and caps (4 MiB source text,
+    1000 linked sources per kind); sources are read as the project owner,
+    exactly like the export, so members may pack too. A root ``.gitignore``
+    linked to the project is consumed as pack config by the packer itself
+    (D-P50-6). Strict secret failure (D-P50-2) surfaces as a 422 with the
+    named files — the pack is refused, never emitted half-scrubbed.
+    """
+    owner_id = project.user_id
+    files = select(UploadedFile.id, UploadedFile.filename).join(
+        ProjectFile, ProjectFile.file_id == UploadedFile.id
+    ).where(ProjectFile.project_id == project.id, UploadedFile.visible_to(owner_id))
+    files = files.order_by(UploadedFile.filename, UploadedFile.id)
+    documents = _project_documents(project.id, owner_id)
+    notes = _project_notes(project.id, owner_id)
+    webpages = _project_webpages(project.id, owner_id)
+    source_queries = {
+        "files": files.add_columns(UploadedFile.extracted_text.label("content"), UploadedFile.owner_id),
+        "documents": documents.add_columns(func.coalesce(current_artifact_text(), "").label("content")),
+        "notes": notes.add_columns(NotebookNote.content),
+        "webpages": webpages.add_columns(NotebookSource.notebook_id, UploadedFile.extracted_text.label("content")),
+    }
+    groups = await _portable_sources(db, {
+        kind: query.add_columns(_SOURCE_LINKS[kind][0].source_priority, _SOURCE_LINKS[kind][0].source_trusted)
+        for kind, query in source_queries.items()
+    })
+    triples: list[dict] = []
+    for row in groups.get("files", []):
+        triples.append({"kind": "files", "filename": row.get("filename") or "",
+                        "content": row.get("content")})
+    for row in groups.get("documents", []):
+        triples.append({"kind": "documents", "title": row.get("title") or "",
+                        "content": row.get("content")})
+    for row in groups.get("notes", []):
+        triples.append({"kind": "notes", "title": row.get("title") or "",
+                        "notebook": row.get("notebook") or "",
+                        "content": row.get("content")})
+    for row in groups.get("webpages", []):
+        triples.append({"kind": "webpages", "url": row.get("url") or "",
+                        "content": row.get("content")})
+    try:
+        return pack_sources(
+            triples, project_name=project.name,
+            generated_at=datetime.now(UTC).isoformat(),
+            include_patterns=list(include_patterns),
+            ignore_patterns=list(ignore_patterns),
+            fail_on_secrets=fail_on_secrets,
+            max_tokens_per_part=max_tokens_per_part,
+        )
+    except PackSecretsError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error": str(exc), "secret_files": exc.files,
+        }) from exc
+
+
+@router.get("/projects/{project_id}/pack-preview")
+async def pack_project_preview(  # noqa: PLR0913, PLR0917 — FastAPI route: path + query + deps
+    project_id: str, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+    include: str | None = Query(default=None, max_length=2000),
+    ignore: str | None = Query(default=None, max_length=2000),
+    fail_on_secrets: bool = Query(default=True),
+    max_tokens_per_part: int | None = Query(default=None, ge=1),
+):
+    """Preview a Pack project: per-file token counts, total tokens, file
+    count, the explicit part list and the named excluded/redacted lists —
+    shown BEFORE exporting. Strict secret failure (the default) is a 422
+    naming the offending files; pass ``fail_on_secrets=false`` to preview
+    the redacted pack instead."""
+    project, _role = await _readable_project(db, project_id, user.id)
+    return pack_summary(await _pack_project_bundle(
+        db, project, include_patterns=_parse_glob_param(include),
+        ignore_patterns=_parse_glob_param(ignore), fail_on_secrets=fail_on_secrets,
+        max_tokens_per_part=max_tokens_per_part if max_tokens_per_part is not None
+        else DEFAULT_MAX_TOKENS_PER_PART,
+    ))
+
+
+@router.get("/projects/{project_id}/pack")
+async def pack_project(  # noqa: PLR0913, PLR0917 — FastAPI route: path + query + deps
+    project_id: str, format: str = Query("markdown", pattern="^(markdown|xml)$"),
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+    include: str | None = Query(default=None, max_length=2000),
+    ignore: str | None = Query(default=None, max_length=2000),
+    fail_on_secrets: bool = Query(default=True),
+    max_tokens_per_part: int | None = Query(default=None, ge=1),
+    part: int | None = Query(default=None, ge=1),
+):
+    """Download the Pack project: the whole project as one AI-friendly
+    Markdown (default) or XML file, with secret scrubbing applied. Large
+    projects split into parts (100,000 tokens each by default): pass
+    ``?part=N`` to download one part; without it a multi-part pack
+    answers 409 with the part list instead of silently truncating."""
+    project, _role = await _readable_project(db, project_id, user.id)
+    bundle = await _pack_project_bundle(
+        db, project, include_patterns=_parse_glob_param(include),
+        ignore_patterns=_parse_glob_param(ignore), fail_on_secrets=fail_on_secrets,
+        max_tokens_per_part=max_tokens_per_part if max_tokens_per_part is not None
+        else DEFAULT_MAX_TOKENS_PER_PART,
+    )
+    part_count = bundle["part_count"]
+    if part_count > 1 and part is None:
+        raise HTTPException(status_code=409, detail={
+            "error": f"Pack splits into {part_count} parts; download one with ?part=N.",
+            "parts": [
+                {"part": p["part"], "file_count": p["file_count"],
+                 "total_tokens": p["total_tokens"]}
+                for p in bundle["parts"]
+            ],
+        })
+    if part is not None and part > part_count:
+        raise HTTPException(
+            status_code=422, detail=f"Part {part} does not exist; the pack has {part_count} part(s).")
+    chosen = bundle["parts"][(part or 1) - 1]
+    text = chosen["text_markdown"] if format == "markdown" else chosen["text_xml"]
+    if len(text.encode("utf-8")) > MAX_PROJECT_SNAPSHOT_BYTES:
+        raise HTTPException(status_code=413, detail="Packed project exceeds 32 MiB.")
+    suffix = "md" if format == "markdown" else "xml"
+    media = "text/markdown" if format == "markdown" else "application/xml"
+    part_suffix = f"-part{chosen['part']}-of-{part_count}" if part_count > 1 else ""
+    return PlainTextResponse(text, media_type=media, headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": f'attachment; filename="sangam-project-{project.id}-pack{part_suffix}.{suffix}"',
+        "X-Pack-Total-Tokens": str(bundle["total_tokens"]),
+        "X-Pack-File-Count": str(bundle["file_count"]),
+        "X-Pack-Token-Method": bundle["token_method"],
+        "X-Pack-Part": str(chosen["part"]),
+        "X-Pack-Parts": str(part_count),
+    })
+
+
+@router.post("/projects/{project_id}/pack-to-chat", status_code=201)
+async def pack_project_to_chat(  # noqa: PLR0913, PLR0917 — FastAPI route: path + body + deps
+    project_id: str, payload: PackToChatIn,
+    request: Request, db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """P3-50 "Copy to chat": pack the project and attach the pack as the
+    context of a NEW chat in the project — one user message per part, so
+    the model sees the whole packed project. Owner-only, like creating a
+    chat (members may pack and download, but chats are owner-created).
+    Strict secret failure is a 422 and no chat is created."""
+    await lock_owned_project(db, project_id, user.id)
+    project = await _owned_project(db, project_id, user.id)
+    if project.archived_at is not None:
+        raise HTTPException(status_code=409, detail="Restore this project before starting a conversation.")
+    model_id = payload.model or project.default_model
+    if not isinstance(model_id, str) or not model_id:
+        raise HTTPException(status_code=400, detail="Model is required")
+    model_info = get_catalog_model(model_id) or llm._resolve_model(model_id)
+    if not model_info:
+        raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
+    bundle = await _pack_project_bundle(
+        db, project, include_patterns=_parse_glob_param(payload.include),
+        ignore_patterns=_parse_glob_param(payload.ignore),
+        fail_on_secrets=payload.fail_on_secrets,
+        max_tokens_per_part=payload.max_tokens_per_part if payload.max_tokens_per_part is not None
+        else DEFAULT_MAX_TOKENS_PER_PART,
+    )
+    # Same saved-memory default as POST /chats (chats_routes mirrors
+    # this helper; projects_routes cannot import it — chats_routes
+    # imports this module — so the preference read is inlined here).
+    use_saved_memory = True
+    preference = await get_user_preference(db, user.id, request)
+    if preference and preference.settings_json:
+        try:
+            values = json.loads(preference.settings_json)
+        except (ValueError, TypeError):
+            values = None
+        if isinstance(values, dict):
+            use_saved_memory = values.get("newChatUsesSavedMemory") is not False
+    chat = Chat(title=f"Pack: {project.name}"[:60], model=model_id, project_id=project.id,
+                owner_id=user.id, use_saved_memory=use_saved_memory)
+    db.add(chat)
+    await db.flush()
+    message_ids: list[str] = []
+    for part in bundle["parts"]:
+        part_text = part["text_markdown"] if payload.format == "markdown" else part["text_xml"]
+        intro = f"Project pack — {project.name}"
+        if bundle["part_count"] > 1:
+            intro += f" (part {part['part']} of {bundle['part_count']})"
+        intro += (f": {part['file_count']} files, {part['total_tokens']} tokens. "
+                  "Use the packed project below as context for this conversation.\n\n")
+        message = Message(chat_id=chat.id, role="user", content=intro + part_text,
+                          created_at=datetime.now(UTC))
+        db.add(message)
+        await db.flush()
+        message_ids.append(message.id)
+    await db.commit()
+    return {
+        "chat_id": chat.id,
+        "title": chat.title,
+        "project_id": project.id,
+        "model": model_id,
+        "part_count": bundle["part_count"],
+        "file_count": bundle["file_count"],
+        "total_tokens": bundle["total_tokens"],
+        "message_ids": message_ids,
+    }
 
 
 @router.put("/projects/{project_id}/source-settings/{kind}/{source_id}")

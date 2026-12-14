@@ -20,9 +20,7 @@ import json
 import shutil
 import sqlite3
 from datetime import datetime, UTC
-from typing import Any
 
-import httpx
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -30,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import get_db
+from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..jsonutil import loads_or
 from ..models import Workflow, WorkflowRun
 from ..qa import devqa
@@ -273,7 +272,19 @@ async def qa_cassette_to_test(payload: AnyIn, user=Depends(get_current_user)):
 @router.post("/devqa/qa/replay-diff")
 async def qa_replay_diff(payload: AnyIn, user=Depends(get_current_user)):
     d = payload.data()
-    return devqa.replay_diff(d.get("recorded") or {}, d.get("live") or {})
+    # P3-30: the noise filter is explicit per call — payload "ignore" is
+    # a field name or dot-path (or a list of them); absent means STRICT
+    # (nothing ignored). A non-list/non-string value is a 422.
+    ignore = d.get("ignore")
+    if ignore is None:
+        ignore = []
+    elif isinstance(ignore, str):
+        ignore = [ignore]
+    if not isinstance(ignore, list) or not all(isinstance(x, str) for x in ignore):
+        raise HTTPException(status_code=422,
+                            detail="ignore must be a list of field names/dot-paths")
+    return devqa.replay_diff(d.get("recorded") or {}, d.get("live") or {},
+                             ignore=ignore)
 
 
 @router.post("/devqa/qa/js-lint")
@@ -353,7 +364,7 @@ async def platform_check_service(service_id: str, user=Depends(get_current_user)
             # trust_env=False: a health probe of a local service must never
             # be routed through an egress proxy (and proxy env parsing
             # must not break the probe).
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False,
+            async with async_client(timeout=10.0, follow_redirects=False,
                                          trust_env=False) as client:
                 resp = await client.get(row["url"], headers={"User-Agent": "Sangam-health/1.0"})
             latency = round((time.monotonic() - start) * 1000, 1)

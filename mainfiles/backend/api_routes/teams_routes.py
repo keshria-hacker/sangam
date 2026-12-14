@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..feature_flags import is_enabled
+from ..contracts import redact_error_message
 from ..database import get_db
 from ..teams import TeamError, list_teams, run_team
 from .common import router
@@ -57,11 +58,11 @@ async def run_team_endpoint(
     try:
         result = await run_team(payload.team_id, payload.task, model_id, db, user_id=user.id)
     except TeamError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=redact_error_message(str(exc))) from exc
     await _record(db, await optional_user_id(request, db), _ae.TEAM_RUN,
                   {"team_id": payload.team_id})
     if result.error and not result.synthesis:
-        raise HTTPException(status_code=502, detail=result.error)
+        raise HTTPException(status_code=502, detail=redact_error_message(result.error))
     return result.to_dict()
 
 

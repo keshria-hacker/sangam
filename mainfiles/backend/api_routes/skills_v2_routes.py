@@ -15,6 +15,12 @@ skills router is already mounted at /api/skills.
   DELETE /skills/packs/{pack}/pin — unpin
   POST /skills/recommend          {stack?} — stack-aware recommendations
   POST /skills/documents/generate {format, title, sections?, rows?} — file download
+  POST /skills/documents/edit     {format, document_b64, find, replace} — edited file download
+  POST /skills/scaffold           {name, description} — Agent Skills template scaffold (draft only)
+  GET  /skills/{name}/conformance Agent Skills spec conformance verdict
+  (GET /skills/template lives in api_skills.py, before the GET /{sid}
+  route, so it is not shadowed by it — FastAPI matches routes in
+  registration order.)
   (GET /skills/checks, GET /skills/lock and GET /skills/config-audit live
   in api_skills.py, before the GET /{sid} route, so they are not shadowed
   by it — FastAPI matches routes in registration order.)
@@ -33,13 +39,32 @@ Script execution approval flow (reuses the code agent's exact gate):
 """
 from __future__ import annotations
 
+import base64
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from fastapi import Depends, HTTPException
+from backend.skills.conformance import (
+    check_agent_skills_conformance,
+    scaffold_skill,
+)
+from backend.skills.audit import audit_for, audit_summary, refresh_manifest
+from backend.skills.docgen import (
+    EXTENSIONS,
+    MEDIA_TYPES,
+    edit_document,
+    generate_document,
+)
+from backend.skills.packs import enable_pack
+from backend.skills.recommend import (
+    recommend as recommend_skills,
+    skill_index_for_suggestions,
+    suggest_for_project,
+)
+from backend.skills.registry import get_registry, reload_registry
+from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
@@ -51,9 +76,7 @@ from ..database import get_db
 from ..resource_limits import MAX_SKILL_OUTPUT_CHARS, truncate_text
 from ..response_events import redact_secrets_and_pii
 from ..skills.api_skills import router
-from ..skills.docgen import EXTENSIONS, MEDIA_TYPES, generate_document
-from ..skills.recommend import recommend as recommend_skills
-from ..skills.registry import get_registry
+from ..skills.checklist import checklist_items_for_dir, validate_step_for_dir
 from ..skills.scan import scan_skill_dir
 from ..skills.verify import (
     assert_hash_ok,
@@ -179,7 +202,7 @@ async def update_skill_endpoint(name: str, payload: InstallIn):
     try:
         preview = dry_run_install(source)
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
     if preview["name"] != name:
         raise HTTPException(
             409, f"Update source is skill {preview['name']!r}, not {name!r}")
@@ -190,9 +213,12 @@ async def update_skill_endpoint(name: str, payload: InstallIn):
     try:
         result = install_skill(source, version=payload.version)
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
     changed = result["hash"] != previous_hash
     invalidated = _invalidate_pending_skill_runs(name)
+    # P3-52: same staleness as /install — reload so the updated skill
+    # is visible to the registry immediately (see install endpoint).
+    reload_registry()
     new_dir = find_skill_dir(name)
     scan = scan_skill_dir(new_dir) if new_dir else {"findings": []}
     return {**result, "previous_version": previous_version,
@@ -224,7 +250,7 @@ async def remove_skill_endpoint(name: str):
     try:
         result = remove_skill(name)
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
     invalidated = _invalidate_pending_skill_runs(name)
     return {**result, "invalidated_approvals": invalidated}
 
@@ -237,7 +263,11 @@ async def install_skill_endpoint(payload: InstallIn):
     try:
         result = install_skill(source, version=payload.version)
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
+    # P3-52: the registry is a process singleton — without a reload the
+    # just-installed skill stays invisible (GET /api/skills/{name} 404s)
+    # until the server restarts. Reload so it appears immediately.
+    reload_registry()
     skill_dir = find_skill_dir(result["name"])
     scan = scan_skill_dir(skill_dir) if skill_dir else {"findings": []}
     return {**result, "scan": scan}
@@ -248,7 +278,7 @@ async def install_dry_run(payload: InstallIn):
     try:
         return dry_run_install(Path(payload.source))
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/verify")
@@ -264,6 +294,54 @@ async def scan_skill_endpoint(name: str):
 @router.get("/{name}/checks")
 async def skill_checks_endpoint(name: str):
     return run_skill_checks(_skill_dir_or_404(name))
+
+
+# Phase 3 P3-52: Agent Skills spec conformance (anthropics/skills).
+# The spec-level verdict — name slug == directory, description 1-1024,
+# instructions with Examples + Guidelines, <= 500 lines — as opposed
+# to run_skill_checks, which enforces Sangam's superset authoring
+# contract (see skills/conformance.py).
+@router.get("/{name}/conformance")
+async def skill_conformance_endpoint(name: str):
+    return check_agent_skills_conformance(_skill_dir_or_404(name))
+
+
+# Phase 3 P3-22 (reference #7): validation checklists inside skills.
+# GET returns the skill's checklist items parsed from its SKILL.md
+# (empty list when the skill carries none); POST runs the generic
+# agent-loop gate over supplied evidence — the step is complete only
+# when every item passes, and a skill with no checklist fails the
+# gate (see skills/checklist.py). The endpoint reports the result
+# with 200 even when incomplete; it is the CALLER (agent loop, or
+# the research report endpoint) that refuses to declare the step
+# done on complete=False.
+class ChecklistValidateIn(BaseModel):
+    evidence: dict = Field(default_factory=dict)
+
+
+@router.get("/{name}/checklist")
+async def skill_checklist_endpoint(name: str):
+    skill_dir = _skill_dir_or_404(name)
+    items = checklist_items_for_dir(skill_dir)
+    return {"skill": name, "checklist": items, "count": len(items)}
+
+
+@router.post("/{name}/checklist/validate")
+async def validate_skill_checklist_endpoint(name: str, payload: ChecklistValidateIn):
+    skill_dir = _skill_dir_or_404(name)
+    return validate_step_for_dir(skill_dir, payload.evidence)
+
+
+# Phase D P3-71: versioned skill saves. Every edit over an existing
+# SKILL.md (draft save or install/update) archives the prior content
+# under .skill-history/ and appends a changelog entry; this reads it.
+@router.get("/{name}/changelog")
+async def skill_changelog_endpoint(name: str):
+    from ..skills.versioning import read_changelog  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+    skill_dir = _skill_dir_or_404(name)
+    entries = read_changelog(skill_dir)
+    return {"skill": name, "changelog": entries, "count": len(entries)}
 
 
 @router.post("/{name}/run")
@@ -325,7 +403,7 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
                                 capture_output=True, text=True,
                                 timeout=_RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        raise HTTPException(500, "Script timed out")
+        raise HTTPException(500, "Script timed out") from None
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     # SG-0110: script output is an execution log — redact secrets + PII
@@ -383,6 +461,121 @@ async def recommend_endpoint(payload: RecommendIn):
                             installed_ids=installed)
 
 
+# ------------------------------------------------ Phase 3 P3-57 (autoskills,
+# ADAPT): stack detection -> skill suggestion/install + audited registry.
+# Suggest-only by default (D-P57-1): nothing here installs anything;
+# the install is a separate explicit POST /skills/stack-install.
+class StackSuggestIn(BaseModel):
+    project_path: str | None = None
+    dry_run: bool = True
+
+
+def _resolve_project_path(project_path: str | None) -> Path:
+    """The project to scan: the workspace root by default, or an
+    explicit path that must resolve INSIDE the workspace root
+    (a path outside it is refused — the scan never reads arbitrary
+    server paths)."""
+    try:
+        from ..tools.builtin import _get_workspace_root  # noqa: PLC0415, TID252 — lazy: same pattern as recommend_endpoint
+        workspace_root = _get_workspace_root()
+    except Exception:  # noqa: BLE001 — fall back to cwd
+        workspace_root = Path.cwd()
+    if not project_path:
+        return workspace_root
+    candidate = (workspace_root / project_path).resolve() \
+        if not Path(project_path).is_absolute() \
+        else Path(project_path).resolve()
+    root = workspace_root.resolve()
+    if root not in candidate.parents and candidate != root:
+        raise HTTPException(400, "project_path must be inside the workspace")
+    if not candidate.is_dir():
+        raise HTTPException(404, f"Project path not found: {project_path}")
+    return candidate
+
+
+@router.post("/stack-suggest")
+async def stack_suggest_endpoint(payload: StackSuggestIn):
+    """Detect the stack of one project and suggest the matching
+    Sangam registry skills (D-P57-1, D-P57-2).
+
+    Suggest-only: every suggestion carries its install action
+    (``none`` / ``enable-pack`` / ``unavailable``) plus a dry-run
+    preview of what the action would do — nothing is installed by
+    this call. ``unmapped_stack`` lists detected techs with no
+    registry skill, reported instead of invented suggestions.
+    """
+    project_root = _resolve_project_path(payload.project_path)
+    try:
+        installed = set(get_registry().skills.keys())
+    except Exception:  # noqa: BLE001
+        installed = set()
+    result = suggest_for_project(project_root, installed_ids=installed)
+    return {"project_path": str(project_root), **result}
+
+
+class StackInstallIn(BaseModel):
+    skill: str
+
+
+@router.post("/stack-install")
+async def stack_install_endpoint(payload: StackInstallIn):
+    """One-click install of a suggested skill (explicit user act).
+
+    The skill must be a real registry skill: already-loaded skills
+    report ``already_loaded``; a skill in a disabled pack enables
+    that pack (hash-verified against the recorded manifest — a
+    tampered pack is refused with 409, never silently installed);
+    an unknown or unparseable skill is a 404/409. The install is
+    recorded in the global skills-lock (source + bundle hash).
+    """
+    name = (payload.skill or "").strip()
+    if not name:
+        raise HTTPException(422, "skill is required")
+    try:
+        installed = set(get_registry().skills.keys())
+    except Exception:  # noqa: BLE001
+        installed = set()
+    if name in installed:
+        return {"skill": name, "installed": True, "already_loaded": True,
+                "action": "none"}
+    index = skill_index_for_suggestions()
+    entry = index.get(name)
+    if entry is None:
+        raise HTTPException(404, f"Skill not found in the registry: {name}")
+    if entry["status"] == "unparseable":
+        raise HTTPException(409, f"Skill {name!r} is unparseable and cannot be installed")
+    pack_name = entry["pack"]
+    if not pack_name:
+        raise HTTPException(409, f"Skill {name!r} has no install path (not in a pack)")
+    try:
+        pack = enable_pack(pack_name)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if pack is None:
+        raise HTTPException(404, f"Skill pack not found: {pack_name}")
+    reload_registry()
+    audit = audit_for(name)
+    return {"skill": name, "installed": True, "already_loaded": False,
+            "action": "enable-pack", "pack": pack_name,
+            "audit": ({"verdict": audit["verdict"],
+                       "reviewed_at": audit["reviewed_at"]}
+                      if audit else None)}
+
+
+@router.post("/registry-audit")
+async def refresh_registry_audit_endpoint():
+    """Maintainer refresh of the audited registry (P3-57, D-P57-3/4):
+    review every discovered skill (deterministic prompt-injection
+    scan), store the audit records, and (re)write the SHA-256
+    registry manifest. Returns the manifest summary + verification
+    against the files as they are now (all ``ok`` right after a
+    refresh — a later ``mismatch`` means the files changed)."""
+    manifest = refresh_manifest()
+    summary = audit_summary()
+    return {"manifest": manifest, "verification": summary["verification"],
+            "totals": summary["totals"]}
+
+
 @router.post("/documents/generate")
 async def generate_document_endpoint(payload: DocGenIn):
     fmt = (payload.format or "").lower()
@@ -392,12 +585,46 @@ async def generate_document_endpoint(payload: DocGenIn):
         data = generate_document(fmt, payload.title,
                                  sections=payload.sections, rows=payload.rows)
     except ValueError as exc:
-        raise HTTPException(400, str(exc))
+        raise HTTPException(400, str(exc)) from exc
     safe_title = "".join(c if c.isalnum() or c in "-_" else "-" for c in payload.title)[:80] or "document"
     return Response(
         content=data, media_type=MEDIA_TYPES[fmt],
         headers={"Content-Disposition":
                  f'attachment; filename="{safe_title}.{EXTENSIONS[fmt]}"'})
+
+
+class DocEditIn(BaseModel):
+    format: str
+    document_b64: str
+    find: str
+    replace: str = ""
+
+
+@router.post("/documents/edit")
+async def edit_document_endpoint(payload: DocEditIn):
+    """Find-and-replace in an existing document (P3-52).
+
+    The document arrives base64-encoded and the edited file is
+    returned as a download; the replacement count rides in the
+    ``X-Sangam-Replacements`` header. PDF has no in-place edit (400
+    with a regenerate-instead message — see skills/docgen.py).
+    """
+    fmt = (payload.format or "").lower()
+    if fmt not in EXTENSIONS:
+        raise HTTPException(400, f"Unsupported format: {payload.format}")
+    try:
+        data = base64.b64decode(payload.document_b64, validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise HTTPException(422, f"document_b64 is not valid base64: {exc}") from exc
+    try:
+        edited, count = edit_document(fmt, data, payload.find, payload.replace)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return Response(
+        content=edited, media_type=MEDIA_TYPES[fmt],
+        headers={"Content-Disposition":
+                 f'attachment; filename="edited.{EXTENSIONS[fmt]}"',
+                 "X-Sangam-Replacements": str(count)})
 
 
 # ------------------------------------------------ Batch 10: skill runtime v2
@@ -418,7 +645,7 @@ async def propose_from_transcript(payload: TranscriptIn):
         return propose_skill_from_transcript(payload.transcript,
                                              name_hint=payload.name_hint)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 class RunsIn(BaseModel):
@@ -441,6 +668,7 @@ class DraftSaveIn(BaseModel):
     invocation: str = "both"
     tags: list[str] = Field(default_factory=list)
     triggers: list[str] = Field(default_factory=list)
+    assertions: list[str] = Field(default_factory=list)
 
 
 @router.post("/drafts/save")
@@ -455,24 +683,56 @@ async def save_skill_draft(payload: DraftSaveIn):
         md = draft_skill(drafts_root / safe, payload.name, payload.description,
                          payload.body, category=payload.category,
                          invocation=payload.invocation, tags=payload.tags,
-                         triggers=payload.triggers)
+                         triggers=payload.triggers,
+                         assertions=payload.assertions or None)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     return {"saved": str(md), "draft": safe,
             "checks": run_skill_checks(drafts_root / safe),
             "note": "Draft only: it is NOT installed or auto-loaded. "
                     "Install it explicitly to publish."}
 
 
+# Phase 3 P3-52: "New skill" scaffold (Agent Skills template).
+# Like /drafts/save, the scaffold is a DRAFT only: it is written to
+# config/skill-drafts/<slug> (outside the skills root, never
+# auto-loaded) and must be explicitly installed to publish. The
+# scaffolded SKILL.md is spec-minimal — frontmatter carries exactly
+# name + description — and its conformance verdict is returned
+# alongside, so the Library can show pass/fail immediately.
+class ScaffoldIn(BaseModel):
+    name: str
+    description: str
+
+
+@router.post("/scaffold")
+async def scaffold_skill_endpoint(payload: ScaffoldIn):
+    drafts_root = Path(__file__).resolve().parents[2] / "config" / "skill-drafts"
+    safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in payload.name)[:80]
+    if not safe or safe != payload.name:
+        raise HTTPException(
+            422, "skill name must be a lowercase slug (letters, digits, hyphens)")
+    try:
+        result = scaffold_skill(payload.name, payload.description,
+                                drafts_root / safe)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {**result, "draft": safe,
+            "note": "Draft only: it is NOT installed or auto-loaded. "
+                    "Install it explicitly to publish."}
+
+
 @router.get("/{name}/trigger-eval")
-async def trigger_eval_endpoint(name: str, positive: list[str] = [],
-                                negative: list[str] = []):
+async def trigger_eval_endpoint(
+        name: str,
+        positive: list[str] = Query(default_factory=list),
+        negative: list[str] = Query(default_factory=list)):
     from ..skills.creator import trigger_eval
     skill_dir = _skill_dir_or_404(name)
     try:
         return trigger_eval(skill_dir, positive, negative)
     except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 class BlindCase(BaseModel):
