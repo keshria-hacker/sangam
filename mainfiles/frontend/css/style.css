@@ -5809,3 +5809,8 @@ input[type="color"]{min-height:32px;}
 .slide-present-bar{flex-wrap:wrap;justify-content:center;}
 .slide-present-stage{width:min(96vw,calc(88dvh*16/9));}
 @media (pointer:coarse){.toast-close,.tab .tab-close,.poster-layer-btn,.chat-group-export-btn{width:40px;height:40px;min-width:40px;min-height:40px;}}
+
+/* P22-UI15 keyboard blocks, touch resize, screen-capped menus. */
+.slide-block:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+@media(pointer:coarse){.slide-resize{width:24px;height:24px}}
+.create-new-menu{max-width:calc(100vw - 2rem)}
