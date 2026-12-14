@@ -35,6 +35,7 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ..json_store import atomic_write_text
 from .defense import scan_text
 
 NOTE_TYPES = ("fact", "decision", "preference", "correction", "note")
@@ -99,7 +100,7 @@ def write_memory_note(
         f"---\ntype: {kind}\ntitle: {title.strip() or 'Untitled'}\n"
         f"created: {day}\nsource: {source}\n---\n\n{text.strip()}\n"
     )
-    path.write_text(content, encoding="utf-8")
+    atomic_write_text(path, content)
     return {"path": str(path), "filename": path.name, "type": kind,
             "title": title.strip() or "Untitled",
             "redacted": scan["action"] == "redact",
@@ -107,14 +108,21 @@ def write_memory_note(
 
 
 def list_memory_notes() -> list[dict]:
-    """All notes in the directory, newest first, with frontmatter."""
+    """All notes in the directory, newest first, with frontmatter.
+
+    Only a bounded head of each note is read (P18-PERF/STRESS):
+    frontmatter + a 300-char preview never need the whole file, and
+    one huge/corrupt note in the directory must not blow up memory
+    or take the listing (and knowledge search) down — undecodable
+    bytes degrade to replacement characters for that note only."""
     directory = notes_dir()
     if not directory.exists():
         return []
     notes = []
     for path in sorted(directory.glob("*.md"), reverse=True):
         try:
-            text = path.read_text(encoding="utf-8")
+            with path.open(encoding="utf-8", errors="replace") as fh:
+                text = fh.read(262_144)
         except OSError:
             continue
         fields, body = _frontmatter(text)
@@ -156,8 +164,8 @@ def normalize_memory_notes() -> dict:
     for path in sorted(directory.glob("*.md")):
         try:
             fields, _ = _frontmatter(path.read_text(encoding="utf-8"))
-        except OSError:
-            continue
+        except (OSError, UnicodeDecodeError):
+            continue  # unreadable/corrupt: left alone, never merged away
         key = (fields.get("type", "note"),
                re.sub(r"\s+", " ", fields.get("title", path.stem)).strip().lower())
         groups.setdefault(key, []).append(path)
@@ -181,7 +189,9 @@ def normalize_memory_notes() -> dict:
             f"created: {fields.get('created', '')}\n"
             f"source: {fields.get('source', '')}\n---\n\n"
         )
-        keeper.write_text(header + "\n\n".join(bodies) + "\n", encoding="utf-8")
+        # Atomic (P18-STRESS): duplicates are deleted right after this
+        # write, so a torn keeper write would lose every copy.
+        atomic_write_text(keeper, header + "\n\n".join(bodies) + "\n")
         kept.append(keeper.name)
         for extra in paths[1:]:
             extra.unlink()

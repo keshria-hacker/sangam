@@ -98,7 +98,25 @@ CONFIG_DENYLIST_PATTERNS: list[tuple[str, re.Pattern]] = [
 
 # Tools that ask for approval under the default policy.
 DEFAULT_APPROVAL_TOOLS = frozenset(
-    {"write_file", "edit_file", "run_bash", "execute_code"}
+    {"write_file", "edit_file", "run_bash", "execute_code", "git_commit",
+     "calendar_create_event", "calendar_update_event",
+     "calendar_delete_event",  # P7-8: calendar writes ask
+     "email_list_messages", "email_read_message",
+     "email_create_draft",  # P7-9: inbox reads + draft ask; no send tool
+     # P9-AGENT-LIVE: feature writes ask (publish/spend included).
+     "memory_save", "create_note", "create_artifact",
+     "create_automation", "add_life_entry", "speak_text",
+     "publish_artifact", "create_eval_task",
+     # P10-AGENT: update/delete existing work + projects/goals/tasks.
+     "update_note", "delete_note", "update_artifact",
+     "delete_artifact", "set_automation_enabled",
+     "delete_automation", "delete_life_entry", "create_project",
+     "create_goal", "create_task", "update_task_status",
+     # P11-AUTO-AGENT audit: matrix-"ask" spend/persist tools that
+     # were missing here, so the code-agent path (which narrows
+     # approval to this list) never asked for them.
+     "generate_image", "render_motion_scene", "diary_write",
+     "edit_photo"}  # P16-LEFTOVERS: local photo edit writes a copy
 )
 
 
@@ -121,15 +139,72 @@ PERMISSION_MATRIX: dict[str, str] = {
     "read_file": "allow",
     "list_files": "allow",
     "code_map": "allow",
+    "git_status": "allow",  # P8-CODE-1 typed git reads
+    "git_diff": "allow",
+    "git_log": "allow",
     "calculate_arithmetic": "allow",
     "create_bar_chart": "allow",
     "create_line_chart": "allow",
+    "calendar_list_events": "allow",  # P7-8
+    "run_programmatic_tools": "allow",  # P7-10: safe tools only
+    "ask_user": "allow",  # P8-AGENT-2: the user answering IS the gate
+    "wait_timer": "allow",  # P8-AGENT-2: a bounded pause, no side effects
+    # P9-AGENT-LIVE feature reads — owner-scoped, no side effects.
+    "memory_recall": "allow",
+    "knowledge_search": "allow",
+    "search_chats": "allow",
+    "list_notes": "allow",
+    "list_artifacts": "allow",
+    "list_automations": "allow",
+    "list_life_entries": "allow",
+    "budget_status": "allow",
+    "list_models_status": "allow",
+    "list_connectors_status": "allow",
+    "list_agents_skills": "allow",
+    "list_eval_tasks": "allow",
+    # P10-AGENT feature reads — owner-scoped, no side effects.
+    "get_artifact": "allow",
+    "list_projects": "allow",
+    "list_goals_tasks": "allow",
     # Sensitive / irreversible — ask.
     "write_file": "ask",
     "edit_file": "ask",
     "run_bash": "ask",
     "execute_code": "ask",
+    "git_commit": "ask",  # P8-CODE-1: committing always asks (Ask mode)
     "generate_image": "ask",
+    "render_motion_scene": "ask",
+    "calendar_create_event": "ask",  # P7-8: writes the user's calendar
+    "calendar_update_event": "ask",
+    "calendar_delete_event": "ask",
+    "email_list_messages": "ask",  # P7-9: inbox content is sensitive
+    "email_read_message": "ask",
+    "email_create_draft": "ask",  # draft only; sending is user-only
+    "diary_write": "ask",  # P8-AGENT-2: writes persist across runs
+    # P9-AGENT-LIVE feature writes — persist, publish or spend: ask.
+    "memory_save": "ask",
+    "create_note": "ask",
+    "create_artifact": "ask",
+    "create_automation": "ask",
+    "add_life_entry": "ask",
+    "speak_text": "ask",
+    "publish_artifact": "ask",
+    "create_eval_task": "ask",
+    # P10-AGENT writes — update/delete/schedule/create: ask.
+    "update_note": "ask",
+    "delete_note": "ask",
+    "update_artifact": "ask",
+    "delete_artifact": "ask",
+    "set_automation_enabled": "ask",
+    "delete_automation": "ask",
+    "delete_life_entry": "ask",
+    "create_project": "ask",
+    "create_goal": "ask",
+    "create_task": "ask",
+    "update_task_status": "ask",
+    "edit_photo": "ask",  # P16-LEFTOVERS: saves an edited copy
+    "extract_web_page": "allow",  # P17-EXTRACT: read-only page read
+    "everyday_tool": "allow",  # P17: pure compute, stores nothing
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

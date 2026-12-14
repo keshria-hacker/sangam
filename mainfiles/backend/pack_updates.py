@@ -51,6 +51,7 @@ logger = logging.getLogger(__name__)
 
 FEED_ENV = "SANGAM_PACK_FEED_URL"
 FEED_TIMEOUT_S = 10.0
+MAX_FEED_BYTES = 2 * 1024 * 1024
 
 
 def _version_parts(version: str) -> tuple:
@@ -93,7 +94,15 @@ def fetch_feed(feed_url: str, timeout: float = FEED_TIMEOUT_S) -> dict:
         req = urllib.request.Request(feed_url, headers={"User-Agent": "Sangam pack-updates/1"})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read().decode("utf-8")
+                # P15-STRESS: bounded read — an operator feed is
+                # trusted config, but a broken/hostile endpoint must
+                # not stream unbounded bytes into memory.
+                data = resp.read(MAX_FEED_BYTES + 1)
+                if len(data) > MAX_FEED_BYTES:
+                    raise RuntimeError(
+                        f"pack feed {feed_url} is too large "
+                        f"(over {MAX_FEED_BYTES // (1024 * 1024)} MB)")
+                raw = data.decode("utf-8")
         except (urllib.error.URLError, OSError, ValueError) as exc:
             raise RuntimeError(f"cannot fetch pack feed {feed_url}: {exc}") from exc
     try:

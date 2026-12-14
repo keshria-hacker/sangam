@@ -18,8 +18,13 @@ The delivery guarantee for scheduled tasks, defined:
   pre-batch automation run that has none, under the same key scheme,
   so re-running it is also a no-op.
 
-Live external delivery (email/push) is out of scope: the inbox row +
-its audit row IS the guarantee.
+Live external delivery: P3-66 added the Gotify push channel; P3-74
+(#55) extends the hook at the end of ``record_notification`` to fan out
+to Gotify + Telegram/Discord/Slack/email with per-channel event
+selection and failure hygiene — see
+``notify_channels.dispatch_notification``. In-app recording stays the
+guarantee; a failed push is a recorded ``failed`` delivery attempt,
+never a broken notification.
 """
 from __future__ import annotations
 
@@ -30,6 +35,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from .notify_channels import dispatch_notification
 from .models import Automation, Notification, WorkflowRun
 from .security_guardrails import audit_row
 
@@ -86,14 +92,19 @@ def workflow_kind_for_status(status: str) -> str:
     """Notification kind for a workflow run's terminal status."""
     if status == "succeeded":
         return "workflow_completed"
+    if status == "succeeded_with_errors":
+        # Finished, but steps failed along the way — attention, not
+        # a clean "completed successfully" (P11-AUTO-AGENT).
+        return "workflow_attention"
     if status == "failed":
         return "workflow_failed"
     return "workflow_attention"
 
 
-async def record_notification(
+async def record_notification(  # noqa: PLR0913 — db + identity + content + source + run is the call's full identity; a params object would hide it (pre-existing: 9 args before P3-66 added deliver)
     db: Any, *, user_id: str, dedup_key: str, kind: str, title: str,
     body: str = "", source_type: str, source_id: str, run_id: str | None = None,
+    deliver: bool = True, event_type: str | None = None,
 ) -> Notification | None:
     """Record one notification + its audit row, idempotently.
 
@@ -107,6 +118,19 @@ async def record_notification(
     duplicate; other errors propagate so the caller can decide (the
     scheduled-task paths treat a recording failure as fatal to the
     commit, never silent).
+
+    P3-66: when ``deliver`` is True (the default) and the notification
+    is genuinely new, the Gotify delivery hook
+    (``gotify.maybe_deliver_for_notification``) runs after the in-app
+    record is flushed, in the caller's session and transaction — the
+    attempt row commits atomically with the notification, and the hook
+    can never raise, so a delivery failure is a recorded ``failed``
+    attempt, never a broken notification. A duplicate recording never
+    re-delivers. Pass ``deliver=False`` for backfills (``reconcile_*``):
+    a run that finished long ago must not push a stale alert to the
+    phone. A caller rollback after a successful POST leaves no attempt
+    row (the push was real but unlogged) — all call sites commit
+    immediately after recording, so this is a crash-only edge.
     """
     existing = (await db.execute(
         select(Notification).where(Notification.dedup_key == dedup_key)
@@ -135,11 +159,26 @@ async def record_notification(
                 + (f" (run {run_id})" if run_id else "") + f": {title}",
     ))
     await db.flush()
+    if deliver:
+        # P3-66 Gotify hook — best-effort, never raises, in the
+        # caller's session/transaction (a second session would block
+        # on SQLite's single-writer lock while this transaction is
+        # open). The attempt row commits atomically with the
+        # notification; the POST happens while the transaction is
+        # open, bounded at 10 s.
+        try:
+            await dispatch_notification(
+                db, user_id=user_id, kind=kind, title=title, body=body,
+                source_type=source_type, source_id=source_id,
+                event_type=event_type)
+        except Exception:  # noqa: BLE001 — delivery never breaks recording
+            logger.warning("notification dispatch hook failed for %s",
+                           dedup_key, exc_info=True)
     return note
 
 
 async def record_workflow_run_notification(
-    db: Any, run: Any, workflow_name: str,
+    db: Any, run: Any, workflow_name: str, *, deliver: bool = True,
 ) -> Notification | None:
     """Record the notification for one finished workflow run.
 
@@ -153,6 +192,10 @@ async def record_workflow_run_notification(
     if kind == "workflow_completed":
         title = f"Workflow {workflow_name} finished"
         body = "The scheduled workflow run completed successfully."
+    elif run.status == "succeeded_with_errors":
+        title = f"Workflow {workflow_name} finished with errors"
+        body = (f"The scheduled workflow run finished, but some steps "
+                f"failed: {(run.error or '')[:500]}")
     elif kind == "workflow_failed":
         title = f"Workflow {workflow_name} failed"
         body = f"The scheduled workflow run failed: {(run.error or 'unknown error')[:500]}"
@@ -166,11 +209,13 @@ async def record_workflow_run_notification(
         dedup_key=dedup_key_for_workflow_run(run.workflow_id, run.id),
         kind=kind, title=title, body=body,
         source_type="workflow", source_id=run.workflow_id, run_id=run.id,
+        deliver=deliver,
     )
 
 
-async def record_automation_notification(
+async def record_automation_notification(  # noqa: PLR0913 — db + automation + run identity + outcome + deliver is the call's full identity (P3-66 added deliver; was 5 args)
     db: Any, auto: Any, *, run_id: str, ok: bool, detail: str = "",
+    deliver: bool = True, event_type: str | None = None,
 ) -> Notification | None:
     """Record the notification for one automation execution.
 
@@ -189,6 +234,7 @@ async def record_automation_notification(
         dedup_key=dedup_key_for_automation_run(auto.id, run_id),
         kind=kind, title=title, body=body,
         source_type="automation", source_id=auto.id, run_id=run_id,
+        deliver=deliver, event_type=event_type,
     )
 
 
@@ -213,7 +259,8 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
         select(WorkflowRun).where(
             WorkflowRun.user_id == user_id,
             WorkflowRun.status.in_(
-                ("succeeded", "failed", "cancelled", "interrupted",
+                ("succeeded", "succeeded_with_errors", "failed",
+                 "cancelled", "interrupted",
                  "paused", "awaiting_input")),
         )
     )).scalars().all()
@@ -229,8 +276,7 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
 
         wf = await db.get(Workflow, run.workflow_id)
         name = wf.name if wf is not None else run.workflow_id
-        kind = workflow_kind_for_status(run.status)
-        note = await record_workflow_run_notification(db, run, name)
+        note = await record_workflow_run_notification(db, run, name, deliver=False)
         if note is not None:
             # Mark the backfill honestly: the body gains the note, the
             # kind stays the run's own kind (a failed run backfills as
@@ -257,6 +303,18 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
         if any_note is not None:
             skipped += 1
             continue
+        # P7-10: an automation whose runs are all recorded in the
+        # run history (e.g. unchanged checks, which deliberately
+        # notify nobody) is not missing a notification.
+        from .models import AutomationRun
+
+        any_run = (await db.execute(
+            select(AutomationRun).where(
+                AutomationRun.automation_id == auto.id)
+        )).scalars().first()
+        if any_run is not None:
+            skipped += 1
+            continue
         await record_notification(
             db, user_id=user_id,
             dedup_key=dedup_key_for_automation_backfill(auto.id, auto.last_run),
@@ -265,7 +323,7 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
             body=(f"Automation '{auto.name}' ran at {auto.last_run.isoformat()} "
                   "but no notification was recorded for that run — it predates "
                   "notification recording. Check the automation's last run."),
-            source_type="automation", source_id=auto.id,
+            source_type="automation", source_id=auto.id, deliver=False,
         )
         backfilled += 1
     await db.commit()

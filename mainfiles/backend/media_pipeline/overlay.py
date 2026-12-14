@@ -38,9 +38,10 @@ def validate_annotations(annotations: object) -> list[dict]:
             continue
         coords = []
 
-        def _coord(name: str) -> None:
+        def _coord(name: str, ann=ann, path=path, coords=coords) -> None:
             value = ann.get(name)
-            if not isinstance(value, (int, float)) or not (0.0 <= value <= 1.0):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                    or not (0.0 <= value <= 1.0):
                 errs.append(err("bad-coordinate",
                                 f"{path}.{name} must be a number in 0..1",
                                 f"Set {name} to a normalised coordinate "
@@ -51,7 +52,8 @@ def validate_annotations(annotations: object) -> list[dict]:
         if atype in ("point", "label"):
             _coord("x")
             _coord("y")
-            if atype == "label" and not (ann.get("text") or "").strip():
+            if atype == "label" and not (isinstance(ann.get("text"), str)
+                                         and ann["text"].strip()):
                 errs.append(err("missing-label", f"{path}.text is required for labels",
                                 "Add the label text."))
         elif atype == "arrow":
@@ -75,7 +77,10 @@ def validate_annotations(annotations: object) -> list[dict]:
                                 "Supply [{x, y}, ...] in normalised coordinates."))
             else:
                 for j, pt in enumerate(points):
-                    if not isinstance(pt, dict) or not isinstance(pt.get("x"), (int, float)) \
+                    if not isinstance(pt, dict) \
+                            or isinstance(pt.get("x"), bool) \
+                            or isinstance(pt.get("y"), bool) \
+                            or not isinstance(pt.get("x"), (int, float)) \
                             or not isinstance(pt.get("y"), (int, float)) \
                             or not (0.0 <= pt["x"] <= 1.0) or not (0.0 <= pt["y"] <= 1.0):
                         errs.append(err("bad-coordinate",
@@ -93,6 +98,7 @@ def render_overlay_svg(annotations: list[dict], width: int = 1000,
     if errs:
         raise ValueError(f"invalid annotations: {errs[0]['message']}")
     W, H = int(width), int(height)
+    accent = html.escape(str(accent), quote=True)  # P5-C: attr injection
 
     def X(v: float) -> float:
         return round(v * W, 2)
@@ -107,7 +113,7 @@ def render_overlay_svg(annotations: list[dict], width: int = 1000,
              f'<path d="M 0 1 L 9 5 L 0 9 z" fill="{accent}"/></marker></defs>']
     for ann in annotations:
         t = ann["type"]
-        color = ann.get("color", accent)
+        color = html.escape(str(ann.get("color", accent)), quote=True)
         if t == "point":
             parts.append(f'<circle cx="{X(ann["x"])}" cy="{Y(ann["y"])}" r="10" '
                          f'fill="{color}"/>')

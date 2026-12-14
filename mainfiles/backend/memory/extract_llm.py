@@ -393,6 +393,9 @@ async def extract_chat_memories_llm(
     observation_date: str | None = None,
     *,
     exclude_chat_ids: set[str] | None = None,
+    scope: str = "personal",
+    project_id: str = "",
+    status: str = "active",
 ) -> dict[str, Any]:
     """Background LLM extraction for one chat turn (memory-op additive).
 
@@ -425,6 +428,7 @@ async def extract_chat_memories_llm(
             recalled = await recall(
                 last_user, top_k=CHAT_EXTRACTION_MAX_RECALLED, touch=False, exclude_chat_ids=exclude_chat_ids,
                 user_id=user_id, include_installation=True,
+                scope=scope, project_id=project_id, include_pending=True,
             ) if last_user else []
         except Exception as exc:  # noqa: BLE001 — recall must not kill extraction
             logger.warning("chat extraction recall failed: %s", exc)
@@ -490,7 +494,7 @@ async def extract_chat_memories_llm(
         # Near-duplicate (e.g. the heuristic path just saved the same
         # sentence concurrently) bumps importance instead of doubling.
         try:
-            existing = await find_near_duplicate(fact["text"], user_id=user_id, exclude_chat_ids=exclude_chat_ids)
+            existing = await find_near_duplicate(fact["text"], user_id=user_id, exclude_chat_ids=exclude_chat_ids, scope=scope, project_id=project_id)
         except Exception:  # noqa: BLE001
             existing = None
         if existing is not None:
@@ -498,10 +502,17 @@ async def extract_chat_memories_llm(
 
             await update_importance(existing.id, min(1.0, existing.importance + 0.05))
             continue
+        # Quote-backed only when verbatim: the fact text itself, or
+        # nothing — a paraphrase never gets an invented quote.
+        _turn_text = "\n".join(t["content"] for t in turns)
+        _quote = fact["text"] if fact["text"] in _turn_text else ""
         record = await save_memory(
             fact["text"], kind=MemoryKind.SEMANTIC, chat_id=chat_id,
             user_id=user_id, importance=0.7,
             linked_memory_ids=fact["linked_memory_ids"],
+            scope=scope, project_id=project_id, status=status,
+            source_quote=_quote, origin="llm", confidence=0.7,
+            defense_scan=True,
         )
         if record is not None:
             saved.append({

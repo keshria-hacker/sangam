@@ -7,9 +7,9 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
+from backend.http_client import async_client
 
 from backend.response_events import FinishReason, ModelCapabilities, normalize_finish_reason, normalize_usage
-from backend.tools.charts import CHART_MIMES
 
 from .base import BaseProvider, ModelInfo, ProviderStreamChunk, iter_json_sse, parse_litellm_stream_chunk
 from .resilience import (
@@ -101,7 +101,9 @@ def anthropic_chat_capabilities(
     if efforts := anthropic_chat_efforts(model_id):
         capabilities.reasoning = True
         capabilities.reasoning_efforts = list(efforts)
-        capabilities.tools = False
+        # P9-AGENT-LIVE: native Claude tool use covers every offered
+        # Sangam tool, not charts only.
+        capabilities.tools = True
         capabilities.chart_tools = True
     capabilities.max_output_tokens = anthropic_chat_output_limit(model_id, capabilities.max_output_tokens)
     capabilities.auto_reply_tokens = anthropic_chat_auto_reply_tokens(model_id)
@@ -136,9 +138,13 @@ def _native_messages(messages: list[dict]) -> list[dict] | None:
 
 
 class _ChartContinuation:
-    """Reassemble content blocks for one server-owned Claude tool round."""
+    """Reassemble content blocks for one server-owned Claude tool round.
 
-    def __init__(self, tool_name: str):
+    P9-AGENT-LIVE: ``tool_name`` is the set of offered tool names
+    (a single string still works for the chart-only callers/tests).
+    """
+
+    def __init__(self, tool_name):
         self.tool_name = tool_name
         self.pending: dict[int, dict] = {}
         self.completed: dict[int, dict] = {}
@@ -196,10 +202,11 @@ class _ChartContinuation:
                         raise ValueError("Claude returned an incomplete redacted thinking block")
                 case "tool_use":
                     name, call_id, arguments = block.get("name"), block.get("id"), block.get("input")
-                    if name != self.tool_name or not isinstance(call_id, str) or not call_id or call_id in ids:
-                        raise ValueError("Claude requested an unavailable chart tool")
+                    offered = {self.tool_name} if isinstance(self.tool_name, str) else set(self.tool_name)
+                    if name not in offered or not isinstance(call_id, str) or not call_id or call_id in ids:
+                        raise ValueError("Claude requested an unavailable tool")
                     if not isinstance(arguments, dict):
-                        raise ValueError("Claude returned invalid chart input")
+                        raise ValueError("Claude returned invalid tool input")
                     ids.add(call_id)
                     tool_calls.append({"index": len(tool_calls), "id": call_id,
                                        "function": {"name": name, "arguments": arguments}})
@@ -208,47 +215,66 @@ class _ChartContinuation:
                 case _:
                     raise ValueError("Claude returned an unsupported tool-round block")
         if not tool_calls:
-            raise ValueError("Claude returned a tool stop without a chart request")
+            raise ValueError("Claude returned a tool stop without a tool request")
         return blocks, tool_calls
 
 
 async def _claude_stream_chunks(
-    response: httpx.Response, *, chart_tool_name: str | None = None,
+    response: httpx.Response, *, chart_tool_name=None,
 ) -> AsyncIterator[ProviderStreamChunk]:
     usage: dict = {}
     stop_reason = None
     continuation = _ChartContinuation(chart_tool_name) if chart_tool_name else None
     async for frame in iter_json_sse(response):
         event = frame.get("type")
+        # P6-C: a malformed frame shape is an honest protocol error,
+        # never a KeyError/AttributeError leaking out of the adapter.
+        def _sub(key: str, _frame=frame, _event=event) -> dict:
+            value = _frame.get(key)
+            if not isinstance(value, dict):
+                raise RuntimeError(  # noqa: TRY004 — honest provider error, not a type bug
+                    f"Claude returned a malformed {_event} stream frame")
+            return value
+
         if event == "message_start":
-            usage.update(frame["message"].get("usage") or {})
+            start_usage = _sub("message").get("usage") or {}
+            if isinstance(start_usage, dict):
+                usage.update(start_usage)
         elif event == "message_delta":
-            usage.update(frame.get("usage") or {})
-            stop_reason = frame["delta"].get("stop_reason") or stop_reason
+            delta_usage = frame.get("usage") or {}
+            if isinstance(delta_usage, dict):
+                usage.update(delta_usage)
+            stop_reason = _sub("delta").get("stop_reason") or stop_reason
         elif event in {"content_block_start", "content_block_delta"}:
             if continuation is not None:
                 continuation.accept(frame)
             block = frame.get("content_block") or frame.get("delta") or {}
-            if block.get("type") in {"text", "text_delta"} and block.get("text"):
+            if not isinstance(block, dict):
+                raise RuntimeError(  # noqa: TRY004 — honest provider error
+                    f"Claude returned a malformed {event} stream frame")
+            if block.get("type") in {"text", "text_delta"} and isinstance(block.get("text"), str) and block["text"]:
                 yield ProviderStreamChunk(text=block["text"])
-            elif block.get("type") in {"thinking", "thinking_delta"} and block.get("thinking"):
+            elif block.get("type") in {"thinking", "thinking_delta"} and isinstance(block.get("thinking"), str) and block["thinking"]:
                 yield ProviderStreamChunk(reasoning=block["thinking"])
         elif event == "content_block_stop" and continuation is not None:
             continuation.accept(frame)
         elif event == "error":
-            code = frame.get("error", {}).get("type")
+            code = _sub("error").get("type")
             status = {"overloaded_error": 529, "api_error": 500, "rate_limit_error": 429}.get(code, 400)
             raise _claude_status_error(response, status)
         elif event == "message_stop":
             if not stop_reason:
                 break
             if isinstance(usage.get("input_tokens"), int):
-                usage["input_tokens"] += (
-                    (usage.get("cache_creation_input_tokens") or 0) + (usage.get("cache_read_input_tokens") or 0)
-                )
+                usage["input_tokens"] += sum(
+                    v for v in (usage.get("cache_creation_input_tokens"),
+                                usage.get("cache_read_input_tokens"))
+                    if isinstance(v, int))
             if isinstance(usage.get("cache_read_input_tokens"), int):
                 usage["input_tokens_details"] = {"cached_tokens": usage["cache_read_input_tokens"]}
-            details = usage.get("output_tokens_details") or {}
+            details = usage.get("output_tokens_details")
+            if not isinstance(details, dict):
+                details = {}
             if isinstance(details.get("thinking_tokens"), int):
                 usage["output_tokens_details"] = {"reasoning_tokens": details["thinking_tokens"]}
             reason = (
@@ -258,7 +284,7 @@ async def _claude_stream_chunks(
             )
             if reason == FinishReason.TOOL:
                 if continuation is None:
-                    raise ValueError("Claude requested a tool without a chart request")
+                    raise ValueError("Claude requested a tool that was not offered")
                 blocks, tool_calls = continuation.finish()
             else:
                 blocks, tool_calls = None, None
@@ -280,7 +306,7 @@ class AnthropicProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 # Anthropic uses a different endpoint format
                 url = "https://api.anthropic.com/v1/models"
@@ -336,11 +362,14 @@ class AnthropicProvider(BaseProvider):
         include_metadata = bool(kwargs.get("include_metadata"))
         efforts = anthropic_chat_efforts(litellm_id)
         tools = kwargs.get("tools") or ()
-        chart_function = tools[0].get("function", {}) if len(tools) == 1 else {}
-        chart_name = chart_function.get("name")
-        if chart_name not in CHART_MIMES:
-            chart_name = None
-        native_messages = _native_messages(messages) if efforts and (not tools or chart_name) else None
+        # P9-AGENT-LIVE: every offered tool rides the native Messages
+        # path (signed thinking continuation included), not charts only.
+        offered_functions = [tool.get("function", {}) for tool in tools
+                             if isinstance(tool, dict)
+                             and tool.get("function", {}).get("name")]
+        offered_names = {fn["name"] for fn in offered_functions}
+        native_messages = _native_messages(messages) if efforts and (
+            not tools or offered_names) else None
         if native_messages is not None:
             if not effective_key:
                 raise ValueError("Claude API key required for this request")
@@ -353,20 +382,26 @@ class AnthropicProvider(BaseProvider):
             }
             system = "\n\n".join(message["content"] for message in messages if message["role"] == "system")
             if system:
-                payload["system"] = system
+                # P7-7: explicit prompt-cache breakpoint on the stable
+                # system prefix when affinity is enabled.
+                payload["system"] = (
+                    [{"type": "text", "text": system,
+                      "cache_control": {"type": "ephemeral"}}]
+                    if kwargs.get("prompt_cache_system") else system)
             if wire_effort := efforts.get(reasoning_effort):
                 payload["output_config"] = {"effort": wire_effort}
-            if chart_name:
+            if offered_functions:
                 payload["tools"] = [{
-                    "name": chart_name, "description": chart_function["description"],
-                    "input_schema": chart_function["parameters"],
-                }]
+                    "name": fn["name"],
+                    "description": fn.get("description") or "",
+                    "input_schema": fn.get("parameters") or {"type": "object"},
+                } for fn in offered_functions]
             headers = {
                 **self.prepare_headers(effective_key), "x-api-key": effective_key,
                 "anthropic-version": "2026-10-21", "Accept": "text/event-stream",
             }
             base_url = (self.config.api_base or "https://api.anthropic.com/v1").rstrip("/")
-            async with httpx.AsyncClient(
+            async with async_client(
                 timeout=httpx.Timeout(
                     provider_stream_timeout("anthropic"),
                     connect=provider_stream_connect_timeout("anthropic"),
@@ -375,18 +410,33 @@ class AnthropicProvider(BaseProvider):
             ) as client, client.stream(
                 "POST", f"{base_url}/messages", json=payload, headers=headers,
             ) as response:
+                # P7-6: capture provider-reported quota headers.
+                from .quota_telemetry import record_headers_for_attempt
+
+                record_headers_for_attempt("anthropic", response.headers)
                 if not response.is_success:
                     raise _claude_status_error(response, response.status_code)
-                async for chunk in _claude_stream_chunks(response, chart_tool_name=chart_name):
+                async for chunk in _claude_stream_chunks(response, chart_tool_name=offered_names or None):
                     if include_metadata:
                         yield chunk
                     elif chunk.text:
                         yield chunk.text
             return
 
+        wire_messages = messages
+        if kwargs.get("prompt_cache_system"):
+            # P7-7: same breakpoint via LiteLLM's Anthropic mapping —
+            # system content becomes a cache_control text block.
+            wire_messages = [
+                {**m, "content": [{"type": "text", "text": m["content"],
+                                   "cache_control": {"type": "ephemeral"}}]}
+                if m.get("role") == "system"
+                and isinstance(m.get("content"), str) and m["content"]
+                else m
+                for m in messages]
         completion_kwargs = {
             "model": litellm_id,
-            "messages": messages,
+            "messages": wire_messages,
             "stream": True,
             "timeout": provider_stream_timeout("anthropic"),
         }

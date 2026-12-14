@@ -19,7 +19,7 @@ from hashlib import sha256
 from typing import Any
 
 from ..rag import _get_client  # reuse the persistent client singleton
-from .models import MemoryKind, MemoryRecord
+from .models import MemoryKind, MemoryRecord, clean_scope, clean_status
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +55,25 @@ _flush_task: asyncio.Task | None = None
 
 _collection: Any = None
 
+# P4-G3 (D-P4-G3-2): monotonic mutation counter for the recall
+# keyword-pool record cache (retrieval.py). Every write path in this
+# module bumps it after the Chroma write lands; the cache clears
+# whenever the version it was filled under no longer matches, so a
+# saved/deleted/claimed/updated/touched memory is never served stale.
+# All collection writes live in this module (grep-verified); readers
+# elsewhere go through these functions.
+_mutation_version = 0
+
+
+def mutation_version() -> int:
+    """Current memory-store mutation version (cache invalidation)."""
+    return _mutation_version
+
+
+def _bump_mutation_version() -> None:
+    global _mutation_version  # noqa: PLW0603 — module singleton (cf. _collection)
+    _mutation_version += 1
+
 
 def _get_collection() -> Any:
     global _collection
@@ -82,6 +101,7 @@ def reset_memory_for_testing() -> None:
     # its staged touches and cancel the task so it cannot write
     # into whatever collection the next test builds.
     _pending_touches.clear()
+    _bump_mutation_version()
     if _flush_task is not None and not _flush_task.done():
         # The task's loop may already be closed: then the task can
         # never run, so there is nothing to cancel.
@@ -99,24 +119,85 @@ async def save_memory(
     room: str = "default",
     drawer: str = "general",
     linked_memory_ids: list[str] | None = None,
+    defense_scan: bool = False,
+    created_at: datetime | None = None,
+    last_accessed: datetime | None = None,
+    access_count: int | None = None,
+    scope: str = "personal",
+    project_id: str = "",
+    status: str = "active",
+    source_quote: str = "",
+    source_message_id: str = "",
+    origin: str = "manual",
+    confidence: float = 0.0,
+    valid_from: str = "",
+    valid_until: str = "",
+    record_id: str | None = None,
 ) -> MemoryRecord | None:
-    """Persist one memory record. Returns the record, or None on failure."""
+    """Persist one memory record. Returns the record, or None on failure.
+
+    ``defense_scan`` (P3-2, opt-in so existing callers are
+    untouched): run the Memory Defense scan first — a ``block``
+    finding refuses the write (None), a ``redact`` finding stores
+    the redacted text. The canonical retain path
+    (``log.append_memory``) always scans; this flag is for callers
+    that want the same guard on the raw primitive.
+
+    ``created_at`` / ``last_accessed`` / ``access_count`` (P4-E2,
+    D-P4-E2-3): explicit history for bench/test seeding only — a
+    recall fixture's memories carry distinct timestamps, and the
+    live bench must seed them faithfully or the temporal / recency
+    / access signals the shipped scorer relies on flatten to
+    nothing. Production callers leave them unset (now / now / 0).
+
+    ``record_id`` (P15-AUTO-AGENT): a caller with a stable intent
+    key (an automation step retrying/resuming) passes the same id on
+    every attempt; an existing record with that id is returned
+    instead of saving a duplicate. Another owner's record under that
+    id is never returned or overwritten.
+    """
     try:
         content = (content or "").strip()
         if not content:
             return None
+        if defense_scan:
+            from .defense import scan_text
+
+            scan = scan_text(content)
+            if scan["action"] == "block":
+                logger.warning("save_memory refused by defense scan")
+                return None
+            content = scan["redacted_text"]
         if isinstance(kind, str):
             kind = MemoryKind(kind)
+        if record_id:
+            existing = await get_memory(record_id)
+            if existing is not None:
+                return existing if existing.user_id == user_id else None
         record = MemoryRecord(
-            id=uuid.uuid4().hex[:12],
+            id=record_id or uuid.uuid4().hex[:12],
             content=content[:2000],
             kind=kind,
             chat_id=chat_id,
             user_id=user_id,
             importance=importance if importance is not None else 0.4,
+            created_at=created_at if created_at is not None else datetime.now(UTC),
+            last_accessed=(
+                last_accessed if last_accessed is not None else datetime.now(UTC)
+            ),
+            access_count=access_count if access_count is not None else 0,
             room=room,
             drawer=drawer,
             linked_memory_ids=list(linked_memory_ids or []),
+            scope=clean_scope(scope),
+            project_id=project_id if clean_scope(scope) == "project" else "",
+            status=clean_status(status),
+            source_quote=(source_quote or "")[:500],
+            source_message_id=source_message_id,
+            origin=origin,
+            confidence=confidence,
+            valid_from=valid_from,
+            valid_until=valid_until,
         )
         col = _get_collection()
         # OPT-4 (D-OPT4-1): precomputed embedding — the collection's
@@ -131,8 +212,15 @@ async def save_memory(
             documents=[record.content],
             metadatas=[record.to_metadata()],
         )
+        _bump_mutation_version()
         return record
     except Exception as exc:  # noqa: BLE001 — memory must never break chat
+        # A same-intent race: the winning attempt's record is the
+        # result, not a failure.
+        if record_id:
+            existing = await get_memory(record_id)
+            if existing is not None and existing.user_id == user_id:
+                return existing
         logger.warning("save_memory failed: %s", exc)
         return None
 
@@ -155,6 +243,7 @@ async def get_memory(memory_id: str) -> MemoryRecord | None:
 async def delete_memory(memory_id: str) -> bool:
     try:
         _get_collection().delete(ids=[memory_id])
+        _bump_mutation_version()
         return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_memory failed: %s", exc)
@@ -227,6 +316,9 @@ async def list_memories(
     include_installation: bool = False,
     exclude_chat_ids: set[str] | None = None,
     strict: bool = False,
+    scope: str | None = None,
+    project_id: str | None = None,
+    status: str | None = None,
 ) -> list[MemoryRecord]:
     """List scoped records, surfacing store errors when strict reads are requested."""
     try:
@@ -240,6 +332,14 @@ async def list_memories(
             **document,
         )
         records = _memory_records(result)
+        # P8-MEM-1: scope/status are post-filters — legacy rows have
+        # no such metadata, so a Chroma `where` would drop them.
+        if scope is not None:
+            records = [r for r in records if r.scope == clean_scope(scope)]
+        if project_id is not None:
+            records = [r for r in records if r.project_id == project_id]
+        if status is not None:
+            records = [r for r in records if r.status == clean_status(status)]
         records.sort(key=lambda r: r.last_accessed, reverse=True)
         return records
     except Exception as exc:  # noqa: BLE001
@@ -247,6 +347,73 @@ async def list_memories(
         if strict:
             raise
         return []
+
+
+async def list_memories_page(
+    kind: MemoryKind | str | None = None,
+    user_id: str = "",
+    *,
+    limit: int = 30,
+    offset: int = 0,
+    include_installation: bool = False,
+    exclude_chat_ids: set[str] | None = None,
+    scope: str | None = None,
+    project_id: str | None = None,
+    status: str | None = None,
+) -> tuple[list[MemoryRecord], int]:
+    """One honest page of memories plus the exact total (P16-LEFTOVERS).
+
+    ``list_memories`` fetches the first ``limit`` rows Chroma returns
+    and only then post-filters scope/status and sorts — fine for a
+    recent-30 glance, wrong for paging (page 2 was unreachable and a
+    filtered page could shrink). This scans matching metadata in
+    batches (documents stay in the store until the page is known),
+    post-filters, sorts newest-accessed first with an id tiebreak so
+    pages never repeat or skip, then fetches only the page's
+    documents. Returns ``([], 0)`` on store failure, like the list.
+    """
+    try:
+        col = _get_collection()
+        where = _memory_where(kind, user_id, include_installation,
+                              exclude_chat_ids)
+        metas: list[tuple[str, dict]] = []
+        batch = 500
+        start = 0
+        while True:
+            result = col.get(where=where, limit=batch, offset=start,
+                             include=["metadatas"])
+            ids = result.get("ids") or []
+            if not ids:
+                break
+            metas.extend(zip(ids, result.get("metadatas") or [],
+                             strict=True))
+            if len(ids) < batch:
+                break
+            start += batch
+        # Metadata-only records carry every post-filter/sort field;
+        # content is filled in for the page below.
+        records = [MemoryRecord.from_chroma(mid, "", meta)
+                   for mid, meta in metas]
+        if scope is not None:
+            records = [r for r in records if r.scope == clean_scope(scope)]
+        if project_id is not None:
+            records = [r for r in records if r.project_id == project_id]
+        if status is not None:
+            records = [r for r in records
+                       if r.status == clean_status(status)]
+        records.sort(key=lambda r: (r.last_accessed, r.id), reverse=True)
+        total = len(records)
+        page = records[offset:offset + limit]
+        if page:
+            docs = col.get(ids=[r.id for r in page],
+                           include=["documents", "metadatas"])
+            by_id = {r.id: r for r in _memory_records(docs)}
+            # A record deleted mid-scan simply drops from the page.
+            page = [by_id[r.id] for r in page if r.id in by_id]
+        return page, total
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("list_memories_page failed: %s", exc)
+        return [], 0
 
 
 async def claim_memory(memory_id: str, user_id: str) -> MemoryRecord | None:
@@ -268,6 +435,7 @@ async def claim_memory(memory_id: str, user_id: str) -> MemoryRecord | None:
             return record
         record.user_id = user_id
         _get_collection().update(ids=[record.id], metadatas=[record.to_metadata()])
+        _bump_mutation_version()
         return record
     except Exception as exc:  # noqa: BLE001
         logger.warning("claim_memory failed: %s", exc)
@@ -316,6 +484,7 @@ async def touch_memory(record: MemoryRecord) -> None:
         record.access_count += 1
         record.last_accessed = datetime.now(UTC)
         _get_collection().update(ids=[record.id], metadatas=[record.to_metadata()])
+        _bump_mutation_version()
     except Exception as exc:  # noqa: BLE001
         logger.debug("touch_memory failed: %s", exc)
 
@@ -385,6 +554,7 @@ async def flush_pending_touches() -> int:
     try:
         _get_collection().update(
             ids=list(pending), metadatas=list(pending.values()))
+        _bump_mutation_version()
         return len(pending)
     except Exception as exc:  # noqa: BLE001 — best-effort signal
         logger.debug("flush_pending_touches failed: %s", exc)
@@ -397,6 +567,13 @@ async def update_memory(
     importance: float | None = None,
     room: str | None = None,
     drawer: str | None = None,
+    scope: str | None = None,
+    project_id: str | None = None,
+    kind: str | None = None,
+    chat_id: str | None = None,
+    status: str | None = None,
+    valid_from: str | None = None,
+    valid_until: str | None = None,
 ) -> MemoryRecord | None:
     """Batch 4: PATCH-style update of a Chroma record.
 
@@ -418,12 +595,34 @@ async def update_memory(
             record.room = room
         if drawer is not None:
             record.drawer = drawer
+        if scope is not None:
+            record.scope = clean_scope(scope)
+            if record.scope != "project":
+                record.project_id = ""
+        if project_id is not None and record.scope == "project":
+            record.project_id = project_id
+        if kind is not None:
+            # P14-CAPABILITY: kind is editable. Unknown kinds keep the
+            # old kind here; the route 422s them before this is called.
+            try:
+                record.kind = MemoryKind(kind)
+            except ValueError:
+                pass
+        if chat_id is not None:
+            record.chat_id = chat_id
+        if status is not None:
+            record.status = clean_status(status)
+        if valid_from is not None:
+            record.valid_from = valid_from
+        if valid_until is not None:
+            record.valid_until = valid_until
         content_update = {"documents": [record.content]} if record.content != original else {}
         _get_collection().update(
             ids=[record.id],
             metadatas=[record.to_metadata()],
             **content_update,
         )
+        _bump_mutation_version()
         return record
     except Exception as exc:  # noqa: BLE001
         logger.warning("update_memory failed: %s", exc)
@@ -437,6 +636,7 @@ async def update_importance(memory_id: str, importance: float) -> bool:
             return False
         record.importance = max(0.0, min(1.0, importance))
         _get_collection().update(ids=[record.id], metadatas=[record.to_metadata()])
+        _bump_mutation_version()
         return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("update_importance failed: %s", exc)
@@ -457,7 +657,22 @@ async def memory_stats(
             where = {"$and": [*filters, by_kind_filter]} if filters else by_kind_filter
             got = col.get(where=where, include=[])
             by_kind[kind.value] = len(got.get("ids") or [])
-        return {"total": sum(by_kind.values()) if filters else col.count(), "by_kind": by_kind}
+        total = sum(by_kind.values()) if filters else col.count()
+        by_scope: dict[str, int] = {}
+        by_status: dict[str, int] = {}
+        try:
+            where_all = {"$and": filters} if len(filters) > 1 else filters[0] if filters else None
+            metas = col.get(where=where_all, include=["metadatas"]).get("metadatas") or []
+            for meta in metas:
+                meta = meta or {}
+                sc = clean_scope(meta.get("scope", "personal"))
+                st = clean_status(meta.get("status", "active"))
+                by_scope[sc] = by_scope.get(sc, 0) + 1
+                by_status[st] = by_status.get(st, 0) + 1
+        except Exception:  # noqa: BLE001 — stats extras are best-effort
+            pass
+        return {"total": total, "by_kind": by_kind,
+                "by_scope": by_scope, "by_status": by_status}
     except Exception as exc:  # noqa: BLE001
         logger.warning("memory_stats failed: %s", exc)
         return {"total": 0, "by_kind": {k.value: 0 for k in MemoryKind}}
@@ -484,6 +699,7 @@ async def store_memory(chat_id: str, summary: str, key_topics: list[str], user_i
         meta["topics"] = ",".join(key_topics)[:500]
         col = _get_collection()
         col.upsert(documents=[record.content], ids=[record.id], metadatas=[meta])
+        _bump_mutation_version()
         return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("store_memory failed: %s", exc)

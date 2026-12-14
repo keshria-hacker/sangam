@@ -16,10 +16,13 @@ from fastapi.responses import JSONResponse
 
 # --- Structured Logging (loguru) ---
 from loguru import logger
-from starlette.middleware.base import BaseHTTPMiddleware
 
 from .api import public_router
 from .api import router as api_router
+from .api_routes.agent_mcp_routes import mcp_router
+from .api_routes.gateway_v1_routes import GeminiError, gemini_router, gateway_router, ollama_router
+from .anthropic_messages import AnthropicError
+from .gateway import GatewayError
 from .auth import bind_tool_owner, get_current_user, verify_csrf
 from .auth import router as auth_router
 from .config import APP_VERSION, BASE_DIR, settings
@@ -29,13 +32,20 @@ from .ratelimit import RateLimitMiddleware
 from .security import EncryptionError
 from .skills.api_skills import router as skills_router
 
-# Configure loguru for production-ready structured logs
+# Configure loguru for production-ready structured logs.
+# P9-PERF: enqueue=True moves formatting + sink I/O to loguru's
+# writer thread. Synchronous sinks put two formatted INFO lines
+# (stdout colourised + file) on every request's critical path —
+# measured ~10-16 ms CPU/request on the Phase 9 VM, the single
+# largest per-request cost in the stack. Log content, levels,
+# rotation and redaction are unchanged; only who formats changes.
 logger.remove()
 logger.add(
     sys.stdout,
     format="<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>",
     level="INFO",
     colorize=True,
+    enqueue=True,
 )
 # Also log to file with rotation for persistence
 logger.add(
@@ -45,6 +55,7 @@ logger.add(
     compression="gz",
     format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {name}:{function}:{line} - {message}",
     level="DEBUG",
+    enqueue=True,
 )
 
 # SG-0543/SG-0582 (decision D-S2): redact secrets + machine-pattern PII at
@@ -89,10 +100,10 @@ def _record_skipped_extension(name: str, exc: BaseException) -> None:
 
 async def _probe_ollama_status() -> str:
     """One Ollama reachability probe; returns the /health status string."""
-    import httpx
+    from .http_client import async_client
 
     try:
-        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
             resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
             return "connected" if resp.status_code == 200 else f"http_{resp.status_code}"
     except Exception:
@@ -113,16 +124,18 @@ async def _ollama_status_refresher() -> None:
 
 
 def _warm_included_routers(app: FastAPI) -> int:
-    """OPT-3 (D-OPT3-2): warm FastAPI's lazy router materialisation.
+    """OPT-3 (D-OPT3-2) / P4-E4 (D-P4-E4-1): warm FastAPI's lazy router materialisation.
 
     FastAPI 0.141.1 keeps ``include_router`` results lazy: the first
     request to ANY route materialises all 8 included routers (~580
     routes — dependency analysis + pydantic TypeAdapters, ~1.8 s).
-    Calling ``effective_candidates()`` here, in lifespan, pays that
-    cost once at startup instead of stalling the first user request.
-    Spawn-to-first-/health total is unchanged by placement (verified by
-    measurement); the win is that the first request and the readiness
-    probe answer fast once serving starts. Best-effort and version
+    Calling ``effective_candidates()`` pays that cost once instead of
+    stalling the first user request. D-P4-E4-1: lifespan starts this
+    in a background thread instead of blocking on it, and ``/health``
+    is registered before the included routers, so the readiness probe
+    answers before the warm-up finishes; a first API request that
+    lands early still works (FastAPI serialises the on-demand build
+    behind its per-router lock). Best-effort and version
     tolerant: if a future FastAPI drops these internals, startup
     proceeds and the first request pays the cost as before.
     """
@@ -140,16 +153,104 @@ def _warm_included_routers(app: FastAPI) -> int:
     return warmed
 
 
-class RequestLoggingMiddleware(BaseHTTPMiddleware):
-    """Log every request/response with timing and request ID for traceability."""
+class RequestLoggingMiddleware:
+    """Log every request/response with timing and request ID for traceability.
+
+    P9-PERF: pure ASGI (was BaseHTTPMiddleware, whose task group +
+    memory streams buffered every streaming body — SSE included —
+    and cost ~1 ms CPU/request/layer on the Phase 9 VM). Log lines,
+    headers and the 500 envelope are unchanged; ``X-Process-Time``
+    now measures to response start instead of to the buffered
+    response object. ``dispatch`` remains for direct unit tests.
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_id = (scope.get("state") or {}).get(
+            "request_id") or uuid.uuid4().hex[:12]
+        method = scope.get("method", "")
+        path = scope.get("path", "")
+        client = (scope.get("client") or ("unknown",))[0]
+        start_time = time.perf_counter()
+        # P9-PERF: started at DEBUG (file sink only). The completed
+        # line carries every field plus status/duration; two INFO
+        # lines per request doubled log formatting + I/O for no
+        # extra signal except hung-request forensics, which the
+        # DEBUG file line preserves.
+        logger.debug(
+            "Request started | method={method} path={path} request_id={request_id} client={client}",
+            method=method, path=path, request_id=request_id, client=client,
+        )
+        started = False
+
+        async def send_with_headers(message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                process_time = time.perf_counter() - start_time
+                logger.info(
+                    "Request completed | method={method} path={path} request_id={request_id} status={status} duration_ms={duration_ms:.2f}",
+                    method=method, path=path, request_id=request_id,
+                    status=message["status"],
+                    duration_ms=process_time * 1000,
+                )
+                headers = [
+                    (k, v) for k, v in message.get("headers", [])
+                    if k.lower() not in (
+                        b"x-request-id", b"x-process-time",
+                        b"x-content-type-options", b"x-xss-protection")
+                ]
+                present = {k.lower() for k, _v in headers}
+                headers += [
+                    (b"x-request-id", request_id.encode("latin-1")),
+                    (b"x-process-time", f"{process_time:.4f}".encode()),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-xss-protection", b"1; mode=block"),
+                ]
+                if b"x-frame-options" not in present:
+                    headers.append((b"x-frame-options", b"DENY"))
+                if b"referrer-policy" not in present:
+                    headers.append(
+                        (b"referrer-policy", b"strict-origin-when-cross-origin"))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_headers)
+        except Exception:
+            process_time = time.perf_counter() - start_time
+            logger.exception(
+                "Request failed | method={method} path={path} request_id={request_id} duration_ms={duration_ms:.2f}",
+                method=method, path=path, request_id=request_id,
+                duration_ms=process_time * 1000,
+            )
+            if started:
+                raise
+            # D-STAB7-2: the 500 body comes from the single error
+            # constructor (http_error_body), like every other error
+            # body — the legacy "detail" key plus the pinned envelope,
+            # with request_id/correlation_id as documented aliases.
+            from .contracts import http_error_body
+
+            response = JSONResponse(
+                status_code=500,
+                content=http_error_body(500, "Internal server error",
+                                        correlation_id=request_id),
+            )
+            await response(scope, receive, send)
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         # Use request ID from RequestIDMiddleware (already in request.state)
         request_id = getattr(request.state, "request_id", uuid.uuid4().hex[:12])
         start_time = time.perf_counter()
 
-        # Log incoming request
-        logger.info(
+        # Log incoming request (DEBUG: see __call__)
+        logger.debug(
             "Request started | method={method} path={path} request_id={request_id} client={client}",
             method=request.method,
             path=request.url.path,
@@ -196,6 +297,27 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
+
+
+_FRONTEND_DIR = BASE_DIR / "frontend"
+
+
+def _frontend_file_response(rel_path: str, request: Request | None = None):
+    """Serve one frontend file (or the SPA index) — P7-2b same-origin.
+
+    Delegates to frontend_static (shared with LanGateMiddleware's
+    fast path, P9-PERF gzip); a missing asset is an honest 404."""
+    from .frontend_static import static_file_response
+
+    response = static_file_response(
+        rel_path,
+        accept_encoding=request.headers.get("accept-encoding") if request else None,
+        if_none_match=request.headers.get("if-none-match") if request else None,
+        query_string=request.url.query if request else "",
+    )
+    if response is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return response
 
 
 def create_app() -> FastAPI:
@@ -337,6 +459,14 @@ def create_app() -> FastAPI:
                 if configs:
                     connected = await setup_mcp_servers(configs)
                     logger.info(f"MCP servers connected: {connected}")
+                # P8-BIG-1: reconnect catalogue servers the user
+                # approved+enabled in Library › MCP Servers.
+                from .database import AsyncSessionLocal
+                from .mcp_catalogue import reconnect_enabled
+                async with AsyncSessionLocal() as _mcp_db:
+                    _cat = await reconnect_enabled(_mcp_db)
+                if _cat:
+                    logger.info(f"MCP catalogue servers reconnected: {_cat}")
             except Exception as exc:  # noqa: BLE001
                 logger.warning(f"MCP setup skipped: {exc}")
         # Phase 3: workflow scheduler loop (opt-in via env, off in tests).
@@ -345,6 +475,16 @@ def create_app() -> FastAPI:
         from .workflows import start_workflow_scheduler
 
         _scheduler_task = _asyncio.create_task(start_workflow_scheduler())
+        # P3-3: run-trigger scheduler loop (opt-in via
+        # SANGAM_RUN_TRIGGERS=1, off by default — no silent scheduled
+        # runs). Best-effort — startup never fails on it.
+        try:
+            from .run_guardrails import start_run_trigger_scheduler
+
+            _trigger_task = _asyncio.create_task(start_run_trigger_scheduler())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Run-trigger scheduler skipped: {exc}")
+            _trigger_task = None
         # Workflow runs (D-WF-5, SG-0636): runs left ``running`` when the
         # process died are marked ``interrupted`` with their checkpoint
         # preserved for resume. Best-effort — startup never fails on it.
@@ -356,18 +496,84 @@ def create_app() -> FastAPI:
                 logger.info("Marked %d workflow run(s) interrupted on startup", _interrupted)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Workflow interruption reconciliation skipped: {exc}")
-        # OPT-3 (D-OPT3-2): warm FastAPI's lazy router materialisation so
-        # the first request after startup does not stall ~2 s building
-        # route dependants. Best-effort — startup never fails on it.
+        # P3-3: agent runs left ``running`` when the process died are
+        # marked ``interrupted`` the same way (run_history), with
+        # their checkpointed steps kept for review / resume.
+        # Best-effort — startup never fails on it.
         try:
-            _warmed = _warm_included_routers(app)
-            if _warmed:
-                logger.info("Included routers warmed: %d", _warmed)
+            from .run_history import reconcile_interrupted_agent_runs
+
+            _interrupted_agents = await reconcile_interrupted_agent_runs()
+            if _interrupted_agents:
+                logger.info("Marked %d agent run(s) interrupted on startup", _interrupted_agents)
         except Exception as exc:  # noqa: BLE001
-            logger.debug(f"Router warm-up skipped: {exc}")
+            logger.warning(f"Agent-run interruption reconciliation skipped: {exc}")
+        # P3-21: durable tasks left ``claimed`` when the process died
+        # are returned to ``queued`` the same way (durable_tasks),
+        # with their checkpointed state kept — a document task resumes
+        # from its saved sections, never from scratch. Claims newer
+        # than the staleness window are left alone, so a live worker's
+        # fresh claim is never stolen. Best-effort — startup never
+        # fails on it.
+        try:
+            from .durable_tasks import reconcile_stale_tasks
+
+            _stale_tasks = await reconcile_stale_tasks()
+            if _stale_tasks:
+                logger.info("Re-queued %d durable task(s) interrupted on startup",
+                            _stale_tasks)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Durable-task reconciliation skipped: {exc}")
+        # Phase 3 P3-16: crews left running by a crash are marked
+        # interrupted the same way, with their worktrees listed as
+        # orphaned (never auto-deleted at boot). Best-effort.
+        try:
+            from .crew import reconcile_interrupted_crews
+
+            _interrupted_crews = await reconcile_interrupted_crews()
+            if _interrupted_crews:
+                logger.info("Marked %d crew run(s) interrupted on startup", _interrupted_crews)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Crew interruption reconciliation skipped: {exc}")
+        # OPT-3 (D-OPT3-2) / P4-E4 (D-P4-E4-1): warm FastAPI's lazy
+        # router materialisation in a BACKGROUND thread so the
+        # readiness probe (and serving) is not blocked on the ~2 s
+        # build — the first API request still works if it lands early
+        # (FastAPI serialises the on-demand build behind its lock).
+        # Best-effort — startup never fails on it. Kept on app.state
+        # so the task is not garbage-collected mid-flight.
+        def _warm_in_background() -> None:
+            try:
+                _warmed = _warm_included_routers(app)
+                if _warmed:
+                    logger.info("Included routers warmed: %d", _warmed)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug(f"Router warm-up skipped: {exc}")
+
+        app.state.router_warm_task = _asyncio.create_task(
+            _asyncio.to_thread(_warm_in_background)
+        )
+        # P7-8: calendar reminder + subscription-refresh loop
+        # (minutely; off in TEST_MODE, where tests drive it directly).
+        try:
+            from .calendar_events import start_calendar_reminder_loop
+            _calendar_task = _asyncio.create_task(start_calendar_reminder_loop())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Calendar reminder loop skipped: {exc}")
+            _calendar_task = None
         # OPT-3 (D-OPT3-3): background Ollama status refresher — /health
         # serves the cached value and never blocks on the probe.
         _ollama_task = _asyncio.create_task(_ollama_status_refresher())
+        # P3-76 (D-P3-76-1): watched-folder auto-poll. Per-source
+        # opt-in interval (default off); the loop only syncs sources
+        # the user set an interval on.
+        try:
+            from .kb_sync import start_watched_folder_poller
+
+            _watched_task = _asyncio.create_task(start_watched_folder_poller())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Watched-folder poller skipped: {exc}")
+            _watched_task = None
         # OPT-1 (D-OPT1-4): warm the code graph in the background so
         # the first user request after a restart usually finds a ready
         # graph. Best-effort daemon thread — never delays or fails
@@ -384,7 +590,13 @@ def create_app() -> FastAPI:
         logger.info("Application startup complete")
         yield
         _scheduler_task.cancel()
+        if _trigger_task is not None:  # P3-3 run-trigger scheduler
+            _trigger_task.cancel()
+        if _calendar_task is not None:
+            _calendar_task.cancel()
         _ollama_task.cancel()
+        if _watched_task is not None:
+            _watched_task.cancel()
         # Cleanup auto-started Ollama process (if any)
         from .llm import _cleanup_ollama
         _cleanup_ollama()
@@ -399,6 +611,12 @@ def create_app() -> FastAPI:
             logger.warning(f"MCP shutdown skipped: {exc}")
         logger.info("Application shutdown")
 
+    # P9-PERF: exact-match route cache (see route_match_cache.py).
+    # Guarded/idempotent; stock matching if FastAPI internals move.
+    from .route_match_cache import install_route_match_cache
+
+    install_route_match_cache()
+
     app = FastAPI(
         title=settings.APP_NAME,
         debug=settings.DEBUG,
@@ -410,40 +628,77 @@ def create_app() -> FastAPI:
     ]
 
     # Add security headers (applied to every response)
-    class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-        async def dispatch(self, request: Request, call_next: Callable) -> Response:
-            response = await call_next(request)
+    class SecurityHeadersMiddleware:
+        """P9-PERF: pure ASGI (was BaseHTTPMiddleware); same headers.
 
-            # Content Security Policy - strict but allows inline scripts/styles for SPA
-            # 'unsafe-eval' needed for some JS frameworks; 'unsafe-inline' for inline event handlers/styles
-            response.headers.setdefault("Content-Security-Policy", (
-                "default-src 'self'; "
-                "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; "
-                "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
-                "img-src 'self' data: blob:; "
-                "font-src 'self' data:; "
-                "connect-src " + _csp_connect + "; "
-                "object-src 'none'; "
-                "frame-ancestors 'none'; "
-                "base-uri 'self'; "
-                "form-action 'self'"
-            ))
+        The CSP string is built once at app creation instead of on
+        every response. ``setdefault`` headers are only added when
+        absent; forced headers replace any existing value, exactly
+        as the ``response.headers[...] = ...`` assignments did.
+        """
 
-            # Additional security headers
-            response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers.setdefault("X-Frame-Options", "DENY")
-            response.headers["X-XSS-Protection"] = "1; mode=block"
-            response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-            response.headers["Permissions-Policy"] = (
-                "accelerometer=(), camera=(), geolocation=(), gyroscope=(), "
-                "magnetometer=(), microphone=(), payment=(), usb=()"
-            )
+        _CSP = (
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; "
+            "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+            "img-src 'self' data: blob:; "
+            "font-src 'self' data:; "
+            "connect-src " + _csp_connect + "; "
+            "object-src 'none'; "
+            "frame-ancestors 'none'; "
+            "base-uri 'self'; "
+            "form-action 'self'"
+        ).encode("latin-1")
 
-            # HSTS - only in production
-            if settings.ENV == "production":
-                response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
+        def __init__(self, app) -> None:
+            self.app = app
 
-            return response
+        async def __call__(self, scope, receive, send) -> None:
+            if scope["type"] != "http":
+                await self.app(scope, receive, send)
+                return
+
+            async def send_with_headers(message) -> None:
+                if message["type"] == "http.response.start":
+                    forced = {
+                        b"x-content-type-options": b"nosniff",
+                        b"x-xss-protection": b"1; mode=block",
+                        b"permissions-policy": (
+                            b"accelerometer=(), camera=(), geolocation=(self), "
+                            b"gyroscope=(), magnetometer=(), microphone=(), "
+                            b"payment=(), usb=()"),
+                    }
+                    # HSTS - only in production
+                    if settings.ENV == "production":
+                        forced[b"strict-transport-security"] = (
+                            b"max-age=31536000; includeSubDomains; preload")
+                    headers = [
+                        (k, v) for k, v in message.get("headers", [])
+                        if k.lower() not in forced
+                    ]
+                    present = {k.lower() for k, _v in headers}
+                    headers += list(forced.items())
+                    if b"content-security-policy" not in present:
+                        headers.append((b"content-security-policy", self._CSP))
+                    if b"x-frame-options" not in present:
+                        headers.append((b"x-frame-options", b"DENY"))
+                    if b"referrer-policy" not in present:
+                        headers.append(
+                            (b"referrer-policy",
+                             b"strict-origin-when-cross-origin"))
+                    message = {**message, "headers": headers}
+                await send(message)
+
+            await self.app(scope, receive, send_with_headers)
+
+    # P14-STRESS global request-body cap (innermost, so logging /
+    # request-id / security headers wrap its honest 413s): ordinary
+    # routes 8 MiB, recorded large tier (imports/chat/gateway/
+    # office content) 40 MiB, multipart uploads MAX_UPLOAD_SIZE_MB
+    # + overhead. See backend/middleware/body_limit.py.
+    from .middleware.body_limit import BodyLimitMiddleware
+
+    app.add_middleware(BodyLimitMiddleware)
 
     # Request logging middleware (innermost - runs SECOND on request, after request_id is set)
     app.add_middleware(RequestLoggingMiddleware)
@@ -466,6 +721,23 @@ def create_app() -> FastAPI:
         expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-History-Cursor", "Content-Disposition"],
     )
 
+    # P5-B: gzip JSON responses (chat list/history are 22-150 KB
+    # uncompressed). Selective by construction — only application/json
+    # is touched, SSE passes through byte-for-byte, streaming JSON is
+    # compressed incrementally; see backend/middleware/json_gzip.py.
+    from .middleware.json_gzip import JsonGzipMiddleware
+
+    app.add_middleware(JsonGzipMiddleware)
+
+    # P7-2b LanGate (fail-closed): non-loopback requests are 403
+    # unless the single user's LAN_ENABLED is on (and TLS when
+    # LAN_REQUIRE_TLS is on). Loopback — the laptop itself — is
+    # always exempt. Added late so it wraps the stack: a dark LAN
+    # surface should not even reach logging/CSRF/routing.
+    from .lan_pairing import LanGateMiddleware
+
+    app.add_middleware(LanGateMiddleware)
+
     # SG-0590 (D-CQ-2): every HTTP error carries the pinned envelope.
     # FastAPI's default handler returns only {"detail": ...}; this central
     # handler covers all 766 HTTPException raise sites at once (plus
@@ -474,6 +746,20 @@ def create_app() -> FastAPI:
     # keep working and new clients can rely on error.code +
     # correlation_id. The 500 path in RequestLoggingMiddleware already
     # returns this shape and is unchanged.
+    @app.exception_handler(GatewayError)
+    async def gateway_error_handler(request: Request, exc: GatewayError):
+        # P7-4: /v1 errors are OpenAI-shaped for external tools.
+        return JSONResponse(status_code=exc.status, content=exc.body())
+
+    @app.exception_handler(AnthropicError)
+    async def anthropic_error_handler(request: Request, exc: AnthropicError):
+        # P8-EXT-1: /v1/messages errors are Anthropic-shaped.
+        return JSONResponse(status_code=exc.status, content=exc.body())
+
+    @app.exception_handler(GeminiError)
+    async def gemini_error_handler(request: Request, exc: GeminiError):
+        return JSONResponse(status_code=exc.status, content=exc.body())
+
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
         from .contracts import correlation_id_for, http_error_body
@@ -532,40 +818,41 @@ def create_app() -> FastAPI:
                                     correlation_id=correlation_id_for(request)),
         )
 
-    # Add CSRF validation middleware (after CORS, before protected routes)
-    @app.middleware("http")
-    async def csrf_middleware(request: Request, call_next):
-        try:
-            await verify_csrf(request)
-        except HTTPException as exc:
-            from .contracts import correlation_id_for, http_error_body
+    # Add CSRF validation middleware (after CORS, before protected routes).
+    # P9-PERF: pure ASGI (was @app.middleware("http") = BaseHTTPMiddleware).
+    # verify_csrf reads only method/path/headers/cookies, so a
+    # body-less Request(scope) is exact; stack position is unchanged.
+    class CsrfMiddleware:
+        def __init__(self, app) -> None:
+            self.app = app
 
-            return JSONResponse(
-                status_code=exc.status_code,
-                content=http_error_body(exc.status_code, exc.detail,
-                                        correlation_id=correlation_id_for(request)),
-            )
-        return await call_next(request)
+        async def __call__(self, scope, receive, send) -> None:
+            if scope["type"] != "http":
+                await self.app(scope, receive, send)
+                return
+            request = Request(scope)
+            try:
+                await verify_csrf(request)
+            except HTTPException as exc:
+                from .contracts import correlation_id_for, http_error_body
+
+                response = JSONResponse(
+                    status_code=exc.status_code,
+                    content=http_error_body(
+                        exc.status_code, exc.detail,
+                        correlation_id=correlation_id_for(request)),
+                )
+                await response(scope, receive, send)
+                return
+            await self.app(scope, receive, send)
+
+    app.add_middleware(CsrfMiddleware)
 
 
-    # Public endpoints first (no auth required)
-    app.include_router(public_router, prefix=settings.API_PREFIX)
-    app.include_router(auth_router, prefix=settings.API_PREFIX)
-    # Protected endpoints (require valid Bearer token)
-    app.include_router(api_router, prefix=settings.API_PREFIX, dependencies=[Depends(bind_tool_owner)])
-    app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depends(get_current_user)])
-
-    # Foundation F6: versioned API aliases. /api/v1/* mirrors /api/* so future
-    # breaking changes can ship under /api/v2 while clients migrate.
-    # Mock-safe: when settings is a test double (MagicMock), degrade to the
-    # default version instead of leaking mock objects into route prefixes.
-    _api_version = getattr(settings, "API_VERSION", "v1")
-    api_v1 = f"/api/{_api_version if isinstance(_api_version, str) and _api_version.strip() and not _api_version.startswith('<') else 'v1'}"
-    app.include_router(public_router, prefix=api_v1)
-    app.include_router(auth_router, prefix=api_v1)
-    app.include_router(api_router, prefix=api_v1, dependencies=[Depends(bind_tool_owner)])
-    app.include_router(skills_router, prefix=api_v1, dependencies=[Depends(get_current_user)])
-
+    # D-P4-E4-1: /health and / are registered BEFORE the included
+    # routers, so the readiness probe matches without walking
+    # (and materialising) any included router — the probe stays
+    # fast while the router warm-up runs in the background.
     # --- Enhanced Health Endpoint ---
     @app.get("/health")
     async def health_check():
@@ -644,8 +931,69 @@ def create_app() -> FastAPI:
 
 
     @app.get("/")
-    async def root():
+    async def root(request: Request):
+        # P7-2b: the backend serves the frontend same-origin (the
+        # phone opens http://<lan-ip>:8001/). Browsers get the SPA;
+        # API clients (Accept without text/html) keep the JSON info.
+        if "text/html" in (request.headers.get("accept") or ""):
+            return _frontend_file_response("index.html", request)
         return {"app": settings.APP_NAME, "status": "running", "docs": "/docs"}
+
+    # Public endpoints first (no auth required)
+    app.include_router(public_router, prefix=settings.API_PREFIX)
+    app.include_router(auth_router, prefix=settings.API_PREFIX)
+    # Protected endpoints (require valid Bearer token)
+    app.include_router(api_router, prefix=settings.API_PREFIX, dependencies=[Depends(bind_tool_owner)])
+    app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depends(get_current_user)])
+    # P3-33: per-agent MCP server. Mounted WITHOUT an /api prefix on
+    # purpose — it is a protocol endpoint for MCP clients, not part of
+    # the REST API surface, so the /api route table (§13.2) and its
+    # drift pin are unaffected. Same auth as the API (bind_tool_owner
+    # implies get_current_user); no anonymous access.
+    app.include_router(mcp_router, dependencies=[Depends(bind_tool_owner)])
+    # P7-4 ONE SANGAM KEY: OpenAI-compatible inbound gateway at /v1
+    # (app root, like MCP — external tools use base_url=<origin>/v1).
+    # Auth + PAT scope rules run inside gateway_user so failures leave
+    # in OpenAI shape, not the Sangam envelope.
+    app.include_router(gateway_router)
+    # P8-CONN-1: Ollama (/api/tags|chat|generate) + Gemini (/v1beta)
+    # inbound shapes on the same Sangam key; auth inside the routes.
+    app.include_router(ollama_router)
+    app.include_router(gemini_router)
+
+    # Foundation F6: versioned API aliases. /api/v1/* mirrors /api/* so future
+    # breaking changes can ship under /api/v2 while clients migrate.
+    # Mock-safe: when settings is a test double (MagicMock), degrade to the
+    # default version instead of leaking mock objects into route prefixes.
+    _api_version = getattr(settings, "API_VERSION", "v1")
+    api_v1 = f"/api/{_api_version if isinstance(_api_version, str) and _api_version.strip() and not _api_version.startswith('<') else 'v1'}"
+    app.include_router(public_router, prefix=api_v1)
+    app.include_router(auth_router, prefix=api_v1)
+    app.include_router(api_router, prefix=api_v1, dependencies=[Depends(bind_tool_owner)])
+    app.include_router(skills_router, prefix=api_v1, dependencies=[Depends(get_current_user)])
+
+    # P7-2b D1: same-origin frontend. Registered AFTER every API
+    # router so it can never shadow /api, /docs, /health or /mcp;
+    # unknown /api paths still 404 as JSON. SPA fallback serves
+    # index.html (no-store) for browser paths like /pair.
+    @app.get("/pair")
+    async def pair_page(request: Request):
+        return _frontend_file_response("index.html", request)
+
+    # Unknown /api paths are 404 JSON for every method, not 405 from
+    # the GET SPA fallback below (P7-19 surfaces milestone).
+    @app.api_route("/api/{full_path:path}",
+                   methods=["POST", "PUT", "PATCH", "DELETE"],
+                   include_in_schema=False)
+    async def api_not_found(full_path: str):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    @app.get("/{full_path:path}")
+    async def frontend_fallback(full_path: str, request: Request):
+        if full_path.startswith(("api/", "api")) and (
+                full_path == "api" or full_path.startswith("api/")):
+            raise HTTPException(status_code=404, detail="Not found")
+        return _frontend_file_response(full_path, request)
 
     return app
 

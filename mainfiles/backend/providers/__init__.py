@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator, Callable
 from time import monotonic
 from typing import Any
 
+from ..http_client import async_client
 from backend.config import settings
 
 from ..response_events import (
@@ -47,7 +48,16 @@ from .groq_models import groq_gpt_oss_slug
 from .inaccessible import (
     clear_inaccessible,
 )
-from .key_resolver import get_db_keys, get_static_env_key, list_linked_providers, resolve_api_key
+from .key_resolver import (
+    ConnectionSelection,
+    get_db_keys,
+    get_static_env_key,
+    list_linked_providers,
+    record_connection_outcome,
+    record_connection_success,
+    resolve_api_key,
+    select_connection,
+)
 from .model_discovery import (
     cleanup_ollama,
     fetch_models_from_provider,
@@ -112,10 +122,57 @@ async def load_openrouter_catalog_model(model_id: str, db: Any, user_id: str | N
     return model
 
 
+def _mock_provider_config() -> ProviderConfig:
+    """The test-only mock provider's config (extracted from
+    ``_ensure_initialized`` so the mock can be (un)registered on
+    re-evaluation, not only at the one-shot init)."""
+    return ProviderConfig(
+        provider_id="mock",
+        label="Mock",
+        local=True,
+        env_key_name="",
+        api_base="",
+        model_endpoint="",
+        auth_type="bearer",
+        json_path="data",
+        id_field="id",
+        litellm_prefix="mock/",
+    )
+
+
+def _reconcile_mock() -> None:
+    """Make the mock's registry presence follow the live env.
+
+    P4-B1 (P1-1, P3-16): ``_ensure_initialized`` sampled
+    ``mock_enabled()`` once per process, so the mock leaked across env
+    toggles in both directions — still registered after the flags were
+    unset, and never registered when they were set after init. The
+    mock is env state, not process state: register it when enabled and
+    absent, unregister it when disabled and present.
+    """
+    from .mock_provider import MockProvider, mock_enabled
+
+    if mock_enabled() and registry.get_config("mock") is None:
+        registry.register(_mock_provider_config(), MockProvider)
+    elif not mock_enabled() and registry.get_config("mock") is not None:
+        registry.unregister("mock")
+
+
+def reset_provider_registry() -> None:
+    """Test helper: drop every registration and the init flag, so the
+    next ``_ensure_initialized()`` re-reads the live env from scratch."""
+    global _init_done
+    registry.reset()
+    _init_done = False
+
+
 def _ensure_initialized() -> None:
     """Lazy initialization of provider registry."""
     global _init_done
-    if not _init_done:
+    # P4-B1 (P1-1): also re-init when the registry is empty — a bare
+    # registry.reset() must not leave the process with no providers
+    # just because the one-shot flag is already set.
+    if not _init_done or not registry.get_all_configs():
         init_provider_registry()
         # Register custom provider classes
         from .anthropic import AnthropicProvider
@@ -125,6 +182,7 @@ def _ensure_initialized() -> None:
         from .openai_compatible import (
             DeepSeekProvider,
             GroqProvider,
+            AzureProvider,
             MistralProvider,
             SmartGatewayProvider,
             OpenAIProvider,
@@ -150,6 +208,7 @@ def _ensure_initialized() -> None:
             ("mistral", MistralProvider),
             ("gemini", GeminiProvider),
             ("ollama", OllamaProvider),
+            ("azure", AzureProvider),
         ):
             _config = registry.get_config(_provider_id)
             if _config is None:  # pragma: no cover - static table always has it
@@ -170,27 +229,10 @@ def _ensure_initialized() -> None:
             ),
             SmartGatewayProvider
         )
-        # Mock provider for smoke testing — test infrastructure only.
-        # Both the test mode and fixture-provider flags must be enabled.
-        from .mock_provider import MockProvider, mock_enabled
-
-        if mock_enabled():
-            registry.register(
-                ProviderConfig(
-                    provider_id="mock",
-                    label="Mock",
-                    local=True,
-                    env_key_name="",
-                    api_base="",
-                    model_endpoint="",
-                    auth_type="bearer",
-                    json_path="data",
-                    id_field="id",
-                    litellm_prefix="mock/",
-                ),
-                MockProvider,
-            )
         _init_done = True
+    # P4-B1 (P1-1): reconcile the mock against the LIVE env on every
+    # call, not just at the one-shot init above — see _reconcile_mock.
+    _reconcile_mock()
 
 
 async def list_models(db: Any, *, incomplete: set[str] | None = None, user_id: str | None = None) -> list[ModelInfo]:
@@ -298,7 +340,7 @@ async def _provider_reachable(config: ProviderConfig, api_key: str) -> bool:
         url = str(httpx.URL(url).copy_set_param(config.query_key, api_key))
 
     try:
-        async with httpx.AsyncClient(timeout=PROVIDER_PROBE_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=PROVIDER_PROBE_TIMEOUT_SECONDS) as client:
             response = await client.get(url, headers=headers)
             response.raise_for_status()
             return True
@@ -307,9 +349,33 @@ async def _provider_reachable(config: ProviderConfig, api_key: str) -> bool:
 
 
 async def default_model_id(db: Any, *, user_id: str | None = None) -> str | None:
-    """Pick first available model (prefers Ollama)."""
+    """Pick first available model (prefers Ollama).
+
+    P3-28 (#31 open-notebook, ADAPT): a stored auto-assigned language
+    default (``provider_role_defaults``) wins when it is still in the
+    available list; otherwise the first available model is used, as
+    before. Any lookup failure falls back silently — the default must
+    never break chat.
+    """
     models = await list_models(db, user_id=user_id)
-    return models[0].id if models else None
+    if not models:
+        return None
+    if db is not None and user_id:
+        try:
+            from sqlalchemy import select as _select
+
+            from backend.models import ProviderRoleDefault
+
+            rows = (await db.execute(_select(ProviderRoleDefault).where(
+                ProviderRoleDefault.user_id == user_id,
+            ))).scalars().all()
+            available = {m.id for m in models}
+            for row in rows:
+                if row.language_model and row.language_model in available:
+                    return row.language_model
+        except Exception:  # noqa: BLE001 — fall back to first available
+            pass
+    return models[0].id
 
 
 async def _stream_with_resilience(
@@ -375,15 +441,27 @@ async def stream_completion(
     reasoning_effort: str | None = None,
     *,
     user_id: str | None = None,
+    api_key_override: str | None = None,
+    tools: list[dict] | None = None,
+    tool_choice: Any = None,
+    sampling: dict[str, Any] | None = None,
+    prompt_cache_key: str | None = None,
+    prompt_cache_system: bool = False,
 ) -> AsyncGenerator[str]:
-    """Stream completion from the appropriate provider."""
+    """Stream completion from the appropriate provider.
+
+    ``api_key_override`` is the pool connection ``llm.py`` selected
+    for this attempt (P7-5); without it the healthy pool key (or
+    env) is resolved here, model-lockout aware.
+    """
     _ensure_initialized()
 
     # Resolve which provider this model belongs to
     provider_id, litellm_id = _resolve_model(model_id)
 
     # Get API key
-    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
+    api_key = api_key_override or await resolve_api_key(
+        provider_id, db, user_id=user_id, model_id=model_id)
 
     # Get provider class
     provider_class = registry.get_provider_class(provider_id)
@@ -413,6 +491,21 @@ async def stream_completion(
         "reasoning_effort": reasoning_effort,
         "api_key": api_key,
     }
+    # P7-4 gateway pass-through: caller tools are the caller's to
+    # execute; providers that support tools forward them, the rest
+    # ignore the kwarg (their stream_completion takes **kwargs).
+    if tools:
+        _kwargs["tools"] = tools
+    if tool_choice is not None:
+        _kwargs["tool_choice"] = tool_choice
+    if sampling:
+        _kwargs["sampling"] = sampling
+    # P7-7 prompt-cache affinity: only providers with explicit support
+    # receive these (llm.py decides); the rest never see the kwargs.
+    if prompt_cache_key:
+        _kwargs["prompt_cache_key"] = prompt_cache_key
+    if prompt_cache_system:
+        _kwargs["prompt_cache_system"] = True
     async for chunk in _stream_with_resilience(
         provider_id,
         lambda _kw=_kwargs: provider.stream_completion(**_kw),
@@ -461,6 +554,79 @@ def clear_inaccessible_models() -> int:
     return clear_inaccessible()
 
 MAX_TOOL_ROUNDS = 10
+
+# P9-AGENT-LIVE chat approval gate: in chat, ordinary writes run
+# live and visibly (activity card + undo), but delete / publish /
+# spend actions wait for the user's Allow in the approval strip —
+# the same tray the agent loop uses. There is no email-send tool.
+CHAT_APPROVAL_TOOLS = frozenset({
+    "calendar_delete_event",  # delete
+    "publish_artifact",  # publish (external)
+    "speak_text", "generate_image", "render_motion_scene",  # spend
+    # P10-AGENT: every delete + turning an automation on/off
+    # (schedule/spend) waits for the same Allow. Ordinary creates/
+    # updates run live with undo; email still has no send tool.
+    "delete_note", "delete_artifact", "delete_automation",
+    "delete_life_entry", "set_automation_enabled",
+})
+
+
+async def _chat_approval(tool_call, *, db, user_id) -> bool:
+    """Wait for the user's decision on one gated chat tool call.
+
+    A stored allow_always choice skips asking; deny/timeout returns
+    False and the call never executes. Only signed-in chat is gated
+    (no user = no tray to ask in; owner-scoped handlers refuse).
+    """
+    if not user_id or tool_call.name not in CHAT_APPROVAL_TOOLS:
+        return True
+    try:
+        from backend.permission_policy import load_tool_choice
+
+        choice = await load_tool_choice(db, user_id, tool_call.name)
+        if choice == "allow_always":
+            return True
+        if choice == "deny_always":
+            # P19-AUTO-AGENT: a saved denial is a denial. Asking
+            # anyway let one Allow click override the user's stored
+            # "never" for a delete/publish/spend tool.
+            return False
+    except Exception:  # noqa: BLE001 — no stored choice readable: ask
+        pass
+    import os
+
+    from backend.agent_runtime.approval import CHANNEL
+
+    item = CHANNEL.defer("", tool_call.name, args=tool_call.arguments,
+                         call_id=tool_call.id, owner_id=user_id)
+    try:
+        from backend.run_events import publish_run_event
+
+        publish_run_event(user_id, "approvals_changed", approval_id=item.id)
+    except Exception:  # noqa: BLE001 — strip poll is the fallback
+        pass
+    try:
+        timeout = float(
+            os.environ.get("SANGAM_CHAT_APPROVAL_TIMEOUT_S", "120"))
+    except (TypeError, ValueError):
+        timeout = 120.0
+    import math
+
+    if not math.isfinite(timeout) or timeout <= 0:
+        timeout = 120.0
+    timeout = min(timeout, 3600.0)
+    waited = 0.0
+    while waited < timeout:
+        current = CHANNEL.get(item.id)
+        if current is None or current.status != "pending":
+            return bool(current and current.status == "approved")
+        await asyncio.sleep(0.25)
+        waited += 0.25
+    CHANNEL.decide(item.id, False, source="chat",
+                   reason="approval timed out", owner_id=user_id,
+                   filter_owner=True)
+    return False
+
 DEFAULT_TOOL_TIMEOUT = 30.0
 
 async def stream_response_events(
@@ -480,11 +646,17 @@ async def stream_response_events(
     ollama_details: dict | None = None,
     tool_prompt: str | None = None,
     reply_media: str | None = None,
+    api_key_override: str | None = None,
+    prompt_cache_key: str | None = None,
+    prompt_cache_system: bool = False,
 ) -> AsyncGenerator[ResponseEvent]:
     """Stream canonical Sangam response events with tool execution support."""
     _ensure_initialized()
     provider_id, litellm_id = _resolve_model(model_id)
-    api_key = await resolve_api_key(provider_id, db, user_id=user_id)
+    # P7-5: llm.py selects the pool connection per attempt and passes
+    # its key; direct callers resolve the healthy pool key here.
+    api_key = api_key_override or await resolve_api_key(
+        provider_id, db, user_id=user_id, model_id=model_id)
     provider_class = registry.get_provider_class(provider_id)
     if not provider_class:
         from .litellm_fallback import LiteLLMProvider
@@ -502,7 +674,10 @@ async def stream_response_events(
     deepseek_native = provider_id == "deepseek" and deepseek_chat_slug(litellm_id) is not None
     groq_native = provider_id == "groq" and groq_gpt_oss_slug(litellm_id) is not None
     usage_may_follow_finish = groq_native or provider_id in {"openai", "openrouter", "mistral", "deepseek"}
-    if tool_names == [] or reply_media or provider_id == "mistral" or (
+    # P9-AGENT-LIVE: no provider is excluded from tools by name —
+    # Mistral included. Capability (below) decides the path: native
+    # tool calling, or the structured fallback.
+    if tool_names == [] or reply_media or (
         deepseek_native and deepseek_wire_effort(reasoning_effort) != "none"
     ):
         allow_tools = False
@@ -550,56 +725,74 @@ async def stream_response_events(
     collected_text = ""
     collected_reasoning = ""
     tool_round = 0
+    fallback_repair_used = False  # P10-AGENT: one bounded repair round
     current_messages = messages
-    standard_tools = deepseek_native or local_tools or bool(
+    standard_tools = claude_native or deepseek_native or local_tools or bool(
         model_info and model_info.capabilities and model_info.capabilities.tools
     )
     while tool_round < MAX_TOOL_ROUNDS:
         tools = None
-        if chart_name and (
-            (claude_native and not any(message.get("content_parts") for message in current_messages))
-            or (not claude_native and standard_tools)
+        # P9-AGENT-LIVE structured fallback state for this round: a
+        # model without native tool calling gets the offered tools as
+        # a system instruction and answers with a sangam-tool
+        # directive, executed through the same executor/events.
+        fallback_tools: list[dict] | None = None
+        round_messages = current_messages
+        if chart_name and standard_tools and not (
+            claude_native and any(message.get("content_parts") for message in current_messages)
         ):
             from backend.tools.schemas import tool_definition_to_openai_function
 
             tools = [tool_definition_to_openai_function(tool) for tool in tool_registry.get_enabled()
                      if tool.name == chart_name] or None
-        elif not chart_name and not claude_native and allow_tools and standard_tools:
+        elif not chart_name and allow_tools:
             enabled_tools = [
                 tool for tool in tool_registry.get_enabled()
                 if tool.name not in CHART_MIMES
                 and (tool_names is None or tool.name in tool_names)
-                and (not (deepseek_native or provider_id in {"openrouter", "ollama"}) or tool.name == arithmetic_tool.name)
             ]
-            if enabled_tools:
-                if last_user_msg:
-                    from backend.response_intelligence import analyze_request, capability_decide
-                    try:
-                        # Retrieved documents, web results and tool output never select tools.
-                        guidance = await analyze_request(
-                            messages=[{"role": "user", "content": last_user_msg}],
-                            model_id=model_id,
-                            temperature=temperature,
-                            chat_id=None,  # Could be enhanced with actual chat_id
-                            db=db,
-                        )
-                        # Run Phase 7 capability decision
-                        decision = capability_decide(
-                            user_message=last_user_msg,
-                            enabled_tools=enabled_tools,
-                            guidance=guidance,
-                        )
-                        # Use filtered tools from capability decision
-                        from backend.tools.schemas import tool_definition_to_openai_function
-                        tools = [tool_definition_to_openai_function(t) for t in decision.filtered_tools]
-                    except Exception:
-                        tools = None
+            if enabled_tools and last_user_msg:
+                from backend.response_intelligence import analyze_request, capability_decide
+                try:
+                    # Retrieved documents, web results and tool output never select tools.
+                    guidance = await analyze_request(
+                        messages=[{"role": "user", "content": last_user_msg}],
+                        model_id=model_id,
+                        temperature=temperature,
+                        chat_id=None,  # Could be enhanced with actual chat_id
+                        db=db,
+                    )
+                    # Run Phase 7 capability decision
+                    decision = capability_decide(
+                        user_message=last_user_msg,
+                        enabled_tools=enabled_tools,
+                        guidance=guidance,
+                    )
+                    from backend.tools.schemas import tool_definition_to_openai_function
+                    offered = [tool_definition_to_openai_function(t) for t in decision.filtered_tools]
+                    if standard_tools:
+                        tools = offered or None
+                    elif decision.tool_requirement == "required" and offered:
+                        # No native tool calling: structured fallback.
+                        # Only for an explicit action request — plain
+                        # chat with a chat-only model stays plain chat.
+                        fallback_tools = offered
+                        from backend.tools.structured_fallback import fallback_instruction
+
+                        round_messages = [
+                            {"role": "system",
+                             "content": fallback_instruction(offered)},
+                            *current_messages,
+                        ]
+                except Exception:
+                    tools = None
+                    fallback_tools = None
         # Each tool round gets a fresh stream, guarded by the circuit breaker
         # and retried on retryable errors. Default-arg binding captures the
         # round's messages/tools by value for the (possibly repeated) factory.
         provider_stream = _stream_with_resilience(
             provider_id,
-            lambda _msgs=current_messages, _tools=tools: provider.stream_completion(
+            lambda _msgs=round_messages, _tools=tools: provider.stream_completion(
                 model_id=litellm_id,
                 messages=_msgs,
                 temperature=temperature,
@@ -611,6 +804,8 @@ async def stream_response_events(
                 **({"sampling": sampling} if sampling else {}),
                 **({"ollama_details": ollama_details} if provider_id == "ollama" and ollama_details is not None else {}),
                 **({"reply_media": reply_media} if reply_media else {}),
+                **({"prompt_cache_key": prompt_cache_key} if prompt_cache_key else {}),
+                **({"prompt_cache_system": True} if prompt_cache_system else {}),
             ),
             attempts=1 if reply_media else 3,
             policy="response_events_stream",
@@ -626,7 +821,8 @@ async def stream_response_events(
                     usage = chunk.usage
                 if chunk.text:
                     collected_text += chunk.text
-                    for e in builder.text_delta(chunk.text): yield e
+                    if not fallback_tools:
+                        for e in builder.text_delta(chunk.text): yield e
                 if chunk.reasoning:
                     collected_reasoning += chunk.reasoning
                     for e in builder.reasoning_delta(chunk.reasoning): yield e
@@ -687,6 +883,62 @@ async def stream_response_events(
                 yield builder.reasoning_end()
             yield builder.error(normalize_error(e, provider=provider_id, model=model_id))
             return
+        if fallback_tools and collected_text:
+            from backend.tools.structured_fallback import parse_tool_directives
+
+            offered_names = {entry["function"]["name"]
+                             for entry in fallback_tools}
+            directives, cleaned = parse_tool_directives(
+                collected_text, offered_names)
+            if directives:
+                if cleaned:
+                    for e in builder.text_delta(cleaned): yield e
+                accumulated_tool_calls = {
+                    index: {
+                        "id": f"fallback-{tool_round}-{index}",
+                        "type": "function",
+                        "function": {
+                            "name": directive["name"],
+                            "arguments": json.dumps(directive["arguments"]),
+                        },
+                    }
+                    for index, directive in enumerate(directives)
+                }
+                finish = FinishReason.TOOL
+                collected_text = cleaned
+            elif (not fallback_repair_used
+                    and tool_round < MAX_TOOL_ROUNDS - 1
+                    and "sangam-tool" in collected_text):
+                # P10-AGENT: the model tried a directive but it could
+                # not be read even after syntactic repair. Give it ONE
+                # bounded repair round with the exact format restated,
+                # instead of a dead end. The malformed block was never
+                # shown to the user (fallback text is withheld).
+                fallback_repair_used = True
+                if usage:
+                    yield builder.usage(usage)
+                current_messages = [
+                    *current_messages,
+                    {"role": "assistant", "content": collected_text},
+                    {"role": "user", "content": (
+                        "[Your sangam-tool block could not be read. "
+                        "Reply with exactly one block like:\n"
+                        "```sangam-tool\n"
+                        '{"tool": "<tool name>", "arguments": {...}}\n'
+                        "```\nValid JSON only: double quotes, no "
+                        "trailing commas, numbers unquoted, exactly "
+                        "the argument names listed.]")},
+                ]
+                collected_text = ""
+                tool_round += 1
+                continue
+            else:
+                visible = cleaned or (
+                    "I couldn't do that action with this model."
+                    if "sangam-tool" in collected_text else "")
+                if visible:
+                    for e in builder.text_delta(visible): yield e
+                collected_text = visible
         if usage:
             yield builder.usage(usage)
         if finish is not None and (finish != FinishReason.TOOL or not allow_tools):
@@ -701,29 +953,35 @@ async def stream_response_events(
                 yield builder.text_end()
             if builder._reasoning_open:
                 yield builder.reasoning_end()
+            offered_names = {entry["function"]["name"]
+                             for entry in (tools or fallback_tools or ())}
             if (finish != FinishReason.TOOL or not tools or not native_assistant_blocks or not accumulated_tool_calls
-                    or any(call.get("function", {}).get("name") != chart_name
+                    or any(call.get("function", {}).get("name") not in offered_names
                            for call in accumulated_tool_calls.values())):
                 yield builder.error(normalize_error(
-                    RuntimeError("Claude did not return a valid chart continuation"),
+                    RuntimeError("Claude did not return a valid tool continuation"),
                     provider=provider_id, model=model_id,
                 ))
                 return
         if accumulated_tool_calls:
             tool_calls_to_execute = []
-            offered_names = {entry["function"]["name"] for entry in tools or ()}
+            offered_names = {entry["function"]["name"]
+                             for entry in (tools or fallback_tools or ())}
             import json as _json
             for tc_data in accumulated_tool_calls.values():
                 if not tc_data.get("id") or not tc_data.get("function", {}).get("name"):
                     continue
                 # Parse accumulated arguments string to dict
                 args_str = tc_data["function"].get("arguments", "") or "{}"
-                try:
-                    args_dict = _json.loads(args_str)
-                except _json.JSONDecodeError:
-                    args_dict = {}
-                if not isinstance(args_dict, dict):
-                    args_dict = {}
+                # P10-AGENT: weaker models emit trailing commas /
+                # single quotes in native arguments too — parse
+                # tolerantly; unparseable stays {} and validation
+                # teaches the retry. Never a guessed value.
+                from backend.tools.structured_fallback import (
+                    parse_arguments_json,
+                )
+
+                args_dict = parse_arguments_json(args_str)
                 name = tc_data["function"]["name"]
                 if name not in offered_names:
                     continue
@@ -750,7 +1008,36 @@ async def stream_response_events(
             # they land in one group: identical behaviour, with
             # dependency-respecting execution available to callers
             # that do declare reads.
-            tool_results = await executor.execute_planned(tool_calls_to_execute)
+            # P9-AGENT-LIVE: delete/publish/spend calls wait for the
+            # user's Allow (approval strip) before executing; denied
+            # calls return an honest error result to the model.
+            # P21-AUTO-AGENT: reassemble by position, never by call
+            # id — a weaker model may reuse one id for two different
+            # calls, and keying by id returned the second result
+            # twice and lost the first (execute_planned already
+            # executes duplicates correctly and returns input order).
+            approved_calls = []
+            approved_indices = []
+            denied_results = {}
+            for _index, _call in enumerate(tool_calls_to_execute):
+                if await _chat_approval(_call, db=db, user_id=user_id):
+                    approved_calls.append(_call)
+                    approved_indices.append(_index)
+                else:
+                    from backend.tools.schemas import ToolResult as _ToolResult
+
+                    denied_results[_index] = _ToolResult(
+                        tool_call_id=_call.id, name=_call.name,
+                        content=("The user did not approve this action, "
+                                 "so it was not done."),
+                        data={"ok": False, "approved": False},
+                        error="not approved", is_error=True)
+            executed = await executor.execute_planned(approved_calls) \
+                if approved_calls else []
+            tool_results = [denied_results.get(i)
+                            for i in range(len(tool_calls_to_execute))]
+            for _index, _result in zip(approved_indices, executed):
+                tool_results[_index] = _result
             tool_results_for_model = []
             for tool_result in tool_results:
                 # SG-0378 (D-CR-7): see the chunk.tool_results site above.
@@ -765,22 +1052,46 @@ async def stream_response_events(
                                   "title": tool_result.data["title"]},
                     )
                     yield builder.event(ResponseEventType.ARTIFACT_END, metadata={"id": chart_id})
-                tool_results_for_model.append({
-                    "role": "tool", "tool_call_id": tool_result.tool_call_id, "content": tool_result.content,
-                    **({"tool_name": tool_result.name} if provider_id == "ollama" else {}),
-                    **({"is_error": tool_result.is_error} if claude_native else {}),
-                })
+                if fallback_tools:
+                    tool_results_for_model.append({
+                        "role": "user",
+                        "content": (f"[Sangam ran {tool_result.name} for you. "
+                                    f"Result: {tool_result.content}] "
+                                    "Now answer the user in plain language."),
+                    })
+                else:
+                    tool_results_for_model.append({
+                        "role": "tool", "tool_call_id": tool_result.tool_call_id, "content": tool_result.content,
+                        **({"tool_name": tool_result.name} if provider_id == "ollama" else {}),
+                        **({"is_error": tool_result.is_error} if claude_native else {}),
+                    })
             assistant_calls = [
                 {"id": tc.id, "type": "function", "function": {
                     "name": tc.name,
                     "arguments": json.dumps(tc.arguments, ensure_ascii=False)
-                    if deepseek_native or (provider_id == "openrouter" and tc.name in CHART_MIMES) else tc.arguments,
+                    if deepseek_native or provider_id == "openrouter" else tc.arguments,
                 }}
                 for tc in tool_calls_to_execute
             ]
             assistant_message = {"role": "assistant", "content": collected_text, "tool_calls": assistant_calls}
             if claude_native:
                 assistant_message["native_assistant_blocks"] = native_assistant_blocks
+            # P7-7: lossless tool-output compression for the model's
+            # copy only (opt-in) — the TOOL_RESULT events above already
+            # carried the raw output to the user, and the raw original
+            # stays retrievable behind the marker.
+            if user_id:
+                try:
+                    from backend.context_efficiency import (
+                        compress_messages,
+                        load_config,
+                    )
+
+                    if (await load_config(db, user_id)).compression:
+                        tool_results_for_model, _report = compress_messages(
+                            tool_results_for_model, user_id)
+                except Exception:  # noqa: BLE001 — compression never breaks a turn
+                    pass
             current_messages = [*current_messages, assistant_message, *tool_results_for_model]
             collected_text = ""
             tool_round += 1
@@ -820,6 +1131,10 @@ __all__ = [
     # Key resolution
     "resolve_api_key",
     "get_db_keys",
+    "select_connection",
+    "record_connection_outcome",
+    "record_connection_success",
+    "ConnectionSelection",
     # Models
     "ModelInfo",
     "ProviderConfig",
@@ -832,6 +1147,7 @@ __all__ = [
     "CircuitBreakerRegistry",
     "CircuitOpenError",
     "CircuitState",
+    "CATALOG_FETCH_TIMEOUT_SECONDS",
     # Legacy (for compatibility)
     "CURATED_MODELS",
     "MODELS",
@@ -839,7 +1155,7 @@ __all__ = [
     "_inaccessible_models",
     "cleanup_ollama",
     # Response events
-    stream_response_events,
+    "stream_response_events",
 ]
 
 

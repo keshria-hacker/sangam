@@ -210,7 +210,7 @@ def _validate(instance: Any, schema: Any, path: str, errors: list[dict[str, str]
             return  # a type mismatch makes the other keywords meaningless
 
     if "enum" in schema and not any(_canonical(instance) == _canonical(choice) for choice in schema["enum"]):
-        err(f"value is not one of the allowed enum values")
+        err("value is not one of the allowed enum values")
     if "const" in schema and _canonical(instance) != _canonical(schema["const"]):
         err("value does not equal the required constant")
 

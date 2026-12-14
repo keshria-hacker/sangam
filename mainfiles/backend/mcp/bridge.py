@@ -33,6 +33,7 @@ class MCPServerConfig:
     url: str | None = None
     env: dict[str, str] | None = field(default=None)
     enabled: bool = True
+    forward_identity: str | None = None  # opt-in label, never a credential
 
 
 def config_from_dict(d: dict) -> MCPServerConfig:
@@ -44,6 +45,7 @@ def config_from_dict(d: dict) -> MCPServerConfig:
         url=d.get("url"),
         env=d.get("env"),
         enabled=d.get("enabled", True),
+        forward_identity=d.get("forward_identity"),
     )
 
 
@@ -95,6 +97,7 @@ async def register_mcp_server(cfg: MCPServerConfig) -> int:
         args=cfg.args,
         url=cfg.url,
         env=cfg.env,
+        forward_identity=cfg.forward_identity,
     )
     await client.connect()
     tools = await client.list_tools()

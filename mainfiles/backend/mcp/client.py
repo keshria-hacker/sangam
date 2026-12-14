@@ -16,11 +16,18 @@ from asyncio.subprocess import Process
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..http_client import async_client  # P9-PERF: shared SSL context
+
 logger = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = "2024-11-05"
 CLIENT_NAME = "sangam"
 CLIENT_VERSION = "1.1"
+# P18-STRESS: asyncio's default StreamReader limit is 64 KiB per line,
+# so any tool result larger than that killed the stdio pump and every
+# pending request with it. 8 MiB covers realistic tool output while
+# still bounding a runaway server's single line.
+MAX_LINE_BYTES = 8 * 1024 * 1024
 
 
 class MCPError(Exception):
@@ -69,6 +76,7 @@ class MCPClient:
         env: dict[str, str] | None = None,
         timeout: float = 30.0,
         headers: dict[str, str] | None = None,
+        forward_identity: str | None = None,
     ):
         if (command is None) == (url is None):
             raise ValueError("Exactly one of 'command' or 'url' is required")
@@ -78,6 +86,14 @@ class MCPClient:
         self.env = env
         self.timeout = timeout
         self.headers = headers or {}
+        # P8-MISC-1 identity forwarding (opt-in): a caller-chosen
+        # label the MCP server may see (header + env + clientInfo).
+        # Never a credential, user id or email — the label is the
+        # whole identity, and only when explicitly configured.
+        self.forward_identity = (forward_identity or "").strip()[:80] or None
+        if self.forward_identity:
+            self.headers = {**self.headers,
+                            "X-Sangam-Client": self.forward_identity}
         self._proc: Process | None = None
         self._http: Any = None
         self._reader_task: asyncio.Task | None = None
@@ -103,12 +119,17 @@ class MCPClient:
             {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": CLIENT_NAME, "version": CLIENT_VERSION},
+                "clientInfo": {"name": CLIENT_NAME, "version": CLIENT_VERSION,
+                               **({"title": self.forward_identity}
+                                  if self.forward_identity else {})},
             },
         )
+        server_info = (init_result.get("serverInfo")
+                       if isinstance(init_result, dict) else None)
         logger.info(
             "MCP connected (server: %s)",
-            (init_result.get("serverInfo") or {}).get("name", "unknown"),
+            server_info.get("name", "unknown")
+            if isinstance(server_info, dict) else "unknown",
         )
         await self._notify("notifications/initialized", {})
         self._connected = True
@@ -118,12 +139,15 @@ class MCPClient:
         env = dict(os.environ)
         if self.env:
             env.update(self.env)
+        if self.forward_identity:
+            env["SANGAM_CLIENT"] = self.forward_identity
         self._proc = await asyncio.create_subprocess_exec(
             *argv,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
             env=env,
+            limit=MAX_LINE_BYTES,
         )
         self._reader_task = asyncio.create_task(self._pump_stdio())
 
@@ -132,7 +156,7 @@ class MCPClient:
             import httpx  # noqa: PLC0415 - optional dependency, imported only for HTTP transport
         except ImportError as e:
             raise MCPError("httpx is required for the HTTP/SSE MCP transport") from e
-        self._http = httpx.AsyncClient(timeout=self.timeout, headers=self.headers)
+        self._http = async_client(timeout=self.timeout, headers=self.headers)
 
     # ------------------------------------------------------------------ close
     async def close(self) -> None:
@@ -179,7 +203,10 @@ class MCPClient:
                     continue
                 try:
                     message = json.loads(line)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError):
+                    # Corrupt or absurdly nested line (P18-STRESS):
+                    # skip it; one bad line must not kill the pump
+                    # and every in-flight request with it.
                     logger.warning("Ignoring non-JSON line from MCP server: %r", line[:200])
                     continue
                 self._dispatch(message)
@@ -194,19 +221,29 @@ class MCPClient:
                     future.set_exception(MCPError("MCP server connection closed"))
             self._pending.clear()
 
-    def _dispatch(self, message: dict) -> None:
+    def _dispatch(self, message: Any) -> None:
+        # A weak/buggy server can send any JSON shape (P18-STRESS):
+        # non-object messages, unhashable ids and non-object errors
+        # are ignored or reported, never a pump-killing crash.
+        if not isinstance(message, dict):
+            logger.warning("Ignoring non-object MCP message: %r",
+                           str(message)[:200])
+            return
         msg_id = message.get("id")
-        if msg_id is None:
+        if msg_id is None or not isinstance(msg_id, (int, str)):
             return  # notification / unsolicited event; ignore
         future = self._pending.pop(msg_id, None)
         if future is None or future.done():
             return
         if "error" in message:
-            err = message["error"] or {}
+            err = message["error"]
+            if not isinstance(err, dict):
+                err = {"message": str(err) if err else "MCP error"}
             future.set_exception(
                 MCPError(
                     str(err.get("message", "MCP error")),
-                    code=err.get("code"),
+                    code=err.get("code") if isinstance(
+                        err.get("code"), int) else None,
                     data=err.get("data"),
                 )
             )
@@ -246,7 +283,16 @@ class MCPClient:
             if self._proc.stdin is None:
                 raise MCPError("MCP subprocess stdin is closed")
             self._proc.stdin.write(raw)
-            await self._proc.stdin.drain()
+            try:
+                # A server that stops reading stdin must not hang the
+                # caller forever (P18-STRESS): the request timeout
+                # covers the send as well as the wait for a reply.
+                await asyncio.wait_for(
+                    self._proc.stdin.drain(), timeout=self.timeout)
+            except TimeoutError as e:
+                raise MCPError(
+                    "MCP server stopped reading requests "
+                    f"(no drain within {self.timeout}s)") from e
         elif self._http is not None:
             response = await self._http.post(self.url, json=payload)
             try:
@@ -255,7 +301,7 @@ class MCPClient:
                 raise MCPError(f"MCP HTTP transport error: {e}") from e
             try:
                 message = response.json()
-            except ValueError as e:
+            except (ValueError, RecursionError) as e:
                 raise MCPError(f"MCP HTTP transport returned invalid JSON: {e}") from e
             self._dispatch(message)
         else:
@@ -263,15 +309,28 @@ class MCPClient:
 
     # ------------------------------------------------------------------ api
     async def list_tools(self) -> list[MCPTool]:
-        """Return the tools advertised by the server (tools/list)."""
+        """Return the tools advertised by the server (tools/list).
+
+        Garbage shapes from a weak server are an honest MCPError
+        (P18-STRESS), never an AttributeError crash; a well-formed
+        empty answer still degrades to no tools."""
         result = await self._request("tools/list", {}) or {}
+        if not isinstance(result, dict):
+            raise MCPError("MCP server returned a malformed tools/list result")
+        entries = result.get("tools") or []
+        if not isinstance(entries, list):
+            raise MCPError("MCP server returned a malformed tools/list result")
         tools = []
-        for entry in result.get("tools", []) or []:
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise MCPError(
+                    "MCP server returned a malformed tools/list result")
+            schema = entry.get("inputSchema")
             tools.append(
                 MCPTool(
-                    name=entry.get("name", ""),
-                    description=entry.get("description", "") or "",
-                    input_schema=entry.get("inputSchema") or {},
+                    name=str(entry.get("name") or ""),
+                    description=str(entry.get("description") or ""),
+                    input_schema=schema if isinstance(schema, dict) else {},
                 )
             )
         return tools
@@ -281,8 +340,13 @@ class MCPClient:
         result = (
             await self._request("tools/call", {"name": name, "arguments": arguments or {}}) or {}
         )
+        if not isinstance(result, dict):
+            raise MCPError("MCP server returned a malformed tools/call result")
+        content = result.get("content") or []
+        if not isinstance(content, list):
+            raise MCPError("MCP server returned a malformed tools/call result")
         return MCPToolResult(
-            content=result.get("content") or [],
+            content=content,
             is_error=bool(result.get("isError", False)),
         )
 

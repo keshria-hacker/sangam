@@ -79,7 +79,7 @@ def preview_ops(new_content: str, existing: list[MemoryRecord]) -> list[dict]:
 
 
 async def apply_ops(decisions: list[dict], known_ids: set[str],
-                    confirm: bool = False, *, user_id: str = "") -> dict:
+                    confirm: bool = False, *, user_id: str = "", db=None) -> dict:
     """Apply previewed decisions. Raises unless confirm=True; raises
     on any target id outside ``known_ids`` (ids are never invented).
     Returns {added, updated, deleted, skipped} ids."""
@@ -106,6 +106,12 @@ async def apply_ops(decisions: list[dict], known_ids: set[str],
         elif op == "DELETE":
             if await delete_memory(target):
                 result["deleted"].append(target)
+                if db is not None:
+                    from .entities import prune_entity_links_for_memory
+
+                    await prune_entity_links_for_memory(db, target)
         else:  # NONE or unknown op: never write
             result["skipped"].append(target)
+    if db is not None and result["deleted"]:
+        await db.commit()
     return result

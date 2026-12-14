@@ -18,13 +18,29 @@ calls a provider or invents a number:
   with ``capability_matches`` reported so the UI can show what was
   and wasn't met.
 
-The cost cap governs selection/recommendation only (D-EVAL-6): there
-is no server-side enforcement point on chat sends, and this module
-does not add one.
+The cost cap governs selection/recommendation only (D-EVAL-6).
+Enforcement on actual sends is the account budget in
+``backend/budgets.py`` (P7-3), which pre-flights both llm.py entry
+points; this module still only ranks.
+
+``select_routing_model`` (P4-B2, P2-12) is the one non-pure entry
+point: it resolves the candidate catalog and recorded performance
+for a caller, then delegates to the pure ``select_model`` /
+``select_preset`` ranking. It lived in ``api_routes.routing_routes``
+and was imported by ``api_routes.runs_routes`` (a cross-route
+import); both route modules now call it here. Validation failures
+raise ``ValueError``; the route handlers translate those to 422.
 """
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
+
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .analytics.stats import get_model_performance
 
 DEFAULT_EST_INPUT_TOKENS = 1000
 DEFAULT_EST_OUTPUT_TOKENS = 500
@@ -136,6 +152,25 @@ def _capability_matches(candidate: dict[str, Any], required: tuple[str, ...] | l
     return sum(1 for flag in required if caps.get(flag) is True)
 
 
+# P3-76 (D-P3-76-2) blind-routing policy: global signal (votes carry
+# no task), 30-day half-life decay applied by the caller when building
+# weighted wins/losses, shrinkage prior of 2 pseudo-votes at 0.5, and a
+# bounded weight — the prefer metric moves by at most 15%.
+BLIND_MAX_ADJUSTMENT = 0.15
+BLIND_PRIOR_VOTES = 2.0
+BLIND_HALF_LIFE_DAYS = 30.0
+
+
+def blind_adjustment(weighted_wins: float, weighted_losses: float) -> float:
+    """Signed adjustment in [-0.15, +0.15]: positive for a proven blind
+    winner. Shrinkage keeps one lucky vote from moving routing."""
+    total = weighted_wins + weighted_losses
+    if total <= 0:
+        return 0.0
+    win_rate = (weighted_wins + BLIND_PRIOR_VOTES * 0.5) / (total + BLIND_PRIOR_VOTES)
+    return round(BLIND_MAX_ADJUSTMENT * (2 * win_rate - 1), 6)
+
+
 def select_model(
     candidates: list[dict[str, Any]],
     stats: dict[str, dict[str, Any]] | None = None,
@@ -145,6 +180,7 @@ def select_model(
     prefer: str = "latency",
     est_input_tokens: int = DEFAULT_EST_INPUT_TOKENS,
     est_output_tokens: int = DEFAULT_EST_OUTPUT_TOKENS,
+    blind_preferences: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Pick one model from ``candidates`` by capability, latency, cost.
 
@@ -183,6 +219,10 @@ def select_model(
         stat = stats.get(model_id) or {}
         latency = stat.get("avg_duration_ms")
         latency = float(latency) if isinstance(latency, (int, float)) else None
+        blind = (blind_preferences or {}).get(model_id) or {}
+        bw = float(blind.get("weighted_wins") or 0)
+        bl = float(blind.get("weighted_losses") or 0)
+        adjustment = blind_adjustment(bw, bl)
         scored.append({
             "model": model_id,
             "estimated_cost_usd": est_cost,
@@ -190,6 +230,12 @@ def select_model(
             "runs": stat.get("runs", 0) if isinstance(stat.get("runs"), int) else 0,
             "capability_matches": _capability_matches(candidate, required),
             "context_window": _candidate_field(candidate, "context_window"),
+            # P3-76: auditable blind signal actually used in ranking.
+            "blind_win_rate": (
+                round((bw + BLIND_PRIOR_VOTES * 0.5) / (bw + bl + BLIND_PRIOR_VOTES), 4)
+                if bw + bl > 0 else None),
+            "blind_votes": int(blind.get("votes") or 0),
+            "blind_adjustment": adjustment,
         })
 
     base = {
@@ -205,6 +251,12 @@ def select_model(
         "estimate_tokens": {"input": est_input_tokens, "output": est_output_tokens},
         "excluded": excluded,
         "candidates_considered": len(scored),
+        # P3-11: the scored audit log — every considered candidate
+        # with its dimension values, in rank order (filled below).
+        # These are the same numbers the ranking itself used, so a
+        # pre-run estimate can show the choice AND its audit log
+        # without re-scoring (and without inventing a score).
+        "scores": [],
     }
     if not scored:
         base["refused"] = True
@@ -216,18 +268,24 @@ def select_model(
         return base
 
     def prefer_key(row: dict[str, Any]) -> tuple:
+        # P3-76: blind adjustment discounts latency/cost (a proven
+        # winner looks up to 15% better) and boosts context; unknown
+        # metrics stay unknown — blind votes never invent a number.
+        adj = row.get("blind_adjustment") or 0.0
         if prefer == "latency":
             latency = row["avg_duration_ms"]
-            return (latency is None, latency if latency is not None else 0)
+            return (latency is None,
+                    latency * (1 - adj) if latency is not None else 0)
         if prefer == "cost":
             cost = row["estimated_cost_usd"]
-            return (cost is None, cost if cost is not None else 0)
+            return (cost is None, cost * (1 - adj) if cost is not None else 0)
         context = row["context_window"]
         context = context if isinstance(context, int) else 0
-        return (-context,)
+        return (-(context * (1 + adj)),)
 
     scored.sort(key=lambda row: (-row["capability_matches"], prefer_key(row), row["model"]))
     best = scored[0]
+    base["scores"] = [dict(row) for row in scored]
     base.update({
         "model_id": best["model"],
         "estimated_cost_usd": best["estimated_cost_usd"],
@@ -238,6 +296,12 @@ def select_model(
             f"capabilities, preferred by {prefer}."
             if required
             else f"Best match, preferred by {prefer}."
+        ) + (
+            f" Blind preference applied ({best['blind_votes']} vote(s), "
+            f"win rate {best['blind_win_rate']}, adjustment "
+            f"{best['blind_adjustment']:+.1%})."
+            if best.get("blind_votes") and best.get("blind_adjustment")
+            else ""
         ),
     })
     return base
@@ -266,3 +330,187 @@ def select_preset(
         "preset_blurb": preset["blurb"],
     })
     return decision
+
+
+# ---------------------------------------------------------------------------
+# Routing selection service (P4-B2, P2-12): request shapes + the
+# ``POST /routing/select`` decision, moved from api_routes/routing_routes.
+# ---------------------------------------------------------------------------
+
+class RoutingCandidateIn(BaseModel):
+    id: str = Field(min_length=1)
+    name: str | None = None
+    provider: str | None = None
+    litellm_id: str | None = None
+    context_window: int | None = Field(default=None, ge=0)
+    input_price_per_token_usd: float | None = Field(default=None, ge=0)
+    output_price_per_token_usd: float | None = Field(default=None, ge=0)
+    capabilities: dict[str, Any] | None = None
+
+
+class RoutingSelectIn(BaseModel):
+    task: str | None = Field(default=None, min_length=1)
+    candidates: list[RoutingCandidateIn] | None = None
+    max_cost_usd: float | None = Field(default=None, ge=0)
+    est_input_tokens: int = Field(default=1000, ge=0, le=1_000_000)
+    est_output_tokens: int = Field(default=500, ge=0, le=1_000_000)
+    days: int = Field(default=14, ge=1, le=90)
+    # Vision batch (D-VIS-8): capability-aware routing. Required flags
+    # are validated against the ModelCapabilities flag names (422 on an
+    # unknown flag) and unioned with the preset's needs when a task is
+    # also given. The soft-score rule (D-EVAL-7) still applies: a model
+    # missing a need is ranked down, never hard-filtered.
+    required_capabilities: list[str] | None = None
+
+
+async def select_routing_model(payload: "RoutingSelectIn", db: AsyncSession, user) -> dict:
+    """Select one model by capability, recorded latency, and cost cap.
+
+    ``candidates`` may be supplied (tests / callers with a catalog in
+    hand); when omitted, the live model catalog is used. ``task`` applies
+    a named preset (coding/research/writing/learning/vision/multimodal).
+    ``required_capabilities`` (D-VIS-8) names ModelCapabilities flags the
+    model should have; they are unioned with the preset's needs when a
+    task is also given, and validated against the known flag names.
+    ``max_cost_usd`` is the caller's configured per-run cap (0/None = no
+    limit); models whose estimated cost exceeds it are excluded, and the
+    selection refuses when none remain.
+
+    Raises ``ValueError`` for an unknown task or capability flag — the
+    route handlers translate it to HTTP 422.
+    """
+    from . import llm
+    from .vision.multimodal import KNOWN_CAPABILITY_FLAGS
+
+    if payload.task is not None and payload.task not in TASK_PRESETS:
+        raise ValueError(
+            f"Unknown preset task: {payload.task!r} (expected one of {sorted(TASK_PRESETS)})"
+        )
+    required = list(payload.required_capabilities or [])
+    unknown = [flag for flag in required if flag not in KNOWN_CAPABILITY_FLAGS]
+    if unknown:
+        raise ValueError(
+            f"Unknown capability flag(s): {unknown} "
+            f"(expected one of {sorted(KNOWN_CAPABILITY_FLAGS)})"
+        )
+    if payload.candidates is not None:
+        # P7-6: virtual auto/combo/alias entries are selectors, not
+        # candidates — recommending "auto" to the auto scorer is a loop.
+        candidates = [c.model_dump() for c in payload.candidates
+                      if c.provider not in ("auto", "combo", "alias")]
+    else:
+        models = await llm.list_models(db, user_id=user.id)
+        candidates = []
+        for model in models:
+            caps = getattr(model, "capabilities", None)
+            candidates.append({
+                "id": model.id,
+                "name": getattr(model, "name", None),
+                "provider": getattr(model, "provider", None),
+                "litellm_id": getattr(model, "litellm_id", None) or model.id,
+                "context_window": getattr(model, "context_window", None),
+                "input_price_per_token_usd": getattr(model, "input_price_per_token_usd", None),
+                "output_price_per_token_usd": getattr(model, "output_price_per_token_usd", None),
+                "capabilities": caps.model_dump() if caps is not None and hasattr(caps, "model_dump") else None,
+            })
+    performance = await get_model_performance(db, user.id, days=payload.days)
+    stats = {
+        row["model"]: {
+            "avg_duration_ms": row["avg_duration_ms"],
+            "avg_cost_usd": row["avg_cost_usd"],
+            "runs": row["runs"],
+        }
+        for row in performance["models"]
+    }
+    blind_prefs = await _blind_preferences_weighted(db, user.id)
+    kwargs: dict[str, Any] = {
+        "max_cost_usd": payload.max_cost_usd,
+        "est_input_tokens": payload.est_input_tokens,
+        "est_output_tokens": payload.est_output_tokens,
+        "blind_preferences": blind_prefs,
+    }
+    if payload.task is not None:
+        if required:
+            # Union with the preset's needs (select_preset cannot take
+            # a second required_capabilities, so select_model is called
+            # directly with the union + the preset's preference).
+            preset = TASK_PRESETS[payload.task]
+            needs = list(dict.fromkeys([*preset["needs"], *required]))
+            decision = select_model(
+                candidates, stats, required_capabilities=needs,
+                prefer=preset["prefer"], **kwargs)
+            decision.update({
+                "task": payload.task,
+                "preset_label": preset["label"],
+                "preset_blurb": preset["blurb"],
+            })
+        else:
+            decision = select_preset(payload.task, candidates, stats, **kwargs)
+    else:
+        decision = select_model(candidates, stats,
+                                required_capabilities=required, **kwargs)
+    decision["performance_days"] = payload.days
+    decision["blind_preferences"] = await _blind_preferences_summary(db, user.id)
+    return decision
+
+
+async def _blind_preferences_weighted(db: AsyncSession, user_id: str) -> dict:
+    """Decayed blind win/loss weights per model (P3-76, D-P3-76-2).
+
+    30-day half-life: a vote today weighs 1, a month ago 0.5. Global
+    signal — votes carry no task field. Defensive like the summary:
+    a pre-migration database yields no signal, never a failure.
+    """
+    try:
+        from .models import BlindPreference  # noqa: PLC0415 — lazy: keeps routing importable without the ORM
+
+        rows = (await db.execute(
+            select(BlindPreference).where(BlindPreference.user_id == user_id)
+        )).scalars().all()
+    except Exception:  # noqa: BLE001 — pre-migration DB: no table yet
+        return {}
+    now = datetime.now(UTC)
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        created = row.created_at
+        age_days = 0.0
+        if created is not None:
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=UTC)
+            age_days = max(0.0, (now - created).total_seconds() / 86400)
+        weight = 0.5 ** (age_days / BLIND_HALF_LIFE_DAYS)
+        for model, key in ((row.winner_model, "weighted_wins"),
+                           (row.loser_model, "weighted_losses")):
+            slot = out.setdefault(
+                model, {"weighted_wins": 0.0, "weighted_losses": 0.0, "votes": 0})
+            slot[key] += weight
+            slot["votes"] += 1
+    return out
+
+
+async def _blind_preferences_summary(db: AsyncSession, user_id: str) -> dict:
+    """The caller's blind-pick signal, for the router (P3-35, D-P335-8).
+
+    P3-76: selection now reads the decayed signal (bounded 15%,
+    D-P3-76-2); this summary stays the human-readable top model.
+    Defensive: a database from before the blind_preferences migration
+    has no table, and that must not break routing.
+    """
+    try:
+        from .models import BlindPreference  # noqa: PLC0415 — lazy: keeps routing importable without the ORM
+
+        rows = (await db.execute(
+            select(BlindPreference).where(BlindPreference.user_id == user_id)
+        )).scalars().all()
+    except Exception:  # noqa: BLE001 — pre-migration DB: no table yet
+        return {"top_model": None, "wins": 0, "losses": 0, "total_blind_votes": 0}
+    wins: dict[str, int] = {}
+    losses: dict[str, int] = {}
+    for row in rows:
+        wins[row.winner_model] = wins.get(row.winner_model, 0) + 1
+        losses[row.loser_model] = losses.get(row.loser_model, 0) + 1
+    if not wins:
+        return {"top_model": None, "wins": 0, "losses": 0, "total_blind_votes": 0}
+    top = max(sorted(wins), key=lambda m: (wins[m], -losses.get(m, 0)))
+    return {"top_model": top, "wins": wins[top], "losses": losses.get(top, 0),
+            "total_blind_votes": len(rows)}

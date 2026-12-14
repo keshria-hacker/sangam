@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 MDNS_GROUP = "224.0.0.251"
 MDNS_PORT = 5353
 SERVICE_TYPE = "_sangam._tcp.local."
+MDNS_HOSTNAME = "sangam.local"  # P7-2b rediscovery name
 PEER_TTL_S = 120.0
 ANNOUNCE_INTERVAL_S = 20.0
 
@@ -63,7 +64,8 @@ def local_advertisement(port: int, ips: list[str] | None = None,
         "instance": instance_name(hostname),
         "port": int(port),
         "ips": list(ips or []),
-        "txt": {"version": "1", "path": "/"},
+        "txt": {"version": "1", "path": "/pair"},
+        "hostname": MDNS_HOSTNAME,
     }
 
 
@@ -114,7 +116,7 @@ def build_announcement(instance: str, port: int, ips: list[str],
                        txt: dict[str, str] | None = None) -> bytes:
     """One mDNS response packet: PTR + SRV + TXT + A records."""
     service_instance = f"{instance}.{SERVICE_TYPE}"
-    txt = txt or {"version": "1", "path": "/"}
+    txt = txt or {"version": "1", "path": "/pair"}
     txt_data = b"".join(
         bytes([len(f"{k}={v}".encode())]) + f"{k}={v}".encode()
         for k, v in sorted(txt.items()))
@@ -128,10 +130,47 @@ def build_announcement(instance: str, port: int, ips: list[str],
     for ip in ips:
         try:
             answers.append(_record(target, _TYPE_A, 120, socket.inet_aton(ip)))
+            # P7-2b: sangam.local A records in the announcement itself,
+            # so OS resolvers cache the rediscovery name.
+            answers.append(_record(MDNS_HOSTNAME + ".", _TYPE_A, 120, socket.inet_aton(ip)))
         except OSError:
             continue
     header = struct.pack(">HHHHHH", 0, 0x8400, 0, len(answers), 0, 0)
     return header + b"".join(answers)
+
+
+def build_sangam_local_response(query: bytes, ips: list[str]) -> bytes | None:
+    """Answer an mDNS A query for sangam.local (P7-2b rediscovery: a
+    paired phone whose laptop IP changed re-points by name). Returns
+    None for anything else — this is not a general responder."""
+    try:
+        if len(query) < 12 or not ips:
+            return None
+        qid, flags, qd, _an, _ns, _ar = struct.unpack(">HHHHHH", query[:12])
+        if flags & 0x8000 or qd < 1:  # response, or no question
+            return None
+        name, offset = _decode_name(query, 12)
+        if name.rstrip(".").lower() != MDNS_HOSTNAME:
+            return None
+        if offset + 4 > len(query):
+            return None
+        qtype, _qclass = struct.unpack(">HH", query[offset:offset + 4])
+        if qtype not in (_TYPE_A, 255):  # A or ANY
+            return None
+        answers = []
+        for ip in ips:
+            try:
+                answers.append(_record(MDNS_HOSTNAME + ".", _TYPE_A, 120,
+                                       socket.inet_aton(ip)))
+            except OSError:
+                continue
+        if not answers:
+            return None
+        question = query[12:offset + 4]
+        header = struct.pack(">HHHHHH", qid, 0x8400, 1, len(answers), 0, 0)
+        return header + question + b"".join(answers)
+    except (struct.error, IndexError, ValueError):
+        return None
 
 
 def parse_mdns_packet(data: bytes) -> list[dict]:
@@ -293,6 +332,14 @@ class MdnsAdvertiser:
                     continue
                 except OSError:
                     break
+                # P7-2b: answer sangam.local A queries (rediscovery).
+                response = build_sangam_local_response(data, self.ips)
+                if response is not None:
+                    try:
+                        sock.sendto(response, (MDNS_GROUP, MDNS_PORT))
+                    except OSError:
+                        pass
+                    continue
                 for obs in parse_mdns_packet(data):
                     if obs["instance"] == self.instance:
                         continue  # ignore our own announcements
@@ -369,3 +416,11 @@ def mdns_status() -> dict:
             "note": "mDNS off: LAN mode is not enabled (or discovery was never started)",
         }
     return _ADVERTISER.status()
+
+
+def stop_mdns() -> None:
+    """Stop the singleton advertiser (LAN toggled off). Idempotent."""
+    global _ADVERTISER
+    with _ADVERTISER_LOCK:
+        if _ADVERTISER is not None:
+            _ADVERTISER.stop()
