@@ -40,6 +40,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from .json_store import atomic_write_bytes
+
 __all__ = [
     "PaginationParams",
     "paginate",
@@ -544,7 +546,8 @@ class LocalArtifactStore(ArtifactStore):
     def save(self, artifact_id: str, data: bytes, content_type: str,
              owner_id: str) -> dict[str, Any]:
         path = self._path(artifact_id)
-        path.write_bytes(data)
+        # P22-PERF: atomic overwrite, never truncate-first.
+        atomic_write_bytes(path, data)
         return {"artifact_id": artifact_id, "content_type": content_type,
                 "owner_id": owner_id, "size_bytes": len(data)}
 

@@ -94,6 +94,8 @@ class HiveMessage:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "HiveMessage":
+        if not isinstance(data, dict):
+            raise ValueError("hive message is not an object")
         return cls(
             id=str(data.get("id") or _new_id("msg")),
             sender=str(data.get("sender", "")),
@@ -142,10 +144,14 @@ class Hive:
             return {}
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        except (ValueError, OSError, RecursionError):
+            # P22-PERF: corrupt store (bad JSON, non-UTF-8, deep
+            # nesting) starts empty, as the docstring promises.
+            return {}
+        if not isinstance(raw, dict):
             return {}
         out: dict[str, AgentRecord] = {}
-        for agent_id, data in (raw or {}).items():
+        for agent_id, data in raw.items():
             if isinstance(data, dict):
                 out[agent_id] = AgentRecord(id=agent_id, role=data.get("role", ""),
                                             cwd=data.get("cwd", ""), session=data.get("session", ""),
@@ -169,10 +175,18 @@ class Hive:
         adir = self.agents_dir / agent_id
         (adir / "inbox").mkdir(parents=True, exist_ok=True)
         (adir / "outbox").mkdir(parents=True, exist_ok=True)
-        (adir / "identity.md").write_text(identity or f"# {agent_id}\nRole: {role}\n",
-                                          encoding="utf-8")
-        (adir / "memory.md").write_text("", encoding="utf-8")
-        (adir / "cursor.json").write_text(json.dumps({"last_drained": None}), encoding="utf-8")
+        # P22-PERF: never truncate files already on disk — if the
+        # registry entry was lost (corrupt store starts empty),
+        # re-creating the agent must keep its memory/identity/cursor.
+        if not (adir / "identity.md").exists():
+            (adir / "identity.md").write_text(
+                identity or f"# {agent_id}\nRole: {role}\n",
+                encoding="utf-8")
+        if not (adir / "memory.md").exists():
+            (adir / "memory.md").write_text("", encoding="utf-8")
+        if not (adir / "cursor.json").exists():
+            (adir / "cursor.json").write_text(
+                json.dumps({"last_drained": None}), encoding="utf-8")
         registry[agent_id] = record
         self._save_registry(registry)
         self._log("agent.created", {"agent_id": agent_id, "role": role})
@@ -230,7 +244,7 @@ class Hive:
         for path in sorted(inbox.glob("*.json")):
             try:
                 out.append(HiveMessage.from_dict(json.loads(path.read_text(encoding="utf-8"))))
-            except (json.JSONDecodeError, OSError):
+            except (ValueError, OSError, RecursionError):
                 continue
         return out
 
@@ -242,7 +256,7 @@ class Hive:
         for path in sorted(outbox.glob("*.json")):
             try:
                 out.append(HiveMessage.from_dict(json.loads(path.read_text(encoding="utf-8"))))
-            except (json.JSONDecodeError, OSError):
+            except (ValueError, OSError, RecursionError):
                 continue
         return out
 
@@ -271,7 +285,7 @@ class Hive:
             for path in sorted(outbox.glob("*.json")):
                 try:
                     msg = HiveMessage.from_dict(json.loads(path.read_text(encoding="utf-8")))
-                except (json.JSONDecodeError, OSError):
+                except (ValueError, OSError, RecursionError):
                     continue
                 # Resolve the human alias to god BEFORE any other rule.
                 recipient = GOD_ID if msg.recipient == HUMAN_ALIAS else msg.recipient

@@ -81,6 +81,21 @@ Interleaved A/B on the shared VM (9 pairs, order alternated):
 import CPU median 3.97 s -> 3.86 s, mean 4.02 s -> 3.93 s, RSS
 unchanged (~148 MB), 3,011 param entries at full import, OpenAPI
 byte-identical (sha256 prefix ``5ce5354c``, 2,330 paths).
+
+P22-PERF adds two more measured repeats on the same surface.
+(1) The adapter key included the field alias, but pydantic drops a
+standalone field's ``alias``/``validation_alias``/
+``serialization_alias`` when building the ``TypeAdapter`` (the
+core-schema metadata is empty; title/description/examples DO reach
+it and stay in the key) — 199 of 848 adapters at full import
+differed only by alias, so those attributes are stripped from the
+key (``SANGAM_ADAPTER_ALIAS_CACHE=0`` restores the exact key). Each
+``ModelField`` keeps its own ``field_info``, so alias/default/
+OpenAPI title behaviour is unchanged. (2) ``get_path_param_names``
+re-ran its regex 3,883 times for 1,176 distinct paths during
+import; results are cached by path and returned as a fresh set, so
+caller mutation cannot leak (``SANGAM_PATH_PARAM_CACHE=0`` disables
+just this cache).
 """
 
 from __future__ import annotations
@@ -106,6 +121,7 @@ _dependant_cache: dict[Any, Any] = {}
 # Values are (default_ref, ParamDetails): holding the default keeps
 # identity-keyed entries from ever matching a recycled id.
 _param_cache: dict[Any, Any] = {}
+_path_param_cache: dict[str, frozenset] = {}
 
 
 def _freeze(value: Any) -> Any:
@@ -134,6 +150,7 @@ def cache_stats() -> dict[str, int]:
         "signatures": len(_signature_cache),
         "dependants": len(_dependant_cache),
         "params": len(_param_cache),
+        "path_params": len(_path_param_cache),
     }
 
 
@@ -156,6 +173,7 @@ def install_field_caches() -> bool:  # noqa: PLR0915 — one guarded install, re
     try:
         import fastapi.dependencies.utils as dep_utils  # noqa: PLC0415
         from fastapi import routing  # noqa: PLC0415
+        from fastapi import utils as fastapi_utils  # noqa: PLC0415
         from fastapi._compat import v2 as compat_v2  # noqa: PLC0415
 
         model_field = compat_v2.ModelField
@@ -164,11 +182,13 @@ def install_field_caches() -> bool:  # noqa: PLR0915 — one guarded install, re
         original_signature = dep_utils.get_typed_signature
         original_dependant = dep_utils.get_dependant
         original_analyze = dep_utils.analyze_param
-        get_path_param_names = dep_utils.get_path_param_names
+        original_path_params = dep_utils.get_path_param_names
         # routing imported get_dependant by name; both bindings must
         # be the same function or the cache would miss route builds.
         if routing.get_dependant is not original_dependant:
             raise AttributeError("fastapi.routing.get_dependant diverged")  # noqa: TRY301 — probe failure degrades to stock
+        if fastapi_utils.get_path_param_names is not original_path_params:
+            raise AttributeError("fastapi.utils.get_path_param_names diverged")  # noqa: TRY301 — probe failure degrades to stock
         # Probe the attributes the wrappers rely on before patching
         # anything, so a renamed internal degrades to stock FastAPI
         # instead of breaking route registration.
@@ -180,13 +200,38 @@ def install_field_caches() -> bool:  # noqa: PLR0915 — one guarded install, re
         logger.warning("field adapter cache unavailable: %s", exc)
         return False
 
+    path_param_cache_on = os.environ.get("SANGAM_PATH_PARAM_CACHE") != "0"
+
+    def cached_path_params(path: Any) -> set:
+        # Pure function of the path string; a fresh set per call, so
+        # a caller mutating its result cannot poison the cache.
+        if not path_param_cache_on or not isinstance(path, str):
+            return original_path_params(path)
+        hit = _path_param_cache.get(path)
+        if hit is None:
+            hit = frozenset(original_path_params(path))
+            if len(_path_param_cache) >= _MAX_ENTRIES:
+                _path_param_cache.clear()
+            _path_param_cache[path] = hit
+        return set(hit)
+
+    strip_alias = os.environ.get("SANGAM_ADAPTER_ALIAS_CACHE") != "0"
+
     def cached_post_init(self: Any) -> None:
         try:
-            key = (
-                self.mode,
-                _freeze(self.config),
-                _freeze(asdict(self.field_info)),
-            )
+            frozen = _freeze(asdict(self.field_info))
+            if strip_alias:
+                # P22-PERF: pydantic drops these for a standalone
+                # field (see module docstring); they cannot change
+                # the adapter, only fragment the cache.
+                frozen = tuple(
+                    (name, tuple(
+                        (attr, value) for attr, value in part
+                        if attr not in ("alias", "validation_alias",
+                                        "serialization_alias")))
+                    if name == "attributes" else (name, part)
+                    for name, part in frozen)
+            key = (self.mode, _freeze(self.config), frozen)
             hash(key)
         except Exception:  # noqa: BLE001 — unfreezable field: stock path
             original_post_init(self)
@@ -233,7 +278,7 @@ def install_field_caches() -> bool:  # noqa: PLR0915 — one guarded install, re
             key = (
                 call, name, tuple(own_oauth_scopes or ()),
                 tuple(parent_oauth_scopes or ()), use_cache, scope,
-                frozenset(get_path_param_names(path)),
+                frozenset(cached_path_params(path)),
             )
             hash(key)
         except Exception:  # noqa: BLE001 — unhashable: stock path
@@ -293,6 +338,8 @@ def install_field_caches() -> bool:  # noqa: PLR0915 — one guarded install, re
         return copy.copy(details)
 
     model_field.__post_init__ = cached_post_init  # noqa: SLF001
+    dep_utils.get_path_param_names = cached_path_params
+    fastapi_utils.get_path_param_names = cached_path_params
     dep_utils.get_typed_signature = cached_signature
     dep_utils.get_dependant = cached_dependant
     routing.get_dependant = cached_dependant
