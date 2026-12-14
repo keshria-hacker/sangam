@@ -55,11 +55,38 @@ dependant, which is never cached: ``name is None`` with
 median 4.26 s -> 4.11 s (dep2 lower in every pair), RSS unchanged,
 OpenAPI document byte-identical (sha256 prefix ``8cc34f2d`` both
 ways, 2,330 paths).
+
+P21-PERF adds a fourth cache on the same surface: parameter
+analysis (``analyze_param``). Profile (base ``fd52bdd6``):
+``analyze_param`` ran 4,312 times during ``import backend.main``
+(0.53 s CPU of a ~4.0 s median) for 3,011 distinct (name,
+annotation, default, is-path) definitions — the auth header and
+common ``limit: int = 50`` shapes rebuilt per route, each rebuild
+re-running ``create_model_field``. A ``ParamDetails`` is a pure
+function of those four inputs: scalar defaults key by (type,
+value) so ``True`` never collides with ``1``; every other default
+(``FieldInfo``, ``Depends``, mutable) keys by identity with a
+strong reference held in the entry, so an id can never be reused
+by a different object while cached, and a ``FieldInfo`` reused
+under a different name misses exactly as stock re-derives its
+alias. Hits return a shallow copy of the ``ParamDetails`` sharing
+the ``ModelField`` — the same sharing the P20 dependant cache
+already gives dependency params, and FastAPI never mutates a
+field after ``analyze_param`` builds it (its only field mutations
+are inside ``analyze_param`` itself; OpenAPI/solve read only).
+Failures are never cached: an asserting definition raises on
+every call, as stock. ``SANGAM_ANALYZE_CACHE=0`` disables just
+this cache (the master ``SANGAM_FIELD_CACHE=0`` disables all).
+Interleaved A/B on the shared VM (9 pairs, order alternated):
+import CPU median 3.97 s -> 3.86 s, mean 4.02 s -> 3.93 s, RSS
+unchanged (~148 MB), 3,011 param entries at full import, OpenAPI
+byte-identical (sha256 prefix ``5ce5354c``, 2,330 paths).
 """
 
 from __future__ import annotations
 
 import copy
+import inspect
 import logging
 import os
 from typing import Any
@@ -76,6 +103,9 @@ _installed = False
 _adapter_cache: dict[Any, Any] = {}
 _signature_cache: dict[Any, Any] = {}
 _dependant_cache: dict[Any, Any] = {}
+# Values are (default_ref, ParamDetails): holding the default keeps
+# identity-keyed entries from ever matching a recycled id.
+_param_cache: dict[Any, Any] = {}
 
 
 def _freeze(value: Any) -> Any:
@@ -103,6 +133,7 @@ def cache_stats() -> dict[str, int]:
         "adapters": len(_adapter_cache),
         "signatures": len(_signature_cache),
         "dependants": len(_dependant_cache),
+        "params": len(_param_cache),
     }
 
 
@@ -132,6 +163,7 @@ def install_field_caches() -> bool:  # noqa: PLR0915 — one guarded install, re
         asdict = compat_v2.asdict
         original_signature = dep_utils.get_typed_signature
         original_dependant = dep_utils.get_dependant
+        original_analyze = dep_utils.analyze_param
         get_path_param_names = dep_utils.get_path_param_names
         # routing imported get_dependant by name; both bindings must
         # be the same function or the cache would miss route builds.
@@ -228,10 +260,46 @@ def install_field_caches() -> bool:  # noqa: PLR0915 — one guarded install, re
         _dependant_cache[key] = copy.copy(dependant)
         return dependant
 
+    def cached_analyze(*, param_name: Any, annotation: Any,
+                       value: Any, is_path_param: Any) -> Any:
+        # Key design in the module docstring (P21-PERF). Anything
+        # unhashable (exotic annotation) takes the stock path.
+        if value is inspect.Signature.empty:
+            value_key: Any = ("empty",)
+        elif isinstance(value, float):
+            # repr keeps -0.0 distinct from 0.0 (== and hash-equal).
+            value_key = (float, repr(value))
+        elif isinstance(value, (type(None), bool, int, str)):
+            value_key = (type(value), value)
+        else:
+            value_key = ("id", id(value))
+        try:
+            key = (param_name, annotation, value_key, is_path_param)
+            hash(key)
+        except Exception:  # noqa: BLE001 — unhashable: stock path
+            return original_analyze(
+                param_name=param_name, annotation=annotation,
+                value=value, is_path_param=is_path_param)
+        hit = _param_cache.get(key)
+        if hit is not None:
+            return copy.copy(hit[1])
+        # Failures propagate uncached, exactly as stock raises.
+        details = original_analyze(
+            param_name=param_name, annotation=annotation,
+            value=value, is_path_param=is_path_param)
+        if len(_param_cache) >= _MAX_ENTRIES:
+            _param_cache.clear()
+        _param_cache[key] = (value, details)
+        return copy.copy(details)
+
     model_field.__post_init__ = cached_post_init  # noqa: SLF001
     dep_utils.get_typed_signature = cached_signature
     dep_utils.get_dependant = cached_dependant
     routing.get_dependant = cached_dependant
+    if os.environ.get("SANGAM_ANALYZE_CACHE") != "0":
+        # get_dependant resolves analyze_param as a module global,
+        # so this one binding covers every route build.
+        dep_utils.analyze_param = cached_analyze
     _installed = True
     return True
 

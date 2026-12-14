@@ -36,6 +36,7 @@ first connect is the honest mechanism (see the Devices UI text).
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -354,6 +355,39 @@ def cert_info() -> dict:
     return {"exists": fp is not None, "fingerprint_sha256": fp, "created_at": created}
 
 
+def _cert_tmp_paths() -> tuple:
+    """Unique tmp paths beside the real pair (same filesystem, so
+    the final replaces are atomic renames)."""
+    suffix = f".{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    return (CERT_DIR / f".{KEY_FILE.name}{suffix}",
+            CERT_DIR / f".{CERT_FILE.name}{suffix}")
+
+
+def _install_cert_pair(key_tmp, cert_tmp) -> None:
+    """Swap a fully-written tmp key/cert pair into place.
+
+    P21-STRESS: the pair used to be written in place, key first —
+    a disk-full or crash between the two left a mismatched pair
+    (TLS dead on restart) and the private key sat at default
+    permissions until a chmod after both writes. Now both halves
+    are written + fsynced as tmp files first (key created
+    owner-only), and only then renamed over the old pair: any
+    failure before the renames leaves the old pair byte-identical.
+    """
+    try:
+        for tmp in (key_tmp, cert_tmp):
+            with tmp.open("rb") as fh:
+                os.fsync(fh.fileno())
+        with contextlib.suppress(OSError):
+            key_tmp.chmod(0o600)
+        key_tmp.replace(KEY_FILE)
+        cert_tmp.replace(CERT_FILE)
+    finally:
+        for tmp in (key_tmp, cert_tmp):
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+
+
 def generate_cert(common_name: str = "sangam-lan") -> dict:
     """Create (or replace) a self-signed certificate for the host's LAN
     addresses + localhost. Returns cert_info(). Raises RuntimeError when
@@ -393,20 +427,27 @@ def generate_cert(common_name: str = "sangam-lan") -> dict:
             )
         )
         cert = builder.sign(key, hashes.SHA256())
-        KEY_FILE.write_bytes(
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.TraditionalOpenSSL,
-                serialization.NoEncryption(),
-            )
-        )
-        CERT_FILE.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        key_tmp, cert_tmp = _cert_tmp_paths()
+        try:
+            # Key tmp is created owner-only from the first byte.
+            fd = os.open(key_tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                         0o600)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(key.private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.TraditionalOpenSSL,
+                    serialization.NoEncryption(),
+                ))
+            cert_tmp.write_bytes(
+                cert.public_bytes(serialization.Encoding.PEM))
+        except BaseException:
+            for tmp in (key_tmp, cert_tmp):
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
+            raise
+        _install_cert_pair(key_tmp, cert_tmp)
     except ImportError:
         _generate_cert_openssl(san_ips, common_name)
-    try:
-        KEY_FILE.chmod(0o600)
-    except Exception:
-        pass
     return cert_info()
 
 
@@ -415,9 +456,12 @@ def _generate_cert_openssl(san_ips: list[str], common_name: str) -> None:
     import subprocess
 
     san = ",".join(f"IP:{ip}" for ip in san_ips) + ",DNS:localhost,DNS:sangam.local"
+    # Generate into tmp files and swap the pair in only on success,
+    # so a failed run never clobbers a working pair (P21-STRESS).
+    key_tmp, cert_tmp = _cert_tmp_paths()
     cmd = [
         "openssl", "req", "-x509", "-newkey", "rsa:2048",
-        "-keyout", str(KEY_FILE), "-out", str(CERT_FILE),
+        "-keyout", str(key_tmp), "-out", str(cert_tmp),
         "-days", "365", "-nodes",
         "-subj", f"/CN={common_name}",
         "-addext", f"subjectAltName={san}",
@@ -425,11 +469,18 @@ def _generate_cert_openssl(san_ips: list[str], common_name: str) -> None:
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     except FileNotFoundError:
+        for tmp in (key_tmp, cert_tmp):
+            tmp.unlink(missing_ok=True)
         raise RuntimeError("Neither the 'cryptography' package nor the 'openssl' CLI is available — cannot generate a certificate.") from None
     except subprocess.TimeoutExpired:
+        for tmp in (key_tmp, cert_tmp):
+            tmp.unlink(missing_ok=True)
         raise RuntimeError("openssl certificate generation timed out.") from None
-    if proc.returncode != 0 or not CERT_FILE.exists():
+    if proc.returncode != 0 or not cert_tmp.exists():
+        for tmp in (key_tmp, cert_tmp):
+            tmp.unlink(missing_ok=True)
         raise RuntimeError(f"openssl certificate generation failed: {(proc.stderr or '').strip()[:300]}")
+    _install_cert_pair(key_tmp, cert_tmp)
 
 
 # ---------------------------------------------------------------------------
