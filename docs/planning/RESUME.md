@@ -7802,3 +7802,31 @@ without role=status where a status line already announces;
 developer-depth HTTP strings remain in code-agent/runs/automation
 internals (out of scope); reversible detach/disconnect stays
 one-click.
+
+## Phase 19 P19-PERF-STRESS (2026-12-14; branch `phase19/perf`, base `cf2ca44a`, not merged)
+
+Record: `docs/planning/phase19/P19-PERF-STRESS.md`. Profile-first:
+cold import 4.07–6.33 s CPU / RSS ~145 MB breadth-bound (no win
+landed). Measured wins/fixes: summarize hang on break-less 1.9M-char
+docs (chunk summaries never shrank, >50 s) -> sentence pieces capped
+2,000 chars, 0.049 s, summary ~10k; compare section-overlap quadratic
+(4,000 unique-word sections 7.67 s) -> exact under work budget,
+bounded rare-word/group candidates above with
+`section_overlap_method` stated (0.14 s; 15k sections 0.79 s);
+report refused two valid 1.8M docs (raw concatenation > cap) ->
+executive from per-doc summaries, key facts capped 100/kind with
+counts; synthesis had no size cap (5M accepted) -> 2M enforced
+engine+route, answer 637k -> ~6k; extract 50 fields 2.6 s -> 0.17 s
+(lines/lowered once, whole-text match cached per type); all six
+document routes off the event loop (to_thread, heartbeat test);
+atomic overwrites wired (avatar write-before-delete, media sidecar,
+design contracts, gateway config, extension/pack state);
+segment_document gains PDF page/char caps + DOCX zip guard. Tests:
+new `test_p19_perf_stress.py` 12 failing-first; neighbours 55 + 3
+(shm-full artifacts re-run green) + 84 passed. No
+routes/tables/frontend; counts 729/4/0; i18n held; flagged
+untouched; local only, no push, coordinator merges. Leftovers:
+bounded overlap search can miss exotic common-word-only matches
+(method stated); cold start breadth-bound; MCP 8 MiB cap; other
+in-place overwrites remain (skills audit/versioning, instincts,
+learnings, overlays, replay).

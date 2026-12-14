@@ -21,6 +21,8 @@ from pathlib import Path
 
 import yaml
 
+from ..json_store import atomic_write_text
+
 logger = logging.getLogger(__name__)
 
 PACKS_ROOT = Path(__file__).resolve().parent / "packs"
@@ -114,8 +116,9 @@ def _read_enabled() -> set[str]:
 def _write_enabled(enabled: set[str]) -> None:
     try:
         SKILLS_CONFIG_ROOT.mkdir(parents=True, exist_ok=True)
-        PACK_STATE_FILE.write_text(
-            json.dumps({"enabled": sorted(enabled)}, indent=2), encoding="utf-8"
+        atomic_write_text(
+            PACK_STATE_FILE,
+            json.dumps({"enabled": sorted(enabled)}, indent=2),
         )
     except OSError as exc:
         logger.warning("pack state write failed: %s", exc)

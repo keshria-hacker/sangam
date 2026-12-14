@@ -19,6 +19,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from ..json_store import atomic_write_text
 from .manifest import ExtensionKind, ExtensionManifest
 
 logger = logging.getLogger(__name__)
@@ -82,8 +83,9 @@ class ExtensionRegistry:
                 and self._manifests[name].enabled_by_default is not enabled
             }
             self._overrides = deltas
-            self._state_path.write_text(
-                json.dumps(deltas, indent=2, sort_keys=True), encoding="utf-8"
+            atomic_write_text(
+                self._state_path,
+                json.dumps(deltas, indent=2, sort_keys=True),
             )
         except OSError as exc:
             logger.warning(

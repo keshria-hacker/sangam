@@ -35,6 +35,21 @@
   proof claims, generated outlines, top memories. Failed lists
   offer Try again, and the last "Request failed (NNN)" messages
   now use plain words. Counts 729/4/0, local only.
+### Phase 19 P19-PERF-STRESS — large documents no longer hang (2026-12-14)
+
+- Summarising a long document with no sentence breaks (a log dump
+  or minified text) used to hang; it now finishes in well under a
+  second with a bounded summary. Comparing documents with thousands
+  of sections is similarly fast, and the comparison says when its
+  section matching used the bounded search.
+- Reports from two large documents work instead of being refused,
+  key facts are capped with true counts shown, cross-file synthesis
+  enforces the same size limit as everything else, and structured
+  extraction with many fields is ~15x faster. Document tools no
+  longer freeze the rest of Sangam while they run.
+- Avatar, media, design, gateway, extension and skill-pack state
+  files are written atomically, so a disk-full or crash mid-save
+  cannot destroy the previous copy.
 
 ### Phase 18 P18-PLAN — plan annotation beyond code-agent (2026-12-14)
 

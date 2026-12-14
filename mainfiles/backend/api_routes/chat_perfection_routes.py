@@ -38,6 +38,7 @@ from ..chat_perfection import (
     validate_avatar,
 )
 from ..config import settings
+from ..json_store import atomic_write_bytes
 from ..database import get_db
 from ..models import Chat, Message, UserPreference
 from .common import router, visible_chat_scope
@@ -434,10 +435,14 @@ async def upload_avatar(file: UploadFile = File(...),
             status_code=422,
             detail="Choose a PNG, JPEG, GIF or WebP photo up to 2 MB.")
     ext, _media = validated
+    # P19-PERF: write the new photo atomically first, then remove a
+    # differently-extensioned old one — the old order deleted the
+    # existing photo before writing, so a disk-full left no avatar.
     existing = _avatar_file(current_user.id)
-    if existing is not None:
+    target = _avatar_dir() / f"{current_user.id}.{ext}"
+    atomic_write_bytes(target, data)
+    if existing is not None and existing != target:
         existing.unlink(missing_ok=True)
-    (_avatar_dir() / f"{current_user.id}.{ext}").write_bytes(data)
     await _set_avatar_marker(db, current_user.id, "photo")
     return {"profileAvatar": "photo"}
 
