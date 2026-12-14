@@ -76,6 +76,21 @@
 - Verified: 62 targeted tests passed, frontend modules
   155/155, design-slop 0 FAIL, Chromium probe 13/13, first
   load 454,891 B gz. Counts 729/4/0, local only.
+### Phase 21 P21-CREATIVE-EVERYDAY — photo colours, transcript tidy, pull-out tools (2026-12-14)
+
+- Colours from a photo: pick a picture and Sangam lists its main
+  colours with shares and readable text colours, so a poster can
+  match the photo. The colour checker also shows even steps from a
+  colour to its background. All on this device; the photo is not
+  stored.
+- Photo finishing: rounded corners (see-through PNG) and fit
+  square / 16:9 without cropping anything out — the extra space is
+  a blurred copy of the photo itself, honestly labelled.
+- Voice: Tidy transcript removes um/uh, stutters and timestamps and
+  fixes capitals, without rewriting your words. Text tools can also
+  pull emails, links and phone numbers out of messy text.
+- Verified: new tests 5 failing-first → passed; neighbours 51
+  passed. Counts 729/4/0, local only.
 
 ### Phase 20 complete — LibreOffice files, extraction depth, honest automation (2026-12-14)
 

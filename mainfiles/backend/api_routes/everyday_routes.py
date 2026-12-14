@@ -26,6 +26,7 @@ from ..everyday import (
     habit_out,
     make_password,
     pdf_tool,
+    photo_palette,
     split_expenses,
 )
 from .common import router
@@ -292,9 +293,18 @@ async def everyday_colour(payload: ColourIn,
 async def everyday_image(
         file: UploadFile = File(...), format: str = Form("jpg"),
         max_width: int = Form(0), quality: int = Form(85),
-        target_kb: int = Form(0), user=Depends(get_current_user)):
+        target_kb: int = Form(0), job: str = Form("shrink"),
+        user=Depends(get_current_user)):
     from ..everyday import MAX_IMAGE_BYTES, image_tool
     data = await file.read(MAX_IMAGE_BYTES + 1)
+    if job == "palette":
+        # P21-CREATIVE-EVERYDAY: main colours of the photo (JSON),
+        # same stateless upload; the photo is never stored.
+        try:
+            return await asyncio.to_thread(photo_palette, data)
+        except EverydayError as exc:
+            raise HTTPException(status_code=422,
+                                detail=str(exc)) from exc
     try:
         out, mime, info = await asyncio.to_thread(
             image_tool, data, format, max_width, quality, target_kb)
