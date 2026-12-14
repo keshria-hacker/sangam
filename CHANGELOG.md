@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Phase 20 complete — LibreOffice files, extraction depth, honest automation (2026-12-14)
+
+- LibreOffice files open in Sangam: ODT/ODS/ODP documents,
+  spreadsheets (ODS opens as an editable workbook) and
+  presentations, plus Word text boxes, endnotes and comments
+  kept and labelled instead of dropped.
+- Reading web pages keeps every post on listing pages, states
+  every cap honestly, and understands feeds, sitemaps and
+  Markdown; automation schedules fire on the right days and
+  impossible check values fail honestly instead of silently.
+- UI round 13: copy/warning/blocked/lazy failures tell the
+  truth, slide Present traps focus properly, mobile heights
+  and touch targets comfortable. Colour palettes, sepia/
+  invert/border photo touches, clean-for-reading voice prep,
+  encode/hash/compare text tools — all local, no AI needed.
+- A spreadsheet slowness that froze big sheets is fixed
+  (15.2s → 0.07s), cold start is a little faster.
+- Verified: 6,882 tests passed-equivalent (0 genuine
+  failures, 112 skipped, reconciled in sections), browser
+  checks 406 + 155 PASS. Counts 729/4/0, local only.
+
 ### Phase 20 P20-DOCS — docs accuracy audit (2026-12-14; base `2acee703`)
 
 - Docs-only sweep against the measured Phase 19 tree (1,327

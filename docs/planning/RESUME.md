@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-14, Asia/Calcutta (Phase 19 COMPLETE: 6,852 passed-equivalent / 0 genuine / 112 skipped of 6,964 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, browser release passed; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 65, 155 frontend JS, 467 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 453,988 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. The dated sections below are the historical record; the latest state is the Phase 19 COMPLETE section at the end of this file.)
+Updated 2026-12-14, Asia/Calcutta (Phase 20 COMPLETE: 6,882 passed-equivalent / 0 genuine / 112 skipped of 6,994 collected, reconciled in 24 sections + integration 42/42, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, browser release passed; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 65, 155 frontend JS, 473 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 454,520 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. The dated sections below are the historical record; the latest state is the Phase 20 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P19 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 19 COMPLETE section at the end (shape 1,327 routes / 111 modules / 182 tables / Alembic 65 / 155 JS / 467 test files / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 453,988 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 20 COMPLETE section at the end (shape 1,327 routes / 111 modules / 182 tables / Alembic 65 / 155 JS / 473 test files / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 454,520 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -7953,3 +7953,55 @@ breadth-bound ~4s; MCP 8 MiB single-line cap; import dedupe
 is content-based; Instagram remaining teams still UNVERIFIED
 (no names invented). Next phase dispatches automatically
 under non-stop mode; gates stand.
+
+## Phase 20 COMPLETE (2026-12-14)
+
+Non-stop phase on base `2acee703`; seven batches merged
+(P20-OFFICE `e42bf56f`, P20-EXTRACT `b32af953`, P20-AUTO-AGENT
+`739c96f3`, P20-UI13 `a1c4ad2c`, P20-CREATIVE-EVERYDAY
+`e9365917`, P20-PERF-STRESS `4a9ef34c`, P20-DOCS `3b4d2cb9`;
+merge head `96acd24b`). ODT/ODS/ODP accepted and extracted
+(ODS opens as an editable workbook), DOCX text boxes/endnotes/
+comments labelled, XLSX uncached formulas shown; extraction
+depth (listing pages keep every post, honest caps, feed/
+sitemap/OPML/Markdown kinds, charset decoding); automation
+cron star-step semantics, non-finite checks refused honestly,
+approval/executor reliability; UI round 13 honest copy/warning/
+blocked/lazy failures, Present focus trap, dvh + coarse
+targets; colour palettes, sepia/invert/border photo touches,
+speakable text prep, encode/hash/compare; spreadsheet range
+quadratic fixed (15.2s→0.07s CPU), cold-start dependant cache
+(4.26s→4.11s median CPU), atomic overwrites; docs accuracy.
+
+**Milestone verification:** full isolated suite reconciled in
+24 sections (round-robin, each of 467 collectable files once)
++ integration 42/42 — raw 6,873 passed / 9 failed / 112
+skipped = 6,994 collected exactly; 8 failures proven split-run
+artifacts standalone, 2 section timeouts' remainders completed
+standalone, 1 genuine failure (ruff PLR0912 in the tabs harness)
+fixed by extracting the task-filter helper and delta-verified
+(lint file green, ruff tests/ clean) — **6,882
+passed-equivalent / 0 genuine / 112 skipped**; no single green
+full run claimed. **Browser release passed: workspace tabs
+406 PASS + app smoke 155 PASS (561 total)** after two
+load flakes (palette timeout, lazy-mount timing) that passed
+on re-run. Design-slop 0 FAIL / 1 deliberate WARN; arch exit
+0; frontend 155/155; icons/skills/reference inventory clean.
+Shape at close: **1,327 `/api` routes, 111 route modules, 182
+tables, Alembic 65 (`p19auto1a2b3`), 155 frontend JS, 473
+test files, 29 feature tabs, Settings 12×33/135, 65 agent
+tools, 46 automation step types / 47-entry catalogue, 20
+artwork images / 68 variants, 179 icons, 46 skills, first-load
+454,520 B gz** (<455,000).
+
+**Honest leftovers:** live legs unexercised (real providers,
+phone QR/TLS, mailbox, local engines, OAuth, video/music,
+physical screen reader, real LibreOffice-saved ODF); no ODF
+export; extraction has no JS rendering; cold start still
+breadth-bound ~4.1s CPU; ~87 loading placeholders lack
+role=status (deliberate, announcement pile-up); Instagram
+remaining teams still UNVERIFIED (no names invented); 4
+Partials stay Partial (SG-0095, SG-0184, SG-0189, SG-0676).
+Next phase dispatches automatically under non-stop mode;
+gates stand (no push/packaging/white-box, flagged untouched,
+language held).

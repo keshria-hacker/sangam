@@ -15098,6 +15098,21 @@ def verify_agents_tasks_view(page, url):
     ]
     calls = []
 
+    def filtered_tasks(query):
+        # P19-EVERYDAY: status filtering is server-side; honour it.
+        from urllib.parse import parse_qs
+        params = {k: v[0] for k, v in parse_qs(query).items()}
+        rows = list(tasks)
+        if params.get('status'):
+            rows = [t for t in rows if t['status'] == params['status']]
+        elif params.get('open_only') == 'true':
+            rows = [t for t in rows if t['status'] not in ('done', 'cancelled')]
+        if params.get('goal_id'):
+            rows = [t for t in rows if t.get('goal_id') == params['goal_id']]
+        if params.get('q'):
+            rows = [t for t in rows if params['q'].lower() in t['title'].lower()]
+        return rows
+
     def route_tasks(route):
         raw = route.request.url.split('/api', 1)[1]
         path, _, query = raw.partition('?')
@@ -15119,18 +15134,7 @@ def verify_agents_tasks_view(page, url):
         elif path == '/projects':
             route.fulfill(json={'projects': [{'id': 'proj-1', 'name': 'Alpha'}]})
         elif path == '/tasks' and method == 'GET':
-            # P19-EVERYDAY: status filtering is server-side; honour it.
-            from urllib.parse import parse_qs
-            params = {k: v[0] for k, v in parse_qs(query).items()}
-            rows = list(tasks)
-            if params.get('status'):
-                rows = [t for t in rows if t['status'] == params['status']]
-            elif params.get('open_only') == 'true':
-                rows = [t for t in rows if t['status'] not in ('done', 'cancelled')]
-            if params.get('goal_id'):
-                rows = [t for t in rows if t.get('goal_id') == params['goal_id']]
-            if params.get('q'):
-                rows = [t for t in rows if params['q'].lower() in t['title'].lower()]
+            rows = filtered_tasks(query)
             route.fulfill(json={'tasks': rows, 'total': len(rows)})
         elif path == '/tasks/task-1' and method == 'PATCH':
             body = route.request.post_data_json

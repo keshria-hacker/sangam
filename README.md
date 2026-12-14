@@ -218,7 +218,7 @@ reliability incl. database-enforced idempotency, UI round 12 honest
 feedback, measured perf/stress, everyday lists findable +
 export/import; shape 1,327 `/api` routes, 111 route modules, 182
 tables, Alembic 65, 155 frontend JS, 467 test files, 65 agent
-tools, 46 step types, first-load 453,988 B gzipped;
+tools, 46 step types, first-load 454,520 B gzipped;
 milestone-verified 6,852 passed-equivalent / 0 genuine / 112
 skipped of 6,964 collected, reconciled in sections; smoke 155
 PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits

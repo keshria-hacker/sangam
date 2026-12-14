@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-19-phase-18-phase-17-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-20-phase-19-phase-18-phase-17-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -1358,15 +1358,15 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (467 test files: unit,
-`integration/`, `e2e/`, `manual/`; the 2 non-collectable files are the
-code-graph fixture and the manual tree). Latest milestone (Phase 19 close,
-2026-12-14): **6,852 passed-equivalent / 0 genuine
-failures / 112 skipped** of 6,964 collected, reconciled in 24 sections
-+ integration (no single green full run claimed); smoke 155 PASS,
-tabs 406 PASS, browser release passed. The Phase 18 milestone
-(6,794 passed-equivalent of 6,906) is the prior record; the
-Phase 19 total above supersedes it. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+The test suite is a single unified tree at `tests/` (473 test files: unit,
+`integration/`, `e2e/`, `manual/`; 467 collectable `test_*.py` files).
+Latest milestone (Phase 20 close,
+2026-12-14): **6,882 passed-equivalent / 0 genuine
+failures / 112 skipped** of 6,994 collected, reconciled in 24 sections
++ integration 42/42 (no single green full run claimed); smoke 155 PASS,
+tabs 406 PASS, browser release passed. The Phase 19 milestone
+(6,852 passed-equivalent of 6,964) is the prior record; the
+Phase 20 total above supersedes it. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -3260,7 +3260,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3390,10 +3390,11 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-14 at Phase 19 close (milestone-verified: suite 6,852
-passed-equivalent / 0 genuine / 112 skipped of 6,964 collected,
-reconciled in 24 sections + integration, no single green full run
-claimed; smoke 155 PASS, tabs 406 PASS; Phase 18 close was suite
+2026-12-14 at Phase 20 close (milestone-verified: suite 6,882
+passed-equivalent / 0 genuine / 112 skipped of 6,994 collected,
+reconciled in 24 sections + integration 42/42, no single green full run
+claimed; smoke 155 PASS, tabs 406 PASS; Phase 19 close was suite
+6,852 passed-equivalent of 6,964, Phase 18 close was suite
 6,794 passed-equivalent of 6,906, Phase 17 close was suite 6,728
 passed-equivalent of 6,840, Phase 16 close was suite 6,642
 passed-equivalent of 6,754, Phase 15 close 6,601 of 6,713,
@@ -3416,13 +3417,13 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P19-EVERYDAY +3: life import, quick-notes export/import), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **182 tables**, **65 Alembic revisions** (single head
-`p19auto1a2b3`), **467 test files**, **155 frontend JS
+`p19auto1a2b3`), **473 test files**, **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, first-load text wire 453,988 B gzipped at Phase 19
+46 indexed skills, first-load text wire 454,520 B gzipped at Phase 20
 close (budget <455,000 B, pinned by `tests/test_p12_perf.py` and
 `tests/test_p14_perf.py`). (Historical
 P7-19 part B
