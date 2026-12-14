@@ -6605,3 +6605,15 @@ document routes off event loop; atomic overwrites wired into
 avatar/media/design/gateway/extensions/packs; segment guards.
 New tests 12 failing-first; neighbours 55+3+84 passed. Counts
 729/4/0; i18n held; flagged untouched; local only, no push.
+
+## Phase 19 P19-EVERYDAY (2026-12-14)
+
+Branch `phase19/everyday`, base `cf2ca44a`, not merged. Life lists
+search/sort/paging + note in UI, summary/export exact, life import;
+quick-notes paging + export/import (no share secrets); goals/tasks/
+project-tasks/drafts paging + server task-status filter + grouped
+goal counts; Show-more everywhere touched. Routes 1,323 → 1,326.
+New tests 6 passed failing-first; neighbours 8 + 7 passed; 155/155
+modules, slop 0 FAIL, check-arch 0. Counts 729/4/0; i18n held;
+flagged untouched; local only. Record:
+`docs/planning/phase19/P19-EVERYDAY.md`.

@@ -123,11 +123,17 @@ def summarise(entries: list[LifeEntry], now: datetime | None = None) -> dict:
     for bucket in money.values():
         bucket["net"] = round(bucket["income"] - bucket["expense"], 2)
     sort_due = lambda e: e.due_at or now  # noqa: E731
+    # P19-EVERYDAY: shown lists stay capped for a calm page, but the
+    # exact totals ride along so "20 overdue" never silently means
+    # "20 shown of 25".
     return {
         "counts": counts,
         "overdue_reminders": [entry_out(e, now) for e in sorted(overdue, key=sort_due)[:20]],
+        "overdue_total": len(overdue),
         "due_soon_reminders": [entry_out(e, now) for e in sorted(due_soon, key=sort_due)[:20]],
+        "due_soon_total": len(due_soon),
         "open_shopping": [entry_out(e, now) for e in open_shopping[:50]],
+        "open_shopping_total": len(open_shopping),
         "month_money": sorted(money.values(), key=lambda b: b["currency"]),
         "month": now.strftime("%Y-%m"),
     }

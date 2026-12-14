@@ -461,9 +461,10 @@ def test_docs_table_matches_live_routes():
     # /everyday/money|dates|text|colour|image (stateless everyday
     # depth). Merged Phase 18 pin: 1317 +1 +5 = 1323, rows added too.
     # P19-PLAN: +1 route — POST /api/agent/plan/decide (chat Agent
-    # Plan first decision); pin 1323 -> 1324, row added too.
-    assert len(live) == 1324, f"expected 1324 live routes, found {len(live)}"
-    assert len(table) == 1324, f"expected 1324 §13.2 rows, found {len(table)}"
+    # Plan first decision); P19-EVERYDAY: +3 routes (life import,
+    # quick-notes export/import). Merged Phase 19 pin: 1323 +1 +3.
+    assert len(live) == 1327, f"expected 1327 live routes, found {len(live)}"
+    assert len(table) == 1327, f"expected 1327 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

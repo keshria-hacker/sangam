@@ -421,16 +421,22 @@ async def _make_draft(  # noqa: PLR0913 — draft fields
 
 
 @router.get("/email/drafts")
-async def list_email_drafts(q: str = "", db: AsyncSession = Depends(get_db),
+async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
+                            db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     """P14-CAPABILITY: ``q`` searches subject, body and recipients
     (case-insensitive, wildcards literal) — drafts had no search at
     all, so an old draft meant scrolling the whole list. Searching
-    never sends anything."""
+    never sends anything.
+    P19-EVERYDAY: limit/offset paging with an exact total (the list
+    was unbounded); id breaks updated-at ties so pages are stable."""
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,
                             detail="Search text is too long (200 max)")
+    if offset < 0:
+        raise HTTPException(status_code=422,
+                            detail="offset must not be negative")
     stmt = select(EmailDraft).where(EmailDraft.user_id == user.id)
     if needle:
         stmt = stmt.where(or_(
@@ -439,9 +445,15 @@ async def list_email_drafts(q: str = "", db: AsyncSession = Depends(get_db),
             EmailDraft.to_json.icontains(needle, autoescape=True),
             EmailDraft.cc_json.icontains(needle, autoescape=True),
         ))
+    total = await db.scalar(
+        select(func.count()).select_from(stmt.subquery())) or 0
+    limit = max(1, min(limit, 100))
     rows = (await db.execute(stmt.order_by(
-        EmailDraft.updated_at.desc()))).scalars().all()
-    return {"drafts": [draft_out(d) for d in rows]}
+        EmailDraft.updated_at.desc(), EmailDraft.id.desc())
+        .limit(limit).offset(offset))).scalars().all()
+    return {"drafts": [draft_out(d) for d in rows], "total": total,
+            "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
 
 
 @router.post("/email/drafts", status_code=201)

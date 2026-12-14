@@ -1722,6 +1722,7 @@ async function renderTasksView(container) {
         </form>
         <p class="settings-hint" data-goal-status role="status">Loading goals…</p>
         <ul data-goal-list></ul>
+        <button type="button" class="btn-secondary btn-sm" data-goal-more hidden>Show more goals</button>
       </div>
       <p class="settings-hint" data-goal-filter hidden>Showing tasks for goal “<span data-goal-filter-name></span>”. <button type="button" class="btn-secondary btn-sm" data-goal-clear>Show all tasks</button></p>
       <form class="lib-prompt-controls" data-task-filter>
@@ -1750,6 +1751,7 @@ async function renderTasksView(container) {
       </form>
       <p class="settings-hint" data-task-status role="status">Loading tasks…</p>
       <ul data-task-list></ul>
+      <button type="button" class="btn-secondary btn-sm" data-task-more hidden>Show more tasks</button>
     </div>`;
   const statusEl = container.querySelector('[data-task-status]');
   const list = container.querySelector('[data-task-list]');
@@ -1773,6 +1775,12 @@ async function renderTasksView(container) {
   const knownGoals = new Map();
   let selectedGoalId = null;
   let request = 0;
+  // P19-EVERYDAY: paged lists with exact totals; status/goal/search
+  // filter on the server so a page is never filtered after the fact.
+  let goalLimit = 100;
+  let taskLimit = 100;
+  let goalTotal = 0;
+  let taskTotal = 0;
 
   function goalById(id) {
     return knownGoals.get(id) || goals.find((g) => g.id === id) || null;
@@ -1783,12 +1791,7 @@ async function renderTasksView(container) {
   };
 
   function visibleTasks() {
-    let rows = tasks;
-    if (selectedGoalId) rows = rows.filter((t) => t.goal_id === selectedGoalId);
-    const show = showSel.value;
-    if (show === 'all') return rows;
-    if (show === 'open') return rows.filter((t) => !['done', 'cancelled'].includes(t.status));
-    return rows.filter((t) => t.status === show);
+    return tasks; // already filtered server-side (P19-EVERYDAY)
   }
 
   function renderGoalFilter() {
@@ -1799,12 +1802,18 @@ async function renderTasksView(container) {
 
   function selectGoal(goalId) {
     selectedGoalId = goalId;
+    taskLimit = 100;
     renderGoalFilter();
     renderGoals();
-    render();
+    void loadTasks();
   }
 
   function renderGoals() {
+    const more = container.querySelector('[data-goal-more]');
+    if (more) more.hidden = !(goals.length < goalTotal);
+    if (goals.length) {
+      goalStatusEl.textContent = `Showing ${goals.length} of ${goalTotal} goals.`;
+    }
     if (!goals.length) {
       goalList.innerHTML = `<li><p class="settings-hint">${searchInput.value.trim()
         ? 'No goals match that search.'
@@ -1844,9 +1853,11 @@ async function renderTasksView(container) {
     goalStatusEl.textContent = 'Loading goals…';
     try {
       const qs = searchQuery();
-      const data = await (await apiFetch(qs ? `/goals?${qs}` : '/goals')).json();
+      const data = await (await apiFetch(
+        `/goals?limit=${goalLimit}${qs ? `&${qs}` : ''}`)).json();
       if (!container.isConnected) return;
       goals = data.goals || [];
+      goalTotal = data.total ?? goals.length;
       goals.forEach((g) => knownGoals.set(g.id, g));
       goalStatusEl.textContent = '';
       renderGoals();
@@ -1857,6 +1868,11 @@ async function renderTasksView(container) {
 
   function render() {
     const rows = visibleTasks();
+    const more = container.querySelector('[data-task-more]');
+    if (more) more.hidden = !(rows.length < taskTotal);
+    if (rows.length) {
+      statusEl.textContent = `Showing ${rows.length} of ${taskTotal} tasks.`;
+    }
     if (!rows.length) {
       list.innerHTML = `<li><p class="settings-hint">${searchInput.value.trim()
         ? 'No tasks match that search.'
@@ -1918,11 +1934,17 @@ async function renderTasksView(container) {
     const current = ++request;
     statusEl.textContent = 'Loading tasks…';
     try {
-      const qs = searchQuery();
-      const data = await (await apiFetch(
-        `/tasks?open_only=false${qs ? `&${qs}` : ''}`)).json();
+      const params = new URLSearchParams({ limit: String(taskLimit) });
+      const show = showSel.value;
+      params.set('open_only', show === 'open' ? 'true' : 'false');
+      if (!['open', 'all'].includes(show)) params.set('status', show);
+      if (selectedGoalId) params.set('goal_id', selectedGoalId);
+      const needle = searchInput.value.trim();
+      if (needle) params.set('q', needle);
+      const data = await (await apiFetch(`/tasks?${params}`)).json();
       if (current !== request || !container.isConnected) return;
       tasks = data.tasks || [];
+      taskTotal = data.total ?? tasks.length;
       statusEl.textContent = tasks.length ? '' : 'No tasks yet. Create a goal above to group tasks, or add one to a project below.';
       render();
     } catch (err) {
@@ -1943,11 +1965,20 @@ async function renderTasksView(container) {
     }
   }
 
-  showSel.addEventListener('change', render);
+  showSel.addEventListener('change', () => { taskLimit = 100; void loadTasks(); });
+  container.querySelector('[data-goal-more]')?.addEventListener('click', () => {
+    goalLimit += 100; void loadGoals();
+  });
+  container.querySelector('[data-task-more]')?.addEventListener('click', () => {
+    taskLimit += 100; void loadTasks();
+  });
   let searchTimer = null;
   searchInput.addEventListener('input', () => {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => { void loadGoals(); void loadTasks(); }, 250);
+    searchTimer = setTimeout(() => {
+      goalLimit = 100; taskLimit = 100;
+      void loadGoals(); void loadTasks();
+    }, 250);
   });
   container.querySelector('[data-task-refresh]')?.addEventListener('click', loadTasks);
   container.querySelector('[data-goal-clear]')?.addEventListener('click', () => selectGoal(null));

@@ -8,11 +8,12 @@ egress ledger. Secrets are write-only.
 from __future__ import annotations
 
 import html as html_lib
+from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -61,21 +62,127 @@ async def _own_note(db, user, note_id: str) -> QuickNote:
 
 
 @router.get("/quick-notes")
-async def list_notes(q: str = "", db: AsyncSession = Depends(get_db),
+async def list_notes(q: str = "", limit: int = 50, offset: int = 0,
+                     db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
-    # P12-CAPABILITY: filter in SQL *before* the 200-row cap — the old
-    # Python filter ran after LIMIT 200, so search silently missed
-    # every note older than the 200 most recent.
-    stmt = select(QuickNote).where(QuickNote.user_id == user.id)
+    # P12-CAPABILITY: filter in SQL *before* the cap — the old Python
+    # filter ran after LIMIT 200, so search silently missed every
+    # note older than the 200 most recent.
+    # P19-EVERYDAY: limit/offset paging with an exact total — notes
+    # past the old silent 200 cap were unreachable and uncounted.
+    # Pinned first, then newest; id breaks ties so pages are stable.
+    if offset < 0:
+        raise HTTPException(status_code=422,
+                            detail="offset must not be negative")
     needle = q.strip()
+    if len(needle) > 200:
+        raise HTTPException(status_code=422,
+                            detail="Search text is too long (200 max)")
+    stmt = select(QuickNote).where(QuickNote.user_id == user.id)
     if needle:
         stmt = stmt.where(or_(
             QuickNote.title.icontains(needle, autoescape=True),
             QuickNote.body.icontains(needle, autoescape=True)))
+    total = await db.scalar(
+        select(func.count()).select_from(stmt.subquery())) or 0
+    limit = max(1, min(limit, 200))
     rows = (await db.execute(stmt.order_by(
-        QuickNote.pinned.desc(), QuickNote.updated_at.desc())
-        .limit(200))).scalars().all()
-    return {"notes": [note_out(n) for n in rows]}
+        QuickNote.pinned.desc(), QuickNote.updated_at.desc(),
+        QuickNote.id.desc()).limit(limit).offset(offset))).scalars().all()
+    return {"notes": [note_out(n) for n in rows], "total": total,
+            "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
+
+
+@router.get("/quick-notes/export")
+async def export_notes(db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """P19-EVERYDAY: the recovery copy of your quick notes. Complete
+    (no cap) with its total stated. Share links never ride along —
+    a share token is a secret, and an imported note starts unshared."""
+    rows = (await db.execute(select(QuickNote).where(
+        QuickNote.user_id == user.id).order_by(
+        QuickNote.created_at, QuickNote.id))).scalars().all()
+    return {"format": "sangam-quick-notes", "version": 1,
+            "total": len(rows),
+            "notes": [{"title": n.title, "body": n.body,
+                       "pinned": bool(n.pinned),
+                       "created_at": n.created_at.isoformat() + "Z"
+                       if n.created_at else None,
+                       "updated_at": n.updated_at.isoformat() + "Z"
+                       if n.updated_at else None} for n in rows]}
+
+
+def _note_when(raw):
+    if not raw or not isinstance(raw, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    return parsed
+
+
+@router.post("/quick-notes/import", status_code=201)
+async def import_notes(request: Request, db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """P19-EVERYDAY: bring a notes export back. Additive only;
+    notes already present (same title/body/pinned) are skipped so a
+    second import never duplicates, unusable rows are skipped and
+    counted, and imported notes are never shared."""
+    try:
+        payload = await request.json()
+    except Exception as exc:  # noqa: BLE001 — plain refusal below
+        raise HTTPException(status_code=422,
+                            detail="That file is not a quick-notes export") from exc
+    if not isinstance(payload, dict) \
+            or payload.get("format") != "sangam-quick-notes" \
+            or not isinstance(payload.get("notes"), list):
+        raise HTTPException(
+            status_code=422,
+            detail="That file is not a Sangam quick-notes export "
+                   "(use Export notes first)")
+    notes = payload["notes"]
+    if len(notes) > 500:
+        raise HTTPException(
+            status_code=422,
+            detail="That file has more than 500 notes — "
+                   "split it and import in parts")
+    existing = (await db.execute(select(QuickNote).where(
+        QuickNote.user_id == user.id))).scalars().all()
+    seen = {(n.title, n.body, bool(n.pinned)) for n in existing}
+    imported = duplicates = invalid = 0
+    for raw in notes:
+        if not isinstance(raw, dict):
+            invalid += 1
+            continue
+        try:
+            title, body = validate_note(raw.get("title"), raw.get("body"))
+        except ValueError:
+            invalid += 1
+            continue
+        pinned = bool(raw.get("pinned"))
+        key = (title, body, pinned)
+        if key in seen:
+            duplicates += 1
+            continue
+        seen.add(key)
+        note = QuickNote(user_id=user.id, title=title, body=body,
+                         pinned=pinned)
+        created = _note_when(raw.get("created_at"))
+        updated = _note_when(raw.get("updated_at")) or created
+        if created is not None:
+            note.created_at = created
+        if updated is not None:
+            note.updated_at = updated
+        db.add(note)
+        imported += 1
+    if imported:
+        await db.commit()
+    return {"imported": imported, "skipped_duplicates": duplicates,
+            "skipped_invalid": invalid}
 
 
 @router.post("/quick-notes", status_code=201)

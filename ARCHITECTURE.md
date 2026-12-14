@@ -1560,7 +1560,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/code-agent/git/commit` | Yes | Explicit-path commit (never `-A`, hooks run, secrets refused) (Phase 8 P8-CODE-1) |
 | GET | `/api/code-agent/git/pr-draft` | Yes | Pull-request draft from branch diff (Phase 8 P8-CODE-1) |
 | POST | `/api/code-agent/git/pr` | Yes | Create PR via `gh` after explicit confirm (pushes branch; gh absent = honest error) (Phase 8 P8-CODE-1) |
-| GET | `/api/quick-notes` | Yes | Owner quick notes, pinned first, search (Phase 8 P8-GAP-2) |
+| GET | `/api/quick-notes` | Yes | Owner quick notes, pinned first, search, paged with total (Phase 8 P8-GAP-2; P19-EVERYDAY) |
+| GET | `/api/quick-notes/export` | Yes | Quick-notes JSON export, complete, share links never included (P19-EVERYDAY) |
+| POST | `/api/quick-notes/import` | Yes | Import a quick-notes export back, additive, duplicates/invalid skipped+counted, never shared (P19-EVERYDAY) |
 | POST | `/api/quick-notes` | Yes | Create quick note (Phase 8 P8-GAP-2) |
 | PATCH | `/api/quick-notes/{note_id}` | Yes | Edit/pin own quick note (Phase 8 P8-GAP-2) |
 | DELETE | `/api/quick-notes/{note_id}` | Yes | Delete own quick note (Phase 8 P8-GAP-2) |
@@ -1633,7 +1635,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | PATCH | `/api/life/entries/{entry_id}` | Yes | Edit life entry (Phase 8 P8-LIFE-1) |
 | DELETE | `/api/life/entries/{entry_id}` | Yes | Delete life entry (Phase 8 P8-LIFE-1) |
 | GET | `/api/life/summary` | Yes | Life summary, currencies never summed (Phase 8 P8-LIFE-1) |
-| GET | `/api/life/export` | Yes | Life data JSON export (Phase 8 P8-LIFE-1) |
+| GET | `/api/life/export` | Yes | Life data JSON export, complete with total (Phase 8 P8-LIFE-1; P19-EVERYDAY) |
+| POST | `/api/life/import` | Yes | Import a life-data export back, additive, duplicates/invalid skipped+counted (P19-EVERYDAY) |
 | POST | `/api/life/reminders/notify-due` | Yes | Notify due reminders, deduped (Phase 8 P8-LIFE-1) |
 | POST | `/api/life/calculate` | Yes | Safe calculator (Phase 8 P8-LIFE-1) |
 | POST | `/api/life/convert` | Yes | Unit converter (Phase 8 P8-LIFE-1) |
@@ -3395,7 +3398,7 @@ passed-equivalent of 6,754, Phase 15 close 6,601 of 6,713,
 Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1324 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1327 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
@@ -3407,7 +3410,8 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P17-CAPABILITY +8: everyday PDF/format/password/split/habits) → 1318
 (P18-PLAN +1: research plan annotation decide) → 1323
 (P18-EVERYDAY +5: everyday money/dates/text/colour/image) → 1324
-(P19-PLAN +1: chat Agent Plan first decide), 0 stale;
+(P19-PLAN +1: chat Agent Plan first decide) → 1327
+(P19-EVERYDAY +3: life import, quick-notes export/import), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **182 tables**, **64 Alembic revisions** (single head
 `p17cap1a2b3c`), **462 test files**, **155 frontend JS

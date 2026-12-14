@@ -721,16 +721,19 @@ export async function renderProjectsWorkspace(body) {
   // SG-0093 (D-WS2-8): project tasks — list + create + per-row status
   // advance. Writes are owner-only (the form is hidden and the selects
   // omitted for viewers/editors); members read.
-  async function loadProjectTasks(id) {
+  async function loadProjectTasks(id, limit = 100) {
     const current = request;
     taskCreate.hidden = currentRole !== 'owner';
     taskList.replaceChildren();
     taskStatus.textContent = 'Loading tasks…';
     try {
-      const data = await (await apiGet(`/projects/${encodeURIComponent(id)}/tasks`)).json();
+      const data = await (await apiGet(
+        `/projects/${encodeURIComponent(id)}/tasks?limit=${limit}`)).json();
       if (request !== current || !members.isConnected) return;
       const rows = data.tasks || [];
-      taskStatus.textContent = rows.length ? '' : 'No tasks yet.';
+      taskStatus.textContent = rows.length
+        ? `Showing ${rows.length} of ${data.total ?? rows.length} tasks.`
+        : 'No tasks yet.';
       for (const task of rows) {
         const item = document.createElement('li');
         const title = document.createElement('strong');
@@ -768,6 +771,14 @@ export async function renderProjectsWorkspace(body) {
           item.append(' ', select);
         }
         taskList.append(item);
+      }
+      if (data.has_more) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn-secondary btn-sm';
+        more.textContent = 'Show more project tasks';
+        more.addEventListener('click', () => loadProjectTasks(id, limit + 100));
+        taskList.append(more);
       }
     } catch (error) {
       if (request === current && members.isConnected) taskStatus.textContent = error.message;

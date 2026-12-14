@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -61,20 +61,58 @@ async def _owned(db: AsyncSession, entry_id: str, user_id: str) -> LifeEntry:
     return entry
 
 
+_LIFE_SORTS = ("newest", "oldest", "due", "title")
+
+
 @router.get("/life/entries")
-async def list_life_entries(kind: str | None = None, include_done: bool = True,
-                            limit: int = 200, db: AsyncSession = Depends(get_db),
+async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query + deps
+                            kind: str | None = None, include_done: bool = True,
+                            q: str = "", sort: str = "newest",
+                            limit: int = 200, offset: int = 0,
+                            db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    """P19-EVERYDAY: search (title/note/category, wildcards literal),
+    a plain sort choice, and limit/offset paging with an exact total
+    — the list used to stop at the newest 100 in the UI with no way
+    to reach or even count older entries. Filtering happens in SQL
+    before the cap, and id breaks ties so pages never repeat/skip."""
     if kind is not None and kind not in KINDS:
         raise HTTPException(status_code=422, detail=f"kind must be one of {', '.join(KINDS)}")
+    if sort not in _LIFE_SORTS:
+        raise HTTPException(status_code=422,
+                            detail=f"sort must be one of {', '.join(_LIFE_SORTS)}")
+    if offset < 0:
+        raise HTTPException(status_code=422, detail="offset must not be negative")
+    needle = q.strip()
+    if len(needle) > 200:
+        raise HTTPException(status_code=422,
+                            detail="Search text is too long (200 max)")
     query = select(LifeEntry).where(LifeEntry.user_id == user.id)
     if kind:
         query = query.where(LifeEntry.kind == kind)
     if not include_done:
         query = query.where(LifeEntry.done.is_(False))
-    rows = (await db.execute(query.order_by(desc(LifeEntry.created_at))
-                             .limit(max(1, min(limit, 500))))).scalars().all()
-    return {"entries": [entry_out(r) for r in rows]}
+    if needle:
+        query = query.where(or_(
+            LifeEntry.title.icontains(needle, autoescape=True),
+            LifeEntry.note.icontains(needle, autoescape=True),
+            LifeEntry.category.icontains(needle, autoescape=True)))
+    total = await db.scalar(
+        select(func.count()).select_from(query.subquery())) or 0
+    order = {
+        "newest": (desc(LifeEntry.created_at), desc(LifeEntry.id)),
+        "oldest": (asc(LifeEntry.created_at), asc(LifeEntry.id)),
+        # Soonest due first; entries with no due date go last, not first.
+        "due": (asc(LifeEntry.due_at.is_(None)), asc(LifeEntry.due_at),
+                asc(LifeEntry.id)),
+        "title": (asc(func.lower(LifeEntry.title)), asc(LifeEntry.id)),
+    }[sort]
+    limit = max(1, min(limit, 500))
+    rows = (await db.execute(query.order_by(*order)
+                             .limit(limit).offset(offset))).scalars().all()
+    return {"entries": [entry_out(r) for r in rows], "total": total,
+            "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
 
 
 @router.post("/life/entries", status_code=201)
@@ -138,18 +176,103 @@ async def delete_life_entry(entry_id: str, db: AsyncSession = Depends(get_db),
 @router.get("/life/summary")
 async def life_summary(db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
+    # P19-EVERYDAY: no silent 2,000-row stop — counts and this
+    # month's money must stay exact however long the lists get
+    # (single-person rows are small; the shown lists stay capped
+    # inside summarise, with exact totals beside them).
     rows = (await db.execute(select(LifeEntry).where(
-        LifeEntry.user_id == user.id).limit(2000))).scalars().all()
+        LifeEntry.user_id == user.id))).scalars().all()
     return summarise(list(rows))
 
 
 @router.get("/life/export")
 async def life_export(db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    # P19-EVERYDAY: the export is the recovery copy, so it is
+    # complete (no silent 5,000-row truncation) and states its total.
     rows = (await db.execute(select(LifeEntry).where(LifeEntry.user_id == user.id)
-                             .order_by(LifeEntry.created_at).limit(5000))).scalars().all()
+                             .order_by(LifeEntry.created_at,
+                                       LifeEntry.id))).scalars().all()
     return {"format": "sangam-life-data", "version": 1,
+            "total": len(rows),
             "entries": [entry_out(r) for r in rows]}
+
+
+def _life_dedup_key(  # noqa: PLR0913, PLR0917 — the dedup identity fields
+                    kind, title, note, category, amount, currency,
+                    due_at, done):
+    return (kind, title, note, category, amount, currency,
+            due_at.isoformat() if due_at else None, bool(done))
+
+
+@router.post("/life/import", status_code=201)
+async def life_import(request: Request, db: AsyncSession = Depends(get_db),
+                      user=Depends(get_current_user)):
+    """P19-EVERYDAY: bring an export back (new laptop, restored
+    account). Additive only — nothing existing is changed or deleted.
+    Rows already present (same kind/title/note/category/amount/
+    currency/due/done) are skipped, so importing the same file twice
+    never piles up duplicates; unusable rows are skipped and counted
+    in plain numbers instead of failing the whole file."""
+    try:
+        payload = await request.json()
+    except Exception as exc:  # noqa: BLE001 — plain refusal below
+        raise HTTPException(status_code=422,
+                            detail="That file is not a life-data export") from exc
+    if not isinstance(payload, dict) \
+            or payload.get("format") != "sangam-life-data" \
+            or not isinstance(payload.get("entries"), list):
+        raise HTTPException(
+            status_code=422,
+            detail="That file is not a Sangam life-data export "
+                   "(use Export my life data first)")
+    entries = payload["entries"]
+    if len(entries) > 5000:
+        raise HTTPException(
+            status_code=422,
+            detail="That file has more than 5,000 entries — "
+                   "split it and import in parts")
+    existing = (await db.execute(select(LifeEntry).where(
+        LifeEntry.user_id == user.id))).scalars().all()
+    seen = {_life_dedup_key(e.kind, e.title, e.note, e.category, e.amount,
+                            e.currency, e.due_at, e.done) for e in existing}
+    imported = duplicates = invalid = 0
+    for raw in entries:
+        if not isinstance(raw, dict):
+            invalid += 1
+            continue
+        try:
+            kind, title, amount, currency = validate_entry(
+                raw.get("kind"), raw.get("title"), raw.get("amount"),
+                raw.get("currency"))
+            note = str(raw.get("note") or "").strip()[:2000]
+            category = str(raw.get("category") or "").strip()[:60]
+            due_at = _parse_due(raw.get("due_at")) if raw.get("due_at") else None
+            created_at = _parse_due(raw.get("created_at")) \
+                if raw.get("created_at") else None
+        except (ValueError, HTTPException):
+            invalid += 1
+            continue
+        done = bool(raw.get("done"))
+        key = _life_dedup_key(kind, title, note, category, amount,
+                              currency, due_at, done)
+        if key in seen:
+            duplicates += 1
+            continue
+        seen.add(key)
+        entry = LifeEntry(user_id=user.id, kind=kind, title=title, note=note,
+                          category=category, amount=amount,
+                          currency=currency, due_at=due_at, done=done)
+        if created_at is not None:
+            # Keep the original date so this month's money stays honest.
+            entry.created_at = created_at
+            entry.updated_at = created_at
+        db.add(entry)
+        imported += 1
+    if imported:
+        await db.commit()
+    return {"imported": imported, "skipped_duplicates": duplicates,
+            "skipped_invalid": invalid}
 
 
 @router.post("/life/reminders/notify-due")
