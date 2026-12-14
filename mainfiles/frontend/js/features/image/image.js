@@ -352,6 +352,9 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsBlur">Blur a little</button>
           <button class="btn-secondary btn-sm" type="button" id="opsSquare">Square crop</button>
           <button class="btn-secondary btn-sm" type="button" id="opsPixel">Pixel art</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsSepia">Sepia</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsInvert">Invert colours</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsBorder">White border</button>
           <button class="btn-secondary btn-sm" type="button" id="opsJpg">Smaller JPG</button>
         </div>
         <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
@@ -684,6 +687,9 @@ export async function renderImageTab(bodyEl) {
   bindOperation('#opsBlur', 'edit', { fields: () => ({ instruction: 'blur a little' }) });
   bindOperation('#opsSquare', 'edit', { fields: () => ({ instruction: 'crop to square' }) });
   bindOperation('#opsPixel', 'edit', { fields: () => ({ instruction: 'pixel art' }) });
+  bindOperation('#opsSepia', 'edit', { fields: () => ({ instruction: 'sepia' }) });
+  bindOperation('#opsInvert', 'edit', { fields: () => ({ instruction: 'invert colours' }) });
+  bindOperation('#opsBorder', 'edit', { fields: () => ({ instruction: 'add white border' }) });
   bindOperation('#opsJpg', 'edit', { fields: () => ({ instruction: 'convert to jpg quality 80' }) });
 
   setTimeout(() => { if (promptEl.getClientRects().length) promptEl.focus(); }, 0);

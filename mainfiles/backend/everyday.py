@@ -14,9 +14,13 @@ agent tool: it must never land in a chat transcript.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import calendar as _calendar
 import colorsys
 import csv
+import difflib
+import hashlib
 import io
 import json
 import math
@@ -24,6 +28,7 @@ import re
 import secrets
 import string
 import unicodedata
+import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
 from datetime import UTC, date, datetime, timedelta
@@ -663,7 +668,160 @@ def date_tool(action: str, start: str = "", end: str = "",
 
 
 # ------------------------------------------------------ P18: text
-def text_tool(action: str, text: str = "", mode: str = "") -> dict:
+# P20-CREATIVE-EVERYDAY: speakable preparation for voice reading.
+# Deterministic cleanup so a TTS engine does not read markdown symbols
+# aloud; the words themselves are never rewritten by a model.
+_ABBREVIATIONS = [
+    (r"\bDr\.", "Doctor"), (r"\bMr\.", "Mister"), (r"\bMrs\.", "Missus"),
+    (r"\bMs\.", "Miss"), (r"\bProf\.", "Professor"),
+    (r"\be\.g\.", "for example"), (r"\bi\.e\.", "that is"),
+    (r"\betc\.", "and so on"), (r"\bvs\.", "versus"),
+    (r"\bapprox\.", "approximately"),
+]
+
+
+def _speakable(text: str) -> dict:
+    out = text or ""
+    # Code fences: drop the fence lines, keep the code words.
+    out = re.sub(r"^```[^\n]*$", "", out, flags=re.MULTILINE)
+    out = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", out)       # image alt
+    out = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", out)        # link text
+    out = re.sub(r"https?://\S+|www\.\S+", "", out)           # bare links
+    out = re.sub(r"<[^>]+>", " ", out)                        # html tags
+    lines = []
+    for raw_line in out.splitlines():
+        line = re.sub(r"^\s{0,3}#{1,6}\s+", "", raw_line)    # heading
+        line = re.sub(r"^\s*>\s?", "", line)                  # quote
+        line = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line)  # list marker
+        if re.fullmatch(r"\s*(?:[-*_]\s*){3,}", line):
+            continue                                          # rule
+        if "|" in line:                                       # table row
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if all(re.fullmatch(r":?-{3,}:?", c or "-") for c in cells):
+                continue
+            line = ", ".join(c for c in cells if c)
+        lines.append(line)
+    out = "\n".join(lines)
+    out = re.sub(r"(\*\*|__|\*|_|~~|`)", "", out)             # emphasis/code
+    out = re.sub(r"₹\s*([\d,]+(?:\.\d+)?)", r"\1 rupees", out)
+    out = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 percent", out)
+    out = out.replace("&", " and ")
+    for pattern, spoken in _ABBREVIATIONS:
+        out = re.sub(pattern, spoken, out)
+    # Pictographs are read as names or skipped unpredictably; drop them.
+    out = re.sub(r"[\U0001f000-\U0001faff☀-➿️]", "", out)
+    out = re.sub(r"[ \t]+", " ", out)
+    out = re.sub(r" +([,.!?;:])", r"\1", out)
+    out = re.sub(r"\n{3,}", "\n\n", out).strip()
+    if not out:
+        raise EverydayError("Nothing readable in that text.")
+    words = len(out.split())
+    # Engine-sized parts (<=800 chars) split at sentence edges, so a
+    # long reading can be spoken part by part without cutting words.
+    sentences = re.split(r"(?<=[.!?])\s+", out.replace("\n", " "))
+    parts: list[str] = []
+    current = ""
+    for raw_sentence in sentences:
+        sentence = raw_sentence
+        while len(sentence) > 800:
+            cut = sentence.rfind(" ", 0, 800)
+            cut = cut if cut > 0 else 800
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(sentence[:cut].strip())
+            sentence = sentence[cut:].strip()
+        if current and len(current) + 1 + len(sentence) > 800:
+            parts.append(current)
+            current = sentence
+        else:
+            current = f"{current} {sentence}".strip()
+    if current:
+        parts.append(current)
+    return {"ok": True, "action": "speakable", "output": out,
+            "words": words, "characters": len(out),
+            "speaking_minutes": max(0.1, round(words / 150, 1)),
+            "parts": parts, "part_count": len(parts),
+            "note": "Cleaned on this device for reading aloud — "
+                    "markdown and links removed, words unchanged. "
+                    "Speaking time assumes about 150 words a minute."}
+
+
+def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
+        action: str, text: str, mode: str, other: str) -> dict:
+    """P20 code/everyday text jobs + voice prep (see text_tool)."""
+    if action == "speakable":
+        return _speakable(text)
+    if action in ("encode", "decode"):
+        if mode not in ("base64", "url", "hex"):
+            raise EverydayError(
+                "Choose base64, link (URL) or hex encoding.")
+        try:
+            if action == "encode" and mode == "base64":
+                out = base64.b64encode(text.encode()).decode()
+            elif action == "decode" and mode == "base64":
+                out = base64.b64decode(
+                    "".join(text.split()), validate=True).decode()
+            elif action == "encode" and mode == "url":
+                out = urllib.parse.quote(text, safe="")
+            elif action == "decode" and mode == "url":
+                out = urllib.parse.unquote(text)
+            elif action == "encode":
+                out = text.encode().hex()
+            else:
+                out = bytes.fromhex("".join(text.split())).decode()
+        except (binascii.Error, ValueError, UnicodeDecodeError) as exc:
+            raise EverydayError(
+                f"That is not valid {mode} text to decode.") from exc
+        return {"ok": True, "action": action, "output": out}
+    if action == "hash":
+        if mode not in ("sha256", "sha1", "md5"):
+            raise EverydayError("Choose SHA-256, SHA-1 or MD5.")
+        digest = hashlib.new(mode, text.encode()).hexdigest()
+        note = ("A fingerprint of the exact text — same text, same "
+                "fingerprint.")
+        if mode != "sha256":
+            note += (f" {mode.upper()} is fine for checking a file "
+                     "matches, not for passwords or security.")
+        return {"ok": True, "action": action, "output": digest,
+                "note": note}
+    if action == "compare":
+        if not (other or "").strip():
+            raise EverydayError(
+                "Paste the second text to compare against.")
+        if len(other) > MAX_TEXT_CHARS:
+            raise EverydayError("That second text is too large.")
+        first_lines = text.splitlines()
+        second_lines = other.splitlines()
+        if len(first_lines) > 10000 or len(second_lines) > 10000:
+            raise EverydayError(
+                "Compare works on up to 10,000 lines each.")
+        if text == other:
+            return {"ok": True, "action": action, "output": "",
+                    "identical": True, "added_lines": 0,
+                    "removed_lines": 0,
+                    "note": "The two texts are exactly the same."}
+        diff_lines = list(difflib.unified_diff(
+            first_lines, second_lines, fromfile="first text",
+            tofile="second text", lineterm=""))
+        added = sum(1 for line in diff_lines
+                    if line.startswith("+") and not line.startswith("+++"))
+        removed = sum(1 for line in diff_lines
+                      if line.startswith("-")
+                      and not line.startswith("---"))
+        output = "\n".join(diff_lines)
+        truncated = len(output) > 50000
+        return {"ok": True, "action": action,
+                "output": output[:50000], "identical": False,
+                "added_lines": added, "removed_lines": removed,
+                "truncated": truncated,
+                "note": f"{added} line(s) added, {removed} removed."
+                        + (" Shown part is cut at 50,000 characters."
+                           if truncated else "")}
+
+
+def text_tool(action: str, text: str = "", mode: str = "",
+              other: str = "") -> dict:
     action = (action or "").strip().lower()
     mode = (mode or "").strip().lower()
     text = text or ""
@@ -759,9 +917,12 @@ def text_tool(action: str, text: str = "", mode: str = "") -> dict:
         lines += ["| " + " | ".join(cell(c) for c in row) + " |"
                   for row in rows[1:]]
         return {"ok": True, "action": action, "output": "\n".join(lines)}
+    if action in ("speakable", "encode", "decode", "hash", "compare"):
+        return _code_text_tool(action, text, mode, other)
     raise EverydayError(
-        "Choose count, change case, tidy lines, link name, or "
-        "make a table.")
+        "Choose count, change case, tidy lines, link name, make a "
+        "table, encode, decode, fingerprint, compare, or clean "
+        "for reading.")
 
 
 # ---------------------------------------------------- P18: colour
@@ -801,6 +962,10 @@ def _luminance(rgb: tuple[int, int, int]) -> float:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
+def _hex(rgb: tuple[int, int, int]) -> str:
+    return "#" + "".join(f"{max(0, min(255, c)):02x}" for c in rgb)
+
+
 def colour_tool(colour: str, background: str = "#ffffff") -> dict:
     rgb = _parse_colour(colour)
     bg = _parse_colour(background or "#ffffff")
@@ -808,16 +973,41 @@ def colour_tool(colour: str, background: str = "#ffffff") -> dict:
     lum, bg_lum = _luminance(rgb), _luminance(bg)
     hi, lo = max(lum, bg_lum), min(lum, bg_lum)
     contrast = (hi + 0.05) / (lo + 0.05)
+
+    # P20-CREATIVE-EVERYDAY: colours that go with it (harmonies from
+    # the colour wheel, tints/shades by mixing) and the readable text
+    # colour to put on it — plain design help, computed locally.
+    def shifted(degrees: float) -> str:
+        r, g, b = colorsys.hls_to_rgb(
+            (hue + degrees / 360) % 1.0, light, sat)
+        return _hex((round(r * 255), round(g * 255), round(b * 255)))
+
+    def mixed(target: int, share: float) -> str:
+        return _hex(tuple(round(c + (target - c) * share) for c in rgb))  # type: ignore[arg-type]
+
+    palette = {
+        "complementary": shifted(180),
+        "analogous": [shifted(-30), shifted(30)],
+        "triadic": [shifted(120), shifted(240)],
+        "tints": [mixed(255, s) for s in (0.25, 0.5, 0.75)],
+        "shades": [mixed(0, s) for s in (0.25, 0.5, 0.75)],
+    }
+    on_black = (lum + 0.05) / 0.05
+    on_white = 1.05 / (lum + 0.05)
+    best_text = "#000000" if on_black >= on_white else "#ffffff"
     return {
         "ok": True,
-        "hex": "#" + "".join(f"{c:02x}" for c in rgb),
+        "hex": _hex(rgb),
         "rgb": f"rgb({rgb[0]}, {rgb[1]}, {rgb[2]})",
         "hsl": f"hsl({round(hue * 360) % 360}, {round(sat * 100)}%, "
                f"{round(light * 100)}%)",
-        "background": "#" + "".join(f"{c:02x}" for c in bg),
+        "background": _hex(bg),
         "contrast": round(contrast, 2),
         "passes_aa": contrast >= 4.5,
         "passes_aa_large": contrast >= 3.0,
+        "palette": palette,
+        "best_text_colour": best_text,
+        "best_text_contrast": round(max(on_black, on_white), 2),
         "note": "Readable text needs at least 4.5:1 (3:1 for large "
                 "headings) — the WCAG AA rule.",
     }

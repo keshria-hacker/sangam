@@ -258,6 +258,8 @@ class TextIn(BaseModel):
     action: str = Field(max_length=16)
     text: str = Field(default="", max_length=2_100_000)
     mode: str = Field(default="", max_length=16)
+    # P20-CREATIVE-EVERYDAY: second text for the compare job.
+    other: str = Field(default="", max_length=2_100_000)
 
 
 @router.post("/everyday/text")
@@ -265,7 +267,8 @@ async def everyday_text(payload: TextIn, user=Depends(get_current_user)):
     from ..everyday import text_tool
     try:
         return await asyncio.to_thread(
-            text_tool, payload.action, payload.text, payload.mode)
+            text_tool, payload.action, payload.text, payload.mode,
+            payload.other)
     except EverydayError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

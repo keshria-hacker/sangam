@@ -425,6 +425,11 @@ export function renderEverydaySection(container) {
           <option value="lines">Tidy lines</option>
           <option value="slug">Make a link name</option>
           <option value="markdown_table">Make a table (from commas)</option>
+          <option value="encode">Encode</option>
+          <option value="decode">Decode</option>
+          <option value="hash">Fingerprint (hash)</option>
+          <option value="compare">Compare two texts</option>
+          <option value="speakable">Clean for reading aloud</option>
         </select>
         <select name="mode" aria-label="How">
           <option value="title">Title Case</option>
@@ -435,17 +440,25 @@ export function renderEverydaySection(container) {
           <option value="sort">Sort lines</option>
           <option value="unique">Remove repeated lines</option>
           <option value="remove_blank">Remove blank lines</option>
+          <option value="base64">Base64</option>
+          <option value="url">Link (URL)</option>
+          <option value="hex">Hex</option>
+          <option value="sha256">SHA-256</option>
+          <option value="sha1">SHA-1</option>
+          <option value="md5">MD5</option>
         </select>
         <button type="submit" class="btn-secondary btn-sm">Tidy text</button>
         <span data-ev-text-out role="status"></span>
       </div>
       <textarea name="text" rows="4" aria-label="Your text"
         placeholder="Paste text here"></textarea>
+      <textarea name="other" rows="4" aria-label="Second text"
+        placeholder="Second text (only for Compare two texts)"></textarea>
       <textarea data-ev-text-result rows="4" readonly aria-label="Text result"
         placeholder="Result appears here"></textarea>
     </form>
 
-    <h5>Colour checker</h5>
+    <h5>Colour checker &amp; palette</h5>
     <form data-ev-colour class="calendar-io">
       <input type="color" name="picker" value="#b45309" aria-label="Pick a colour">
       <input type="text" name="colour" placeholder="#b45309" aria-label="Colour" maxlength="40">
@@ -763,11 +776,11 @@ export function renderEverydaySection(container) {
     try {
       const data = await apiPost('/everyday/text', {
         action: form.get('text_action'), text: form.get('text'),
-        mode: form.get('mode'),
+        mode: form.get('mode'), other: form.get('other') || '',
       }).then(jsonOrThrow);
       if (data.output != null) {
         $('[data-ev-text-result]').value = data.output;
-        out.textContent = 'Done.';
+        out.textContent = data.note || 'Done.';
       } else {
         out.textContent = `${data.words} words, ${data.characters} characters, `
           + `${data.sentences} sentences, about ${data.reading_minutes} `
@@ -785,11 +798,20 @@ export function renderEverydaySection(container) {
         colour: form.get('colour') || form.get('picker'),
         background: form.get('background') || '#ffffff',
       }).then(jsonOrThrow);
+      const pal = data.palette || {};
       out.textContent = `${data.hex} · ${data.rgb} · ${data.hsl} · contrast `
         + `${data.contrast}:1 on ${data.background} — `
         + (data.passes_aa ? 'readable (passes AA).'
           : data.passes_aa_large ? 'only for large headings.'
-          : 'too faint to read.');
+          : 'too faint to read.')
+        + (pal.complementary
+          ? ` Colours that go with it: opposite ${pal.complementary}, `
+            + `neighbours ${(pal.analogous || []).join(' ')}, `
+            + `tints ${(pal.tints || []).join(' ')}, `
+            + `shades ${(pal.shades || []).join(' ')}. `
+            + `Best text on it: ${data.best_text_colour} `
+            + `(${data.best_text_contrast}:1).`
+          : '');
     } catch (err) { out.textContent = err.message; }
   });
 
