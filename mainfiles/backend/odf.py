@@ -40,6 +40,7 @@ NS = (
     'datastyle:1.0" '
     'xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" '
     'xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" '
+    'xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0" '
     # The of: prefix in table:formula values must be declared or
     # LibreOffice reads every formula as Err:510 (proven live).
     'xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2"'
@@ -69,9 +70,12 @@ def meta_xml(title: str) -> str:
 
 def package(kind: str, content_xml: str, styles_xml: str, title: str,  # noqa: PLR0913,PLR0917 — one ODF package's parts
             settings_xml: str | None = None,
-            pictures: dict[str, tuple[bytes, str]] | None = None) -> bytes:
+            pictures: dict[str, tuple[bytes, str]] | None = None,
+            objects: dict[str, dict[str, str]] | None = None) -> bytes:
     """Assemble one ODF file. ``pictures`` maps member name ->
-    (bytes, media type) for embedded images (ODP)."""
+    (bytes, media type) for embedded images (ODP); ``objects`` maps
+    an embedded-object directory ("Object 1") to its XML parts
+    (ODS chart subdocuments, P22-OFFICE)."""
     mimetype = MIMETYPES[kind]
     parts: dict[str, bytes] = {
         "content.xml": content_xml.encode("utf-8"),
@@ -91,6 +95,17 @@ def package(kind: str, content_xml: str, styles_xml: str, title: str,  # noqa: P
         entries.append(
             f'<manifest:file-entry manifest:full-path="{esc_attr(name)}" '
             f'manifest:media-type="{esc_attr(media)}"/>')
+    for directory, subparts in (objects or {}).items():
+        entries.append(
+            f'<manifest:file-entry '
+            f'manifest:full-path="{esc_attr(directory)}/" '
+            'manifest:media-type="application/vnd.oasis.opendocument'
+            '.chart"/>')
+        for name in subparts:
+            entries.append(
+                f'<manifest:file-entry '
+                f'manifest:full-path="{esc_attr(directory)}/'
+                f'{esc_attr(name)}" manifest:media-type="text/xml"/>')
     manifest = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<manifest:manifest '
@@ -107,6 +122,11 @@ def package(kind: str, content_xml: str, styles_xml: str, title: str,  # noqa: P
             archive.writestr(name, data, zipfile.ZIP_DEFLATED)
         for name, (data, _media) in (pictures or {}).items():
             archive.writestr(name, data, zipfile.ZIP_DEFLATED)
+        for directory, subparts in (objects or {}).items():
+            for name, text in subparts.items():
+                archive.writestr(f"{directory}/{name}",
+                                 text.encode("utf-8"),
+                                 zipfile.ZIP_DEFLATED)
         archive.writestr("META-INF/manifest.xml", manifest,
                          zipfile.ZIP_DEFLATED)
     return buf.getvalue()

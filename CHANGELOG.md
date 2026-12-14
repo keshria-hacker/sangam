@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 22 P22-OFFICE — ODS charts/filters/print areas, ODP crop (2026-12-14)
+
+- A spreadsheet saved as OpenDocument (.ods) now keeps its charts
+  (real embedded charts over the same cells, so editing numbers
+  redraws them), its saved filter (with the hidden rows still
+  hidden) and its print areas — the last things the ODS export
+  used to leave behind. Opening an .ods file brings charts,
+  filter, print areas, column widths and frozen panes back in.
+- Cropped pictures in slides stay cropped in OpenDocument (.odp)
+  too, with the original picture kept in the file; picture alt
+  text now travels into both .odp and PowerPoint for screen
+  readers.
+- Verified against real LibreOffice (charts draw, filtered rows
+  stay hidden, print areas page correctly, crop shows exactly
+  the chosen slice) plus 6 new tests; counts 729/4/0, local only.
+
 ### Phase 21 complete — OpenDocument both ways, knowledge whole, calm loading (2026-12-14)
 
 - Sangam work saves as OpenDocument (.odt/.ods/.odp) as well as
