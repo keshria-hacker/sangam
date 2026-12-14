@@ -58,6 +58,21 @@
 - Verified: 4 new failing-first pins, 59 neighbour tests, modules
   155/155, slop 0 FAIL, Chromium probe 15/15 (internal). Counts
   729/4/0, local only.
+### Phase 22 P22-CREATIVE-EVERYDAY — colour vision, subtitles, pattern tester, photo check, watermark (2026-12-14)
+
+- Colour checker now shows how a colour pair looks with common
+  colour-vision differences, so red/green designs that collapse are
+  caught before printing.
+- Transcripts become subtitles (.srt): timed from the transcript's
+  own timestamps when present, estimated — and said so — when not;
+  words unchanged. Voice studio can download them directly.
+- A pattern (regex) tester with a time limit, so a runaway pattern
+  stops instead of hanging Sangam.
+- "Check photo details" before sharing: whether location, camera
+  or written details ride along (presence only, values never
+  shown), plus "Add text to photo" for a name/date watermark.
+- All local, no AI, no new route/tool/table; counts 729/4/0,
+  language held, flagged untouched, local only.
 
 ### Phase 21 complete — OpenDocument both ways, knowledge whole, calm loading (2026-12-14)
 

@@ -874,6 +874,149 @@ def _extract(text: str, mode: str) -> dict:  # noqa: PLR0912 — kind table
             "note": note}
 
 
+# P22-CREATIVE-EVERYDAY: subtitles from a transcript + a bounded
+# pattern tester. Deterministic, local; words are never rewritten.
+_STAMP_RE = re.compile(
+    r"[\[(](?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?[\])]")
+
+
+def _srt_time(seconds: float) -> str:
+    total_ms = max(0, round(seconds * 1000))
+    hours, rem = divmod(total_ms, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{ms:03d}"
+
+
+def _cue_chunks(text: str) -> list[str]:
+    """Pack spoken text into subtitle cues (<=84 chars, word-safe)."""
+    chunks: list[str] = []
+    current = ""
+    for sentence in re.split(r"(?<=[.!?])\s+", " ".join(text.split())):
+        for word in sentence.split():
+            if current and len(current) + 1 + len(word) > 84:
+                chunks.append(current)
+                current = word
+            else:
+                current = f"{current} {word}".strip()
+            # A sentence end is a natural cue break once the cue is
+            # long enough to read comfortably on its own.
+            if current.endswith((".", "!", "?")) and len(current) >= 42:
+                chunks.append(current)
+                current = ""
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _subtitles(text: str) -> dict:
+    import textwrap  # noqa: PLC0415 — leaf helper
+
+    segments: list[tuple[float | None, str]] = []
+    pos, start = 0, None
+    for match in _STAMP_RE.finditer(text):
+        before = text[pos:match.start()].strip()
+        if before:
+            segments.append((start, before))
+        hours = int(match.group(1) or 0)
+        start = hours * 3600 + int(match.group(2)) * 60 \
+            + int(match.group(3)) + int(match.group(4) or 0) / 1000
+        pos = match.end()
+    tail = text[pos:].strip()
+    if tail:
+        segments.append((start, tail))
+    timed = any(seg_start is not None for seg_start, _ in segments)
+    cues: list[tuple[float, float, str]] = []
+    clock = 0.0
+    for index, (seg_start, seg_text) in enumerate(segments):
+        chunks = _cue_chunks(seg_text)
+        if not chunks:
+            continue
+        seg_clock = max(clock, seg_start or 0.0)
+        next_start = next(
+            (later for later, _ in segments[index + 1:]
+             if later is not None), None)
+        durations = [min(7.0, max(1.2, len(c.split()) / 2.5))
+                     for c in chunks]
+        if next_start is not None and seg_clock + sum(durations) \
+                > next_start and sum(durations) > 0:
+            room = max(0.5 * len(chunks), next_start - seg_clock)
+            scale = room / sum(durations)
+            durations = [max(0.5, d * scale) for d in durations]
+        for chunk, duration in zip(chunks, durations, strict=True):
+            cues.append((seg_clock, seg_clock + duration, chunk))
+            seg_clock += duration
+        clock = seg_clock
+    if not cues:
+        raise EverydayError("Nothing readable in that transcript.")
+    if len(cues) > 5000:
+        raise EverydayError(
+            "That transcript makes over 5,000 subtitles — split it "
+            "into parts first.")
+    blocks = []
+    for number, (begin, end, chunk) in enumerate(cues, start=1):
+        wrapped = "\n".join(textwrap.wrap(chunk, width=42))
+        blocks.append(f"{number}\n{_srt_time(begin)} --> "
+                      f"{_srt_time(end)}\n{wrapped}")
+    note = ("Subtitles timed from the timestamps in your transcript; "
+            "words unchanged. Check them against the video before "
+            "publishing." if timed else
+            "Subtitle timing is estimated from speaking speed (about "
+            "150 words a minute) because the transcript had no "
+            "timestamps — check against the video and nudge as needed. "
+            "Words unchanged.")
+    return {"ok": True, "action": "subtitles",
+            "output": "\n\n".join(blocks) + "\n",
+            "cues": len(cues), "timed_from_transcript": timed,
+            "note": note}
+
+
+_REGEX_FLAG_LETTERS = {"i": re.IGNORECASE, "m": re.MULTILINE,
+                       "s": re.DOTALL, "x": re.VERBOSE}
+# Modes belonging to the other text jobs in the shared UI select.
+_SHARED_MODES = {"title", "upper", "lower", "sentence", "sort",
+                 "sort_unique", "unique", "remove_blank", "reverse",
+                 "base64", "url", "hex", "sha256", "sha1", "md5",
+                 "all", "emails", "links", "phones"}
+
+
+def _regex_test(text: str, mode: str, pattern: str) -> dict:
+    from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
+
+    pattern = (pattern or "").strip("\r\n")
+    if not pattern.strip():
+        raise EverydayError(
+            "Type the pattern to test in the second box first.")
+    letters = "" if mode in _SHARED_MODES else mode
+    if any(letter not in _REGEX_FLAG_LETTERS for letter in letters):
+        raise EverydayError(
+            "Pattern options can only use i (ignore case), m, s or x.")
+    flags = 0
+    for letter in letters:
+        flags |= _REGEX_FLAG_LETTERS[letter]
+    try:
+        matches = user_regex_matches(pattern, text, flags=flags)
+    except UserRegexError as exc:
+        raise EverydayError(
+            f"That pattern could not run: {exc}.") from exc
+    shown = []
+    for match in matches[:200]:
+        shown.append({
+            "text": match["text"][:500], "start": match["start"],
+            "end": match["end"],
+            "groups": [None if g is None else g[:500]
+                       for g in match["groups"]]})
+    lines = [f"{len(matches)} match(es)"]
+    lines += [f"{m['start']}–{m['end']}: {m['text']}" for m in shown]
+    note = ("Tested on this device with a time limit, so a runaway "
+            "pattern stops instead of hanging Sangam.")
+    if len(matches) > len(shown):
+        note += f" Shown part is cut at {len(shown)} matches."
+    return {"ok": True, "action": "regex", "count": len(matches),
+            "matches": shown, "truncated": len(matches) > len(shown),
+            "output": "\n".join(lines), "note": note}
+
+
 def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         action: str, text: str, mode: str, other: str) -> dict:
     """P20 code/everyday text jobs + voice prep (see text_tool)."""
@@ -883,6 +1026,10 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _transcript(text)
     if action == "extract":
         return _extract(text, mode)
+    if action == "subtitles":
+        return _subtitles(text)
+    if action == "regex":
+        return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
         if mode not in ("base64", "url", "hex"):
             raise EverydayError(
@@ -1049,13 +1196,13 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   for row in rows[1:]]
         return {"ok": True, "action": action, "output": "\n".join(lines)}
     if action in ("speakable", "encode", "decode", "hash", "compare",
-                  "transcript", "extract"):
+                  "transcript", "extract", "subtitles", "regex"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
         "table, encode, decode, fingerprint, compare, clean "
-        "for reading, tidy a transcript, or pull out emails, "
-        "links and phone numbers.")
+        "for reading, tidy a transcript, pull out emails, links "
+        "and phone numbers, make subtitles, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour
@@ -1099,6 +1246,17 @@ def _hex(rgb: tuple[int, int, int]) -> str:
     return "#" + "".join(f"{max(0, min(255, c)):02x}" for c in rgb)
 
 
+# Standard colour-vision simulation matrices (Vienot/Brettel style,
+# widely published constants); rows sum to 1, so greys stay grey.
+_COLOUR_VISION_MATRICES = {
+    "protanopia": ((0.567, 0.433, 0.0), (0.558, 0.442, 0.0),
+                   (0.0, 0.242, 0.758)),
+    "deuteranopia": ((0.625, 0.375, 0.0), (0.7, 0.3, 0.0),
+                     (0.0, 0.3, 0.7)),
+    "tritanopia": ((0.95, 0.05, 0.0), (0.0, 0.433, 0.567),
+                   (0.0, 0.475, 0.525)),
+}
+
 def colour_tool(colour: str, background: str = "#ffffff") -> dict:
     rgb = _parse_colour(colour)
     bg = _parse_colour(background or "#ffffff")
@@ -1130,6 +1288,24 @@ def colour_tool(colour: str, background: str = "#ffffff") -> dict:
     best_text = "#000000" if on_black >= on_white else "#ffffff"
     # P21-CREATIVE-EVERYDAY: even steps from the colour to the
     # background (poster bands, a fade, the exact halfway mix).
+    # P22-CREATIVE-EVERYDAY: how the pair looks with common colour
+    # vision differences (standard simulation matrices, approximate)
+    # — red/green poster pairs that collapse are caught before print.
+    def simulated(rgb_value, matrix):
+        return tuple(round(sum(row[i] * rgb_value[i] for i in range(3)))
+                     for row in matrix)
+
+    vision = {}
+    for name, matrix in _COLOUR_VISION_MATRICES.items():
+        sim_fg = simulated(rgb, matrix)
+        sim_bg = simulated(bg, matrix)
+        fg_lum, bg_sim_lum = _luminance(sim_fg), _luminance(sim_bg)
+        sim_contrast = (max(fg_lum, bg_sim_lum) + 0.05) / \
+            (min(fg_lum, bg_sim_lum) + 0.05)
+        vision[name] = {
+            "colour": _hex(sim_fg), "background": _hex(sim_bg),
+            "contrast": round(sim_contrast, 2),
+            "readable": sim_contrast >= 4.5}
     gradient = [_hex(tuple(round(c + (b - c) * step / 4)
                             for c, b in zip(rgb, bg, strict=True)))  # type: ignore[arg-type]
                 for step in range(5)]
@@ -1146,6 +1322,7 @@ def colour_tool(colour: str, background: str = "#ffffff") -> dict:
         "palette": palette,
         "gradient": gradient,
         "mix": gradient[2],
+        "colour_vision": vision,
         "best_text_colour": best_text,
         "best_text_contrast": round(max(on_black, on_white), 2),
         "note": "Readable text needs at least 4.5:1 (3:1 for large "
@@ -1301,3 +1478,66 @@ def photo_palette(data: bytes, count: int = 6) -> dict:
             "note": "Main colours picked on this device from a small "
                     "copy of the photo; shares are approximate. "
                     "The photo was not stored."}
+
+
+def photo_details(data: bytes) -> dict:
+    """P22-CREATIVE-EVERYDAY: check a photo before sharing it.
+
+    Size, shape and whether hidden details ride along (where it was
+    taken, camera/date tags, written text chunks) — presence only.
+    The values themselves are never returned, so checking a photo
+    cannot leak the very thing it warns about. Never stored.
+    """
+    from PIL import Image, ImageOps  # noqa: PLC0415 — lazy Pillow
+    if not data:
+        raise EverydayError("Choose a photo first.")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise EverydayError(
+            f"That photo is over {MAX_IMAGE_BYTES // (1024 * 1024)} MB "
+            "— too large for this tool.")
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception as exc:  # noqa: BLE001 — plain words
+        raise EverydayError(
+            "That file could not be read as a photo. Try a JPG, PNG "
+            "or WebP picture.") from exc
+    if img.width * img.height > MAX_IMAGE_PIXELS:
+        raise EverydayError("That photo has too many pixels for this tool.")
+    fmt = (img.format or "").upper()
+    exif = {}
+    try:
+        exif = dict(img.getexif() or {})
+    except Exception:  # noqa: BLE001 — unreadable tags = none reported
+        exif = {}
+    has_location = False
+    try:
+        gps = img.getexif().get_ifd(0x8825)
+        has_location = bool(gps)
+    except Exception:  # noqa: BLE001 — no GPS block
+        has_location = False
+    # Make/Model/Software/DateTime and original-digitised times.
+    camera_tags = {271, 272, 305, 306, 36867, 36868}
+    has_camera = any(tag in exif for tag in camera_tags)
+    # ImageDescription/UserComment/XPComment, or PNG text chunks.
+    text_tags = {270, 37510, 40092}
+    has_text = any(tag in exif for tag in text_tags) or bool(
+        getattr(img, "text", None))
+    shown = ImageOps.exif_transpose(img)
+    warnings = []
+    if has_location:
+        warnings.append("it carries where it was taken (location)")
+    if has_camera:
+        warnings.append("it carries camera/date details")
+    if has_text:
+        warnings.append("it carries written text details")
+    note = ("Before sharing: " + "; ".join(warnings) + ". The photo "
+            "shrinker above removes these. The photo was not stored."
+            if warnings else
+            "No location, camera or written details found in this "
+            "photo. The photo was not stored.")
+    return {"ok": True, "format": fmt, "width": shown.width,
+            "height": shown.height, "size_bytes": len(data),
+            "has_location": has_location,
+            "has_camera_details": has_camera,
+            "has_text_details": has_text, "note": note}

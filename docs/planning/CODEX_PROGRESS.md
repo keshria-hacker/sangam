@@ -7071,3 +7071,23 @@ budget, funded by compacting new CSS); modules 155/155, slop
 0 FAIL/1 WARN, ruff clean; Chromium probe 15/15 (internal, none
 sent). Counts 729/4/0; i18n held; flagged untouched; local only,
 no push. Record: `docs/planning/phase22/P22-UI15.md`.
+
+## Phase 22 P22-CREATIVE-EVERYDAY (2026-12-14; branch `phase22/creative`, base `807fb3b5`)
+
+Design/photo/voice/code depth, no-AI first, no new route/tool/
+table/Alembic: colour-vision simulation for a colour pair
+(protanopia/deuteranopia/tritanopia simulated contrast + readable
+verdict, `colour_tool`); subtitles (.srt) from a transcript
+(timestamps honoured, otherwise estimated timing stated, words
+unchanged) with voice studio download; bounded pattern (regex)
+tester via the existing user-regex timeout engine (new spans mode);
+check photo details before sharing (location/camera/text presence
+only, values never returned, `POST /everyday/image` job=details);
+text watermark on a photo (`add text "…"` instruction, bundled
+fonts incl. Devanagari, P20 leftover). Record
+`docs/planning/phase22/P22-CREATIVE-EVERYDAY.md`. Tests: new
+`test_p22_creative_everyday.py` 6 failing-first -> passed;
+neighbours P21+P20+P18+P16-media+schemas+voice+perf-cluster 78
+passed; slop 0/1; check-arch 0; ruff at base +1 TID252 import name.
+Counts 729/4/0, i18n held, flagged untouched (voice cloning not
+built), local only, no push, coordinator merges.

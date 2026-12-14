@@ -528,6 +528,55 @@ def pixel_art_local(image_bytes: bytes, grid: int = 64,
         "transparency kept)")
 
 
+def watermark_local(image_bytes: bytes,
+                    text: str) -> tuple[list[GeneratedImage], str]:
+    """Write a name/date on the photo locally (P22, P20 leftover).
+
+    Bottom-right, readable on light or dark (white letters, dark
+    outline), sized to the picture and shrunk to fit. Uses Sangam's
+    bundled fonts (Devanagari face when the text needs it); the
+    original is untouched and transparency elsewhere is kept.
+    """
+    from pathlib import Path  # noqa: PLC0415 — lazy, like Pillow
+
+    from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415
+
+    label = " ".join((text or "").split())
+    if not label:
+        raise UnsupportedOp("Give the words to write on the photo.")
+    if len(label) > 80:
+        raise UnsupportedOp(
+            "Keep the words on the photo to 80 characters or fewer.")
+    img = _open_image(image_bytes).convert("RGBA")
+    fonts_dir = Path(__file__).resolve().parents[1] / \
+        "frontend" / "assets" / "fonts"
+    devanagari = any("\u0900" <= ch <= "\u097f" for ch in label)
+    font_file = fonts_dir / ("NotoSansDevanagari-Bold.ttf"
+                             if devanagari else "Inter-latin.ttf")
+    margin = max(8, img.width // 50)
+    size = max(14, min(72, img.width // 18))
+    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    while True:
+        try:
+            font = ImageFont.truetype(str(font_file), size)
+        except Exception:  # noqa: BLE001 — bundled font missing
+            font = ImageFont.load_default(size=size)
+        width = draw.textlength(label, font=font)
+        if width <= img.width - 2 * margin or size <= 10:
+            break
+        size = max(10, int(size * (img.width - 2 * margin) / width))
+    box = draw.textbbox((0, 0), label, font=font)
+    x = img.width - margin - (box[2] - box[0]) - box[0]
+    y = img.height - margin - (box[3] - box[1]) - box[1]
+    draw.text((x, y), label, font=font, fill=(255, 255, 255, 215),
+              stroke_width=max(1, size // 16),
+              stroke_fill=(0, 0, 0, 185))
+    out = Image.alpha_composite(img, overlay)
+    return _encode_png(out), \
+        f'local add text "{label}" (bottom-right watermark)'
+
+
 _ROTATE_RE = _re.compile(
     r"^\s*rotate\s+(?P<deg>\d+(?:\.\d+)?)\s*(?:°|deg(?:rees?)?)?\s*"
     r"(?P<dir>clockwise|counter-?clockwise|counter|left|right)?\s*$")
@@ -571,6 +620,10 @@ _BORDER_RE = _re.compile(
 _ROUNDED_RE = _re.compile(
     r"^\s*(?:make\s+(?:the\s+)?)?rounded\s+corners?"
     r"(?:\s+(?P<radius>\d+)(?:\s*px)?)?\s*$")
+_WATERMARK_RE = _re.compile(
+    r"^\s*(?:add\s+text|put\s+text|watermark(?:\s+with)?)\s+"
+    r'(?:["\u201c](?P<quoted>.*?)["\u201d]|(?P<plain>.+?))\s*$',
+    _re.IGNORECASE)
 _FIT_RE = _re.compile(
     r"^\s*fit(?:\s+to)?\s+(?:(?P<square>square)"
     r"|(?P<w>\d+)\s*:\s*(?P<h>\d+))(?:\s+no\s+crop)?\s*$")
@@ -596,9 +649,24 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
     provider-dependent remainder — the server never pretends a
     generation-provider edit happened locally.
     """
-    text = (instruction or "").strip().lower()
+    raw = (instruction or "").strip()
+    text = raw.lower()
     if not text:
         raise UnsupportedOp("An edit instruction is required.")
+    # P22-CREATIVE-EVERYDAY: words written on the photo keep their
+    # case, so this is matched on the raw instruction, not lowered.
+    match = _WATERMARK_RE.match(raw)
+    if match:
+        label = (match.group("quoted") if match.group("quoted")
+                 is not None else match.group("plain") or "").strip()
+        if not label:
+            raise UnsupportedOp(
+                'Give the words, like: add text "Sangam 2026".')
+        if len(label) > 80:
+            raise UnsupportedOp(
+                "Keep the words on the photo to 80 characters "
+                "or fewer.")
+        return "watermark", {"text": label}
     match = _ROTATE_RE.match(text)
     if match:
         degrees = float(match.group("deg"))
@@ -687,7 +755,8 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "sharpness ±N%, convert to jpg/png/webp, pixel art "
         "[32|64|128] [8|16|32 colours], sepia, invert colours, "
         "add white/black border [width], rounded corners [radius], "
-        "fit square or 16:9 (no crop).")
+        "fit square or 16:9 (no crop), "
+        'add text "your words" (watermark).')
 
 
 _LOCAL_EDIT_OPS = {
@@ -706,6 +775,7 @@ _LOCAL_EDIT_OPS = {
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,
+    "watermark": watermark_local,
 }
 
 

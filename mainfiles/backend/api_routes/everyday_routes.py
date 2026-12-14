@@ -26,6 +26,7 @@ from ..everyday import (
     habit_out,
     make_password,
     pdf_tool,
+    photo_details,
     photo_palette,
     split_expenses,
 )
@@ -297,6 +298,14 @@ async def everyday_image(
         user=Depends(get_current_user)):
     from ..everyday import MAX_IMAGE_BYTES, image_tool
     data = await file.read(MAX_IMAGE_BYTES + 1)
+    if job == "details":
+        # P22-CREATIVE-EVERYDAY: check before sharing (JSON, presence
+        # only — hidden values are never returned, photo not stored).
+        try:
+            return await asyncio.to_thread(photo_details, data)
+        except EverydayError as exc:
+            raise HTTPException(status_code=422,
+                                detail=str(exc)) from exc
     if job == "palette":
         # P21-CREATIVE-EVERYDAY: main colours of the photo (JSON),
         # same stateless upload; the photo is never stored.
