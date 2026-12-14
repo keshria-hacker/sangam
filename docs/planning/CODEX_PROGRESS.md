@@ -6532,3 +6532,15 @@ passed-equivalent / 0 genuine / 112 skipped. Smoke 155, tabs 406,
 arch/slop/modules/icons/skills gates clean. Counts 729/4/0;
 i18n held; flagged untouched; local only, no push. Full record:
 RESUME.md Phase 18 section.
+
+## Phase 19 P19-EVERYDAY (2026-12-14)
+
+Branch `phase19/everyday`, base `cf2ca44a`, not merged. Life lists
+search/sort/paging + note in UI, summary/export exact, life import;
+quick-notes paging + export/import (no share secrets); goals/tasks/
+project-tasks/drafts paging + server task-status filter + grouped
+goal counts; Show-more everywhere touched. Routes 1,323 → 1,326.
+New tests 6 passed failing-first; neighbours 8 + 7 passed; 155/155
+modules, slop 0 FAIL, check-arch 0. Counts 729/4/0; i18n held;
+flagged untouched; local only. Record:
+`docs/planning/phase19/P19-EVERYDAY.md`.

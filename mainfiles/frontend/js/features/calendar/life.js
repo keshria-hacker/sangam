@@ -27,6 +27,7 @@ function entryLine(entry) {
   const bits = [escapeHtml(entry.title)];
   if (entry.amount != null) bits.push(`${escapeHtml(entry.currency)} ${entry.amount}`);
   if (entry.category) bits.push(escapeHtml(entry.category));
+  if (entry.note) bits.push(escapeHtml(entry.note));
   if (entry.due_at) bits.push(`due ${escapeHtml(new Date(entry.due_at).toLocaleString())}`);
   if (entry.overdue) bits.push('<strong>overdue</strong>');
   return `<li>${entry.done ? '<s>' : ''}${bits.join(' · ')}${entry.done ? '</s>' : ''}
@@ -50,9 +51,20 @@ export async function renderLifeSection(container) {
       <input type="text" name="title" placeholder="What is it?" aria-label="Title" required maxlength="200">
       <input type="number" name="amount" placeholder="Amount (money only)" aria-label="Amount" step="0.01" min="0">
       <input type="text" name="category" placeholder="Category (optional)" aria-label="Category" maxlength="60">
+      <input type="text" name="note" placeholder="Note (optional)" aria-label="Note (optional)" maxlength="2000">
       <input type="datetime-local" name="due_at" aria-label="Due (reminders)">
       <button type="submit" class="btn-primary btn-sm">Add</button>
     </form>
+    <div class="sg-prompt-row">
+      <input type="search" data-life-search class="provider-key-input"
+        placeholder="Search your lists…" aria-label="Search your lists" maxlength="200">
+      <select data-life-sort class="provider-key-input" aria-label="Sort your lists">
+        <option value="newest">Newest first</option>
+        <option value="oldest">Oldest first</option>
+        <option value="due">Due soonest</option>
+        <option value="title">Title A–Z</option>
+      </select>
+    </div>
     <div data-life-list></div>
     <form data-life-calc class="calendar-io">
       <input type="text" name="expression" placeholder="Calculator, e.g. (1200+300)/5"
@@ -68,6 +80,8 @@ export async function renderLifeSection(container) {
       <span data-life-convert-out role="status"></span>
     </form>
     <p><button type="button" class="btn-secondary btn-sm" data-life-export>Export my life data (JSON)</button>
+    <label class="btn-secondary btn-sm">Import my life data
+      <input type="file" data-life-import accept="application/json,.json" hidden></label>
     <button type="button" class="btn-secondary btn-sm" data-life-notify>Notify me about due reminders</button></p>`;
   container.appendChild(wrap);
 
@@ -75,26 +89,38 @@ export async function renderLifeSection(container) {
   const listEl = wrap.querySelector('[data-life-list]');
   const fail = (err) => showToast({ type: 'error', title: 'Your lists', message: err.message });
 
+  // P19-EVERYDAY: search + sort + Show more over exact totals —
+  // entries past the old 100 cap are reachable, not just mentioned.
+  let lifeLimit = 50;
   async function load() {
     try {
+      const query = wrap.querySelector('[data-life-search]').value.trim();
+      const sort = wrap.querySelector('[data-life-sort]').value;
+      const params = new URLSearchParams(
+        { limit: String(lifeLimit), sort });
+      if (query) params.set('q', query);
       const [summary, data] = await Promise.all([
         apiGet('/life/summary').then(jsonOrThrow),
-        apiGet('/life/entries?limit=100').then(jsonOrThrow),
+        apiGet(`/life/entries?${params}`).then(jsonOrThrow),
       ]);
       if (!wrap.isConnected) return;
       const money = summary.month_money.map((b) =>
         `${escapeHtml(b.currency)} in ${b.income} · out ${b.expense} · net ${b.net}`).join('<br>');
       summaryEl.innerHTML = `<p class="settings-hint">
-        ${summary.overdue_reminders.length} overdue · ${summary.due_soon_reminders.length} due this week ·
-        ${summary.open_shopping.length} shopping items open${money ? `<br>This month: ${money}` : ''}</p>`;
-      // P18-UI11: the list is capped at 100 — say so instead of
-      // silently hiding older entries.
+        ${summary.overdue_total ?? summary.overdue_reminders.length} overdue · ${summary.due_soon_total ?? summary.due_soon_reminders.length} due this week ·
+        ${summary.open_shopping_total ?? summary.open_shopping.length} shopping items open${money ? `<br>This month: ${money}` : ''}</p>`;
+      const total = data.total ?? data.entries.length;
       listEl.innerHTML = data.entries.length
         ? `<ul>${data.entries.map(entryLine).join('')}</ul>`
-          + (data.entries.length >= 100
-            ? '<p class="settings-hint">Showing your 100 newest entries. '
-              + 'Older ones are still saved and in the export below.</p>' : '')
-        : '<p class="settings-hint">Nothing here yet. Add a reminder, a shopping item, or money in/out above.</p>';
+          + `<p class="settings-hint">Showing ${data.entries.length} of ${total} entries.</p>`
+          + (data.has_more
+            ? '<button type="button" class="btn-secondary btn-sm" '
+              + 'data-life-more>Show more entries</button>' : '')
+        : `<p class="settings-hint">${query
+          ? 'Nothing matches that search.'
+          : 'Nothing here yet. Add a reminder, a shopping item, or money in/out above.'}</p>`;
+      listEl.querySelector('[data-life-more]')?.addEventListener(
+        'click', () => { lifeLimit += 50; load(); });
       syncRovingTabStops(listEl, '[data-life-action]');
       listEl.querySelectorAll('[data-life-done]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -136,6 +162,7 @@ export async function renderLifeSection(container) {
         kind: form.get('kind'), title: form.get('title'),
         amount: amount === '' || amount === null ? null : Number(amount),
         category: form.get('category') || '',
+        note: form.get('note') || '',
         due_at: form.get('due_at') ? new Date(form.get('due_at')).toISOString() : null,
       }).then(jsonOrThrow);
       e.target.reset();
@@ -165,6 +192,38 @@ export async function renderLifeSection(container) {
       out.textContent = `= ${data.result} ${data.to_unit}`;
     } catch (err) { out.textContent = err.message; }
   });
+
+  let lifeSearchTimer = null;
+  wrap.querySelector('[data-life-search]').addEventListener('input', () => {
+    clearTimeout(lifeSearchTimer);
+    lifeSearchTimer = setTimeout(() => { lifeLimit = 50; load(); }, 300);
+  });
+  wrap.querySelector('[data-life-sort]').addEventListener('change', () => {
+    lifeLimit = 50; load();
+  });
+  wrap.querySelector('[data-life-import]').addEventListener(
+    'change', async (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      if (!await showConfirmDialog({
+        title: 'Import your life data?',
+        message: 'Entries from this file will be added to your lists. '
+          + 'Anything already here stays, and entries already present '
+          + 'are skipped — nothing is deleted or replaced.',
+        confirmLabel: 'Import',
+      })) return;
+      try {
+        const payload = JSON.parse(await file.text());
+        const result = await apiPost('/life/import', payload).then(jsonOrThrow);
+        showToast({ type: 'success', title: 'Life data imported',
+          message: `${result.imported} added, `
+            + `${result.skipped_duplicates} already here, `
+            + `${result.skipped_invalid} could not be read.` });
+        lifeLimit = 50;
+        await load();
+      } catch (err) { fail(err); }
+    });
 
   wrap.querySelector('[data-life-export]').addEventListener('click', async () => {
     try {

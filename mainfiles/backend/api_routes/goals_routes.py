@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, or_, select
+from sqlalchemy import case, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -35,7 +35,6 @@ from ..goal_models import (
     Task,
     goal_out,
     goal_tree,
-    open_tasks,
     set_goal_status,
     set_task_status,
     task_out,
@@ -102,32 +101,55 @@ async def create_goal(
     return goal_out(row)
 
 
+def _page(limit: int, offset: int) -> int:
+    """P19-EVERYDAY paging guard shared by goals/tasks lists."""
+    if offset < 0:
+        raise HTTPException(status_code=422,
+                            detail="offset must not be negative")
+    return max(1, min(limit, 200))
+
+
 @router.get("/goals")
 async def list_goals(
     q: str = Query(default="", max_length=200),
+    limit: int = 100, offset: int = 0,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     # P15-CAPABILITY: q searches title + description (case-insensitive,
     # wildcards literal); goals/tasks had no search at all.
+    # P19-EVERYDAY: limit/offset paging with an exact total (the list
+    # was unbounded), and task counts come from one grouped query for
+    # the page instead of one query per goal (weak-laptop friendly).
+    limit = _page(limit, offset)
     stmt = select(Goal).where(Goal.user_id == user.id)
     if needle := q.strip():
         stmt = stmt.where(or_(
             Goal.title.icontains(needle, autoescape=True),
             Goal.description.icontains(needle, autoescape=True)))
+    total = await db.scalar(
+        select(func.count()).select_from(stmt.subquery())) or 0
     goals = (await db.execute(
         stmt.order_by(desc(Goal.created_at), desc(Goal.id))
+        .limit(limit).offset(offset)
     )).scalars().all()
+    counts: dict[str, tuple[int, int]] = {}
+    if goals:
+        rows = (await db.execute(
+            select(Task.goal_id, func.count(),
+                   func.sum(case((Task.status.notin_(("done", "cancelled")), 1),
+                                 else_=0)))
+            .where(Task.user_id == user.id,
+                   Task.goal_id.in_([g.id for g in goals]))
+            .group_by(Task.goal_id))).all()
+        counts = {gid: (n, int(open_n or 0)) for gid, n, open_n in rows}
     out = []
     for g in goals:
         item = goal_out(g)
-        tasks = (await db.execute(
-            select(Task).where(Task.user_id == user.id, Task.goal_id == g.id)
-        )).scalars().all()
-        item["task_count"] = len(tasks)
-        item["open_task_count"] = sum(
-            1 for t in tasks if t.status not in ("done", "cancelled"))
+        item["task_count"], item["open_task_count"] = counts.get(g.id, (0, 0))
         out.append(item)
-    return {"goals": out}
+    return {"goals": out, "total": total,
+            "has_more": offset + len(out) < total,
+            "limit": limit, "offset": offset}
 
 
 @router.get("/goals/{goal_id}")
@@ -210,46 +232,66 @@ async def create_task(
 
 @router.get("/goals/{goal_id}/tasks")
 async def list_goal_tasks(
-    goal_id: str, db: AsyncSession = Depends(get_db),
+    goal_id: str, limit: int = 100, offset: int = 0,
+    db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    # P19-EVERYDAY: paged with an exact total, like every other list.
+    limit = _page(limit, offset)
     goal = await _get_goal(db, user.id, goal_id)
+    stmt = select(Task).where(Task.user_id == user.id,
+                              Task.goal_id == goal.id)
+    total = await db.scalar(
+        select(func.count()).select_from(stmt.subquery())) or 0
     rows = (await db.execute(
-        select(Task).where(Task.user_id == user.id, Task.goal_id == goal.id)
-        .order_by(Task.created_at, Task.id)
+        stmt.order_by(Task.created_at, Task.id)
+        .limit(limit).offset(offset)
     )).scalars().all()
-    return {"goal_id": goal.id, "tasks": [task_out(r) for r in rows]}
+    return {"goal_id": goal.id, "tasks": [task_out(r) for r in rows],
+            "total": total, "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
 
 
 @router.get("/tasks")
 async def list_tasks(
     goal_id: str | None = None, project_id: str | None = None,
-    open_only: bool = True,
+    open_only: bool = True, status: str | None = None,
     q: str = Query(default="", max_length=200),
+    limit: int = 100, offset: int = 0,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     # P15-CAPABILITY: q searches title + description, composing with
     # open_only / goal / project scoping (never widening it).
+    # P19-EVERYDAY: one SQL path for open/all (search used to filter
+    # in Python after fetching every open task), a server-side status
+    # filter (the view filtered client-side over the whole list), and
+    # limit/offset paging with an exact total. ``status`` composes
+    # with ``open_only``: done + open-only is honestly empty.
+    limit = _page(limit, offset)
+    if status is not None and status not in TASK_STATUSES:
+        raise HTTPException(status_code=422,
+                            detail=f"Unknown task status: {status}")
+    stmt = select(Task).where(Task.user_id == user.id)
     if open_only:
-        rows = await open_tasks(db, user.id, goal_id=goal_id, project_id=project_id)
-        if needle := q.strip():
-            lowered = needle.lower()
-            rows = [r for r in rows
-                    if lowered in (r.title or "").lower()
-                    or lowered in (r.description or "").lower()]
-    else:
-        stmt = select(Task).where(Task.user_id == user.id).order_by(
-            desc(Task.created_at), desc(Task.id))
-        if goal_id is not None:
-            stmt = stmt.where(Task.goal_id == goal_id)
-        if project_id is not None:
-            stmt = stmt.where(Task.project_id == project_id)
-        if needle := q.strip():
-            stmt = stmt.where(or_(
-                Task.title.icontains(needle, autoescape=True),
-                Task.description.icontains(needle, autoescape=True)))
-        rows = (await db.execute(stmt)).scalars().all()
-    return {"tasks": [task_out(r) for r in rows]}
+        stmt = stmt.where(Task.status.notin_(("done", "cancelled")))
+    if status is not None:
+        stmt = stmt.where(Task.status == status)
+    if goal_id is not None:
+        stmt = stmt.where(Task.goal_id == goal_id)
+    if project_id is not None:
+        stmt = stmt.where(Task.project_id == project_id)
+    if needle := q.strip():
+        stmt = stmt.where(or_(
+            Task.title.icontains(needle, autoescape=True),
+            Task.description.icontains(needle, autoescape=True)))
+    total = await db.scalar(
+        select(func.count()).select_from(stmt.subquery())) or 0
+    rows = (await db.execute(
+        stmt.order_by(desc(Task.created_at), desc(Task.id))
+        .limit(limit).offset(offset))).scalars().all()
+    return {"tasks": [task_out(r) for r in rows], "total": total,
+            "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
 
 
 @router.get("/tasks/{task_id}")

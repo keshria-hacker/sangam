@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 19 P19-EVERYDAY — everyday lists you can find + get back (2026-12-14)
+
+- Your lists & money: search your lists, sort by newest/oldest/due/
+  title, and "Show more entries" past the old 100 cap with an exact
+  "Showing X of Y". The note field can now be written and is shown.
+  Summary counts are exact, the export is complete, and "Import my
+  life data" brings an export back — added only, duplicates skipped,
+  nothing deleted or replaced.
+- Quick notes: "Showing X of Y notes" + "Show more notes", plus
+  Export notes / Import notes for moving or restoring them. Share
+  links never travel in an export; imported notes start private.
+- Goals, tasks, project tasks and email drafts page with exact
+  totals and Show-more buttons; task status filtering happens on
+  the server. Drafts are still never auto-sent.
+
+
 ### Phase 18 P18-PLAN — plan annotation beyond code-agent (2026-12-14)
 
 - Research plans can be reviewed before anything runs: "Review

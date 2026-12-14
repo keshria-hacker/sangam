@@ -768,7 +768,8 @@ async def get_project(project_id: str, db: AsyncSession = Depends(get_db), user=
 
 
 @router.get("/projects/{project_id}/tasks")
-async def list_project_tasks(project_id: str, db: AsyncSession = Depends(get_db),
+async def list_project_tasks(project_id: str, limit: int = 100, offset: int = 0,
+                             db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
     """SG-0093 (D-WS2-6): the project's tasks, oldest first.
 
@@ -777,11 +778,23 @@ async def list_project_tasks(project_id: str, db: AsyncSession = Depends(get_db)
     owner's tasks for this project, never another account's). Anyone
     else gets the same 404 as a missing project.
     """
+    # P19-EVERYDAY: paged with an exact total, like the other task
+    # lists (this one was unbounded).
+    if offset < 0:
+        raise HTTPException(status_code=422,
+                            detail="offset must not be negative")
+    limit = max(1, min(limit, 200))
     project, role = await _readable_project(db, project_id, user.id)
-    rows = (await db.execute(select(Task).where(
-        Task.project_id == project.id, Task.user_id == project.user_id,
-    ).order_by(Task.created_at, Task.id))).scalars().all()
-    return {"project_id": project.id, "role": role, "tasks": [task_out(r) for r in rows]}
+    stmt = select(Task).where(
+        Task.project_id == project.id, Task.user_id == project.user_id)
+    total = await db.scalar(
+        select(func.count()).select_from(stmt.subquery())) or 0
+    rows = (await db.execute(stmt.order_by(Task.created_at, Task.id)
+                             .limit(limit).offset(offset))).scalars().all()
+    return {"project_id": project.id, "role": role,
+            "tasks": [task_out(r) for r in rows], "total": total,
+            "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
 
 
 @router.post("/projects/{project_id}/tasks", status_code=201)

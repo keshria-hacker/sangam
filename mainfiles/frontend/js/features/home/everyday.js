@@ -25,6 +25,11 @@ export async function renderEverydaySection(container) {
         <input type="search" data-qn-search class="provider-key-input"
           placeholder="Search notes…" aria-label="Search notes">
       </div>
+      <div class="sg-prompt-row">
+        <button type="button" class="btn-secondary btn-sm" data-qn-export>Export notes</button>
+        <label class="btn-secondary btn-sm">Import notes
+          <input type="file" data-qn-import accept="application/json,.json" hidden></label>
+      </div>
       <div data-qn-undo></div>
       <div data-qn-list><p class="settings-hint" role="status">Loading notes…</p></div>
       <h3>Recent activity</h3>
@@ -45,10 +50,12 @@ export async function renderEverydaySection(container) {
   // place, and a delete can be undone. Before this the card showed
   // 160 characters with no way to open, edit or recover a note.
   let noteQuery = '';
+  let noteLimit = 50;
   async function loadNotes() {
     try {
-      const qs = noteQuery ? `?q=${encodeURIComponent(noteQuery)}` : '';
-      const data = await (await apiFetch(`/quick-notes${qs}`)).json();
+      const params = new URLSearchParams({ limit: String(noteLimit) });
+      if (noteQuery) params.set('q', noteQuery);
+      const data = await (await apiFetch(`/quick-notes?${params}`)).json();
       const notes = data.notes || [];
       q('[data-qn-list]').innerHTML = notes.length ? notes.map((n) => `
         <div class="home-card" data-note="${escapeHtml(n.id)}">
@@ -73,6 +80,21 @@ export async function renderEverydaySection(container) {
         : `<p class="settings-hint">${noteQuery
           ? 'No notes match that search.'
           : 'No notes yet — add your first above.'}</p>`;
+      if (notes.length) {
+        // P19-EVERYDAY: exact total + a way past the first page.
+        const foot = document.createElement('p');
+        foot.className = 'settings-hint';
+        foot.textContent = `Showing ${notes.length} of ${data.total ?? notes.length} notes.`;
+        q('[data-qn-list]').appendChild(foot);
+        if (data.has_more) {
+          const more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'btn-secondary btn-sm';
+          more.textContent = 'Show more notes';
+          more.addEventListener('click', () => { noteLimit += 50; loadNotes(); });
+          q('[data-qn-list]').appendChild(more);
+        }
+      }
       syncRovingTabStops(q('[data-qn-list]'), '[data-qn-action]');
       q('[data-qn-list]').querySelectorAll('[data-note]').forEach((card) => {
         const id = card.dataset.note;
@@ -142,8 +164,43 @@ export async function renderEverydaySection(container) {
     clearTimeout(noteSearchTimer);
     noteSearchTimer = setTimeout(() => {
       noteQuery = e.target.value.trim();
+      noteLimit = 50;
       loadNotes();
     }, 300);
+  });
+
+  q('[data-qn-export]').addEventListener('click', async () => {
+    try {
+      const data = await (await apiFetch('/quick-notes/export')).json();
+      const url = URL.createObjectURL(new Blob(
+        [JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = 'sangam-quick-notes.json'; a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) { showToast({ type: 'error', title: 'Notes not exported', message: e.message }); }
+  });
+  q('[data-qn-import]').addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!await showConfirmDialog({
+      title: 'Import notes?',
+      message: 'Notes from this file will be added. Notes already here '
+        + 'stay and are not duplicated; nothing is deleted. Imported '
+        + 'notes are private — no share links come with them.',
+      confirmLabel: 'Import',
+    })) return;
+    try {
+      const payload = JSON.parse(await file.text());
+      const result = await (await apiPost('/quick-notes/import', payload)).json();
+      if (result.detail) throw new Error(result.detail);
+      showToast({ type: 'success', title: 'Notes imported',
+        message: `${result.imported} added, `
+          + `${result.skipped_duplicates} already here, `
+          + `${result.skipped_invalid} could not be read.` });
+      noteLimit = 50;
+      await loadNotes();
+    } catch (e) { showToast({ type: 'error', title: 'Notes not imported', message: e.message }); }
   });
 
   q('[data-qn-add]').addEventListener('click', async () => {

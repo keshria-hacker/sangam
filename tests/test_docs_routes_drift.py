@@ -460,8 +460,10 @@ def test_docs_table_matches_live_routes():
     # (research plan annotation); P18-EVERYDAY: +5 routes —
     # /everyday/money|dates|text|colour|image (stateless everyday
     # depth). Merged Phase 18 pin: 1317 +1 +5 = 1323, rows added too.
-    assert len(live) == 1323, f"expected 1323 live routes, found {len(live)}"
-    assert len(table) == 1323, f"expected 1323 §13.2 rows, found {len(table)}"
+    # P19-EVERYDAY: +3 routes (life import, quick-notes export/import)
+    # — pin 1323 -> 1326, rows added too; coordinator reconciles.
+    assert len(live) == 1326, f"expected 1326 live routes, found {len(live)}"
+    assert len(table) == 1326, f"expected 1326 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

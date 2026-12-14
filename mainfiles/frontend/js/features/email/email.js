@@ -40,7 +40,7 @@ export async function renderEmailPage(bodyEl) {
   const state = {
     accounts: [], guidance: '', folders: [], messages: [],
     accountId: '', folder: 'INBOX', q: '', category: '',
-    selected: null, drafts: [], editingDraft: null,
+    selected: null, drafts: [], editingDraft: null, draftLimit: 50,
     total: 0, unreadOnly: false, checked: new Set(),
   };
   bodyEl.innerHTML = `
@@ -346,8 +346,9 @@ export async function renderEmailPage(bodyEl) {
     const wrap = $('[data-email-drafts]');
     let data;
     try {
-      data = await json(q
-        ? `/email/drafts?q=${encodeURIComponent(q)}` : '/email/drafts');
+      const params = new URLSearchParams({ limit: String(state.draftLimit) });
+      if (q) params.set('q', q);
+      data = await json(`/email/drafts?${params}`);
     } catch {
       if (wrap) {
         wrap.innerHTML = `<p class="settings-hint" role="alert">Drafts could not be loaded just now.
@@ -376,6 +377,23 @@ export async function renderEmailPage(bodyEl) {
       : `<p class="settings-hint">${($('[data-draft-search]')?.value || '').trim()
         ? 'No drafts match that search.'
         : 'No drafts yet. Compose or reply to create one.'}</p>`;
+    if (state.drafts.length) {
+      // P19-EVERYDAY: exact total + a way past the first page.
+      const foot = document.createElement('p');
+      foot.className = 'settings-hint';
+      foot.textContent = `Showing ${state.drafts.length} of ${data.total ?? state.drafts.length} drafts.`;
+      wrap.appendChild(foot);
+      if (data.has_more) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn-secondary btn-sm';
+        more.textContent = 'Show more drafts';
+        more.addEventListener('click', () => {
+          state.draftLimit += 50; loadDrafts();
+        });
+        wrap.appendChild(more);
+      }
+    }
     syncRovingTabStops(wrap, '[data-draft-action]');
     wrap.querySelectorAll('[data-draft-edit]').forEach((btn) => {
       btn.addEventListener('click', () => openEditor(
@@ -605,6 +623,7 @@ export async function renderEmailPage(bodyEl) {
   });
   let draftSearchTimer = null;
   $('[data-draft-search]').addEventListener('input', () => {
+    state.draftLimit = 50;
     clearTimeout(draftSearchTimer);
     draftSearchTimer = setTimeout(() => { void loadDrafts(); }, 300);
   });

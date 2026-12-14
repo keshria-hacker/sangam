@@ -7663,3 +7663,27 @@ PDF tables not reconstructed; plan annotation chat-Agent deferred;
 cold start breadth-bound ~4s; compare route on event loop
 (bounded); MCP 8 MiB single-line cap. Next: Phase 19 dispatches
 automatically under non-stop mode.
+## Phase 19 P19-EVERYDAY (2026-12-14; branch `phase19/everyday`, base `cf2ca44a`, not merged)
+
+Record: `docs/planning/phase19/P19-EVERYDAY.md`. Everyday lists
+findable + recoverable, no-AI first: life entries search (title/
+note/category, literal wildcards) + sort (newest/oldest/due/title) +
+paging with exact total, note field writable/shown in UI, summary
+exact (2,000-row silent stop removed; capped lists carry totals),
+export complete with total (5,000 truncation removed) + new
+`POST /life/import` (additive, confirm-first, dedupe, invalid
+counted, dates/done preserved); quick notes paging/total + new
+export/import (share links never exported, imported notes unshared);
+goals/tasks/goal-tasks/project-tasks/email-drafts paging with exact
+totals, server-side task status filter (one SQL path), goal counts
+one grouped query per page; Show-more + "Showing X of Y" on every
+touched surface. Routes 1,323 → 1,326 (+3, rows + drift pin),
+modules/tables/Alembic/JS unchanged, test files 462, tools still 65.
+Tests: new `test_p19_everyday.py` 6 passed (failing-first on life
+search); neighbours drift+P15 8, P12+deep-goals+email-triage 7
+(disk-full artifact resolved standalone); frontend 155/155,
+design-slop 0 FAIL/1 WARN, check-arch exit 0, ruff at/below
+baseline. Counts 729/4/0; i18n held; flagged untouched; local only,
+no push, coordinator merges. Leftovers: content-based import dedupe
+(identical twins import as one), summary reads all owner entries,
+projects list still unbounded, no bulk multi-select yet.
