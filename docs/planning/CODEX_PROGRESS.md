@@ -6386,3 +6386,24 @@ held; flagged untouched; local only, no push.
 ## Phase 17 — COMPLETE (2026-12-14)
 
 Base `4be7255a` → HEAD `60e81677` + docs commit, 1,209 commits total, local only, counts 729/4/0 verified from FEATURE_TRACEABILITY.json. Seven batches merged: UI10 `8bfde23e`, AUTO-AGENT `33f3fe06`, PERF-STRESS `fe4ed013`, PLAN `70b90116` (A128), EXTRACT `dd389722` (A129), CAPABILITY `b68adc6b`, DOCS-REFS `b003da3e`; merge seams `73bd8f1f`/`fc5e24e3`; milestone fixes `60e81677`. Milestone: 6,840 collected, raw 6,692/29/7/112 reconciled in sections (no single green full run claimed); 10 failures + 7 errors proven artifacts standalone; 19 genuine pin/drift fixed + delta-reproven; **effective 6,728 passed-equivalent / 0 genuine / 112 skipped**; smoke 155 PASS; tabs 406 PASS; slop 0 FAIL/1 WARN; arch exit 0; first-load 452,367 B gz. Shape 1,317 routes/111 modules/182 tables/Alembic 64/155 JS/455 test files/65 tools/46 step types/46 skills. Leftovers and gates as in RESUME Phase 17 section. Phase 18 next, non-stop.
+
+## Phase 18 P18-EXTRACT structured extraction depth (2026-12-14)
+
+Branch `phase18/extract` (base `a9fcd035`), local only, no push.
+Deepens P17-EXTRACT (credit A129 extended): spreadsheet-ready
+tables (caption, span expansion, records + CSV, honest header
+detection), structured nested/task/definition lists, classified
+links, srcset/caption images, heading anchors, code-block
+languages, OpenGraph/Twitter/keywords/modified metadata, JSON-LD
+structured data with author/date fallbacks, feed discovery, and
+feed (RSS/Atom/JSON) / PDF / CSV / JSON document URLs returning
+entries/page text/tables/data instead of unsupported-type. XML
+entities refused; caps stated in `warnings`; SSRF pinning and
+robots policy untouched. Same route/tool/step (no shape change
+except +1 test file); tool result schema + Knowledge preview
+(entries, warnings, table CSV download) updated. Counts 729/4/0;
+i18n held; flagged untouched; coordinator merges.
+Evidence: new tests 15 (13 failing-first) + P17 15 = 30 passed;
+neighbours 124 passed / 7 environment-or-load artifacts (6 missing
+ONNX archive, 1 timing flake proven standalone); ruff clean;
+slop 0/1; check-arch 0.

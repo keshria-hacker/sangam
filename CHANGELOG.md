@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Phase 18 P18-EXTRACT — structured extraction depth (2026-12-14)
+
+- Reading a link now goes deeper, still local and provider-free:
+  tables are spreadsheet-ready (caption, merged-cell expansion,
+  CSV download from the Knowledge preview, header-keyed records; a
+  first data row is never mistaken for a header), lists keep their
+  nesting and checkboxes, links are classified
+  (internal/external/email/phone), images use the largest srcset
+  candidate with figure captions, headings carry anchors, code
+  blocks keep their language, and metadata includes
+  OpenGraph/Twitter, keywords, modified date, JSON-LD structured
+  data (author/date fallbacks) and discovered feeds.
+- Feed links (RSS/Atom/JSON Feed) return structured entries, and
+  PDF, CSV and JSON document links are read instead of refused —
+  PDF page text with document metadata (scanned/password PDFs fail
+  plainly), CSV as a table, JSON as structured data. XML entity
+  declarations are refused; caps (table rows, feed entries, PDF
+  pages) are stated as warnings. Same SSRF-pinned, robots-
+  respecting fetch; no new routes, tools or tables. Counts
+  729/4/0, local only.
+
 ### Phase 17 complete (2026-12-14)
 
 - Daily-driver deepening, no-AI first: inline plan annotation

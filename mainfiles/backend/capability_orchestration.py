@@ -265,6 +265,7 @@ EXPLICIT_TOOL_KEYWORDS = {
         "what does this page say", "what does this link say",
         "summarise this page", "summarize this page",
         "summarise this link", "summarize this link",
+        "read this feed", "extract this feed", "read this pdf link",
     ],
     "everyday_tool": [
         "split this bill", "split the bill", "who owes whom",

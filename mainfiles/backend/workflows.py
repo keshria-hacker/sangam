@@ -1640,6 +1640,14 @@ async def _run_node(
         if len(result["markdown"]) > 20000:
             result = {**result, "markdown": result["markdown"][:20000],
                       "truncated": True}
+        # P18-EXTRACT: tables now carry records + CSV too; bound the
+        # run-history payload the same way Markdown is bounded.
+        result = {**result,
+                  "tables": [{**t, "rows": t["rows"][:20],
+                              "records": t["records"][:20],
+                              "csv": t["csv"][:4000]}
+                             for t in result["tables"][:5]],
+                  "entries": result["entries"][:50]}
         return result
     if ntype == "llm":
         if db is None:

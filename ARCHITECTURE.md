@@ -1886,7 +1886,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/knowledge/retrieve` | Yes | Hybrid retrieval over documents (Phase 2) |
 | GET | `/api/knowledge/documents/{file_id}/structure` | Yes | Parsed document structure: sections + elements with `belongs_to` chains, table interpretations, LaTeX equations, image nodes with caption status (Phase 3 P3-25) |
 | POST | `/api/knowledge/ingest-url` | Yes | Ingest a public page as a document (Phase 2) |
-| POST | `/api/knowledge/extract` | Yes | Read one public page as clean structured content (title, Markdown, headings, links, images, tables, metadata); `save:true` stores it owner-scoped in Knowledge (P17-EXTRACT) |
+| POST | `/api/knowledge/extract` | Yes | Read one public page or document as clean structured content (title, Markdown, headings with anchors, classified links, images, spreadsheet-ready tables with CSV/records, structured lists, code blocks, JSON-LD/OpenGraph metadata, discovered feeds; feed/PDF/CSV/JSON URLs return entries/page text/tables/data); `save:true` stores it owner-scoped in Knowledge (P17-EXTRACT, deepened P18-EXTRACT) |
 | POST | `/api/workflows` | Yes | Create a DAG workflow (Phase 3) |
 | POST | `/api/workflows/preview` | Yes | Validate a draft workflow and list nodes in execution order |
 | GET | `/api/workflows` | Yes | List workflows (Phase 3) |

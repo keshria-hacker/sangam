@@ -2233,7 +2233,7 @@ function wirePageIngestion(bodyEl) {
       return;
     }
     readButton.disabled = true;
-    status.textContent = 'Reading page…';
+    status.textContent = 'Reading…';
     try {
       const data = await (await apiFetch('/knowledge/extract', {
         method: 'POST',
@@ -2243,20 +2243,55 @@ function wirePageIngestion(bodyEl) {
       if (!form.isConnected) return;
       status.textContent = '';
       const meta = data.metadata || {};
-      const metaBits = [meta.author, meta.published ? String(meta.published).slice(0, 10) : '',
+      const kindLabel = { feed: 'Feed', pdf: 'PDF', csv: 'Spreadsheet data',
+        json: 'Data file', text: 'Plain text' }[data.kind] || '';
+      const metaBits = [kindLabel, meta.author,
+        meta.published ? String(meta.published).slice(0, 10) : '',
         `${data.word_count} words`, `about ${data.reading_time_minutes} min to read`,
         `${(data.links || []).length} links`, `${(data.images || []).length} images`,
-        `${(data.tables || []).length} tables`].filter(Boolean);
+        `${(data.tables || []).length} tables`,
+        (data.entries || []).length ? `${data.entries.length} entries` : '',
+        (data.feeds || []).length ? `${data.feeds.length} feed${data.feeds.length === 1 ? '' : 's'} found` : '',
+      ].filter(Boolean);
       const outline = (data.headings || []).slice(0, 30)
         .map((h) => `<li>${escapeHtml(h.text)}</li>`).join('');
+      // P18-EXTRACT: feed entries and spreadsheet-ready tables.
+      const entries = (data.entries || []).slice(0, 20).map((entry) => {
+        const safe = /^https?:\/\//.test(entry.url || '');
+        const title = safe
+          ? `<a href="${escapeHtml(entry.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(entry.title || 'Untitled')}</a>`
+          : escapeHtml(entry.title || 'Untitled');
+        return `<li>${title}${entry.published ? ` <span class="settings-hint">${escapeHtml(String(entry.published).slice(0, 16))}</span>` : ''}</li>`;
+      }).join('');
+      const tableButtons = (data.tables || []).map((table, i) =>
+        `<button type="button" class="btn-secondary kn-extract-csv" data-table="${i}">Download table ${i + 1} (.csv)</button>`).join('');
+      const warnings = (data.warnings || [])
+        .map((w) => `<p class="settings-hint">${escapeHtml(w)}</p>`).join('');
       preview.innerHTML = `<div class="kn-extract-preview">
           <h4>${escapeHtml(data.title || 'Untitled page')}</h4>
           <p class="settings-hint">${escapeHtml(metaBits.join(' · '))}</p>
           ${meta.description ? `<p class="settings-hint">${escapeHtml(meta.description)}</p>` : ''}
+          ${warnings}
+          ${entries ? `<ul class="kn-extract-outline">${entries}</ul>` : ''}
           ${outline ? `<ul class="kn-extract-outline">${outline}</ul>` : ''}
           <p class="kn-extract-text"></p>
-          <button type="button" class="btn-secondary" id="knExtractSaveBtn">Save to Knowledge</button>
+          <div class="kn-extract-actions">
+            <button type="button" class="btn-secondary" id="knExtractSaveBtn">Save to Knowledge</button>
+            ${tableButtons}
+          </div>
         </div>`;
+      preview.querySelectorAll('.kn-extract-csv').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const table = (data.tables || [])[Number(btn.dataset.table)];
+          if (!table?.csv) return;
+          const blob = new Blob([table.csv], { type: 'text/csv' });
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = `table-${Number(btn.dataset.table) + 1}.csv`;
+          link.click();
+          URL.revokeObjectURL(link.href);
+        });
+      });
       // Page text goes in as text, never markup.
       preview.querySelector('.kn-extract-text').textContent = data.markdown || '';
       const saveButton = preview.querySelector('#knExtractSaveBtn');

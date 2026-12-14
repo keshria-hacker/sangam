@@ -57,10 +57,9 @@ def test_extract_html_structured_article():
     assert out["metadata"]["description"] == "How small gardens drink the rain."
     assert out["metadata"]["site_name"] == "Example Journal"
     assert out["metadata"]["language"] == "en"
-    assert out["headings"] == [
-        {"level": 1, "text": "Monsoon Gardens"},
-        {"level": 2, "text": "Preparing the beds"},
-    ]
+    # P18-EXTRACT: headings also carry id/url anchors (additive).
+    assert [(h["level"], h["text"]) for h in out["headings"]] == [
+        (1, "Monsoon Gardens"), (2, "Preparing the beds")]
     md = out["markdown"]
     assert "# Monsoon Gardens" in md
     assert "**quietly**" in md
@@ -72,10 +71,13 @@ def test_extract_html_structured_article():
     # Boilerplate never rides along.
     for junk in ("newsletter", "Copyright", "trackEverything", "Cookie"):
         assert junk not in md
-    assert out["links"] == [
-        {"text": "the soil guide", "url": "https://example.com/guides/soil"}]
-    assert out["images"] == [
-        {"alt": "Rain over pots", "url": "https://example.com/img/rain.jpg"}]
+    # P18-EXTRACT: links/images carry kind/rel/title and
+    # caption/width/height too (additive).
+    assert [(link["text"], link["url"], link["kind"])
+            for link in out["links"]] == [
+        ("the soil guide", "https://example.com/guides/soil", "internal")]
+    assert [(img["alt"], img["url"]) for img in out["images"]] == [
+        ("Rain over pots", "https://example.com/img/rain.jpg")]
     assert out["tables"][0]["headers"] == ["Plant", "Water"]
     assert out["tables"][0]["rows"][0] == ["Tulsi", "Daily"]
     assert out["word_count"] >= 30

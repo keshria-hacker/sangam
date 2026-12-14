@@ -371,21 +371,28 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "note": {"type": "string"},
     }, ["ok", "image", "media_id", "image_url", "mime_type",
         "method", "markdown", "note"]),
-    # extract_web_page_handler returns {ok, url, title, markdown,
-    # headings, links, images, tables, metadata, word_count,
-    # reading_time_minutes, truncated} (P17-EXTRACT).
+    # extract_web_page_handler returns {ok, kind, url, title,
+    # markdown, headings, links, images, tables, lists, code_blocks,
+    # feeds, entries, structured_data, metadata, warnings,
+    # word_count, reading_time_minutes, truncated}
+    # (P17-EXTRACT, deepened P18-EXTRACT).
     "extract_web_page": _schema({
-        "ok": {"const": True}, "url": {"type": "string"},
+        "ok": {"const": True}, "kind": {"type": "string"},
+        "url": {"type": "string"},
         "title": {"type": "string"}, "markdown": {"type": "string"},
         "headings": {"type": "array"}, "links": {"type": "array"},
         "images": {"type": "array"}, "tables": {"type": "array"},
-        "metadata": {"type": "object"},
+        "lists": {"type": "array"}, "code_blocks": {"type": "array"},
+        "feeds": {"type": "array"}, "entries": {"type": "array"},
+        "structured_data": {"type": "array"},
+        "metadata": {"type": "object"}, "warnings": {"type": "array"},
         "word_count": {"type": "integer"},
         "reading_time_minutes": {"type": "integer"},
         "truncated": {"type": "boolean"},
-    }, ["ok", "url", "title", "markdown", "headings", "links",
-        "images", "tables", "metadata", "word_count",
-        "reading_time_minutes", "truncated"]),
+    }, ["ok", "kind", "url", "title", "markdown", "headings", "links",
+        "images", "tables", "lists", "code_blocks", "feeds",
+        "entries", "structured_data", "metadata", "warnings",
+        "word_count", "reading_time_minutes", "truncated"]),
     # everyday_tool_handler returns the split/format dicts (P17).
     "everyday_tool": _schema({
         "ok": {"type": "boolean"},
