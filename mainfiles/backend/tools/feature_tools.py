@@ -456,6 +456,12 @@ async def create_automation_handler(name: str, trigger: str, task: str,
     owner_id = _owner()
     if not owner_id:
         return {"error": _OWNER_ERROR}
+    # P20-AUTO-AGENT: non-text shapes crashed on .strip() instead of
+    # returning an error the model can correct and retry.
+    if not all(isinstance(v, str)
+               for v in (name, trigger, task, action)):
+        return {"error": "name, trigger, task and action must be text"}
+    name, trigger, task = name.strip(), trigger.strip(), task.strip()
     from ..automations import (
         compute_next_run,
         config_timezone,

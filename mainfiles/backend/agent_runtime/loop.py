@@ -127,13 +127,31 @@ def plan_tool_calls(calls: list[dict | PlannedCall]) -> list[list[PlannedCall]]:
     for raw in calls or []:
         if isinstance(raw, PlannedCall):
             call = raw
-        else:
+        elif isinstance(raw, dict):
+            # P20-AUTO-AGENT: reads as one id string is one dependency,
+            # not one per character; malformed shapes refuse plainly.
+            raw_reads = raw.get("reads")
+            if raw_reads is None:
+                reads = []
+            elif isinstance(raw_reads, str):
+                reads = [raw_reads]
+            elif isinstance(raw_reads, (list, tuple)):
+                reads = [str(r) for r in raw_reads]
+            else:
+                raise ValueError(  # noqa: TRY004 — planner refusal type
+                    "tool call reads must be a list of call ids")
+            raw_args = raw.get("args") or {}
+            if not isinstance(raw_args, dict):
+                raise ValueError("tool call args must be an object")
             call = PlannedCall(
                 id=str(raw.get("id", "")),
                 name=str(raw.get("name", "")),
-                args=dict(raw.get("args") or {}),
-                reads=[str(r) for r in (raw.get("reads") or [])],
+                args=dict(raw_args),
+                reads=reads,
             )
+        else:
+            raise ValueError(  # noqa: TRY004 — planner refusal type
+                "tool calls must be objects with id, name and args")
         if not call.id:
             raise ValueError("tool call without an id cannot be planned")
         if call.id in seen:
@@ -180,10 +198,25 @@ def independent_calls(calls: list[dict | PlannedCall],
     blocked. Used by the async approval channel: the run continues with
     exactly these calls while a risky call waits in the tray.
     """
-    planned = [c if isinstance(c, PlannedCall) else PlannedCall(
-        id=str(c.get("id", "")), name=str(c.get("name", "")),
-        args=dict(c.get("args") or {}),
-        reads=[str(r) for r in (c.get("reads") or [])]) for c in (calls or [])]
+    # P20-AUTO-AGENT: same weak-shape normalisation as the planner;
+    # a malformed entry is treated as blocked, never crashes the run
+    # and never proceeds while its dependencies are unknown.
+    planned = []
+    for c in calls or []:
+        if isinstance(c, PlannedCall):
+            planned.append(c)
+        elif isinstance(c, dict):
+            raw_reads = c.get("reads")
+            reads = [raw_reads] if isinstance(raw_reads, str) else \
+                [str(r) for r in raw_reads] \
+                if isinstance(raw_reads, (list, tuple)) else []
+            raw_args = c.get("args") or {}
+            planned.append(PlannedCall(
+                id=str(c.get("id", "")), name=str(c.get("name", "")),
+                args=dict(raw_args) if isinstance(raw_args, dict) else {},
+                reads=reads))
+        else:
+            planned.append(PlannedCall(id="", name="", reads=["\0blocked"]))
     blocked = set(blocked_ids or set())
     # Transitive: a call reading a blocked call is itself blocked.
     changed = True

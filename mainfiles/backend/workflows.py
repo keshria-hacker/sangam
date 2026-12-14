@@ -1270,6 +1270,36 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
         if isinstance(tree.op, _ast.Div):
             return left / right
         if isinstance(tree.op, _ast.Mod):
+            # P20-AUTO-AGENT: "%100000000d" % 1 allocated the padding
+            # before any cap saw it (the calculator route accepts a
+            # 200-char expression). Bound format width/precision and
+            # the result, like concatenation/repetition above.
+            if isinstance(left, (str, bytes)):
+                for width in re.findall(
+                        rb"%[-+ #0]*(?:\d+)?(?:\.(\d+))?|"
+                        rb"%[-+ #0]*(\d+)",
+                        left if isinstance(left, bytes)
+                        else left.encode()):
+                    digits = width[0] or width[1]
+                    if digits and (len(digits) > 9
+                                   or int(digits) > MAX_REPEAT_RESULT):
+                        raise WorkflowError(
+                            "code node: format width over "
+                            f"{MAX_REPEAT_RESULT:,} characters")
+                star_widths = right if isinstance(right, tuple) else (right,)
+                if b"*" in (left if isinstance(left, bytes)
+                            else left.encode()) and any(
+                        isinstance(v, int) and abs(v) > MAX_REPEAT_RESULT
+                        for v in star_widths):
+                    raise WorkflowError(
+                        "code node: format width over "
+                        f"{MAX_REPEAT_RESULT:,} characters")
+                result = left % right
+                if len(result) > MAX_REPEAT_RESULT:
+                    raise WorkflowError(
+                        "code node: format result over "
+                        f"{MAX_REPEAT_RESULT:,} characters")
+                return result
             return left % right
         if isinstance(tree.op, _ast.FloorDiv):
             return left // right
@@ -1295,8 +1325,17 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
             return left in right
         raise WorkflowError("code node: comparison not allowed")
     if isinstance(tree, _ast.BoolOp):
-        values = [_eval_expr(v, variables) for v in tree.values]
-        return all(values) if isinstance(tree.op, _ast.And) else any(values)
+        # P20-AUTO-AGENT: Python short-circuit semantics — the old
+        # eager evaluation raised on "False and missing" and returned
+        # a bool where the operand value belongs ("x and y").
+        result = None
+        for value_node in tree.values:
+            result = _eval_expr(value_node, variables)
+            if isinstance(tree.op, _ast.And) and not result:
+                return result
+            if isinstance(tree.op, _ast.Or) and result:
+                return result
+        return result
     if isinstance(tree, _ast.IfExp):
         return _eval_expr(tree.body, variables) if _eval_expr(tree.test, variables) else _eval_expr(tree.orelse, variables)
     if isinstance(tree, ( _ast.List, _ast.Tuple)):
@@ -1315,9 +1354,18 @@ def eval_code_expression(expression: str, variables: dict) -> Any:
     """Evaluate a restricted expression. Raises WorkflowError on anything else."""
     try:
         tree = _ast.parse(expression, mode="eval")
-    except SyntaxError as exc:
+    except (SyntaxError, ValueError, RecursionError) as exc:
         raise WorkflowError(f"code node: invalid expression: {exc}") from exc
-    return _eval_expr(tree, variables)
+    try:
+        return _eval_expr(tree, variables)
+    except WorkflowError:
+        raise
+    except (ArithmeticError, TypeError, KeyError, IndexError,
+            ValueError, RecursionError) as exc:
+        # P20-AUTO-AGENT: division by zero / missing key / unhashable
+        # dict key escaped as raw exceptions; the contract is
+        # WorkflowError on anything the expression cannot do.
+        raise WorkflowError(f"code node: {exc}") from exc
 
 
 def _coerce_scalar(value: Any) -> Any:
@@ -1332,13 +1380,20 @@ def _coerce_scalar(value: Any) -> Any:
     except ValueError:
         pass
     try:
-        return float(text)
+        number = float(text)
     except ValueError:
         pass
+    else:
+        # P20-AUTO-AGENT: "nan"/"inf"/"1e999" (and a 5000-digit int
+        # overflowing float) coerced to non-finite numbers that then
+        # compared silently in conditions/filters. They stay text.
+        if number == number and number not in (float("inf"), float("-inf")):
+            return number
+        return value
     if text[:1] in "[{":
         try:
             return json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):
             pass
     return value
 

@@ -52,6 +52,21 @@ class DeferredApproval:
                 "source": self.source, "created_at": self.created_at}
 
 
+_SECRET_KEY_PARTS = ("password", "passwd", "secret", "token",
+                     "api_key", "apikey", "authorization",
+                     "credential", "private_key")
+
+
+def _redact_preview(value, key: str = ""):
+    if any(part in key.lower() for part in _SECRET_KEY_PARTS):
+        return "[redacted]"
+    if isinstance(value, dict):
+        return {k: _redact_preview(v, str(k)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_preview(v) for v in value]
+    return value
+
+
 class AsyncApprovalChannel:
     """Tray for deferred approvals with exactly-once decisions.
 
@@ -69,7 +84,10 @@ class AsyncApprovalChannel:
               owner_id: str | None = None) -> DeferredApproval:
         """Park a risky call. ``args`` are preview-capped, never stored raw
         beyond 500 chars (previews only — the full args stay with the run)."""
-        preview = "" if args is None else str(args)[:500]
+        # P20-AUTO-AGENT: the preview is shown in the tray (and to a
+        # paired device) — secret-looking values are redacted, the
+        # rest stays readable so the user can judge the call.
+        preview = "" if args is None else str(_redact_preview(args))[:500]
         item = DeferredApproval(
             id=f"def-{uuid.uuid4().hex[:12]}", run_id=run_id or "",
             tool=tool, args_preview=preview, call_id=call_id or "",
@@ -108,6 +126,12 @@ class AsyncApprovalChannel:
             return {"ok": False, "error": f"approval already {item.status}; decisions apply once"}
         if source not in ("chat", "paired-device"):
             return {"ok": False, "error": "source must be 'chat' or 'paired-device'"}
+        # P20-AUTO-AGENT: any truthy value approved — the string
+        # "false" included. A decision is a real boolean or it is
+        # refused and the call stays pending.
+        if not isinstance(approved, bool):
+            return {"ok": False,
+                    "error": "approved must be true or false"}
         item.status = "approved" if approved else "denied"
         item.decision = "allow" if approved else "deny"
         item.source = source

@@ -197,7 +197,10 @@ def test_executor_same_file_mutations_serialized():
                  arguments={"path": "same.txt", "content": "two"}),
     ]))
     assert all(not r.is_error for r in results)
-    assert "same.txt" in executor._mutation_locks
+    # P20-AUTO-AGENT: locks key by the resolved file path, so every
+    # spelling of one file serialises on the same lock.
+    assert len(executor._mutation_locks) == 1
+    assert next(iter(executor._mutation_locks)).endswith("same.txt")
 
 
 # --- cost meter --------------------------------------------------------------

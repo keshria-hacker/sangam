@@ -6661,3 +6661,33 @@ settings, 65 tools, 46/47 steps, 20 artwork/68 variants, 179
 icons, 46 skills, first-load 453,988 B gz. Counts 729/4/0;
 i18n held; flagged untouched; local only, no push. Full
 record: RESUME.md Phase 19 COMPLETE section.
+
+## Phase 20 P20-AUTO-AGENT (2026-12-14; branch `phase20/auto`, base `2acee703`)
+
+Automation/agent unseen-states hunt, failing-first
+(`tests/test_p20_auto_agent.py`, 13 tests; 11 failed pre-fix).
+Fixed: cron `*/1`/`*/2` day fields counted restricted so dom/dow
+OR fired on unnamed days (star flag = AND); huge/non-ASCII cron
+digits and list trigger/action crashed validation; non-finite
+check thresholds/observed values compared silently (never/always
+fire) and `contains` threshold 0 refused as empty; `_coerce_scalar`
+invented NaN/inf numbers; `{"ok":true,"error":null}` counted as
+failure and non-text error crashed result building; same-file
+mutation locks keyed by raw spelling (`a.txt` vs `./a.txt` wrote in
+parallel) now key by resolved file under the handler root;
+planned-call weak shapes (reads as one string, JSON-string
+arguments, bare-string entry) crashed instead of running/refusing
+plainly; code expression `and`/`or` eager + bool-valued, `%`
+format padding unbounded, raw exceptions instead of WorkflowError;
+deferred approval approved on truthy `"false"` and tray preview
+carried secret values (now bool-only + redacted); non-text chat
+automation message delivered its Python repr as "completed";
+briefing `include="tasks"` silently defaulted; `create_automation`
+handler crashed on non-text shapes. Email still has NO send tool;
+AI drafts never auto-activate. Counts 729/4/0; i18n held; flagged
+untouched; local only, no push, not merged. Evidence: neighbours
+P17–P19 auto/agent + deep-agent/batch3/batch10/P3-69/P7-10 + new
+133 passed; agent-behaviour + P9/P10 agent-live + P4-B2 + new 75
+passed with 2 unrelated memory/recall failures in P4-B2 (vector
+fixture; code-node tests in that file passed). Record:
+`docs/planning/phase20/P20-AUTO-AGENT.md`.
