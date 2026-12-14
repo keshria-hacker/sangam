@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Phase 17 complete (2026-12-14)
+
+- Daily-driver deepening, no-AI first: inline plan annotation
+  (edit/comment/skip per step before approving), structured web
+  page extraction that runs locally, everyday tools (PDF
+  merge/pages/rotate/shrink, JSON/CSV/XML tidy+check, password
+  maker, QR maker, split-a-bill with settle-up, habits, focus
+  timer), UI round 10 keyboard/plain-language pass, automation
+  and agent reliability fixes (no more fake success), and
+  measured performance wins (calendar, knowledge counts).
+  Verification: 6,728 passed-equivalent / 0 genuine / 112 skipped
+  of 6,840 collected (reconciled in sections), smoke 155 PASS,
+  tabs 406 PASS. Counts 729/4/0, local only.
+
 ### Phase 17 P17-UI10 — UI round 10 (2026-12-14)
 
 - Every repeated list and toolbar is now one keyboard Tab stop

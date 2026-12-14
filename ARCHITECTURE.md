@@ -1358,11 +1358,11 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (449 test files, 447 collectable: unit,
+The test suite is a single unified tree at `tests/` (455 test files: unit,
 `integration/`, `e2e/`, `manual/`; the 2 non-collectable files are the
-code-graph fixture and the manual tree). Latest milestone (Phase 16 close,
-2026-12-14): **6,642 passed-equivalent / 0 genuine
-failures / 112 skipped** of 6,754 collected, reconciled in sections
+code-graph fixture and the manual tree). Latest milestone (Phase 17 close,
+2026-12-14): **6,728 passed-equivalent / 0 genuine
+failures / 112 skipped** of 6,840 collected, reconciled in sections
 (no single green full run claimed); smoke 155 PASS, tabs 406 PASS,
 fresh-DB/Chromium probe 21/21. Three Phase 16 reference batches
 (ref-skills, ref2, ref3-icons) merged after that milestone, adding
@@ -3410,9 +3410,9 @@ Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, first-load text wire 452,049 B gzipped at Phase 17
-base (budget <455,000 B, pinned by `tests/test_p12_perf.py` and
-`tests/test_p14_perf.py`; re-measured at Phase 17 milestone). (Historical
+46 indexed skills, first-load text wire 452,367 B gzipped at Phase 17
+close (budget <455,000 B, pinned by `tests/test_p12_perf.py` and
+`tests/test_p14_perf.py`). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/

@@ -200,9 +200,12 @@ local no-AI video/audio editing via system ffmpeg; shape 1,307
 `/api` routes, 110 route modules, 180 tables, Alembic 63, 155
 frontend JS, 449 test files, 29 feature tabs, 135 schema settings,
 63 agent tools, 20 artwork images / 68 variants, first-load
-452,049 B gzipped (shape re-measured after the three Phase 16
-reference batches merged); milestone-verified 6,642 passed-equivalent /
-0 genuine / 112 skipped of 6,754 collected, reconciled in sections). The gated final white-box/black-box verification still awaits
+452,049 B gzipped); Phase 17 is complete (plan annotation, local web
+extraction, everyday tools, UI round 10, reliability + perf; shape
+1,317 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155
+frontend JS, 455 test files, 65 agent tools, 46 step types, first-load
+452,367 B gzipped; milestone-verified 6,728 passed-equivalent / 0
+genuine / 112 skipped of 6,840 collected, reconciled in sections). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
