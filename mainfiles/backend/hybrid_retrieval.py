@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from typing import Any
 
 # Small English stopword set: dropping these keeps BM25 from rewarding
@@ -56,7 +57,18 @@ _STOPWORDS = frozenset({
     "this", "that", "these", "those", "i", "you", "we", "they",
 })
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
+# P21-EXTRACT: Unicode word tokens (underscore still separates, so
+# snake_case splits as before). ASCII-only tokenisation made every
+# accented or non-Latin term invisible to BM25/coverage: "café"
+# tokenised to "caf" and Devanagari/CJK text to nothing at all.
+# Continuation marks (vowel signs, accents, ZWJ) belong to the token:
+# a bare [^\W_] split Devanagari words at every vowel sign.
+_TOKEN_RE = re.compile(
+    r"[^\W_](?:[^\W_]|\u200c|\u200d|[\u0300-\u036f\u0591-\u05c7"
+    r"\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0d7f"
+    r"\u0e31-\u0e3a\u0e47-\u0e4e\u1ab0-\u1aff\u1dc0-\u1dff"
+    r"\u20d0-\u20ff\ufe20-\ufe2f])*",
+    re.UNICODE)
 
 BM25_K1 = 1.5
 BM25_B = 0.75
@@ -85,6 +97,32 @@ def _case_variants(term: str) -> list[str]:
     return sorted({term, term.capitalize(), term.upper()})
 
 
+# P22-RAG-EXTRACT: one-accent variants for the keyword prefilter.
+# BM25 folds Latin diacritics ("cafe" scores "café"), but the
+# $contains prefilter is an exact substring match, so a chunk whose
+# only occurrence is accented was never prefetched when some other
+# chunk matched the folded form literally (the empty-pool fallback
+# only rescues the all-accented case). Variants with one accented
+# letter cover café/naïve/façade-style words; a word carrying two
+# accents (résumé) is covered when the query itself is accented
+# (raw query tokens ride along below), and remains a documented
+# residual for an unaccented query.
+_ACCENT_VARIANTS = {
+    "a": "áàâä", "e": "éèêë", "i": "íìîï", "o": "óòôö",
+    "u": "úùûü", "y": "ýÿ", "n": "ñ", "c": "ç",
+}
+_PREFILTER_MAX_CLAUSES = 320
+_PREFILTER_ACCENT_TERMS = 8
+
+
+def _accent_variants(term: str) -> list[str]:
+    out: list[str] = []
+    for i, ch in enumerate(term):
+        for accented in _ACCENT_VARIANTS.get(ch, ""):
+            out.append(term[:i] + accented + term[i + 1:])
+    return out
+
+
 def keyword_where_document(query: str) -> dict[str, object] | None:
     """A ``where_document`` clause matching docs BM25 could score > 0.
 
@@ -92,33 +130,108 @@ def keyword_where_document(query: str) -> dict[str, object] | None:
     would score every candidate 0, so the keyword side contributes
     nothing and the caller should skip the pool fetch entirely).
     Otherwise an ``$or`` of ``$contains`` over the case variants of
-    each term (see ``_case_variants``).
+    each term (see ``_case_variants``), the raw (unfolded) query
+    tokens, and one-accent variants of the first few terms
+    (P22-RAG-EXTRACT; clause count capped).
 
     The clause is a SUPERSET filter for the BM25>0 set modulo the
-    documented gap: a document whose only occurrence of a term is in
-    mixed case (``iPhone``) is missed by the keyword side. The vector
-    side is case-insensitive (embedding), so such a document is still
-    found semantically unless it is also outside the vector pool; and
-    callers fall back to the unfiltered pool when the prefilter
-    matches nothing at all, which covers the case where the term
-    exists only in non-covered casing.
+    documented gaps: a document whose only occurrence of a term is
+    in mixed case (``iPhone``) or carries two accents the query
+    lacks (``résumé`` for "resume") is missed by the keyword side.
+    The vector side is case/accent-insensitive (embedding), so such
+    a document is still found semantically unless it is also
+    outside the vector pool; and callers fall back to the
+    unfiltered pool when the prefilter matches nothing at all.
     """
     terms = list(dict.fromkeys(tokenize(query)))[:KEYWORD_PREFILTER_MAX_TERMS]
     if not terms:
         return None
-    ors: list[dict[str, str]] = [
-        {"$contains": variant} for term in terms for variant in _case_variants(term)
-    ]
+    variants: list[str] = []
+    seen: set[str] = set()
+
+    def add(variant: str) -> None:
+        if variant not in seen and len(variants) < _PREFILTER_MAX_CLAUSES:
+            seen.add(variant)
+            variants.append(variant)
+
+    for term in terms:
+        for variant in _case_variants(term):
+            add(variant)
+    # Raw query tokens keep their accents ("résumé" typed with
+    # accents prefetches the accented chunk BM25 will score).
+    term_set = set(terms)
+    for raw in _TOKEN_RE.findall(query):
+        if _fold_token(raw) in term_set:
+            for variant in _case_variants(raw.casefold()):
+                add(variant)
+    for term in terms[:_PREFILTER_ACCENT_TERMS]:
+        for variant in _accent_variants(term):
+            for cased in _case_variants(variant):
+                add(cased)
+    ors = [{"$contains": variant} for variant in variants]
     if len(ors) == 1:
         return ors[0]
     return {"$or": ors}
 
 
+def _fold_token(token: str) -> str:
+    """Case-fold one token; strip Latin diacritics so "cafe" finds
+    "café" (and vice versa). Non-Latin scripts are left untouched —
+    their combining marks are meaning, not decoration."""
+    folded = token.casefold()
+    if all(ord(ch) < 0x250 for ch in folded):
+        folded = "".join(
+            ch for ch in unicodedata.normalize("NFKD", folded)
+            if not unicodedata.combining(ch))
+    return folded
+
+
 def tokenize(text: str) -> list[str]:
-    """Lowercase alphanumeric tokens, stopwords removed."""
+    """Case-folded Unicode word tokens, stopwords removed."""
     if not text:
         return []
-    return [t for t in _TOKEN_RE.findall(text.lower()) if t not in _STOPWORDS]
+    return [t for t in (_fold_token(tok)
+                        for tok in _TOKEN_RE.findall(text))
+            if t and t not in _STOPWORDS]
+
+
+# Abbreviations whose period does not end a sentence (P21-EXTRACT).
+_SENTENCE_ABBREVS = frozenset({
+    "dr", "mr", "mrs", "ms", "prof", "sr", "jr", "st", "vs", "etc",
+    "approx", "fig", "no", "vol", "pp", "ed", "al", "jan", "feb",
+    "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov",
+    "dec", "e.g", "i.e", "u.s", "u.k", "d.c",
+})
+_SENTENCE_END_RE = re.compile(r"[.!?]+[\"')\]]*\s+")
+
+
+def split_sentences(text: str) -> list[str]:
+    """Sentences of *text*, abbreviation-aware.
+
+    A naive ``(?<=[.!?])\\s+`` split turns "Dr. Smith" and
+    "Washington D.C. He" into fragments, which then chunk and quote
+    as if they were sentences. A period after a known abbreviation,
+    a single-letter initial, or a dotted acronym does not split.
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    sentences, start = [], 0
+    for match in _SENTENCE_END_RE.finditer(text):
+        before = text[start:match.start()]
+        word = before.rsplit(None, 1)[-1].strip("\"'([{") if before.split() else ""
+        lowered = word.casefold().rstrip(".")
+        if match.group(0).startswith(".") and (
+                lowered in _SENTENCE_ABBREVS
+                or (len(word) == 1 and word.isalpha())
+                or re.fullmatch(r"(?:[A-Za-z]\.)+", word)):
+            continue
+        sentences.append(text[start:match.end()].strip())
+        start = match.end()
+    tail = text[start:].strip()
+    if tail:
+        sentences.append(tail)
+    return [s for s in sentences if s]
 
 
 def query_term_coverage(query: str, text: str) -> float:
@@ -156,37 +269,61 @@ def query_term_coverage(query: str, text: str) -> float:
 GRADE_MIN_COVERAGE = 0.5
 
 
-def bm25_scores(query: str, documents: list[str]) -> list[float]:
+def bm25_scores(
+    query: str,
+    documents: list[str],
+    tokenized: list[list[str] | None] | None = None,
+) -> list[float]:
     """Standard BM25 scores, one per document, in input order.
 
     IDF is computed from the candidate corpus itself (``log(1 +
     (N - df + 0.5) / (df + 0.5))``), so scores are comparable within a
     retrieval call but not across calls — which is all reranking needs.
+
+    P4-G3: ``tokenized`` optionally supplies pre-tokenized documents
+    (aligned with ``documents``; a None entry is tokenized here) so a
+    caller scoring the same pool through several signals tokenizes
+    each document once. Scores are identical either way.
     """
     query_terms = tokenize(query)
     if not query_terms or not documents:
         return [0.0] * len(documents)
-    tokenized = [tokenize(d) for d in documents]
+    if tokenized is None:
+        tokenized = [tokenize(d) for d in documents]
+    else:
+        tokenized = [
+            toks if toks is not None else tokenize(d)
+            for toks, d in zip(tokenized, documents, strict=True)
+        ]
     n = len(documents)
     doc_lens = [len(t) for t in tokenized]
     avg_len = sum(doc_lens) / n if n else 0.0
-    df: dict[str, int] = {}
+    # P12-PERF: only query terms are ever scored, so df/tf count only
+    # those instead of the full vocabulary of every document. The
+    # counts (and therefore the scores) are identical; measured ~2x
+    # faster at pool sizes 500-2,000 on realistic-vocabulary text.
+    wanted = set(query_terms)
+    df: dict[str, int] = dict.fromkeys(wanted, 0)
+    tfs: list[dict[str, int]] = []
     for toks in tokenized:
-        for term in set(toks):
-            df[term] = df.get(term, 0) + 1
-    scores: list[float] = []
-    for toks, doc_len in zip(tokenized, doc_lens):
         tf: dict[str, int] = {}
         for t in toks:
-            tf[t] = tf.get(t, 0) + 1
+            if t in wanted:
+                tf[t] = tf.get(t, 0) + 1
+        for term in tf:
+            df[term] += 1
+        tfs.append(tf)
+    idf = {term: math.log(1.0 + (n - df[term] + 0.5) / (df[term] + 0.5))
+           for term in wanted}
+    scores: list[float] = []
+    for tf, doc_len in zip(tfs, doc_lens):
         norm = 1.0 - BM25_B + BM25_B * (doc_len / avg_len) if avg_len else 1.0
         total = 0.0
-        for term in set(query_terms):
-            if term not in tf:
+        for term in dict.fromkeys(query_terms):
+            f = tf.get(term)
+            if not f:
                 continue
-            idf = math.log(1.0 + (n - df[term] + 0.5) / (df[term] + 0.5))
-            f = tf[term]
-            total += idf * (f * (BM25_K1 + 1.0)) / (f + BM25_K1 * norm)
+            total += idf[term] * (f * (BM25_K1 + 1.0)) / (f + BM25_K1 * norm)
         scores.append(total)
     return scores
 
@@ -211,8 +348,14 @@ def rrf_fuse(
     """
     fused: dict[str, dict[str, Any]] = {}
     for ranked, source in ((vector_ranked, "vector"), (keyword_ranked, "keyword")):
+        seen: set[str] = set()
         for rank, cand in enumerate(ranked, start=1):
             key = _candidate_key(cand)
+            if key in seen:
+                # P21-EXTRACT: the same chunk listed twice in one
+                # ranking (pool overlap) must not earn RRF twice.
+                continue
+            seen.add(key)
             entry = fused.setdefault(key, dict(cand))
             entry["score"] = entry.get("score", 0.0) + 1.0 / (k + rank)
             prev = entry.get("source")
@@ -224,6 +367,8 @@ def rrf_fuse(
 def rerank(
     query: str,
     candidates: list[dict[str, Any]],
+    tokenized: list[list[str] | None] | None = None,
+    citations: bool = True,
 ) -> list[dict[str, Any]]:
     """Rerank fused candidates by a vector + BM25 blend.
 
@@ -240,7 +385,7 @@ def rerank(
     if not candidates:
         return []
     texts = [c.get("text", "") for c in candidates]
-    kw = bm25_scores(query, texts)
+    kw = bm25_scores(query, texts, tokenized=tokenized)
     vec_sim = [
         (1.0 / (1.0 + c["vector_score"]))
         if isinstance(c.get("vector_score"), (int, float)) else None
@@ -259,13 +404,58 @@ def rerank(
         merged["score"] = (
             RERANK_VECTOR_WEIGHT * vec_norm + RERANK_KEYWORD_WEIGHT * kw_norm
         )
-        merged["citation"] = make_citation(merged)
+        # P4-G3: memory recall reads only the blend score; building a
+        # citation dict (excerpt slice) for every fused candidate is
+        # wasted work there. RAG keeps citations (the default).
+        if citations:
+            merged["citation"] = make_citation(merged, query=query)
         out.append(merged)
     out.sort(key=lambda c: c["score"], reverse=True)
     return out
 
 
-def make_citation(candidate: dict[str, Any]) -> dict[str, Any]:
+def best_quote(query: str, text: str) -> str:
+    """Verbatim sentence of *text* covering the most query terms.
+
+    P8-MEM-1 quote-backed citations: the quote is always an exact
+    substring of the chunk (never paraphrased); ties keep the first
+    sentence; no coverage falls back to the first sentence.
+    P21-EXTRACT: abbreviation-aware sentences, and a sentence longer
+    than the quote cap is windowed around the evidence term instead
+    of truncated to its first 500 chars (which could cut the very
+    words the citation is meant to prove).
+    """
+    sentences = split_sentences(text or "")
+    if not sentences:
+        return (text or "")[:200]
+    best, best_cov = sentences[0], -1.0
+    for sentence in sentences:
+        cov = query_term_coverage(query, sentence) if query else 0.0
+        if cov > best_cov:
+            best, best_cov = sentence, cov
+    if len(best) <= 500:
+        return best
+    lowered = best.casefold()
+    hits = [lowered.find(term) for term in tokenize(query)]
+    hits = [h for h in hits if h >= 0]
+    if not hits:
+        return best[:500]
+    centre = min(hits)
+    start = max(0, centre - 200)
+    if start:
+        space = best.find(" ", start, centre)
+        if space >= 0:
+            start = space + 1
+    end = min(len(best), start + 500)
+    if end < len(best):
+        space = best.rfind(" ", centre, end)
+        if space > centre:
+            end = space
+    return best[start:end]
+
+
+def make_citation(candidate: dict[str, Any],
+                  query: str = "") -> dict[str, Any]:
     """Provenance for one retrieved chunk: what to cite, where it came from."""
     text = candidate.get("text", "") or ""
     return {
@@ -273,15 +463,21 @@ def make_citation(candidate: dict[str, Any]) -> dict[str, Any]:
         "filename": candidate.get("filename", ""),
         "chunk_index": candidate.get("chunk_index"),
         "excerpt": text[:200],
+        "quote": best_quote(query, text),
+        "section_title": candidate.get("section_title") or "",
+        "char_start": candidate.get("char_start", -1),
+        "char_end": candidate.get("char_end", -1),
         "source": candidate.get("source", "vector"),
     }
 
 
-def hybrid_rank(
+def hybrid_rank(  # noqa: PLR0913, PLR0917 — pipeline signature; new args are keyword-only in practice
     query: str,
     vector_candidates: list[dict[str, Any]],
     keyword_candidates: list[dict[str, Any]],
     top_k: int = 5,
+    tokenized_by_key: dict[str, list[str]] | None = None,
+    citations: bool = True,
 ) -> list[dict[str, Any]]:
     """Full pipeline: fuse the two rankings, rerank, take top_k.
 
@@ -294,11 +490,22 @@ def hybrid_rank(
         return []
     # Keyword side: rank by BM25, keeping only candidates with a
     # non-zero score, so zero-match chunks do not dilute the fusion.
-    kw_scores = bm25_scores(query, [c.get("text", "") for c in keyword_candidates])
+    kw_tokenized = (
+        [tokenized_by_key.get(_candidate_key(c)) for c in keyword_candidates]
+        if tokenized_by_key is not None else None
+    )
+    kw_scores = bm25_scores(
+        query, [c.get("text", "") for c in keyword_candidates],
+        tokenized=kw_tokenized)
     kw_ranked = [
         c for c, s in sorted(
             zip(keyword_candidates, kw_scores), key=lambda p: p[1], reverse=True
         ) if s > 0
     ]
     fused = rrf_fuse(vector_candidates, kw_ranked)
-    return rerank(query, fused)[:top_k]
+    fused_tokenized = (
+        [tokenized_by_key.get(_candidate_key(c)) for c in fused]
+        if tokenized_by_key is not None else None
+    )
+    return rerank(
+        query, fused, tokenized=fused_tokenized, citations=citations)[:top_k]

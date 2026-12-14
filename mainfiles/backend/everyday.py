@@ -1,0 +1,1561 @@
+"""everyday.py — P17-CAPABILITY daily-driver tools, no-AI first.
+
+The weekly jobs a single person otherwise leaves Sangam for: merging /
+splitting / rotating / shrinking a PDF, tidying or checking JSON/CSV/
+XML, making a strong password, splitting a bill fairly, and keeping a
+habit streak. Everything here is deterministic and local — no provider,
+no network, no invented numbers.
+
+Privacy shape: PDF/format/password/split are stateless (the input is
+processed in memory and never stored or logged; a generated password
+exists only in the response). Habits are the one stateful piece and
+are owner-scoped like life entries. A password is deliberately NOT an
+agent tool: it must never land in a chat transcript.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import calendar as _calendar
+import colorsys
+import csv
+import difflib
+import hashlib
+import io
+import json
+import math
+import re
+import secrets
+import string
+import unicodedata
+import urllib.parse
+import uuid
+import xml.etree.ElementTree as ET
+from datetime import UTC, date, datetime, timedelta
+
+from sqlalchemy import Date, DateTime, Index, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .database import Base
+
+MAX_PDF_FILES = 20
+MAX_PDF_BYTES = 50 * 1024 * 1024
+MAX_TEXT_CHARS = 2_000_000
+
+
+class EverydayError(ValueError):
+    """Plain-language failure the route turns into a 422."""
+
+
+# ------------------------------------------------------------------ PDF
+def parse_pages(spec: str, total: int) -> list[int]:
+    """'2-3,5' -> [1,2,4] (0-based). Empty spec means every page."""
+    spec = (spec or "").strip()
+    if not spec:
+        return list(range(total))
+    picked: list[int] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            if "-" in part:
+                lo_s, hi_s = part.split("-", 1)
+                lo, hi = int(lo_s), int(hi_s)
+                if lo > hi:
+                    raise ValueError
+                picked.extend(range(lo, hi + 1))
+            else:
+                picked.append(int(part))
+        except ValueError as exc:
+            raise EverydayError(
+                f"Pages must look like 1, 3-5 or 1,4 — “{part}” does not."
+            ) from exc
+    if not picked:
+        raise EverydayError("Choose at least one page.")
+    for page in picked:
+        if page < 1 or page > total:
+            raise EverydayError(
+                f"This PDF has {total} page(s); page {page} is not in it.")
+    # Keep the order asked for, drop exact repeats.
+    seen: set[int] = set()
+    return [p - 1 for p in picked if not (p in seen or seen.add(p))]
+
+
+def _reader(data: bytes, name: str):
+    from pypdf import PdfReader
+    from pypdf.errors import PdfReadError
+
+    if not data:
+        raise EverydayError(f"“{name}” is empty.")
+    if len(data) > MAX_PDF_BYTES:
+        raise EverydayError(
+            f"“{name}” is over {MAX_PDF_BYTES // (1024 * 1024)} MB — "
+            "too large for this tool.")
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            # Try the empty password (owner-locked files open this way);
+            # a real password is the user's to remove first.
+            if reader.decrypt("") == 0:
+                raise EverydayError(
+                    f"“{name}” is password-protected. Remove its password "
+                    "first, then try again.")
+        _ = len(reader.pages)
+    except EverydayError:
+        raise
+    except (PdfReadError, Exception) as exc:  # noqa: BLE001 — plain words
+        raise EverydayError(
+            f"“{name}” could not be read as a PDF. Check the file and "
+            "try again.") from exc
+    return reader
+
+
+def pdf_tool(operation: str, files: list[tuple[str, bytes]],
+             pages: str = "", angle: int = 90) -> tuple[bytes, int, int]:
+    """Run one PDF job. Returns (pdf_bytes, page_count, size_before)."""
+
+    operation = (operation or "").strip().lower()
+    if operation not in ("merge", "split", "rotate", "compress"):
+        raise EverydayError(
+            "Choose merge, split, rotate or shrink for the PDF.")
+    if not files:
+        raise EverydayError("Choose at least one PDF file.")
+    if len(files) > MAX_PDF_FILES:
+        raise EverydayError(f"At most {MAX_PDF_FILES} PDFs at a time.")
+    if operation == "merge" and len(files) < 2:
+        raise EverydayError("Merging needs at least two PDFs.")
+    if operation != "merge" and len(files) != 1:
+        raise EverydayError(
+            f"{operation.capitalize()} works on one PDF at a time.")
+    if operation == "rotate" and angle % 90 != 0:
+        raise EverydayError("Rotate by 90, 180 or 270 degrees.")
+
+    size_before = sum(len(data) for _, data in files)
+    try:
+        return _pdf_tool_inner(operation, files, pages, angle, size_before)
+    except EverydayError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — corrupt PDFs raise many types
+        raise EverydayError(
+            "That PDF could not be processed. It may be damaged — "
+            "try opening it first to check.") from exc
+
+
+def _pdf_tool_inner(operation, files, pages, angle, size_before):
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    if operation == "merge":
+        for name, data in files:
+            for page in _reader(data, name).pages:
+                writer.add_page(page)
+    else:
+        name, data = files[0]
+        reader = _reader(data, name)
+        total = len(reader.pages)
+        if operation == "split":
+            for index in parse_pages(pages, total):
+                writer.add_page(reader.pages[index])
+        elif operation == "rotate":
+            chosen = set(parse_pages(pages, total))
+            for index, page in enumerate(reader.pages):
+                if index in chosen:
+                    page.rotate(angle % 360)
+                writer.add_page(page)
+        else:  # compress — lossless stream recompression only
+            for page in reader.pages:
+                page.compress_content_streams()
+                writer.add_page(page)
+            writer.compress_identical_objects(
+                remove_identicals=True, remove_orphans=True)
+    buf = io.BytesIO()
+    writer.write(buf)
+    out = buf.getvalue()
+    if operation == "compress" and len(out) >= size_before:
+        # Honest: shrinking did not help; hand back the original bytes
+        # rather than a bigger file pretending to be smaller.
+        return files[0][1], len(_reader(files[0][1], files[0][0]).pages), \
+            size_before
+    return out, len(writer.pages), size_before
+
+
+# ------------------------------------------------------- format / check
+def format_data(kind: str, action: str, text: str) -> dict:  # noqa: PLR0911 — one return per kind/refusal
+    """Tidy or check JSON/CSV/XML. Returns {ok, output|error, ...}."""
+    kind = (kind or "").strip().lower()
+    action = (action or "").strip().lower()
+    text = text or ""
+    if len(text) > MAX_TEXT_CHARS:
+        return {"ok": False,
+                "error": "That text is too large for this tool "
+                         f"(over {MAX_TEXT_CHARS:,} characters)."}
+    if not text.strip():
+        return {"ok": False, "error": "Paste some text first."}
+    try:
+        if kind == "json":
+            return _format_json(action, text)
+        if kind == "csv":
+            return _format_csv(action, text)
+        if kind == "xml":
+            return _format_xml(action, text)
+    except EverydayError as exc:
+        return {"ok": False, "error": str(exc)}
+    except RecursionError:
+        # Deeply nested input can parse yet exhaust the stack when
+        # pretty-printing (json indent / ET.indent) — same honest
+        # refusal as the parse-time guard, never a raised crash
+        # out of the {ok, error} contract (P21-STRESS).
+        return {"ok": False,
+                "error": "That document is nested too deeply for "
+                         "this tool. Flatten it and try again."}
+    return {"ok": False,
+            "error": "Choose JSON, CSV or XML."}
+
+
+def _load_json(text: str):
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise EverydayError(
+            f"Not valid JSON: {exc.msg} at line {exc.lineno}, "
+            f"column {exc.colno}.") from exc
+    except RecursionError as exc:
+        raise EverydayError("That JSON is nested too deeply.") from exc
+
+
+def _format_json(action: str, text: str) -> dict:
+    value = _load_json(text)
+    if action == "validate":
+        return {"ok": True, "output": "",
+                "note": f"Valid JSON ({type(value).__name__})."}
+    if action == "pretty":
+        return {"ok": True,
+                "output": json.dumps(value, indent=2, ensure_ascii=False)}
+    if action == "minify":
+        return {"ok": True, "output": json.dumps(
+            value, separators=(",", ":"), ensure_ascii=False)}
+    if action == "to_csv":
+        if not isinstance(value, list) or not value or \
+                not all(isinstance(row, dict) for row in value):
+            raise EverydayError(
+                "To make CSV, the JSON must be a list of objects, "
+                'like [{"name": "Asha", "age": 30}].')
+        # First-seen field order, set-backed: a list scan here is
+        # quadratic in distinct keys (P21-STRESS: 8,000 keys in a
+        # 95 KB paste cost 0.6 s CPU; near the 2M-char cap it hangs).
+        fields: list[str] = []
+        seen_fields: set[str] = set()
+        for row in value:
+            for key in row:
+                if key not in seen_fields:
+                    seen_fields.add(key)
+                    fields.append(key)
+        buf = io.StringIO()
+        writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in value:
+            writer.writerow({
+                k: (json.dumps(v, ensure_ascii=False)
+                    if isinstance(v, (dict, list)) else v)
+                for k, v in row.items()})
+        return {"ok": True, "output": buf.getvalue().rstrip("\r\n")}
+    raise EverydayError("For JSON choose tidy, minify, check or make CSV.")
+
+
+def _read_csv(text: str) -> tuple[list[str], list[list[str]]]:
+    try:
+        rows = [row for row in csv.reader(io.StringIO(text)) if row]
+    except csv.Error as exc:
+        raise EverydayError(f"Not valid CSV: {exc}.") from exc
+    if not rows:
+        raise EverydayError("No CSV rows found.")
+    header = rows[0]
+    for i, row in enumerate(rows[1:], start=2):
+        if len(row) != len(header):
+            raise EverydayError(
+                f"CSV row {i} has {len(row)} value(s) but the first row "
+                f"has {len(header)} — every row must match.")
+    return header, rows[1:]
+
+
+def _format_csv(action: str, text: str) -> dict:
+    header, rows = _read_csv(text)
+    if action == "validate":
+        return {"ok": True, "output": "",
+                "note": f"Valid CSV: {len(rows)} row(s), "
+                        f"{len(header)} column(s)."}
+    if action == "to_json":
+        records = [dict(zip(header, row, strict=True)) for row in rows]
+        return {"ok": True,
+                "output": json.dumps(records, indent=2, ensure_ascii=False)}
+    if action == "pretty":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([h.strip() for h in header])
+        writer.writerows([[c.strip() for c in row] for row in rows])
+        return {"ok": True, "output": buf.getvalue().rstrip("\r\n")}
+    raise EverydayError("For CSV choose tidy, check or make JSON.")
+
+
+def _format_xml(action: str, text: str) -> dict:
+    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+        return {"ok": False,
+                "error": "XML with a DOCTYPE or ENTITY is refused here — "
+                         "it can hide unsafe expansions. Remove that part "
+                         "and try again."}
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        line, col = getattr(exc, "position", (0, 0))
+        return {"ok": False,
+                "error": f"Not valid XML: {exc.msg if hasattr(exc, 'msg') else exc} "
+                         f"at line {line}, column {col}."}
+    except RecursionError:
+        return {"ok": False, "error": "That XML is nested too deeply."}
+    if action == "validate":
+        return {"ok": True, "output": "",
+                "note": f"Valid XML (root <{root.tag}>)."}
+    if action in ("pretty", "minify"):
+        if action == "pretty":
+            ET.indent(root, space="  ")
+        return {"ok": True,
+                "output": ET.tostring(root, encoding="unicode")}
+    raise EverydayError("For XML choose tidy, minify or check.")
+
+
+# -------------------------------------------------------------- password
+_AMBIGUOUS = set("Il1O0|`'\"")
+
+
+def make_password(length: int = 16, lower: bool = True, upper: bool = True,
+                  digits: bool = True, symbols: bool = True,
+                  avoid_ambiguous: bool = False) -> dict:
+    """A fresh password from the OS random source. Never stored."""
+    length = int(length)
+    if length < 8 or length > 128:
+        raise EverydayError("Password length must be between 8 and 128.")
+    classes = []
+    if lower:
+        classes.append(string.ascii_lowercase)
+    if upper:
+        classes.append(string.ascii_uppercase)
+    if digits:
+        classes.append(string.digits)
+    if symbols:
+        classes.append("!@#$%^&*()-_=+[]{}<>?")
+    if avoid_ambiguous:
+        classes = ["".join(c for c in cls if c not in _AMBIGUOUS)
+                   for cls in classes]
+    classes = [cls for cls in classes if cls]
+    if not classes:
+        raise EverydayError(
+            "Choose at least one kind of character for the password.")
+    if length < len(classes):
+        raise EverydayError("Length is too short for the kinds chosen.")
+    alphabet = "".join(classes)
+    # One of each chosen kind, then fill, then shuffle — all with
+    # secrets (the OS CSPRNG), never the random module.
+    chars = [secrets.choice(cls) for cls in classes]
+    chars += [secrets.choice(alphabet)
+              for _ in range(length - len(classes))]
+    for i in range(len(chars) - 1, 0, -1):
+        j = secrets.randbelow(i + 1)
+        chars[i], chars[j] = chars[j], chars[i]
+    return {
+        "password": "".join(chars),
+        "entropy_bits": round(length * math.log2(len(alphabet)), 1),
+        "note": "Made on this device and not stored anywhere. "
+                "Save it in your password manager now.",
+    }
+
+
+# --------------------------------------------------------- expense split
+def split_expenses(people: list, expenses: list,
+                   currency: str = "INR") -> dict:
+    """Who owes whom, in exact minor units (paise/cents)."""
+    names: list[str] = []
+    for person in people or []:
+        name = " ".join(str(person or "").split())[:60]
+        if name and name not in names:
+            names.append(name)
+    if len(names) < 2:
+        raise EverydayError("Add at least two people to split between.")
+    if len(names) > 50:
+        raise EverydayError("At most 50 people in one split.")
+    if not expenses:
+        raise EverydayError("Add at least one expense.")
+    if len(expenses) > 200:
+        raise EverydayError("At most 200 expenses in one split.")
+
+    balance = dict.fromkeys(names, 0)  # minor units
+    total = 0
+    for i, expense in enumerate(expenses, start=1):
+        if not isinstance(expense, dict):
+            raise EverydayError(f"Expense {i} is not readable.")
+        payer = " ".join(str(expense.get("payer") or "").split())
+        if payer not in balance:
+            raise EverydayError(
+                f"Expense {i}: “{payer or '(nobody)'}” is not in the "
+                "people list.")
+        try:
+            amount = float(expense.get("amount"))
+        except (TypeError, ValueError) as exc:
+            raise EverydayError(f"Expense {i} needs an amount.") from exc
+        if not math.isfinite(amount) or amount <= 0 or amount > 1e12:
+            raise EverydayError(f"Expense {i} amount is out of range.")
+        among_raw = expense.get("among") or names
+        among: list[str] = []
+        for person in among_raw:
+            name = " ".join(str(person or "").split())
+            if name not in balance:
+                raise EverydayError(
+                    f"Expense {i}: “{name}” is not in the people list.")
+            if name not in among:
+                among.append(name)
+        if not among:
+            raise EverydayError(f"Expense {i} is shared by nobody.")
+        minor = round(amount * 100)
+        total += minor
+        balance[payer] += minor
+        share, remainder = divmod(minor, len(among))
+        for j, name in enumerate(among):
+            # Leftover paise go to the first people in the list, so the
+            # shares always add back to the exact amount paid.
+            balance[name] -= share + (1 if j < remainder else 0)
+
+    # Settle-up: greedily match biggest debtor to biggest creditor —
+    # few, plain transfers; amounts stay exact.
+    debtors = sorted(([n, -v] for n, v in balance.items() if v < 0),
+                     key=lambda x: -x[1])
+    creditors = sorted(([n, v] for n, v in balance.items() if v > 0),
+                       key=lambda x: -x[1])
+    transfers = []
+    while debtors and creditors:
+        pay = min(debtors[0][1], creditors[0][1])
+        transfers.append({"from": debtors[0][0], "to": creditors[0][0],
+                          "amount": pay / 100})
+        debtors[0][1] -= pay
+        creditors[0][1] -= pay
+        if debtors[0][1] == 0:
+            debtors.pop(0)
+        if creditors[0][1] == 0:
+            creditors.pop(0)
+    return {
+        "currency": (str(currency or "INR").strip().upper()[:8] or "INR"),
+        "total": total / 100,
+        "balances": [{"person": n, "balance": balance[n] / 100}
+                     for n in names],
+        "transfers": transfers,
+        "note": "Positive balance = should receive; negative = should pay. "
+                "Nothing is stored.",
+    }
+
+
+# ---------------------------------------------------------------- habits
+def _new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+class Habit(Base):
+    __tablename__ = "habits"
+    __table_args__ = (Index("ix_habits_user", "user_id"),)
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True,
+                                    default=_new_id)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    title: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class HabitCheckin(Base):
+    __tablename__ = "habit_checkins"
+    __table_args__ = (
+        UniqueConstraint("habit_id", "day", name="uq_habit_checkin_day"),
+        Index("ix_habit_checkins_habit", "habit_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(12), primary_key=True,
+                                    default=_new_id)
+    habit_id: Mapped[str] = mapped_column(String(12), index=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+def streak_for(days: set[date], today: date) -> int:
+    """Consecutive days ending today (or yesterday, if today is pending)."""
+    cursor = today if today in days else today - timedelta(days=1)
+    streak = 0
+    while cursor in days:
+        streak += 1
+        cursor -= timedelta(days=1)
+    return streak
+
+
+def habit_out(habit: Habit, days: set[date], today: date) -> dict:
+    last7 = [(today - timedelta(days=offset)) in days
+             for offset in range(6, -1, -1)]
+    return {
+        "id": habit.id, "title": habit.title,
+        "checked_today": today in days,
+        "streak": streak_for(days, today),
+        "total_checkins": len(days),
+        "last7": last7,
+        "created_at": habit.created_at.isoformat() + "Z"
+        if habit.created_at else None,
+    }
+
+
+# ------------------------------------------------- P18: money maths
+def _money(value: float) -> float:
+    return round(float(value) + 0.0, 2)
+
+
+def _check_amount(amount: float, rate_percent: float) -> tuple[float, float]:
+    amount, rate_percent = float(amount), float(rate_percent)
+    if not math.isfinite(amount) or amount <= 0 or amount > 1e12:
+        raise EverydayError("Enter an amount above zero.")
+    if not math.isfinite(rate_percent) or rate_percent < 0 \
+            or rate_percent > 100:
+        raise EverydayError("Rate must be between 0 and 100 percent.")
+    return amount, rate_percent
+
+
+def money_tool(action: str, amount: float = 0, rate_percent: float = 0,
+               months: int = 12, rate: float = 0,
+               from_currency: str = "", to_currency: str = "") -> dict:
+    """Loan EMI, interest, GST, discount, currency at the user's rate.
+
+    Currency is honest-offline: Sangam has no live rate feed, so it
+    converts only at a rate the user enters and says so — never an
+    invented "today's rate".
+    """
+    action = (action or "").strip().lower()
+    if action == "currency":
+        amount = float(amount)
+        rate = float(rate)
+        if not math.isfinite(amount) or amount < 0 or amount > 1e12:
+            raise EverydayError("Enter an amount of zero or more.")
+        if not math.isfinite(rate) or rate <= 0 or rate > 1e9:
+            raise EverydayError(
+                "Enter the exchange rate yourself — Sangam does not "
+                "fetch live rates, so it will not invent one.")
+        src = (from_currency or "from").strip().upper()[:8]
+        dst = (to_currency or "to").strip().upper()[:8]
+        return {"ok": True, "action": action, "amount": _money(amount),
+                "rate": rate, "from_currency": src, "to_currency": dst,
+                "total": _money(amount * rate),
+                "note": f"Converted at the rate you entered "
+                        f"(1 {src} = {rate} {dst}). Sangam has no live "
+                        "rate feed, so check the rate before relying "
+                        "on this."}
+    amount, rate_percent = _check_amount(amount, rate_percent)
+    if action == "loan":
+        months = int(months)
+        if months < 1 or months > 600:
+            raise EverydayError("Loan length must be 1 to 600 months.")
+        monthly_rate = rate_percent / 1200
+        if monthly_rate == 0:
+            payment = amount / months
+        else:
+            factor = (1 + monthly_rate) ** months
+            payment = amount * monthly_rate * factor / (factor - 1)
+        # Year-by-year remaining balance, for a plain summary table.
+        yearly, balance = [], amount
+        for month in range(1, months + 1):
+            balance = balance * (1 + monthly_rate) - payment
+            if month % 12 == 0 or month == months:
+                yearly.append({
+                    "year": (month + 11) // 12,
+                    "paid_so_far": _money(payment * month),
+                    "still_owed": _money(max(balance, 0.0))})
+        return {"ok": True, "action": action,
+                "monthly_payment": _money(payment),
+                "total_paid": _money(payment * months),
+                "total_interest": _money(payment * months - amount),
+                "months": months, "yearly": yearly,
+                "note": "Fixed-rate estimate. Fees, insurance and "
+                        "floating rates are not included."}
+    if action == "interest":
+        months = int(months)
+        if months < 1 or months > 1200:
+            raise EverydayError("Time must be 1 to 1200 months.")
+        total = amount * (1 + rate_percent / 100) ** (months / 12)
+        simple = amount * (1 + rate_percent / 100 * months / 12)
+        return {"ok": True, "action": action, "total": _money(total),
+                "interest": _money(total - amount),
+                "simple_total": _money(simple),
+                "note": "Total assumes interest compounds once a year; "
+                        "simple_total is shown for comparison."}
+    if action == "gst_add":
+        tax = amount * rate_percent / 100
+        return {"ok": True, "action": action, "base": _money(amount),
+                "tax": _money(tax), "total": _money(amount + tax)}
+    if action == "gst_remove":
+        base = amount / (1 + rate_percent / 100)
+        return {"ok": True, "action": action, "base": _money(base),
+                "tax": _money(amount - base), "total": _money(amount)}
+    if action == "discount":
+        saved = amount * rate_percent / 100
+        return {"ok": True, "action": action, "saved": _money(saved),
+                "total": _money(amount - saved)}
+    raise EverydayError(
+        "Choose loan, interest, GST add, GST remove, discount or "
+        "currency.")
+
+
+# ----------------------------------------------------- P18: dates
+def _parse_day(raw: str, label: str) -> date:
+    try:
+        return date.fromisoformat((raw or "").strip()[:10])
+    except ValueError as exc:
+        raise EverydayError(
+            f"{label} must look like 2026-12-14.") from exc
+
+
+def _add_months(day: date, months: int) -> date:
+    total = (day.year * 12 + day.month - 1) + months
+    year, month = divmod(total, 12)
+    month += 1
+    if not 1 <= year <= 9999:
+        raise EverydayError("That date is out of range.")
+    last = _calendar.monthrange(year, month)[1]
+    return date(year, month, min(day.day, last))
+
+
+def date_tool(action: str, start: str = "", end: str = "",
+              days: int = 0, weeks: int = 0, months: int = 0,
+              years: int = 0) -> dict:
+    action = (action or "").strip().lower()
+    first = _parse_day(start, "Start date")
+    if action == "add":
+        for value, label, cap in ((days, "days", 36600),
+                                  (weeks, "weeks", 5200),
+                                  (months, "months", 1200),
+                                  (years, "years", 200)):
+            if abs(int(value)) > cap:
+                raise EverydayError(f"Too many {label} at once.")
+        result = _add_months(first, int(months) + 12 * int(years)) \
+            + timedelta(days=int(days) + 7 * int(weeks))
+        return {"ok": True, "action": action, "start": first.isoformat(),
+                "result": result.isoformat(),
+                "weekday": result.strftime("%A")}
+    if action == "between":
+        last = _parse_day(end, "End date")
+        span = (last - first).days
+        lo, hi = min(first, last), max(first, last)
+        working = 0
+        cursor = lo
+        # Inclusive Mon-Fri count; bounded by the span cap below.
+        if (hi - lo).days > 36600:
+            raise EverydayError("Those dates are too far apart.")
+        while cursor <= hi:
+            if cursor.weekday() < 5:
+                working += 1
+            cursor += timedelta(days=1)
+        age = None
+        if span >= 0:
+            y = last.year - first.year
+            m = last.month - first.month
+            d = last.day - first.day
+            if d < 0:
+                m -= 1
+                prev = _add_months(date(last.year, last.month, 1), -1)
+                d += _calendar.monthrange(prev.year, prev.month)[1]
+            if m < 0:
+                y -= 1
+                m += 12
+            age = {"years": y, "months": m, "days": d}
+        return {"ok": True, "action": action, "start": first.isoformat(),
+                "end": last.isoformat(), "days": span,
+                "weeks": abs(span) // 7, "extra_days": abs(span) % 7,
+                "working_days": working, "age": age,
+                "note": "Working days count Monday to Friday, both "
+                        "end dates included; holidays are not known."}
+    raise EverydayError("Choose between two dates, or add to a date.")
+
+
+# ------------------------------------------------------ P18: text
+# P20-CREATIVE-EVERYDAY: speakable preparation for voice reading.
+# Deterministic cleanup so a TTS engine does not read markdown symbols
+# aloud; the words themselves are never rewritten by a model.
+_ABBREVIATIONS = [
+    (r"\bDr\.", "Doctor"), (r"\bMr\.", "Mister"), (r"\bMrs\.", "Missus"),
+    (r"\bMs\.", "Miss"), (r"\bProf\.", "Professor"),
+    (r"\be\.g\.", "for example"), (r"\bi\.e\.", "that is"),
+    (r"\betc\.", "and so on"), (r"\bvs\.", "versus"),
+    (r"\bapprox\.", "approximately"),
+]
+
+
+def _speakable(text: str) -> dict:
+    out = text or ""
+    # Code fences: drop the fence lines, keep the code words.
+    out = re.sub(r"^```[^\n]*$", "", out, flags=re.MULTILINE)
+    out = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", out)       # image alt
+    out = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", out)        # link text
+    out = re.sub(r"https?://\S+|www\.\S+", "", out)           # bare links
+    out = re.sub(r"<[^>]+>", " ", out)                        # html tags
+    lines = []
+    for raw_line in out.splitlines():
+        line = re.sub(r"^\s{0,3}#{1,6}\s+", "", raw_line)    # heading
+        line = re.sub(r"^\s*>\s?", "", line)                  # quote
+        line = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line)  # list marker
+        if re.fullmatch(r"\s*(?:[-*_]\s*){3,}", line):
+            continue                                          # rule
+        if "|" in line:                                       # table row
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if all(re.fullmatch(r":?-{3,}:?", c or "-") for c in cells):
+                continue
+            line = ", ".join(c for c in cells if c)
+        lines.append(line)
+    out = "\n".join(lines)
+    out = re.sub(r"(\*\*|__|\*|_|~~|`)", "", out)             # emphasis/code
+    out = re.sub(r"₹\s*([\d,]+(?:\.\d+)?)", r"\1 rupees", out)
+    out = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 percent", out)
+    out = out.replace("&", " and ")
+    for pattern, spoken in _ABBREVIATIONS:
+        out = re.sub(pattern, spoken, out)
+    # Pictographs are read as names or skipped unpredictably; drop them.
+    out = re.sub(r"[\U0001f000-\U0001faff☀-➿️]", "", out)
+    out = re.sub(r"[ \t]+", " ", out)
+    out = re.sub(r" +([,.!?;:])", r"\1", out)
+    out = re.sub(r"\n{3,}", "\n\n", out).strip()
+    if not out:
+        raise EverydayError("Nothing readable in that text.")
+    words = len(out.split())
+    # Engine-sized parts (<=800 chars) split at sentence edges, so a
+    # long reading can be spoken part by part without cutting words.
+    sentences = re.split(r"(?<=[.!?])\s+", out.replace("\n", " "))
+    parts: list[str] = []
+    current = ""
+    for raw_sentence in sentences:
+        sentence = raw_sentence
+        while len(sentence) > 800:
+            cut = sentence.rfind(" ", 0, 800)
+            cut = cut if cut > 0 else 800
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(sentence[:cut].strip())
+            sentence = sentence[cut:].strip()
+        if current and len(current) + 1 + len(sentence) > 800:
+            parts.append(current)
+            current = sentence
+        else:
+            current = f"{current} {sentence}".strip()
+    if current:
+        parts.append(current)
+    return {"ok": True, "action": "speakable", "output": out,
+            "words": words, "characters": len(out),
+            "speaking_minutes": max(0.1, round(words / 150, 1)),
+            "parts": parts, "part_count": len(parts),
+            "note": "Cleaned on this device for reading aloud — "
+                    "markdown and links removed, words unchanged. "
+                    "Speaking time assumes about 150 words a minute."}
+
+
+# P21-CREATIVE-EVERYDAY: transcript tidy (speech-to-text cleanup) and
+# pulling emails/links/phone numbers out of messy text. Deterministic,
+# local; words are never swapped for other words by a model.
+_FILLERS = ("um", "uh", "erm", "hmm", "uhm")
+
+
+def _transcript(text: str) -> dict:
+    words_before = len(text.split())
+    out = re.sub(r"[\[(]\d{1,2}:\d{2}(?::\d{2})?[\])]", " ", text)
+    fillers = 0
+
+    def _drop_filler(match: re.Match) -> str:
+        nonlocal fillers
+        fillers += 1
+        return " "
+
+    out = re.sub(r"(?i)\b(?:" + "|".join(_FILLERS) + r")\b[,.]?\s*",
+                 _drop_filler, out)
+    repeats = 0
+
+    def _drop_repeat(match: re.Match) -> str:
+        nonlocal repeats
+        repeats += 1
+        return match.group(1)
+
+    out = re.sub(r"(?i)\b(\w+)(?:\s+\1\b)+", _drop_repeat, out)
+    out = re.sub(r"[ \t]+", " ", out)
+    out = re.sub(r" +([,.!?;:])", r"\1", out)
+    out = re.sub(r"\bi\b", "I", out)
+    out = re.sub(r"(^|[.!?]\s+)([a-z])",
+                 lambda m: m.group(1) + m.group(2).upper(), out.strip())
+    if out and out[-1].isalnum():
+        out += "."
+    if not out:
+        raise EverydayError("Nothing readable in that transcript.")
+    return {"ok": True, "action": "transcript", "output": out,
+            "fillers_removed": fillers, "repeats_removed": repeats,
+            "words_before": words_before,
+            "words_after": len(out.split()),
+            "note": "Tidied on this device: timestamps, filler sounds "
+                    "(um, uh) and stuttered repeats removed, sentences "
+                    "capitalised. Your words were not rewritten — "
+                    "check names and numbers before sending."}
+
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_LINK_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"']+")
+_PHONE_RE = re.compile(r"\+?\d[\d\s-]{7,}\d")
+_EXTRACT_CAP = 500
+
+
+def _extract(text: str, mode: str) -> dict:  # noqa: PLR0912 — kind table
+    if mode not in ("", "all", "emails", "links", "phones"):
+        raise EverydayError(
+            "Choose emails, links, phone numbers, or all of them.")
+    want = ("emails", "links", "phones") if mode in ("", "all") \
+        else (mode,)
+    found: dict[str, list[str]] = {"emails": [], "links": [],
+                                   "phones": []}
+    seen: dict[str, set[str]] = {k: set() for k in found}
+    # P22-PERF: collection stops one past the cap per kind — the
+    # output shows the first _EXTRACT_CAP and only needs to know a
+    # 501st distinct item exists to say so honestly. Scanning on
+    # (with a suffix scan over every phone seen) was quadratic:
+    # 4,000 distinct numbers cost 1.74 s CPU in a 72 KB paste.
+    limit = _EXTRACT_CAP + 1
+    if "emails" in want:
+        for found_match in _EMAIL_RE.finditer(text):
+            key = found_match.group().lower()
+            if key not in seen["emails"]:
+                seen["emails"].add(key)
+                found["emails"].append(key)
+                if len(found["emails"]) >= limit:
+                    break
+    if "links" in want:
+        for found_match in _LINK_RE.finditer(text):
+            link = found_match.group().rstrip(".,;:!?)]}")
+            if link.lower() not in seen["links"]:
+                seen["links"].add(link.lower())
+                found["links"].append(link)
+                if len(found["links"]) >= limit:
+                    break
+    if "phones" in want:
+        # Scan what is left after emails/links, so digits inside a
+        # link are never mistaken for a phone number.
+        rest = _LINK_RE.sub(" ", _EMAIL_RE.sub(" ", text))
+        # Suffix index: every >=10-digit suffix of a kept number, so
+        # "+91 …" vs bare "…" dedupe is a set lookup, not a scan.
+        suffixes: set[str] = set()
+        for found_match in _PHONE_RE.finditer(rest):
+            match = found_match.group()
+            digits = re.sub(r"\D", "", match)
+            # A phone number, not an order number or a year range:
+            # 10 digits, or 11-15 with a leading + country code.
+            if not (len(digits) == 10
+                    or (match.strip().startswith("+")
+                        and 11 <= len(digits) <= 15)):
+                continue
+            if digits in suffixes or any(
+                    digits[i:] in seen["phones"]
+                    for i in range(len(digits) - 9)):
+                continue
+            number = ("+" if match.strip().startswith("+") else "") \
+                + digits
+            seen["phones"].add(digits)
+            suffixes.update(
+                digits[i:] for i in range(len(digits) - 9))
+            found["phones"].append(number)
+            if len(found["phones"]) >= limit:
+                break
+    truncated = any(len(v) > _EXTRACT_CAP for v in found.values())
+    for key in found:
+        found[key] = found[key][:_EXTRACT_CAP]
+    labels = {"emails": "Emails", "links": "Links",
+              "phones": "Phone numbers"}
+    lines = []
+    for key in want:
+        if found[key]:
+            lines.append(f"{labels[key]}:")
+            lines.extend(found[key])
+    total = sum(len(found[k]) for k in want)
+    note = (f"Found {total} item(s) by pattern on this device — "
+            "check each one; a pattern cannot prove an address or "
+            "number is real.") if total else \
+        "No emails, links or phone numbers found in that text."
+    if truncated:
+        note += f" Shown part is cut at {_EXTRACT_CAP} of each kind."
+    return {"ok": True, "action": "extract", **found,
+            "output": "\n".join(lines), "truncated": truncated,
+            "note": note}
+
+
+# P22-CREATIVE-EVERYDAY: subtitles from a transcript + a bounded
+# pattern tester. Deterministic, local; words are never rewritten.
+_STAMP_RE = re.compile(
+    r"[\[(](?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?[\])]")
+
+
+def _srt_time(seconds: float) -> str:
+    total_ms = max(0, round(seconds * 1000))
+    hours, rem = divmod(total_ms, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{ms:03d}"
+
+
+def _cue_chunks(text: str) -> list[str]:
+    """Pack spoken text into subtitle cues (<=84 chars, word-safe)."""
+    chunks: list[str] = []
+    current = ""
+    for sentence in re.split(r"(?<=[.!?])\s+", " ".join(text.split())):
+        for word in sentence.split():
+            if current and len(current) + 1 + len(word) > 84:
+                chunks.append(current)
+                current = word
+            else:
+                current = f"{current} {word}".strip()
+            # A sentence end is a natural cue break once the cue is
+            # long enough to read comfortably on its own.
+            if current.endswith((".", "!", "?")) and len(current) >= 42:
+                chunks.append(current)
+                current = ""
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _subtitles(text: str) -> dict:
+    import textwrap  # noqa: PLC0415 — leaf helper
+
+    segments: list[tuple[float | None, str]] = []
+    pos, start = 0, None
+    for match in _STAMP_RE.finditer(text):
+        before = text[pos:match.start()].strip()
+        if before:
+            segments.append((start, before))
+        hours = int(match.group(1) or 0)
+        start = hours * 3600 + int(match.group(2)) * 60 \
+            + int(match.group(3)) + int(match.group(4) or 0) / 1000
+        pos = match.end()
+    tail = text[pos:].strip()
+    if tail:
+        segments.append((start, tail))
+    timed = any(seg_start is not None for seg_start, _ in segments)
+    cues: list[tuple[float, float, str]] = []
+    clock = 0.0
+    for index, (seg_start, seg_text) in enumerate(segments):
+        chunks = _cue_chunks(seg_text)
+        if not chunks:
+            continue
+        seg_clock = max(clock, seg_start or 0.0)
+        next_start = next(
+            (later for later, _ in segments[index + 1:]
+             if later is not None), None)
+        durations = [min(7.0, max(1.2, len(c.split()) / 2.5))
+                     for c in chunks]
+        if next_start is not None and seg_clock + sum(durations) \
+                > next_start and sum(durations) > 0:
+            room = max(0.5 * len(chunks), next_start - seg_clock)
+            scale = room / sum(durations)
+            durations = [max(0.5, d * scale) for d in durations]
+        for chunk, duration in zip(chunks, durations, strict=True):
+            cues.append((seg_clock, seg_clock + duration, chunk))
+            seg_clock += duration
+        clock = seg_clock
+    if not cues:
+        raise EverydayError("Nothing readable in that transcript.")
+    if len(cues) > 5000:
+        raise EverydayError(
+            "That transcript makes over 5,000 subtitles — split it "
+            "into parts first.")
+    blocks = []
+    for number, (begin, end, chunk) in enumerate(cues, start=1):
+        wrapped = "\n".join(textwrap.wrap(chunk, width=42))
+        blocks.append(f"{number}\n{_srt_time(begin)} --> "
+                      f"{_srt_time(end)}\n{wrapped}")
+    note = ("Subtitles timed from the timestamps in your transcript; "
+            "words unchanged. Check them against the video before "
+            "publishing." if timed else
+            "Subtitle timing is estimated from speaking speed (about "
+            "150 words a minute) because the transcript had no "
+            "timestamps — check against the video and nudge as needed. "
+            "Words unchanged.")
+    return {"ok": True, "action": "subtitles",
+            "output": "\n\n".join(blocks) + "\n",
+            "cues": len(cues), "timed_from_transcript": timed,
+            "note": note}
+
+
+_REGEX_FLAG_LETTERS = {"i": re.IGNORECASE, "m": re.MULTILINE,
+                       "s": re.DOTALL, "x": re.VERBOSE}
+# Modes belonging to the other text jobs in the shared UI select.
+_SHARED_MODES = {"title", "upper", "lower", "sentence", "sort",
+                 "sort_unique", "unique", "remove_blank", "reverse",
+                 "base64", "url", "hex", "sha256", "sha1", "md5",
+                 "all", "emails", "links", "phones"}
+
+
+def _regex_test(text: str, mode: str, pattern: str) -> dict:
+    from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
+
+    pattern = (pattern or "").strip("\r\n")
+    if not pattern.strip():
+        raise EverydayError(
+            "Type the pattern to test in the second box first.")
+    letters = "" if mode in _SHARED_MODES else mode
+    if any(letter not in _REGEX_FLAG_LETTERS for letter in letters):
+        raise EverydayError(
+            "Pattern options can only use i (ignore case), m, s or x.")
+    flags = 0
+    for letter in letters:
+        flags |= _REGEX_FLAG_LETTERS[letter]
+    try:
+        matches = user_regex_matches(pattern, text, flags=flags)
+    except UserRegexError as exc:
+        raise EverydayError(
+            f"That pattern could not run: {exc}.") from exc
+    shown = []
+    for match in matches[:200]:
+        shown.append({
+            "text": match["text"][:500], "start": match["start"],
+            "end": match["end"],
+            "groups": [None if g is None else g[:500]
+                       for g in match["groups"]]})
+    lines = [f"{len(matches)} match(es)"]
+    lines += [f"{m['start']}–{m['end']}: {m['text']}" for m in shown]
+    note = ("Tested on this device with a time limit, so a runaway "
+            "pattern stops instead of hanging Sangam.")
+    if len(matches) > len(shown):
+        note += f" Shown part is cut at {len(shown)} matches."
+    return {"ok": True, "action": "regex", "count": len(matches),
+            "matches": shown, "truncated": len(matches) > len(shown),
+            "output": "\n".join(lines), "note": note}
+
+
+def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
+        action: str, text: str, mode: str, other: str) -> dict:
+    """P20 code/everyday text jobs + voice prep (see text_tool)."""
+    if action == "speakable":
+        return _speakable(text)
+    if action == "transcript":
+        return _transcript(text)
+    if action == "extract":
+        return _extract(text, mode)
+    if action == "subtitles":
+        return _subtitles(text)
+    if action == "regex":
+        return _regex_test(text, mode, other)
+    if action in ("encode", "decode"):
+        if mode not in ("base64", "url", "hex"):
+            raise EverydayError(
+                "Choose base64, link (URL) or hex encoding.")
+        try:
+            if action == "encode" and mode == "base64":
+                out = base64.b64encode(text.encode()).decode()
+            elif action == "decode" and mode == "base64":
+                out = base64.b64decode(
+                    "".join(text.split()), validate=True).decode()
+            elif action == "encode" and mode == "url":
+                out = urllib.parse.quote(text, safe="")
+            elif action == "decode" and mode == "url":
+                out = urllib.parse.unquote(text)
+            elif action == "encode":
+                out = text.encode().hex()
+            else:
+                out = bytes.fromhex("".join(text.split())).decode()
+        except (binascii.Error, ValueError, UnicodeDecodeError) as exc:
+            raise EverydayError(
+                f"That is not valid {mode} text to decode.") from exc
+        return {"ok": True, "action": action, "output": out}
+    if action == "hash":
+        if mode not in ("sha256", "sha1", "md5"):
+            raise EverydayError("Choose SHA-256, SHA-1 or MD5.")
+        digest = hashlib.new(mode, text.encode()).hexdigest()
+        note = ("A fingerprint of the exact text — same text, same "
+                "fingerprint.")
+        if mode != "sha256":
+            note += (f" {mode.upper()} is fine for checking a file "
+                     "matches, not for passwords or security.")
+        return {"ok": True, "action": action, "output": digest,
+                "note": note}
+    if action == "compare":
+        if not (other or "").strip():
+            raise EverydayError(
+                "Paste the second text to compare against.")
+        if len(other) > MAX_TEXT_CHARS:
+            raise EverydayError("That second text is too large.")
+        first_lines = text.splitlines()
+        second_lines = other.splitlines()
+        if len(first_lines) > 10000 or len(second_lines) > 10000:
+            raise EverydayError(
+                "Compare works on up to 10,000 lines each.")
+        if text == other:
+            return {"ok": True, "action": action, "output": "",
+                    "identical": True, "added_lines": 0,
+                    "removed_lines": 0,
+                    "note": "The two texts are exactly the same."}
+        diff_lines = list(difflib.unified_diff(
+            first_lines, second_lines, fromfile="first text",
+            tofile="second text", lineterm=""))
+        added = sum(1 for line in diff_lines
+                    if line.startswith("+") and not line.startswith("+++"))
+        removed = sum(1 for line in diff_lines
+                      if line.startswith("-")
+                      and not line.startswith("---"))
+        output = "\n".join(diff_lines)
+        truncated = len(output) > 50000
+        return {"ok": True, "action": action,
+                "output": output[:50000], "identical": False,
+                "added_lines": added, "removed_lines": removed,
+                "truncated": truncated,
+                "note": f"{added} line(s) added, {removed} removed."
+                        + (" Shown part is cut at 50,000 characters."
+                           if truncated else "")}
+
+
+def text_tool(action: str, text: str = "", mode: str = "",
+              other: str = "") -> dict:
+    action = (action or "").strip().lower()
+    mode = (mode or "").strip().lower()
+    text = text or ""
+    if len(text) > MAX_TEXT_CHARS:
+        raise EverydayError("That text is too large for this tool.")
+    if action == "count":
+        words = len(re.findall(r"\S+", text))
+        sentences = len(re.findall(r"[.!?]+(?:\s|$)", text.strip())) \
+            if text.strip() else 0
+        return {"ok": True, "action": action, "words": words,
+                "characters": len(text),
+                "characters_no_spaces": len(re.sub(r"\s", "", text)),
+                "lines": text.count("\n") + 1 if text else 0,
+                "sentences": sentences,
+                "reading_minutes": round(words / 200, 1) if words else 0,
+                "note": "Reading time assumes about 200 words a minute."}
+    if not text.strip():
+        raise EverydayError("Paste some text first.")
+    if action == "case":
+        if mode == "upper":
+            out = text.upper()
+        elif mode == "lower":
+            out = text.lower()
+        elif mode == "title":
+            out = text.title()
+        elif mode == "sentence":
+            out = re.sub(r"(^\s*\w|[.!?]\s+\w)",
+                         lambda m: m.group(0).upper(), text.lower())
+        else:
+            raise EverydayError(
+                "Choose UPPER, lower, Title Case or Sentence case.")
+        return {"ok": True, "action": action, "output": out}
+    if action == "lines":
+        lines = [line.rstrip() for line in text.splitlines()]
+        if mode in ("sort", "sort_unique"):
+            lines = sorted((line for line in lines if line.strip()),
+                           key=str.casefold)
+            if mode == "sort_unique":
+                seen, uniq = set(), []
+                for line in lines:
+                    if line not in seen:
+                        seen.add(line)
+                        uniq.append(line)
+                lines = uniq
+        elif mode == "unique":
+            seen, uniq = set(), []
+            for line in lines:
+                if line.strip() and line not in seen:
+                    seen.add(line)
+                    uniq.append(line)
+            lines = uniq
+        elif mode == "remove_blank":
+            lines = [line for line in lines if line.strip()]
+        elif mode == "reverse":
+            lines = list(reversed(lines))
+        else:
+            raise EverydayError(
+                "Choose sort, sort and remove repeats, remove "
+                "repeats, remove blank lines, or reverse.")
+        return {"ok": True, "action": action, "output": "\n".join(lines),
+                "lines": len(lines)}
+    if action == "slug":
+        folded = unicodedata.normalize("NFKD", text) \
+            .encode("ascii", "ignore").decode()
+        out = re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")
+        if not out:
+            raise EverydayError(
+                "Nothing usable for a link name in that text.")
+        return {"ok": True, "action": action, "output": out[:200]}
+    if action == "markdown_table":
+        delimiter = "\t" if "\t" in text.splitlines()[0] else ","
+        try:
+            rows = [row for row in csv.reader(
+                io.StringIO(text), delimiter=delimiter) if row]
+        except csv.Error as exc:
+            raise EverydayError(f"Not readable as a table: {exc}.") \
+                from exc
+        if len(rows) < 2:
+            raise EverydayError(
+                "A table needs a heading row and at least one row "
+                "below it, separated by commas.")
+        width = len(rows[0])
+        for i, row in enumerate(rows[1:], start=2):
+            if len(row) != width:
+                raise EverydayError(
+                    f"Row {i} has {len(row)} value(s) but the heading "
+                    f"has {width} — every row must match.")
+        def cell(value: str) -> str:
+            return value.strip().replace("|", "\\|") \
+                .replace("\n", " ")
+        lines = ["| " + " | ".join(cell(c) for c in rows[0]) + " |",
+                 "| " + " | ".join("---" for _ in rows[0]) + " |"]
+        lines += ["| " + " | ".join(cell(c) for c in row) + " |"
+                  for row in rows[1:]]
+        return {"ok": True, "action": action, "output": "\n".join(lines)}
+    if action in ("speakable", "encode", "decode", "hash", "compare",
+                  "transcript", "extract", "subtitles", "regex"):
+        return _code_text_tool(action, text, mode, other)
+    raise EverydayError(
+        "Choose count, change case, tidy lines, link name, make a "
+        "table, encode, decode, fingerprint, compare, clean "
+        "for reading, tidy a transcript, pull out emails, links "
+        "and phone numbers, make subtitles, or test a pattern.")
+
+
+# ---------------------------------------------------- P18: colour
+def _parse_colour(raw: str) -> tuple[int, int, int]:
+    value = (raw or "").strip().lower()
+    match = re.fullmatch(r"#?([0-9a-f]{3}|[0-9a-f]{6})", value)
+    if match:
+        hexpart = match.group(1)
+        if len(hexpart) == 3:
+            hexpart = "".join(c * 2 for c in hexpart)
+        return tuple(int(hexpart[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
+    match = re.fullmatch(
+        r"rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)", value)
+    if match:
+        rgb = tuple(int(g) for g in match.groups())
+        if all(0 <= c <= 255 for c in rgb):
+            return rgb  # type: ignore[return-value]
+    match = re.fullmatch(
+        r"hsl\(\s*(\d{1,3})(?:deg)?\s*,\s*(\d{1,3})%\s*,\s*"
+        r"(\d{1,3})%\s*\)", value)
+    if match:
+        hue, sat, light = (int(g) for g in match.groups())
+        if hue <= 360 and sat <= 100 and light <= 100:
+            r, g, b = colorsys.hls_to_rgb(
+                hue % 360 / 360, light / 100, sat / 100)
+            return round(r * 255), round(g * 255), round(b * 255)
+    raise EverydayError(
+        "Colour must look like #ff8800, rgb(255, 136, 0) or "
+        "hsl(32, 100%, 50%).")
+
+
+def _luminance(rgb: tuple[int, int, int]) -> float:
+    def channel(c: int) -> float:
+        s = c / 255
+        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+    r, g, b = (channel(c) for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _hex(rgb: tuple[int, int, int]) -> str:
+    return "#" + "".join(f"{max(0, min(255, c)):02x}" for c in rgb)
+
+
+# Standard colour-vision simulation matrices (Vienot/Brettel style,
+# widely published constants); rows sum to 1, so greys stay grey.
+_COLOUR_VISION_MATRICES = {
+    "protanopia": ((0.567, 0.433, 0.0), (0.558, 0.442, 0.0),
+                   (0.0, 0.242, 0.758)),
+    "deuteranopia": ((0.625, 0.375, 0.0), (0.7, 0.3, 0.0),
+                     (0.0, 0.3, 0.7)),
+    "tritanopia": ((0.95, 0.05, 0.0), (0.0, 0.433, 0.567),
+                   (0.0, 0.475, 0.525)),
+}
+
+def colour_tool(colour: str, background: str = "#ffffff") -> dict:
+    rgb = _parse_colour(colour)
+    bg = _parse_colour(background or "#ffffff")
+    hue, light, sat = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+    lum, bg_lum = _luminance(rgb), _luminance(bg)
+    hi, lo = max(lum, bg_lum), min(lum, bg_lum)
+    contrast = (hi + 0.05) / (lo + 0.05)
+
+    # P20-CREATIVE-EVERYDAY: colours that go with it (harmonies from
+    # the colour wheel, tints/shades by mixing) and the readable text
+    # colour to put on it — plain design help, computed locally.
+    def shifted(degrees: float) -> str:
+        r, g, b = colorsys.hls_to_rgb(
+            (hue + degrees / 360) % 1.0, light, sat)
+        return _hex((round(r * 255), round(g * 255), round(b * 255)))
+
+    def mixed(target: int, share: float) -> str:
+        return _hex(tuple(round(c + (target - c) * share) for c in rgb))  # type: ignore[arg-type]
+
+    palette = {
+        "complementary": shifted(180),
+        "analogous": [shifted(-30), shifted(30)],
+        "triadic": [shifted(120), shifted(240)],
+        "tints": [mixed(255, s) for s in (0.25, 0.5, 0.75)],
+        "shades": [mixed(0, s) for s in (0.25, 0.5, 0.75)],
+    }
+    on_black = (lum + 0.05) / 0.05
+    on_white = 1.05 / (lum + 0.05)
+    best_text = "#000000" if on_black >= on_white else "#ffffff"
+    # P21-CREATIVE-EVERYDAY: even steps from the colour to the
+    # background (poster bands, a fade, the exact halfway mix).
+    # P22-CREATIVE-EVERYDAY: how the pair looks with common colour
+    # vision differences (standard simulation matrices, approximate)
+    # — red/green poster pairs that collapse are caught before print.
+    def simulated(rgb_value, matrix):
+        return tuple(round(sum(row[i] * rgb_value[i] for i in range(3)))
+                     for row in matrix)
+
+    vision = {}
+    for name, matrix in _COLOUR_VISION_MATRICES.items():
+        sim_fg = simulated(rgb, matrix)
+        sim_bg = simulated(bg, matrix)
+        fg_lum, bg_sim_lum = _luminance(sim_fg), _luminance(sim_bg)
+        sim_contrast = (max(fg_lum, bg_sim_lum) + 0.05) / \
+            (min(fg_lum, bg_sim_lum) + 0.05)
+        vision[name] = {
+            "colour": _hex(sim_fg), "background": _hex(sim_bg),
+            "contrast": round(sim_contrast, 2),
+            "readable": sim_contrast >= 4.5}
+    gradient = [_hex(tuple(round(c + (b - c) * step / 4)
+                            for c, b in zip(rgb, bg, strict=True)))  # type: ignore[arg-type]
+                for step in range(5)]
+    return {
+        "ok": True,
+        "hex": _hex(rgb),
+        "rgb": f"rgb({rgb[0]}, {rgb[1]}, {rgb[2]})",
+        "hsl": f"hsl({round(hue * 360) % 360}, {round(sat * 100)}%, "
+               f"{round(light * 100)}%)",
+        "background": _hex(bg),
+        "contrast": round(contrast, 2),
+        "passes_aa": contrast >= 4.5,
+        "passes_aa_large": contrast >= 3.0,
+        "palette": palette,
+        "gradient": gradient,
+        "mix": gradient[2],
+        "colour_vision": vision,
+        "best_text_colour": best_text,
+        "best_text_contrast": round(max(on_black, on_white), 2),
+        "note": "Readable text needs at least 4.5:1 (3:1 for large "
+                "headings) — the WCAG AA rule.",
+    }
+
+
+# ----------------------------------------------------- P18: photo
+MAX_IMAGE_BYTES = 25 * 1024 * 1024
+MAX_IMAGE_PIXELS = 40_000_000
+
+
+def image_tool(data: bytes, fmt: str = "jpg", max_width: int = 0,
+               quality: int = 85, target_kb: int = 0,
+               ) -> tuple[bytes, str, dict]:
+    """Resize / convert / shrink a photo, metadata stripped.
+
+    The form-upload job: "photo under 50 KB, JPG". Stateless — the
+    picture is processed in memory and never stored. EXIF (including
+    location) is dropped by re-encoding; orientation is applied first
+    so the picture does not come out sideways.
+    """
+    from PIL import Image, ImageOps
+    fmt = (fmt or "jpg").strip().lower().replace("jpeg", "jpg")
+    if fmt not in ("jpg", "png", "webp"):
+        raise EverydayError("Choose JPG, PNG or WebP for the photo.")
+    if not data:
+        raise EverydayError("Choose a photo first.")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise EverydayError(
+            f"That photo is over {MAX_IMAGE_BYTES // (1024 * 1024)} MB "
+            "— too large for this tool.")
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception as exc:  # noqa: BLE001 — plain words
+        raise EverydayError(
+            "That file could not be read as a photo. Try a JPG, PNG "
+            "or WebP picture.") from exc
+    if img.width * img.height > MAX_IMAGE_PIXELS:
+        raise EverydayError("That photo has too many pixels for this tool.")
+    img = ImageOps.exif_transpose(img)
+    if max_width and int(max_width) > 0:
+        cap = max(16, min(int(max_width), 8000))
+        if img.width > cap:
+            img = img.resize(
+                (cap, max(1, round(img.height * cap / img.width))),
+                Image.LANCZOS)
+    quality = max(30, min(int(quality or 85), 95))
+    target = int(target_kb or 0) * 1024
+
+    def encode(image, q: int) -> bytes:
+        work = image
+        if fmt == "jpg" and work.mode not in ("RGB", "L"):
+            background = Image.new("RGB", work.size, (255, 255, 255))
+            if work.mode in ("RGBA", "LA", "P"):
+                work = work.convert("RGBA")
+                background.paste(work, mask=work.split()[-1])
+                work = background
+            else:
+                work = work.convert("RGB")
+        buf = io.BytesIO()
+        if fmt == "jpg":
+            work.save(buf, "JPEG", quality=q, optimize=True)
+        elif fmt == "webp":
+            work.save(buf, "WEBP", quality=q, method=4)
+        else:
+            work.save(buf, "PNG", optimize=True)
+        return buf.getvalue()
+
+    out = encode(img, quality)
+    if target > 0 and len(out) > target:
+        # Lower quality first (keeps size), then shrink dimensions.
+        # Stop at a readable floor and report honestly if the target
+        # still cannot be met — never pretend.
+        current, q = img, quality
+        while len(out) > target and q > 30 and fmt != "png":
+            q = max(30, q - 10)
+            out = encode(current, q)
+        while len(out) > target and min(current.size) > 32:
+            current = current.resize(
+                (max(16, int(current.width * 0.8)),
+                 max(16, int(current.height * 0.8))), Image.LANCZOS)
+            out = encode(current, q)
+            if current.width <= 32 or current.height <= 32:
+                break
+        img = current
+    info = {"width": img.width, "height": img.height,
+            "size_before": len(data), "size_after": len(out),
+            "under_target": bool(target and len(out) <= target)}
+    mime = {"jpg": "image/jpeg", "png": "image/png",
+            "webp": "image/webp"}[fmt]
+    return out, mime, info
+
+
+def photo_palette(data: bytes, count: int = 6) -> dict:
+    """P21-CREATIVE-EVERYDAY: the main colours of a photo, for design.
+
+    "Make my poster match this photo" — the dominant colours with
+    their share of the picture and the readable text colour for each,
+    computed on this device (median-cut on a small copy; see-through
+    pixels do not count). The photo is never stored.
+    """
+    from PIL import Image, ImageOps  # noqa: PLC0415 — lazy Pillow
+    if not 2 <= int(count) <= 12:
+        raise EverydayError("Ask for 2 to 12 colours from the photo.")
+    if not data:
+        raise EverydayError("Choose a photo first.")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise EverydayError(
+            f"That photo is over {MAX_IMAGE_BYTES // (1024 * 1024)} MB "
+            "— too large for this tool.")
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception as exc:  # noqa: BLE001 — plain words
+        raise EverydayError(
+            "That file could not be read as a photo. Try a JPG, PNG "
+            "or WebP picture.") from exc
+    if img.width * img.height > MAX_IMAGE_PIXELS:
+        raise EverydayError("That photo has too many pixels for this tool.")
+    img = ImageOps.exif_transpose(img).convert("RGBA")
+    width, height = img.size
+    img.thumbnail((200, 200))
+    opaque = [px[:3] for px in img.getdata() if px[3] >= 128]
+    if not opaque:
+        raise EverydayError(
+            "That picture is fully see-through, so it has no colours "
+            "to pick.")
+    strip = Image.new("RGB", (len(opaque), 1))
+    strip.putdata(opaque)
+    quantized = strip.quantize(colors=int(count),
+                               method=Image.MEDIANCUT)
+    palette = quantized.getpalette() or []
+    histogram = quantized.histogram()
+    total = len(opaque)
+    colours = []
+    for index, pixels in sorted(enumerate(histogram),
+                                key=lambda pair: -pair[1]):
+        if not pixels:
+            continue
+        rgb = tuple(palette[index * 3:index * 3 + 3])
+        lum = _luminance(rgb)  # type: ignore[arg-type]
+        colours.append({
+            "hex": _hex(rgb),  # type: ignore[arg-type]
+            "rgb": f"rgb({rgb[0]}, {rgb[1]}, {rgb[2]})",
+            "share_percent": round(100 * pixels / total, 1),
+            "best_text_colour": "#000000"
+            if (lum + 0.05) / 0.05 >= 1.05 / (lum + 0.05)
+            else "#ffffff"})
+    return {"ok": True, "colours": colours, "width": width,
+            "height": height,
+            "note": "Main colours picked on this device from a small "
+                    "copy of the photo; shares are approximate. "
+                    "The photo was not stored."}
+
+
+def photo_details(data: bytes) -> dict:
+    """P22-CREATIVE-EVERYDAY: check a photo before sharing it.
+
+    Size, shape and whether hidden details ride along (where it was
+    taken, camera/date tags, written text chunks) — presence only.
+    The values themselves are never returned, so checking a photo
+    cannot leak the very thing it warns about. Never stored.
+    """
+    from PIL import Image, ImageOps  # noqa: PLC0415 — lazy Pillow
+    if not data:
+        raise EverydayError("Choose a photo first.")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise EverydayError(
+            f"That photo is over {MAX_IMAGE_BYTES // (1024 * 1024)} MB "
+            "— too large for this tool.")
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception as exc:  # noqa: BLE001 — plain words
+        raise EverydayError(
+            "That file could not be read as a photo. Try a JPG, PNG "
+            "or WebP picture.") from exc
+    if img.width * img.height > MAX_IMAGE_PIXELS:
+        raise EverydayError("That photo has too many pixels for this tool.")
+    fmt = (img.format or "").upper()
+    exif = {}
+    try:
+        exif = dict(img.getexif() or {})
+    except Exception:  # noqa: BLE001 — unreadable tags = none reported
+        exif = {}
+    has_location = False
+    try:
+        gps = img.getexif().get_ifd(0x8825)
+        has_location = bool(gps)
+    except Exception:  # noqa: BLE001 — no GPS block
+        has_location = False
+    # Make/Model/Software/DateTime and original-digitised times.
+    camera_tags = {271, 272, 305, 306, 36867, 36868}
+    has_camera = any(tag in exif for tag in camera_tags)
+    # ImageDescription/UserComment/XPComment, or PNG text chunks.
+    text_tags = {270, 37510, 40092}
+    has_text = any(tag in exif for tag in text_tags) or bool(
+        getattr(img, "text", None))
+    shown = ImageOps.exif_transpose(img)
+    warnings = []
+    if has_location:
+        warnings.append("it carries where it was taken (location)")
+    if has_camera:
+        warnings.append("it carries camera/date details")
+    if has_text:
+        warnings.append("it carries written text details")
+    note = ("Before sharing: " + "; ".join(warnings) + ". The photo "
+            "shrinker above removes these. The photo was not stored."
+            if warnings else
+            "No location, camera or written details found in this "
+            "photo. The photo was not stored.")
+    return {"ok": True, "format": fmt, "width": shown.width,
+            "height": shown.height, "size_bytes": len(data),
+            "has_location": has_location,
+            "has_camera_details": has_camera,
+            "has_text_details": has_text, "note": note}

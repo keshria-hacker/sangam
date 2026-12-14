@@ -40,6 +40,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from .json_store import atomic_write_bytes
+
 __all__ = [
     "PaginationParams",
     "paginate",
@@ -87,6 +89,8 @@ _SECRET_PATTERNS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"(?i)(secret|password|passwd|token|client_secret)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
+    # P14-STRESS: share-link tokens in URL paths (see response_events).
+    re.compile(r"(/shared/)[A-Za-z0-9_\-]{16,}"),
 ]
 
 
@@ -278,6 +282,18 @@ class RunRecord:
         if progress is not None:
             self.progress = max(0.0, min(1.0, progress))
         self.updated_at = datetime.now(UTC)
+        # P3-76 (D-P3-76-4): push the transition to the owner's live
+        # subscribers. Best-effort — fan-out never breaks a run.
+        try:
+            from .run_events import publish_run_event  # noqa: PLC0415 — lazy: contracts stays dependency-light
+
+            publish_run_event(
+                self.owner_id, "run_transition",
+                run_id=self.run_id, kind=self.kind, title=self.title,
+                state=self.state.value, progress=self.progress,
+                error=self.error)
+        except Exception:  # noqa: BLE001
+            pass
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -315,6 +331,15 @@ class RunStore:
                            kind=kind, owner_id=owner_id, title=title)
         with self._lock:
             self._runs[record.run_id] = record
+        try:
+            from .run_events import publish_run_event  # noqa: PLC0415 — lazy: contracts stays dependency-light
+
+            publish_run_event(
+                record.owner_id, "run_created", run_id=record.run_id,
+                kind=record.kind, title=record.title,
+                state=record.state.value)
+        except Exception:  # noqa: BLE001
+            pass
         return record
 
     def get(self, run_id: str) -> RunRecord | None:
@@ -521,7 +546,8 @@ class LocalArtifactStore(ArtifactStore):
     def save(self, artifact_id: str, data: bytes, content_type: str,
              owner_id: str) -> dict[str, Any]:
         path = self._path(artifact_id)
-        path.write_bytes(data)
+        # P22-PERF: atomic overwrite, never truncate-first.
+        atomic_write_bytes(path, data)
         return {"artifact_id": artifact_id, "content_type": content_type,
                 "owner_id": owner_id, "size_bytes": len(data)}
 
@@ -602,3 +628,103 @@ def verify_artifact_token(token: str, secret: str) -> dict[str, Any] | None:
         return payload
     except Exception:
         return None
+
+
+# ------------------------------------------- P8-MISC-1 telemetry contract
+# Vendor-neutral telemetry contract v1 (C28 pi row): one typed schema
+# every provider record conforms to, a conformance validator that
+# names violations instead of silently dropping fields, and export
+# shapes (plain JSON + OTLP attributes) that no vendor owns. The
+# declared-fields rule stands: content/keys/user ids are violations.
+
+TELEMETRY_CONTRACT_VERSION = "1"
+_TELEMETRY_FORBIDDEN = {"prompt", "content", "message", "messages",
+                        "api_key", "key", "token", "user_id", "email",
+                        "file_contents"}
+
+
+class TelemetryRecordV1(BaseModel):
+    """Typed telemetry record. Extra fields are forbidden so a new
+    field is a contract version bump, not silent drift."""
+
+    model_config = {"extra": "forbid"}
+
+    contract_version: str = TELEMETRY_CONTRACT_VERSION
+    provider: str = Field(min_length=1, max_length=100)
+    model: str | None = Field(default=None, max_length=300)
+    latency_ms: float = Field(ge=0)
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    cost_usd: float = Field(default=0.0, ge=0)
+    success: bool = True
+    error_category: str | None = Field(default=None, max_length=500)
+    correlation_id: str | None = Field(default=None, max_length=100)
+    recorded_at: str | None = None
+
+    @field_validator("contract_version")
+    @classmethod
+    def _version(cls, value: str) -> str:
+        if value != TELEMETRY_CONTRACT_VERSION:
+            raise ValueError(
+                f"Unsupported telemetry contract version {value!r}; "
+                f"this build speaks v{TELEMETRY_CONTRACT_VERSION}.")
+        return value
+
+
+def telemetry_record_v1(record: ProviderTelemetryRecord) -> TelemetryRecordV1:
+    return TelemetryRecordV1(
+        provider=record.provider, model=record.model,
+        latency_ms=record.latency_ms,
+        input_tokens=record.input_tokens,
+        output_tokens=record.output_tokens, cost_usd=record.cost_usd,
+        success=record.success, error_category=record.error_category,
+        correlation_id=record.correlation_id,
+        recorded_at=record.recorded_at.isoformat())
+
+
+def validate_telemetry_conformance(payload: Any) -> dict:
+    """Conformance check for an external telemetry payload: returns
+    {conformant, violations[]} naming every problem (forbidden
+    content fields, unknown fields, type/range errors, version)."""
+    violations: list[str] = []
+    if not isinstance(payload, dict):
+        return {"conformant": False,
+                "violations": ["payload must be a JSON object"],
+                "contract_version": TELEMETRY_CONTRACT_VERSION}
+    for key in sorted(set(payload) & _TELEMETRY_FORBIDDEN):
+        violations.append(
+            f"forbidden field {key!r}: telemetry never carries "
+            "content, keys or user identifiers")
+    try:
+        TelemetryRecordV1(**{k: v for k, v in payload.items()
+                             if k not in _TELEMETRY_FORBIDDEN})
+    except Exception as exc:  # noqa: BLE001 — violations are the product
+        errors = getattr(exc, "errors", None)
+        if callable(errors):
+            for err in errors():
+                loc = ".".join(str(p) for p in err.get("loc", ()))
+                violations.append(f"{loc}: {err.get('msg', 'invalid')}")
+        else:
+            violations.append(str(exc)[:300])
+    return {"conformant": not violations, "violations": violations,
+            "contract_version": TELEMETRY_CONTRACT_VERSION}
+
+
+def telemetry_json_schema() -> dict:
+    return TelemetryRecordV1.model_json_schema()
+
+
+def telemetry_otlp_attributes(record: TelemetryRecordV1) -> list[dict]:
+    """Vendor-neutral OTLP attribute shape for one record."""
+    pairs = [("sangam.telemetry.contract_version", record.contract_version),
+             ("gen_ai.system", record.provider),
+             ("gen_ai.request.model", record.model or ""),
+             ("sangam.telemetry.success", str(record.success).lower())]
+    attrs = [{"key": k, "value": {"stringValue": v}} for k, v in pairs]
+    attrs.append({"key": "sangam.telemetry.latency_ms",
+                  "value": {"doubleValue": record.latency_ms}})
+    attrs.append({"key": "gen_ai.usage.input_tokens",
+                  "value": {"intValue": str(record.input_tokens)}})
+    attrs.append({"key": "gen_ai.usage.output_tokens",
+                  "value": {"intValue": str(record.output_tokens)}})
+    return attrs

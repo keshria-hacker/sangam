@@ -18,9 +18,10 @@ import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import tiktoken
+if TYPE_CHECKING:  # P6-D: tiktoken loads on first token count, not at startup
+    import tiktoken
 
 from .providers.base import ModelInfo
 
@@ -95,12 +96,14 @@ MODEL_ENCODING_MAP = {
 
 
 @lru_cache(maxsize=32)
-def _get_encoding_for_model(litellm_id: str) -> tiktoken.Encoding:
+def _get_encoding_for_model(litellm_id: str) -> "tiktoken.Encoding":
     """Get tiktoken encoding for a model ID.
 
     Falls back to cl100k_base if model-specific encoding not found.
     Uses LRU cache to avoid redundant encoding resolution.
     """
+    import tiktoken  # P6-D: lazy — first chat turn pays, startup does not
+
     _ensure_tiktoken_cache_dir()
     lower_id = litellm_id.lower()
 
@@ -122,7 +125,7 @@ def _get_encoding_for_model(litellm_id: str) -> tiktoken.Encoding:
     return tiktoken.get_encoding("cl100k_base")
 
 
-def count_tokens(text: str, encoding: tiktoken.Encoding) -> int:
+def count_tokens(text: str, encoding: "tiktoken.Encoding") -> int:
     """Count tokens in a text string using the given encoding."""
     if not text:
         return 0
@@ -133,7 +136,7 @@ def count_tokens(text: str, encoding: tiktoken.Encoding) -> int:
         return max(1, len(text) // 4)
 
 
-def count_message_tokens(message: dict[str, Any], encoding: tiktoken.Encoding) -> int:
+def count_message_tokens(message: dict[str, Any], encoding: "tiktoken.Encoding") -> int:
     """Count tokens for a single message dict.
 
     Accounts for role formatting overhead (~3 tokens per message).
@@ -423,8 +426,6 @@ class ContextManager:
         # --- Step 2: Calculate token counts ---
         essential_tokens = sum(count_message_tokens(m, self._encoding) for m in essential_system)
         phase6_tokens = sum(count_message_tokens(m, self._encoding) for m in phase6_guidance)
-        rag_tokens = sum(count_message_tokens(m, self._encoding) for m in rag_context)
-        web_tokens = sum(count_message_tokens(m, self._encoding) for m in web_context)
         tool_tokens = sum(count_message_tokens(m, self._encoding) for m in tool_preserved)
         last_user_tokens = count_message_tokens(last_user, self._encoding) if last_user else 0
 

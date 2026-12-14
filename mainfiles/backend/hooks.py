@@ -35,11 +35,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -400,16 +399,33 @@ async def record_approval_row(db: Any, approval_id: str, tool: str,
 
 async def transition_approval_row(db: Any, approval_id: str, status: str,
                                   reason: str | None = None) -> bool:
-    """Record an approval's resolved, expired or cancelled state."""
+    """Record an approval's resolved, expired or cancelled state.
+
+    P21-AUTO-AGENT: exactly once, atomically — only a still-pending
+    row transitions. Before, any later transition overwrote the
+    first: the waking run erased the decide endpoint's
+    approved-with-edit record, and two concurrent decisions (or a
+    decision racing the timeout) flipped each other, so the durable
+    record could say denied for a call that ran approved. A repeat
+    transition returns False and leaves the first record intact.
+    """
     if db is None or status not in APPROVAL_STATUSES:
         return False
     try:
-        row = await db.get(AgentApproval, approval_id)
-        if row is None:
+        from sqlalchemy import update
+
+        result = await db.execute(
+            update(AgentApproval)
+            .where(AgentApproval.id == approval_id,
+                   AgentApproval.status == "pending")
+            .values(
+                status=status,
+                reason=(redact_secrets(str(reason))
+                        if reason is not None else None),
+                decided_at=datetime.now(UTC)))
+        if not result.rowcount:
+            await db.rollback()
             return False
-        row.status = status
-        row.reason = redact_secrets(reason) if reason is not None else None
-        row.decided_at = datetime.now(UTC)
         await db.commit()
         return True
     except Exception as exc:  # noqa: BLE001

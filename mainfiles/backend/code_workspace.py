@@ -1,0 +1,615 @@
+"""code_workspace.py — Phase 8 P8-CODE-1: typed git, workspace explorer,
+monorepo scoping, deterministic review gate, commit/PR helpers.
+
+Everything here is argv-only git (never shell), path-contained to a
+caller-supplied workspace root (symlink-safe via resolve), and honest:
+a non-git workspace, a missing gh CLI, or an empty diff is reported as
+such, never dressed up as success. Secret-like files are listed in the
+tree (so the user sees they exist) but never previewed or diffed.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+IGNORE_DIRS = {".git", ".venv", ".venv-linux", "node_modules", "__pycache__",
+               ".chromadb", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+               "dist", "build", ".next", ".turbo", ".tmp_code_exec"}
+SECRET_NAME_RE = re.compile(
+    r"(^\.env($|\.)|\.(pem|key|p12|pfx)$|^id_(rsa|ed25519|ecdsa)($|\.)"
+    r"|credentials|secret|\.keystore$)", re.IGNORECASE)
+MAX_TREE_ENTRIES = 600
+MAX_PREVIEW_CHARS = 60000
+MAX_DIFF_CHARS = 60000
+_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,120}$")
+
+
+class WorkspaceError(ValueError):
+    """Caller-actionable workspace/git failure (routes map to 4xx)."""
+
+
+def resolve_contained(root: Path, rel: str) -> Path:
+    """Resolve ``rel`` inside ``root``; raise on escape (incl. symlinks)."""
+    root = Path(root).resolve()
+    rel = (rel or "").strip()
+    if rel in ("", "."):
+        return root
+    if Path(rel).is_absolute():
+        raise WorkspaceError("path must be workspace-relative")
+    target = (root / rel).resolve()
+    if target != root and root not in target.parents:
+        raise WorkspaceError(f"path escapes the workspace: {rel}")
+    return target
+
+
+def rel_of(root: Path, target: Path) -> str:
+    return target.resolve().relative_to(Path(root).resolve()).as_posix()
+
+
+def is_secret_name(name: str) -> bool:
+    return bool(SECRET_NAME_RE.search(name))
+
+
+def _git(root: Path, args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(["git", "-C", str(root), *args],
+                              capture_output=True, text=True, timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        raise WorkspaceError(f"git {' '.join(args[:2])} failed: {exc}") from exc
+
+
+def is_git_repo(root: Path) -> bool:
+    try:
+        return _git(root, ["rev-parse", "--is-inside-work-tree"]).stdout.strip() == "true"
+    except WorkspaceError:
+        return False
+
+
+def _require_repo(root: Path) -> None:
+    if not is_git_repo(root):
+        raise WorkspaceError("workspace is not a git repository")
+
+
+def _check_ref(ref: str) -> str:
+    ref = (ref or "").strip()
+    if not _REF_RE.match(ref) or ".." in ref or ref.endswith("/"):
+        raise WorkspaceError(f"invalid git ref: {ref!r}")
+    return ref
+
+
+# ---------------------------------------------------------------- explorer
+def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str, Any]:
+    """Bounded tree of the (scoped) workspace with git status overlay."""
+    base = resolve_contained(root, scope)
+    if not base.is_dir():
+        raise WorkspaceError(f"not a directory: {scope or '.'}")
+    status: dict[str, str] = {}
+    if is_git_repo(root):
+        try:
+            status = {f["path"]: f["state"] for f in git_status(root, scope)["files"]}
+        except WorkspaceError:
+            status = {}
+    entries: list[dict[str, Any]] = []
+    truncated = False
+
+    def walk(directory: Path, depth: int) -> None:
+        nonlocal truncated
+        if truncated or depth > max_depth:
+            return
+        try:
+            children = sorted(directory.iterdir(),
+                              key=lambda p: (not p.is_dir(), p.name.lower()))
+        except OSError:
+            return
+        for child in children:
+            if len(entries) >= MAX_TREE_ENTRIES:
+                truncated = True
+                return
+            if child.name in IGNORE_DIRS:
+                continue
+            rel = rel_of(root, child)
+            is_dir = child.is_dir() and not child.is_symlink()
+            entries.append({
+                "path": rel, "name": child.name, "depth": depth,
+                "type": "directory" if is_dir else "file",
+                "size": child.stat().st_size if child.is_file() else None,
+                "git": status.get(rel, ""),
+                "secret": is_secret_name(child.name),
+            })
+            if is_dir:
+                walk(child, depth + 1)
+
+    walk(base, 0)
+    return {"scope": scope or ".", "entries": entries, "truncated": truncated,
+            "is_git": is_git_repo(root)}
+
+
+def file_preview(root: Path, rel: str) -> dict[str, Any]:
+    target = resolve_contained(root, rel)
+    if is_secret_name(target.name):
+        raise WorkspaceError("secret-like files are never previewed")
+    if not target.is_file():
+        raise WorkspaceError(f"not a file: {rel}")
+    # Hash only files small enough to edit here anyway (write cap is
+    # 500k chars); a huge file previews truncated and cannot be saved
+    # over from the editor, so it needs no stale-save proof.
+    size = target.stat().st_size
+    full = target.read_bytes() if size <= 2_000_000 else None
+    raw = (full if full is not None
+           else target.read_bytes()[: MAX_PREVIEW_CHARS * 2])[
+        : MAX_PREVIEW_CHARS * 2]
+    if b"\x00" in raw[:8192]:
+        return {"path": rel, "binary": True, "content": "",
+                "size": target.stat().st_size}
+    text = raw.decode("utf-8", "replace")
+    return {"path": rel, "binary": False,
+            "content": text[:MAX_PREVIEW_CHARS],
+            "truncated": len(text) > MAX_PREVIEW_CHARS,
+            "size": target.stat().st_size,
+            "lines": text.count("\n") + (1 if text else 0),
+            # P15-CREATIVE: lets the editor prove the file has not
+            # changed since it was opened before overwriting it.
+            "sha256": (hashlib.sha256(full).hexdigest()
+                       if full is not None else None)}
+
+
+# ---------------------------------------------------------------- typed git
+def git_status(root: Path, scope: str = "") -> dict[str, Any]:
+    _require_repo(root)
+    if scope:
+        resolve_contained(root, scope)
+    args = ["status", "--porcelain=v2", "--branch"]
+    if scope:
+        args += ["--", scope]
+    proc = _git(root, args)
+    if proc.returncode != 0:
+        raise WorkspaceError(f"git status failed: {proc.stderr.strip()[:300]}")
+    branch, upstream, ahead, behind = "", "", 0, 0
+    files: list[dict[str, Any]] = []
+    for line in proc.stdout.splitlines():
+        if line.startswith("# branch.head "):
+            branch = line.removeprefix("# branch.head ").strip()
+        elif line.startswith("# branch.upstream "):
+            upstream = line.removeprefix("# branch.upstream ").strip()
+        elif line.startswith("# branch.ab "):
+            m = re.search(r"\+(\d+) -(\d+)", line)
+            if m:
+                ahead, behind = int(m.group(1)), int(m.group(2))
+        elif line.startswith("? "):
+            files.append({"path": line[2:], "state": "untracked",
+                          "index": "?", "worktree": "?"})
+        elif line.startswith("! "):
+            continue
+        elif line[:2] in ("1 ", "2 ", "u "):
+            parts = line.split(" ", 8 if line[0] == "1" else 9)
+            xy = parts[1] if len(parts) > 1 else ".."
+            path = parts[-1].split("\t")[-1]
+            state = ("conflicted" if line[0] == "u" else
+                     "staged" if xy[0] not in ".?" and xy[1] == "." else
+                     "modified" if xy[1] not in ".?" else "staged")
+            files.append({"path": path, "state": state,
+                          "index": xy[0], "worktree": xy[1]})
+    return {"branch": branch, "upstream": upstream, "ahead": ahead,
+            "behind": behind, "clean": not files, "files": files,
+            "scope": scope or "."}
+
+
+def git_diff(root: Path, scope: str = "", staged: bool = False,
+             path: str = "") -> dict[str, Any]:
+    _require_repo(root)
+    pathspec = path or scope
+    if pathspec:
+        resolve_contained(root, pathspec)
+        if path and is_secret_name(Path(path).name):
+            raise WorkspaceError("secret-like files are never diffed")
+    args = ["diff", "--stat=200", "--patch"]
+    if staged:
+        args.append("--cached")
+    if pathspec:
+        args += ["--", pathspec]
+    proc = _git(root, args)
+    if proc.returncode != 0:
+        raise WorkspaceError(f"git diff failed: {proc.stderr.strip()[:300]}")
+    diff = proc.stdout
+    # Untracked single file: show it as a new-file diff (git diff is empty).
+    if path and not diff.strip():
+        st = git_status(root)
+        if any(f["path"] == path and f["state"] == "untracked"
+               for f in st["files"]):
+            preview = file_preview(root, path)
+            if not preview["binary"]:
+                body = "\n".join("+" + ln for ln in
+                                 preview["content"].splitlines())
+                diff = f"--- /dev/null\n+++ b/{path} (new file)\n{body}\n"
+    return {"diff": diff[:MAX_DIFF_CHARS],
+            "truncated": len(diff) > MAX_DIFF_CHARS,
+            "staged": staged, "path": path or scope or ".",
+            "empty": not diff.strip()}
+
+
+def git_log(root: Path, limit: int = 20, scope: str = "") -> dict[str, Any]:
+    _require_repo(root)
+    if scope:
+        resolve_contained(root, scope)
+    limit = max(1, min(int(limit or 20), 100))
+    fmt = "%H%x1f%h%x1f%an%x1f%aI%x1f%s"
+    args = ["log", f"-{limit}", f"--format={fmt}"]
+    if scope:
+        args += ["--", scope]
+    proc = _git(root, args)
+    if proc.returncode != 0:
+        raise WorkspaceError(f"git log failed: {proc.stderr.strip()[:300]}")
+    commits = []
+    for line in proc.stdout.splitlines():
+        parts = line.split("\x1f")
+        if len(parts) == 5:
+            commits.append({"sha": parts[0], "short": parts[1],
+                            "author": parts[2], "date": parts[3],
+                            "subject": parts[4]})
+    return {"commits": commits, "scope": scope or "."}
+
+
+def git_branches(root: Path) -> dict[str, Any]:
+    _require_repo(root)
+    proc = _git(root, ["branch", "--format=%(refname:short)%09%(HEAD)"])
+    branches = [{"name": p.split("\t")[0],
+                 "current": p.split("\t")[-1].strip() == "*"}
+                for p in proc.stdout.splitlines() if p.strip()]
+    return {"branches": branches}
+
+
+# ---------------------------------------------------------------- monorepo
+def discover_scopes(root: Path) -> dict[str, Any]:
+    """Monorepo package scopes from declared workspace manifests."""
+    root = Path(root).resolve()
+    scopes: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def add(rel: str, source: str) -> None:
+        rel = rel.strip().strip("/")
+        if not rel or "*" in rel or rel in seen:
+            return
+        if (root / rel).is_dir():
+            seen.add(rel)
+            scopes.append({"path": rel, "source": source})
+
+    try:
+        pkg = json.loads((root / "package.json").read_text(encoding="utf-8"))
+        ws = pkg.get("workspaces")
+        patterns = ws.get("packages", []) if isinstance(ws, dict) else ws or []
+        for pattern in patterns if isinstance(patterns, list) else []:
+            base = str(pattern).removesuffix("/*").removesuffix("/**")
+            parent = root / base
+            if "*" in str(pattern) and parent.is_dir():
+                for child in sorted(parent.iterdir()):
+                    if child.is_dir():
+                        add(rel_of(root, child), "package.json workspaces")
+            else:
+                add(base, "package.json workspaces")
+    except (OSError, ValueError):
+        pass
+    try:
+        text = (root / "pnpm-workspace.yaml").read_text(encoding="utf-8")
+        for m in re.finditer(r"-\s*['\"]?([^'\"\n]+)", text):
+            pattern = m.group(1).strip()
+            base = pattern.removesuffix("/*").removesuffix("/**")
+            parent = root / base
+            if "*" in pattern and parent.is_dir():
+                for child in sorted(parent.iterdir()):
+                    if child.is_dir():
+                        add(rel_of(root, child), "pnpm-workspace.yaml")
+            else:
+                add(base, "pnpm-workspace.yaml")
+    except OSError:
+        pass
+    try:
+        text = (root / "Cargo.toml").read_text(encoding="utf-8")
+        m = re.search(r"members\s*=\s*\[(.*?)\]", text, re.S)
+        if m:
+            for member in re.findall(r'"([^"]+)"', m.group(1)):
+                add(member, "Cargo.toml workspace")
+    except OSError:
+        pass
+    # Top-level dirs with their own manifest are scopes even without a
+    # workspace declaration (the common two-package layout).
+    for child in sorted(root.iterdir()) if root.is_dir() else []:
+        if child.is_dir() and child.name not in IGNORE_DIRS and any(
+                (child / f).is_file() for f in
+                ("package.json", "pyproject.toml", "Cargo.toml", "go.mod")):
+            add(child.name, "package manifest")
+    return {"scopes": scopes, "is_monorepo": len(scopes) > 1}
+
+
+# ---------------------------------------------------------------- review gate
+_SECRET_PATTERNS = [
+    ("aws-access-key", re.compile(r"AKIA[0-9A-Z]{16}")),
+    ("private-key-block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+    ("generic-api-key", re.compile(
+        r"(?i)(api[_-]?key|secret|password|token)\s*[:=]\s*['\"][A-Za-z0-9_\-./+]{16,}['\"]")),
+    ("github-token", re.compile(r"gh[pousr]_[A-Za-z0-9]{30,}")),
+]
+_PROTECTED_CONFIG = re.compile(
+    r"(^|/)(\.eslintrc(\..*)?|eslint\.config\..*|\.prettierrc(\..*)?|"
+    r"prettier\.config\..*|biome\.json.*|\.?ruff\.toml|\.flake8|mypy\.ini|"
+    r"\.pre-commit-config\.yaml)$")
+
+
+def review_gate(root: Path, scope: str = "") -> dict[str, Any]:
+    """Deterministic review of the working-tree diff. Blocking findings
+    (secrets, conflict markers, protected-config edits, out-of-scope
+    files) fail the gate; the run must not finish 'done' over them."""
+    if not is_git_repo(root):
+        return {"status": "skipped", "findings": [], "files_changed": 0,
+                "reason": "workspace is not a git repository"}
+    status = git_status(root)
+    findings: list[dict[str, str]] = []
+    for entry in status["files"]:
+        path = entry["path"]
+        if scope and not (path == scope or path.startswith(scope.rstrip("/") + "/")):
+            findings.append({"kind": "out-of-scope", "path": path,
+                             "detail": f"changed outside the run scope ({scope})"})
+        if _PROTECTED_CONFIG.search(path):
+            findings.append({"kind": "protected-config", "path": path,
+                             "detail": "linter/formatter config changed — fix the source, not the check"})
+        if is_secret_name(Path(path).name) and entry["state"] != "untracked":
+            findings.append({"kind": "secret-file", "path": path,
+                             "detail": "secret-like file is tracked/changed in git"})
+    try:
+        diff = git_diff(root)["diff"]
+    except WorkspaceError:
+        diff = ""
+    current = ""
+    for line in diff.splitlines():
+        if line.startswith("+++ b/"):
+            current = line[6:]
+        if not line.startswith("+") or line.startswith("+++"):
+            continue
+        if re.match(r"\+(<{7}|={7}|>{7})(\s|$)", line):
+            findings.append({"kind": "conflict-marker", "path": current,
+                             "detail": "merge conflict marker in added lines"})
+        for name, pattern in _SECRET_PATTERNS:
+            if pattern.search(line):
+                findings.append({"kind": "secret", "path": current,
+                                 "detail": f"possible {name} in added lines"})
+    # Untracked new files are not in git diff; scan their content too.
+    for entry in status["files"]:
+        if entry["state"] != "untracked" or is_secret_name(Path(entry["path"]).name):
+            continue
+        try:
+            preview = file_preview(root, entry["path"])
+        except WorkspaceError:
+            continue
+        if preview["binary"]:
+            continue
+        for name, pattern in _SECRET_PATTERNS:
+            if pattern.search(preview["content"]):
+                findings.append({"kind": "secret", "path": entry["path"],
+                                 "detail": f"possible {name} in new file"})
+    return {"status": "failed" if findings else "passed",
+            "findings": findings,
+            "files_changed": len(status["files"]),
+            "branch": status["branch"]}
+
+
+# ---------------------------------------------------------------- commit / PR
+def _infer_type(paths: list[str]) -> str:
+    if paths and all(re.search(r"(^|/)(tests?|__tests__)/|test_|_test\.|\.test\.", p)
+                     for p in paths):
+        return "test"
+    if paths and all(p.endswith((".md", ".rst", ".txt")) for p in paths):
+        return "docs"
+    if any("fix" in Path(p).name.lower() for p in paths):
+        return "fix"
+    return "feat"
+
+
+def commit_draft(root: Path, scope: str = "") -> dict[str, Any]:
+    status = git_status(root, scope)
+    paths = [f["path"] for f in status["files"]]
+    if not paths:
+        return {"empty": True, "message": "", "files": [],
+                "detail": "Working tree is clean — nothing to commit."}
+    ctype = _infer_type(paths)
+    scope_name = Path(scope).name if scope else (
+        paths[0].split("/")[0] if "/" in paths[0] else "")
+    subject_paths = ", ".join(Path(p).name for p in paths[:3])
+    subject = f"{ctype}({scope_name}): update {subject_paths}" if scope_name \
+        else f"{ctype}: update {subject_paths}"
+    if len(paths) > 3:
+        subject += f" and {len(paths) - 3} more"
+    body = "\n".join(f"- {f['state']}: {f['path']}" for f in status["files"])
+    return {"empty": False, "message": f"{subject[:100]}\n\n{body}",
+            "files": paths, "branch": status["branch"]}
+
+
+def commit_paths(root: Path, message: str, paths: list[str]) -> dict[str, Any]:
+    """Commit exactly the listed paths. Never -A; hooks run (not bypassed)."""
+    _require_repo(root)
+    message = (message or "").strip()
+    if not message:
+        raise WorkspaceError("commit message is required")
+    clean: list[str] = []
+    for path in paths or []:
+        resolve_contained(root, path)
+        if is_secret_name(Path(path).name):
+            raise WorkspaceError(f"refusing to commit secret-like file: {path}")
+        clean.append(path)
+    if not clean:
+        raise WorkspaceError("no paths listed — refusing to stage everything")
+    add = _git(root, ["add", "--", *clean])
+    if add.returncode != 0:
+        raise WorkspaceError(f"git add failed: {add.stderr.strip()[:300]}")
+    proc = _git(root, ["commit", "-m", message, "--", *clean], timeout=120)
+    if proc.returncode != 0:
+        raise WorkspaceError(
+            f"git commit failed: {(proc.stdout + proc.stderr).strip()[:500]}")
+    head = _git(root, ["rev-parse", "--short", "HEAD"]).stdout.strip()
+    return {"committed": True, "sha": head, "paths": clean,
+            "output": proc.stdout.strip()[:1000]}
+
+
+def pr_draft(root: Path, base: str = "main") -> dict[str, Any]:
+    _require_repo(root)
+    base = _check_ref(base or "main")
+    status = git_status(root)
+    branch = status["branch"]
+    if not branch or branch == base:
+        return {"empty": True, "title": "", "body": "", "branch": branch,
+                "base": base,
+                "detail": f"On {branch or 'detached HEAD'} — create a task "
+                          f"branch/worktree first; a PR needs a branch "
+                          f"different from {base}."}
+    log = _git(root, ["log", "--format=%s", f"{base}..HEAD"])
+    subjects = [ln for ln in log.stdout.splitlines() if ln.strip()]
+    stat = _git(root, ["diff", "--stat=200", f"{base}...HEAD"]).stdout.strip()
+    if not subjects and not stat:
+        return {"empty": True, "title": "", "body": "", "branch": branch,
+                "base": base, "detail": f"No commits ahead of {base}."}
+    title = subjects[0] if subjects else f"Changes on {branch}"
+    body = ("## Summary\n" + "\n".join(f"- {s}" for s in subjects)
+            + f"\n\n## Files\n```\n{stat[:4000]}\n```\n\n"
+            "## Verification\n- [ ] Tests run (state command + result)\n"
+            "- [ ] Review gate clean\n")
+    return {"empty": False, "title": title[:120], "body": body,
+            "branch": branch, "base": base, "commits": subjects,
+            "dirty_files": len(status["files"])}
+
+
+def pr_create(root: Path, title: str, body: str, base: str = "main") -> dict[str, Any]:
+    """Create a PR via the gh CLI. Explicit user action only (route
+    requires confirm=true). Pushes the current branch first — stated
+    plainly because that is a real outward action."""
+    _require_repo(root)
+    base = _check_ref(base or "main")
+    if not (title or "").strip():
+        raise WorkspaceError("PR title is required")
+    branch = git_status(root)["branch"]
+    if not branch or branch == base:
+        raise WorkspaceError(f"cannot open a PR from {branch or 'detached HEAD'}")
+    gh = shutil.which("gh")
+    if not gh:
+        raise WorkspaceError(
+            "GitHub CLI (gh) is not installed — use the draft above and "
+            "open the PR in your browser; nothing was pushed.")
+    push = _git(root, ["push", "-u", "origin", branch], timeout=180)
+    if push.returncode != 0:
+        raise WorkspaceError(
+            f"git push failed (PR not created): {push.stderr.strip()[:400]}")
+    try:
+        proc = subprocess.run(
+            [gh, "pr", "create", "--base", base, "--head", branch,
+             "--title", title.strip(), "--body", body or ""],
+            capture_output=True, text=True, timeout=120, cwd=str(root))
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        raise WorkspaceError(f"gh pr create failed: {exc}") from exc
+    if proc.returncode != 0:
+        raise WorkspaceError(
+            f"gh pr create failed: {(proc.stdout + proc.stderr).strip()[:500]}")
+    return {"created": True, "url": proc.stdout.strip().splitlines()[-1],
+            "branch": branch, "base": base}
+
+
+# ------------------------------------------------- P9-EXIST human coding
+# A person writing code by hand in Sangam: create/edit/save a file in
+# their own workspace and run it, with no model involved. Same trust
+# boundary as the code agent's own tools (the signed-in owner running
+# their own code on their own machine), with path containment,
+# secret-file refusal, size/output caps and a hard timeout. Argv only,
+# never a shell; environment is stripped to a minimal set.
+MAX_WRITE_CHARS = 500_000
+MAX_RUN_OUTPUT_CHARS = 20_000
+RUNNABLE = {".py": "python", ".js": "javascript", ".mjs": "javascript"}
+
+
+def write_workspace_file(root: Path, rel: str, content: str,
+                         expected_sha256: str | None = None) -> dict[str, Any]:
+    """Create or overwrite a text file inside the workspace (atomic).
+
+    P15-CREATIVE stale-save guard: when the caller passes the sha256
+    it saw on open, a file changed since then (another tab, the agent,
+    an external editor) is refused instead of silently overwritten —
+    the caller's text stays in the editor to copy or re-open against.
+    No expectation (new file / older caller) keeps the old behaviour.
+    """
+    target = resolve_contained(root, rel)
+    if target == Path(root).resolve():
+        raise WorkspaceError("give the file a name, e.g. hello.py")
+    if is_secret_name(target.name):
+        raise WorkspaceError("secret-like files cannot be edited here")
+    if any(part in IGNORE_DIRS for part in target.relative_to(Path(root).resolve()).parts):
+        raise WorkspaceError("that folder is not editable here")
+    if len(content or "") > MAX_WRITE_CHARS:
+        raise WorkspaceError("file is too large to save here (500,000 characters max)")
+    if "\x00" in (content or ""):
+        raise WorkspaceError("only text files can be edited here")
+    if expected_sha256 and target.is_file():
+        current = hashlib.sha256(target.read_bytes()).hexdigest()
+        if current != expected_sha256:
+            raise WorkspaceError(
+                "this file changed since you opened it, so saving would "
+                "overwrite the newer version. Your text is still here — "
+                "copy it, re-open the file to see the current version, "
+                "then save again.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".sangam-edit-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content or "")
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return {"path": rel_of(root, target), "size": target.stat().st_size,
+            "lines": (content or "").count("\n") + (1 if content else 0),
+            "sha256": hashlib.sha256(
+                (content or "").encode("utf-8")).hexdigest()}
+
+
+def run_workspace_file(root: Path, rel: str, timeout: float = 15.0) -> dict[str, Any]:
+    """Run the owner's own .py/.js file; bounded time and output."""
+    target = resolve_contained(root, rel)
+    if is_secret_name(target.name):
+        raise WorkspaceError("secret-like files cannot be run here")
+    if not target.is_file():
+        raise WorkspaceError(f"not a file: {rel} — save it first")
+    kind = RUNNABLE.get(target.suffix.lower())
+    if kind is None:
+        raise WorkspaceError(
+            "Only Python (.py) and JavaScript (.js) files can be run here. "
+            f"'{target.name}' can be edited and saved, but not run.")
+    if kind == "python":
+        argv = [sys.executable, str(target)]
+    else:
+        node = shutil.which("node")
+        if not node:
+            raise WorkspaceError("Node.js is not installed, so JavaScript files cannot run here yet.")
+        argv = [node, str(target)]
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR")
+           if k in os.environ}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    timeout = max(1.0, min(float(timeout or 15.0), 60.0))
+    try:
+        proc = subprocess.run(argv, cwd=str(target.parent), env=env,
+                              capture_output=True, text=True, timeout=timeout)
+        stdout, stderr, code, timed_out = proc.stdout, proc.stderr, proc.returncode, False
+    except subprocess.TimeoutExpired as exc:
+        stdout = (exc.stdout or b"").decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        stderr = (exc.stderr or b"").decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        code, timed_out = None, True
+    truncated = len(stdout) > MAX_RUN_OUTPUT_CHARS or len(stderr) > MAX_RUN_OUTPUT_CHARS
+    return {"path": rel_of(root, target), "language": kind,
+            "returncode": code, "timed_out": timed_out,
+            "stdout": stdout[:MAX_RUN_OUTPUT_CHARS],
+            "stderr": stderr[:MAX_RUN_OUTPUT_CHARS],
+            "truncated": truncated}

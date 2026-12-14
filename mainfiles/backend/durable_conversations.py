@@ -1,0 +1,195 @@
+"""durable_conversations.py — Phase 3 P3-59 (pi-durable): durable conversation checkpoints.
+
+Idea-level adaptation (no code copied, no names/branding in Sangam):
+earendil-works/pi's ``pi-durable`` — a durable conversation / task /
+document runtime, so work survives a process restart instead of
+living only in memory.
+
+What already existed (NOT duplicated here): P3-3 persists AgentRun
+steps/checkpoints + startup reconcile + the exactly-once tool-call
+journal + resume links; P3-21 added the DurableTask queue + document
+progress + stale-task reconcile. What was genuinely missing, verified
+in the tree at this batch's base: the loop transcript itself.
+``checkpoint_run`` persists steps/tokens/cost only (D-P33-1) and the
+resume endpoint states explicitly that it "does not claim to continue
+mid-loop — the loop transcript is not durably stored"
+(``runs_routes.resume_run``). A resumed run re-ran the task from the
+start.
+
+One table closes that gap: a conversation checkpoint is the loop's
+provider-visible message history for one run (system + user +
+assistant + tool messages, exactly as ``run_agent`` sends them —
+note the loop never stores the model's ``tool_calls`` objects, only
+the text + tool results, so the checkpoint mirrors the loop's own
+view). ``run_agent`` saves it per turn when ``persist_conversation``
+is on, and a later run resumes from it via ``initial_messages``
+(consumed by the durable-task worker when it re-executes an
+interrupted task; the resume endpoint keeps re-run-from-start
+semantics — wiring the checkpoint into it is a future batch).
+
+Table defined here (not in models.py — the hooks.AgentApproval /
+run_guardrails / durable_tasks precedent) registers on the shared
+Base metadata, so init_db's ``Base.metadata.create_all`` creates it
+once this module is imported. The coordinator adds an Alembic
+revision afterwards (no revision inside the batch).
+
+Explicitly NOT built here: resume from a checkpoint in the
+``/runs/{id}/resume`` endpoint (re-run-from-start stays the
+endpoint's contract); cross-run exactly-once journaling (the
+tool-call journal is keyed per run — a call interrupted
+mid-execution in a previous attempt is re-issued by the model in
+the resumed run, and the loop's error-storm / loop-trip breakers
+still bound it).
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .database import Base
+
+logger = logging.getLogger("sangam.durable_conversations")
+
+# Checkpoint caps: the checkpoint is a resume record, not an archive —
+# the message list is capped and each message's content truncated, so
+# one row cannot grow without bound. Truncation keeps the FIRST
+# message (the system prompt) plus the most recent ones: dropping the
+# system prompt would resume a run with no instructions.
+_MESSAGES_CAP = 200
+_CONTENT_CAP = 8000
+_MESSAGES_JSON_CAP = 500000
+
+
+class DurableConversation(Base):
+    """One durable conversation checkpoint (one row per run).
+
+    ``messages_json`` is the loop's message history for ``run_id``
+    (list of ``{"role", "content", ...}`` dicts, sanitised on save).
+    ``turns`` counts the assistant messages — a cheap "how far did
+    this run get" without parsing the JSON. A checkpoint is owned by
+    one account: loads are owner-scoped, so another account's run id
+    is a miss. No foreign key to ``agent_runs`` (the durable_tasks
+    precedent): a checkpoint outlives nothing and is deleted with
+    its run only when the caller asks.
+    """
+
+    __tablename__ = "durable_conversations"
+
+    run_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, index=True)
+    messages_json: Mapped[str] = mapped_column(Text, default="[]")
+    turns: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC))
+
+
+def _sanitise_messages(messages: Any) -> list[dict]:
+    """Keep a provider-visible history: dict messages with a role and
+    string content, capped in count and per-message length. The first
+    message (system prompt) is always kept."""
+    kept: list[dict] = []
+    for message in (messages or []):
+        if not isinstance(message, dict):
+            continue
+        role = str(message.get("role", "") or "")
+        if not role:
+            continue
+        content = message.get("content", "")
+        if content is None:
+            content = ""
+        elif not isinstance(content, str):
+            content = str(content)
+        entry: dict[str, Any] = {"role": role, "content": content[:_CONTENT_CAP]}
+        for key in ("name", "tool_call_id"):
+            value = message.get(key)
+            if isinstance(value, str) and value:
+                entry[key] = value[:128]
+        kept.append(entry)
+    if len(kept) > _MESSAGES_CAP:
+        kept = [kept[0]] + kept[-( _MESSAGES_CAP - 1):]
+    return kept
+
+
+async def save_conversation_checkpoint(db: Any, *, run_id: str,
+                                       user_id: str,
+                                       messages: list[dict]) -> bool:
+    """Save (upsert) the conversation checkpoint for a run.
+
+    Returns False when the ids are empty or the messages are not a
+    list — a bad checkpoint is never written. Best-effort for the
+    caller: the loop calls this per turn and a failure must never
+    break the run (the loop wraps it), so this raises only on a
+    database error the caller chose not to catch.
+    """
+    if not run_id or not user_id or not isinstance(messages, list):
+        return False
+    clean = _sanitise_messages(messages)
+    payload = json.dumps(clean, default=str)[:_MESSAGES_JSON_CAP]
+    turns = sum(1 for m in clean if m.get("role") == "assistant")
+    row = await db.get(DurableConversation, run_id)
+    if row is None:
+        row = DurableConversation(
+            run_id=run_id, user_id=user_id, messages_json=payload,
+            turns=turns)
+        db.add(row)
+    else:
+        if row.user_id != user_id:
+            return False
+        row.messages_json = payload
+        row.turns = turns
+    await db.commit()
+    return True
+
+
+async def load_conversation_checkpoint(db: Any, *, run_id: str,
+                                       user_id: str) -> list[dict] | None:
+    """The checkpointed messages for a run, or None when the row is
+    missing or foreign. An empty list means "checkpoint exists but
+    no messages were recorded yet", never "no such run" — the caller
+    distinguishes via None."""
+    if not run_id or not user_id:
+        return None
+    row = await db.get(DurableConversation, run_id)
+    if row is None or row.user_id != user_id:
+        return None
+    try:
+        data = json.loads(row.messages_json or "[]")
+    except (ValueError, TypeError):
+        return []
+    return [m for m in data if isinstance(m, dict)] if isinstance(data, list) else []
+
+
+async def delete_conversation_checkpoint(db: Any, *, run_id: str,
+                                         user_id: str) -> bool:
+    """Delete a checkpoint (owner-scoped). Returns False when the row
+    is missing or foreign."""
+    if not run_id or not user_id:
+        return False
+    row = await db.get(DurableConversation, run_id)
+    if row is None or row.user_id != user_id:
+        return False
+    await db.delete(row)
+    await db.commit()
+    return True
+
+
+async def has_conversation_checkpoint(db: Any, *, run_id: str,
+                                      user_id: str) -> bool:
+    """Whether a checkpoint row exists for this run and owner.
+
+    Phase 4 P4-E1: the run-detail read needs presence without loading
+    the (up to 500k) message payload — a restore is possible exactly
+    when a checkpoint exists.
+    """
+    if not run_id or not user_id or db is None:
+        return False
+    row = await db.get(DurableConversation, run_id)
+    return row is not None and row.user_id == user_id

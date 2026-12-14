@@ -35,6 +35,21 @@ class UnsupportedOp(RuntimeError):
     """An op the resolved engine does not support (maps to HTTP 422)."""
 
 
+# P16-STRESS: one weak-laptop pixel bound for EVERY local Pillow op.
+# The vision-batch ops already enforced it via _open_image, but
+# upscale / border-mask / feather / remove-background / compare
+# decoded unbounded: a 337 KB solid PNG can declare 108 MP and
+# decode to ~324 MB (upscale then multiplies it by factor^2).
+MAX_LOCAL_PIXELS = 40_000_000
+
+
+def _check_pixel_cap(width: int, height: int) -> None:
+    if width * height > MAX_LOCAL_PIXELS:
+        raise UnsupportedOp(
+            f"This image is {width}x{height} — too large to "
+            "edit on this device. Resize it smaller first.")
+
+
 def get_engine():
     """Resolve the configured image engine (cached, see image_gen.service)."""
     from .image_gen import service
@@ -80,8 +95,12 @@ def upscale(image_bytes: bytes, factor: float = 2.0, engine=None) -> tuple[list[
         from PIL import Image  # type: ignore[import-not-found]
 
         img = Image.open(io.BytesIO(image_bytes))
+        _check_pixel_cap(*img.size)
         img.load()
         w, h = img.size
+        # Output bound too: factor 4 on a 32 MP image is 512 MP out.
+        _check_pixel_cap(max(1, round(w * factor)),
+                         max(1, round(h * factor)))
         resized = img.resize((max(1, round(w * factor)), max(1, round(h * factor))), Image.LANCZOS)
         buf = io.BytesIO()
         resized.save(buf, format="PNG")
@@ -90,6 +109,8 @@ def upscale(image_bytes: bytes, factor: float = 2.0, engine=None) -> tuple[list[
             f"Upscaling is not supported by the {getattr(engine, 'name', 'current')} engine, "
             "and Pillow is not installed for a local resize."
         ) from exc
+    except UnsupportedOp:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp(f"Pillow could not resize this image for a local upscale: {exc}") from exc
     return [GeneratedImage(buf.getvalue(), "image/png")], "local resize, not AI upscaling"
@@ -104,10 +125,13 @@ def _border_mask(image_bytes: bytes, factor: float = 1.5) -> tuple[bytes, bytes]
     """
     from PIL import Image
 
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+    opened = Image.open(io.BytesIO(image_bytes))
+    _check_pixel_cap(*opened.size)
+    img = opened.convert("RGBA")
     img.load()
     w, h = img.size
     nw, nh = max(1, round(w * factor)), max(1, round(h * factor))
+    _check_pixel_cap(nw, nh)
     canvas = Image.new("RGBA", (nw, nh), (0, 0, 0, 0))
     canvas.paste(img, ((nw - w) // 2, (nh - h) // 2))
     mask = Image.new("RGBA", (nw, nh), (0, 0, 0, 0))
@@ -166,7 +190,9 @@ def feather_mask(mask_bytes: bytes, radius: float = 2.0) -> bytes:
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp("Pillow is not installed for mask feathering.") from exc
     try:
-        img = Image.open(io.BytesIO(mask_bytes)).convert("RGBA")
+        opened = Image.open(io.BytesIO(mask_bytes))
+        _check_pixel_cap(*opened.size)
+        img = opened.convert("RGBA")
         alpha = img.getchannel("A").filter(ImageFilter.GaussianBlur(radius))
         img.putalpha(alpha)
         buf = io.BytesIO()
@@ -188,19 +214,44 @@ def feather_mask(mask_bytes: bytes, radius: float = 2.0) -> bytes:
 # vocabulary below, so the server never pretends to have edited what
 # it did not.
 
-def _open_rgb(image_bytes: bytes):
-    """Decode image bytes to a Pillow RGB image (raises UnsupportedOp
-    on unreadable bytes — a caller error, never a silent no-op)."""
+def _open_image(image_bytes: bytes):
+    """Decode + apply EXIF orientation (phone photos are stored
+    sideways with a rotation flag; ignoring it edits a sideways
+    picture). Pixel count is bounded before decoding the raster."""
     try:
-        from PIL import Image
+        from PIL import Image, ImageOps  # noqa: PLC0415 — lazy Pillow
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp("Pillow is not installed for local image editing.") from exc
     try:
         img = Image.open(io.BytesIO(image_bytes))
-        img.load()
-        return img.convert("RGB")
     except Exception as exc:  # noqa: BLE001
         raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+    _check_pixel_cap(*img.size)
+    try:
+        img.load()
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+    return ImageOps.exif_transpose(img)
+
+
+def _flatten_white(img):
+    """RGBA/LA/P-with-transparency onto white (what a person sees on a
+    page), never Pillow's default black."""
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    rgba = img.convert("RGBA")
+    background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+    return Image.alpha_composite(background, rgba).convert("RGB")
+
+
+def _open_rgb(image_bytes: bytes):
+    """Decode image bytes to a Pillow RGB image (raises UnsupportedOp
+    on unreadable bytes — a caller error, never a silent no-op)."""
+    img = _open_image(image_bytes)
+    if img.mode in ("RGBA", "LA") or (
+            img.mode == "P" and "transparency" in img.info):
+        return _flatten_white(img)
+    return img.convert("RGB")
 
 
 def _encode_png(img) -> list[GeneratedImage]:
@@ -254,7 +305,276 @@ def resize_local(image_bytes: bytes, width: int, height: int) -> tuple[list[Gene
     img = _open_rgb(image_bytes)
     if width < 1 or height < 1:
         raise UnsupportedOp("Resize dimensions must be >= 1.")
+    if width * height > MAX_LOCAL_PIXELS:
+        raise UnsupportedOp(
+            f"Resize to {width}x{height} is too large for this device "
+            f"(max {MAX_LOCAL_PIXELS // 1_000_000} megapixels).")
     return _encode_png(img.resize((width, height), _Image.LANCZOS)), f"local resize to {width}x{height}, not AI upscaling"
+
+
+def adjust_local(image_bytes: bytes, kind: str,
+                 percent: int) -> tuple[list[GeneratedImage], str]:
+    """Brightness/contrast/colour/sharpness by a signed percent
+    (Pillow ImageEnhance; deterministic, no AI)."""
+    from PIL import ImageEnhance  # noqa: PLC0415 — lazy Pillow
+
+    enhancers = {"brightness": ImageEnhance.Brightness,
+                 "contrast": ImageEnhance.Contrast,
+                 "colour": ImageEnhance.Color,
+                 "sharpness": ImageEnhance.Sharpness}
+    if kind not in enhancers:
+        raise UnsupportedOp(f"Unknown adjustment: {kind!r}.")
+    if not -90 <= percent <= 200:
+        raise UnsupportedOp("Adjustment must be between -90% and +200%.")
+    img = _open_rgb(image_bytes)
+    out = enhancers[kind](img).enhance(1 + percent / 100)
+    return _encode_png(out), f"local {kind} {percent:+d}%"
+
+
+def blur_local(image_bytes: bytes,
+               radius: float = 2.0) -> tuple[list[GeneratedImage], str]:
+    from PIL import ImageFilter  # noqa: PLC0415 — lazy Pillow
+
+    if not 0 < radius <= 50:
+        raise UnsupportedOp("Blur radius must be between 0 and 50.")
+    img = _open_rgb(image_bytes)
+    return _encode_png(img.filter(ImageFilter.GaussianBlur(radius))), \
+        f"local blur radius {radius:g}"
+
+
+def crop_aspect_local(image_bytes: bytes, ratio_w: int,
+                      ratio_h: int) -> tuple[list[GeneratedImage], str]:
+    """Centre crop to an aspect ratio (square, 16:9, 4:5, …) — the
+    crop a person actually asks for, without pixel arithmetic."""
+    if ratio_w < 1 or ratio_h < 1 or ratio_w > 100 or ratio_h > 100:
+        raise UnsupportedOp("Crop ratio parts must be between 1 and 100.")
+    img = _open_rgb(image_bytes)
+    w, h = img.size
+    if w * ratio_h > h * ratio_w:
+        new_w, new_h = max(1, h * ratio_w // ratio_h), h
+    else:
+        new_w, new_h = w, max(1, w * ratio_h // ratio_w)
+    left, top = (w - new_w) // 2, (h - new_h) // 2
+    return _encode_png(img.crop((left, top, left + new_w, top + new_h))), \
+        f"local centre crop to {ratio_w}:{ratio_h} ({new_w}x{new_h})"
+
+
+def convert_local(image_bytes: bytes, format: str,
+                  quality: int = 85) -> tuple[list[GeneratedImage], str]:
+    """Convert/compress to JPG, PNG or WebP locally. JPG cannot hold
+    transparency, so clear areas become white (stated in the method);
+    PNG/WebP keep transparency."""
+    fmt = {"jpg": "jpeg", "jpeg": "jpeg", "png": "png",
+           "webp": "webp"}.get((format or "").lower())
+    if fmt is None:
+        raise UnsupportedOp(
+            f"Cannot convert to {format!r} locally — use jpg, png or webp.")
+    if not 1 <= quality <= 100:
+        raise UnsupportedOp("Quality must be between 1 and 100.")
+    img = _open_image(image_bytes)
+    buf = io.BytesIO()
+    if fmt == "jpeg":
+        _flatten_white(img).save(buf, format="JPEG", quality=quality)
+        return [GeneratedImage(buf.getvalue(), "image/jpeg")], \
+            f"local convert to JPG quality {quality} (clear areas become white)"
+    img.convert("RGBA").save(
+        buf, format=fmt.upper(),
+        **({"quality": quality} if fmt == "webp" else {}))
+    label = "PNG" if fmt == "png" else f"WebP quality {quality}"
+    return [GeneratedImage(buf.getvalue(), f"image/{fmt}")], \
+        f"local convert to {label} (transparency kept)"
+
+
+def sepia_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Warm old-photo tone, locally (P20-CREATIVE-EVERYDAY).
+
+    Standard sepia matrix on the flattened picture; deterministic,
+    no provider. Transparency flattens on white like other local ops.
+    """
+    img = _open_rgb(image_bytes)
+    out = img.convert("RGB", (
+        0.393, 0.769, 0.189, 0,
+        0.349, 0.686, 0.168, 0,
+        0.272, 0.534, 0.131, 0))
+    return _encode_png(out), "local sepia (warm old-photo tone)"
+
+
+def invert_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Invert colours locally (negative), transparency on white first."""
+    from PIL import ImageOps  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_rgb(image_bytes)
+    return _encode_png(ImageOps.invert(img)), "local invert colours"
+
+
+def border_local(image_bytes: bytes, colour: str = "white",
+                 width: int = 24) -> tuple[list[GeneratedImage], str]:
+    """Add a plain frame border around the picture, locally.
+
+    The frame a person adds before sharing/printing; width bounded so
+    a weak laptop never allocates a giant canvas.
+    """
+    from PIL import ImageOps  # noqa: PLC0415 — lazy Pillow
+
+    fills = {"white": (255, 255, 255), "black": (0, 0, 0)}
+    if colour not in fills:
+        raise UnsupportedOp("Border colour must be white or black.")
+    if not 1 <= int(width) <= 500:
+        raise UnsupportedOp("Border width must be between 1 and 500 pixels.")
+    img = _open_rgb(image_bytes)
+    _check_pixel_cap(img.width + 2 * int(width),
+                     img.height + 2 * int(width))
+    out = ImageOps.expand(img, border=int(width), fill=fills[colour])
+    return _encode_png(out), f"local {colour} border {int(width)}px"
+
+
+def rounded_corners_local(image_bytes: bytes,
+                          radius: int = 24) -> tuple[list[GeneratedImage], str]:
+    """Round the corners locally (P21-CREATIVE-EVERYDAY, P20 leftover).
+
+    Corners become see-through, so the result is a PNG that sits
+    cleanly on a poster or page of any colour. Existing transparency
+    is kept (the new mask multiplies the old alpha).
+    """
+    from PIL import Image, ImageChops, ImageDraw  # noqa: PLC0415
+
+    img = _open_image(image_bytes).convert("RGBA")
+    limit = min(img.size) // 2
+    if not 1 <= int(radius) <= max(1, limit):
+        raise UnsupportedOp(
+            f"Corner radius must be between 1 and {max(1, limit)} "
+            f"pixels for this image ({img.width}x{img.height}).")
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, img.width - 1, img.height - 1), radius=int(radius),
+        fill=255)
+    img.putalpha(ImageChops.multiply(img.getchannel("A"), mask))
+    return _encode_png(img), \
+        f"local rounded corners {int(radius)}px (corners see-through)"
+
+
+def fit_aspect_local(image_bytes: bytes, ratio_w: int,
+                     ratio_h: int) -> tuple[list[GeneratedImage], str]:
+    """Fit the whole photo into a shape without cropping (P21).
+
+    The crop-to-square job cuts people out; this keeps every pixel
+    and fills the extra space with a blurred copy of the photo
+    itself, the way social apps frame a picture. Deterministic
+    Pillow work — no AI outpainting, and the method string says so.
+    """
+    from PIL import Image, ImageEnhance, ImageFilter  # noqa: PLC0415
+
+    if ratio_w < 1 or ratio_h < 1 or ratio_w > 100 or ratio_h > 100:
+        raise UnsupportedOp("Fit ratio parts must be between 1 and 100.")
+    img = _open_rgb(image_bytes)
+    w, h = img.size
+    if w * ratio_h > h * ratio_w:
+        canvas_w, canvas_h = w, max(1, round(w * ratio_h / ratio_w))
+    else:
+        canvas_w, canvas_h = max(1, round(h * ratio_w / ratio_h)), h
+    _check_pixel_cap(canvas_w, canvas_h)
+    if (canvas_w, canvas_h) == (w, h):
+        return _encode_png(img), \
+            f"local fit {ratio_w}:{ratio_h} (already that shape, no crop)"
+    # Background: the photo scaled to cover the canvas, blurred and
+    # slightly darkened so the real photo stands out from its fill.
+    scale = max(canvas_w / w, canvas_h / h)
+    cover = img.resize((max(canvas_w, round(w * scale)),
+                        max(canvas_h, round(h * scale))), Image.LANCZOS)
+    left = (cover.width - canvas_w) // 2
+    top = (cover.height - canvas_h) // 2
+    background = cover.crop(
+        (left, top, left + canvas_w, top + canvas_h)).filter(
+        ImageFilter.GaussianBlur(max(4, max(canvas_w, canvas_h) // 40)))
+    background = ImageEnhance.Brightness(background).enhance(0.85)
+    background.paste(img, ((canvas_w - w) // 2, (canvas_h - h) // 2))
+    return _encode_png(background), (
+        f"local fit {ratio_w}:{ratio_h} ({canvas_w}x{canvas_h}, "
+        "no crop, blurred fill from the photo itself)")
+
+
+def pixel_art_local(image_bytes: bytes, grid: int = 64,
+                    colours: int = 16) -> tuple[list[GeneratedImage], str]:
+    """Turn a picture into crisp pixel art on this device.
+
+    The long side is snapped to a small grid (32/64/128 cells), the
+    visible colours are reduced to a limited palette (8/16/32), then
+    the result is enlarged with nearest-neighbour so every cell stays
+    one clean square. Transparency is kept as a hard edge, the way a
+    sprite needs it. Deterministic Pillow work — no AI, no provider.
+    """
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    if grid not in (32, 64, 128):
+        raise UnsupportedOp("Pixel-art grid must be 32, 64 or 128.")
+    if colours not in (8, 16, 32):
+        raise UnsupportedOp("Pixel-art colours must be 8, 16 or 32.")
+    img = _open_image(image_bytes).convert("RGBA")
+    w, h = img.size
+    scale_down = grid / max(w, h)
+    grid_w = max(1, round(w * scale_down))
+    grid_h = max(1, round(h * scale_down))
+    small = img.resize((grid_w, grid_h), Image.BOX)
+    alpha = small.getchannel("A").point(lambda v: 255 if v >= 128 else 0)
+    rgb = small.convert("RGB").quantize(
+        colors=colours, method=Image.MEDIANCUT).convert("RGB")
+    sprite = rgb.convert("RGBA")
+    sprite.putalpha(alpha)
+    # Enlarge for viewing/export while keeping cells perfectly square.
+    factor = max(1, 512 // max(grid_w, grid_h))
+    out = sprite.resize((grid_w * factor, grid_h * factor), Image.NEAREST)
+    return _encode_png(out), (
+        f"local pixel art ({grid_w}x{grid_h} grid, {colours} colours, "
+        "transparency kept)")
+
+
+def watermark_local(image_bytes: bytes,
+                    text: str) -> tuple[list[GeneratedImage], str]:
+    """Write a name/date on the photo locally (P22, P20 leftover).
+
+    Bottom-right, readable on light or dark (white letters, dark
+    outline), sized to the picture and shrunk to fit. Uses Sangam's
+    bundled fonts (Devanagari face when the text needs it); the
+    original is untouched and transparency elsewhere is kept.
+    """
+    from pathlib import Path  # noqa: PLC0415 — lazy, like Pillow
+
+    from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415
+
+    label = " ".join((text or "").split())
+    if not label:
+        raise UnsupportedOp("Give the words to write on the photo.")
+    if len(label) > 80:
+        raise UnsupportedOp(
+            "Keep the words on the photo to 80 characters or fewer.")
+    img = _open_image(image_bytes).convert("RGBA")
+    fonts_dir = Path(__file__).resolve().parents[1] / \
+        "frontend" / "assets" / "fonts"
+    devanagari = any("\u0900" <= ch <= "\u097f" for ch in label)
+    font_file = fonts_dir / ("NotoSansDevanagari-Bold.ttf"
+                             if devanagari else "Inter-latin.ttf")
+    margin = max(8, img.width // 50)
+    size = max(14, min(72, img.width // 18))
+    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    while True:
+        try:
+            font = ImageFont.truetype(str(font_file), size)
+        except Exception:  # noqa: BLE001 — bundled font missing
+            font = ImageFont.load_default(size=size)
+        width = draw.textlength(label, font=font)
+        if width <= img.width - 2 * margin or size <= 10:
+            break
+        size = max(10, int(size * (img.width - 2 * margin) / width))
+    box = draw.textbbox((0, 0), label, font=font)
+    x = img.width - margin - (box[2] - box[0]) - box[0]
+    y = img.height - margin - (box[3] - box[1]) - box[1]
+    draw.text((x, y), label, font=font, fill=(255, 255, 255, 215),
+              stroke_width=max(1, size // 16),
+              stroke_fill=(0, 0, 0, 185))
+    out = Image.alpha_composite(img, overlay)
+    return _encode_png(out), \
+        f'local add text "{label}" (bottom-right watermark)'
 
 
 _ROTATE_RE = _re.compile(
@@ -267,9 +587,60 @@ _CROP_RE = _re.compile(
     r"^\s*crop(?:\s+to)?\s+(?P<w>\d+)\s*[x×]\s*(?P<h>\d+)\s*$")
 _RESIZE_RE = _re.compile(
     r"^\s*resize(?:\s+to)?\s+(?P<w>\d+)\s*[x×]\s*(?P<h>\d+)\s*$")
+# P15-CREATIVE local finishing vocabulary. Signed percent adjustments,
+# plain presets ("brighter", "more contrast", "sharpen"), blur, aspect
+# crop and format conversion — all deterministic Pillow, no provider.
+_ADJUST_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?(?P<kind>brightness|contrast|"
+    r"colou?r|saturation|sharpness)\s*(?P<pct>[+-]?\d+)\s*%\s*$")
+_PRESET_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?(?P<preset>brighter|darker|"
+    r"more\s+contrast|less\s+contrast|vivid(?:\s+colou?r)?|"
+    r"more\s+colou?r|less\s+colou?r|sharpen|softer)"
+    r"(?:\s+(?:by\s+)?(?P<pct>[+-]?\d+)\s*%)?\s*$")
+_BLUR_RE = _re.compile(
+    r"^\s*blur(?:\s+(?:a\s+little|slightly))?(?:\s+(?P<r>\d+(?:\.\d+)?))?\s*$")
+_ASPECT_RE = _re.compile(
+    r"^\s*crop(?:\s+to)?\s+(?:(?P<square>square)|(?P<w>\d+)\s*:\s*(?P<h>\d+))\s*$")
+_CONVERT_RE = _re.compile(
+    r"^\s*(?:convert\s+to|save\s+as|make\s+(?:it\s+)?a?)\s*"
+    r"(?P<fmt>jpg|jpeg|png|webp)(?:\s+quality\s+(?P<q>\d+))?\s*$")
+_PIXEL_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?pixel\s*art"
+    r"(?:\s+(?P<grid>32|64|128))?"
+    r"(?:\s*,?\s*(?P<colours>8|16|32)\s+colou?rs?)?\s*$")
+# P20-CREATIVE-EVERYDAY local finishing: sepia / invert / frame border.
+_SEPIA_RE = _re.compile(r"^\s*(?:make\s+(?:it\s+)?)?sepia(?:\s+tone)?\s*$")
+_INVERT_RE = _re.compile(
+    r"^\s*invert(?:\s+(?:the\s+)?colou?rs?)?\s*$")
+_BORDER_RE = _re.compile(
+    r"^\s*add\s+(?:a\s+)?(?P<colour>white|black)?\s*border"
+    r"(?:\s+(?P<width>\d+)(?:\s*px)?)?\s*$")
+# P21-CREATIVE-EVERYDAY: rounded corners + fit-without-crop.
+_ROUNDED_RE = _re.compile(
+    r"^\s*(?:make\s+(?:the\s+)?)?rounded\s+corners?"
+    r"(?:\s+(?P<radius>\d+)(?:\s*px)?)?\s*$")
+_WATERMARK_RE = _re.compile(
+    r"^\s*(?:add\s+text|put\s+text|watermark(?:\s+with)?)\s+"
+    r'(?:["\u201c](?P<quoted>.*?)["\u201d]|(?P<plain>.+?))\s*$',
+    _re.IGNORECASE)
+_FIT_RE = _re.compile(
+    r"^\s*fit(?:\s+to)?\s+(?:(?P<square>square)"
+    r"|(?P<w>\d+)\s*:\s*(?P<h>\d+))(?:\s+no\s+crop)?\s*$")
+
+_PRESETS = {
+    "brighter": ("brightness", 20), "darker": ("brightness", -20),
+    "more contrast": ("contrast", 20), "less contrast": ("contrast", -20),
+    "vivid": ("colour", 30), "vivid colour": ("colour", 30),
+    "vivid color": ("colour", 30),
+    "more colour": ("colour", 30), "more color": ("colour", 30),
+    "less colour": ("colour", -30), "less color": ("colour", -30),
+    "sharpen": ("sharpness", 50), "softer": ("sharpness", -50),
+}
 
 
-def parse_edit_instruction(instruction: str) -> tuple[str, dict]:
+def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary table
+        instruction: str) -> tuple[str, dict]:
     """Map a natural-language edit instruction to one local op.
 
     Returns ``(op_name, kwargs)`` where op_name is one of
@@ -278,9 +649,24 @@ def parse_edit_instruction(instruction: str) -> tuple[str, dict]:
     provider-dependent remainder — the server never pretends a
     generation-provider edit happened locally.
     """
-    text = (instruction or "").strip().lower()
+    raw = (instruction or "").strip()
+    text = raw.lower()
     if not text:
         raise UnsupportedOp("An edit instruction is required.")
+    # P22-CREATIVE-EVERYDAY: words written on the photo keep their
+    # case, so this is matched on the raw instruction, not lowered.
+    match = _WATERMARK_RE.match(raw)
+    if match:
+        label = (match.group("quoted") if match.group("quoted")
+                 is not None else match.group("plain") or "").strip()
+        if not label:
+            raise UnsupportedOp(
+                'Give the words, like: add text "Sangam 2026".')
+        if len(label) > 80:
+            raise UnsupportedOp(
+                "Keep the words on the photo to 80 characters "
+                "or fewer.")
+        return "watermark", {"text": label}
     match = _ROTATE_RE.match(text)
     if match:
         degrees = float(match.group("deg"))
@@ -300,10 +686,77 @@ def parse_edit_instruction(instruction: str) -> tuple[str, dict]:
     match = _RESIZE_RE.match(text)
     if match:
         return "resize", {"width": int(match.group("w")), "height": int(match.group("h"))}
+    match = _ASPECT_RE.match(text)
+    if match:
+        if match.group("square"):
+            return "crop_aspect", {"ratio_w": 1, "ratio_h": 1}
+        return "crop_aspect", {"ratio_w": int(match.group("w")),
+                               "ratio_h": int(match.group("h"))}
+    match = _ADJUST_RE.match(text)
+    if match:
+        kind = match.group("kind")
+        kind = "colour" if kind in ("color", "colour", "saturation") else kind
+        percent = int(match.group("pct"))
+        if not -90 <= percent <= 200:
+            raise UnsupportedOp("Adjustment must be between -90% and +200%.")
+        return "adjust", {"kind": kind, "percent": percent}
+    match = _PRESET_RE.match(text)
+    if match:
+        kind, default = _PRESETS[" ".join(match.group("preset").split())]
+        percent = int(match.group("pct")) if match.group("pct") else default
+        # A preset word carries its direction; "darker by 10%" is -10.
+        if match.group("pct") and default < 0:
+            percent = -abs(percent)
+        if not -90 <= percent <= 200:
+            raise UnsupportedOp("Adjustment must be between -90% and +200%.")
+        return "adjust", {"kind": kind, "percent": percent}
+    match = _BLUR_RE.match(text)
+    if match:
+        return "blur", {"radius": float(match.group("r") or 2.0)}
+    match = _CONVERT_RE.match(text)
+    if match:
+        fmt = match.group("fmt")
+        return "convert", {
+            "format": "jpeg" if fmt in ("jpg", "jpeg") else fmt,
+            "quality": int(match.group("q") or 85)}
+    match = _PIXEL_RE.match(text)
+    if match:
+        return "pixel_art", {
+            "grid": int(match.group("grid") or 64),
+            "colours": int(match.group("colours") or 16)}
+    if _SEPIA_RE.match(text):
+        return "sepia", {}
+    if _INVERT_RE.match(text):
+        return "invert", {}
+    match = _BORDER_RE.match(text)
+    if match:
+        width = int(match.group("width") or 24)
+        if not 1 <= width <= 500:
+            raise UnsupportedOp(
+                "Border width must be between 1 and 500 pixels.")
+        return "border", {"colour": match.group("colour") or "white",
+                          "width": width}
+    match = _ROUNDED_RE.match(text)
+    if match:
+        return "rounded_corners", {
+            "radius": int(match.group("radius") or 24)}
+    match = _FIT_RE.match(text)
+    if match:
+        if match.group("square"):
+            return "fit_aspect", {"ratio_w": 1, "ratio_h": 1}
+        return "fit_aspect", {"ratio_w": int(match.group("w")),
+                              "ratio_h": int(match.group("h"))}
     raise UnsupportedOp(
         "This edit needs a generation provider (general instruction-driven "
         "editing is provider-dependent). Supported locally: rotate N degrees, "
-        "flip horizontal/vertical, black and white, crop to WxH, resize to WxH.")
+        "flip horizontal/vertical, black and white, crop to WxH or 16:9 or "
+        "square, resize to WxH, brighter/darker, more contrast, vivid "
+        "colour, sharpen, blur a little, brightness/contrast/colour/"
+        "sharpness ±N%, convert to jpg/png/webp, pixel art "
+        "[32|64|128] [8|16|32 colours], sepia, invert colours, "
+        "add white/black border [width], rounded corners [radius], "
+        "fit square or 16:9 (no crop), "
+        'add text "your words" (watermark).')
 
 
 _LOCAL_EDIT_OPS = {
@@ -312,6 +765,17 @@ _LOCAL_EDIT_OPS = {
     "grayscale": grayscale_local,
     "crop": crop_local,
     "resize": resize_local,
+    "adjust": adjust_local,
+    "blur": blur_local,
+    "crop_aspect": crop_aspect_local,
+    "convert": convert_local,
+    "pixel_art": pixel_art_local,
+    "sepia": sepia_local,
+    "invert": invert_local,
+    "border": border_local,
+    "rounded_corners": rounded_corners_local,
+    "fit_aspect": fit_aspect_local,
+    "watermark": watermark_local,
 }
 
 
@@ -319,3 +783,126 @@ def edit_by_instruction(image_bytes: bytes, instruction: str) -> tuple[list[Gene
     """Parse an instruction and run the mapped local op."""
     op_name, kwargs = parse_edit_instruction(instruction)
     return _LOCAL_EDIT_OPS[op_name](image_bytes, **kwargs)
+
+
+# ------------------------------------------------------------ P8-MEDIA-1:
+# remove-background, multi-reference edit, two-photo compare.
+
+def remove_background(image_bytes: bytes, tolerance: int = 24,
+                      engine=None) -> tuple[list[GeneratedImage], str]:
+    """Remove the background, honestly labelled by method.
+
+    Engine-native when the resolved engine offers ``remove_background``
+    (provider segmentation). Otherwise a local solid-background
+    removal: the background colour is sampled from the corners and
+    only border-connected pixels within ``tolerance`` of it become
+    transparent. That is exact for product shots / logos on a solid
+    backdrop and is NOT AI segmentation — the method string says so,
+    and a busy photo background will only partially clear.
+    """
+    engine = engine if engine is not None else get_engine()
+    fn = _method(engine, "remove_background") if engine is not None else None
+    if fn is not None:
+        return fn(image_bytes), "engine remove-background"
+    try:
+        from PIL import Image, ImageChops, ImageDraw
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp("Pillow is not installed for local background removal.") from exc
+    try:
+        opened = Image.open(io.BytesIO(image_bytes))
+        _check_pixel_cap(*opened.size)
+        img = opened.convert("RGBA")
+        img.load()
+    except UnsupportedOp:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+    w, h = img.size
+    corners = [img.getpixel((0, 0)), img.getpixel((w - 1, 0)),
+               img.getpixel((0, h - 1)), img.getpixel((w - 1, h - 1))]
+    bg = tuple(sum(c[i] for c in corners) // 4 for i in range(3))
+    # Per-pixel distance from the sampled background colour, thresholded.
+    diff = ImageChops.difference(img.convert("RGB"),
+                                 Image.new("RGB", (w, h), bg)).convert("L")
+    near = diff.point(lambda v: 255 if v <= tolerance else 0)
+    # Keep only the border-connected part of the near-background mask:
+    # flood-fill it from each corner on a copy, then intersect.
+    flood = near.copy()
+    for xy in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        if flood.getpixel(xy) == 255:
+            ImageDraw.floodfill(flood, xy, 128)
+    connected = flood.point(lambda v: 255 if v == 128 else 0)
+    alpha = img.getchannel("A")
+    cleared = ImageChops.subtract(alpha, connected)
+    img.putalpha(cleared)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return ([GeneratedImage(buf.getvalue(), "image/png")],
+            "local solid-background removal (corner-sampled colour, "
+            "border-connected only) — not AI segmentation")
+
+
+def image_prompt_multi(images: list[bytes], prompt: str,
+                       engine=None) -> tuple[list[GeneratedImage], str]:
+    """Multi-reference edit: first image edited, rest are references.
+
+    Only engines with an ``edits_multi`` method support it; anything
+    else is a plain UnsupportedOp — references are never silently
+    dropped to fake a multi-reference edit with one image.
+    """
+    if len(images) < 2:
+        raise UnsupportedOp("Multi-reference edit needs at least two images.")
+    engine = engine or _require_engine()
+    fn = _method(engine, "edits_multi")
+    if fn is None:
+        raise UnsupportedOp(
+            f"Multi-reference edit is not supported by the "
+            f"{getattr(engine, 'name', 'current')} engine.")
+    return fn(images, prompt), f"engine edits with {len(images)} reference images"
+
+
+def compare_images(first: bytes, second: bytes) -> dict:
+    """Deterministic two-photo compare (P8-MEDIA-1).
+
+    Structural facts only: dimensions, whether the pixels are
+    identical, mean absolute per-channel difference, and the share
+    of pixels changed beyond a small threshold. When sizes differ
+    the second image is resized to the first for the diff and the
+    result says so — never a silent apples-to-oranges number.
+    """
+    try:
+        from PIL import Image, ImageChops, ImageStat
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp("Pillow is not installed for image compare.") from exc
+    try:
+        opened_a = Image.open(io.BytesIO(first))
+        _check_pixel_cap(*opened_a.size)
+        opened_b = Image.open(io.BytesIO(second))
+        _check_pixel_cap(*opened_b.size)
+        second_size = list(opened_b.size)
+        a = opened_a.convert("RGB"); a.load()
+        b = opened_b.convert("RGB"); b.load()
+    except UnsupportedOp:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise UnsupportedOp(f"Not a readable image: {exc}") from exc
+    resized = b.size != a.size
+    if resized:
+        b = b.resize(a.size, Image.LANCZOS)
+    diff = ImageChops.difference(a, b)
+    mean_abs = sum(ImageStat.Stat(diff).mean) / 3
+    gray = diff.convert("L")
+    # P16-PERF: histogram, not a per-pixel Python loop (12 MP:
+    # 709 ms -> 7 ms CPU, identical count).
+    changed = sum(gray.histogram()[9:])
+    total = a.size[0] * a.size[1]
+    return {
+        "first_size": list(a.size),
+        "second_size": second_size,
+        "second_resized_for_compare": resized,
+        "identical_pixels": mean_abs == 0,
+        "mean_abs_diff": round(mean_abs, 3),
+        "changed_pixel_share": round(changed / total, 4) if total else 0,
+        "note": ("Deterministic pixel comparison only — it says how "
+                 "much changed, not what changed."),
+    }

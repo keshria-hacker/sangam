@@ -12,6 +12,7 @@ import logging
 import threading
 from pathlib import Path
 
+from .config import settings
 from .json_store import atomic_update
 
 log = logging.getLogger(__name__)
@@ -141,21 +142,41 @@ def set_override(name: str, enabled: bool) -> dict[str, bool]:
         return _load()
 
 
+def clear_override(name: str) -> dict[str, bool]:
+    """Remove a runtime override, restoring the env-backed default.
+
+    P3-45: preset undo must restore a flag's prior override state,
+    including "no override" when the preset added one — setting the
+    flag to the env default is not the same thing (a later env change
+    would then be masked by the stale override).
+    """
+    name = name.lower()
+    if name not in KNOWN_FLAGS:
+        raise ValueError(f"Unknown feature flag: {name}")
+    with _lock:
+        def _mutate(raw: object) -> tuple[dict[str, bool], dict[str, bool]]:
+            current = {str(k): bool(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+            current.pop(name, None)
+            return current, dict(current)
+
+        _new_data, _result = atomic_update(OVERRIDES_PATH, _mutate, default={})
+        _cache.overrides = None
+        _cache.stat = None
+        _cache.path = None
+        return _load()
+
+
 def is_enabled(name: str) -> bool:
     """Single source of truth: override wins, else the env-backed default."""
     name = name.lower()
     overrides = _load()
     if name in overrides:
         return overrides[name]
-    from .config import settings
-
     return bool(getattr(settings, f"FEATURE_{name.upper()}", False))
 
 
 def effective_flags() -> dict[str, bool]:
     """Full flag map with overrides applied."""
-    from .config import settings
-
     base = dict(settings.feature_flags())
     base.update(_load())
     return base

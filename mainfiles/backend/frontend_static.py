@@ -1,0 +1,131 @@
+"""Same-origin frontend static serving (P7-2b, P9-PERF gzip).
+
+One implementation for the two callers that serve the SPA from the
+backend: ``LanGateMiddleware`` (the fast path — it short-circuits
+static GETs before the inner middleware stack) and
+``main._frontend_file_response`` (the route fallback). Before
+P9-PERF each had its own copy and both served every asset raw:
+the port-5500 static server has gzipped since OPT-8, but the
+backend same-origin path — the phone/LAN entry point — sent first
+load at ~1.75 MB over ~62 requests (style.css 327 KB, the JS
+static graph 994 KB over 45 modules, index.html 48 KB on every
+no-store reload).
+
+Text assets are now gzip-encoded when the client accepts it,
+compressed once and cached by (path, mtime, size) in a bounded
+cache invalidated by any file change, with a variant ETag so
+revalidation (304) still works. Binary assets (fonts, images)
+keep the FileResponse path with its range/ETag handling untouched.
+Versioned asset URLs (``?v=...``, as index.html references
+app.js/style.css) are immutable for a year — the version bump is
+the invalidation. index.html stays no-store and sw.js no-cache.
+"""
+
+from __future__ import annotations
+
+import gzip as _gzip
+import mimetypes
+from pathlib import Path
+from typing import Any
+
+from fastapi.responses import FileResponse, Response
+
+from .config import BASE_DIR
+
+FRONTEND_DIR = BASE_DIR / "frontend"
+
+_GZIP_SUFFIXES = {".html", ".css", ".js", ".mjs", ".json", ".svg",
+                  ".txt", ".xml", ".map", ".webmanifest"}
+_GZIP_MIN_BYTES = 1024
+_GZIP_MAX_BYTES = 8 * 1024 * 1024
+_GZIP_CACHE_MAX_BYTES = 16 * 1024 * 1024
+_gzip_cache: dict[str, tuple[int, int, bytes]] = {}
+_gzip_cache_bytes = 0
+
+
+def accepts_gzip(accept_encoding: str | None) -> bool:
+    for token in (accept_encoding or "").split(","):
+        name, _, params = token.strip().partition(";")
+        if name.strip().lower() == "gzip":
+            return "q=0" not in params.replace(" ", "")
+    return False
+
+
+def _compressed(candidate: Path, mtime_ns: int, size: int) -> bytes:
+    global _gzip_cache_bytes  # noqa: PLW0603 — bounded module cache
+    key = str(candidate)
+    entry = _gzip_cache.get(key)
+    if entry is None or entry[0] != mtime_ns or entry[1] != size:
+        # Level 9 (P11-PERF): compression happens once per file version
+        # and is cached, so the ~10% extra one-time CPU buys a smaller
+        # wire on every load (measured -2,685 B across the first-load
+        # text set vs level 6).
+        compressed = _gzip.compress(candidate.read_bytes(),
+                                    compresslevel=9, mtime=0)
+        if entry is not None:
+            _gzip_cache_bytes -= len(entry[2])
+        if _gzip_cache_bytes + len(compressed) > _GZIP_CACHE_MAX_BYTES:
+            _gzip_cache.clear()
+            _gzip_cache_bytes = 0
+        entry = (mtime_ns, size, compressed)
+        _gzip_cache[key] = entry
+        _gzip_cache_bytes += len(compressed)
+    return entry[2]
+
+
+def static_file_response(
+    rel_path: str,
+    *,
+    accept_encoding: str | None = None,
+    if_none_match: str | None = None,
+    query_string: str = "",
+    extra_headers: dict[str, str] | None = None,
+) -> Any | None:
+    """Response for a frontend path, or None when there is no file.
+
+    Path traversal is refused by resolving inside the frontend
+    tree. Extensionless paths fall back to index.html (SPA routes);
+    a missing asset with an extension is None (honest 404 upstream).
+    """
+    candidate = (FRONTEND_DIR / rel_path).resolve()
+    try:
+        candidate.relative_to(FRONTEND_DIR.resolve())
+    except ValueError:
+        return None
+    if not candidate.is_file():
+        if "." in candidate.name:
+            return None
+        candidate = FRONTEND_DIR / "index.html"
+        if not candidate.is_file():
+            return None
+    headers: dict[str, str] = {}
+    if candidate.name == "index.html":
+        headers["Cache-Control"] = "no-store"
+    elif candidate.name == "sw.js":
+        headers["Cache-Control"] = "no-cache"
+        headers["Service-Worker-Allowed"] = "/"
+    elif "v=" in (query_string or ""):
+        headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    else:
+        headers["Cache-Control"] = "public, max-age=3600"
+    if extra_headers:
+        headers.update(extra_headers)
+
+    if candidate.suffix.lower() in _GZIP_SUFFIXES and accepts_gzip(accept_encoding):
+        stat = candidate.stat()
+        if _GZIP_MIN_BYTES <= stat.st_size <= _GZIP_MAX_BYTES:
+            etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}-gz"'
+            headers.update({
+                "Content-Encoding": "gzip",
+                "Vary": "Accept-Encoding",
+                "ETag": etag,
+            })
+            if etag in {t.strip().removeprefix("W/")
+                        for t in (if_none_match or "").split(",")}:
+                return Response(status_code=304, headers=headers)
+            media_type = (mimetypes.guess_type(candidate.name)[0]
+                          or "text/plain")
+            return Response(
+                content=_compressed(candidate, stat.st_mtime_ns, stat.st_size),
+                media_type=media_type, headers=headers)
+    return FileResponse(candidate, headers=headers)

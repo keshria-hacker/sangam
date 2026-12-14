@@ -11,7 +11,6 @@ Edge types: mentions | defines | calls | contains | related
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 
@@ -44,6 +43,62 @@ def _valid_at(rel: dict[str, Any], instant: datetime | None) -> bool:
     return True
 
 
+def _add_structure_hierarchy(nodes: list[dict], edges: list[dict],
+                             seen: set[str],
+                             structures: list[dict[str, Any]] | None,
+                             max_nodes: int) -> tuple[int, int]:
+    """P3-25 (#88 RAG-Anything): add section + element nodes with
+    ``belongs_to`` edges (document -> section -> element) from
+    per-document structures (``multimodal_rag.structure_out`` shape).
+    Mirrors the ``add_node`` / ``add_edge`` caps of
+    ``build_knowledge_graph`` (node cap, edge cap, both endpoints
+    seen). Returns (sections_added, elements_added). Structures whose
+    document node is absent are skipped."""
+    sections_added = 0
+    elements_added = 0
+    for structure in structures or []:
+        doc_id = f"doc:{structure.get('file_id', '')}"
+        if doc_id not in seen:
+            continue
+        for section in structure.get("sections", []) or []:
+            sid = f"sec:{structure.get('file_id', '')}:{section.get('id', '')}"
+            if sid in seen or len(nodes) >= max_nodes:
+                continue
+            seen.add(sid)
+            nodes.append({
+                "id": sid, "type": "section",
+                "label": (section.get("title", "Section") or "Section")[:80],
+                "metadata": {"file_id": structure.get("file_id"),
+                             "level": section.get("level")},
+            })
+            sections_added += 1
+            if len(edges) < max_nodes * 3:
+                edges.append({"from": sid, "to": doc_id, "type": "belongs_to",
+                              "provenance": "EXTRACTED",
+                              "source": "document_structure"})
+        for element in structure.get("elements", []) or []:
+            eid = (f"el:{structure.get('file_id', '')}:"
+                   f"{element.get('id', '')}")
+            if eid in seen or len(nodes) >= max_nodes:
+                continue
+            seen.add(eid)
+            label = element.get("caption") or f"{element.get('kind', 'element')}"
+            nodes.append({
+                "id": eid, "type": "element", "label": str(label)[:80],
+                "metadata": {"kind": element.get("kind"),
+                             "section_id": element.get("section_id"),
+                             "caption": element.get("caption")},
+            })
+            elements_added += 1
+            sid = (f"sec:{structure.get('file_id', '')}:"
+                   f"{element.get('section_id', '')}")
+            if sid in seen and len(edges) < max_nodes * 3:
+                edges.append({"from": eid, "to": sid, "type": "belongs_to",
+                              "provenance": "EXTRACTED",
+                              "source": "document_structure"})
+    return sections_added, elements_added
+
+
 def build_knowledge_graph(
     memories: list[dict[str, Any]] | None = None,
     documents: list[dict[str, Any]] | None = None,
@@ -52,8 +107,19 @@ def build_knowledge_graph(
     max_nodes: int = 200,
     relations: list[dict[str, Any]] | None = None,
     as_of=None,
+    *,
+    structures: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build a unified graph from the available sources."""
+    """Build a unified graph from the available sources.
+
+    ``structures`` (P3-25, #88 RAG-Anything): optional per-document
+    structures as returned by ``multimodal_rag.structure_out`` —
+    each adds section nodes and table/equation/image element nodes
+    with ``belongs_to`` edges (document -> section -> element), so
+    the graph shows document hierarchy instead of flat document
+    nodes. Only wired when the caller passes structures (the graph
+    endpoint's ``?include_structure=true``); default off.
+    """
     nodes: list[dict[str, Any]] = []
     edges: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -116,6 +182,12 @@ def build_knowledge_graph(
         did = f"doc:{d.get('id', '')}"
         add_node(did, "document", d.get("filename", "document") or "document",
                  {"mime": d.get("mime_type"), "size": d.get("size")})
+
+    # P3-25 document structures: section + element nodes with
+    # belongs_to edges (document -> section -> element). Only for
+    # structures whose document node exists above.
+    structure_sections, structure_elements = _add_structure_hierarchy(
+        nodes, edges, seen, structures, max_nodes)
 
     # Code symbols — consumes the code graph's RESOLVED edge list.
     # (Previously this branch read sym.get("calls")/sym.get("name"),
@@ -188,6 +260,9 @@ def build_knowledge_graph(
             "chats": sum(1 for n in nodes if n["type"] == "chat"),
             "entities": sum(1 for n in nodes if n["type"] == "entity"),
             "relations": sum(1 for e in edges if e.get("source") == "memory_graph"),
+            # P3-25: hierarchy nodes added from document structures.
+            "sections": structure_sections,
+            "elements": structure_elements,
         },
     }
 

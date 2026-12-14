@@ -13,6 +13,15 @@ request is made:
   ``http://127.0.0.1/...`` and DNS rebinding to a private address
   (a DNS name resolving to both a public and a private address is
   rejected because the private one is in the list).
+* P15-STRESS: the connection is *pinned* to a validated address.
+  The request URL's host is replaced with the checked IP, the
+  original name rides in the ``Host`` header, and TLS SNI +
+  certificate hostname verification use the original name
+  (httpcore's ``sni_hostname`` extension) — so there is no second
+  DNS resolution for a rebinding answer to exploit, and no TLS
+  bypass. Env proxies are not used for pinned fetches: a proxy
+  would re-resolve the name and defeat the pin. If connecting to
+  one validated address fails, the next validated address is tried.
 * No redirects are followed: a 3xx response is rejected rather than
   chased to a possibly-private destination.
 * 15s timeout, 2 MB body cap, and only ``text/html`` / ``text/plain``
@@ -26,13 +35,19 @@ stated in the endpoint response, not hidden.
 
 from __future__ import annotations
 
+import hashlib
 import html as html_lib
 import ipaddress
 import re
 import socket
-from urllib.parse import urlparse
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from urllib.parse import urlparse, urlunsplit
+
+import httpx
 
 from .config import http_fetch_timeout, settings
+from .http_client import async_client, sync_client  # P9-PERF: shared SSL context
 
 MAX_BODY_BYTES = 2_000_000
 # SG-0591 (D-CQ-5): the fetch timeout's single home is
@@ -45,12 +60,57 @@ class IngestUrlError(ValueError):
     """Rejected URL or failed fetch; the message is safe to return."""
 
 
+class BodyTooLarge(ValueError):
+    """A streamed response body exceeded its byte cap (P9-BACKEND).
+
+    Raised mid-stream, as soon as the cap is crossed — the previous
+    ``resp.content[:cap + 1]`` pattern downloaded the whole body into
+    memory first, so the cap bounded nothing against a hostile or
+    broken server streaming gigabytes.
+    """
+
+
+async def read_capped(resp, max_bytes: int) -> bytes:
+    """Read a streaming httpx response, aborting past ``max_bytes``."""
+    body = bytearray()
+    async for chunk in resp.aiter_bytes():
+        body += chunk
+        if len(body) > max_bytes:
+            raise BodyTooLarge(
+                f"Response body exceeds {max_bytes} byte limit")
+    return bytes(body)
+
+
+async def get_capped(url: str, *, max_bytes: int,
+                     headers: dict | None = None,
+                     timeout: float | None = None):
+    """SSRF-validated, no-redirect GET with a streaming body cap.
+
+    Returns ``(status_code, headers, body)``; ``body`` is read only
+    for a 200 (other statuses return ``b""`` — callers map the status
+    themselves). Raises IngestUrlError for a rejected URL,
+    BodyTooLarge past the cap, and httpx errors for transport
+    failures, so each caller keeps its own error mapping.
+    """
+    target = resolve_url(url)
+    async with pinned_stream(
+            target, "GET", headers=headers or {},
+            timeout=timeout if timeout is not None else http_fetch_timeout(),
+    ) as resp:
+        if resp.status_code != 200:
+            return resp.status_code, resp.headers, b""
+        return resp.status_code, resp.headers, await read_capped(resp, max_bytes)
+
+
 def _is_public_ip(ip_str: str) -> bool:
     try:
         ip = ipaddress.ip_address(ip_str)
     except ValueError:
         return False
-    return not (
+    # P13-STRESS: is_global is the IANA special-registry test — the
+    # old flag list let CGNAT shared space (100.64.0.0/10, where ISP /
+    # cloud-internal services live) through as "public".
+    return ip.is_global and not (
         ip.is_private
         or ip.is_loopback
         or ip.is_link_local
@@ -60,15 +120,82 @@ def _is_public_ip(ip_str: str) -> bool:
     )
 
 
-def validate_url(url: str) -> str:
-    """Validate a URL for server-side fetching. Returns the hostname.
+@dataclass(frozen=True)
+class PinnedTarget:
+    """A URL whose host was resolved once and every address checked.
 
-    Raises IngestUrlError on any rejection. Hostname resolution uses
-    the system resolver; a name that does not resolve is rejected.
+    ``pinned_stream``/``pinned_request`` connect to one of
+    ``addresses`` directly — the name is never resolved again, which
+    is what closes the DNS-rebinding TOCTOU (P15-STRESS).
+    """
+
+    url: str
+    scheme: str
+    host: str
+    port: int | None  # explicit port from the URL, if any
+    addresses: tuple[str, ...]
+
+    @property
+    def _idna_host(self) -> str:
+        try:
+            return self.host.encode("idna").decode("ascii")
+        except (UnicodeError, ValueError):
+            return self.host
+
+    def request_parts(self, address: str,
+                      headers: dict | None) -> tuple[str, dict, dict]:
+        """(pinned URL, headers with Host, httpx extensions) for one
+        validated address. A caller-supplied Host header is preserved
+        (virtual-host routing is the caller's choice; it cannot move
+        the connection), but TLS SNI/certificate verification always
+        use the URL's own hostname."""
+        ip = ipaddress.ip_address(address)
+        mapped = getattr(ip, "ipv4_mapped", None)
+        if mapped is not None:
+            ip = mapped
+        netloc = f"[{ip}]" if ip.version == 6 else str(ip)
+        if self.port is not None:
+            netloc = f"{netloc}:{self.port}"
+        parsed = urlparse(self.url)
+        pinned_url = urlunsplit(
+            (self.scheme, netloc, parsed.path or "/", parsed.query, ""))
+        out_headers = dict(headers or {})
+        if not any(k.lower() == "host" for k in out_headers):
+            default_port = 443 if self.scheme == "https" else 80
+            host_header = self._idna_host
+            if ":" in host_header and not host_header.startswith("["):
+                host_header = f"[{host_header}]"
+            if self.port is not None and self.port != default_port:
+                host_header = f"{host_header}:{self.port}"
+            out_headers["Host"] = host_header
+        return pinned_url, out_headers, {"sni_hostname": self._idna_host}
+
+
+def resolve_url(url: str, *, allow_private: bool = False) -> PinnedTarget:  # noqa: PLR0912 — one branch per rejection
+    """Validate a URL and resolve its host exactly once.
+
+    Returns a PinnedTarget with every resolved address checked:
+    public-only by default; ``allow_private`` (the user's own
+    local/LAN tool server, explicitly opted in) still refuses
+    link-local/reserved/multicast/unspecified addresses.
+    Raises IngestUrlError on any rejection.
     """
     if not url or not isinstance(url, str):
         raise IngestUrlError("A URL is required")
+    if len(url) > 8192:
+        raise IngestUrlError("URL is too long")
+    # Control chars / backslashes parse differently across URL
+    # parsers (urlparse vs httpx) — refuse the ambiguity outright.
+    if any(ord(ch) < 0x21 or ord(ch) == 0x7F for ch in url.strip()) \
+            or "\\" in url:
+        raise IngestUrlError("URL contains invalid characters")
     parsed = urlparse(url.strip())
+    try:
+        port = parsed.port
+    except ValueError:
+        raise IngestUrlError("URL port is invalid") from None
+    if port is not None and not 1 <= port <= 65535:
+        raise IngestUrlError("URL port is invalid")
     if parsed.scheme not in ("http", "https"):
         raise IngestUrlError("Only http:// and https:// URLs can be ingested")
     if parsed.username or parsed.password:
@@ -85,19 +212,155 @@ def validate_url(url: str) -> str:
     except ValueError:
         is_literal_ip = False
     if is_literal_ip:
-        if not _is_public_ip(host):
-            raise IngestUrlError("URLs pointing at private or local addresses cannot be ingested")
-        return host
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except socket.gaierror:
-        raise IngestUrlError("Hostname could not be resolved") from None
-    addresses = {info[4][0] for info in infos if info[4]}
-    if not addresses:
-        raise IngestUrlError("Hostname could not be resolved")
-    if not all(_is_public_ip(a) for a in addresses):
+        addresses = (host,)
+    else:
+        try:
+            infos = socket.getaddrinfo(host, None)
+        except socket.gaierror:
+            raise IngestUrlError("Hostname could not be resolved") from None
+        # Dedupe, preserving resolver order (preferred address first).
+        addresses = tuple(dict.fromkeys(
+            info[4][0] for info in infos if info[4]))
+        if not addresses:
+            raise IngestUrlError("Hostname could not be resolved")
+    if allow_private:
+        for addr in addresses:
+            ip = ipaddress.ip_address(addr)
+            if ip.is_link_local or ip.is_reserved or ip.is_multicast \
+                    or ip.is_unspecified:
+                raise IngestUrlError(
+                    "URLs pointing at link-local or reserved addresses "
+                    "cannot be fetched")
+    elif not all(_is_public_ip(a) for a in addresses):
         raise IngestUrlError("URLs pointing at private or local addresses cannot be ingested")
-    return host
+    return PinnedTarget(url=url.strip(), scheme=parsed.scheme, host=host,
+                        port=port, addresses=addresses)
+
+
+def validate_url(url: str) -> str:
+    """Validate a URL for server-side fetching. Returns the hostname.
+
+    Raises IngestUrlError on any rejection. Callers that actually
+    fetch should use ``resolve_url`` + ``pinned_stream`` so the
+    checked addresses are the ones connected to; this wrapper stays
+    for save-time validation.
+    """
+    return resolve_url(url).host
+
+
+_LOCALHOST_NAMES = ("localhost", "127.0.0.1", "::1")
+
+
+def resolve_configured_url(url: str) -> PinnedTarget:
+    """Resolve a user-configured server URL (CalDAV, telemetry
+    collector) at *use* time: https must still resolve public-only
+    (DNS may have changed since it was saved), plain http is allowed
+    only for a localhost name that still resolves to loopback."""
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme == "http" and parsed.hostname in _LOCALHOST_NAMES:
+        target = resolve_url(url, allow_private=True)
+        if not all(ipaddress.ip_address(a).is_loopback
+                   for a in target.addresses):
+            raise IngestUrlError(
+                "That localhost address no longer resolves to this "
+                "machine; refusing to send credentials there")
+        return target
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise IngestUrlError(
+            "Server address must be https:// (http only for localhost)")
+    return resolve_url(url)
+
+
+@asynccontextmanager
+async def pinned_stream(target: PinnedTarget, method: str, *,  # noqa: PLR0913 — one kwarg per request facet
+                        headers: dict | None = None,
+                        content=None, json=None, params=None, auth=None,
+                        timeout=None, **client_kwargs):
+    """Stream a request to a validated address; never re-resolves.
+
+    Tries each validated address in resolver order when connecting
+    fails (the request was not sent yet, so retrying the next
+    address is safe for any method). Redirects are never followed
+    and env proxies are bypassed unless the caller explicitly passes
+    ``trust_env`` — a proxy would re-resolve the name and defeat
+    the pin (and would verify TLS against the IP, not the name).
+    """
+    client_kwargs.setdefault("trust_env", False)
+    client_kwargs.pop("follow_redirects", None)
+    last_error: Exception | None = None
+    for address in target.addresses:
+        pinned_url, out_headers, extensions = target.request_parts(
+            address, headers)
+        client = async_client(
+            timeout=timeout if timeout is not None else http_fetch_timeout(),
+            follow_redirects=False, **client_kwargs)
+        await client.__aenter__()
+        stream = client.stream(
+            method, pinned_url, headers=out_headers, content=content,
+            json=json, params=params, auth=auth, extensions=extensions)
+        try:
+            resp = await stream.__aenter__()
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            last_error = exc
+            await client.__aexit__(None, None, None)
+            continue
+        except BaseException:
+            await client.__aexit__(None, None, None)
+            raise
+        try:
+            yield resp
+        finally:
+            await stream.__aexit__(None, None, None)
+            await client.__aexit__(None, None, None)
+        return
+    assert last_error is not None  # addresses is never empty
+    raise last_error
+
+
+async def pinned_request(target: PinnedTarget, method: str, *,
+                         max_bytes: int | None = None, **kwargs):
+    """Non-streaming pinned request; returns an httpx.Response whose
+    body was read under ``max_bytes`` when given (BodyTooLarge past
+    the cap, mid-stream)."""
+    async with pinned_stream(target, method, **kwargs) as resp:
+        body = (await read_capped(resp, max_bytes)
+                if max_bytes is not None else await resp.aread())
+        return httpx.Response(resp.status_code, headers=resp.headers,
+                              content=body)
+
+
+def pinned_get_sync(url: str, *, headers: dict | None = None,
+                    timeout: float = 10.0,
+                    max_bytes: int) -> tuple[int, object, bytes]:
+    """Sync public-only pinned GET (artifact external import).
+
+    Returns ``(status, headers, body)``; body is read only for a 2xx
+    and capped mid-stream (BodyTooLarge). Redirects are not
+    followed — the caller reports the 3xx honestly."""
+    target = resolve_url(url)
+    last_error: Exception | None = None
+    for address in target.addresses:
+        pinned_url, out_headers, extensions = target.request_parts(
+            address, headers)
+        try:
+            with sync_client(timeout=timeout, follow_redirects=False,
+                             trust_env=False) as client, client.stream(
+                    "GET", pinned_url, headers=out_headers,
+                    extensions=extensions) as resp:
+                if not 200 <= resp.status_code < 300:
+                    return resp.status_code, resp.headers, b""
+                body = bytearray()
+                for chunk in resp.iter_bytes():
+                    body += chunk
+                    if len(body) > max_bytes:
+                        raise BodyTooLarge(
+                            f"Response body exceeds {max_bytes} byte limit")
+                return resp.status_code, resp.headers, bytes(body)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            last_error = exc
+            continue
+    assert last_error is not None
+    raise last_error
 
 
 _TAG_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
@@ -114,11 +377,24 @@ def html_to_text(body: str) -> str:
 
 
 def slug_from_url(url: str) -> str:
-    """A readable filename for an ingested page, e.g. example.com-docs-guide."""
+    """A readable filename for an ingested page, e.g. example.com-docs-guide.
+
+    P21-EXTRACT: the slug is the dedupe key for ingested/extracted
+    pages, so it must distinguish pages the readable part cannot:
+    a query string (``?id=1`` vs ``?id=2`` — different pages that
+    used to dedupe into whichever was saved first) or a path long
+    enough to be truncated. Those get a short hash of the
+    normalised URL appended; plain short URLs keep the historical
+    readable slug byte-for-byte.
+    """
     parsed = urlparse(url)
     host = parsed.hostname or "page"
     path = re.sub(r"[^a-zA-Z0-9]+", "-", (parsed.path or "").strip("/")).strip("-")
     name = f"{host}-{path}" if path else host
+    if parsed.query or len(name) > 80:
+        digest = hashlib.sha256(
+            normalize_url(url).encode("utf-8")).hexdigest()[:8]
+        name = f"{name[:71]}-{digest}"
     return (name[:80] or "page") + ".txt"
 
 
@@ -155,27 +431,23 @@ async def fetch_page_text(url: str) -> tuple[str, str]:
     subclasses on fetch/extraction failure; callers translate those
     into HTTP statuses (or, for notebook add, a failed-ingest note
     that never blocks creating the source row)."""
-    import httpx
-
-    validate_url(url)
     try:
-        async with httpx.AsyncClient(
-            timeout=http_fetch_timeout(),
-            follow_redirects=False,
-        ) as client:
-            resp = await client.get(url, headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+        status, headers, body = await get_capped(
+            url, max_bytes=MAX_BODY_BYTES,
+            headers={"User-Agent": "Sangam/1.0 (+local-first)"})
+    except BodyTooLarge:
+        raise IngestUrlError("Page exceeds 2 MB ingestion limit") from None
+    except IngestUrlError:
+        raise
     except Exception as exc:  # noqa: BLE001 — network failure is a fetch failure
         raise RuntimeError(f"Could not fetch URL ({exc})") from exc
-    if resp.status_code in (301, 302, 303, 307, 308):
+    if status in (301, 302, 303, 307, 308):
         raise IngestUrlError("Redirects are not followed for ingestion")
-    if resp.status_code != 200:
-        raise RuntimeError(f"URL returned HTTP {resp.status_code}")
-    content_type = (resp.headers.get("content-type") or "").lower()
+    if status != 200:
+        raise RuntimeError(f"URL returned HTTP {status}")
+    content_type = (headers.get("content-type") or "").lower()
     if "text/html" not in content_type and "text/plain" not in content_type:
         raise IngestUrlError(f"Unsupported content type: {content_type or 'unknown'}")
-    body = resp.content[: MAX_BODY_BYTES + 1]
-    if len(body) > MAX_BODY_BYTES:
-        raise IngestUrlError("Page exceeds 2 MB ingestion limit")
     if "text/html" in content_type:
         text = html_to_text(body.decode("utf-8", errors="replace"))
     else:
@@ -183,3 +455,30 @@ async def fetch_page_text(url: str) -> tuple[str, str]:
     if not text:
         raise IngestUrlError("No readable text found on the page")
     return text, content_type
+
+
+async def fetch_raw_bytes(url: str) -> bytes:
+    """SSRF-guarded raw fetch for feed sync (P8-CONN-1): same guard,
+    no-redirect and size-cap rules as fetch_page_text, but returns the
+    body bytes for XML parsing. Only feed-ish content types accepted."""
+    try:
+        status, headers, body = await get_capped(
+            url, max_bytes=MAX_BODY_BYTES,
+            headers={"User-Agent": "Sangam/1.0 (+local-first)",
+                     "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"})
+    except BodyTooLarge:
+        raise IngestUrlError("Feed exceeds 2 MB sync limit") from None
+    except IngestUrlError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — network failure is a fetch failure
+        raise RuntimeError(f"Could not fetch feed ({exc})") from exc
+    if status in (301, 302, 303, 307, 308):
+        raise IngestUrlError("Redirects are not followed for feed sync")
+    if status != 200:
+        raise RuntimeError(f"Feed returned HTTP {status}")
+    content_type = (headers.get("content-type") or "").lower()
+    if not any(kind in content_type for kind in
+               ("xml", "rss", "atom", "text/plain")):
+        raise IngestUrlError(
+            f"Unsupported feed content type: {content_type or 'unknown'}")
+    return body

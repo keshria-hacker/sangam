@@ -30,7 +30,7 @@ connection and permission checks.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import select
@@ -40,6 +40,7 @@ from .connectors import (
     ConnectorDefinition,
     get_registry,
 )
+from .connector_backends import BackendError as _LiveBackendError
 from .security_guardrails import SecurityAudit, audit_row
 
 AUDIT_RUN_PREFIX = "oauth:"
@@ -215,6 +216,19 @@ async def _load_connection(db: Any, user_id: str, name: str):
         token = {}
     if not isinstance(token, dict):
         token = {}
+    # P8-CONN-2: refresh an expired access token once, storing the
+    # replacement encrypted on the same owned row.
+    from .connector_backends import refresh_access_token, token_expired
+
+    if token_expired(token):
+        import asyncio
+
+        refreshed = await asyncio.to_thread(
+            refresh_access_token, definition, token)
+        if refreshed is not None:
+            token = refreshed
+            row.api_key = json.dumps(token)
+            await db.commit()
     granted = token.get("permissions")
     if not isinstance(granted, list) or not granted:
         granted = list(definition.permissions or [])
@@ -243,12 +257,18 @@ async def _require_permission(db: Any, user_id: str, name: str,
             f"Connector {name}: {capability} requires the {needed} permission")
 
 
-def _backend_or_unavailable(name: str) -> ConnectorBackend:
+def _backend_or_unavailable(name: str, token: dict | None = None) -> ConnectorBackend:
     backend = get_mock_backend(name)
-    if backend is None:
+    if backend is not None:
+        return backend
+    # P8-CONN-2: live backend from the caller's own stored token.
+    from .connector_backends import make_backend
+
+    live = make_backend(name, str((token or {}).get("access_token") or ""))
+    if live is None:
         raise ConnectorBackendUnavailable(
-            f"Connector {name} has no backend wired (no local mock backend)")
-    return backend
+            f"Connector {name} has no backend wired for this connection")
+    return live  # type: ignore[return-value]
 
 
 # ---------------------------------------------------------------------------
@@ -257,13 +277,13 @@ def _backend_or_unavailable(name: str) -> ConnectorBackend:
 
 async def connector_search(db: Any, user_id: str, name: str,
                            query: str) -> list[dict[str, Any]]:
-    definition, granted, _token, _row = await _load_connection(db, user_id, name)
+    definition, granted, token, _row = await _load_connection(db, user_id, name)
     _require_capability(definition, "search")
     await _require_permission(db, user_id, name, granted, "search")
-    backend = _backend_or_unavailable(name)
+    backend = _backend_or_unavailable(name, token)
     try:
         items = backend.search(query)
-    except ConnectorBackendError as exc:
+    except (ConnectorBackendError, _LiveBackendError) as exc:
         raise ConnectorBackendUnavailable(str(exc)) from exc
     await _audit(db, user_id, name, "connector.search",
                  f"Connector {name}: search {query!r} returned {len(items)} result(s)")
@@ -272,15 +292,15 @@ async def connector_search(db: Any, user_id: str, name: str,
 
 async def connector_read(db: Any, user_id: str, name: str,
                          item_id: str) -> dict[str, Any]:
-    definition, granted, _token, _row = await _load_connection(db, user_id, name)
+    definition, granted, token, _row = await _load_connection(db, user_id, name)
     _require_capability(definition, "read")
     await _require_permission(db, user_id, name, granted, "read")
-    backend = _backend_or_unavailable(name)
+    backend = _backend_or_unavailable(name, token)
     try:
         item = backend.read(item_id)
     except KeyError as exc:
         raise ConnectorItemNotFound(f"Item {item_id} not found in {name}") from exc
-    except ConnectorBackendError as exc:
+    except (ConnectorBackendError, _LiveBackendError) as exc:
         raise ConnectorBackendUnavailable(str(exc)) from exc
     await _audit(db, user_id, name, "connector.read",
                  f"Connector {name}: read item {item_id}")
@@ -289,17 +309,17 @@ async def connector_read(db: Any, user_id: str, name: str,
 
 async def connector_action(db: Any, user_id: str, name: str,
                            action: str, item_id: str) -> dict[str, Any]:
-    definition, granted, _token, _row = await _load_connection(db, user_id, name)
+    definition, granted, token, _row = await _load_connection(db, user_id, name)
     _require_capability(definition, "action")
     await _require_permission(db, user_id, name, granted, "action")
-    backend = _backend_or_unavailable(name)
+    backend = _backend_or_unavailable(name, token)
     try:
         item = backend.perform_action(action, item_id)
     except ValueError as exc:
         raise ConnectorActionUnknown(str(exc)) from exc
     except KeyError as exc:
         raise ConnectorItemNotFound(f"Item {item_id} not found in {name}") from exc
-    except ConnectorBackendError as exc:
+    except (ConnectorBackendError, _LiveBackendError) as exc:
         raise ConnectorBackendUnavailable(str(exc)) from exc
     await _audit(db, user_id, name, "connector.action",
                  f"Connector {name}: action {action} on item {item_id}")
@@ -329,13 +349,14 @@ async def connector_search_all(db: Any, user_id: str,
             continue
         if "read" not in granted:
             continue  # read revoked: permission-aware exclusion
-        backend = get_mock_backend(name)
-        if backend is None:
+        try:
+            backend = _backend_or_unavailable(name, _token)
+        except ConnectorBackendUnavailable:
             errors.append({"connector": name, "error": "no backend wired"})
             continue
         try:
             items = backend.search(query)
-        except ConnectorBackendError as exc:
+        except (ConnectorBackendError, _LiveBackendError) as exc:
             errors.append({"connector": name, "error": str(exc)})
             continue
         await _audit(db, user_id, name, "connector.search",
@@ -370,6 +391,12 @@ async def update_permissions(db: Any, user_id: str, name: str,
     return list(permissions)
 
 
+def _has_live(name: str) -> bool:
+    from .connector_backends import has_live_backend
+
+    return has_live_backend(name)
+
+
 async def connector_health(db: Any, user_id: str, name: str) -> dict[str, Any]:
     """Connection health (SG-0667). No network probe is ever made to a
     real provider: ``backend_reachable`` is the local mock backend's
@@ -399,7 +426,8 @@ async def connector_health(db: Any, user_id: str, name: str) -> dict[str, Any]:
     return {
         "connector": name,
         "status": status,
-        "backend": "mock" if backend is not None else ("external" if definition.source == "builtin" else "none"),
+        "backend": "mock" if backend is not None else (
+            "live" if _has_live(name) else "none"),
         "checks": {
             "configured": bool(definition.configured),
             "connected": connected,

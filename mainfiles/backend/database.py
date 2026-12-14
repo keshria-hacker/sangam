@@ -2,6 +2,7 @@
 database.py — async SQLAlchemy engine, session factory, and the Base
 declarative class that models.py builds ORM tables from.
 """
+import os
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -16,6 +17,27 @@ from .config import settings
 _engine = None
 
 
+def _sqlite_pool_kwargs(url: str) -> dict[str, Any]:
+    """Pool settings for a SQLite URL (P11-PERF).
+
+    File-backed databases get a real pool: NullPool opened a brand-new
+    aiosqlite connection (thread + file open + pragmas) for every
+    session — measured 1.8 ms median connect+SELECT 1 vs 0.35 ms
+    pooled, a tax on every request and chat turn. In-memory databases
+    keep NullPool (each pooled connection would be a different empty
+    database). Kill switch: ``SANGAM_DB_POOL=0`` (or ``off``/``null``)
+    restores NullPool everywhere.
+    """
+    if os.environ.get("SANGAM_DB_POOL", "").strip().lower() in (
+            "0", "off", "null", "false", "no"):
+        return {"poolclass": NullPool}
+    lowered = url.lower()
+    if ":memory:" in lowered or "mode=memory" in lowered \
+            or lowered.rstrip("/").endswith(("sqlite:", "sqlite+aiosqlite:")):
+        return {"poolclass": NullPool}
+    return {"pool_size": 5, "max_overflow": 10, "pool_timeout": 30}
+
+
 def _create_engine():
     """Create the async engine with current settings.
 
@@ -24,20 +46,36 @@ def _create_engine():
     the first call.
     """
     _connect_args = {}
-    _pool_class = None
-    if str(settings.DATABASE_URL).startswith("sqlite"):
-        _connect_args = {"timeout": 30, "check_same_thread": False}
-        _pool_class = NullPool
-
-    _engine_kwargs = {
+    _engine_kwargs: dict[str, Any] = {
         "echo": settings.DEBUG,
         "future": True,
-        "connect_args": _connect_args,
     }
-    if _pool_class is not None:
-        _engine_kwargs["poolclass"] = _pool_class
+    if str(settings.DATABASE_URL).startswith("sqlite"):
+        _connect_args = {"timeout": 30, "check_same_thread": False}
+        _engine_kwargs.update(_sqlite_pool_kwargs(str(settings.DATABASE_URL)))
+    _engine_kwargs["connect_args"] = _connect_args
 
     return create_async_engine(settings.DATABASE_URL, **_engine_kwargs)
+
+
+def _sqlite_synchronous() -> str | None:
+    """Opt-in WAL durability/performance trade (P16-PERF).
+
+    Measured on this disk: a single-row commit costs ~23 ms at the
+    SQLite default (FULL fsync per commit) vs ~0.04 ms at NORMAL,
+    and Sangam commits on every chat turn / audit / usage row — a
+    real weak-laptop tax. But NORMAL in WAL can roll back the last
+    transaction(s) on power loss (never corruption, never app-crash
+    loss), so it is NOT the default: durability wins unless the
+    operator explicitly sets ``SANGAM_DB_SYNCHRONOUS=normal``.
+    ``full`` pins the default explicitly. Anything else is ignored
+    (never interpolated into SQL)."""
+    value = os.environ.get("SANGAM_DB_SYNCHRONOUS", "").strip().lower()
+    if value == "normal":
+        return "NORMAL"
+    if value == "full":
+        return "FULL"
+    return None
 
 
 def get_engine():
@@ -51,6 +89,9 @@ def get_engine():
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys = ON")
             cursor.execute("PRAGMA journal_mode = WAL")
+            synchronous = _sqlite_synchronous()
+            if synchronous is not None:
+                cursor.execute(f"PRAGMA synchronous = {synchronous}")
             cursor.close()
     return _engine
 
@@ -111,18 +152,74 @@ async def _add_missing_columns(conn: Any) -> None:
             "group_name": "ALTER TABLE chats ADD COLUMN group_name VARCHAR(80)",
             "project_id": "ALTER TABLE chats ADD COLUMN project_id VARCHAR(12) REFERENCES projects(id) ON DELETE SET NULL",
             "owner_id": "ALTER TABLE chats ADD COLUMN owner_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE",
+            # P7-1: foreign chat import provenance + dedup fingerprint.
+            "import_source": "ALTER TABLE chats ADD COLUMN import_source VARCHAR(32)",
+            "import_fingerprint": "ALTER TABLE chats ADD COLUMN import_fingerprint VARCHAR(64)",
+            # P8-CHAT-2 locked chat.
+            "locked": "ALTER TABLE chats ADD COLUMN locked BOOLEAN NOT NULL DEFAULT 0",
         },
         "custom_agents": {
             "approval_policy":
                 "ALTER TABLE custom_agents ADD COLUMN approval_policy VARCHAR(20) DEFAULT 'default'",
             "cost_budget":
                 "ALTER TABLE custom_agents ADD COLUMN cost_budget FLOAT DEFAULT 0.0",
+            # P3-33 column was missing here (existing DBs lacked it).
+            "mcp_enabled":
+                "ALTER TABLE custom_agents ADD COLUMN mcp_enabled BOOLEAN NOT NULL DEFAULT 0",
+            # P8-AGENT-1.
+            "skill_names":
+                "ALTER TABLE custom_agents ADD COLUMN skill_names TEXT",
+            "tags":
+                "ALTER TABLE custom_agents ADD COLUMN tags TEXT",
+            "suggested_prompts":
+                "ALTER TABLE custom_agents ADD COLUMN suggested_prompts TEXT",
+            "config_version":
+                "ALTER TABLE custom_agents ADD COLUMN config_version INTEGER NOT NULL DEFAULT 1",
+            # P8-AGENT-2 workspace-agent shape.
+            "avatar_initials":
+                "ALTER TABLE custom_agents ADD COLUMN avatar_initials VARCHAR(4)",
+            "avatar_color":
+                "ALTER TABLE custom_agents ADD COLUMN avatar_color VARCHAR(16)",
+            "background":
+                "ALTER TABLE custom_agents ADD COLUMN background VARCHAR(32)",
+            "voice_id":
+                "ALTER TABLE custom_agents ADD COLUMN voice_id VARCHAR(64)",
+            "share_visibility":
+                "ALTER TABLE custom_agents ADD COLUMN share_visibility VARCHAR(16) NOT NULL DEFAULT 'private'",
+            "share_token":
+                "ALTER TABLE custom_agents ADD COLUMN share_token VARCHAR(48)",
         },
-        # Provider keys scoping (SG-0094 / SG-0147): per-account keys.
-        # The composite primary key is rebuilt by
-        # _rebuild_provider_keys_pk below; this only adds the column.
+        "agent_runs": {
+            "agent_id":
+                "ALTER TABLE agent_runs ADD COLUMN agent_id VARCHAR(12)",
+        },
+        # Provider keys scoping (SG-0094 / SG-0147) + P7-5 pool:
+        # the primary-key shape is rebuilt by
+        # _rebuild_provider_keys_pk below; these only add columns so
+        # a failed rebuild still leaves a readable table.
         "provider_keys": {
             "user_id": "ALTER TABLE provider_keys ADD COLUMN user_id VARCHAR(12) REFERENCES users(id) ON DELETE CASCADE",
+            "label": "ALTER TABLE provider_keys ADD COLUMN label VARCHAR(80) NOT NULL DEFAULT ''",
+            "priority": "ALTER TABLE provider_keys ADD COLUMN priority INTEGER NOT NULL DEFAULT 0",
+            "enabled": "ALTER TABLE provider_keys ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT 1",
+            "terminal_reason": "ALTER TABLE provider_keys ADD COLUMN terminal_reason VARCHAR(40)",
+            "cooldown_until": "ALTER TABLE provider_keys ADD COLUMN cooldown_until DATETIME",
+            "consecutive_failures": "ALTER TABLE provider_keys ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0",
+            "last_error_category": "ALTER TABLE provider_keys ADD COLUMN last_error_category VARCHAR(40)",
+            "last_used_at": "ALTER TABLE provider_keys ADD COLUMN last_used_at DATETIME",
+            "created_at": "ALTER TABLE provider_keys ADD COLUMN created_at DATETIME",
+        },
+        # P4-B2 (D-P4-B2-2): diagram brands gained an owner column.
+        # Nullable on purpose: pre-scoping rows have no owner and
+        # stay legacy-readable (see DiagramBrand).
+        "diagram_brands": {
+            "user_id": "ALTER TABLE diagram_brands ADD COLUMN user_id VARCHAR(64)",
+        },
+        # P5-C: engineering pipelines gained an owner column.
+        # Nullable on purpose: pre-scoping rows have no owner and
+        # stay legacy-readable (see EngineeringPipeline).
+        "engineering_pipelines": {
+            "user_id": "ALTER TABLE engineering_pipelines ADD COLUMN user_id VARCHAR(64)",
         },
         # Deep-read Wave-2: message-evidence persistence + graph hardening.
         # (New tables — goals, pending_pairings, note_link_index — are
@@ -153,11 +250,64 @@ async def _add_missing_columns(conn: Any) -> None:
             "evidence_json":
                 "ALTER TABLE research_jobs ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '[]'",
         },
+        # P3-74 (#55): Gotify event matrix + failure hygiene columns.
+        # P9-BACKEND: P8-CHAT-2 priority_overrides_json lives in THIS
+        # block — a second "gotify_channels" key earlier in the dict
+        # silently overwrote it, so upgraded DBs never gained the
+        # priority column.
+        "gotify_channels": {
+            "priority_overrides_json": "ALTER TABLE gotify_channels ADD COLUMN priority_overrides_json TEXT NOT NULL DEFAULT '{}'",
+            "notify_backup_succeeded": "ALTER TABLE gotify_channels ADD COLUMN notify_backup_succeeded BOOLEAN NOT NULL DEFAULT 0",
+            "notify_backup_failed": "ALTER TABLE gotify_channels ADD COLUMN notify_backup_failed BOOLEAN NOT NULL DEFAULT 0",
+            "notify_system_alert": "ALTER TABLE gotify_channels ADD COLUMN notify_system_alert BOOLEAN NOT NULL DEFAULT 0",
+            "consecutive_failures": "ALTER TABLE gotify_channels ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0",
+            "auto_disabled": "ALTER TABLE gotify_channels ADD COLUMN auto_disabled BOOLEAN NOT NULL DEFAULT 0",
+            "disabled_reason": "ALTER TABLE gotify_channels ADD COLUMN disabled_reason TEXT",
+        },
+        # P3-76 (D-P3-76-1): watched-source kinds + auto-poll + stale.
+        "watched_folders": {
+            "kind": "ALTER TABLE watched_folders ADD COLUMN kind VARCHAR(16) NOT NULL DEFAULT 'folder'",
+            "poll_interval_minutes": "ALTER TABLE watched_folders ADD COLUMN poll_interval_minutes INTEGER NOT NULL DEFAULT 0",
+            "stale_count": "ALTER TABLE watched_folders ADD COLUMN stale_count INTEGER NOT NULL DEFAULT 0",
+            "last_checked_at": "ALTER TABLE watched_folders ADD COLUMN last_checked_at DATETIME",
+            "source_ref": "ALTER TABLE watched_folders ADD COLUMN source_ref VARCHAR(200) NOT NULL DEFAULT ''",
+            # P8-CONN-1: GitHub repo-scope sync.
+            "remote_branch": "ALTER TABLE watched_folders ADD COLUMN remote_branch VARCHAR(200) NOT NULL DEFAULT ''",
+            "remote_path": "ALTER TABLE watched_folders ADD COLUMN remote_path VARCHAR(512) NOT NULL DEFAULT ''",
+            "token_encrypted": "ALTER TABLE watched_folders ADD COLUMN token_encrypted BLOB NOT NULL DEFAULT ''",
+        },
+        # P7-10: programmable automations (expiry, persisted check
+        # state, run counters). automation_runs is a new table and is
+        # covered by create_all.
+        "automations": {
+            "expires_at": "ALTER TABLE automations ADD COLUMN expires_at DATETIME",
+            "check_state_json": "ALTER TABLE automations ADD COLUMN check_state_json TEXT NOT NULL DEFAULT '{}'",
+            "total_runs": "ALTER TABLE automations ADD COLUMN total_runs INTEGER NOT NULL DEFAULT 0",
+            "model_runs": "ALTER TABLE automations ADD COLUMN model_runs INTEGER NOT NULL DEFAULT 0",
+            # P22-AUTO-AGENT: durable run lease (multi-process
+            # overlap guard); both nullable — no lease, no holder.
+            "running_token": "ALTER TABLE automations ADD COLUMN running_token VARCHAR(64)",
+            "running_since": "ALTER TABLE automations ADD COLUMN running_since DATETIME",
+        },
+        # P7-2b: QR secret hash + requesting-device binding.
+        "pending_pairings": {
+            "secret_hash": "ALTER TABLE pending_pairings ADD COLUMN secret_hash VARCHAR(64)",
+            "requested_ip": "ALTER TABLE pending_pairings ADD COLUMN requested_ip VARCHAR(64)",
+            "requested_ua": "ALTER TABLE pending_pairings ADD COLUMN requested_ua VARCHAR(512)",
+            "failed_attempts": "ALTER TABLE pending_pairings ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0",
+        },
+        # P8-LIFE-1: published page description.
+        "published_pages": {
+            "description": "ALTER TABLE published_pages ADD COLUMN description VARCHAR(300) NOT NULL DEFAULT ''",
+        },
         "memory_relations": {
             "confidence":
                 "ALTER TABLE memory_relations ADD COLUMN confidence FLOAT DEFAULT 1.0",
             "source_ref":
                 "ALTER TABLE memory_relations ADD COLUMN source_ref VARCHAR(512) DEFAULT ''",
+            # P3-2: Graphify-style edge provenance tag (extracted/inferred).
+            "provenance":
+                "ALTER TABLE memory_relations ADD COLUMN provenance VARCHAR(16) NOT NULL DEFAULT 'extracted'",
         },
     }
     for link_table in ("project_files", "project_documents", "project_notes", "project_webpages"):
@@ -180,19 +330,19 @@ async def _add_missing_columns(conn: Any) -> None:
 
 
 async def _rebuild_provider_keys_pk(conn: Any) -> None:
-    """Rebuild ``provider_keys`` with the composite ``(provider_id, user_id)`` PK.
+    """Rebuild ``provider_keys`` to the current pool shape (P7-5).
 
-    ``create_all`` only creates the new shape for fresh databases, and
-    ``_add_missing_columns`` can only ADD the ``user_id`` column — it
-    cannot change the old single-column primary key on
-    ``provider_id``. An existing database left with the old PK would
-    reject a second account storing a key for the same provider, so
-    on startup the table is rebuilt (new table, copy rows verbatim —
-    encrypted bytes are never decrypted — swap, drop) when its PK is
-    still the old shape. Idempotent: a table already on the composite
-    PK, or a missing table, is left alone. The table is tiny (one row
-    per account per provider) and the rebuild runs inside the
-    ``init_db`` transaction.
+    History: single-column PK (global keys) -> composite
+    ``(provider_id, user_id)`` PK (per-account, SG-0094) -> surrogate
+    ``id`` PK + label/priority/enabled/health columns (multi-key
+    pool, P7-5). ``create_all`` only creates the new shape for fresh
+    databases and ``_add_missing_columns`` cannot change a primary
+    key, so an existing table in any older shape is rebuilt here:
+    new table, copy rows verbatim (encrypted bytes are never
+    decrypted; existing keys keep working as the pool's primary),
+    swap, drop, recreate indexes. Idempotent: a table already in
+    pool shape, or a missing table, is left alone. Runs inside the
+    ``init_db`` transaction; the table is tiny.
     """
     from sqlalchemy import text
 
@@ -209,54 +359,86 @@ async def _rebuild_provider_keys_pk(conn: Any) -> None:
     if not info:
         return
     # PRAGMA table_info rows: (cid, name, type, notnull, dflt_value, pk).
-    pk = {row[1] for row in info if row[5]}
-    if pk == {"provider_id", "user_id"}:
-        return
     columns = {row[1] for row in info}
-    if "user_id" not in columns:
-        # Normally _add_missing_columns (run just before this in
-        # init_db) adds it; add it here too so the rebuild is
-        # self-sufficient.
-        try:
-            await conn.execute(text(
-                "ALTER TABLE provider_keys ADD COLUMN user_id VARCHAR(12) "
-                "REFERENCES users(id) ON DELETE CASCADE"
-            ))
-        except Exception:
-            return
+    pk = {row[1] for row in info if row[5]}
+    pool_columns = {
+        "id", "provider_id", "user_id", "api_key_encrypted", "label",
+        "priority", "enabled", "terminal_reason", "cooldown_until",
+        "consecutive_failures", "last_error_category", "last_used_at",
+        "created_at", "updated_at",
+    }
+    if pk == {"id"} and pool_columns <= columns:
+        return
+
+    def _col(name: str, fallback: str) -> str:
+        return name if name in columns else fallback
+
+    # Surrogate ids for pre-pool rows: 12 hex chars, same shape as
+    # models.new_id. Existing ids (partial upgrades) are preserved.
+    id_expr = ("COALESCE(id, lower(hex(randomblob(6))))"
+               if "id" in columns else "lower(hex(randomblob(6)))")
+    select_exprs = ", ".join([
+        id_expr,
+        "provider_id",
+        _col("user_id", "NULL"),
+        "api_key_encrypted",
+        _col("label", "''"),
+        _col("priority", "0"),
+        _col("enabled", "1"),
+        _col("terminal_reason", "NULL"),
+        _col("cooldown_until", "NULL"),
+        _col("consecutive_failures", "0"),
+        _col("last_error_category", "NULL"),
+        _col("last_used_at", "NULL"),
+        # created_at falls back to updated_at so pool order keeps the
+        # pre-pool primary first (oldest = the existing key).
+        ("COALESCE(created_at, updated_at)"
+         if {"created_at", "updated_at"} <= columns
+         else _col("created_at", _col("updated_at", "NULL"))),
+        _col("updated_at", "NULL"),
+    ])
     try:
+        await conn.execute(text("DROP TABLE IF EXISTS provider_keys_new"))
         await conn.execute(text(
-            # Table-level FOREIGN KEY (not inline REFERENCES) — identical
-            # in form to the a7b8c9d0e1f2 Alembic migration. The inline
-            # form reflects back with ondelete=None under SQLAlchemy's
-            # SQLite reflection, which made autogenerate flag a phantom
-            # FK diff forever; the table-level form reflects correctly.
-            # Semantically the same CASCADE behaviour. (Stabilisation
-            # batch 1, D-STAB1-3 amendment.)
-            #
-            # Deliberate difference from the migration: updated_at stays
-            # nullable here. The migration can declare it NOT NULL
-            # because its input is a chain-built database (NOT NULL by
-            # construction since the initial migration), but this rebuild
-            # runs on arbitrary old databases whose rows may carry NULL
-            # updated_at — the scoping test inserts one, and the copy
-            # would fail on a NOT NULL column. The chain's end state
-            # still matches the model: the migration declares NOT NULL
-            # and the catch-up revision needs no provider_keys op.
+            # Table-level FOREIGN KEY (not inline REFERENCES) so
+            # SQLAlchemy reflection matches the model/Alembic shape
+            # (stabilisation batch 1, D-STAB1-3). updated_at stays
+            # nullable here: arbitrary old databases may carry NULL
+            # updated_at rows and the copy must not fail on them; the
+            # Alembic chain's end state declares NOT NULL.
             "CREATE TABLE provider_keys_new ("
+            "id VARCHAR(12) NOT NULL, "
             "provider_id VARCHAR(32) NOT NULL, "
             "user_id VARCHAR(12), "
             "api_key_encrypted BLOB NOT NULL, "
+            "label VARCHAR(80) NOT NULL, "
+            "priority INTEGER NOT NULL, "
+            "enabled BOOLEAN NOT NULL, "
+            "terminal_reason VARCHAR(40), "
+            "cooldown_until DATETIME, "
+            "consecutive_failures INTEGER NOT NULL, "
+            "last_error_category VARCHAR(40), "
+            "last_used_at DATETIME, "
+            "created_at DATETIME, "
             "updated_at DATETIME, "
-            "PRIMARY KEY (provider_id, user_id), "
+            "PRIMARY KEY (id), "
             "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE)"
         ))
         await conn.execute(text(
-            "INSERT INTO provider_keys_new (provider_id, user_id, api_key_encrypted, updated_at) "
-            "SELECT provider_id, user_id, api_key_encrypted, updated_at FROM provider_keys"
+            "INSERT INTO provider_keys_new (id, provider_id, user_id, "
+            "api_key_encrypted, label, priority, enabled, terminal_reason, "
+            "cooldown_until, consecutive_failures, last_error_category, "
+            "last_used_at, created_at, updated_at) "
+            f"SELECT {select_exprs} FROM provider_keys"
         ))
         await conn.execute(text("DROP TABLE provider_keys"))
         await conn.execute(text("ALTER TABLE provider_keys_new RENAME TO provider_keys"))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_provider_keys_provider_id "
+            "ON provider_keys (provider_id)"))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_provider_keys_user_id "
+            "ON provider_keys (user_id)"))
     except Exception:
         # Best effort: a failed rebuild must not break startup; the
         # Alembic migration covers alembic-managed databases.
@@ -265,6 +447,349 @@ async def _rebuild_provider_keys_pk(conn: Any) -> None:
         except Exception:
             pass
 
+
+# ---------------------------------------------------------------------------
+# P13-PERF: history indexes + chat-search FTS (measured-not-landed in
+# P12-PERF; numbers in tests/test_p13_perf.py). The FTS table is a
+# derived trigram index over messages.content — dropping it loses
+# nothing, search falls back to the exact LIKE scan. Kill switch:
+# SANGAM_CHAT_FTS=0 (or off/null/false/no) drops the derived index and
+# its sync triggers at startup and search uses LIKE, as before.
+#
+# P15-PERF: files/email content FTS decided on disk-cost merits
+# (docs/planning/phase15/P15-PERF.md). Always-on would cost +51 MB on
+# a realistic seeded DB (500 files/5,000 emails, 29 MB) and +235 MB
+# at large scale (3,000/20,000, 132 MB) to speed an occasional search
+# — too much disk for a weak laptop by default. It is therefore
+# OPT-IN per surface: SANGAM_FILES_FTS=1 and/or SANGAM_EMAIL_FTS=1
+# (true/yes/on also work) build the derived index at startup;
+# anything else (the default) drops it and its triggers, reclaiming
+# the pages for reuse (the file itself shrinks only after a VACUUM,
+# which startup deliberately does not run). Search semantics are the
+# exact LIKE predicate either way: FTS only narrows candidates.
+#
+# P16-LEFTOVERS: the opt-in is also a Settings toggle per surface
+# ("Faster file search" / "Faster email search", keys
+# filesFastSearch / emailFastSearch). The index is installation-wide
+# (one database), so the saved toggle of any account opting in turns
+# it on, and it drops only when no account wants it — the LAN-toggle
+# precedent (per-account blob, installation-wide effect, applied on
+# save). An explicitly set env var (on OR off) is the operator
+# override and wins over Settings; unset/unrecognised defers to the
+# toggle. Saving the toggle builds/drops the index immediately, so
+# the switch never lies about what search is doing.
+# ---------------------------------------------------------------------------
+
+_FTS_OFF = ("0", "off", "null", "false", "no")
+_FTS_ON = ("1", "true", "yes", "on")
+
+# key -> (env var, on-by-default, fts table, source table, columns)
+_FTS_SPECS = {
+    "chat": ("SANGAM_CHAT_FTS", True, "messages_fts", "messages",
+             ("content",)),
+    "files": ("SANGAM_FILES_FTS", False, "uploaded_files_fts",
+              "uploaded_files", ("filename", "extracted_text")),
+    "email": ("SANGAM_EMAIL_FTS", False, "email_messages_fts",
+              "email_messages",
+              ("subject", "sender", "sender_name", "snippet",
+               "body_text")),
+}
+_fts_ready = {"chat": False, "files": False, "email": False}
+_chat_fts_ready = False  # kept in sync; older tests poke this name
+# P16-LEFTOVERS: Settings-toggle opt-in per surface, refreshed from
+# the saved settings blobs by ensure_perf_indexes / apply_fts_settings
+# (search clauses read this cache, never the DB per query).
+_FTS_SETTINGS_KEYS = {"files": "filesFastSearch",
+                      "email": "emailFastSearch"}
+_fts_settings_optin = {"files": False, "email": False}
+
+
+def _fts_triggers(fts_table: str) -> tuple[str, str, str]:
+    return (f"trg_{fts_table}_ai", f"trg_{fts_table}_ad",
+            f"trg_{fts_table}_au")
+
+
+_FTS_TRIGGERS = _fts_triggers("messages_fts")
+
+
+def _fts_env_override(key: str) -> bool | None:
+    """Explicit env decision for a surface, or None when unset /
+    unrecognised (Settings decides). Chat has no toggle: its env
+    kill switch keeps the P13 shape (off-values disable)."""
+    env, _default_on, *_ = _FTS_SPECS[key]
+    value = os.environ.get(env, "").strip().lower()
+    if value in _FTS_ON:
+        return True
+    if value in _FTS_OFF:
+        return False
+    return None
+
+
+def _fts_enabled(key: str) -> bool:
+    _env, default_on, *_ = _FTS_SPECS[key]
+    override = _fts_env_override(key)
+    if override is not None:
+        return override
+    if default_on:
+        return True
+    return _fts_settings_optin.get(key, False)
+
+
+def fts_status(key: str) -> dict:
+    """Honest per-surface state for the Settings save response:
+    whether fast search is on, whether the index is actually built
+    in this process, and who decided (env override vs Settings)."""
+    return {
+        "enabled": _fts_enabled(key),
+        "ready": _fts_is_ready(key),
+        "source": "env" if _fts_env_override(key) is not None
+        else "settings",
+    }
+
+
+def _fts_is_ready(key: str) -> bool:
+    """True only after ensure_perf_indexes verified the FTS table in
+    this process; a search clause never references a table whose
+    existence startup has not confirmed."""
+    return _fts_ready[key] and _fts_enabled(key)
+
+
+def _set_fts_ready(key: str, value: bool) -> None:
+    global _chat_fts_ready
+    _fts_ready[key] = value
+    if key == "chat":
+        _chat_fts_ready = value
+
+
+def chat_fts_enabled() -> bool:
+    return _fts_enabled("chat")
+
+
+def chat_fts_ready() -> bool:
+    return _fts_is_ready("chat")
+
+
+def _set_chat_fts_ready(value: bool) -> None:
+    _set_fts_ready("chat", value)
+
+
+def files_fts_enabled() -> bool:
+    return _fts_enabled("files")
+
+
+def files_fts_ready() -> bool:
+    return _fts_is_ready("files")
+
+
+def _set_files_fts_ready(value: bool) -> None:
+    _set_fts_ready("files", value)
+
+
+def email_fts_enabled() -> bool:
+    return _fts_enabled("email")
+
+
+def email_fts_ready() -> bool:
+    return _fts_is_ready("email")
+
+
+def _set_email_fts_ready(value: bool) -> None:
+    _set_fts_ready("email", value)
+
+
+async def _ensure_one_fts(conn: Any, key: str) -> None:
+    """Create/backfill one derived FTS index, or drop it when off.
+
+    Best effort: any failure (SQLite without FTS5, source table not
+    created yet in a partial test database) leaves that surface on
+    the LIKE path and never breaks startup or the other surfaces.
+    """
+    from sqlalchemy import text
+
+    _env, _default, fts, source, columns = _FTS_SPECS[key]
+    triggers = _fts_triggers(fts)
+    if not _fts_enabled(key):
+        try:
+            for trigger in triggers:
+                await conn.execute(text(f"DROP TRIGGER IF EXISTS {trigger}"))
+            await conn.execute(text(f"DROP TABLE IF EXISTS {fts}"))
+        except Exception:
+            pass
+        _set_fts_ready(key, False)
+        return
+    cols = ", ".join(columns)
+    new_vals = ", ".join(f"new.{c}" for c in columns)
+    old_vals = ", ".join(f"old.{c}" for c in columns)
+    savepoint = f"sangam_{key}_fts"
+    try:
+        await conn.execute(text(f"SAVEPOINT {savepoint}"))
+        existing = {row[0] for row in (await conn.execute(text(
+            f"SELECT name FROM sqlite_master WHERE name = '{fts}' "
+            f"OR name IN ('{triggers[0]}', '{triggers[1]}', "
+            f"'{triggers[2]}')"))).fetchall()}
+        if fts not in existing:
+            await conn.execute(text(
+                f"CREATE VIRTUAL TABLE {fts} USING fts5("
+                f"{cols}, content='{source}', content_rowid='rowid', "
+                "tokenize='trigram')"))
+        await conn.execute(text(
+            f"CREATE TRIGGER IF NOT EXISTS {triggers[0]} "
+            f"AFTER INSERT ON {source} BEGIN "
+            f"INSERT INTO {fts}(rowid, {cols}) "
+            f"VALUES (new.rowid, {new_vals}); END"))
+        await conn.execute(text(
+            f"CREATE TRIGGER IF NOT EXISTS {triggers[1]} "
+            f"AFTER DELETE ON {source} BEGIN "
+            f"INSERT INTO {fts}({fts}, rowid, {cols}) "
+            f"VALUES ('delete', old.rowid, {old_vals}); END"))
+        await conn.execute(text(
+            f"CREATE TRIGGER IF NOT EXISTS {triggers[2]} "
+            f"AFTER UPDATE OF {cols} ON {source} BEGIN "
+            f"INSERT INTO {fts}({fts}, rowid, {cols}) "
+            f"VALUES ('delete', old.rowid, {old_vals}); "
+            f"INSERT INTO {fts}(rowid, {cols}) "
+            f"VALUES (new.rowid, {new_vals}); END"))
+        if existing != {fts, *triggers}:
+            # New table, or triggers were missing (opt-in/kill switch
+            # was toggled, reset_db recreated the source): contents
+            # cannot be trusted to be in sync, so rebuild.
+            await conn.execute(text(
+                f"INSERT INTO {fts}({fts}) VALUES ('rebuild')"))
+        await conn.execute(text(f"RELEASE {savepoint}"))
+        _set_fts_ready(key, True)
+    except Exception:
+        try:
+            await conn.execute(text(f"ROLLBACK TO {savepoint}"))
+            await conn.execute(text(f"RELEASE {savepoint}"))
+        except Exception:
+            pass
+        _set_fts_ready(key, False)
+
+
+async def _refresh_fts_settings_optin(conn: Any) -> None:
+    """Re-read the Settings toggles from every saved settings blob.
+
+    Any account opting in turns the (installation-wide) index on;
+    it turns off only when no account wants it. A missing
+    user_preferences table (partial test DB) or corrupt blob simply
+    means no opt-in from that row — never a startup failure.
+    """
+    import json
+
+    from sqlalchemy import text
+
+    optin = dict.fromkeys(_FTS_SETTINGS_KEYS, False)
+    try:
+        rows = (await conn.execute(text(
+            "SELECT settings_json FROM user_preferences"))).fetchall()
+    except Exception:
+        rows = []
+    for (raw,) in rows:
+        try:
+            blob = json.loads(raw) if raw else {}
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(blob, dict):
+            continue
+        for key, setting in _FTS_SETTINGS_KEYS.items():
+            if blob.get(setting) is True:
+                optin[key] = True
+    _fts_settings_optin.update(optin)
+
+
+async def apply_fts_settings() -> dict:
+    """Apply the saved fast-search toggles now (Settings save path).
+
+    Builds/drops each files/email index to match the effective
+    decision (env override wins) and returns the honest status per
+    surface. Synchronous on purpose: the toggle takes effect before
+    the save answers, so it never claims a speed-up that is not
+    there (a large library takes a few seconds to index once).
+    """
+    async with engine.begin() as conn:
+        await _refresh_fts_settings_optin(conn)
+        for key in _FTS_SETTINGS_KEYS:
+            await _ensure_one_fts(conn, key)
+    return {key: fts_status(key) for key in _FTS_SETTINGS_KEYS}
+
+
+async def ensure_perf_indexes(conn: Any) -> None:
+    """Idempotently bring the perf indexes to their current shape.
+
+    Runs inside the init_db transaction on every startup: upgrades a
+    pre-P13 two-column history index in place, creates the chat-list
+    index and the P15 email folder-count covering index, and
+    creates/backfills each enabled trigram FTS index (chat by
+    default; files/email only when opted in — see above). Best
+    effort: an FTS failure leaves that search on the LIKE path,
+    never breaks startup. A mocked connection (health-check tests)
+    is tolerated the same way.
+    """
+    from sqlalchemy import text
+
+    from .models import chat_list_index, message_history_index
+
+    try:
+        cols = [row[2] for row in (await conn.execute(
+            text("PRAGMA index_info(ix_messages_chat_history)"))).fetchall()]
+    except Exception:
+        return
+    try:
+        cols = list(cols)
+    except Exception:
+        return
+    if cols and cols != ["chat_id", "created_at", "id"]:
+        await conn.execute(text("DROP INDEX ix_messages_chat_history"))
+    await conn.execute(CreateIndex(message_history_index, if_not_exists=True))
+    await conn.execute(CreateIndex(chat_list_index, if_not_exists=True))
+    # P15-PERF: folder counts (count + unread per folder) as a
+    # covering-index GROUP BY instead of scanning every mail row in
+    # Python: seeded 20,000 emails 77 -> ~5 ms CPU for 0.35 MB disk.
+    # Guarded: partial test databases may not have email_messages.
+    try:
+        has_email = (await conn.execute(text(
+            "SELECT 1 FROM sqlite_master WHERE type='table' "
+            "AND name='email_messages'"))).fetchone()
+        if has_email:
+            await conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS "
+                "ix_email_messages_user_folder_seen "
+                "ON email_messages (user_id, folder, seen)"))
+    except Exception:
+        pass
+    # P19-AUTO-AGENT: workflow idempotency / live-resume partial
+    # unique indexes (models.WorkflowRun.__table_args__) for
+    # databases created before they existed. Each is guarded in a
+    # savepoint: a legacy database that already holds duplicate
+    # eligible rows keeps starting (check-then-insert remains the
+    # fallback there) instead of failing startup on history it
+    # cannot rewrite.
+    for _ddl in (
+        "CREATE UNIQUE INDEX IF NOT EXISTS "
+        "ix_workflow_runs_idempotency_unique "
+        "ON workflow_runs (workflow_id, idempotency_key) "
+        "WHERE idempotency_key IS NOT NULL "
+        "AND idempotency_key <> '' "
+        "AND idempotency_key NOT LIKE 'sangam-resume-scope:%' "
+        "AND status IN ('pending', 'running', 'paused', "
+        "'awaiting_input', 'succeeded', 'succeeded_with_errors', "
+        "'failed')",
+        "CREATE UNIQUE INDEX IF NOT EXISTS "
+        "ix_workflow_runs_live_resume_unique "
+        "ON workflow_runs (replay_of) "
+        "WHERE replay_of IS NOT NULL "
+        "AND idempotency_key LIKE 'sangam-resume-scope:%' "
+        "AND status IN ('pending', 'running', 'paused', "
+        "'awaiting_input')",
+    ):
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(_ddl))
+        except Exception:
+            pass
+    await _refresh_fts_settings_optin(conn)
+    for key in _FTS_SPECS:
+        await _ensure_one_fts(conn, key)
 
 async def init_db() -> None:
     """Create / upgrade tables on startup — the live schema path.
@@ -277,27 +802,81 @@ async def init_db() -> None:
     database needs its column here AND a new Alembic revision.
     """
     # Import models to register them with Base.metadata
-    from . import hook_monitor, phone_approval  # noqa: F401 — D-STAB6-5
-
     # These two modules define tables (hook_approvals,
     # phone_approval_tokens) but nothing imported them at startup, so
     # create_all never created them; deep_routes imported them lazily
     # inside handlers. Importing here registers them before create_all.
-    from .models import message_history_index
+    # Phase 3 P3-59: same trap for durable_conversations — the loop
+    # and the worker import it lazily inside functions, so it is
+    # registered here or the checkpoint table never exists.
+    from . import (  # noqa: F401 — D-STAB6-5
+        account_security,  # noqa: F401 — P7-2: PAT/TOTP tables registration
+        crew,
+        durable_conversations,  # noqa: F401
+        embedding_guard,  # noqa: F401 — P3-64: same lazy-import trap
+        backup_jobs,  # noqa: F401 — P3-74: backup_runs table registration
+        gotify,  # noqa: F401 — P3-66: same lazy-import trap (hook import)
+        notify_channels,  # noqa: F401 — P3-74: channel tables registration
+        hook_monitor,
+        phone_approval,
+        quality_loop,  # noqa: F401 — P3-63: same lazy-import trap as durable_conversations
+        run_file_snapshots,  # noqa: F401 — P4-E1: same lazy-import trap
+        run_memory,  # noqa: F401 — P3-64: same lazy-import trap
+        team_pipeline,  # noqa: F401 — P3-65: same lazy-import trap
+        typed_decisions,  # noqa: F401 — P3-68: same lazy-import trap
+        calendar_events, email_inbox,  # noqa: F401 — P7-8/P7-9 tables registration
+        budgets,  # noqa: F401 — P7-3: budget/ledger tables registration
+        distribution,  # noqa: F401 — P7-14: publish/embed/eval-loop tables
+        ledgers,  # noqa: F401 — P7-18: proof/egress/abstention tables
+        mcp_catalogue,  # noqa: F401 — P8-BIG-1: mcp_servers table registration
+        quick_notes, caldav_sync, telemetry_export,  # noqa: F401 — P8-GAP-2 tables
+        eval_suites, eval_depth,  # noqa: F401 — P8-EVAL-1/2: eval + trained_models tables
+        life_data, workflows, everyday,  # noqa: F401 — P8-LIFE-1 + P17 habits tables
+    )
+    from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _add_missing_columns(conn)
         await _rebuild_provider_keys_pk(conn)
-        await conn.execute(CreateIndex(message_history_index, if_not_exists=True))
+        await ensure_perf_indexes(conn)
 
 
 async def reset_db() -> None:
     """Drop and recreate all tables (for testing)."""
     # Import models to register them with Base.metadata
-    from . import hook_monitor, models, phone_approval  # noqa: F401 — D-STAB6-5
+    from . import (  # noqa: F401 — D-STAB6-5 + P3-59 (durable_conversations: same lazy-import trap as init_db)
+        account_security,  # noqa: F401 — P7-2: same trap as init_db
+        crew,
+        durable_conversations,
+        embedding_guard,
+        backup_jobs,  # P3-74: same trap as init_db
+        gotify,  # P3-66: same lazy-import trap as init_db
+        notify_channels,  # P3-74: same trap as init_db
+        hook_monitor,
+        models,
+        phone_approval,
+        quality_loop,  # P3-63: same trap as durable_conversations
+        run_file_snapshots,  # P4-E1: same trap as durable_conversations
+        run_memory,
+        team_pipeline,  # P3-65: same trap as durable_conversations
+        typed_decisions,  # P3-68: same trap as durable_conversations
+        calendar_events, email_inbox,  # noqa: F401 — P7-8/P7-9 tables registration
+        budgets,  # P7-3: same trap as init_db
+        distribution,  # P7-14: same trap as init_db
+        ledgers,  # P7-18: same trap as init_db
+        mcp_catalogue,  # P8-BIG-1: same trap as init_db
+        quick_notes, caldav_sync, telemetry_export,  # noqa: F401 — P8-GAP-2 tables
+        eval_suites, eval_depth,  # noqa: F401 — P8-EVAL-1/2: same trap as init_db
+        life_data, workflows, everyday,  # noqa: F401 — P8-LIFE-1/P17: same trap as init_db
+    )
+    from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+        # drop_all removes the FTS sync triggers with messages but not
+        # the derived FTS table; ensure rebuilds it against the fresh
+        # (empty) messages table instead of leaving stale candidates.
+        await ensure_perf_indexes(conn)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession]:
@@ -309,6 +888,13 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
 def reset_engine_for_testing():
     """Reset the engine for testing (creates new engine with current settings)."""
     global _engine
+    # The next engine may point at a different database; FTS existence
+    # was verified against the old one, so searches must fall back to
+    # LIKE until ensure_perf_indexes runs against the new database.
+    for key in _fts_ready:
+        _set_fts_ready(key, False)
+    for key in _fts_settings_optin:
+        _fts_settings_optin[key] = False
     if _engine is not None:
         import asyncio
         try:

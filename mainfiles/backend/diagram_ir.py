@@ -539,13 +539,13 @@ def _validate_typed(doc: dict) -> list[dict]:
                 keys = col.get("keys", [])
                 if not isinstance(keys, list) or any(k not in ("pk", "fk") for k in keys):
                     errs.append(_err("bad-keys",
-                                     f"column keys must be a subset of ['pk', 'fk']",
+                                     "column keys must be a subset of ['pk', 'fk']",
                                      f"{cpath}/keys", "Use keys: [] or ['pk'] or ['fk'] or ['pk','fk']."))
                 refs = col.get("references")
                 if refs is not None:
                     if not isinstance(refs, str) or "." not in refs:
                         errs.append(_err("bad-reference",
-                                         f"references must be 'table.column'",
+                                         "references must be 'table.column'",
                                          f"{cpath}/references",
                                          "Set references to e.g. 'orders.id'."))
                     elif "fk" not in (col.get("keys") or []):
@@ -659,6 +659,25 @@ def erd_junctions(doc: dict) -> list[str]:
 GRID = 4
 MAX_NODES = 60
 MAX_LABEL_CHARS = 60
+# D-P344-3 (playbook P-08, diagram-design): target density 4/10 — above
+# 9 nodes a diagram is *probably* two diagrams. An advisory, not a
+# validity failure: verify_layout's node budget stays MAX_NODES.
+DENSITY_TARGET_NODES = 9
+
+
+def diagram_density(nodes: list[dict]) -> dict | None:
+    """Density advisory for a diagram (D-P344-3). Returns None when the
+    node count is at or under the 9-node target; otherwise a dict with
+    the count, the target, and the suggested fix. Advisory only — it
+    never feeds ``verify_layout``'s findings, so a 10–60-node diagram
+    stays valid."""
+    count = len(nodes or [])
+    if count <= DENSITY_TARGET_NODES:
+        return None
+    return {"code": "density", "count": count, "target": DENSITY_TARGET_NODES,
+            "message": f"{count} nodes exceeds the {DENSITY_TARGET_NODES}-node "
+                       "density target (above 9 nodes, it is probably two diagrams)",
+            "supportedFixes": "Split the diagram or collapse detail nodes."}
 
 
 def _luminance(hex_color: str) -> float | None:
@@ -780,6 +799,16 @@ def verify_layout(nodes: list[dict], accent: str | None = None,
                                   f"{' and '.join(edges)}",
                                   "Move the node inside the canvas or enlarge the canvas."))
         rects.append(node)
+    if len(rects) > 200:
+        # P12-STRESS: pairwise overlap is quadratic and findings grow
+        # per pair; past 200 nodes the node-budget finding already
+        # fails verification, so say the overlap check was skipped
+        # instead of hanging / returning millions of findings.
+        findings.append(f("overlap-skipped",
+                          f"overlap check skipped for {len(rects)} nodes "
+                          "(pairwise check is capped at 200)",
+                          "Split the diagram, then re-verify."))
+        rects = []
     for i in range(len(rects)):
         for j in range(i + 1, len(rects)):
             a, b = rects[i], rects[j]

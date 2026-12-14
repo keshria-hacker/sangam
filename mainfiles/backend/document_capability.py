@@ -10,7 +10,9 @@ fixture-verified only. Large documents are processed in bounded chunks
 """
 from __future__ import annotations
 
+import os
 import re
+from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -19,6 +21,30 @@ PROCESS_CHUNK_CHARS = 200_000
 MAX_SUMMARY_SENTENCES = 8
 MAX_COMPARE_ITEMS = 50
 MAX_FIELDS = 50
+# P18-PERF: char-level SequenceMatcher.ratio() is super-quadratic on
+# real text (measured 20 KB docs 0.88 s CPU, 100 KB docs >60 s), yet
+# the size cap allows 2M chars — comparing two ordinary long documents
+# hung the request. Small pairs keep the exact char ratio; larger
+# pairs use word-3-gram Dice (linear, order-aware: an edited sentence
+# loses only its own shingles). SANGAM_DOC_COMPARE_EXACT=1 forces the
+# old exact path at any size (kill switch / A-B measurement).
+_EXACT_SIMILARITY_MAX_CHARS = 16_000
+# P19-PERF: a "sentence" with no sentence breaks (log dump, minified
+# text, heading lines) could be the whole 2M-char document. That made
+# summarize() recurse without shrinking (each chunk summarised to
+# itself — a hang), returned 190k-char "summaries", and produced
+# 637k-char synthesis answers. Sentence pieces are capped at a word
+# boundary (hard split for a single giant token); pieces stay verbatim
+# substrings modulo the whitespace normalisation _sentences already did.
+MAX_SENTENCE_CHARS = 2_000
+# Section-overlap exact scoring costs sum_w dfA(w)*dfB(w) increments;
+# above this budget the bounded candidate method is used and stated
+# (section_overlap_method), mirroring similarity_method. Measured:
+# 4,000 sections sharing common words = 7.67 s CPU exact.
+_OVERLAP_EXACT_WORK_BUDGET = 4_000_000
+_OVERLAP_RARE_DF = 32
+MAX_SECTION_OVERLAP_ROWS = 1_000
+MAX_KEY_FACTS_PER_KIND = 100
 
 _STOPWORDS = frozenset("""
 a an the and or but if then else for of to in on at by with from as is are was were be been
@@ -29,7 +55,11 @@ she we they them his her their our your my me him us
 
 _SUMMARY_LENGTHS = {"short": 3, "medium": 5, "long": 8}
 
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# Lookbehind anchors the match at the local-part run start (P17-PERF
+# redaction fix; this copy was missed): without it a long run with no
+# "@" backtracks quadratically (50k chars = 2.9 s). Same matches.
+_EMAIL_RE = re.compile(
+    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _DATE_RE = re.compile(
     r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}|"
     r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
@@ -63,10 +93,16 @@ def _sentences(text: str) -> list[str]:
         parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", paragraph)
         for part in parts:
             part = " ".join(part.split())
+            while len(part) > MAX_SENTENCE_CHARS:
+                cut = part.rfind(" ", 0, MAX_SENTENCE_CHARS)
+                if cut < MAX_SENTENCE_CHARS // 2:
+                    cut = MAX_SENTENCE_CHARS
+                out.append(part[:cut].strip())
+                part = part[cut:].strip()
             if part:
                 out.append(part)
     if not out and (text or "").strip():
-        out = [" ".join(text.split())]
+        out = [" ".join(text.split())[:MAX_SENTENCE_CHARS]]
     return out
 
 
@@ -125,20 +161,42 @@ def segment_document(path: Path, extension: str) -> list[dict]:
     """
     extension = extension.lower().lstrip(".")
     segments: list[dict] = []
+    # P19-PERF: this path bypassed document.py's guards entirely — a
+    # 10,000-page PDF or a zip-bomb DOCX was read whole, unbounded, on
+    # the request path. Same caps as extraction (1,000 pages, 2M
+    # chars, zip guard); over-cap is an honest refusal, not a hang/OOM.
+    total_chars = 0
+
+    def _add(page, title, body):
+        nonlocal total_chars
+        total_chars += len(body)
+        if total_chars > MAX_DOCUMENT_CHARS:
+            raise DocumentCapabilityError(
+                f"This file segments to more than {MAX_DOCUMENT_CHARS:,} "
+                "characters of text. Split it and try again.")
+        segments.append({"page": page, "section": title, "text": body})
+
     if extension == "pdf":
         from pypdf import PdfReader
 
+        from .document import MAX_PDF_PAGES
+
         reader = PdfReader(str(path))
-        for page_no, page in enumerate(reader.pages, start=1):
+        for page_no, page in enumerate(reader.pages[:MAX_PDF_PAGES], start=1):
             page_text = page.extract_text() or ""
             if not page_text.strip():
                 continue
             for section in split_sections(page_text):
-                segments.append({"page": page_no, "section": section["title"], "text": section["text"]})
+                _add(page_no, section["title"], section["text"])
         return segments
     if extension == "docx":
         from docx import Document as DocxDocument
 
+        from .document import _zip_guard
+
+        refusal = _zip_guard(path, extension)
+        if refusal:
+            raise DocumentCapabilityError(refusal)
         doc = DocxDocument(str(path))
         current_title = "Introduction"
         current_lines: list[str] = []
@@ -147,24 +205,24 @@ def segment_document(path: Path, extension: str) -> list[dict]:
             if style.startswith("Heading") and para.text.strip():
                 body = "\n".join(current_lines).strip()
                 if body:
-                    segments.append({"page": None, "section": current_title, "text": body})
+                    _add(None, current_title, body)
                 current_title = para.text.strip()
                 current_lines = []
             elif para.text.strip():
                 current_lines.append(para.text)
         body = "\n".join(current_lines).strip()
         if body:
-            segments.append({"page": None, "section": current_title, "text": body})
+            _add(None, current_title, body)
         for table in doc.tables:
             cells = [c.text for row in table.rows for c in row.cells if c.text]
             if cells:
-                segments.append({"page": None, "section": "Tables", "text": "\n".join(cells)})
+                _add(None, "Tables", "\n".join(cells))
         return segments
     from .document import extract_text
 
     text = extract_text(path, extension)
     for section in split_sections(text):
-        segments.append({"page": None, "section": section["title"], "text": section["text"]})
+        _add(None, section["title"], section["text"])
     return segments
 
 
@@ -232,10 +290,14 @@ def summarize(text: str, style: str = "medium", format: str = "paragraph") -> di
 def extract_entities(text: str) -> dict:
     """Deterministic entity scan: dates, emails, money, percentages."""
     def unique(pattern: re.Pattern[str]) -> list[str]:
+        # First-seen order, set membership (P18-PERF: the list scan was
+        # O(n^2) — 10k unique e-mails cost 0.73 s CPU).
         seen: list[str] = []
+        known: set[str] = set()
         for match in pattern.findall(text or ""):
             value = match if isinstance(match, str) else match[0]
-            if value not in seen:
+            if value not in known:
+                known.add(value)
                 seen.append(value)
         return seen
 
@@ -247,18 +309,24 @@ def extract_entities(text: str) -> dict:
     }
 
 
-def _field_value(field: dict, text: str) -> tuple[object, str | None]:
-    """Extract one schema field; returns (value, evidence excerpt)."""
+def _field_value(field: dict, text: str, lines: list[str],
+                 lowered: list[str],
+                 whole_match_cache: dict) -> tuple[object, str | None]:
+    """Extract one schema field; returns (value, evidence excerpt).
+
+    ``lines``/``lowered`` are precomputed once per document by the
+    caller (P19-PERF: splitting + lowercasing every line per field
+    cost 2.6 s CPU for 50 fields on a 1.8M-char document)."""
     name = field["name"]
     ftype = field["type"]
     label = name.replace("_", " ").lower()
     # Prefer lines that mention the field name, then fall back to the whole text.
-    lines = (text or "").splitlines()
-    anchored = "\n".join(line for line in lines if label in line.lower())
+    anchored = "\n".join(line for line, low in zip(lines, lowered, strict=True)
+                          if label in low)
     haystacks = [anchored, text] if anchored.strip() else [text]
     if ftype == "text":
-        for line in lines:
-            if label in line.lower():
+        for line, low in zip(lines, lowered, strict=True):
+            if label in low:
                 for sep in (":", "=", "—", "-"):
                     if sep in line:
                         value = line.split(sep, 1)[1].strip()
@@ -271,7 +339,15 @@ def _field_value(field: dict, text: str) -> tuple[object, str | None]:
     }
     pattern = patterns[ftype]
     for haystack in haystacks:
-        match = pattern.search(haystack)
+        if haystack is text:
+            # Whole-text first match per type is field-independent;
+            # cache it instead of rescanning 2M chars per field
+            # (50 same-type fields = 50 identical regex scans).
+            if ftype not in whole_match_cache:
+                whole_match_cache[ftype] = pattern.search(text)
+            match = whole_match_cache[ftype]
+        else:
+            match = pattern.search(haystack)
         if match:
             raw = match.group(0)
             if ftype == "number":
@@ -319,8 +395,12 @@ def extract_structured(text: str, schema: dict) -> dict:
     fields = validate_schema(schema)
     values: dict[str, object] = {}
     evidence: dict[str, str | None] = {}
+    lines = text.splitlines()
+    lowered = [line.lower() for line in lines]
+    whole_match_cache: dict = {}
     for field in fields:
-        value, excerpt = _field_value(field, text)
+        value, excerpt = _field_value(field, text, lines, lowered,
+                                      whole_match_cache)
         values[field["name"]] = value
         evidence[field["name"]] = excerpt
     return {
@@ -329,6 +409,160 @@ def extract_structured(text: str, schema: dict) -> dict:
         "found": sum(1 for value in values.values() if value is not None),
         "total": len(values),
     }
+
+
+def _similarity(text_a: str, text_b: str) -> tuple[float, str]:
+    """(similarity 0..1, method). Exact char ratio for small pairs;
+    word-3-gram Dice for large ones (see _EXACT_SIMILARITY_MAX_CHARS).
+    Identical large documents score 1.0 and disjoint ones ~0 either
+    way; the method is reported so the number is never misread as the
+    exact char ratio."""
+    if (len(text_a) + len(text_b) <= _EXACT_SIMILARITY_MAX_CHARS
+            or os.environ.get("SANGAM_DOC_COMPARE_EXACT") == "1"):
+        return round(SequenceMatcher(None, text_a, text_b).ratio(), 3), "exact"
+    def shingles(text: str) -> Counter:
+        words = _words(text)
+        if len(words) < 3:
+            return Counter(words)
+        return Counter(zip(words, words[1:], words[2:], strict=False))
+
+    counts_a, counts_b = shingles(text_a), shingles(text_b)
+    total = sum(counts_a.values()) + sum(counts_b.values())
+    if not total:
+        return 0.0, "word-shingles"
+    shared = sum((counts_a & counts_b).values())
+    return round(2 * shared / total, 3), "word-shingles"
+
+
+def _section_overlap(sections_a: list[dict], sections_b: list[dict]) -> tuple[list[dict], str]:
+    """Best Jaccard match in B for each A section; (rows, method).
+
+    Exact scoring via the inverted index costs sum_w dfA(w)*dfB(w)
+    increments — quadratic when thousands of sections share common
+    words but each has a unique word (memo misses; measured 4,000
+    sections / 258k chars = 7.67 s CPU, P19-PERF). Under the work
+    budget the exact P18 algorithm runs unchanged (identical rows,
+    first-max tie-breaking). Above it, candidates are B sections
+    sharing a rare word (df <= _OVERLAP_RARE_DF), an exact word-set
+    match, or a representative of each common-word group — scored
+    exactly, so reported overlaps are true Jaccards for the section
+    named; only the search is bounded, and the method says so.
+    """
+    words_a_sets = [set(_words(s["text"])) for s in sections_a]
+    words_b_sets = [set(_words(s["text"])) for s in sections_b]
+    df_b: Counter = Counter()
+    for words in words_b_sets:
+        df_b.update(words)
+    df_a: Counter = Counter()
+    for words in words_a_sets:
+        df_a.update(words)
+    work = sum(count * df_b.get(word, 0) for word, count in df_a.items())
+
+    def row(section, best):
+        return {"section": section["title"], "best_match": best["title"],
+                "overlap": best["overlap"]}
+
+    if work <= _OVERLAP_EXACT_WORK_BUDGET:
+        index_b: dict[str, list[int]] = {}
+        for idx, words_b in enumerate(words_b_sets):
+            for word in words_b:
+                index_b.setdefault(word, []).append(idx)
+        rows = []
+        best_by_word_set: dict[frozenset, dict] = {}
+        for section, words_a in zip(sections_a, words_a_sets, strict=True):
+            memo_key = frozenset(words_a)
+            best = best_by_word_set.get(memo_key)
+            if best is None:
+                shared_counts: Counter = Counter()
+                for word in words_a:
+                    shared_counts.update(index_b.get(word, ()))
+                best = {"title": None, "overlap": 0.0}
+                for idx in sorted(shared_counts):
+                    shared = shared_counts[idx]
+                    union_size = len(words_a) + len(words_b_sets[idx]) - shared
+                    jaccard = shared / union_size if union_size else 0.0
+                    if jaccard > best["overlap"]:
+                        best = {"title": sections_b[idx]["title"],
+                                "overlap": round(jaccard, 3)}
+                best_by_word_set[memo_key] = best
+            rows.append(row(section, best))
+        return rows, "exact"
+
+    common_vocab = {w for w, df in df_b.items() if df > _OVERLAP_RARE_DF}
+    rare_index: dict[str, list[int]] = {}
+    exact_match: dict[frozenset, int] = {}
+    group_of_b: list[int] = []
+    group_reps: list[int] = []
+    group_ids: dict[tuple, int] = {}
+    words_b_common: list[frozenset] = []
+    for idx, words_b in enumerate(words_b_sets):
+        for word in words_b:
+            if word not in common_vocab:
+                rare_index.setdefault(word, []).append(idx)
+        exact_match.setdefault(frozenset(words_b), idx)
+        common_part = frozenset(words_b & common_vocab)
+        words_b_common.append(common_part)
+        key = (common_part, len(words_b))
+        gid = group_ids.get(key)
+        if gid is None:
+            gid = len(group_reps)
+            group_ids[key] = gid
+            group_reps.append(idx)
+        group_of_b.append(gid)
+    reps = group_reps[:128]
+
+    rows = []
+    best_by_word_set = {}
+    for section, words_a in zip(sections_a, words_a_sets, strict=True):
+        memo_key = frozenset(words_a)
+        best = best_by_word_set.get(memo_key)
+        if best is None:
+            best = {"title": None, "overlap": 0.0}
+            words_a_common = words_a & common_vocab
+            common_shared_by_group: dict[int, int] = {}
+
+            def score(idx: int, shared_rare: int | None,
+                      words_a=words_a, words_a_common=words_a_common,
+                      cache=common_shared_by_group,
+                      best_overlap=best["overlap"]) -> dict | None:
+                gid = group_of_b[idx]
+                common_shared = cache.get(gid)
+                if common_shared is None:
+                    common_shared = len(words_a_common & words_b_common[idx])
+                    cache[gid] = common_shared
+                if shared_rare is None:
+                    shared = len(words_a & words_b_sets[idx])
+                else:
+                    shared = shared_rare + common_shared
+                union_size = len(words_a) + len(words_b_sets[idx]) - shared
+                jaccard = shared / union_size if union_size else 0.0
+                if jaccard > best_overlap:
+                    return {"title": sections_b[idx]["title"],
+                            "overlap": round(jaccard, 3)}
+                return None
+
+            exact_idx = exact_match.get(memo_key)
+            if exact_idx is not None and words_a:
+                best = {"title": sections_b[exact_idx]["title"], "overlap": 1.0}
+            else:
+                for idx in reps:
+                    best = score(idx, None, best_overlap=best["overlap"]) or best
+                rare_counts: Counter = Counter()
+                for word in words_a:
+                    if word not in common_vocab:
+                        rare_counts.update(rare_index.get(word, ()))
+                for idx, shared_rare in rare_counts.most_common():
+                    # Upper bound: even sharing every common word of the
+                    # smaller side cannot beat the current best.
+                    max_shared = shared_rare + min(
+                        len(words_a_common), len(words_b_common[idx]))
+                    max_union = len(words_a) + len(words_b_sets[idx]) - max_shared
+                    if max_union and max_shared / max_union <= best["overlap"]:
+                        continue
+                    best = score(idx, shared_rare, best_overlap=best["overlap"]) or best
+            best_by_word_set[memo_key] = best
+        rows.append(row(section, best))
+    return rows, "bounded"
 
 
 def compare_documents(text_a: str, text_b: str, name_a: str = "A", name_b: str = "B") -> dict:
@@ -348,26 +582,20 @@ def compare_documents(text_a: str, text_b: str, name_a: str = "A", name_b: str =
     only_b = [by_lower_b[s] for s in sorted(set_b - set_a)]
     sections_a = split_sections(text_a)
     sections_b = split_sections(text_b)
-    section_overlap = []
-    for section in sections_a:
-        words_a = set(_words(section["text"]))
-        best = {"title": None, "overlap": 0.0}
-        for other in sections_b:
-            words_b = set(_words(other["text"]))
-            union = words_a | words_b
-            jaccard = len(words_a & words_b) / len(union) if union else 0.0
-            if jaccard > best["overlap"]:
-                best = {"title": other["title"], "overlap": round(jaccard, 3)}
-        section_overlap.append({"section": section["title"], "best_match": best["title"], "overlap": best["overlap"]})
+    overlap_rows, overlap_method = _section_overlap(sections_a, sections_b)
+    similarity, similarity_method = _similarity(text_a, text_b)
     return {
-        "similarity": round(SequenceMatcher(None, text_a, text_b).ratio(), 3),
+        "similarity": similarity,
+        "similarity_method": similarity_method,
         "common_sentences": common[:MAX_COMPARE_ITEMS],
         "only_in_a": only_a[:MAX_COMPARE_ITEMS],
         "only_in_b": only_b[:MAX_COMPARE_ITEMS],
         "common_count": len(common),
         "only_in_a_count": len(only_a),
         "only_in_b_count": len(only_b),
-        "section_overlap": section_overlap,
+        "section_overlap": overlap_rows[:MAX_SECTION_OVERLAP_ROWS],
+        "section_overlap_count": len(overlap_rows),
+        "section_overlap_method": overlap_method,
         "names": {"a": name_a, "b": name_b},
     }
 
@@ -393,11 +621,28 @@ def build_report(title: str, documents: list[dict]) -> dict:
         sections.append({
             "name": doc.get("name", "Document"),
             "summary": summary["summary"],
-            "key_facts": entities,
+            # P19-PERF: key facts were unbounded (50k e-mails rode the
+            # response whole). Cap per kind, keep the true counts.
+            "key_facts": {kind: values[:MAX_KEY_FACTS_PER_KIND]
+                          for kind, values in entities.items()},
+            "key_fact_counts": {kind: len(values)
+                                for kind, values in entities.items()},
             "source_sections": summary["sections"],
         })
-    combined = "\n\n".join(doc["text"] for doc in documents)
-    executive = summarize(combined, "short", "paragraph")["summary"] if len(documents) > 1 else sections[0]["summary"]
+    if len(documents) == 1:
+        executive = sections[0]["summary"]
+    else:
+        combined = "\n\n".join(doc["text"] for doc in documents)
+        if len(combined) <= MAX_DOCUMENT_CHARS:
+            executive = summarize(combined, "short", "paragraph")["summary"]
+        else:
+            # P19-PERF: two valid 1.8M-char documents were refused here
+            # because the raw concatenation exceeded the per-document
+            # cap. Summarise the per-document summaries instead (also
+            # avoids re-reading tens of MB on a weak laptop).
+            executive = summarize(
+                "\n\n".join(section["summary"] for section in sections),
+                "short", "paragraph")["summary"]
     lines = [f"# {title.strip()}", "", "## Executive summary", "", executive, ""]
     comparison = None
     if len(documents) >= 2:
@@ -425,8 +670,9 @@ def build_report(title: str, documents: list[dict]) -> dict:
             "sections": sections, "comparison": comparison}
 
 
-def _section_for_sentence(text: str, sentence: str) -> str | None:
-    for section in split_sections(text):
+def _section_for_sentence(text: str, sentence: str,
+                          sections: list[dict] | None = None) -> str | None:
+    for section in (sections if sections is not None else split_sections(text)):
         if sentence in section["text"]:
             return section["title"]
     return None
@@ -454,6 +700,9 @@ def synthesize_across_files(files: list[dict], question: str) -> dict:
         name = file.get("name", "Document")
         if not text.strip():
             continue
+        # P19-PERF: synthesis had no size cap at all (a 5M-char file
+        # was accepted; the route's file_id path skipped the cap too).
+        _check_size(text)
         scored = []
         for sentence in _sentences(text):
             overlap = len(query_words & set(_words(sentence)))
@@ -464,10 +713,12 @@ def synthesize_across_files(files: list[dict], question: str) -> dict:
         if top:
             covered += 1
             answer_parts.extend(top)
+            # Split sections once per file, not once per citation.
+            sections = split_sections(text)
             for sentence in top:
                 citations.append({
                     "file": name,
-                    "section": _section_for_sentence(text, sentence),
+                    "section": _section_for_sentence(text, sentence, sections),
                     "excerpt": sentence,
                 })
     if not citations:

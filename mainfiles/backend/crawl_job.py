@@ -33,20 +33,25 @@ has no ``links`` action yet — that driver extension is logged for
 the parent rather than faked here. Approval gating lives in the
 route (``approved: true`` required), not in this module.
 """
+
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import uuid
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, select
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from backend.research.pipeline_upgrade import extract_schema as _extract_schema
+
 from .database import Base
+from .http_client import async_client  # P9-PERF: shared SSL context
 
 DEFAULT_MAX_DEPTH = 2
 DEFAULT_MAX_PAGES = 20
@@ -76,9 +81,24 @@ def is_crawl_cancelled(job_id: str) -> bool:
 def clear_crawl_cancel(job_id: str) -> None:
     _CANCELLED_CRAWL_JOBS.discard(job_id)
 
+
 _SKIP_EXTENSIONS = (
-    ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".pdf", ".zip",
-    ".gz", ".mp4", ".mp3", ".woff", ".woff2", ".ttf", ".css", ".js",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".svg",
+    ".ico",
+    ".pdf",
+    ".zip",
+    ".gz",
+    ".mp4",
+    ".mp3",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".css",
+    ".js",
 )
 
 
@@ -121,24 +141,89 @@ class CrawlPage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
+class CrawlResumeState(Base):
+    """P3-8: persisted crawl frontier for one crawl job. A NEW table
+    (mirrored by Alembic revision ``eb6226b27b00`` — see
+    ResearchRunLedger). When a crawl ends cancelled or
+    page-budget-exhausted with frontier left, the route saves the
+    state here; a resume re-runs the SAME job row from the saved
+    frontier instead of restarting, and no page is re-fetched (the
+    visited set is restored)."""
+
+    __tablename__ = "crawl_resume_states"
+
+    job_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    frontier_json: Mapped[str] = mapped_column(Text, default="[]")
+    visited_json: Mapped[str] = mapped_column(Text, default="[]")
+    pages_json: Mapped[str] = mapped_column(Text, default="[]")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+async def save_crawl_resume_state(db: AsyncSession, job_id: str, user_id: str, state: dict) -> None:
+    """Persist a ``run_crawl`` resume state for a job."""
+    row = await db.get(CrawlResumeState, job_id)
+    if row is None:
+        row = CrawlResumeState(job_id=job_id, user_id=user_id)
+        db.add(row)
+    row.frontier_json = json.dumps(state.get("frontier", []))
+    row.visited_json = json.dumps(state.get("visited", []))
+    row.pages_json = json.dumps(state.get("pages", []))
+    row.updated_at = _now()
+    await db.commit()
+
+
+async def load_crawl_resume_state(db: AsyncSession, job_id: str) -> dict | None:
+    """Load a saved resume state, or None when there is none."""
+    row = await db.get(CrawlResumeState, job_id)
+    if row is None:
+        return None
+    return {
+        "frontier": json.loads(row.frontier_json or "[]"),
+        "visited": json.loads(row.visited_json or "[]"),
+        "pages": json.loads(row.pages_json or "[]"),
+    }
+
+
+async def clear_crawl_resume_state(db: AsyncSession, job_id: str) -> None:
+    row = await db.get(CrawlResumeState, job_id)
+    if row is not None:
+        await db.delete(row)
+        await db.commit()
+
+
 def crawl_job_out(row: CrawlJob) -> dict:
-    return {"id": row.id, "seed_url": row.seed_url, "max_depth": row.max_depth,
-            "max_pages": row.max_pages, "status": row.status,
-            "pages_indexed": row.pages_indexed, "error": row.error,
-            "created_at": row.created_at.isoformat() if row.created_at else None}
+    return {
+        "id": row.id,
+        "seed_url": row.seed_url,
+        "max_depth": row.max_depth,
+        "max_pages": row.max_pages,
+        "status": row.status,
+        "pages_indexed": row.pages_indexed,
+        "error": row.error,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
 
 
 def crawl_page_out(row: CrawlPage) -> dict:
-    return {"id": row.id, "job_id": row.job_id, "url": row.url,
-            "parent_url": row.parent_url, "depth": row.depth,
-            "file_id": row.file_id, "title": row.title,
-            "created_at": row.created_at.isoformat() if row.created_at else None}
+    return {
+        "id": row.id,
+        "job_id": row.job_id,
+        "url": row.url,
+        "parent_url": row.parent_url,
+        "depth": row.depth,
+        "file_id": row.file_id,
+        "title": row.title,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
 
 
 # ---------------------------------------------------------------- scoring
 
-def score_url(url: str, keywords: list[str], depth: int,
-              optimal_depth: int = OPTIMAL_DEPTH) -> float:
+
+def score_url(
+    url: str, keywords: list[str], depth: int, optimal_depth: int = OPTIMAL_DEPTH
+) -> float:
     """Keyword relevance + path-depth score (the crawl toolkit's two scorers,
     reduced). Keyword hits count in the path/query tokens; depth
     scores 1.0 at the optimal depth and decays linearly away from
@@ -172,6 +257,7 @@ def url_allowed_by_filters(url: str, seed_host: str, include_external: bool) -> 
 
 
 # ---------------------------------------------------------------- robots
+
 
 def robots_allowed(robots_txt: str | None, path: str, agent: str = "Sangam") -> bool:
     """robots.txt check: the most specific matching group's rules
@@ -219,6 +305,7 @@ def robots_allowed(robots_txt: str | None, path: str, agent: str = "Sangam") -> 
 
 # ---------------------------------------------------------------- links
 
+
 class _LinkParser(HTMLParser):
     def __init__(self, base_url: str) -> None:
         super().__init__()
@@ -254,8 +341,10 @@ def parse_links(html: str, base_url: str) -> tuple[list[str], str]:
 
 # ---------------------------------------------------------------- fetchers
 
-async def fetch_page_http(
-    url: str, robots_cache: dict[str, str | None] | None = None,
+
+async def fetch_page_http(  # noqa: PLR0915 — one linear fetch pipeline
+    url: str,
+    robots_cache: dict[str, str | None] | None = None,
     allow_local: bool = False,
 ) -> dict | None:
     """Static fetch: SSRF validation (or scheme/host check when
@@ -276,47 +365,72 @@ async def fetch_page_http(
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return None
+    target = None
     if not allow_local:
-        from .ingest_url import validate_url
+        from .ingest_url import resolve_url  # noqa: PLC0415
 
         try:
-            validate_url(url)
+            # P15-STRESS: resolve once, pin robots + page fetches to
+            # the validated addresses (no rebinding window).
+            target = resolve_url(url)
         except IngestUrlError:
             return None
-    host = parsed.hostname
     netloc = parsed.netloc
+
+    from contextlib import asynccontextmanager  # noqa: PLC0415
+    from dataclasses import replace as _replace  # noqa: PLC0415
+
+    @asynccontextmanager
+    async def _stream(fetch_url, timeout):
+        if target is not None:
+            from .ingest_url import pinned_stream  # noqa: PLC0415
+
+            async with pinned_stream(
+                    _replace(target, url=fetch_url), "GET",
+                    headers={"User-Agent": USER_AGENT},
+                    timeout=timeout) as resp:
+                yield resp
+        else:
+            async with async_client(
+                    timeout=timeout, follow_redirects=False) as client, \
+                    client.stream(
+                        "GET", fetch_url,
+                        headers={"User-Agent": USER_AGENT}) as resp:
+                yield resp
     robots_cache = robots_cache if robots_cache is not None else {}
     if netloc not in robots_cache:
         robots_txt = None
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(8.0, connect=5.0), follow_redirects=False,
-            ) as client:
-                resp = await client.get(
+            from .ingest_url import BodyTooLarge, read_capped
+
+            async with _stream(
                     f"{parsed.scheme}://{netloc}/robots.txt",
-                    headers={"User-Agent": USER_AGENT})
+                    httpx.Timeout(8.0, connect=5.0)) as resp:
                 if resp.status_code == 200:
-                    robots_txt = resp.text
+                    try:
+                        robots_txt = (await read_capped(resp, 512_000)).decode(
+                            "utf-8", errors="replace")
+                    except BodyTooLarge:
+                        robots_txt = None
         except Exception:  # noqa: BLE001 — robots fetch failure = allowed
             robots_txt = None
         robots_cache[netloc] = robots_txt
     if not robots_allowed(robots_cache.get(netloc), parsed.path or "/"):
         return None
+    from .ingest_url import BodyTooLarge, read_capped
+
     try:
-        async with httpx.AsyncClient(
-            timeout=http_fetch_timeout(),
-            follow_redirects=False,
-        ) as client:
-            resp = await client.get(url, headers={"User-Agent": USER_AGENT})
+        async with _stream(url, http_fetch_timeout()) as resp:
+            if resp.status_code != 200:
+                return None
+            content_type = (resp.headers.get("content-type") or "").lower()
+            if "text/html" not in content_type and "text/plain" not in content_type:
+                return None
+            try:
+                body = await read_capped(resp, MAX_BODY_BYTES)
+            except BodyTooLarge:
+                return None
     except Exception:  # noqa: BLE001 — one bad page never kills the crawl
-        return None
-    if resp.status_code != 200:
-        return None
-    content_type = (resp.headers.get("content-type") or "").lower()
-    if "text/html" not in content_type and "text/plain" not in content_type:
-        return None
-    body = resp.content[: MAX_BODY_BYTES + 1]
-    if len(body) > MAX_BODY_BYTES:
         return None
     if "text/html" in content_type:
         raw = body.decode("utf-8", errors="replace")
@@ -325,9 +439,12 @@ async def fetch_page_http(
     else:
         text = body.decode("utf-8", errors="replace").strip()
         links, title = [], ""
+        raw = text
     if not text:
         return None
-    return {"url": url, "text": text, "links": links, "title": title}
+    # P3-8: the raw HTML rides along so schema extraction (CSS/XPath)
+    # can run over the page, not just the stripped text.
+    return {"url": url, "text": text, "links": links, "title": title, "html": raw}
 
 
 def browser_fetcher(robots_cache: dict | None = None, profile_dir=None):
@@ -347,8 +464,7 @@ def browser_fetcher(robots_cache: dict | None = None, profile_dir=None):
             result = await asyncio.to_thread(
                 run_browser_actions,
                 "automation",
-                [{"action": "navigate", "url": page_url},
-                 {"action": "extract"}],
+                [{"action": "navigate", "url": page_url}, {"action": "extract"}],
                 profile,
             )
             results = result.results
@@ -361,10 +477,12 @@ def browser_fetcher(robots_cache: dict | None = None, profile_dir=None):
         static = await fetch_page_http(page_url, robots_cache=robots_cache)
         links = static["links"] if static else []
         return {"url": page_url, "text": text, "links": links, "title": ""}
+
     return _fetch
 
 
 # ---------------------------------------------------------------- BFS job
+
 
 async def run_crawl(
     seed_url: str,
@@ -376,6 +494,8 @@ async def run_crawl(
     indexer=None,
     validate_discovered: bool = True,
     should_stop=None,
+    resume_state: dict | None = None,
+    extract_schema: dict | None = None,
 ) -> dict:
     """BFS deep crawl. ``fetcher(url) -> page dict | None`` defaults
     to ``fetch_page_http``; ``indexer(url, text, parent_url, depth)
@@ -384,11 +504,22 @@ async def run_crawl(
     before each page fetch: when it first returns True the crawl
     stops, keeps the pages already fetched, and the summary carries
     ``cancelled: True``. Returns {seed_url, pages, indexed, errors,
-    cancelled} where each page carries
+    cancelled, resume_state} where each page carries
     url/parent_url/depth/file_id/title/chars. Frontier order per level
-    is score-descending, capped by the remaining page budget — the
-    crawl toolkit's top-by-score frontier rule."""
-    from .ingest_url import validate_url, IngestUrlError
+    is score-descending; each level fetches only its remaining page
+    budget, and the unvisited remainder stays on the frontier (it is
+    never truncated away — that is what makes resume possible).
+
+    P3-8: ``resume_state`` ({visited, frontier, pages} from a
+    previous run's summary) restores the visited set, the frontier
+    and the already-fetched pages, so an interrupted job resumes
+    instead of restarting — no page is re-fetched. The summary
+    always carries a ``resume_state`` for the caller to persist
+    (empty frontier when the crawl finished). ``extract_schema``
+    (a schema dict, see ``research.pipeline_upgrade.extract_schema``)
+    adds typed JSON extraction per page as ``page["extracted"]``,
+    alongside the Markdown/text output mode."""
+    from .ingest_url import IngestUrlError, validate_url
 
     keywords = keywords or []
     seed_host = (urlparse(seed_url).hostname or "").lower()
@@ -401,19 +532,42 @@ async def run_crawl(
             return await fetch_page_http(url, robots_cache=robots_cache)
 
         fetcher = _default_fetch
-    visited: set[str] = set()
-    frontier: list[tuple[str, str, int]] = [(seed_url, "", 0)]
-    pages: list[dict] = []
+    visited: set[str] = set(resume_state.get("visited") or []) if resume_state else set()
+    frontier: list[tuple[str, str, int]] = (
+        [
+            (str(item[0]), str(item[1]), int(item[2]))
+            for item in (resume_state.get("frontier") or [])
+        ]
+        if resume_state
+        else [(seed_url, "", 0)]
+    )
+    pages: list[dict] = [dict(p) for p in (resume_state.get("pages") or [])] if resume_state else []
     errors: list[str] = []
     cancelled = False
+    # P3-8: the frontier is the FULL remaining work, never truncated
+    # to the page budget — truncating it dropped unvisited URLs, so a
+    # cancelled or budget-exhausted crawl had nothing to resume from.
+    # Each level fetches only its budget slice; the rest stays on the
+    # frontier (same level first, then the next level's candidates —
+    # BFS order), and a cooperative stop puts the unprocessed slice
+    # of its level back too.
     while frontier and len(pages) < max_pages:
-        level = frontier
+        remaining = max_pages - len(pages)
+        level = frontier[:remaining]
+        rest = frontier[remaining:]
         frontier = []
         candidates: list[tuple[float, str, str, int]] = []
-        for url, parent_url, depth in level:
+        for idx, (url, parent_url, depth) in enumerate(level):
             if should_stop is not None and should_stop():
-                # Cooperative stop (SG-0429): keep fetched pages.
+                # Cooperative stop (SG-0429): keep fetched pages, and
+                # the unprocessed slice of this level plus everything
+                # discovered so far stays resumable.
                 cancelled = True
+                frontier = (
+                    [(u, pr, d) for (u, pr, d) in level[idx:] if u not in visited]
+                    + rest
+                    + [(link, parent, d) for _, link, parent, d in sorted(candidates, key=lambda c: c[0], reverse=True)]
+                )
                 break
             if url in visited or len(pages) >= max_pages:
                 continue
@@ -432,10 +586,22 @@ async def run_crawl(
                     file_id = indexer(url, text, parent_url, depth)
                 except Exception as exc:  # noqa: BLE001 — index failure noted
                     errors.append(f"{url}: index failed ({exc})")
-            pages.append({"url": url, "parent_url": parent_url, "depth": depth,
-                          "file_id": file_id or "", "title": page.get("title", ""),
-                          "chars": len(text), "text": text})
-            if depth < max_depth and len(pages) + len(frontier) < max_pages:
+            page_record = {
+                "url": url,
+                "parent_url": parent_url,
+                "depth": depth,
+                "file_id": file_id or "",
+                "title": page.get("title", ""),
+                "chars": len(text),
+                "text": text,
+            }
+            if extract_schema is not None:
+                # Schema extraction runs over the raw HTML when the
+                # fetcher supplies it, else over the page text
+                # (regex fields still work; CSS/XPath need HTML).
+                page_record["extracted"] = _extract_schema(page.get("html") or text, extract_schema)
+            pages.append(page_record)
+            if depth < max_depth:
                 for link in page.get("links", []):
                     if link in visited:
                         continue
@@ -451,13 +617,25 @@ async def run_crawl(
                                 validate_url(link)
                             except IngestUrlError:
                                 continue
-                    candidates.append(
-                        (score_url(link, keywords, depth + 1), link, url, depth + 1))
+                    candidates.append((score_url(link, keywords, depth + 1), link, url, depth + 1))
         if cancelled:
             break
         candidates.sort(key=lambda c: c[0], reverse=True)
-        remaining = max_pages - len(pages)
-        frontier = [(link, parent, d) for _, link, parent, d in candidates[:remaining]]
-    return {"seed_url": seed_url, "pages": pages,
-            "indexed": sum(1 for p in pages if p["file_id"]),
-            "errors": errors, "cancelled": cancelled}
+        frontier = rest + [(link, parent, d) for _, link, parent, d in candidates]
+    # P3-8: the resume state is always returned — the frontier as it
+    # stands (empty when the crawl finished or was cancelled with
+    # nothing left), the visited set, and the pages already fetched
+    # (without their text, so the state stays small and storable).
+    resume = {
+        "frontier": [[url, parent, depth] for url, parent, depth in frontier],
+        "visited": sorted(visited),
+        "pages": [{k: v for k, v in page.items() if k != "text"} for page in pages],
+    }
+    return {
+        "seed_url": seed_url,
+        "pages": pages,
+        "indexed": sum(1 for p in pages if p["file_id"]),
+        "errors": errors,
+        "cancelled": cancelled,
+        "resume_state": resume,
+    }

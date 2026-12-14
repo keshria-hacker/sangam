@@ -7,6 +7,10 @@ module should read `os.environ` directly — import `settings` from here instead
 """
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # lazy at runtime (see http_fetch_timeout)
+    import httpx
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,7 +31,7 @@ class Settings(BaseSettings):
     )
 
     # --- App ---
-    APP_NAME: str = "UniversalAI"
+    APP_NAME: str = "Sangam"
     DEPLOYMENT_UPDATE_VERSION: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+){2}$", max_length=24)
     ENV: str = "development"          # development | production
     DEBUG: bool = Field(default=False, validation_alias="APP_DEBUG")
@@ -50,6 +54,9 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_MB: int = 25
     ALLOWED_UPLOAD_EXTENSIONS: set[str] = {
         "pdf", "docx", "txt", "csv", "xlsx", "pptx", "json", "html", "xml",
+        # P20-OFFICE: OpenDocument files (LibreOffice et al.) extract
+        # with the stdlib zip/XML reader in document.py.
+        "odt", "ods", "odp",
         "py", "java", "js", "c", "cpp", "cs", "go", "rs", "php", "sql", "r", "md",
         # OPT-7 (D-OPT7-1): common images are Files too, with a rendered
         # viewer (GET /files/{id}/view). /api/media/upload stays the
@@ -87,11 +94,42 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_AUTO_START: bool = True
     LM_STUDIO_BASE_URL: str = "http://localhost:1234/v1"
+    # P3-76 (D-P3-76-2): Cookbook serve actions probe this vLLM
+    # OpenAI-compatible server; honest unavailable when silent.
     VLLM_BASE_URL: str = "http://localhost:8001/v1"
+    # P7-16: expanded local-engine detection. Defaults are each
+    # engine's documented local port; llama.cpp/LocalAI/MLX share
+    # 8080 and are told apart by fingerprint endpoints, not by port.
+    # MLX is None unless explicitly configured (Apple Silicon only;
+    # the detector probes its default there). No engine is bundled
+    # or installed by Sangam — these only point at user-run servers.
+    LLAMA_CPP_BASE_URL: str = "http://localhost:8080/v1"
+    JAN_BASE_URL: str = "http://localhost:1337/v1"
+    GPT4ALL_BASE_URL: str = "http://localhost:4891/v1"
+    KOBOLDCPP_BASE_URL: str = "http://localhost:5001/v1"
+    TEXT_GEN_WEBUI_BASE_URL: str = "http://localhost:5000/v1"
+    LOCALAI_BASE_URL: str = "http://localhost:8080/v1"
+    MLX_BASE_URL: str | None = None
+    # P8-MISC-1: Docker Model Runner (OpenAI-compatible, host port
+    # 12434 under /engines/v1). Detection only; Sangam never starts
+    # Docker or pulls a model through it silently.
+    DOCKER_MODEL_RUNNER_BASE_URL: str = "http://localhost:12434/engines/v1"
+    # P7-16: llama.cpp serve lifecycle + fit-checked HF GGUF downloads.
+    LLAMA_CPP_BINARY: str | None = None  # else llama-server on PATH
+    LOCAL_MODELS_DIR: Path = BASE_DIR / "models"
+    HF_BASE_URL: str = "https://huggingface.co"
+    HF_TOKEN: str | None = None  # optional, for gated repos; never returned
 
     # --- OpenAI-compatible custom providers ---
     GATEWAY_API_KEY: str | None = None
     GATEWAY_BASE_URL: str = "http://localhost:20128/v1"
+    # P8-EXT-1 Azure OpenAI: the resource endpoint is operator-level
+    # (like the gateway base URL); the key can be env or per-account
+    # in Settings. Models are the resource's deployments, discovered
+    # live — a deployment name is the model name.
+    AZURE_OPENAI_ENDPOINT: str | None = None
+    AZURE_OPENAI_API_KEY: str | None = None
+    AZURE_OPENAI_API_VERSION: str = "2024-10-21"
 
     # --- Redis (optional — used for distributed rate limiting) ---
     REDIS_URL: str | None = Field(
@@ -101,11 +139,15 @@ class Settings(BaseSettings):
 
     # --- Web search (optional) ---
     # Free, key-less search via DuckDuckGo works out of the box. Set a provider
-    # key to upgrade quality: WEB_SEARCH_PROVIDER = "tavily"|"brave" and the
+    # key to upgrade quality: WEB_SEARCH_PROVIDER =
+    # "tavily"|"brave"|"exa"|"serper"|"searxng" and the
     # matching WEB_SEARCH_API_KEY. Leave blank to use the built-in fallback.
     WEB_SEARCH_PROVIDER: str | None = None
     WEB_SEARCH_API_KEY: str | None = None
     WEB_SEARCH_MAX_RESULTS: int = 5
+    # P3-76 (#82): self-hosted SearxNG instance for web/image/video
+    # search when WEB_SEARCH_PROVIDER=searxng; unset = honest error.
+    SEARXNG_BASE_URL: str | None = None
 
     # --- Feature flags (foundation for upcoming integrations) ---
     # Each flag gates a capability end-to-end (backend + UI). Override via env,
@@ -137,6 +179,11 @@ class Settings(BaseSettings):
     VOICE_OPENAI_API_KEY: str | None = None
     VOICE_OPENAI_TTS_MODEL: str = "tts-1"
     VOICE_OPENAI_STT_MODEL: str = "whisper-1"
+    # Local speech engine (P3-9, VoiceStudio local-API shape): base URL
+    # of a separately-run local engine (e.g. VoiceStudio's local API).
+    # Operator-set; the per-account `voiceEngineBaseUrl` setting wins
+    # when set. Empty means no local engine is configured.
+    VOICE_LOCAL_ENGINE_URL: str | None = None
     VOICE_KOKORO_VOICE: str = "af_heart"   # default kokoro voice id
     VOICE_WHISPER_MODEL: str = "tiny"       # faster-whisper model size
     VOICE_MAX_TTS_CHARS: int = 2000         # per-request TTS cap
@@ -156,6 +203,37 @@ class Settings(BaseSettings):
     )
     IMAGE_MAX_IMAGES: int = 2                   # per-request cap
     IMAGE_DEFAULT_SIZE: str = "1024x1024"
+    # P8-MISC-1: local image servers the user already runs. Empty =
+    # not configured (honest unavailable, never probed-and-claimed).
+    # IMAGE_GEN_ENGINE may also be "comfyui" or "a1111".
+    IMAGE_COMFYUI_URL: str | None = None        # e.g. http://127.0.0.1:8188
+    IMAGE_COMFYUI_CHECKPOINT: str | None = None  # else first listed checkpoint
+    IMAGE_A1111_URL: str | None = None          # e.g. http://127.0.0.1:7860
+    IMAGE_DEFAULT_STEPS: int = 20
+    IMAGE_EDIT_ENGINE: str | None = None        # defaults to IMAGE_GEN_ENGINE
+    # P8-MISC-1 code-execution admin (C28): Run button enable +
+    # timeout + engine. "sandbox" is Sangam's own Python sandbox;
+    # "jupyter" only drives a Jupyter server the user configured
+    # (URL + token); unset Jupyter = honest unavailable.
+    CODE_EXECUTION_ENABLED: bool = True
+    CODE_EXECUTION_ENGINE: str = "sandbox"      # sandbox | jupyter
+    CODE_EXECUTION_TIMEOUT_S: int = 10
+    JUPYTER_BASE_URL: str | None = None
+    JUPYTER_TOKEN: str | None = None            # never returned
+
+    # --- Video / music generation (P8-MEDIA-1 provider adapters) ---
+    # Sangam bundles no video/music model. Video speaks the
+    # OpenAI-compatible Videos shape; music speaks the adapter
+    # contract in backend/media_gen.py (no default provider invented,
+    # so MUSIC_GEN_BASE_URL starts empty = honestly unavailable).
+    # Users may instead enter their own key per job in the Studio;
+    # per-job keys are never stored.
+    VIDEO_GEN_BASE_URL: str = "https://api.openai.com"
+    VIDEO_GEN_API_KEY: str | None = None
+    VIDEO_GEN_MODEL: str = "sora-2"
+    MUSIC_GEN_BASE_URL: str | None = None
+    MUSIC_GEN_API_KEY: str | None = None
+    MUSIC_GEN_MODEL: str = ""
 
     # --- API ---
     API_VERSION: str = "v1"

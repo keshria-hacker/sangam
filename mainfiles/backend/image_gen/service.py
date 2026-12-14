@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 
+from ..artifact_recipe import build_image_recipe
 from ..config import settings
 from ..schemas import MediaAttachment
 from .engines import (
@@ -89,8 +90,21 @@ def generate_images(
     wildcard_words: dict[str, list[str]] | None = None,
     *,
     owner_id: str | None = None,
+    source_run_id: str | None = None,
+    source_media_id: str | None = None,
 ) -> list[MediaAttachment]:
     """Generate n images; returns saved media attachments. Raises ImageGenError.
+
+    P3-36: every attachment this saves carries its generation recipe
+    (raw prompt, engine/model, seed, parameters, source run / source
+    media) in ``MediaAttachment.recipe`` and in the disk sidecar — this
+    is the single capture point, so the chat tool, the image route,
+    media jobs and the media pipeline all record the recipe without
+    each caller repeating it. ``source_run_id`` is the media job /
+    pipeline run that asked for the generation (None = unknown);
+    ``source_media_id`` links a re-run / vary back to the artifact it
+    was derived from. Anything the caller did not supply stays
+    unknown in the recipe, never invented.
 
     local diffusion controls (Wave-2): ``controls`` may be a PromptControls or a
     plain dict with its fields. Preprocessing order is local diffusion order:
@@ -187,10 +201,37 @@ def generate_images(
         raise ImageGenError(f"Image generation failed: {exc}") from exc
 
     attachments: list[MediaAttachment] = []
+    # P3-36: the recipe is built from the call's own inputs (raw
+    # prompt, resolved engine, normalised controls) and saved with
+    # every attachment, so re-run / vary can replay it exactly.
+    parameters: dict = {"style": style, "size": size}
+    if controls is not None:
+        parameters.update({
+            "sampler": controls.sampler, "scheduler": controls.scheduler,
+            "steps": controls.steps, "cfg": controls.cfg,
+            "sharpness": controls.sharpness, "clip_skip": controls.clip_skip,
+            "loras": [{"name": lora.name, "weight": lora.weight}
+                      for lora in (controls.loras or [])] or None,
+            "embeddings": list(controls.embeddings or []) or None,
+        })
+    if performance is not None:
+        parameters["performance"] = performance
+    if wildcard_seed is not None:
+        parameters["wildcard_seed"] = wildcard_seed
+    if wildcard_in_order:
+        parameters["wildcard_in_order"] = True
+    recipe = build_image_recipe(
+        prompt, engine="configured",
+        model=getattr(engine, "name", None) or "unknown",
+        seed=controls.seed if controls is not None else None,
+        parameters=parameters,
+        source_run_id=source_run_id, source_media_id=source_media_id,
+    )
     for i, img in enumerate(results[:n]):
         ext = "png" if "png" in img.mime_type else "jpg"
         attachments.append(
-            save_media_file(img.data, f"generated_{i + 1}.{ext}", img.mime_type, owner_id=owner_id)
+            save_media_file(img.data, f"generated_{i + 1}.{ext}", img.mime_type,
+                            owner_id=owner_id, recipe=recipe)
         )
     if not attachments:
         raise ImageGenError("The engine returned no images.")
@@ -207,6 +248,39 @@ def image_status() -> dict:
         "styles": list_styles(),
         "max_images": settings.IMAGE_MAX_IMAGES,
         "prompt_controls": describe_prompt_controls(),
+        "admin": image_admin(),
+    }
+
+
+def image_admin() -> dict:
+    """Images-admin surface (P8-MISC-1): generation enable/engine/
+    model/size/steps defaults, edit engine, prompt generation.
+    Values are operator settings (env), reported honestly — changing
+    them is a settings/env action, not a silent runtime mutation.
+    Keys are never returned, only whether one is set."""
+    engine = _get_engine()
+    return {
+        "enabled": is_enabled("image_gen"),
+        "engine_setting": settings.IMAGE_GEN_ENGINE,
+        "engine_resolved": getattr(engine, "name", None),
+        "engines": describe_image_engines(),
+        "model": settings.IMAGE_OPENAI_MODEL,
+        "comfyui_checkpoint": settings.IMAGE_COMFYUI_CHECKPOINT,
+        "default_size": settings.IMAGE_DEFAULT_SIZE,
+        "default_steps": settings.IMAGE_DEFAULT_STEPS,
+        "max_images": settings.IMAGE_MAX_IMAGES,
+        "edit_engine": settings.IMAGE_EDIT_ENGINE or settings.IMAGE_GEN_ENGINE,
+        "prompt_generation": {
+            "expand_prompt": True,
+            "styles": len(list_styles()),
+            "note": "expand_prompt + style presets rewrite the prompt "
+                    "before generation; original is kept in the sidecar.",
+        },
+        "openai_key_set": bool(settings.IMAGE_OPENAI_API_KEY),
+        "note": ("Engines: openai (OpenAI/Gemini-compatible endpoint), "
+                 "comfyui, a1111, local-diffusion (experimental), "
+                 "openrouter hosted per-request. Local servers are "
+                 "user-run; Sangam installs none."),
     }
 
 
