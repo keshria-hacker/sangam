@@ -66,6 +66,7 @@ import json
 import logging
 import os
 import re
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qsl, urlparse
@@ -244,10 +245,15 @@ def load_cassettes(directory: Path) -> list[Cassette]:
 def save_cassette(directory: Path, cassette: Cassette) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{cassette.name}.yaml"
-    tmp = path.with_suffix(".yaml.tmp")
-    tmp.write_text(yaml.safe_dump(cassette.to_dict(), sort_keys=False, allow_unicode=True),
-                   encoding="utf-8")
-    tmp.replace(path)  # atomic rename, same as cassette tests's FileStore
+    # P23-PERF: unique tmp name — a fixed "<name>.yaml.tmp" let two
+    # concurrent saves replace each other's half-written tmp.
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(yaml.safe_dump(cassette.to_dict(), sort_keys=False, allow_unicode=True),
+                       encoding="utf-8")
+        tmp.replace(path)  # atomic rename, same as cassette tests's FileStore
+    finally:
+        tmp.unlink(missing_ok=True)
     return path
 
 

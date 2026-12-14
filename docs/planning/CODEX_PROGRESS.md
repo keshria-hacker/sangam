@@ -7246,3 +7246,24 @@ neighbours P22+P21+P20+P18 30 passed, P16+schemas+voice+perf 42
 passed; modules 155/155, slop 0/1, arch exit 0, ruff at base 201.
 Counts 729/4/0, i18n held, flagged untouched (voice cloning not
 built), local only, no push, coordinator merges.
+## Phase 23 P23-PERF-STRESS (2026-12-14)
+
+Branch `phase23/perf`, base `cfbe1150`, not merged. Cold start
+re-profiled, no new repeat (create_model_field 953/878 distinct,
+route regexes 2,138/1,918 distinct; breadth-bound ~3.9 s stands,
+no claim). Quadratics fixed exact: JS completeness balance +
+stub checks (367 KB 4.51 -> 0.136 s CPU; 2,000 nested functions
+30 KB 4.12 -> 0.012 s; fuzzed byte-identical vs old algorithms),
+structure robotic-rhythm find/count per paragraph (503 KB
+3.40 -> 0.267 s; identical paragraphs still reported once, only
+substring-of-earlier-paragraph line now its own), JS document
+symbols (294 KB 0.69 -> 0.018 s, fuzz exact), skill checklist
+duplicate list.count (20,000 items 5.23 s -> Counter). Atomic
+writes: hive/council/cassette unique tmp names with cleanup
+(P22 fixed-.tmp leftover), hive registry create/archive
+serialised in-process (16 concurrent creates keep all 16;
+cross-process still last-writer-wins, recorded). New tests 9
+(failing-first); neighbours 158 + 106 passed; ruff new file
+clean, touched files at base counts; first-load untouched.
+Counts 729/4/0; i18n held; flagged untouched; local only, no
+push. Record: `docs/planning/phase23/P23-PERF-STRESS.md`.

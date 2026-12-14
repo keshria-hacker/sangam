@@ -117,18 +117,29 @@ def _py_symbols(text: str) -> list[dict]:
 
 
 def _js_symbols(text: str) -> list[dict]:
+    # P23-PERF: matches arrive in order; line/line-start advance
+    # incrementally. Counting newlines from the start and slicing
+    # the tail per symbol was quadratic (294 KB = 0.69 s CPU).
     out = []
+    scanned_to = 0
+    line = 0
+    line_start = 0
     for match in _JS_DEF_RE.finditer(text):
         name = match.group(1) or match.group(2)
         if not name:
             continue
-        line = text.count("\n", 0, match.start())
-        line_start = text.rfind("\n", 0, match.start()) + 1
+        segment = text[scanned_to:match.start()]
+        newlines = segment.count("\n")
+        if newlines:
+            line += newlines
+            line_start = scanned_to + segment.rfind("\n") + 1
+        scanned_to = match.start()
+        line_end = text.find("\n", line_start)
         out.append({"name": name, "qualname": name, "kind": "function",
                     "line": line,
                     "character": match.start() - line_start,
-                    "signature": text[line_start:text.find("\n", line_start)
-                                      if "\n" in text[line_start:]
+                    "signature": text[line_start:line_end
+                                      if line_end != -1
                                       else len(text)].strip()[:200],
                     "doc": "", "params": []})
     return out

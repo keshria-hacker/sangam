@@ -147,15 +147,21 @@ def _js_balance_issues(text: str) -> list[str]:
     masked = _mask_js(text)
     pairs = {"{": "}", "(": ")", "[": "]"}
     closers = {"}": "{", ")": "(", "]": "["}
+    # P23-PERF: running line counter — counting newlines from the
+    # start for every opener was quadratic (367 KB JS = 4.5 s CPU).
+    # Line numbers are identical to the count-from-start form.
     stack: list[tuple[str, int]] = []
-    for i, ch in enumerate(masked):
-        if ch in pairs:
-            stack.append((ch, masked.count("\n", 0, i) + 1))
+    line = 1
+    for ch in masked:
+        if ch == "\n":
+            line += 1
+        elif ch in pairs:
+            stack.append((ch, line))
         elif ch in closers:
             if stack and stack[-1][0] == closers[ch]:
                 stack.pop()
             else:
-                return [f"unbalanced {ch!r} at line {masked.count(chr(10), 0, i) + 1}"]
+                return [f"unbalanced {ch!r} at line {line}"]
     if stack:
         opener, line = stack[-1]
         return [f"unbalanced {opener!r} opened at line {line} (file ends mid-block — likely truncated)"]
@@ -184,35 +190,60 @@ def _js_stub_issues(text: str) -> list[str]:
     """
     masked = _mask_js(text)
     issues = []
+    # P23-PERF: matches arrive in order, so line numbers advance
+    # incrementally instead of counting from the start per stub.
+    scanned_to = 0
+    scanned_line = 1
     header = re.compile(
         r"(?:function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)|"
         r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>|"
         r"^\s*(?:public|private|protected|static|async|get|set|\*)*\s*([A-Za-z_$][\w$]*)\s*\([^)]*\))"
         r"\s*\{", re.MULTILINE)
+    # P23-PERF: one stack pass pairs every "{" with its matching
+    # "}" (single bracket type, so this is exactly the old per-header
+    # depth walk); re-walking from each header was quadratic on
+    # nested code (2,000 nested functions, 30 KB = 4.1 s CPU).
+    brace_match: dict[int, int] = {}
+    open_stack: list[int] = []
+    for i, ch in enumerate(masked):
+        if ch == "{":
+            open_stack.append(i)
+        elif ch == "}" and open_stack:
+            brace_match[open_stack.pop()] = i
     for match in header.finditer(masked):
         name = match.group(1) or match.group(2) or match.group(3) or "?"
         if name in {"if", "for", "while", "switch", "catch", "function"}:
             continue
-        depth = 1
-        i = match.end()
-        while i < len(masked) and depth:
-            if masked[i] == "{":
-                depth += 1
-            elif masked[i] == "}":
-                depth -= 1
-            i += 1
-        body = text[match.end():i - 1] if depth == 0 else text[match.end():]
+        close = brace_match.get(match.end() - 1)
+        body_end = close if close is not None else len(text)
         # A body line counts as real code only when it is not a
         # comment and not itself a stub marker (a `throw new
         # Error('not implemented')` line is the stub, not content).
-        meaningful = [ln for ln in body.split("\n")
-                      if ln.strip() and not ln.strip().startswith("//")
-                      and not _JS_STUB_BODY.match(ln.strip())]
+        # Lines are scanned in place and the scan stops at the first
+        # meaningful line, instead of slicing/splitting the whole
+        # body per header (also quadratic when nested).
+        meaningful = False
+        has_stub_marker = False
+        pos = match.end()
+        while pos <= body_end:
+            nl = text.find("\n", pos, body_end)
+            line_end = body_end if nl == -1 else nl
+            stripped = text[pos:line_end].strip()
+            if stripped:
+                if _JS_STUB_BODY.match(stripped):
+                    has_stub_marker = True
+                elif not stripped.startswith("//"):
+                    meaningful = True
+                    break
+            if nl == -1:
+                break
+            pos = nl + 1
         if meaningful:
             continue
-        comment_lines = [ln.strip() for ln in body.split("\n") if ln.strip()]
-        if any(_JS_STUB_BODY.match(ln) for ln in comment_lines):
-            line_no = masked.count("\n", 0, match.start()) + 1
+        if has_stub_marker:
+            scanned_line += masked.count("\n", scanned_to, match.start())
+            scanned_to = match.start()
+            line_no = scanned_line
             issues.append(f"function {name!r} (line {line_no}) is an unimplemented stub")
     return issues
 

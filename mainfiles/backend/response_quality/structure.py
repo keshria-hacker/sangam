@@ -116,21 +116,34 @@ def detect_structure(text: str) -> list[dict]:
             _add("em-dash-cluster", i, line,
                  "Use commas or periods; save em dashes for rare emphasis.")
     # Robotic rhythm: 3+ consecutive sentences starting with the same word.
+    # P23-PERF: paragraph line numbers are tracked while splitting —
+    # the old text.find(para) + newline count per paragraph re-scanned
+    # the whole text each time (503 KB = 3.4 s CPU, quadratic). An
+    # identical repeated paragraph still reports its first line (so
+    # the per-line dedupe above is unchanged); the only difference
+    # from the old form is a paragraph whose exact text first occurs
+    # inside an earlier, longer paragraph now reports its own line
+    # instead of that earlier line.
+    para_line = 1
+    first_line: dict[str, int] = {}
     for para in text.split("\n\n"):
         sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", para.strip()) if s.strip()]
-        starts = [re.match(r"[A-Za-z]+", s).group(0).lower() if re.match(r"[A-Za-z]+", s) else ""
-                  for s in sentences]
+        starts = []
+        for s in sentences:
+            m = re.match(r"[A-Za-z]+", s)
+            starts.append(m.group(0).lower() if m else "")
         run = 1
         for j in range(1, len(starts)):
             if starts[j] and starts[j] == starts[j - 1]:
                 run += 1
                 if run >= 3:
-                    line_no = text[:text.find(para)].count("\n") + 1 if para in text else 1
+                    line_no = first_line.setdefault(para, para_line)
                     _add("robotic-rhythm", line_no, sentences[j],
                          "Vary sentence openings; do not start every sentence the same way.")
                     break
             else:
                 run = 1
+        para_line += para.count("\n") + 2
     # Endings apply to the last non-empty paragraph / line.
     non_empty = [l for l in lines if l.strip()]
     if non_empty:
