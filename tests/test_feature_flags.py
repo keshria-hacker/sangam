@@ -148,7 +148,7 @@ def _ff_child_set(path, flag, enabled, ready, go, *, delay=0.1):
     ff.reset_for_testing()
     ff.get_overrides()  # load + cache the (empty) map, as a worker does
     ready.set()
-    go.wait(timeout=10)
+    go.wait(timeout=30)
     import time
 
     time.sleep(delay)
@@ -162,7 +162,7 @@ def _ff_child_read(path, ready, go, result_q):
     ff.reset_for_testing()
     ff.get_overrides()  # cache the (empty) map, as a worker does
     ready.set()
-    go.wait(timeout=10)
+    go.wait(timeout=30)
     import time
 
     time.sleep(0.6)  # the writer lands its toggle in this window
@@ -181,7 +181,9 @@ def test_cross_process_set_override_loses_nothing(monkeypatch, tmp_path):
     path = tmp_path / "feature_flags.json"
     monkeypatch.setattr(ff, "OVERRIDES_PATH", path)
     ff.reset_for_testing()
-    ctx = mp.get_context("fork")
+    # QA-04: no fork on Windows; module-level workers make
+    # spawn (Windows default) work on every platform.
+    ctx = mp.get_context("spawn")
     ready_a, ready_b = ctx.Event(), ctx.Event()
     go = ctx.Event()
     pa = ctx.Process(target=_ff_child_set,
@@ -192,10 +194,10 @@ def test_cross_process_set_override_loses_nothing(monkeypatch, tmp_path):
                      kwargs={"delay": 0.3})
     pa.start()
     pb.start()
-    assert ready_a.wait(timeout=10) and ready_b.wait(timeout=10)
+    assert ready_a.wait(timeout=30) and ready_b.wait(timeout=30)
     go.set()
-    pa.join(timeout=10)
-    pb.join(timeout=10)
+    pa.join(timeout=30)
+    pb.join(timeout=30)
     assert pa.exitcode == 0 and pb.exitcode == 0, (pa.exitcode, pb.exitcode)
     ff.reset_for_testing()
     overrides = ff.get_overrides()
@@ -212,7 +214,9 @@ def test_cross_process_toggle_visible_to_cached_reader(monkeypatch, tmp_path):
     path = tmp_path / "feature_flags.json"
     monkeypatch.setattr(ff, "OVERRIDES_PATH", path)
     ff.reset_for_testing()
-    ctx = mp.get_context("fork")
+    # QA-04: no fork on Windows; module-level workers make
+    # spawn (Windows default) work on every platform.
+    ctx = mp.get_context("spawn")
     ready_r, ready_w = ctx.Event(), ctx.Event()
     go = ctx.Event()
     result_q = ctx.SimpleQueue()
@@ -223,9 +227,9 @@ def test_cross_process_toggle_visible_to_cached_reader(monkeypatch, tmp_path):
                      kwargs={"delay": 0.1})
     pr.start()
     pw.start()
-    assert ready_r.wait(timeout=10) and ready_w.wait(timeout=10)
+    assert ready_r.wait(timeout=30) and ready_w.wait(timeout=30)
     go.set()
-    pr.join(timeout=10)
-    pw.join(timeout=10)
+    pr.join(timeout=30)
+    pw.join(timeout=30)
     assert pr.exitcode == 0 and pw.exitcode == 0, (pr.exitcode, pw.exitcode)
     assert result_q.get() is True

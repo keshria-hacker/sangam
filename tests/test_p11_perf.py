@@ -123,10 +123,10 @@ def test_first_load_text_budget_and_wave1_assets_stay_lazy():
         if path in seen or not path.is_file():
             continue
         seen.add(path)
-        for match in import_re.finditer(path.read_text(errors="ignore")):
+        for match in import_re.finditer(path.read_text(errors="ignore", encoding="utf-8")):
             stack.append((path.parent / (match.group(1)
                                          or match.group(2))).resolve())
-    names = {str(p.relative_to(FRONTEND)) for p in seen}
+    names = {p.relative_to(FRONTEND).as_posix() for p in seen}
     for lazy in ("workflows", "spreadsheet", "slide_editor", "poster"):
         assert not any(lazy in name for name in names), lazy
     files = list(seen) + [FRONTEND / rel for rel in (

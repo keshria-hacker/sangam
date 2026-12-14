@@ -163,9 +163,9 @@ def test_cassette_noise_fields_ignored(tmp_path):
         # different noise-field values: the match must still succeed.
         import yaml
         path = next(tmp_path.glob("*.yaml"))
-        doc = yaml.safe_load(path.read_text())
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         doc["noise"] = {"body_fields": ["created"]}
-        path.write_text(yaml.safe_dump(doc))
+        path.write_text(yaml.safe_dump(doc), encoding="utf-8")
         async with httpx.AsyncClient(transport=CassetteTransport(tmp_path, mode="replay")) as client:
             resp = await client.post("https://api.example.com/v1/chat",
                                      json={"prompt": "hi", "created": "t1"})
@@ -252,7 +252,7 @@ def test_pack_updates_from_local_feed(tmp_path):
     feed = tmp_path / "feed.json"
     feed.write_text('{"packs": {"engineering": {"version": "2.0.0", '
                     '"changelog_url": "https://example.com/eng/CHANGELOG.md"}, '
-                    '"science-essentials": {"version": "1.0.0"}}}')
+                    '"science-essentials": {"version": "1.0.0"}}}', encoding="utf-8")
     report = check_pack_updates(
         [{"name": "engineering", "version": "1.0.0"},
          {"name": "science-essentials", "version": "1.0.0"},
@@ -277,7 +277,7 @@ def test_pack_updates_no_feed_configured(monkeypatch):
 
 def test_pack_updates_bad_feed_is_soft_failure(tmp_path):
     feed = tmp_path / "feed.json"
-    feed.write_text("not json at all")
+    feed.write_text("not json at all", encoding="utf-8")
     report = check_pack_updates([{"name": "engineering", "version": "1.0.0"}],
                                 feed_url=f"file://{feed}")
     assert report.feed_ok is False
@@ -321,7 +321,7 @@ def test_prompt_weights_unbalanced_is_literal():
 def test_wildcards_file_based_and_seeded(tmp_path):
     wild_dir = tmp_path / "wildcards"
     wild_dir.mkdir()
-    (wild_dir / "color.txt").write_text("# comment\nred\nblue\ngreen\n")
+    (wild_dir / "color.txt").write_text("# comment\nred\nblue\ngreen\n", encoding="utf-8")
     first = expand_wildcards("a __color__ car", wildcards_dir=wild_dir, seed=42)
     second = expand_wildcards("a __color__ car", wildcards_dir=wild_dir, seed=42)
     assert first == second
@@ -332,7 +332,7 @@ def test_wildcards_file_based_and_seeded(tmp_path):
 def test_wildcards_in_order_cycles(tmp_path):
     wild_dir = tmp_path / "wildcards"
     wild_dir.mkdir()
-    (wild_dir / "animal.txt").write_text("cat\ndog\n")
+    (wild_dir / "animal.txt").write_text("cat\ndog\n", encoding="utf-8")
     out = expand_wildcards("__animal__ __animal__ __animal__",
                            wildcards_dir=wild_dir, in_order=True)
     assert out == "cat dog cat"
@@ -345,8 +345,8 @@ def test_wildcards_missing_file_left_verbatim():
 def test_wildcards_nested_expand(tmp_path):
     wild_dir = tmp_path / "wildcards"
     wild_dir.mkdir()
-    (wild_dir / "outer.txt").write_text("__inner__ shade\n")
-    (wild_dir / "inner.txt").write_text("deep\n")
+    (wild_dir / "outer.txt").write_text("__inner__ shade\n", encoding="utf-8")
+    (wild_dir / "inner.txt").write_text("deep\n", encoding="utf-8")
     assert expand_wildcards("__outer__", wildcards_dir=wild_dir, in_order=True) == "deep shade"
 
 

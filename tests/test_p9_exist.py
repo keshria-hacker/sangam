@@ -90,29 +90,29 @@ def test_human_coding_run_timeout_and_output_cap(tmp_path):
 
 def test_frontend_existence_surfaces():
     js = _ROOT / "mainfiles/frontend/js"
-    home = (js / "features/home/home.js").read_text()
+    home = (js / "features/home/home.js").read_text(encoding="utf-8")
     assert "Everything in Sangam" in home
     assert "Works without AI" in home
     assert "everything else in Sangam still works" in home
-    hub = (js / "features/create/hub.js").read_text()
+    hub = (js / "features/create/hub.js").read_text(encoding="utf-8")
     assert "Export" in hub and "sheet" in hub and "slides" in hub
-    code = (js / "features/code-agent/code-agent.js").read_text()
+    code = (js / "features/code-agent/code-agent.js").read_text(encoding="utf-8")
     assert "Write code yourself" in code
-    media = (js / "features/media/media.js").read_text()
+    media = (js / "features/media/media.js").read_text(encoding="utf-8")
     assert 'value="video"' in media
-    voice = (js / "features/voice/studio.js").read_text()
+    voice = (js / "features/voice/studio.js").read_text(encoding="utf-8")
     assert "speechSynthesis" in voice
-    image = (js / "features/image/image.js").read_text()
+    image = (js / "features/image/image.js").read_text(encoding="utf-8")
     assert "Edit a photo" in image and "opsRotate" in image
 
 
 def test_diagrams_and_automations_human_paths():
     js = _ROOT / "mainfiles/frontend/js"
-    diagrams = (js / "features/create/diagrams.js").read_text()
+    diagrams = (js / "features/create/diagrams.js").read_text(encoding="utf-8")
     assert "Add box" in diagrams and "Add arrow" in diagrams
     assert "Save diagram" in diagrams and "no AI needed" in diagrams
-    auto = (js / "features/automations/ui.js").read_text()
+    auto = (js / "features/automations/ui.js").read_text(encoding="utf-8")
     assert "works without AI" in auto
     assert "auto?.action || 'briefing'" in auto
-    feats = (js / "features/tabs/features.js").read_text()
+    feats = (js / "features/tabs/features.js").read_text(encoding="utf-8")
     assert "work.automations" in feats

@@ -98,7 +98,7 @@ def test_code_graph_depth():
 
 
 def test_docs_symbol_links(tmp_path):
-    (tmp_path / "guide.md").write_text("Call run() then help().")
+    (tmp_path / "guide.md").write_text("Call run() then help().", encoding="utf-8")
     graph = {"symbols": [{"name": "run"}, {"name": "help"}]}
     links = cd.docs_symbol_links(tmp_path, graph)
     assert {link["symbol"] for link in links} == {"run", "help"}
@@ -150,9 +150,9 @@ def test_template_override_and_explainer(tmp_path):
     assert cd.resolve_template(tmp_path, "spec.md")["source"] == "built-in"
     override = tmp_path / ".sangam" / "templates"
     override.mkdir(parents=True)
-    (override / "spec.md").write_text("local")
+    (override / "spec.md").write_text("local", encoding="utf-8")
     assert cd.resolve_template(tmp_path, "spec.md")["source"] == "project-override"
-    (tmp_path / "README.md").write_text("# My Project\nDoes things.\n")
+    (tmp_path / "README.md").write_text("# My Project\nDoes things.\n", encoding="utf-8")
     out = cd.repo_explainer(tmp_path)
     assert out["conclusion"] == "My Project" and out["panels"]
 
@@ -171,5 +171,5 @@ def test_permission_modes_wired():
     from backend.code_agent import PERMISSION_MODES
     assert PERMISSION_MODES == ("ask", "plan", "accept-edits", "auto", "bypass")
     js = (Path(__file__).resolve().parents[1] / "mainfiles" / "frontend" /
-          "js" / "features" / "code-agent" / "code-agent.js").read_text()
+          "js" / "features" / "code-agent" / "code-agent.js").read_text(encoding="utf-8")
     assert 'value="accept-edits"' in js and 'value="auto"' in js

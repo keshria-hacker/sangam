@@ -315,9 +315,9 @@ def test_gate_unfixable_fail_ends_without_calling_fixer():
 def test_render_checker_is_not_a_parallel_slop_checker():
     """D-P53-1 boundary: rendered rules live here, static rules stay in
     design-slop-check.py — this module must not re-implement them."""
-    text = (_ROOT / "mainfiles/backend/render_check.py").read_text()
+    text = (_ROOT / "mainfiles/backend/render_check.py").read_text(encoding="utf-8")
     assert "SLOP-0" not in text  # no static slop rule re-implemented
     assert "hardcoded colour" not in text
     assert "import playwright" not in text
-    gate = (_ROOT / "mainfiles/backend/render_finish_gate.py").read_text()
+    gate = (_ROOT / "mainfiles/backend/render_finish_gate.py").read_text(encoding="utf-8")
     assert "import playwright" not in gate

@@ -125,7 +125,7 @@ def test_backup_round_trip_restore_rows_match(tmp_path):
                            db_path=db, chroma_dir=chroma)
     assert result["ok"] is True and result["verified"] is True
     folder = Path(result["path"])
-    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["sangam_backup"] == 1
     assert manifest["database"]["table_counts"] == {"chats": 3, "notes": 1}
     # Restore proof independently: open the snapshot, rows match source.
@@ -168,7 +168,7 @@ def test_backup_retention_prunes_only_marked_folders(tmp_path):
     dest.mkdir()
     keep_me = dest / "sangam-backup-19990101-000000-deadbeef"
     keep_me.mkdir()
-    (keep_me / "precious.txt").write_text("not a real backup")
+    (keep_me / "precious.txt").write_text("not a real backup", encoding="utf-8")
     other = dest / "family-photos"
     other.mkdir()
     for _ in range(3):

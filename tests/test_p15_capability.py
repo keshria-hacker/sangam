@@ -329,32 +329,32 @@ def test_calendar_search_offset_and_exact_total(tmp_path, monkeypatch):
 
 def test_frontend_surfaces():
     js = _ROOT / "mainfiles" / "frontend" / "js" / "features"
-    diagrams = (js / "create" / "diagrams.js").read_text()
+    diagrams = (js / "create" / "diagrams.js").read_text(encoding="utf-8")
     assert "data-diag-saved-search" in diagrams
     assert "data-diag-saved-more" in diagrams
     assert "search_content" in diagrams
     assert "has_more" in diagrams
     assert "No saved diagrams match" in diagrams
 
-    memory = (js / "settings" / "memory-ui.js").read_text()
+    memory = (js / "settings" / "memory-ui.js").read_text(encoding="utf-8")
     assert "data-mem-edit-chat" in memory
     assert "data-mem-edit-chat-search" in memory
     assert "'One chat'" in memory
     assert "chat_id: chatSel.value" in memory
     assert "Pick a chat first" in memory
 
-    research = (js / "knowledge" / "research.js").read_text()
+    research = (js / "knowledge" / "research.js").read_text(encoding="utf-8")
     assert "data-jobs-more" in research and "offset" in research
 
-    chat = (js / "chat" / "chat.js").read_text()
+    chat = (js / "chat" / "chat.js").read_text(encoding="utf-8")
     assert "data-note-picker-search" in chat
     assert "data-note-picker-more" in chat
 
-    projects = (js / "knowledge" / "projects.js").read_text()
+    projects = (js / "knowledge" / "projects.js").read_text(encoding="utf-8")
     assert "data-project-search" in projects
 
-    hub = (js / "agents" / "hub.js").read_text()
+    hub = (js / "agents" / "hub.js").read_text(encoding="utf-8")
     assert "data-goal-task-search" in hub
 
-    calendar = (js / "calendar" / "calendar.js").read_text()
+    calendar = (js / "calendar" / "calendar.js").read_text(encoding="utf-8")
     assert "data-cal-search-more" in calendar

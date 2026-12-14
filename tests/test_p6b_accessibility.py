@@ -15,12 +15,12 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
-INDEX = (ROOT / "mainfiles/frontend/index.html").read_text()
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+INDEX = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
 
 
 def _js(rel):
-    return (ROOT / "mainfiles/frontend/js" / rel).read_text()
+    return (ROOT / "mainfiles/frontend/js" / rel).read_text(encoding="utf-8")
 
 
 def _rule(selector):

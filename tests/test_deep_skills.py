@@ -184,7 +184,7 @@ def test_authoring_contract_closed_frontmatter_line_cap_banned(tmp_path):
     d = _write_skill(tmp_path / "bad", "name: Bad\ndescription: d\nsurprise: 1\n",
                      "line\n" * 600)
     (d / "scripts").mkdir()
-    (d / "scripts" / "evil.py").write_text("import os\nos.system('ls')\n")
+    (d / "scripts" / "evil.py").write_text("import os\nos.system('ls')\n", encoding="utf-8")
     out = run_skill_checks(d)
     by_check = {c["check"]: c for c in out["checks"]}
     assert by_check["frontmatter-keys"]["status"] == "failed"
@@ -197,13 +197,13 @@ def test_scripts_must_have_tests_guard(tmp_path):
     from backend.skills.verify import run_skill_checks
     d = _write_skill(tmp_path / "untested", "name: U\ndescription: d\n")
     (d / "scripts").mkdir()
-    (d / "scripts" / "run.py").write_text("print('hi')\n")
+    (d / "scripts" / "run.py").write_text("print('hi')\n", encoding="utf-8")
     out = run_skill_checks(d)
     by_check = {c["check"]: c for c in out["checks"]}
     assert by_check["scripts-tests"]["status"] == "failed"
     (d / "evals").mkdir()
     (d / "evals" / "case1.json").write_text(json.dumps(
-        {"script": "scripts/run.py", "args": [], "expected": "hi"}))
+        {"script": "scripts/run.py", "args": [], "expected": "hi"}), encoding="utf-8")
     out = run_skill_checks(d)
     by_check = {c["check"]: c for c in out["checks"]}
     assert by_check["scripts-tests"]["status"] == "passed"
@@ -235,7 +235,7 @@ def test_creator_loop_rewrites_then_publishes(tmp_path, monkeypatch):
         skill_dir, [{"prompt": "do the thing", "expected_substrings": ["the thing"]}],
         agent_runner=runner,
         rewriter=lambda _r: (skill_dir / "SKILL.md").write_text(
-            (skill_dir / "SKILL.md").read_text(encoding="utf-8") + "\nAlways say the thing.\n"),
+            (skill_dir / "SKILL.md").read_text(encoding="utf-8") + "\nAlways say the thing.\n", encoding="utf-8"),
         max_rounds=3)
     assert report["passed"] is True and report["rounds_run"] == 2
     published = publish_skill(skill_dir, report)
@@ -270,13 +270,13 @@ def test_science_review_pack_contract_and_script(tmp_path):
     assert len((skill / "SKILL.md").read_text(encoding="utf-8").splitlines()) <= 500
     draft = tmp_path / "draft.txt"
     draft.write_text("Effect shown [1].\n\n## References\n"
-                     "[1] Alpha (2020). Study. doi:10.1000/a\n")
+                     "[1] Alpha (2020). Study. doi:10.1000/a\n", encoding="utf-8")
     import subprocess
     r = subprocess.run([sys.executable, str(skill / "scripts" / "verify_citations.py"),
                         "--text", str(draft)], capture_output=True, text=True, timeout=30, check=False)
     assert r.returncode == 0 and "unresolved=0" in r.stdout
     bad = tmp_path / "bad.txt"
-    bad.write_text("Claim [9].\n\n## References\n[1] Uncited. doi:bad\n")
+    bad.write_text("Claim [9].\n\n## References\n[1] Uncited. doi:bad\n", encoding="utf-8")
     r = subprocess.run([sys.executable, str(skill / "scripts" / "verify_citations.py"),
                         "--text", str(bad)], capture_output=True, text=True, timeout=30, check=False)
     assert r.returncode == 1 and "unresolved: citation [9]" in r.stdout
@@ -298,13 +298,13 @@ def test_persona_roster_rejects_drift(tmp_path):
     root = tmp_path / "personas"
     (root / "engineering").mkdir(parents=True)
     (root / "divisions.json").write_text(json.dumps(
-        {"engineering": {"label": "Engineering"}}))
+        {"engineering": {"label": "Engineering"}}), encoding="utf-8")
     (root / "engineering" / "dup.md").write_text(
         "---\nname: Dup\ndescription: d\ndivision: research\nrole: x\n"
-        "method: implement\n---\n\nBody\n")
+        "method: implement\n---\n\nBody\n", encoding="utf-8")
     (root / "engineering" / "dup2.md").write_text(
         "---\nname: Dup2\ndescription: d\ndivision: engineering\nrole: y\n"
-        "method: implement\n---\n\nBody\n")
+        "method: implement\n---\n\nBody\n", encoding="utf-8")
     report = validate_roster(root)
     assert any("does not match directory" in e for e in report["errors"])
     assert any("Duplicate method" in e for e in report["errors"])
@@ -333,7 +333,7 @@ def test_shortcut_ledger_readonly_until_explicit(tmp_path):
     from backend.skills.minimalism import persist_shortcut_ledger, scan_shortcuts
     (tmp_path / "a.py").write_text(
         "# shortcut: regex-parser, switch to real parser at 1000 users\n"
-        "# shortcut: quick-hack, no-trigger\n")
+        "# shortcut: quick-hack, no-trigger\n", encoding="utf-8")
     report = scan_shortcuts(tmp_path)
     assert report["count"] == 2 and report["rot_count"] == 1
     assert report["shortcuts"][0]["ceiling"] == "regex-parser"

@@ -72,7 +72,7 @@ def test_cleanup_one_profile_leaves_another_run_intact(tmp_path):
     for run_id in ("run-1", "run-2"):
         profile = tmp_path / run_id
         (profile / "Default").mkdir(parents=True)
-        (profile / "Default" / "Cookies").write_text("session=abc")
+        (profile / "Default" / "Cookies").write_text("session=abc", encoding="utf-8")
         (profile / "downloads").mkdir()
         (profile / "downloads" / "file.pdf").write_bytes(b"pdf")
     out = cleanup_browser_profile(tmp_path / "run-1")
@@ -80,7 +80,7 @@ def test_cleanup_one_profile_leaves_another_run_intact(tmp_path):
     assert not (tmp_path / "run-1" / "Default").exists()
     assert (tmp_path / "run-1" / "downloads" / "file.pdf").exists()
     # Run 2 is untouched: its cookies and its download both survive.
-    assert (tmp_path / "run-2" / "Default" / "Cookies").read_text() == "session=abc"
+    assert (tmp_path / "run-2" / "Default" / "Cookies").read_text(encoding="utf-8") == "session=abc"
     assert (tmp_path / "run-2" / "downloads" / "file.pdf").exists()
 
 
@@ -90,6 +90,6 @@ def test_driver_pins_no_sandbox_as_deployment_property():
     at all, so the flag is a deployment-environment property, not a
     driver toggle. If a sandbox-capable host drops the flag, this test
     must be updated with it (it pins the boundary deliberately)."""
-    source = (_ROOT / "mainfiles" / "backend" / "browser_driver.mjs").read_text()
+    source = (_ROOT / "mainfiles" / "backend" / "browser_driver.mjs").read_text(encoding="utf-8")
     assert "'--no-sandbox'" in source
     assert "deployment-environment property" in source or "cannot be enabled" in source

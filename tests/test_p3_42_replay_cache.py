@@ -256,7 +256,7 @@ def test_store_round_trip_and_list(tmp_path, monkeypatch):
     rec = _recording()
     path = save_recording(rec)
     assert path.name == "theme-studio-accent.json"
-    assert json.loads(path.read_text())["name"] == "theme-studio-accent"
+    assert json.loads(path.read_text(encoding="utf-8"))["name"] == "theme-studio-accent"
     assert load_recording("theme-studio-accent")["source_run_id"] == "run-1"
     assert list_recordings() == ["theme-studio-accent"]
     with pytest.raises(RecordingError, match="no recording"):
@@ -266,7 +266,7 @@ def test_store_round_trip_and_list(tmp_path, monkeypatch):
     save_recording(rec2)
     assert load_recording("theme-studio-accent")["source_run_id"] == "run-2"
     # A tampered file (bad version) fails to load.
-    path.write_text(json.dumps({**rec2, "version": 7}))
+    path.write_text(json.dumps({**rec2, "version": 7}), encoding="utf-8")
     with pytest.raises(RecordingError, match="version"):
         load_recording("theme-studio-accent")
 
@@ -679,7 +679,7 @@ def test_route_record_then_replay_zero_model_calls(tmp_path, monkeypatch):
         # The recording is on disk (separate store, not the profile).
         stored = json.loads(
             (Path(tmp_path) / "replays" / "theme-studio-accent.json"
-             ).read_text())
+             ).read_text(encoding="utf-8"))
         assert stored["source_run_id"] == run_id
         assert [s["action"] for s in stored["steps"]] == ACTIONS
         audit = client.get(f"/api/security/runs/{run_id}/audit",

@@ -132,7 +132,7 @@ RGBA_RE = re.compile(r"rgba?\([^)]*\)")
 
 
 def _lines():
-    return CSS.read_text().splitlines()
+    return CSS.read_text(encoding="utf-8").splitlines()
 
 
 def _in_token_block(lineno):
@@ -224,7 +224,7 @@ def test_waived_hex_literals_stay_put():
 
 
 def test_tokenised_sites_use_text_primary():
-    text = CSS.read_text()
+    text = CSS.read_text(encoding="utf-8")
     # D-FIN-4-6: file-chip glyph on FILE_ICON_MAP data colours.
     m = re.search(r"\.file-chip-icon\{[^}]*\}", text)
     assert m and "color:var(--text-primary)" in m.group(0), m.group(0) if m else "no .file-chip-icon rule"
@@ -306,7 +306,7 @@ def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():
 
 # --- contrast evidence for the two tokenisations ------------------------------
 def _file_icon_colours():
-    text = CONSTANTS_JS.read_text()
+    text = CONSTANTS_JS.read_text(encoding="utf-8")
     # 21 map entries, 12 distinct data colours.
     return sorted(set(re.findall(r"color:\s*'(#[0-9A-Fa-f]{6})'", text)))
 
@@ -321,7 +321,7 @@ def _light_text_primary():
 
 
 def _kn_type_colours():
-    text = KNOWLEDGE_JS.read_text()
+    text = KNOWLEDGE_JS.read_text(encoding="utf-8")
     m = re.search(r"const TYPE_COLORS = \{(.*?)\};", text, re.S)
     assert m, "TYPE_COLORS not found"
     return re.findall(r"'(#[0-9A-Fa-f]{6})'", m.group(1)) + ["#888888"]
@@ -356,6 +356,6 @@ def test_card_radius_split_distribution_is_pinned():
     # (Was 11: the 11th site was the collapsed-rail .chat-item rule,
     # deleted with the sidebar collapse removal in the 2026-12-09
     # sidebar-minimal round.)
-    text = CSS.read_text()
+    text = CSS.read_text(encoding="utf-8")
     assert text.count("var(--radius-10)") == 27  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1; P15: +1 review card; P17: +1 plan review card
     assert text.count("var(--radius-12)") == 13  # P7-19: +3 tokenised P7 surfaces

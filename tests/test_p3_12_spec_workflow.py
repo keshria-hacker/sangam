@@ -386,7 +386,7 @@ def test_converge_cap_reached_on_oscillating_checks(client, tmp_path,
             f"counter = Path(r'{tmp_path / (name + '.count')}')\n"
             "n = int(counter.read_text()) + 1 if counter.exists() else 1\n"
             "counter.write_text(str(n))\n"
-            f"sys.exit({odd_exit} if n % 2 == 1 else {1 - odd_exit})\n")
+            f"sys.exit({odd_exit} if n % 2 == 1 else {1 - odd_exit})\n", encoding="utf-8")
         return f"{sys.executable} {path}"
 
     payload = dict(SPEC_PAYLOAD)

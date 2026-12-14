@@ -200,10 +200,10 @@ def test_slide_handout_two_per_page_with_notes():
 # ----------------------------------------------------------------- frontend
 def test_frontend_office_surface():
     js = _ROOT / "mainfiles/frontend/js/features/create"
-    grid = (js / "spreadsheet.js").read_text()
-    core = (js / "spreadsheet_core.js").read_text()
-    slides = (js / "slide_editor.js").read_text()
-    hub = (js / "hub.js").read_text()
+    grid = (js / "spreadsheet.js").read_text(encoding="utf-8")
+    core = (js / "spreadsheet_core.js").read_text(encoding="utf-8")
+    slides = (js / "slide_editor.js").read_text(encoding="utf-8")
+    hub = (js / "hub.js").read_text(encoding="utf-8")
     for needle in ("Add chart from selection", "Freeze here", "Unfreeze",
                    "Sort A to Z", "Sort Z to A", "First row is a heading",
                    "Show all rows", "Print", "Remove chart"):
@@ -219,7 +219,7 @@ def test_frontend_office_surface():
                    "Project report slides", "Insert table",
                    "Handout (PDF, 2 slides a page)"):
         assert needle in hub, needle
-    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text()
+    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     assert ".sheet-chart" in css and ".sheet-frozen" in css
 
 

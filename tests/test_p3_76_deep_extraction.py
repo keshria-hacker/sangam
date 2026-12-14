@@ -51,11 +51,11 @@ def test_source_kind_validation_and_bucket_refusal(tmp_path):
 def test_git_head_ref_and_wiki_scan_and_poll_interval(tmp_path):
     root = tmp_path / "repo"
     (root / ".git" / "refs" / "heads").mkdir(parents=True)
-    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
-    (root / ".git" / "refs" / "heads" / "main").write_text("a" * 40 + "\n")
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (root / ".git" / "refs" / "heads" / "main").write_text("a" * 40 + "\n", encoding="utf-8")
     assert kb_sync.git_head_ref(root) == "main@aaaaaaaaaaaa"
-    (root / "page.md").write_text("# Page")
-    (root / "data.csv").write_text("a,b")
+    (root / "page.md").write_text("# Page", encoding="utf-8")
+    (root / "data.csv").write_text("a,b", encoding="utf-8")
     wiki = kb_sync.scan_folder(root, kb_sync.WIKI_EXTENSIONS)
     assert [f.rel_path for f in wiki.files] == ["page.md"]
     assert kb_sync.validate_poll_interval(0) == 0
@@ -315,9 +315,9 @@ def test_watched_git_wiki_stale_and_bucket_api(client):
     test_client, h, workspace, _token = client
     repo = workspace / "repo"
     (repo / ".git" / "refs" / "heads").mkdir(parents=True)
-    (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
-    (repo / ".git" / "refs" / "heads" / "main").write_text("b" * 40)
-    (repo / "README.md").write_text("# Repo quokka")
+    (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (repo / ".git" / "refs" / "heads" / "main").write_text("b" * 40, encoding="utf-8")
+    (repo / "README.md").write_text("# Repo quokka", encoding="utf-8")
     r = test_client.post("/api/knowledge/watched-folders", headers=h, json={
         "path": str(repo), "kind": "git", "poll_interval_minutes": 15})
     assert r.status_code == 200, r.text
@@ -325,8 +325,8 @@ def test_watched_git_wiki_stale_and_bucket_api(client):
     assert source["kind"] == "git" and source["source_ref"].startswith("main@")
     assert source["poll_interval_minutes"] == 15 and source["stale"] is False
     # Change a file -> stale check marks it without syncing.
-    (repo / "README.md").write_text("# Repo quokka edited")
-    (repo / "new.md").write_text("brand new")
+    (repo / "README.md").write_text("# Repo quokka edited", encoding="utf-8")
+    (repo / "new.md").write_text("brand new", encoding="utf-8")
     r = test_client.post(
         f"/api/knowledge/watched-folders/{source['id']}/check", headers=h, json={})
     assert r.status_code == 200, r.text

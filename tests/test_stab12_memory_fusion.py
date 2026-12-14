@@ -49,7 +49,7 @@ from backend.memory.retrieval import (  # noqa: E402
     temporal_factors,
 )
 
-DATA = json.loads((_ROOT / "tests" / "data" / "memory_recall_eval.json").read_text())
+DATA = json.loads((_ROOT / "tests" / "data" / "memory_recall_eval.json").read_text(encoding="utf-8"))
 NOW = datetime.fromisoformat(DATA["now"])
 ENTITIES = sorted({e for m in DATA["corpus"] for e in m["entities"]})
 

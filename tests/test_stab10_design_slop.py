@@ -38,7 +38,7 @@ def _rules(findings):
 
 def _css_findings(tmp_path, text):
     path = tmp_path / "style.css"
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     findings = []
     CHECK.check_css(path, findings)
     return findings
@@ -46,7 +46,7 @@ def _css_findings(tmp_path, text):
 
 def _js_findings(tmp_path, text, name="x.js"):
     path = tmp_path / name
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     findings = []
     CHECK.check_js_file(path, findings)
     return findings
@@ -109,9 +109,9 @@ def test_slop06_flags_purple_to_blue_gradient_by_hue(tmp_path):
 def _run_tree(tmp_path, css):
     """Minimal repo tree for CHECK.run: css + empty js dir + empty html."""
     (tmp_path / "mainfiles/frontend/css").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "mainfiles/frontend/css/style.css").write_text(css)
+    (tmp_path / "mainfiles/frontend/css/style.css").write_text(css, encoding="utf-8")
     (tmp_path / "mainfiles/frontend/js").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "mainfiles/frontend/index.html").write_text("<html></html>\n")
+    (tmp_path / "mainfiles/frontend/index.html").write_text("<html></html>\n", encoding="utf-8")
     return CHECK.run(tmp_path)
 
 

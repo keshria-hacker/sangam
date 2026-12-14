@@ -466,20 +466,20 @@ def test_gotify_priority_override_api(tmp_path, monkeypatch):
 
 def test_frontend_wiring():
     panels = (_ROOT / "mainfiles/frontend/js/features/chat/chat_panels.js"
-              ).read_text()
+              ).read_text(encoding="utf-8")
     for needle in ("openOverview", "openRewrite", "openBackgroundCommand",
                    "background-command", "Conversation overview"):
         assert needle in panels
     view = (_ROOT / "mainfiles/frontend/js/features/chat/message_view.js"
-            ).read_text()
+            ).read_text(encoding="utf-8")
     for needle in ("overview-btn", "rewrite-btn", "bg-command-btn"):
         assert needle in view
-    chat = (_ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
+    chat = (_ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
     assert "Queued — this will send when the upload finishes" in chat
     auto = (_ROOT / "mainfiles/frontend/js/features/automations/ui.js"
-            ).read_text()
+            ).read_text(encoding="utf-8")
     for needle in ("timezone", "budget_usd_per_run", "email_unread",
                    "calendar_today", "Today on your calendar"):
         assert needle in auto
-    mail = (_ROOT / "mainfiles/frontend/js/features/email/email.js").read_text()
+    mail = (_ROOT / "mainfiles/frontend/js/features/email/email.js").read_text(encoding="utf-8")
     assert "Search server" in mail

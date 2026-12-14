@@ -201,10 +201,10 @@ def main() -> int:
         # plus a planted shortcut-debt comment.
         (code_workspace / "probe" / "helpers.py").write_text(
             "def format_review_finding(severity, check, what):\n"
-            "    return {}\n")
+            "    return {}\n", encoding="utf-8")
         (code_workspace / "probe" / "debt.py").write_text(
             "# shortcut: 100 lines, upgrade when the helper grows\n"
-            "x = 1\n")
+            "x = 1\n", encoding="utf-8")
         backend_cwd = snapshot / "backend-cwd"
         backend_cwd.mkdir()
         env = {k: v for k, v in os.environ.items() if k.upper() in {

@@ -198,7 +198,7 @@ def test_sdk_and_cli_backup_restore(tmp_path, monkeypatch):
     conn.close()
     uploads = tmp_path / "uploads"
     (uploads / "sub").mkdir(parents=True)
-    (uploads / "sub" / "a.txt").write_text("data")
+    (uploads / "sub" / "a.txt").write_text("data", encoding="utf-8")
     out = tmp_path / "bk.zip"
     cli.backup_zip(db, uploads, out)
     with zipfile.ZipFile(out) as zf:
@@ -207,4 +207,4 @@ def test_sdk_and_cli_backup_restore(tmp_path, monkeypatch):
     cli.restore_zip(out, data_dir)
     conn = sqlite3.connect(str(data_dir / "sangam.db"))
     assert conn.execute("SELECT v FROM t").fetchone()[0] == "hello"
-    assert (data_dir / "uploads" / "sub" / "a.txt").read_text() == "data"
+    assert (data_dir / "uploads" / "sub" / "a.txt").read_text(encoding="utf-8") == "data"

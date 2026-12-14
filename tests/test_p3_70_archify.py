@@ -53,14 +53,14 @@ def _repo(tmp_path: Path) -> Path:
     for name in ("app", "domain", "infra"):
         (root / name).mkdir(parents=True, exist_ok=True)
     (root / "app" / "api.py").write_text(
-        "import domain.svc\n\n\ndef handle():\n    return domain.svc.run()\n")
+        "import domain.svc\n\n\ndef handle():\n    return domain.svc.run()\n", encoding="utf-8")
     (root / "domain" / "svc.py").write_text(
         "import infra.db\nimport domain.helper\n\n\ndef run():\n"
-        "    return infra.db.query() + domain.helper.help_me()\n")
+        "    return infra.db.query() + domain.helper.help_me()\n", encoding="utf-8")
     (root / "domain" / "helper.py").write_text(
-        "import domain.svc\n\n\ndef help_me():\n    return 1\n")
+        "import domain.svc\n\n\ndef help_me():\n    return 1\n", encoding="utf-8")
     (root / "infra" / "db.py").write_text(
-        "import app.api\n\n\ndef query():\n    return app.api.handle()\n")
+        "import app.api\n\n\ndef query():\n    return app.api.handle()\n", encoding="utf-8")
     return root
 
 
@@ -121,15 +121,15 @@ def test_diagnosis_is_deterministic_and_states_limitations(graph):
 def test_diagnosis_clean_graph_and_self_import(tmp_path):
     root = tmp_path / "clean"
     root.mkdir()
-    (root / "a.py").write_text("import b\n\n\ndef fa():\n    return b.fb()\n")
-    (root / "b.py").write_text("def fb():\n    return 1\n")
+    (root / "a.py").write_text("import b\n\n\ndef fa():\n    return b.fb()\n", encoding="utf-8")
+    (root / "b.py").write_text("def fb():\n    return 1\n", encoding="utf-8")
     out = diagnose_architecture(build_graph(root))
     assert out["summary"]["cycles"] == 0
     assert out["summary"]["layer_breaks"] == 0
     assert out["layer_breaks"]["unlayered_files"] == ["a.py", "b.py"]
     assert "No dependency cycles" in out["explainer"]["conclusion"]
 
-    (root / "b.py").write_text("import b\n\n\ndef fb():\n    return 1\n")
+    (root / "b.py").write_text("import b\n\n\ndef fb():\n    return 1\n", encoding="utf-8")
     out = diagnose_architecture(build_graph(root))
     assert out["summary"]["cycles"] == 1
     assert out["cycles"][0]["files"] == ["b.py"]
@@ -141,9 +141,9 @@ def test_diagnosis_default_layers_are_segment_matched(tmp_path):
     (root / "mainfiles" / "backend").mkdir(parents=True, exist_ok=True)
     (root / "mainfiles" / "backend" / "svc.py").write_text(
         "from mainfiles.backend.api_routes import routes\n\n\n"
-        "def work():\n    return routes.handle()\n")
+        "def work():\n    return routes.handle()\n", encoding="utf-8")
     (root / "mainfiles" / "backend" / "api_routes" / "routes.py").write_text(
-        "def handle():\n    return 1\n")
+        "def handle():\n    return 1\n", encoding="utf-8")
     out = diagnose_architecture(build_graph(root))
     breaks = out["layer_breaks"]["breaks"]
     assert breaks, "backend importing api_routes upward must break"

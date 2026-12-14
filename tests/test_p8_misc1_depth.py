@@ -264,10 +264,10 @@ def test_lsp_lite(tmp_path):
     from backend import code_lsp
     (tmp_path / "a.py").write_text(
         '"""Mod."""\n\n\ndef greet(name, punct="!"):\n'
-        '    """Say hi."""\n    return f"hi {name}{punct}"\n')
+        '    """Say hi."""\n    return f"hi {name}{punct}"\n', encoding="utf-8")
     (tmp_path / "b.py").write_text(
-        "from a import greet\n\nprint(greet('Ada'))\n")
-    (tmp_path / ".env").write_text("SECRET=<redacted>\n")
+        "from a import greet\n\nprint(greet('Ada'))\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("SECRET=<redacted>\n", encoding="utf-8")
     defs = code_lsp.definitions(tmp_path, symbol="greet")
     assert defs["definitions"][0]["path"] == "a.py"
     refs = code_lsp.references(tmp_path, symbol="greet")
@@ -287,7 +287,7 @@ def test_lsp_lite(tmp_path):
 
 
 def test_lsp_and_acp_stdio_shapes(tmp_path):
-    (tmp_path / "a.py").write_text("def greet(name):\n    return name\n")
+    (tmp_path / "a.py").write_text("def greet(name):\n    return name\n", encoding="utf-8")
     sys.path.insert(0, str(_ROOT / "mainfiles"))
     from lsp_server import LspServer
     server = LspServer(tmp_path)
@@ -324,7 +324,7 @@ def test_lsp_and_acp_stdio_shapes(tmp_path):
 def test_subscription_cli_fake_binary(tmp_path, monkeypatch):
     from backend import subscription_clis as sc
     fake = tmp_path / "claude"
-    fake.write_text("#!/bin/sh\necho \"fake answer: $2\"\n")
+    fake.write_text("#!/bin/sh\necho \"fake answer: $2\"\n", encoding="utf-8")
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     detected = {c["id"]: c for c in sc.detect_subscription_clis()}
@@ -394,7 +394,7 @@ def test_cli_client_and_rpc(monkeypatch, tmp_path):
     session = tmp_path / "session.json"
     assert cli_mod.main(["chat", "hello", "--json",
                          "--save-session", "--session", str(session)]) == 0
-    assert json.loads(session.read_text())["messages"][1]["content"] == "hi there"
+    assert json.loads(session.read_text(encoding="utf-8"))["messages"][1]["content"] == "hi there"
     assert cli_mod.main(["gate", "--checks", "health,doctor"]) == 0
     assert cli_mod.main(["doctor", "--live", "--json"]) == 0
 

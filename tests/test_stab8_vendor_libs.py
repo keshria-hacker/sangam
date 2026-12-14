@@ -80,7 +80,7 @@ def test_no_cdn_origin_anywhere_in_shipped_frontend():
             continue  # binary asset (KaTeX fonts); covered by the hash test
         for origin in CDN_ORIGINS:
             if origin in text:
-                offenders.append(f"{path.relative_to(_ROOT)}: {origin}")
+                offenders.append(f"{path.relative_to(_ROOT).as_posix()}: {origin}")
     assert offenders == [], f"CDN origins remain in the frontend: {offenders}"
 
 

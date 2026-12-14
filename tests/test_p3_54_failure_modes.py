@@ -527,7 +527,7 @@ def test_engineering_pack_has_the_new_skills():
     # both new skills are model-invokable, like the rest of the pack.
     import json
 
-    index = json.loads((_ROOT / "mainfiles" / "backend" / "skills" / "index.json").read_text())
+    index = json.loads((_ROOT / "mainfiles" / "backend" / "skills" / "index.json").read_text(encoding="utf-8"))
     entries = {s["id"]: s for s in index["skills"]}
     assert entries["diagnosing-bugs"]["invocation"] == "both"
     assert entries["glossary"]["invocation"] == "both"

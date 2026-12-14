@@ -56,11 +56,11 @@ USER = "p362_user"
 def _repo(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     root.mkdir(exist_ok=True)
-    (root / "a.py").write_text("import b\nimport os\n\ndef foo():\n    return b.bar()\n")
-    (root / "b.py").write_text("def bar():\n    return 1\n\ndef baz():\n    return bar()\n")
-    (root / "c.py").write_text("def lonely():\n    return 2\n")
+    (root / "a.py").write_text("import b\nimport os\n\ndef foo():\n    return b.bar()\n", encoding="utf-8")
+    (root / "b.py").write_text("def bar():\n    return 1\n\ndef baz():\n    return bar()\n", encoding="utf-8")
+    (root / "c.py").write_text("def lonely():\n    return 2\n", encoding="utf-8")
     (root / "svc").mkdir(exist_ok=True)
-    (root / "svc" / "api.py").write_text("import b\n\ndef serve():\n    return b.bar()\n")
+    (root / "svc" / "api.py").write_text("import b\n\ndef serve():\n    return b.bar()\n", encoding="utf-8")
     return root
 
 
@@ -97,8 +97,8 @@ def test_tour_files_precede_their_symbols(graph):
 def test_tour_cycle_is_broken_deterministically_not_dropped(tmp_path):
     root = tmp_path / "cyclic"
     root.mkdir()
-    (root / "x.py").write_text("import y\n\ndef xf():\n    return y.yf()\n")
-    (root / "y.py").write_text("import x\n\ndef yf():\n    return x.xf()\n")
+    (root / "x.py").write_text("import y\n\ndef xf():\n    return y.yf()\n", encoding="utf-8")
+    (root / "y.py").write_text("import x\n\ndef yf():\n    return x.xf()\n", encoding="utf-8")
     g = build_graph(root)
     result = gt.tour_order(g)
     assert result["cycle_breaks"], "a cycle must be recorded, not swallowed"
@@ -137,7 +137,7 @@ def test_tour_with_notes_fills_only_the_supplied_stops(graph):
 
 def test_tour_snapshot_changes_when_the_graph_changes(tmp_path):
     g1 = build_graph(_repo(tmp_path))
-    (tmp_path / "repo" / "d.py").write_text("def extra():\n    return 3\n")
+    (tmp_path / "repo" / "d.py").write_text("def extra():\n    return 3\n", encoding="utf-8")
     g2 = build_graph(_repo(tmp_path))
     assert gt.graph_snapshot_id(g1) != gt.graph_snapshot_id(g2)
 

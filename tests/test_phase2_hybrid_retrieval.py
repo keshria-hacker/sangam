@@ -132,7 +132,7 @@ def test_retrieve_vector_output_now_carries_provenance():
 
 
 def test_eval_dataset_recall_at_3_meets_threshold():
-    data = json.loads(Path(_ROOT / "tests/data/retrieval_eval.json").read_text())
+    data = json.loads(Path(_ROOT / "tests/data/retrieval_eval.json").read_text(encoding="utf-8"))
     {d["id"]: d["text"] for d in data["corpus"]}
     hits = 0
     for _qi, item in enumerate(data["queries"]):

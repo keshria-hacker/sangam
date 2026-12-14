@@ -35,7 +35,7 @@ def test_ruff_tests_tree_is_clean():
 def test_ruff_detects_a_violation(tmp_path):
     """Non-vacuity: the same ruff flags a real violation in a scratch tree."""
     bad = tmp_path / "bad.py"
-    bad.write_text("import os\n\n\ndef f():\n    return 1\n")
+    bad.write_text("import os\n\n\ndef f():\n    return 1\n", encoding="utf-8")
     proc = subprocess.run(
         [*_ruff_cmd(), "check", "--isolated", "--select", "F401", str(bad)],
         cwd=ROOT, capture_output=True, text=True, timeout=60, check=False,

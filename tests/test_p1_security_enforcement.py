@@ -59,7 +59,7 @@ def test_no_email_send_or_payment_integration():
         for marker in ("smtplib", "sendmail", "send_email", "import stripe",
                        "stripe.Charge", "paypal"):
             if marker in text:
-                suspicious.append(f"{path.relative_to(_ROOT)}: {marker}")
+                suspicious.append(f"{path.relative_to(_ROOT).as_posix()}: {marker}")  # QA-05
     assert sorted(suspicious) == sorted(allowed)
 
 

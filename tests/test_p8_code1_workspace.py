@@ -23,19 +23,19 @@ def repo(tmp_path: Path) -> Path:
     _git(tmp_path, "init", "-b", "main")
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "Test")
-    (tmp_path / "app.py").write_text("print('hi')\n")
+    (tmp_path / "app.py").write_text("print('hi')\n", encoding="utf-8")
     (tmp_path / "pkg").mkdir()
-    (tmp_path / "pkg" / "package.json").write_text('{"name":"pkg"}')
-    (tmp_path / "pkg" / "index.js").write_text("export {}\n")
-    (tmp_path / ".env").write_text("SECRET=1\n")
+    (tmp_path / "pkg" / "package.json").write_text('{"name":"pkg"}', encoding="utf-8")
+    (tmp_path / "pkg" / "index.js").write_text("export {}\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("SECRET=1\n", encoding="utf-8")
     _git(tmp_path, "add", "app.py", "pkg")
     _git(tmp_path, "commit", "-m", "init")
     return tmp_path
 
 
 def test_typed_git_status_diff_log(repo):
-    (repo / "app.py").write_text("print('bye')\n")
-    (repo / "new.txt").write_text("hello\n")
+    (repo / "app.py").write_text("print('bye')\n", encoding="utf-8")
+    (repo / "new.txt").write_text("hello\n", encoding="utf-8")
     status = cw.git_status(repo)
     assert status["branch"] == "main" and not status["clean"]
     states = {f["path"]: f["state"] for f in status["files"]}
@@ -66,12 +66,12 @@ def test_explorer_preview_and_secret_guard(repo):
 
 
 def test_review_gate_blocks_secret_and_scope(repo):
-    (repo / "leak.py").write_text("api_key = 'abcdefghijklmnop1234'\n")
+    (repo / "leak.py").write_text("api_key = 'abcdefghijklmnop1234'\n", encoding="utf-8")
     gate = cw.review_gate(repo)
     assert gate["status"] == "failed"
     assert any(f["kind"] == "secret" for f in gate["findings"])
     (repo / "leak.py").unlink()
-    (repo / "app.py").write_text("print('x')\n")
+    (repo / "app.py").write_text("print('x')\n", encoding="utf-8")
     gate = cw.review_gate(repo, scope="pkg")
     assert gate["status"] == "failed"
     assert any(f["kind"] == "out-of-scope" for f in gate["findings"])
@@ -79,8 +79,8 @@ def test_review_gate_blocks_secret_and_scope(repo):
 
 
 def test_commit_draft_and_explicit_commit(repo):
-    (repo / "app.py").write_text("print('v2')\n")
-    (repo / "other.txt").write_text("not committed\n")
+    (repo / "app.py").write_text("print('v2')\n", encoding="utf-8")
+    (repo / "other.txt").write_text("not committed\n", encoding="utf-8")
     draft = cw.commit_draft(repo)
     assert not draft["empty"] and "app.py" in draft["message"]
     with pytest.raises(cw.WorkspaceError):
@@ -97,7 +97,7 @@ def test_pr_draft_needs_branch(repo):
     draft = cw.pr_draft(repo, base="main")
     assert draft["empty"]  # on main: honest refusal, no fake PR
     _git(repo, "checkout", "-b", "sangam/task-1")
-    (repo / "app.py").write_text("print('v3')\n")
+    (repo / "app.py").write_text("print('v3')\n", encoding="utf-8")
     _git(repo, "commit", "-am", "feat: v3")
     draft = cw.pr_draft(repo, base="main")
     assert not draft["empty"] and draft["title"] == "feat: v3"
@@ -105,7 +105,7 @@ def test_pr_draft_needs_branch(repo):
 
 
 def test_monorepo_scopes(repo):
-    (repo / "package.json").write_text('{"workspaces":["pkg"]}')
+    (repo / "package.json").write_text('{"workspaces":["pkg"]}', encoding="utf-8")
     scopes = cw.discover_scopes(repo)
     assert any(s["path"] == "pkg" for s in scopes["scopes"])
 

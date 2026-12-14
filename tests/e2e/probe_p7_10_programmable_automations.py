@@ -260,7 +260,7 @@ def _open_automations(page):
 
 
 def _probe(frontend_url, backend_url, backend, code_workspace) -> int:
-    (code_workspace / "watch.txt").write_text("price 10\n")
+    (code_workspace / "watch.txt").write_text("price 10\n", encoding="utf-8")
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -323,7 +323,7 @@ def _probe(frontend_url, backend_url, backend, code_workspace) -> int:
             print("PASS check 2: baseline + unchanged in history, no model call")
 
             print("CHECK 3: change fires with diff")
-            (code_workspace / "watch.txt").write_text("price 12\n")
+            (code_workspace / "watch.txt").write_text("price 12\n", encoding="utf-8")
             card = page.locator(f"#autoList .hub-card[data-id='{auto['id']}']")
             card.locator("[data-act='run']").click()
             expect(page.locator("body")).to_contain_text(

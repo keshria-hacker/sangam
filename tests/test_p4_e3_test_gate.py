@@ -236,7 +236,7 @@ async def test_gate_passes_and_done_carries_evidence(monkeypatch, tmp_path):
     assert gate.tool_args["command"] == "true"
     # Evidence precedes "done" in the record.
     assert kinds.index("test_gate") < kinds.index("done")
-    assert (tmp_path / "hello.txt").read_text() == "Hello mock."
+    assert (tmp_path / "hello.txt").read_text(encoding="utf-8") == "Hello mock."
 
 
 @pytest.mark.asyncio
@@ -259,7 +259,7 @@ async def test_gate_failure_feeds_back_and_fix_iteration_passes(monkeypatch, tmp
     assert "done" in kinds
     assert not any(s.kind == "error" for s in steps)
     assert kinds.index("test_gate", first_gate + 1) < kinds.index("done")
-    assert (tmp_path / "answer.txt").read_text().startswith("42")
+    assert (tmp_path / "answer.txt").read_text(encoding="utf-8").startswith("42")
 
 
 @pytest.mark.asyncio

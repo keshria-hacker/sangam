@@ -16,8 +16,8 @@ from pathlib import Path
 from mainfiles.backend.graph_canvas import NODE_KEYWORDS, node_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
-JS = (ROOT / "mainfiles/frontend/js/features/workflows/workflows.js").read_text()
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
+JS = (ROOT / "mainfiles/frontend/js/features/workflows/workflows.js").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 
 GROUPS = ["Start", "Do", "Think (AI)", "Decide", "Data", "Send"]
 

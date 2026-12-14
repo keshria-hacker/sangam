@@ -360,7 +360,7 @@ def test_chat_wires_recall_status_into_degraded_parts():
     """Source pin (P4-B2 pattern): chat must read the status and
     append "memory" when the fused path degraded mid-turn."""
     src = (_ROOT / "mainfiles" / "backend" / "api_routes"
-           / "chat_stream_routes.py").read_text()
+           / "chat_stream_routes.py").read_text(encoding="utf-8")
     assert "recall_with_status(" in src
     assert 'if _recall_status.get("degraded"):' in src
     assert 'degraded_parts.append("memory")' in src

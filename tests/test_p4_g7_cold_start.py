@@ -18,9 +18,9 @@ MAINFILES = ROOT / "mainfiles"
 
 
 def test_no_top_level_heavy_imports():
-    openrouter = (MAINFILES / "backend/image_gen/openrouter.py").read_text()
-    executor = (MAINFILES / "backend/skills/executor.py").read_text()
-    vad = (MAINFILES / "backend/voice/vad.py").read_text()
+    openrouter = (MAINFILES / "backend/image_gen/openrouter.py").read_text(encoding="utf-8")
+    executor = (MAINFILES / "backend/skills/executor.py").read_text(encoding="utf-8")
+    vad = (MAINFILES / "backend/voice/vad.py").read_text(encoding="utf-8")
     assert "\nfrom PIL import" not in openrouter
     assert "\nfrom tenacity import" not in executor
     assert "\nimport numpy" not in vad

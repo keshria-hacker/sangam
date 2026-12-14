@@ -286,9 +286,9 @@ def _tree(tmp_path):
         "def gamma():\n    pass\n\n\n"
         "def _helper():\n    pass\n\n\n"
         "class Base:\n    pass\n\n\n"
-        "class Child(Base):\n    def unused_method(self):\n        pass\n")
-    (tmp_path / "test_a.py").write_text("def helper():\n    pass\n")
-    (tmp_path / "x.py").write_text("def helper():\n    return 1\n")
+        "class Child(Base):\n    def unused_method(self):\n        pass\n", encoding="utf-8")
+    (tmp_path / "test_a.py").write_text("def helper():\n    pass\n", encoding="utf-8")
+    (tmp_path / "x.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
     return build_graph(tmp_path)
 
 
@@ -326,8 +326,8 @@ def test_graph_impact_orphans_explain_change(tmp_path):
 def test_graph_layering_check(tmp_path):
     (tmp_path / "app").mkdir()
     (tmp_path / "domain").mkdir()
-    (tmp_path / "app" / "svc.py").write_text("def serve():\n    logic()\n")
-    (tmp_path / "domain" / "logic.py").write_text("def logic():\n    serve()\n")
+    (tmp_path / "app" / "svc.py").write_text("def serve():\n    logic()\n", encoding="utf-8")
+    (tmp_path / "domain" / "logic.py").write_text("def logic():\n    serve()\n", encoding="utf-8")
     g = build_graph(tmp_path)
     out = layering_check(g, ["app/", "domain/"])
     # domain/logic.py calling app/svc.py is upward (lower -> higher).

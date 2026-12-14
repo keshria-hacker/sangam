@@ -34,7 +34,7 @@ def _check(skill_dir: Path, name: str) -> dict | None:
 def _write_skill(tmp_path: Path, dirname: str, frontmatter: str) -> Path:
     d = tmp_path / dirname
     d.mkdir(parents=True)
-    (d / "SKILL.md").write_text(f"---\n{frontmatter}\n---\n\n# T\n\nBody.\n")
+    (d / "SKILL.md").write_text(f"---\n{frontmatter}\n---\n\n# T\n\nBody.\n", encoding="utf-8")
     return d
 
 
@@ -73,7 +73,7 @@ def test_spec_identifier_skipped_when_id_absent(tmp_path):
 
 def test_all_pack_descriptions_carry_use_when_clause():
     for skill_md in PACK_SKILLS:
-        fm = skill_md.read_text().split("---", 2)[1]
+        fm = skill_md.read_text(encoding="utf-8").split("---", 2)[1]
         assert "Use when" in fm, skill_md
 
 

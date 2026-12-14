@@ -242,7 +242,7 @@ def test_gateway_config_write_failure_keeps_old_config(tmp_path, monkeypatch):
     from backend import gateway_config
 
     config = tmp_path / "gateway.json"
-    config.write_text('{"endpoint": "http://old.example/v1"}')
+    config.write_text('{"endpoint": "http://old.example/v1"}', encoding="utf-8")
     monkeypatch.setattr(gateway_config, "_CONFIG_PATH", config)
     monkeypatch.setattr(gateway_config, "_LEGACY_CONFIG_PATH",
                         tmp_path / "legacy.json")
@@ -257,7 +257,7 @@ def test_gateway_config_write_failure_keeps_old_config(tmp_path, monkeypatch):
     finally:
         monkeypatch.setattr(Path, "write_text", real_write_text)
     assert endpoint == "http://new.example/v1"
-    assert "new.example" in config.read_text()
+    assert "new.example" in config.read_text(encoding="utf-8")
 
 
 # --- segment_document guards --------------------------------------------------

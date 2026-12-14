@@ -189,13 +189,13 @@ def test_websearch_providers_status_no_key_leak(tmp_path, monkeypatch):
 
 
 def test_frontend_personalization_surface():
-    js = (_ROOT / "mainfiles/frontend/js/features/settings/personalization_section.js").read_text()
+    js = (_ROOT / "mainfiles/frontend/js/features/settings/personalization_section.js").read_text(encoding="utf-8")
     for needle in ("Make Sangam yours", "Show details", "Download my data",
                    "not a live voice conversation", "Use this device"):
         assert needle in js
     # P9-I18N split the packs into i18n_catalogue.js; foundation stays in i18n.js.
-    i18n = (_ROOT / "mainfiles/frontend/js/shared/i18n.js").read_text()
-    catalogue = (_ROOT / "mainfiles/frontend/js/shared/i18n_catalogue.js").read_text()
+    i18n = (_ROOT / "mainfiles/frontend/js/shared/i18n.js").read_text(encoding="utf-8")
+    catalogue = (_ROOT / "mainfiles/frontend/js/shared/i18n_catalogue.js").read_text(encoding="utf-8")
     assert "ur:" in catalogue and "'rtl'" in i18n and "setLabelOverrides" in i18n
-    page = (_ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text()
+    page = (_ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text(encoding="utf-8")
     assert "personalization" in page

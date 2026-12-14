@@ -736,7 +736,7 @@ async def test_gate_high_confidence_safe_acts_without_approval(
     _quiet_loop(monkeypatch)
     monkeypatch.setattr("backend.tools.builtin._get_workspace_root",
                         lambda: tmp_path)
-    (tmp_path / "doomed").write_text("x")
+    (tmp_path / "doomed").write_text("x", encoding="utf-8")
     import backend.code_agent as ca
 
     engine = _StubEngine(_payload(probs={"yes": 0.95, "no": 0.04}))
@@ -761,7 +761,7 @@ async def test_gate_low_confidence_routes_with_probabilities_in_approval(
     _quiet_loop(monkeypatch)
     monkeypatch.setattr("backend.tools.builtin._get_workspace_root",
                         lambda: tmp_path)
-    (tmp_path / "doomed").write_text("x")
+    (tmp_path / "doomed").write_text("x", encoding="utf-8")
     import backend.code_agent as ca
 
     engine = _StubEngine(_payload(probs={"yes": 0.5, "no": 0.4},
@@ -798,7 +798,7 @@ async def test_gate_abstention_routes(monkeypatch, tmp_path):
     _quiet_loop(monkeypatch)
     monkeypatch.setattr("backend.tools.builtin._get_workspace_root",
                         lambda: tmp_path)
-    (tmp_path / "doomed").write_text("x")
+    (tmp_path / "doomed").write_text("x", encoding="utf-8")
     import backend.code_agent as ca
 
     engine = _StubEngine(td.abstain_payload(
@@ -836,7 +836,7 @@ async def test_gate_not_consulted_when_policy_itself_asks(
     _quiet_loop(monkeypatch)
     monkeypatch.setattr("backend.tools.builtin._get_workspace_root",
                         lambda: tmp_path)
-    (tmp_path / "doomed").write_text("x")
+    (tmp_path / "doomed").write_text("x", encoding="utf-8")
     import backend.code_agent as ca
 
     engine = _StubEngine(_payload(probs={"yes": 0.99, "no": 0.0},
