@@ -377,7 +377,7 @@ export function renderEverydaySection(container) {
           <option value="unique">Remove repeated lines</option>
           <option value="remove_blank">Remove blank lines</option>
         </select>
-        <button type="submit" class="btn-secondary btn-sm">Go</button>
+        <button type="submit" class="btn-secondary btn-sm">Tidy text</button>
         <span data-ev-text-out role="status"></span>
       </div>
       <textarea name="text" rows="4" aria-label="Your text"

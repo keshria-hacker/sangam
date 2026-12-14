@@ -3394,8 +3394,7 @@ passed-equivalent of 6,754, Phase 15 close 6,601 of 6,713,
 Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1318 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
-**1322 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1323 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
@@ -3405,15 +3404,11 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P17-PLAN +1: inline plan annotation decide) → 1309
 (P17-EXTRACT +1: structured web page read) → 1317
 (P17-CAPABILITY +8: everyday PDF/format/password/split/habits) → 1318
-(P18-PLAN +1: research plan annotation decide), 0 stale;
-`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
-modules**, **182 tables**, **64 Alembic revisions** (single head
-`p17cap1a2b3c`), **456 test files** (454 collectable), **155 frontend JS
-(P17-CAPABILITY +8: everyday PDF/format/password/split/habits) → 1322
+(P18-PLAN +1: research plan annotation decide) → 1323
 (P18-EVERYDAY +5: everyday money/dates/text/colour/image), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **182 tables**, **64 Alembic revisions** (single head
-`p17cap1a2b3c`), **456 test files**, **155 frontend JS
+`p17cap1a2b3c`), **461 test files**, **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +
