@@ -69,6 +69,21 @@
   browser probe; first load stays inside budget (454,962 B gz).
   Counts 729/4/0, local only.
 
+### Phase 23 P23-CREATIVE-EVERYDAY — units, duotone, subtitle timing, working days, readability (2026-12-14)
+
+- Convert units in plain words ("5 km to miles", "100 c to f",
+  "1 acre to sqft") in Text tools — length, weight, temperature,
+  volume, area, data, speed and time, all on this device.
+- Photo finishing gains Duotone (ink-and-paper poster look) and
+  Vignette (gentle dark corners) beside Sepia and the watermark.
+- Subtitles can be made as WebVTT for web players, and existing
+  subtitles can be moved earlier or later by seconds when they
+  run ahead of the voices; words are never changed.
+- Dates can add working days, skipping weekends (holidays are
+  not known, and it says so); word count now also estimates how
+  easy the text is to read, labelled as an estimate.
+- All local, no AI, no new route/tool/table; counts 729/4/0,
+  language held, flagged untouched, local only.
 ### Phase 22 P22-OFFICE — ODS charts/filters/print areas, ODP crop (2026-12-14)
 
 - A spreadsheet saved as OpenDocument (.ods) now keeps its charts

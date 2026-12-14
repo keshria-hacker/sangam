@@ -407,6 +407,51 @@ def invert_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     return _encode_png(ImageOps.invert(img)), "local invert colours"
 
 
+def _pil_extras():
+    """Lazy Pillow extras for the P23 finishing ops (one import)."""
+    from PIL import Image, ImageChops, ImageOps  # noqa: PLC0415
+
+    return Image, ImageOps, ImageChops
+
+
+def duotone_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Two-colour poster look, locally (P23-CREATIVE-EVERYDAY).
+
+    Shadows become deep ink blue, highlights warm paper, midtones
+    marigold — Sangam's own palette, computed from brightness only.
+    Transparency flattens on white like sepia/invert.
+    """
+    img = _open_rgb(image_bytes)
+    out = _pil_extras()[1].colorize(
+        img.convert("L"), black=(24, 32, 72), white=(250, 232, 200),
+        mid=(196, 120, 40))
+    return _encode_png(out), "local duotone (ink and paper poster look)"
+
+
+def vignette_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Darken the corners gently, locally (P23-CREATIVE-EVERYDAY).
+
+    A radial falloff built small and scaled up, so a weak laptop
+    never does per-pixel maths at full size. Centre stays itself.
+    """
+    img = _open_rgb(image_bytes)
+    small = 256
+    mask = _pil_extras()[0].new("L", (small, small))
+    pixels = mask.load()
+    centre = (small - 1) / 2
+    for y in range(small):
+        for x in range(small):
+            dist = (((x - centre) / centre) ** 2
+                    + ((y - centre) / centre) ** 2) ** 0.5
+            # 1.0 at centre, ~0.45 in the corners, smooth between.
+            factor = 1.0 - 0.55 * min(1.0, max(0.0, (dist - 0.45) / 0.95)) ** 1.5
+            pixels[x, y] = round(255 * factor)
+    factor_img = mask.resize(
+        img.size, _pil_extras()[0].BILINEAR).convert("RGB")
+    out = _pil_extras()[2].multiply(img, factor_img)
+    return _encode_png(out), "local vignette (corners darkened)"
+
+
 def border_local(image_bytes: bytes, colour: str = "white",
                  width: int = 24) -> tuple[list[GeneratedImage], str]:
     """Add a plain frame border around the picture, locally.
@@ -627,6 +672,12 @@ _WATERMARK_RE = _re.compile(
 _FIT_RE = _re.compile(
     r"^\s*fit(?:\s+to)?\s+(?:(?P<square>square)"
     r"|(?P<w>\d+)\s*:\s*(?P<h>\d+))(?:\s+no\s+crop)?\s*$")
+# P23-CREATIVE-EVERYDAY: duotone poster look + vignette.
+_DUOTONE_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?(?:duotone|two[-\s]colou?r)"
+    r"(?:\s+(?:look|poster|effect))?\s*$")
+_VIGNETTE_RE = _re.compile(
+    r"^\s*(?:add\s+(?:a\s+)?)?vignette\s*$")
 
 _PRESETS = {
     "brighter": ("brightness", 20), "darker": ("brightness", -20),
@@ -728,6 +779,10 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "sepia", {}
     if _INVERT_RE.match(text):
         return "invert", {}
+    if _DUOTONE_RE.match(text):
+        return "duotone", {}
+    if _VIGNETTE_RE.match(text):
+        return "vignette", {}
     match = _BORDER_RE.match(text)
     if match:
         width = int(match.group("width") or 24)
@@ -755,7 +810,7 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "sharpness ±N%, convert to jpg/png/webp, pixel art "
         "[32|64|128] [8|16|32 colours], sepia, invert colours, "
         "add white/black border [width], rounded corners [radius], "
-        "fit square or 16:9 (no crop), "
+        "fit square or 16:9 (no crop), duotone, vignette, "
         'add text "your words" (watermark).')
 
 
@@ -772,6 +827,8 @@ _LOCAL_EDIT_OPS = {
     "pixel_art": pixel_art_local,
     "sepia": sepia_local,
     "invert": invert_local,
+    "duotone": duotone_local,
+    "vignette": vignette_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,

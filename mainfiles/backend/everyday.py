@@ -628,9 +628,10 @@ def _add_months(day: date, months: int) -> date:
     return date(year, month, min(day.day, last))
 
 
-def date_tool(action: str, start: str = "", end: str = "",
-              days: int = 0, weeks: int = 0, months: int = 0,
-              years: int = 0) -> dict:
+def date_tool(  # noqa: PLR0912 — action table
+        action: str, start: str = "", end: str = "",
+        days: int = 0, weeks: int = 0, months: int = 0,
+        years: int = 0) -> dict:
     action = (action or "").strip().lower()
     first = _parse_day(start, "Start date")
     if action == "add":
@@ -677,7 +678,29 @@ def date_tool(action: str, start: str = "", end: str = "",
                 "working_days": working, "age": age,
                 "note": "Working days count Monday to Friday, both "
                         "end dates included; holidays are not known."}
-    raise EverydayError("Choose between two dates, or add to a date.")
+    if action == "add_working":
+        # P23-CREATIVE-EVERYDAY: "5 working days from Monday" — the
+        # deadline question. Weekends skipped; holidays honestly not
+        # known, so the note says to check them.
+        count = int(days)
+        if abs(count) > 36600:
+            raise EverydayError("Too many working days at once.")
+        step = 1 if count > 0 else -1
+        result, remaining = first, abs(count)
+        while remaining:
+            result += timedelta(days=step)
+            if result.weekday() < 5:
+                remaining -= 1
+        return {"ok": True, "action": action,
+                "start": first.isoformat(),
+                "result": result.isoformat(),
+                "weekday": result.strftime("%A"),
+                "working_days": count,
+                "note": "Saturdays and Sundays are skipped; public "
+                        "holidays are not known, so check those."}
+    raise EverydayError(
+        "Choose between two dates, add to a date, or add "
+        "working days.")
 
 
 # ------------------------------------------------------ P18: text
@@ -927,7 +950,10 @@ def _cue_chunks(text: str) -> list[str]:
     return chunks
 
 
-def _subtitles(text: str) -> dict:
+def _subtitles(text: str, mode: str = "") -> dict:
+    # P23-CREATIVE-EVERYDAY: mode "vtt" makes WebVTT (the web-player
+    # format) instead of .srt; any other mode is the shared UI select
+    # and keeps the .srt default.
     import textwrap  # noqa: PLC0415 — leaf helper
 
     segments: list[tuple[float | None, str]] = []
@@ -971,11 +997,16 @@ def _subtitles(text: str) -> dict:
         raise EverydayError(
             "That transcript makes over 5,000 subtitles — split it "
             "into parts first.")
+    webvtt = (mode or "").strip().lower() == "vtt"
     blocks = []
     for number, (begin, end, chunk) in enumerate(cues, start=1):
         wrapped = "\n".join(textwrap.wrap(chunk, width=42))
-        blocks.append(f"{number}\n{_srt_time(begin)} --> "
-                      f"{_srt_time(end)}\n{wrapped}")
+        if webvtt:
+            stamp = lambda s: _srt_time(s).replace(",", ".")  # noqa: E731
+            blocks.append(f"{stamp(begin)} --> {stamp(end)}\n{wrapped}")
+        else:
+            blocks.append(f"{number}\n{_srt_time(begin)} --> "
+                          f"{_srt_time(end)}\n{wrapped}")
     note = ("Subtitles timed from the timestamps in your transcript; "
             "words unchanged. Check them against the video before "
             "publishing." if timed else
@@ -984,8 +1015,202 @@ def _subtitles(text: str) -> dict:
             "timestamps — check against the video and nudge as needed. "
             "Words unchanged.")
     return {"ok": True, "action": "subtitles",
-            "output": "\n\n".join(blocks) + "\n",
+            "output": ("WEBVTT\n\n" if webvtt else "")
+                      + "\n\n".join(blocks) + "\n",
+            "format": "vtt" if webvtt else "srt",
             "cues": len(cues), "timed_from_transcript": timed,
+            "note": note}
+
+
+_SRT_CUE_RE = re.compile(
+    r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*"
+    r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})[^\n]*\n"
+    r"((?:(?!\n\s*\n).|\n(?!\s*\n))*?)(?=\n\s*\n|\Z)", re.DOTALL)
+
+
+def _subtitle_shift(text: str, other: str) -> dict:
+    """Move every .srt cue earlier/later (P23-CREATIVE-EVERYDAY).
+
+    The fix when subtitles run ahead of or behind the voices: paste
+    the .srt, give seconds like +2.5 or -1.25 in the second box.
+    Cues pushed wholly before zero are dropped and counted; a cue
+    straddling zero starts at zero. Words are never touched.
+    """
+    raw = (other or "").strip().replace("s", "")
+    try:
+        shift = float(raw)
+    except ValueError as exc:
+        raise EverydayError(
+            "Give the seconds to move in the second box, like "
+            "+2.5 (later) or -1.25 (earlier).") from exc
+    if not math.isfinite(shift) or abs(shift) > 86400:
+        raise EverydayError(
+            "Move subtitles by at most a day (86400 seconds).")
+    cues, dropped = [], 0
+    for match in _SRT_CUE_RE.finditer(text or ""):
+        parts = [int(match.group(i)) for i in range(1, 9)]
+        begin = (parts[0] * 3600 + parts[1] * 60 + parts[2]
+                 + parts[3] / 1000) + shift
+        end = (parts[4] * 3600 + parts[5] * 60 + parts[6]
+               + parts[7] / 1000) + shift
+        words = match.group(9).strip()
+        if end <= 0:
+            dropped += 1
+            continue
+        cues.append((max(0.0, begin), end, words))
+    if not cues and not dropped:
+        raise EverydayError(
+            "No subtitle cues found — paste an .srt file's text, "
+            "with its 00:00:01,000 --> 00:00:03,000 lines.")
+    if len(cues) > 5000:
+        raise EverydayError(
+            "That file has over 5,000 subtitles — split it first.")
+    blocks = [f"{number}\n{_srt_time(begin)} --> {_srt_time(end)}\n"
+              f"{words}"
+              for number, (begin, end, words) in enumerate(cues, 1)]
+    direction = "later" if shift > 0 else "earlier" if shift < 0 \
+        else "not moved"
+    note = (f"Every subtitle moved {abs(shift):g} second(s) "
+            f"{direction}; words unchanged.")
+    if dropped:
+        note += (f" {dropped} subtitle(s) fell before the start "
+                 "and were dropped.")
+    return {"ok": True, "action": "subtitle_shift",
+            "output": "\n\n".join(blocks) + ("\n" if blocks else ""),
+            "cues": len(cues), "dropped": dropped, "shift": shift,
+            "note": note}
+
+
+# P23-CREATIVE-EVERYDAY: unit converter in plain words ("5 km to
+# miles"). Factors are exact definitions where they exist (mile,
+# pound, acre); data uses decimal 1000-based units and says so.
+# Temperature is affine and handled apart. No live anything.
+_UNIT_TABLE = {
+    # kind: {canonical: (factor to base, [aliases])}
+    "length": {
+        "mm": (0.001, ["millimetre", "millimeter"]),
+        "cm": (0.01, ["centimetre", "centimeter"]),
+        "m": (1.0, ["metre", "meter"]),
+        "km": (1000.0, ["kilometre", "kilometer"]),
+        "inch": (0.0254, ["in", "inches"]),
+        "foot": (0.3048, ["ft", "feet"]),
+        "yard": (0.9144, ["yd"]),
+        "mile": (1609.344, ["mi"]),
+    },
+    "weight": {
+        "g": (0.001, ["gram", "gramme"]),
+        "kg": (1.0, ["kilogram", "kilo"]),
+        "tonne": (1000.0, ["ton", "metric ton"]),
+        "ounce": (0.028349523125, ["oz"]),
+        "pound": (0.45359237, ["lb", "lbs"]),
+    },
+    "volume": {
+        "ml": (0.001, ["millilitre", "milliliter"]),
+        "litre": (1.0, ["l", "liter"]),
+        "gallon": (3.785411784, ["gal"]),
+        "cup": (0.2365882365, []),
+    },
+    "area": {
+        "sqm": (1.0, ["square metre", "square meter", "m2"]),
+        "sqft": (0.09290304, ["square foot", "square feet", "ft2"]),
+        "acre": (4046.8564224, []),
+        "hectare": (10000.0, ["ha"]),
+    },
+    "data": {
+        "byte": (1.0, ["b"]),
+        "kb": (1000.0, ["kilobyte"]),
+        "mb": (1000.0 ** 2, ["megabyte"]),
+        "gb": (1000.0 ** 3, ["gigabyte"]),
+        "tb": (1000.0 ** 4, ["terabyte"]),
+    },
+    "speed": {
+        "kmh": (1.0, ["km/h", "kmph", "kilometres per hour",
+                      "kilometers per hour"]),
+        "mph": (1.609344, ["miles per hour"]),
+        "ms": (3.6, ["m/s", "metres per second",
+                     "meters per second"]),
+    },
+    "time": {
+        "second": (1.0, ["sec", "s"]),
+        "minute": (60.0, ["min"]),
+        "hour": (3600.0, ["hr", "h"]),
+        "day": (86400.0, []),
+        "week": (604800.0, []),
+    },
+}
+_UNIT_ALIASES = {}
+for _kind, _units in _UNIT_TABLE.items():
+    for _canonical, (_factor, _aliases) in _units.items():
+        for _name in [_canonical, *_aliases]:
+            _UNIT_ALIASES[_name] = (_kind, _canonical, _factor)
+            _UNIT_ALIASES[_name + "s"] = (_kind, _canonical, _factor)
+_TEMP_ALIASES = {"c": "c", "celsius": "c", "centigrade": "c",
+                 "f": "f", "fahrenheit": "f",
+                 "k": "k", "kelvin": "k"}
+
+
+def _units(text: str) -> dict:
+    match = re.fullmatch(
+        r"\s*([+-]?[\d,]+(?:\.\d+)?)\s*°?\s*([a-z][a-z0-9 /]*?)\s+"
+        r"(?:to|in|=)\s+°?\s*([a-z][a-z0-9 /]*?)\s*",
+        (text or "").strip().lower())
+    if not match:
+        raise EverydayError(
+            "Write it like: 5 km to miles, 100 c to f, or "
+            "2 gb to mb.")
+    value = float(match.group(1).replace(",", ""))
+    src_raw = " ".join(match.group(2).split())
+    dst_raw = " ".join(match.group(3).split())
+    if not math.isfinite(value) or abs(value) > 1e15:
+        raise EverydayError("That number is too large to convert.")
+    if src_raw in _TEMP_ALIASES or dst_raw in _TEMP_ALIASES:
+        if src_raw not in _TEMP_ALIASES or dst_raw not in _TEMP_ALIASES:
+            raise EverydayError(
+                "Temperature only converts to temperature "
+                "(c, f or k).")
+        src, dst = _TEMP_ALIASES[src_raw], _TEMP_ALIASES[dst_raw]
+        celsius = {"c": value, "f": (value - 32) * 5 / 9,
+                   "k": value - 273.15}[src]
+        if celsius < -273.15:
+            raise EverydayError(
+                "That is colder than absolute zero — check the "
+                "number.")
+        result = {"c": celsius, "f": celsius * 9 / 5 + 32,
+                  "k": celsius + 273.15}[dst]
+        kind, note = "temperature", "Exact temperature conversion."
+    else:
+        src = _UNIT_ALIASES.get(src_raw)
+        dst = _UNIT_ALIASES.get(dst_raw)
+        if src is None or dst is None:
+            unknown = src_raw if src is None else dst_raw
+            raise EverydayError(
+                f"Sangam does not know the unit \"{unknown}\" yet. "
+                "It knows length, weight, temperature, volume, "
+                "area, data, speed and time units — like km, "
+                "miles, kg, pounds, litres, acres, gb, mph, hours.")
+        if src[0] != dst[0]:
+            raise EverydayError(
+                f"{src[1]} is {src[0]} and {dst[1]} is {dst[0]} — "
+                "those cannot convert into each other.")
+        kind = src[0]
+        result = value * src[2] / dst[2]
+        src, dst = src[1], dst[1]
+        note = ("Data here is decimal: 1 KB = 1000 bytes, "
+                "1 MB = 1000 KB, and so on."
+                if kind == "data" else
+                "Converted with exact unit definitions.")
+    def shown(number: float) -> str:
+        # Plain readable rounding; the exact value rides in "value".
+        if abs(number) >= 10000:
+            return f"{number:,.0f}"
+        if abs(number) >= 100:
+            return f"{number:,.2f}".rstrip("0").rstrip(".")
+        return f"{number:,.4g}"
+
+    return {"ok": True, "action": "units", "kind": kind,
+            "value": result, "from_value": value,
+            "from_unit": src, "to_unit": dst,
+            "output": f"{shown(value)} {src} = {shown(result)} {dst}",
             "note": note}
 
 
@@ -1045,7 +1270,11 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
     if action == "extract":
         return _extract(text, mode)
     if action == "subtitles":
-        return _subtitles(text)
+        return _subtitles(text, mode)
+    if action == "subtitle_shift":
+        return _subtitle_shift(text, other)
+    if action == "units":
+        return _units(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -1116,6 +1345,17 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
                            if truncated else "")}
 
 
+def _syllable_guess(word: str) -> int:
+    """Rough English syllable count for the readability estimate."""
+    cleaned = re.sub(r"[^a-z]", "", word.lower())
+    if not cleaned:
+        return 1
+    groups = len(re.findall(r"[aeiouy]+", cleaned))
+    if cleaned.endswith("e") and groups > 1:
+        groups -= 1
+    return max(1, groups)
+
+
 def text_tool(action: str, text: str = "", mode: str = "",
               other: str = "") -> dict:
     action = (action or "").strip().lower()
@@ -1124,16 +1364,43 @@ def text_tool(action: str, text: str = "", mode: str = "",
     if len(text) > MAX_TEXT_CHARS:
         raise EverydayError("That text is too large for this tool.")
     if action == "count":
-        words = len(re.findall(r"\S+", text))
+        word_list = re.findall(r"\S+", text)
+        words = len(word_list)
         sentences = len(re.findall(r"[.!?]+(?:\s|$)", text.strip())) \
             if text.strip() else 0
+        # P23-CREATIVE-EVERYDAY: how hard is this to read? A plain
+        # estimate (sentence length + syllable guess, English rules)
+        # so a poster/notice writer can simplify before printing.
+        # Labelled an estimate; no score invented for empty text.
+        parts = [p for p in re.split(r"[.!?]+", text) if p.strip()]
+        sentence_words = [len(re.findall(r"\S+", p)) for p in parts]
+        ease = None
+        verdict = ""
+        if words and sentences:
+            syllables = sum(_syllable_guess(w) for w in word_list)
+            ease = round(max(0.0, min(100.0,
+                206.835 - 1.015 * (words / sentences)
+                - 84.6 * (syllables / words))), 1)
+            verdict = ("Easy to read." if ease >= 70 else
+                       "Fairly easy to read." if ease >= 50 else
+                       "Hard work to read — shorter sentences and "
+                       "plainer words would help.")
         return {"ok": True, "action": action, "words": words,
                 "characters": len(text),
                 "characters_no_spaces": len(re.sub(r"\s", "", text)),
                 "lines": text.count("\n") + 1 if text else 0,
                 "sentences": sentences,
                 "reading_minutes": round(words / 200, 1) if words else 0,
-                "note": "Reading time assumes about 200 words a minute."}
+                "avg_words_per_sentence":
+                    round(words / sentences, 1) if sentences else 0,
+                "longest_sentence_words":
+                    max(sentence_words, default=0),
+                "reading_ease": ease,
+                "readability": verdict,
+                "note": "Reading time assumes about 200 words a "
+                        "minute. Reading ease is an estimate from "
+                        "sentence length and word length (English "
+                        "rules) — a guide, not a judgement."}
     if not text.strip():
         raise EverydayError("Paste some text first.")
     if action == "case":
@@ -1214,13 +1481,15 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   for row in rows[1:]]
         return {"ok": True, "action": action, "output": "\n".join(lines)}
     if action in ("speakable", "encode", "decode", "hash", "compare",
-                  "transcript", "extract", "subtitles", "regex"):
+                  "transcript", "extract", "subtitles", "regex",
+                  "subtitle_shift", "units"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
         "table, encode, decode, fingerprint, compare, clean "
         "for reading, tidy a transcript, pull out emails, links "
-        "and phone numbers, make subtitles, or test a pattern.")
+        "and phone numbers, make subtitles, move subtitles, "
+        "convert units, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour

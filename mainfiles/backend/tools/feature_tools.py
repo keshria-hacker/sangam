@@ -905,8 +905,9 @@ edit_photo_tool = ToolDefinition(
         "brightness/contrast/colour/sharpness ±N%, rotate N degrees, "
         "flip horizontal/vertical, black and white, crop to square "
         "or W:H, resize to WxH, convert to jpg/png/webp, pixel art, "
-        "sepia, invert colours, add white/black border, "
-        "rounded corners, fit square or 16:9 (no crop), "
+        "sepia, invert colours, duotone, vignette, "
+        "add white/black border, rounded corners, "
+        "fit square or 16:9 (no crop), "
         "add text \"your words\" (watermark, bottom-right). "
         "Give exactly one of media_id (a generated/uploaded image) or "
         "file_id (an uploaded file), plus the instruction in plain "
@@ -1724,13 +1725,17 @@ everyday_tool_tool = ToolDefinition(
         "checks JSON/CSV/XML text (kind + format_action); action=money "
         "does loan EMI/interest/GST/discount and currency only at a "
         "rate the user gives (no live rates); action=dates does days "
-        "between/age/working days and add-to-a-date; action=text "
+        "between/age/working days, add-to-a-date and add working "
+        "days (skip weekends); action=text "
         "counts, changes case, tidies lines, makes a link name or a "
         "markdown table, tidies a transcript, pulls out emails/"
         "links/phone numbers, encodes/decodes, fingerprints, "
         "compares two texts, cleans text for reading aloud, "
-        "makes subtitles (.srt) from a transcript, tests a "
-        "pattern (regex in other, flags i/m/s/x in mode); "
+        "makes subtitles (.srt, or WebVTT with mode=vtt) from a "
+        "transcript, moves subtitles earlier/later "
+        "(subtitle_shift, seconds in other), converts units "
+        "(text like '5 km to miles'), tests a pattern "
+        "(regex in other, flags i/m/s/x in mode); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1753,7 +1758,8 @@ everyday_tool_tool = ToolDefinition(
         "rate": {"type": "number"},
         "from_currency": {"type": "string"},
         "to_currency": {"type": "string"},
-        "date_action": {"type": "string", "enum": ["between", "add"]},
+        "date_action": {"type": "string",
+                        "enum": ["between", "add", "add_working"]},
         "start": {"type": "string"}, "end": {"type": "string"},
         "days": {"type": "integer"}, "weeks": {"type": "integer"},
         "years": {"type": "integer"},
@@ -1762,7 +1768,8 @@ everyday_tool_tool = ToolDefinition(
                                  "markdown_table", "encode", "decode",
                                  "hash", "compare", "speakable",
                                  "transcript", "extract",
-                                 "subtitles", "regex"]},
+                                 "subtitles", "regex",
+                                 "subtitle_shift", "units"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
