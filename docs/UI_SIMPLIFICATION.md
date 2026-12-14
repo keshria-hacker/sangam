@@ -9,6 +9,8 @@
 > **Refresh (2026-12-13, Phase 10 P10-DOCS):** Settings 12 categories × **33** custom sections, **29** feature tabs (Automations + Poster), Create **10** sub-views, frontend modules **155**, Phase 9 milestone **6,073 passed-equivalent**. The Oct-26 record below stays historical.
 >
 > **Refresh (2026-12-14, Phase 18 P18-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **6,728 passed-equivalent / 112 skipped** (Phase 17 close). The Oct-26 record below stays historical.
+>
+> **Refresh (2026-12-14, Phase 19 P19-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **6,794 passed-equivalent / 112 skipped** (Phase 18 close). The Oct-26 record below stays historical.
 
 **Branch:** `integration/full-program` · **Base:** `85a8784` (post-all-in-one)
 **Scope:** frontend/UI ONLY. No new features, no new backend routes, no new

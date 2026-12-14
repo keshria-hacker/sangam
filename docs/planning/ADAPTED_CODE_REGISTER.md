@@ -1,7 +1,9 @@
 # Adapted-code register (SG-0119)
 
 Complete per-path map of copied or adapted code (rows A1–A129 through
-Phase 17). Generated 2026-12-05 (P0 cluster D) and extended per batch —
+Phase 18; P18-PLAN extends A128 and P18-EXTRACT extends A129, the
+remaining Phase 18 batches are Sangam-original with no new row).
+Generated 2026-12-05 (P0 cluster D) and extended per batch —
 each adapted mechanism gains its row in the batch that lands it;
 `tests/test_cluster_d_records.py` guards only that no reference-source
 directory exists under the repo root, not the row count.
