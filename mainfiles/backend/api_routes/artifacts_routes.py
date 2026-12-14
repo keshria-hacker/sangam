@@ -961,7 +961,15 @@ def _export_response(title, content, artifact_type, fmt, tracked_from=None):
             result = export_document(title, content or "", artifact_type, fmt)
     except DocumentExportError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    headers = {"Content-Disposition": f'attachment; filename="{result.filename}"',
+    from urllib.parse import quote  # noqa: PLC0415 — export-local
+
+    ascii_name = result.filename.encode("ascii", "ignore").decode() \
+        .strip("._") or "document"
+    if "." not in ascii_name and "." in result.filename:
+        ascii_name += "." + result.filename.rsplit(".", 1)[1]
+    headers = {"Content-Disposition":
+               f'attachment; filename="{ascii_name}"; '
+               f"filename*=UTF-8''{quote(result.filename)}",
                "Cache-Control": "private, no-store",
                "X-Content-Type-Options": "nosniff"}
     if result.note:
@@ -974,7 +982,8 @@ async def export_artifact(artifact_id: str, payload: ExportIn,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     """Export a saved document/spreadsheet/slides as a real file
-    (PDF, Word, Excel, PowerPoint, HTML, Markdown, text, CSV).
+    (PDF, Word, Excel, PowerPoint, OpenDocument, HTML, Markdown,
+    text, CSV).
     Local and provider-free — works with no model configured."""
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:

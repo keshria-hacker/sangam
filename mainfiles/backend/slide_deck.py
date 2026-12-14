@@ -321,11 +321,25 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
     parts = re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content or "")
     slides = []
     for part in parts:
-        head, points, tables = "", [], []
+        head, points, tables, note_lines = "", [], [], []
+        in_notes = False
         lines = part.splitlines()
         i = 0
         while i < len(lines):
             s = lines[i].strip()
+            # Speaker notes are quoted lines deck_to_markdown wrote
+            # (P21-OFFICE reads them back, so deck -> Markdown -> deck
+            # keeps the presenter's words as notes, not a bullet).
+            if s.startswith("> Speaker notes:"):
+                in_notes = True
+                note_lines.append(s[len("> Speaker notes:"):].strip())
+                i += 1
+                continue
+            if in_notes and s.startswith(">"):
+                note_lines.append(s[1:].strip())
+                i += 1
+                continue
+            in_notes = False
             # A Markdown table becomes a real table block (P14-OFFICE),
             # so deck -> Markdown -> deck keeps the table a table.
             if (s.startswith("|") and i + 1 < len(lines)
@@ -344,7 +358,7 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
             elif s:
                 points.append(s)
             i += 1
-        if head or points or tables:
+        if head or points or tables or note_lines:
             layout = ("title" if not slides and not points and not tables
                       else "title-points")
             blocks = layout_blocks(layout, head, "\n".join(points))
@@ -357,7 +371,9 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
                               (row + [""] * width)[:width]] for row in rows],
                     "header": True, "size": 18})
             slides.append({"id": f"s{len(slides) + 1}", "layout": layout,
-                           "notes": "", "blocks": blocks})
+                           "notes": "\n".join(
+                               n for n in note_lines if n)[:MAX_NOTES],
+                           "blocks": blocks})
     if len(slides) > MAX_SLIDES:
         raise SlideDeckError(
             f"A presentation has at most {MAX_SLIDES} slides — "

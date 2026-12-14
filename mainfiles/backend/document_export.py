@@ -1,9 +1,12 @@
 """document_export.py — P9-EXIST: make real files from Sangam documents.
 
 Provider-free, local only: a document / spreadsheet / slides artifact
-becomes PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), HTML,
-Markdown, text or CSV using libraries already in requirements
-(python-docx, openpyxl, python-pptx) plus a small stdlib PDF writer.
+becomes PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx),
+OpenDocument text/sheet/slides (.odt/.ods/.odp, P21-OFFICE — the
+open format LibreOffice saves, written with stdlib zip/XML in
+backend.odf so Sangam files open anywhere), HTML, Markdown, text or
+CSV using libraries already in requirements (python-docx, openpyxl,
+python-pptx) plus a small stdlib PDF writer.
 Nothing is faked: unsupported formats and empty content are refused
 with a plain message. PDF text uses a standard font, so characters
 outside Latin-1 are replaced and that limit is stated in the result
@@ -17,13 +20,16 @@ import io
 import re
 from dataclasses import dataclass
 
-FORMATS = ("pdf", "docx", "xlsx", "pptx", "html", "md", "txt", "csv",
-           "handout")
+FORMATS = ("pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "html",
+           "md", "txt", "csv", "handout")
 _MEDIA = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "odt": "application/vnd.oasis.opendocument.text",
+    "ods": "application/vnd.oasis.opendocument.spreadsheet",
+    "odp": "application/vnd.oasis.opendocument.presentation",
     "html": "text/html; charset=utf-8",
     "md": "text/markdown; charset=utf-8",
     "txt": "text/plain; charset=utf-8",
@@ -46,8 +52,16 @@ class ExportResult:
 
 
 def _safe_name(title: str, ext: str) -> str:
-    stem = "".join(c if (c.isascii() and c.isalnum()) or c in "-_" else "_"
-                   for c in (title or "document").strip()[:80]).strip("_")
+    # Letters in any script survive (a Hindi title downloads with its
+    # own name, P21-OFFICE); only path/header-breaking characters and
+    # whitespace become underscores. The route sends an ASCII fallback
+    # plus an RFC 5987 filename* for this name.
+    import unicodedata  # noqa: PLC0415 — export-local
+
+    stem = "".join(
+        c if c.isalnum() or c in "-_\u200c\u200d"
+        or unicodedata.category(c).startswith("M") else "_"
+        for c in (title or "document").strip()[:80]).strip("_")
     return f"{stem or 'document'}.{ext}"
 
 
@@ -224,6 +238,135 @@ def _blocks(content: str) -> list[tuple[str, object]]:
     return blocks
 
 
+# ------------------------------------------------- P21-OFFICE inline runs
+# Bold, italic, code and links used to be stripped by _clean_inline in
+# every export — a Word file lost the emphasis the writer typed. The
+# rich path keeps inline Markdown in block payloads and parses it into
+# runs the Word/HTML/OpenDocument writers render for real. Plain-text
+# formats (PDF/txt/CSV) keep the cleaned _blocks path unchanged.
+def _rich_blocks(content: str) -> list[tuple[str, object]]:
+    """_blocks, but payloads keep inline Markdown for _inline_runs."""
+    blocks: list[tuple[str, object]] = []
+    lines = content.replace("\r\n", "\n").split("\n")
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            code = []
+            i += 1
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                code.append(lines[i]); i += 1
+            i += 1
+            blocks.append(("code", "\n".join(code)))
+            continue
+        if stripped.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:|-]+\|$", lines[i + 1].strip()):
+            rows = [_split_table_row(stripped)]
+            i += 2
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                rows.append(_split_table_row(lines[i].strip()))
+                i += 1
+            blocks.append(("table", rows))
+            continue
+        m = re.match(r"^(#{1,6})\s+(.*)$", stripped)
+        if m:
+            blocks.append((f"h{min(len(m.group(1)), 3)}", m.group(2).strip()))
+        elif re.match(r"^([-*_])(\s*\1){2,}$", stripped):
+            blocks.append(("rule", ""))
+        elif re.match(r"^[-*+]\s+", stripped):
+            blocks.append(("bullet", re.sub(r"^[-*+]\s+(\[[ xX]\]\s+)?", "", stripped)))
+        elif re.match(r"^\d+[.)]\s+", stripped):
+            blocks.append(("number", re.sub(r"^\d+[.)]\s+", "", stripped)))
+        elif stripped:
+            blocks.append(("para", stripped.lstrip("> ")))
+        i += 1
+    return blocks
+
+
+_SAFE_HREF = re.compile(r"^(https?://|mailto:)[^\s\"<>]+$", re.IGNORECASE)
+
+
+def _inline_runs(text: str, bold: bool = False, italic: bool = False,  # noqa: PLR0912 — one branch per inline kind
+                 depth: int = 0) -> list[dict]:
+    """Inline Markdown -> runs {text, bold, italic, code, href, footnote}.
+
+    Only http/https/mailto links become links; any other scheme keeps
+    just its label, so an exported file can never carry a script link.
+    Patterns are only compiled for markers actually present, keeping
+    bracket-heavy text linear (the P11-STRESS lesson).
+    """
+    plain = {"bold": bold, "italic": italic, "code": False,
+             "href": None, "footnote": None}
+    if depth > 4 or not any(mark in text for mark in
+                            ("*", "_", "`", "](", "[[FN")):
+        return [{**plain, "text": text}] if text else []
+    parts = []
+    if "[[FN" in text:
+        parts.append(r"\[\[FN(?P<fn>\d+)\]\]")
+    if "](" in text:
+        parts.append(r"!\[(?P<alt>[^\]]{0,500})\]\([^\s)]{0,2000}\)")
+        parts.append(r"\[(?P<label>[^\]]{1,500})\]\((?P<url>[^\s)]{1,2000})\)")
+    if "**" in text or "__" in text:
+        parts.append(r"\*\*(?P<bold>.{1,2000}?)\*\*")
+        parts.append(r"__(?P<bold2>.{1,2000}?)__")
+    if "*" in text:
+        parts.append(r"(?<![\w*])\*(?P<ital>[^*\n]{1,2000}?)\*(?![\w*])")
+    if "_" in text:
+        parts.append(r"(?<![\w_])_(?P<ital2>[^_\n]{1,2000}?)_(?![\w_])")
+    if "`" in text:
+        parts.append(r"`(?P<code>[^`\n]{1,2000})`")
+    pattern = re.compile("|".join(parts))
+    runs: list[dict] = []
+    pos = 0
+    for match in pattern.finditer(text):
+        if match.start() > pos:
+            runs.append({**plain, "text": text[pos:match.start()]})
+        groups = match.groupdict()
+        if groups.get("fn"):
+            runs.append({**plain, "text": "",
+                         "footnote": int(groups["fn"])})
+        elif groups.get("alt") is not None:
+            runs.append({**plain, "text": groups["alt"]})
+        elif groups.get("label") is not None:
+            href = groups["url"] if _SAFE_HREF.match(groups["url"]) else None
+            for run in _inline_runs(groups["label"], bold, italic, depth + 1):
+                runs.append({**run, "href": href})
+        elif groups.get("bold") or groups.get("bold2"):
+            runs += _inline_runs(groups.get("bold") or groups["bold2"],
+                                 True, italic, depth + 1)
+        elif groups.get("ital") or groups.get("ital2"):
+            runs += _inline_runs(groups.get("ital") or groups["ital2"],
+                                 bold, True, depth + 1)
+        elif groups.get("code") is not None:
+            runs.append({**plain, "text": groups["code"], "code": True})
+        pos = match.end()
+    if pos < len(text):
+        runs.append({**plain, "text": text[pos:]})
+    return [run for run in runs if run["text"] or run["footnote"]]
+
+
+def _inline_html(text: str) -> str:
+    """Inline Markdown -> escaped HTML (footnote tokens stay literal
+    for the caller's superscript pass)."""
+    out = []
+    for run in _inline_runs(text):
+        if run["footnote"]:
+            out.append(f"[[FN{run['footnote']}]]")
+            continue
+        piece = html_lib.escape(run["text"])
+        if run["code"]:
+            piece = f"<code>{piece}</code>"
+        if run["bold"]:
+            piece = f"<strong>{piece}</strong>"
+        if run["italic"]:
+            piece = f"<em>{piece}</em>"
+        if run["href"]:
+            piece = (f'<a href="{html_lib.escape(run["href"], quote=True)}">'
+                     f"{piece}</a>")
+        out.append(piece)
+    return "".join(out)
+
+
 def _sheet_workbook(content: str, artifact_type: str):
     """P10-SHEET: parsed workbook when a sheet artifact holds one."""
     if artifact_type != "sheet":
@@ -265,10 +408,33 @@ def _rows(content: str, artifact_type: str) -> list[list[str]]:
     return [[_clean_inline(l)] for l in content.splitlines() if l.strip()]
 
 
-def _slides(content: str, title: str) -> list[tuple[str, list[str]]]:
+def _split_speaker_notes(part: str) -> tuple[str, str]:
+    """(slide markdown, speaker notes) for one markdown slide.
+
+    Notes are written the way deck_to_markdown writes them (P21-OFFICE
+    reads them back): a ``> Speaker notes:`` line plus any following
+    quoted lines. They are the presenter's words, never a visible
+    bullet on the slide.
+    """
+    kept, notes, in_notes = [], [], False
+    for line in part.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("> Speaker notes:"):
+            in_notes = True
+            notes.append(stripped[len("> Speaker notes:"):].strip())
+        elif in_notes and stripped.startswith(">"):
+            notes.append(stripped[1:].strip())
+        else:
+            in_notes = False
+            kept.append(line)
+    return "\n".join(kept), "\n".join(n for n in notes if n)
+
+
+def _slides(content: str, title: str) -> list[tuple[str, list[str], str]]:
     parts = re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content)
     slides = []
-    for part in parts:
+    for raw_part in parts:
+        part, notes = _split_speaker_notes(raw_part)
         blocks = _blocks(part)
         head, bullets = "", []
         for kind, payload in blocks:
@@ -278,16 +444,16 @@ def _slides(content: str, title: str) -> list[tuple[str, list[str]]]:
                 bullets.append(str(payload))
             elif kind == "table":
                 bullets.extend(" · ".join(r) for r in payload)  # type: ignore[union-attr]
-        if head or bullets:
-            slides.append((head or title, bullets))
-    return slides or [(title, [])]
+        if head or bullets or notes:
+            slides.append((head or title, bullets, notes))
+    return slides or [(title, [], "")]
 
 
 def _to_pdf(title: str, content: str, artifact_type: str,
             notes: list[str] | None = None) -> tuple[bytes, str]:
     lines: list[tuple[int, str]] = []  # (font size, text)
     if artifact_type == "slides":
-        for head, bullets in _slides(content, title):
+        for head, bullets, _notes in _slides(content, title):
             lines.append((20, head)); lines += [(12, f"• {b}") for b in bullets]; lines.append((12, ""))
     elif artifact_type == "sheet":
         lines.append((18, title))
@@ -402,26 +568,49 @@ def _docx_add_footnotes(doc, notes: list[str]) -> None:
 
 
 def _docx_fill(paragraph, text: str, notes: list[str]) -> None:
-    """Paragraph text with [[FNn]] tokens as footnote references."""
-    if not notes or "[[FN" not in text:
-        paragraph.add_run(_footnote_brackets(text))
-        return
+    """Paragraph text as real Word runs: bold/italic/code, hyperlinks,
+    and [[FNn]] tokens as footnote references (P21-OFFICE)."""
     from docx.oxml import parse_xml  # noqa: PLC0415
     from docx.oxml.ns import nsdecls  # noqa: PLC0415
 
-    pos = 0
-    for match in _FOOTNOTE_TOKEN.finditer(text):
-        if match.start() > pos:
-            paragraph.add_run(text[pos:match.start()])
-        run = paragraph.add_run()
-        run._r.append(parse_xml(
-            f'<w:rPr {nsdecls("w")}><w:vertAlign w:val="superscript"/></w:rPr>'))
-        run._r.append(parse_xml(
-            f'<w:footnoteReference {nsdecls("w")} '
-            f'w:id="{int(match.group(1)) + 1}"/>'))
-        pos = match.end()
-    if pos < len(text):
-        paragraph.add_run(text[pos:])
+    for run_data in _inline_runs(text):
+        if run_data["footnote"]:
+            if not notes:
+                paragraph.add_run(f"[{run_data['footnote']}]")
+                continue
+            run = paragraph.add_run()
+            run._r.append(parse_xml(
+                f'<w:rPr {nsdecls("w")}><w:vertAlign '
+                'w:val="superscript"/></w:rPr>'))
+            run._r.append(parse_xml(
+                f'<w:footnoteReference {nsdecls("w")} '
+                f'w:id="{run_data["footnote"] + 1}"/>'))
+            continue
+        if run_data["href"]:
+            rel_id = paragraph.part.relate_to(
+                run_data["href"],
+                "http://schemas.openxmlformats.org/officeDocument/2006/"
+                "relationships/hyperlink", is_external=True)
+            hyperlink = parse_xml(
+                f'<w:hyperlink {nsdecls("w", "r")} r:id="{rel_id}"/>')
+            paragraph._p.append(hyperlink)
+            run_el = parse_xml(f'<w:r {nsdecls("w")}/>')
+            hyperlink.append(run_el)
+            from docx.text.run import Run  # noqa: PLC0415
+            run = Run(run_el, paragraph)
+            run.text = run_data["text"]
+            run.font.underline = True
+            run.font.color.rgb = None
+            rpr = run._r.get_or_add_rPr()
+            colour = parse_xml(
+                f'<w:color {nsdecls("w")} w:val="8A4B12"/>')
+            rpr.append(colour)
+        else:
+            run = paragraph.add_run(run_data["text"])
+        run.bold = run_data["bold"] or None
+        run.italic = run_data["italic"] or None
+        if run_data["code"]:
+            run.font.name = "Consolas"
 
 
 def _tracked_line(line: str) -> tuple[str | None, str]:
@@ -573,9 +762,10 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
     if artifact_type == "slides":
         # Per-slide blocks (not flattened bullets) so a table block
         # stays a real Word table (P14-OFFICE).
-        for part in re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content):
-            blocks = _blocks(part)
-            if not blocks:
+        for raw_part in re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content):
+            part, speaker_notes = _split_speaker_notes(raw_part)
+            blocks = _rich_blocks(part)
+            if not blocks and not speaker_notes:
                 continue
             headed = False
             if not any(k.startswith("h") for k, _ in blocks):
@@ -595,6 +785,10 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                 elif kind in ("bullet", "number", "para"):
                     _docx_fill(doc.add_paragraph(style="List Bullet"),
                                str(payload), notes)
+            if speaker_notes:
+                para = doc.add_paragraph()
+                run = para.add_run(f"Speaker notes: {speaker_notes}")
+                run.italic = True
     elif artifact_type == "sheet":
         doc.add_heading(title, level=1)
         rows = _rows(content, artifact_type)
@@ -614,7 +808,7 @@ def _to_docx(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0
                 "true")
             tr_pr.append(tbl_header)
     else:
-        for kind, payload in _blocks(content):
+        for kind, payload in _rich_blocks(content):
             if kind == "table":
                 rows = payload  # type: ignore[assignment]
                 table = doc.add_table(rows=0, cols=max(len(r) for r in rows))
@@ -692,13 +886,15 @@ def _to_pptx(title: str, content: str, artifact_type: str,
 
     prs = Presentation()
     layout = prs.slide_layouts[1]
-    for head, bullets in slides:
+    for head, bullets, speaker_notes in slides:
         slide = prs.slides.add_slide(layout)
         slide.shapes.title.text = _footnote_brackets(head)
         body = slide.placeholders[1].text_frame
         body.text = _footnote_brackets(bullets[0]) if bullets else ""
         for b in bullets[1:]:
             body.add_paragraph().text = _footnote_brackets(b)
+        if speaker_notes:
+            slide.notes_slide.notes_text_frame.text = speaker_notes
     if notes:
         slide = prs.slides.add_slide(layout)
         slide.shapes.title.text = "Notes"
@@ -729,13 +925,13 @@ def _to_html(title: str, content: str, artifact_type: str,
             for chart in wb["sheets"][active].get("charts", []):
                 parts.append(_chart_svg(chart_data(wb, active, chart)))
     elif artifact_type == "slides":
-        for head, bullets in _slides(content, title):
+        for head, bullets, _notes in _slides(content, title):
             parts.append(f"<section><h2>{html_lib.escape(head)}</h2><ul>"
                          + "".join(f"<li>{html_lib.escape(b)}</li>" for b in bullets)
                          + "</ul></section>")
     else:
-        blocks = _blocks(content)
-        headings = [str(payload) for kind, payload in blocks
+        blocks = _rich_blocks(content)
+        headings = [_clean_inline(str(payload)) for kind, payload in blocks
                     if kind.startswith("h")]
         if len(headings) >= 2:
             # A plain Contents list with jump links (P12) — long
@@ -748,18 +944,18 @@ def _to_html(title: str, content: str, artifact_type: str,
         for kind, payload in blocks:
             if kind == "table":
                 parts.append("<table>" + "".join(
-                    "<tr>" + "".join(f"<td>{html_lib.escape(c)}</td>" for c in r) + "</tr>"
+                    "<tr>" + "".join(f"<td>{_inline_html(c)}</td>" for c in r) + "</tr>"
                     for r in payload) + "</table>")  # type: ignore[union-attr]
             elif kind.startswith("h"):
                 heading_no += 1
                 parts.append(f'<{kind} id="part-{heading_no}">'
-                             f"{html_lib.escape(str(payload))}</{kind}>")
+                             f"{_inline_html(str(payload))}</{kind}>")
             elif kind in ("bullet", "number"):
-                parts.append(f"<li>{html_lib.escape(str(payload))}</li>")
+                parts.append(f"<li>{_inline_html(str(payload))}</li>")
             elif kind == "code":
                 parts.append(f"<pre>{html_lib.escape(str(payload))}</pre>")
             elif kind == "para":
-                parts.append(f"<p>{html_lib.escape(str(payload))}</p>")
+                parts.append(f"<p>{_inline_html(str(payload))}</p>")
     if notes:
         items = "".join(
             f'<li id="fn-{i}">{html_lib.escape(note)} '
@@ -1689,7 +1885,479 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
 
 
 
-def export_document(title: str, content: str, artifact_type: str,
+# ------------------------------------------------- P21-OFFICE ODF export
+# OpenDocument text (.odt) and presentation (.odp) writers, stdlib
+# zip/XML via backend.odf; sheets go through spreadsheet.export_ods.
+# Decision (recorded in docs/planning/phase21/P21-OFFICE.md): export
+# all three, mirroring what Word/Excel/PowerPoint export already
+# carries — headings, lists, tables, footnotes, inline formatting and
+# links in ODT; positioned blocks, pictures and speaker notes in ODP.
+# Anything not carried is named in the export note, never dropped
+# silently.
+_ODT_STYLES = """<?xml version="1.0" encoding="UTF-8"?>
+<office:document-styles {ns} office:version="1.2">
+<office:styles>
+<style:default-style style:family="paragraph">
+<style:paragraph-properties fo:margin-bottom="0.25cm" fo:line-height="140%"/>
+<style:text-properties style:font-name="Liberation Serif" fo:font-size="12pt" fo:color="#262019"/>
+</style:default-style>
+<style:style style:name="Heading" style:family="paragraph" style:class="text">
+<style:paragraph-properties fo:keep-with-next="always" fo:margin-top="0.6cm" fo:margin-bottom="0.25cm"/>
+<style:text-properties style:font-name="Liberation Serif" fo:font-weight="bold" fo:color="#262019"/>
+</style:style>
+<style:style style:name="Heading_20_1" style:display-name="Heading 1" style:family="paragraph" style:parent-style-name="Heading" style:class="text" style:default-outline-level="1">
+<style:text-properties fo:font-size="20pt"/>
+</style:style>
+<style:style style:name="Heading_20_2" style:display-name="Heading 2" style:family="paragraph" style:parent-style-name="Heading" style:class="text" style:default-outline-level="2">
+<style:text-properties fo:font-size="16pt"/>
+</style:style>
+<style:style style:name="Heading_20_3" style:display-name="Heading 3" style:family="paragraph" style:parent-style-name="Heading" style:class="text" style:default-outline-level="3">
+<style:text-properties fo:font-size="13pt"/>
+</style:style>
+<style:style style:name="Text_20_Body" style:display-name="Text Body" style:family="paragraph" style:class="text">
+<style:paragraph-properties fo:margin-bottom="0.25cm"/>
+</style:style>
+<style:style style:name="Quotations" style:family="paragraph" style:class="text">
+<style:paragraph-properties fo:margin-left="0.6cm" fo:margin-bottom="0.1cm"/>
+<style:text-properties style:font-name="Liberation Mono" fo:font-size="10.5pt"/>
+</style:style>
+<style:style style:name="Internet_20_Link" style:display-name="Internet Link" style:family="text">
+<style:text-properties fo:color="#8A4B12" style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"/>
+</style:style>
+<text:list-style style:name="List_20_Bullet">
+<text:list-level-style-bullet text:level="1" text:bullet-char="•">
+<style:list-level-properties text:min-label-width="0.6cm"/>
+</text:list-level-style-bullet>
+</text:list-style>
+<text:list-style style:name="List_20_Number">
+<text:list-level-style-number text:level="1" style:num-format="1" style:num-suffix=".">
+<style:list-level-properties text:min-label-width="0.6cm"/>
+</text:list-level-style-number>
+</text:list-style>
+</office:styles>
+<office:automatic-styles>
+<style:page-layout style:name="PM1">
+<style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin="2cm"/>
+</style:page-layout>
+</office:automatic-styles>
+<office:master-styles>
+<style:master-page style:name="Default" style:page-layout-name="PM1"/>
+</office:master-styles>
+</office:document-styles>"""
+
+
+def _odf_inline(text: str, notes: list[str]) -> str:
+    """Inline Markdown -> ODF runs (spans, links, footnote notes)."""
+    from .odf import esc, esc_attr  # noqa: PLC0415 — lazy, same reason
+
+    out = []
+    for run in _inline_runs(text):
+        if run["footnote"]:
+            number = run["footnote"]
+            if notes and 1 <= number <= len(notes):
+                out.append(
+                    f'<text:note text:id="ft{number}" '
+                    'text:note-class="footnote">'
+                    f"<text:note-citation>{number}</text:note-citation>"
+                    "<text:note-body><text:p>"
+                    f"{esc(notes[number - 1])}"
+                    "</text:p></text:note-body></text:note>")
+            else:
+                out.append(f"[{number}]")
+            continue
+        piece = esc(run["text"])
+        # ODF collapses runs of spaces; text:s keeps them honest.
+        piece = re.sub(r" {2,}",
+                       lambda m: f'<text:s text:c="{len(m.group(0))}"/>',
+                       piece)
+        style = ("T-code" if run["code"] else
+                 "T-bolditalic" if run["bold"] and run["italic"] else
+                 "T-bold" if run["bold"] else
+                 "T-italic" if run["italic"] else None)
+        if style:
+            piece = f'<text:span text:style-name="{style}">{piece}</text:span>'
+        if run["href"]:
+            piece = (f'<text:a xlink:type="simple" '
+                     f'xlink:href="{esc_attr(run["href"])}" '
+                     f'text:style-name="Internet_20_Link">{piece}</text:a>')
+        out.append(piece)
+    return "".join(out)
+
+
+def _odt_table_xml(rows: list, notes: list[str], index: int) -> str:
+    cols = max(len(r) for r in rows)
+    columns = (f'<table:table-column '
+               f'table:number-columns-repeated="{cols}"/>')
+    body = []
+    for row_idx, row in enumerate(rows):
+        cells = []
+        for value in row:
+            cell_style = "TC-head" if row_idx == 0 else "TC"
+            cells.append(
+                f'<table:table-cell table:style-name="{cell_style}">'
+                f"<text:p>{_odf_inline(str(value), notes)}</text:p>"
+                "</table:table-cell>")
+        cells += ['<table:table-cell table:style-name="TC"><text:p/>'
+                  "</table:table-cell>"] * (cols - len(row))
+        body.append("<table:table-row>" + "".join(cells)
+                    + "</table:table-row>")
+    return (f'<table:table table:name="Table{index}" '
+            'table:style-name="T-table">'
+            + columns + "".join(body) + "</table:table>")
+
+
+def _odt_blocks_xml(blocks: list, notes: list[str]) -> str:
+    from .odf import esc  # noqa: PLC0415 — lazy, same reason
+
+    out: list[str] = []
+    table_index = 0
+    i = 0
+    while i < len(blocks):
+        kind, payload = blocks[i]
+        if kind in ("bullet", "number"):
+            style = "List_20_Bullet" if kind == "bullet" \
+                else "List_20_Number"
+            items = []
+            while i < len(blocks) and blocks[i][0] == kind:
+                items.append(
+                    "<text:list-item><text:p>"
+                    + _odf_inline(str(blocks[i][1]), notes)
+                    + "</text:p></text:list-item>")
+                i += 1
+            out.append(f'<text:list text:style-name="{style}">'
+                       + "".join(items) + "</text:list>")
+            continue
+        if kind == "table":
+            table_index += 1
+            out.append(_odt_table_xml(payload, notes, table_index))
+        elif kind.startswith("h"):
+            level = int(kind[1])
+            out.append(
+                f'<text:h text:style-name="Heading_20_{level}" '
+                f'text:outline-level="{level}">'
+                + _odf_inline(str(payload), notes) + "</text:h>")
+        elif kind == "code":
+            for line in str(payload).split("\n"):
+                leading = len(line) - len(line.lstrip(" "))
+                spaces = (f'<text:s text:c="{leading}"/>'
+                          if leading else "")
+                out.append('<text:p text:style-name="Quotations">'
+                           + spaces + esc(line.strip()) + "</text:p>")
+        elif kind == "rule":
+            out.append('<text:p text:style-name="P-rule"/>')
+        elif kind == "para":
+            out.append('<text:p text:style-name="Text_20_Body">'
+                       + _odf_inline(str(payload), notes) + "</text:p>")
+        i += 1
+    return "".join(out)
+
+
+_ODT_AUTOMATIC_STYLES = """
+<style:style style:name="T-bold" style:family="text">
+<style:text-properties fo:font-weight="bold"/></style:style>
+<style:style style:name="T-italic" style:family="text">
+<style:text-properties fo:font-style="italic"/></style:style>
+<style:style style:name="T-bolditalic" style:family="text">
+<style:text-properties fo:font-weight="bold" fo:font-style="italic"/></style:style>
+<style:style style:name="T-code" style:family="text">
+<style:text-properties style:font-name="Liberation Mono" fo:font-size="10.5pt"/></style:style>
+<style:style style:name="P-rule" style:family="paragraph">
+<style:paragraph-properties fo:border-bottom="0.5pt solid #C9B99B" fo:margin-top="0.3cm" fo:margin-bottom="0.3cm"/></style:style>
+<style:style style:name="P-notes" style:family="paragraph">
+<style:text-properties fo:font-style="italic"/></style:style>
+<style:style style:name="T-table" style:family="table">
+<style:table-properties style:width="17cm" table:align="margins"/></style:style>
+<style:style style:name="TC" style:family="table-cell">
+<style:table-cell-properties fo:border="0.5pt solid #C9B99B" fo:padding="0.15cm"/></style:style>
+<style:style style:name="TC-head" style:family="table-cell">
+<style:table-cell-properties fo:border="0.5pt solid #C9B99B" fo:padding="0.15cm" fo:background-color="#F3EDE0"/>
+<style:text-properties fo:font-weight="bold"/></style:style>
+"""
+
+
+def _to_odt(title: str, content: str, artifact_type: str,
+            notes: list[str] | None = None) -> bytes:
+    from .odf import NS, esc, package  # noqa: PLC0415 — lazy
+    from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
+
+    title, content = xml_safe(title), xml_safe(content)
+    notes = [xml_safe(n) for n in (notes or [])]
+    if artifact_type == "sheet":
+        body = (f'<text:h text:style-name="Heading_20_1" '
+                f'text:outline-level="1">{esc(title)}</text:h>'
+                + _odt_table_xml(_rows(content, artifact_type), notes, 1))
+    elif artifact_type == "slides":
+        parts = []
+        for raw_part in re.split(r"(?m)^\s*(?:---|\*\*\*)\s*$", content):
+            part, speaker_notes = _split_speaker_notes(raw_part)
+            blocks = _rich_blocks(part)
+            if not blocks and not speaker_notes:
+                continue
+            if not any(k.startswith("h") for k, _ in blocks):
+                blocks = [("h1", title)] + blocks
+            parts.append(_odt_blocks_xml(blocks, notes))
+            if speaker_notes:
+                parts.append(
+                    '<text:p text:style-name="P-notes">Speaker notes: '
+                    + esc(speaker_notes) + "</text:p>")
+        body = "".join(parts)
+    else:
+        body = _odt_blocks_xml(_rich_blocks(content), notes)
+    content_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<office:document-content {NS} office:version="1.2">'
+        "<office:automatic-styles>" + _ODT_AUTOMATIC_STYLES
+        + "</office:automatic-styles>"
+        "<office:body><office:text>" + body
+        + "</office:text></office:body></office:document-content>")
+    return package("odt", content_xml, _ODT_STYLES.format(ns=NS), title)
+
+
+# --- ODP: 13.333x7.5in slides, positioned like the PowerPoint export.
+_ODP_W_CM, _ODP_H_CM = 33.87, 19.05
+
+
+def _odp_styles(bg: str) -> str:
+    from .odf import NS  # noqa: PLC0415 — lazy, same reason
+
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<office:document-styles {NS} office:version="1.2">
+<office:styles>
+<style:default-style style:family="paragraph">
+<style:text-properties style:font-name="Liberation Sans" fo:font-size="18pt"/>
+</style:default-style>
+</office:styles>
+<office:automatic-styles>
+<style:page-layout style:name="PM1">
+<style:page-layout-properties fo:page-width="{_ODP_W_CM}cm" fo:page-height="{_ODP_H_CM}cm" fo:margin="0cm" style:print-orientation="landscape"/>
+</style:page-layout>
+<style:style style:name="DP1" style:family="drawing-page">
+<style:drawing-page-properties draw:fill="solid" draw:fill-color="#{bg}"/>
+</style:style>
+</office:automatic-styles>
+<office:master-styles>
+<style:master-page style:name="Default" style:page-layout-name="PM1" draw:style-name="DP1"/>
+</office:master-styles>
+</office:document-styles>"""
+
+
+class _OdpBuilder:
+    """Collects automatic styles while pages are built, so every
+    frame/paragraph style referenced is defined exactly once."""
+
+    def __init__(self, ink: str):
+        self.ink = ink
+        self.styles: dict[str, str] = {}
+        self.pictures: dict[str, tuple[bytes, str]] = {}
+        self.skipped_pictures = 0
+        self.cropped = 0
+
+    def _style(self, key: str, xml: str) -> str:
+        if key not in self.styles:
+            name = f"S{len(self.styles) + 1}"
+            self.styles[key] = name
+            self._pending = getattr(self, "_pending", [])
+            self._pending.append(xml.format(name=name))
+        return self.styles[key]
+
+    def frame_style(self) -> str:
+        return self._style(
+            "frame",
+            '<style:style style:name="{name}" style:family="graphic">'
+            '<style:graphic-properties draw:fill="none" '
+            'draw:stroke="none"/></style:style>')
+
+    def shape_style(self, fill: str) -> str:
+        return self._style(
+            f"shape-{fill}",
+            '<style:style style:name="{name}" style:family="graphic">'
+            '<style:graphic-properties draw:fill="solid" '
+            f'draw:fill-color="{fill}" draw:stroke="none"/></style:style>')
+
+    def para_style(self, size: float, bold: bool, align: str,
+                   colour: str) -> str:
+        align = {"left": "start", "center": "center",
+                 "right": "end"}.get(align, "start")
+        return self._style(
+            f"para-{size}-{bold}-{align}-{colour}",
+            '<style:style style:name="{name}" style:family="paragraph">'
+            f'<style:paragraph-properties fo:text-align="{align}"/>'
+            f'<style:text-properties fo:font-size="{size:g}pt" '
+            + ('fo:font-weight="bold" ' if bold else "")
+            + f'fo:color="{colour}"/></style:style>')
+
+    def text_frame(self, x, y, w, h, lines, size=20, bold=False,  # noqa: PLR0913,PLR0917 — one frame's full identity
+                   align="left", colour=None) -> str:
+        from .odf import esc  # noqa: PLC0415 — lazy, same reason
+
+        style = self.para_style(size, bold, align, colour or f"#{self.ink}")
+        paras = "".join(
+            f'<text:p text:style-name="{style}">{esc(line)}</text:p>'
+            for line in lines)
+        return (f'<draw:frame draw:style-name="{self.frame_style()}" '
+                f'svg:x="{x:.2f}cm" svg:y="{y:.2f}cm" '
+                f'svg:width="{w:.2f}cm" svg:height="{h:.2f}cm">'
+                f"<draw:text-box>{paras}</draw:text-box></draw:frame>")
+
+    def notes_xml(self, notes: str) -> str:
+        if not notes.strip():
+            return ""
+        frame = self.text_frame(1.5, 1.5, _ODP_W_CM - 3, 6,
+                                notes.split("\n"), size=14)
+        return f"<presentation:notes>{frame}</presentation:notes>"
+
+    def page(self, name: str, frames: list[str], notes: str = "") -> str:
+        from .odf import esc_attr  # noqa: PLC0415 — lazy, same reason
+
+        return (f'<draw:page draw:name="{esc_attr(name)}" '
+                'draw:master-page-name="Default">'
+                + "".join(frames) + self.notes_xml(notes) + "</draw:page>")
+
+    def finish(self, title: str, pages: list[str], bg: str) -> bytes:
+        from .odf import NS, package  # noqa: PLC0415 — lazy
+
+        content_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            f'<office:document-content {NS} office:version="1.2">'
+            "<office:automatic-styles>"
+            + "".join(getattr(self, "_pending", []))
+            + "</office:automatic-styles>"
+            "<office:body><office:presentation>"
+            + "".join(pages)
+            + "</office:presentation></office:body>"
+            "</office:document-content>")
+        return package("odp", content_xml, _odp_styles(bg), title,
+                       pictures=self.pictures)
+
+
+def _odp_note(builder: _OdpBuilder) -> str:
+    notes = []
+    if builder.skipped_pictures:
+        notes.append(
+            f"{builder.skipped_pictures} linked picture(s) were not "
+            "embedded - Sangam does not fetch remote pictures. Upload "
+            "the picture to embed it.")
+    if builder.cropped:
+        notes.append(
+            "Picture cropping is not carried into OpenDocument slides "
+            "yet — PowerPoint (.pptx) keeps it.")
+    return " ".join(notes)
+
+
+def _to_odp(title: str, content: str, artifact_type: str,
+            notes: list[str] | None = None) -> tuple[bytes, str]:
+    """Markdown slides (or any document) -> ODP, title + points."""
+    from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
+
+    slides = _slides(xml_safe(content), xml_safe(title))
+    if len(slides) > 200:
+        raise DocumentExportError(
+            "A presentation export holds at most 200 slides — "
+            "split this deck and export again.")
+    bg, ink = _DECK_THEMES["paper"]
+    builder = _OdpBuilder(ink)
+    pages = []
+    for index, (head, bullets, speaker_notes) in enumerate(slides, 1):
+        frames = [builder.text_frame(
+            1.5, 1.0, _ODP_W_CM - 3, 2.2,
+            [_footnote_brackets(head)], size=32, bold=True)]
+        if bullets:
+            frames.append(builder.text_frame(
+                1.5, 3.6, _ODP_W_CM - 3, _ODP_H_CM - 4.6,
+                [f"• {_footnote_brackets(b)}" for b in bullets], size=20))
+        pages.append(builder.page(f"Slide {index}", frames, speaker_notes))
+    if notes:
+        frames = [builder.text_frame(1.5, 1.0, _ODP_W_CM - 3, 2.2,
+                                     ["Notes"], size=32, bold=True),
+                  builder.text_frame(
+                      1.5, 3.6, _ODP_W_CM - 3, _ODP_H_CM - 4.6,
+                      [f"{i}. {note}" for i, note in enumerate(notes, 1)],
+                      size=20)]
+        pages.append(builder.page(f"Slide {len(pages) + 1}", frames))
+    return builder.finish(xml_safe(title), pages, bg), _odp_note(builder)
+
+
+def _deck_to_odp(title: str, deck: dict) -> tuple[bytes, str]:
+    """Drag-editor deck -> ODP with blocks where the user put them,
+    uploaded pictures embedded, speaker notes as presentation notes."""
+    from .odf import esc, esc_attr  # noqa: PLC0415 — lazy, same reason
+    from .spreadsheet import xml_safe  # noqa: PLC0415 — lazy, same reason
+
+    bg, ink = _DECK_THEMES.get(deck["theme"], _DECK_THEMES["paper"])
+    builder = _OdpBuilder(ink)
+    pages = []
+    for index, slide_data in enumerate(deck["slides"], 1):
+        frames = []
+        for block in slide_data["blocks"]:
+            x = _ODP_W_CM * block["x"] / 100
+            y = _ODP_H_CM * block["y"] / 100
+            w = _ODP_W_CM * block["w"] / 100
+            h = _ODP_H_CM * block["h"] / 100
+            if block["kind"] == "text":
+                if not block["text"].strip():
+                    continue
+                frames.append(builder.text_frame(
+                    x, y, w, h,
+                    [xml_safe(line) for line in block["text"].split("\n")],
+                    size=block["size"], bold=block["bold"],
+                    align=block["align"],
+                    colour=block["color"] or f"#{ink}"))
+            elif block["kind"] == "shape":
+                tag = {"rect": "draw:rect", "ellipse": "draw:ellipse",
+                       "line": "draw:rect"}[block["shape"]]
+                frames.append(
+                    f'<{tag} draw:style-name="'
+                    f'{builder.shape_style(block["fill"])}" '
+                    f'svg:x="{x:.2f}cm" svg:y="{y:.2f}cm" '
+                    f'svg:width="{w:.2f}cm" svg:height="{h:.2f}cm"/>')
+            elif block["kind"] == "table":
+                rows = block["rows"]
+                cells = []
+                for r, row in enumerate(rows):
+                    style = builder.para_style(
+                        block["size"], bool(r == 0 and block["header"]),
+                        "left", f"#{ink}")
+                    cells.append("<table:table-row>" + "".join(
+                        '<table:table-cell><text:p '
+                        f'text:style-name="{style}">'
+                        f"{esc(xml_safe(value))}</text:p>"
+                        "</table:table-cell>" for value in row)
+                        + "</table:table-row>")
+                columns = (f'<table:table-column '
+                           f'table:number-columns-repeated="{len(rows[0])}"/>')
+                frames.append(
+                    f'<draw:frame draw:style-name="{builder.frame_style()}" '
+                    f'svg:x="{x:.2f}cm" svg:y="{y:.2f}cm" '
+                    f'svg:width="{w:.2f}cm" svg:height="{h:.2f}cm">'
+                    f"<table:table>{columns}{''.join(cells)}</table:table>"
+                    "</draw:frame>")
+            else:  # image
+                raw = _image_bytes(block["src"])
+                if raw is None:
+                    builder.skipped_pictures += 1
+                    continue
+                if block.get("crop"):
+                    builder.cropped += 1
+                mime = block["src"].split(";", 1)[0].removeprefix("data:")
+                ext = {"image/png": "png", "image/jpeg": "jpg",
+                       "image/gif": "gif", "image/webp": "webp"}.get(
+                           mime, "png")
+                name = f"Pictures/pic{len(builder.pictures) + 1}.{ext}"
+                builder.pictures[name] = (raw, mime if "/" in mime
+                                          else "image/png")
+                frames.append(
+                    f'<draw:frame draw:style-name="{builder.frame_style()}" '
+                    f'svg:x="{x:.2f}cm" svg:y="{y:.2f}cm" '
+                    f'svg:width="{w:.2f}cm" svg:height="{h:.2f}cm">'
+                    f'<draw:image xlink:href="{esc_attr(name)}" '
+                    'xlink:type="simple" xlink:show="embed" '
+                    'xlink:actuate="onLoad"/></draw:frame>')
+        pages.append(builder.page(f"Slide {index}", frames,
+                                  slide_data["notes"]))
+    return builder.finish(xml_safe(title), pages, bg), _odp_note(builder)
+
+
+def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0915 — one branch per format
                     fmt: str) -> ExportResult:
     fmt = (fmt or "").strip().lower().lstrip(".")
     if fmt not in FORMATS:
@@ -1719,8 +2387,9 @@ def export_document(title: str, content: str, artifact_type: str,
         return ExportResult(data=data,
                             filename=_safe_name(f"{title} handout", "pdf"),
                             media_type=_MEDIA[fmt], note=note)
-    if deck is not None and fmt in ("pptx", "pdf"):
+    if deck is not None and fmt in ("pptx", "pdf", "odp"):
         data, note = (_deck_to_pptx(title, deck) if fmt == "pptx"
+                      else _deck_to_odp(title, deck) if fmt == "odp"
                       else _deck_to_pdf(title, deck))
         return ExportResult(data=data, filename=_safe_name(title, fmt),
                             media_type=_MEDIA[fmt], note=note)
@@ -1730,7 +2399,7 @@ def export_document(title: str, content: str, artifact_type: str,
     # Footnotes (P14-OFFICE): every format but Markdown (native syntax)
     # and the sheet formats turns [^label] into numbered notes.
     notes: list[str] = []
-    if fmt in ("pdf", "docx", "pptx", "html", "txt") \
+    if fmt in ("pdf", "docx", "pptx", "odt", "odp", "html", "txt") \
             and artifact_type not in ("sheet", "html"):
         content, notes = _extract_footnotes(content)
     if fmt == "pdf":
@@ -1745,6 +2414,24 @@ def export_document(title: str, content: str, artifact_type: str,
         data = _to_xlsx(title, content, artifact_type)
     elif fmt == "pptx":
         data = _to_pptx(title, content, artifact_type, notes)
+    elif fmt == "odt":
+        data = _to_odt(title, content, artifact_type, notes)
+    elif fmt == "odp":
+        data, note = _to_odp(title, content, artifact_type, notes)
+    elif fmt == "ods":
+        wb = _sheet_workbook(content, artifact_type)
+        if wb is None:
+            # Any document/table becomes a one-sheet workbook, the
+            # same rows Excel export would write.
+            from .spreadsheet import make_ref  # noqa: PLC0415 — lazy
+            cells = {make_ref(r, c): {"v": value}
+                     for r, row in enumerate(
+                         _rows(content, artifact_type), 1)
+                     for c, value in enumerate(row, 1) if value != ""}
+            wb = {"sangam_sheet": 1, "active": 0, "sheets": [
+                {"name": "Sheet1", "cells": cells}]}
+        from .spreadsheet import export_ods  # noqa: PLC0415 — lazy
+        data, note = export_ods(wb, title)
     elif fmt == "html":
         data = _to_html(title, content, artifact_type, notes)
     elif fmt == "csv":

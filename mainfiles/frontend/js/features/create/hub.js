@@ -573,7 +573,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <div class="create-ver-wrap">
             <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-expanded="false" aria-haspopup="menu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
             <div class="create-new-menu hidden" id="ceExportMenu" role="menu" aria-label="Export as">
-              ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)'],...(a.type === 'slides' ? [['handout','Handout (PDF, 2 slides a page)']] : [])].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
+              ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['odt','OpenDocument text (.odt)'],['ods','OpenDocument sheet (.ods)'],['odp','OpenDocument slides (.odp)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)'],...(a.type === 'slides' ? [['handout','Handout (PDF, 2 slides a page)']] : [])].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
             </div>
           </div>
           <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
@@ -686,8 +686,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             throw new Error(err.detail || `Export failed (HTTP ${res.status})`);
           }
           const blob = await res.blob();
-          const name = (res.headers.get('Content-Disposition') || '')
-            .match(/filename="([^"]+)"/)?.[1] || 'document';
+          const disposition = res.headers.get('Content-Disposition') || '';
+          const name = decodeURIComponent(
+            disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')
+            || disposition.match(/filename="([^"]+)"/)?.[1] || 'document';
           const url = URL.createObjectURL(blob);
           const link = document.createElement('a');
           link.href = url; link.download = name; link.click();

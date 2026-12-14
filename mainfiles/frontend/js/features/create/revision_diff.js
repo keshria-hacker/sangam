@@ -262,8 +262,11 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
         throw new Error(err.detail || `Export failed (HTTP ${res.status})`);
       }
       const blob = await res.blob();
-      const name = (res.headers.get('Content-Disposition') || '')
-        .match(/filename="([^"]+)"/)?.[1] || 'document-tracked.docx';
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const name = decodeURIComponent(
+        disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')
+        || disposition.match(/filename="([^"]+)"/)?.[1]
+        || 'document-tracked.docx';
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url; link.download = name; link.click();

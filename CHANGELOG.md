@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Phase 21 P21-OFFICE — OpenDocument export, formatting kept (2026-12-14)
+
+- Sangam files now save as OpenDocument too: documents as .odt,
+  spreadsheets as .ods (formulas, typed values, frozen panes),
+  slides as .odp (positioned blocks, pictures, speaker notes) —
+  the format LibreOffice saves, so work moves both ways. Anything
+  a format cannot carry yet is stated in the export note.
+- Bold, italic, code and links typed in a document now survive
+  Word, web-page and OpenDocument export instead of being stripped.
+- Speaker notes written in markdown slides become real speaker
+  notes in PowerPoint/OpenDocument, not a visible bullet.
+- A document with a Hindi (or any-script) title downloads with its
+  own name instead of underscores.
+- Verified against real LibreOffice (files open and formulas
+  calculate) plus 13 new round-trip tests; counts 729/4/0,
+  local only.
+
 ### Phase 20 complete — LibreOffice files, extraction depth, honest automation (2026-12-14)
 
 - LibreOffice files open in Sangam: ODT/ODS/ODP documents,

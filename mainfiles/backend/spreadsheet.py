@@ -2337,3 +2337,294 @@ def import_sheet_file(filename: str, data: bytes) -> dict:
         stem = re.sub(r"\.[^.]+$", "", filename or "Sheet1")
         return import_csv(data, stem or "Sheet1")
     raise SpreadsheetError("Import a .csv, .xlsx or .ods file.")
+
+
+# ------------------------------------------------- P21-OFFICE ODS export
+# The other half of P20's ODS import: a Sangam workbook saves as a real
+# OpenDocument spreadsheet (LibreOffice's native format) with typed
+# cells, translated formulas plus their cached values, column widths,
+# a bold header row and frozen panes. Charts, filters and print areas
+# have no honest stdlib mapping yet, so the export note names them and
+# points at Excel, which carries them — never a silent drop.
+_ODS_DATA_STYLES = {
+    "percent": ('<number:percentage-style style:name="Npct">'
+                '<number:number number:decimal-places="2" '
+                'number:min-integer-digits="1"/>'
+                '<number:text>%</number:text>'
+                '</number:percentage-style>'),
+    "currency": ('<number:currency-style style:name="Ncur">'
+                 '<number:currency-symbol number:language="en" '
+                 'number:country="IN">₹</number:currency-symbol>'
+                 '<number:number number:decimal-places="2" '
+                 'number:min-integer-digits="1" '
+                 'number:grouping="true"/>'
+                 '</number:currency-style>'),
+    "date": ('<number:date-style style:name="Ndate">'
+             '<number:day number:style="long"/><number:text> </number:text>'
+             '<number:month number:textual="true"/>'
+             '<number:text> </number:text>'
+             '<number:year number:style="long"/>'
+             '</number:date-style>'),
+    "number": ('<number:number-style style:name="Nnum">'
+               '<number:number number:decimal-places="2" '
+               'number:min-integer-digits="1" number:grouping="true"/>'
+               '</number:number-style>'),
+}
+_ODS_DATA_STYLE_NAMES = {"percent": "Npct", "currency": "Ncur",
+                         "date": "Ndate", "number": "Nnum"}
+
+
+def excel_formula_to_odf(formula: str) -> str | None:
+    """``=SUM(B2:B3)+Notes!A1`` -> ``of:=SUM([.B2:.B3])+[Notes.A1]``.
+
+    The inverse of document.odf_formula_to_excel, token-based so string
+    literals are never rewritten. Returns None when the text is not a
+    formula Sangam itself can parse — such a cell exports as the text
+    it is, never as a broken formula.
+    """
+    try:
+        _parse_formula(formula)
+        tokens = [t for t in _tokenize(formula[1:]) if t[0] != "end"]
+    except _CellError:
+        return None
+
+    def odf_ref(ref: str, sheet: str | None) -> str:
+        if sheet is None:
+            return f".{ref}"
+        name = sheet[:-1]  # drop the '!'
+        if name.startswith("'"):
+            name = name[1:-1].replace("''", "'")
+            return f"$'{name.replace(chr(39), chr(92) + chr(39))}'.{ref}"
+        return f"{name}.{ref}"
+
+    out: list[str] = []
+    i = 0
+    while i < len(tokens):
+        kind, text = tokens[i]
+        sheet = None
+        if kind == "sheet" and i + 1 < len(tokens) \
+                and tokens[i + 1][0] == "ref":
+            sheet, i = text, i + 1
+            kind, text = tokens[i]
+        if kind == "ref":
+            # A range is one bracket: [.B2:.B3] / [Notes.A1:Notes.B3].
+            if i + 2 < len(tokens) and tokens[i + 1] == ("op", ":") \
+                    and tokens[i + 2][0] in ("ref", "sheet"):
+                end_sheet, end_ref, step = sheet, None, 2
+                if tokens[i + 2][0] == "sheet" and i + 3 < len(tokens) \
+                        and tokens[i + 3][0] == "ref":
+                    end_sheet, end_ref, step = \
+                        tokens[i + 2][1], tokens[i + 3][1], 3
+                elif tokens[i + 2][0] == "ref":
+                    end_ref = tokens[i + 2][1]
+                if end_ref is not None:
+                    out.append(f"[{odf_ref(text, sheet)}:"
+                               f"{odf_ref(end_ref, end_sheet)}]")
+                    i += step + 1
+                    continue
+            out.append(f"[{odf_ref(text, sheet)}]")
+        elif kind == "ident" and text.upper() in ("TRUE", "FALSE") \
+                and (i + 1 >= len(tokens) or tokens[i + 1] != ("op", "(")):
+            out.append(f"{text.upper()}()")  # ODF spells these as calls
+        elif kind == "op" and text == ",":
+            out.append(";")  # ODF argument separator
+        else:
+            out.append(text)
+        i += 1
+    return "of:=" + "".join(out)
+
+
+def _ods_cell_xml(raw: str, fmt: str, value: object,
+                  style: str | None) -> str:
+    """One table:table-cell: typed value + display text, formula with
+    its cached result when the cell holds one."""
+    from .odf import esc, esc_attr  # noqa: PLC0415 — lazy, same reason
+
+    attrs = f' table:style-name="{style}"' if style else ""
+    formula = excel_formula_to_odf(raw) if raw.startswith("=") else None
+    if formula:
+        attrs += f' table:formula="{esc_attr(formula)}"'
+    else:
+        value = _literal(raw)
+    if isinstance(value, bool):
+        attrs += (' office:value-type="boolean" office:boolean-value="'
+                  + ("true" if value else "false") + '"')
+        display = "TRUE" if value else "FALSE"
+    elif isinstance(value, date):
+        attrs += (f' office:value-type="date" '
+                  f'office:date-value="{value.isoformat()}"')
+        display = format_value(value, fmt)
+    elif isinstance(value, (int, float)) and math.isfinite(value):
+        kind = {"percent": "percentage", "currency": "currency"}.get(
+            fmt, "float")
+        attrs += f' office:value-type="{kind}" office:value="{value!r}"'
+        if kind == "currency":
+            attrs += ' office:currency="INR"'
+        display = format_value(value, fmt)
+    elif isinstance(value, str) and value.startswith("#") and formula:
+        attrs += ' office:value-type="error"'
+        display = value
+    elif raw == "" and not formula:
+        return f"<table:table-cell{attrs}/>"
+    else:
+        text = raw if not formula else _to_text(value)
+        attrs += ' office:value-type="string"'
+        paras = "".join(f"<text:p>{esc(xml_safe(line))}</text:p>"
+                        for line in text.split("\n"))
+        return f"<table:table-cell{attrs}>{paras}</table:table-cell>"
+    return (f"<table:table-cell{attrs}>"
+            f"<text:p>{esc(xml_safe(display))}</text:p></table:table-cell>")
+
+
+def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912,PLR0915 — styles, tables, freeze and note in one pass
+    """Workbook -> (ODS bytes, honest note about anything not carried)."""
+    from .odf import NS, esc_attr, package  # noqa: PLC0415 — lazy
+
+    wb = normalize_workbook(wb)
+    values_all = evaluate_workbook(wb)
+    styles: dict[tuple[str, bool], str] = {}
+    style_xml: list[str] = []
+    used_fmts: set[str] = set()
+
+    def cell_style(fmt: str, bold: bool) -> str | None:
+        if fmt == "general" and not bold:
+            return None
+        key = (fmt, bold)
+        if key not in styles:
+            name = f"ce{len(styles) + 1}"
+            styles[key] = name
+            data = _ODS_DATA_STYLE_NAMES.get(fmt)
+            if data:
+                used_fmts.add(fmt)
+            style_xml.append(
+                f'<style:style style:name="{name}" '
+                'style:family="table-cell"'
+                + (f' style:data-style-name="{data}"' if data else "")
+                + ">"
+                + ('<style:text-properties fo:font-weight="bold"/>'
+                   if bold else "")
+                + "</style:style>")
+        return styles[key]
+
+    tables: list[str] = []
+    settings: list[str] = []
+    missing: set[str] = set()
+    for sheet_idx, sheet in enumerate(wb["sheets"]):
+        if sheet.get("charts"):
+            missing.add("charts")
+        if sheet.get("filter"):
+            missing.add("filters")
+        if sheet.get("print_areas"):
+            missing.add("print areas")
+        columns = []
+        for letters in sorted(sheet["col_widths"],
+                              key=letters_to_col):
+            cm = sheet["col_widths"][letters] * 2.54 / 96  # px -> cm
+            name = f"co{sheet_idx}-{letters}"
+            style_xml.append(
+                f'<style:style style:name="{name}" '
+                'style:family="table-column">'
+                f'<style:table-column-properties '
+                f'style:column-width="{cm:.2f}cm"/></style:style>')
+            gap = letters_to_col(letters) - 1 - sum(
+                c[1] for c in columns)
+            if gap > 0:
+                columns.append((None, gap))
+            columns.append((name, 1))
+        column_xml = "".join(
+            f'<table:table-column table:style-name="{name}"/>'
+            if name else
+            f'<table:table-column '
+            f'table:number-columns-repeated="{count}"/>'
+            for name, count in columns)
+        by_row: dict[int, list[tuple[int, str]]] = {}
+        for ref, cell in sheet["cells"].items():
+            row, col = parse_ref(ref)
+            fmt = cell.get("fmt", "general")
+            xml = _ods_cell_xml(
+                xml_safe(cell["v"]), fmt,
+                values_all[sheet_idx].get(ref),
+                cell_style(fmt, row == 1))
+            by_row.setdefault(row, []).append((col, xml))
+        rows_xml: list[str] = []
+        previous = 0
+        for row in sorted(by_row):
+            if row - previous > 1:
+                rows_xml.append(
+                    '<table:table-row table:number-rows-repeated="'
+                    f'{row - previous - 1}"><table:table-cell/>'
+                    "</table:table-row>")
+            cells_xml: list[str] = []
+            last_col = 0
+            for col, xml in sorted(by_row[row]):
+                if col - last_col > 1:
+                    cells_xml.append(
+                        '<table:table-cell '
+                        'table:number-columns-repeated="'
+                        f'{col - last_col - 1}"/>')
+                cells_xml.append(xml)
+                last_col = col
+            rows_xml.append("<table:table-row>" + "".join(cells_xml)
+                            + "</table:table-row>")
+            previous = row
+        if not rows_xml:
+            rows_xml.append(
+                "<table:table-row><table:table-cell/></table:table-row>")
+        tables.append(
+            f'<table:table table:name="{esc_attr(sheet["name"])}">'
+            + column_xml + "".join(rows_xml) + "</table:table>")
+        freeze_rows, freeze_cols = sheet["freeze_rows"], sheet["freeze_cols"]
+        if freeze_rows or freeze_cols:
+            settings.append(
+                f'<config:config-item-map-entry '
+                f'config:name="{esc_attr(sheet["name"])}">'
+                '<config:config-item config:name="HorizontalSplitMode" '
+                f'config:type="short">{2 if freeze_cols else 0}'
+                "</config:config-item>"
+                '<config:config-item '
+                'config:name="HorizontalSplitPosition" '
+                f'config:type="short">{freeze_cols}</config:config-item>'
+                '<config:config-item config:name="VerticalSplitMode" '
+                f'config:type="short">{2 if freeze_rows else 0}'
+                "</config:config-item>"
+                '<config:config-item config:name="VerticalSplitPosition" '
+                f'config:type="short">{freeze_rows}</config:config-item>'
+                '<config:config-item config:name="ActiveSplitRange" '
+                'config:type="short">2</config:config-item>'
+                "</config:config-item-map-entry>")
+    data_styles = "".join(_ODS_DATA_STYLES[fmt] for fmt in sorted(used_fmts))
+    content_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<office:document-content {NS} office:version="1.2">'
+        "<office:automatic-styles>" + data_styles + "".join(style_xml)
+        + "</office:automatic-styles>"
+        "<office:body><office:spreadsheet>" + "".join(tables)
+        + "</office:spreadsheet></office:body></office:document-content>")
+    styles_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<office:document-styles {NS} office:version="1.2">'
+        "<office:styles/></office:document-styles>")
+    settings_xml = None
+    if settings:
+        settings_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            f'<office:document-settings {NS} office:version="1.2">'
+            "<office:settings>"
+            '<config:config-item-set config:name="ooo:view-settings">'
+            '<config:config-item-map-indexed config:name="Views">'
+            "<config:config-item-map-entry>"
+            '<config:config-item-map-named config:name="Tables">'
+            + "".join(settings)
+            + "</config:config-item-map-named>"
+            "</config:config-item-map-entry>"
+            "</config:config-item-map-indexed>"
+            "</config:config-item-set>"
+            "</office:settings></office:document-settings>")
+    note = ""
+    if missing:
+        note = ("This ODS file does not carry "
+                + ", ".join(sorted(missing))
+                + " yet — export as Excel (.xlsx) to keep them.")
+    return package("ods", content_xml, styles_xml,
+                   xml_safe(title or wb["sheets"][0]["name"]),
+                   settings_xml=settings_xml), note

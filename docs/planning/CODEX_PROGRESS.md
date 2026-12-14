@@ -6835,3 +6835,26 @@ Shape: 1,327 routes, 111 modules, 182 tables, Alembic 65,
 first-load 454,520 B gz. Counts 729/4/0; i18n held; flagged
 untouched; local only, no push. Full record: RESUME.md
 Phase 20 COMPLETE section.
+
+## P21-OFFICE (2026-12-14, branch phase21/office, base fd52bdd6)
+
+Closed the P20-OFFICE leftover: ODF export decided on the merits and
+implemented for all three kinds, stdlib zip/XML only (new
+backend/odf.py package writer; spreadsheet.export_ods with
+token-based Excel->OpenFormula translation + cached values, typed
+cells, widths, bold header, freeze via settings.xml; document_export
+ODT with headings/lists/tables/footnotes/inline runs and ODP for
+markdown + positioned decks with embedded pictures and speaker
+notes). Charts/filters/print areas (ODS) and picture cropping (ODP)
+labelled in the export note, never silent. Depth: inline
+bold/italic/code/links survive Word/HTML/ODT export (safe schemes
+only); markdown `> Speaker notes:` become real PPTX/ODP notes and
+round-trip through markdown_to_deck; Unicode export filenames with
+RFC 5987 filename*. Evidence: tests/test_p21_office.py 13 passed
+(13/13 failing-first, round-trip via P20 importer); neighbours 266
+passed + 5 /dev/shm disk-full artifacts re-proven standalone; real
+LibreOffice headless converts ODT/ODS/ODP/deck-ODP and recalculates
+formulas (caught missing xmlns:of -> Err:510, fixed + pinned); ruff
+no new findings, node --check + diff-check clean. Counts 729/4/0;
+i18n held; flagged untouched; local only, no push/merge. Record:
+docs/planning/phase21/P21-OFFICE.md.
