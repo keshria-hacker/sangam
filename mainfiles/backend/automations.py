@@ -35,6 +35,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import math
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -62,6 +63,15 @@ def _is_day_trigger(trigger: Any) -> bool:
 
 def validate_automation(trigger: str, action: str) -> str | None:
     """Return error message or None if valid."""
+    # P20-AUTO-AGENT: weak-model shapes (list trigger/action) crashed
+    # on the set-membership hash; refuse them as plain invalid input.
+    # Surrounding whitespace is tolerated (parse_schedule strips too).
+    if not isinstance(trigger, str) or not isinstance(action, str):
+        return ("Invalid trigger/action: both must be text. Use "
+                "hourly/daily/weekly/weekdays/weekends (optionally "
+                "@HH:MM UTC) or cron, with action "
+                "agent/chat/briefing/backup/dependency-brief.")
+    trigger = trigger.strip()
     valid_triggers = {"hourly", "weekly"}
     if trigger not in valid_triggers and not _is_day_trigger(trigger) \
             and not _is_cron(trigger):
@@ -84,6 +94,22 @@ CHECK_COMPARES = ("changed", "contains", "not_contains",
 _NUMERIC_COMPARES = ("gt", "gte", "lt", "lte")
 MAX_CHECK_BYTES = 2 * 1024 * 1024
 MAX_RUN_CAP = 10_000
+
+
+def _threshold_text(threshold: Any) -> str:
+    """Text a contains/not_contains check looks for.
+
+    A numeric threshold is real text to look for (0 means look for
+    "0"); only a missing/empty threshold is no text. P20-AUTO-AGENT:
+    ``str(threshold or "")`` refused 0 as empty.
+    """
+    if isinstance(threshold, str):
+        return threshold
+    if isinstance(threshold, bool) or threshold is None:
+        return ""
+    if isinstance(threshold, (int, float)):
+        return str(threshold)
+    return ""
 
 
 def validate_check_config(config: Any) -> str | None:
@@ -141,10 +167,15 @@ def validate_check_config(config: Any) -> str | None:
         return f"Check compare must be one of: {', '.join(CHECK_COMPARES)}."
     if compare in _NUMERIC_COMPARES:
         threshold = check.get("threshold")
-        if not isinstance(threshold, (int, float)) or isinstance(threshold, bool):
-            return f"Compare '{compare}' needs a numeric threshold."
+        # P20-AUTO-AGENT: NaN/infinity validated fine, then the edge
+        # trigger never (NaN) or always (inf) fired, silently.
+        if not isinstance(threshold, (int, float)) \
+                or isinstance(threshold, bool) \
+                or not math.isfinite(float(threshold)):
+            return (f"Compare '{compare}' needs a finite numeric "
+                    "threshold.")
     if compare in ("contains", "not_contains"):
-        if not str(check.get("threshold") or "").strip():
+        if not _threshold_text(check.get("threshold")).strip():
             return f"Compare '{compare}' needs text to look for."
     pattern = check.get("extract_regex")
     if pattern is not None:
@@ -199,6 +230,11 @@ def validate_briefing_config(config: Any) -> str | None:
 _CRON_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
 
 
+def _cron_number(text: str) -> bool:
+    """A cron numeric token: short ASCII digits only (P20)."""
+    return text.isascii() and text.isdigit() and len(text) <= 9
+
+
 def _parse_cron_field(field: str, lo: int, hi: int) -> set[int] | None:  # noqa: PLR0911 — one return per invalid shape keeps validation readable
     """One cron field → the set of matching values, or None if invalid.
 
@@ -212,19 +248,23 @@ def _parse_cron_field(field: str, lo: int, hi: int) -> set[int] | None:  # noqa:
         base, slash, step_text = part.partition("/")
         step = 1
         if slash:
-            if not step_text.isdigit() or int(step_text) < 1:
+            # P20-AUTO-AGENT: isdigit() accepts non-ASCII digits int()
+            # then rejects, and a 5000-digit field hits Python's
+            # int-conversion limit — both crashed validation instead
+            # of refusing the schedule. ASCII, bounded length only.
+            if not _cron_number(step_text) or int(step_text) < 1:
                 return None
             step = int(step_text)
         if base == "*":
             start, end = lo, hi
         elif "-" in base:
             low_text, _, high_text = base.partition("-")
-            if not (low_text.isdigit() and high_text.isdigit()):
+            if not (_cron_number(low_text) and _cron_number(high_text)):
                 return None
             start, end = int(low_text), int(high_text)
             if start > end:
                 return None
-        elif base.isdigit():
+        elif _cron_number(base):
             start = int(base)
             end = hi if slash else start
         else:
@@ -270,8 +310,11 @@ def _cron_next(fields: list[set[int]], expr: str, now: datetime) -> datetime | N
     """
     minutes, hours, doms, months, dows = fields
     parts = expr.strip().split()
-    dom_restricted = parts[2] != "*"
-    dow_restricted = parts[4] != "*"
+    # P20-AUTO-AGENT: a field starting with "*" (*/1, */2) carries
+    # the star flag in standard cron, so dom/dow combine with AND,
+    # not OR — "0 0 */1 * 1" is Mondays, not every day.
+    dom_restricted = not parts[2].startswith("*")
+    dow_restricted = not parts[4].startswith("*")
     candidate = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
     limit = candidate + timedelta(days=366 * 4)
     while candidate <= limit:
@@ -337,6 +380,8 @@ def parse_schedule(trigger: str, now: datetime | None = None,
     now = now or datetime.now(UTC)
     if now.tzinfo is None:
         now = now.replace(tzinfo=UTC)
+    if isinstance(trigger, str):
+        trigger = trigger.strip()
     zone = automation_zone(tz_name)
     if zone is not None and trigger not in ("hourly", "weekly"):
         local_now = now.astimezone(zone)
@@ -578,15 +623,22 @@ def _condition(check: dict, extracted: str) -> bool | None:
     if compare == "changed":
         return None
     if compare in ("contains", "not_contains"):
-        present = str(check.get("threshold") or "") in extracted
+        present = _threshold_text(check.get("threshold")) in extracted
         return present if compare == "contains" else not present
     try:
         number = float(str(extracted).strip().replace(",", ""))
-    except ValueError:
+        threshold = float(check["threshold"])
+    except (KeyError, TypeError, ValueError):
         raise RuntimeError(
             f"Check value {extracted[:80]!r} is not numeric, so the "
             f"'{compare}' comparison cannot run.") from None
-    threshold = float(check["threshold"])
+    # P20-AUTO-AGENT: float() accepts nan/inf/1e999 — comparing
+    # against them silently never/always fires. That is an honest
+    # check failure, like a non-numeric value.
+    if not (math.isfinite(number) and math.isfinite(threshold)):
+        raise RuntimeError(
+            f"Check value {extracted[:80]!r} is not a finite number, "
+            f"so the '{compare}' comparison cannot run.")
     return {"gt": number > threshold, "gte": number >= threshold,
             "lt": number < threshold, "lte": number <= threshold}[compare]
 
@@ -987,8 +1039,24 @@ async def execute_automation(auto: Any, db: Any,
             # fall back so existing drafts deliver their text, and
             # an empty message is a recorded failure, not an empty
             # chat recorded "completed".
-            message = str(config.get("message")
-                          or config.get("task") or "")
+            # P20-AUTO-AGENT: a non-text message/task (weak draft
+            # shape) delivered its Python repr as a chat recorded
+            # "completed". Take the first text value; a present but
+            # non-text value with no text fallback is a recorded
+            # failure, like an empty message.
+            raw_message = config.get("message")
+            raw_task = config.get("task")
+            message = raw_message if isinstance(raw_message, str) \
+                else raw_task if isinstance(raw_task, str) else ""
+            if not message.strip() and not changed and (
+                    raw_message not in (None, "")
+                    or raw_task not in (None, "")) \
+                    and not isinstance(raw_message, str) \
+                    and not isinstance(raw_task, str):
+                raise RuntimeError(
+                    "This automation's message is not text, so there "
+                    "is nothing to deliver. Edit it and add the "
+                    "message text.")
             if not message.strip() and not changed:
                 raise RuntimeError(
                     "This automation has no message to deliver. "
@@ -1202,9 +1270,17 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
 
     user_id = getattr(auto, "user_id", None)
     since = auto.last_run or auto.created_at or datetime.now(UTC)
-    include = config.get("include") or list(DEFAULT_BRIEFING_SECTIONS)
-    include = [s for s in include if s in BRIEFING_SECTIONS] \
-        or list(DEFAULT_BRIEFING_SECTIONS)
+    # P20-AUTO-AGENT: a weak draft's include="tasks" iterated per
+    # character and silently delivered the default sections; a
+    # non-list include crashed the briefing. One named section is
+    # that section; anything unusable keeps the default shape.
+    raw_include = config.get("include")
+    if isinstance(raw_include, str):
+        raw_include = [raw_include]
+    include = [s for s in raw_include if s in BRIEFING_SECTIONS] \
+        if isinstance(raw_include, (list, tuple)) \
+        else list(DEFAULT_BRIEFING_SECTIONS)
+    include = include or list(DEFAULT_BRIEFING_SECTIONS)
     since_label = since.strftime("%Y-%m-%d %H:%M UTC")
     lines = [f"Briefing: {auto.name}", f"Covering activity since {since_label}.", ""]
     counts: dict[str, int] = {}

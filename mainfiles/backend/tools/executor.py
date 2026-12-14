@@ -20,6 +20,7 @@ import asyncio
 import json
 import logging
 import time
+from pathlib import Path
 from typing import Any
 
 from .registry import ToolRegistry, registry
@@ -131,10 +132,29 @@ class ToolExecutor:
         path = arguments.get("path")
         if not isinstance(path, str) or not path:
             return None
-        lock = self._mutation_locks.get(path)
+        # P20-AUTO-AGENT: key by the resolved file, as the module
+        # docstring always claimed — "a.txt", "./a.txt" and
+        # "sub/../a.txt" are one file and must serialise, while the
+        # same relative path under two isolated run roots is two
+        # files and must not. Resolve exactly as the handlers do
+        # (per-run tool root when set, else the workspace root).
+        raw = Path(path)
+        if raw.is_absolute():
+            key = str(raw.resolve())
+        else:
+            try:
+                from .builtin import _get_workspace_root  # noqa: PLC0415
+
+                root = _get_workspace_root()
+            except Exception:  # noqa: BLE001 — fall back to config
+                from ..config import settings  # noqa: PLC0415, TID252
+
+                root = Path(settings.WORKSPACE_ROOT).resolve()
+            key = str((root / raw).resolve())
+        lock = self._mutation_locks.get(key)
         if lock is None:
             lock = asyncio.Lock()
-            self._mutation_locks[path] = lock
+            self._mutation_locks[key] = lock
         return lock
 
     async def execute(self, tool_call: ToolCall) -> ToolResult:
@@ -276,8 +296,12 @@ class ToolExecutor:
             # descriptor; the executor still counted it as success,
             # so an identical duplicate create was suppressed as
             # "deduplicated" instead of retried).
+            # P20-AUTO-AGENT: {"ok": True, "error": None} is a success
+            # shape, not a failure — only a truthy error value counts
+            # (matching undo_descriptor). A non-text error value is
+            # stringified below instead of crashing ToolResult.
             is_handler_error = isinstance(result, dict) and (
-                "error" in result or result.get("ok") is False)
+                bool(result.get("error")) or result.get("ok") is False)
 
             # SG-0284: a failed integration gets its tailored fallback
             # message appended (D-AB-6) so the model can relay it and
@@ -372,7 +396,9 @@ class ToolExecutor:
                 content=content,
                 data=result if isinstance(result, dict) else None,
                 is_error=is_handler_error,
-                error=(result.get("error") or "tool reported ok=false")
+                error=(str(result.get("error"))[:1000]
+                       if result.get("error")
+                       else "tool reported ok=false")
                 if is_handler_error else None,
             )
 
@@ -464,13 +490,49 @@ class ToolExecutor:
             if isinstance(raw, ToolCall):
                 call = raw
                 reads: list[str] = []
-            else:
+            elif isinstance(raw, dict):
+                # P20-AUTO-AGENT: weak-model shapes — arguments as a
+                # JSON string, reads as one id string — run; anything
+                # unusable refuses with a plain ValueError (the
+                # planner's own refusal type), never AttributeError /
+                # TypeError from deep in the normalisation.
+                raw_args = raw["args"] if "args" in raw \
+                    else raw.get("arguments")
+                if raw_args is None:
+                    arguments: dict = {}
+                elif isinstance(raw_args, dict):
+                    arguments = dict(raw_args)
+                elif isinstance(raw_args, str):
+                    try:
+                        parsed_args = json.loads(raw_args)
+                    except ValueError:
+                        parsed_args = None
+                    if not isinstance(parsed_args, dict):
+                        raise ValueError(
+                            "tool call arguments must be an object")
+                    arguments = parsed_args
+                else:
+                    raise ValueError(
+                        "tool call arguments must be an object")
                 call = ToolCall(
                     id=str(raw.get("id", "")),
                     name=str(raw.get("name", "")),
-                    arguments=dict(raw.get("args") or raw.get("arguments") or {}),
+                    arguments=arguments,
                 )
-                reads = [str(r) for r in (raw.get("reads") or [])]
+                raw_reads_value = raw.get("reads")
+                if raw_reads_value is None:
+                    reads = []
+                elif isinstance(raw_reads_value, str):
+                    reads = [raw_reads_value]
+                elif isinstance(raw_reads_value, (list, tuple)):
+                    reads = [str(r) for r in raw_reads_value]
+                else:
+                    raise ValueError(
+                        "tool call reads must be a list of call ids")
+            else:
+                raise ValueError(  # noqa: TRY004 — planner refusal type
+                    "tool calls must be objects with id, name and "
+                    "arguments")
             calls.append(call)
             raw_reads.append(reads)
         # P19-AUTO-AGENT: a weaker model may reuse one call id for
