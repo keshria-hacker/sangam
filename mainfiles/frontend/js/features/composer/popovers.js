@@ -6,6 +6,7 @@
  * - Tools: web search, memory recall, image gen, voice reply, documents, MCP, code tools
  * - Tune: reasoning effort, token cap, temperature, output style, streaming, context %
  */
+import { t } from '../../shared/i18n.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { OUTPUT_STYLE_OPTIONS } from '../../shared/settings_schema.js';
 import { getApiBaseUrl } from '../../shared/http.js';
@@ -37,11 +38,22 @@ export const MODES = [
 ];
 
 let currentMode = 'chat';
+// P19-PLAN: opt-in "Plan first" for Agent mode — the agent shows
+// numbered steps for approval before changing anything. Session
+// state like the mode itself; applies only while Agent mode is on.
+let agentPlanFirst = false;
+export function getAgentPlanFirst() { return agentPlanFirst; }
+export function setAgentPlanFirst(value) { agentPlanFirst = Boolean(value); }
 let tunePresetPrefix = null;
 let pinnedSampling = {};
 let skipModelTools = false;
 let modelToolSelection = null;
 let syncPinnedToolSelection;
+// P3-40: the chat search-depth dial (Speed / Balanced / Deep) —
+// the Tools popover's radio group writes here; chat.js reads it
+// when web search is on. Balanced is the default (the route's
+// default when no depth is sent).
+let searchDepth = 'balanced';
 const PROVIDER_TUNE_DEFAULTS = { tokens: 'auto', temperature: null, effort: 'none', sampling: {} };
 const MAX_CHAT_REPLY_TOKENS = 128_000;
 export const CHAT_CONTEXT_SAFETY_MARGIN = 256;
@@ -570,6 +582,25 @@ export function wireWorkspaceTune(root, getModel, signal, { initialValues, onCha
       setValues({ ...values, effort });
       syncModel();
     },
+    // P7-6 mode dial: Fast drops reasoning effort to off/lowest,
+    // Heavy raises it to the model's highest. Only efforts the
+    // selected model actually offers are ever set.
+    applyModePreset(mode) {
+      const efforts = getModelReasoningEfforts(getModel());
+      if (!efforts.length) return;
+      let effort = null;
+      if (mode === 'fast') {
+        effort = efforts.includes('off') ? 'off'
+          : efforts.find((entry) => entry !== 'off') || null;
+      } else if (mode === 'heavy') {
+        effort = [...efforts].reverse().find((entry) => entry !== 'off') || null;
+      } else if (mode === 'think') {
+        effort = thinkEffort(efforts, values.effort);
+      }
+      if (!effort || effort === values.effort) return;
+      setValues({ ...values, effort });
+      syncModel();
+    },
     open() {
       setOpen(true);
       button.focus();
@@ -581,11 +612,17 @@ export function wireWorkspaceTune(root, getModel, signal, { initialValues, onCha
 export function getMode() { return currentMode; }
 
 export function isChatPreset(mode) {
-  return mode === 'chat' || mode === 'think' || mode === 'analyze' || mode === 'research';
+  // P7-6 mode dial: Fast/Heavy join Chat/Think/Analyze/Research.
+  // With an Auto model selected they also bias routing (fast ->
+  // fastest recorded, heavy -> reasoning+tools capable); with a
+  // concrete model they set reasoning effort via the Tune preset.
+  return mode === 'chat' || mode === 'fast' || mode === 'think'
+    || mode === 'heavy' || mode === 'analyze' || mode === 'research';
 }
 
 export function modeUnavailableReason(mode, model = getSelectedModel()) {
-  if (mode === 'think' && !getModelReasoningEfforts(model).some((effort) => effort !== 'off')) {
+  if ((mode === 'think' || mode === 'heavy')
+      && !getModelReasoningEfforts(model).some((effort) => effort !== 'off')) {
     return 'Choose a model with adjustable reasoning.';
   }
   if (mode === 'research' && getSetting('webSearchEnabled') === false) {
@@ -633,7 +670,7 @@ function renderModeButton() {
   const btn = document.getElementById('modeBtn');
   const m = MODES.find((x) => x.id === currentMode);
   if (btn && m) {
-    btn.innerHTML = `<i class="fa-solid ${m.icon}"></i><span>${m.label}</span><i class="fa-solid fa-chevron-down"></i>`;
+    btn.innerHTML = `<i class="fa-solid ${m.icon}" aria-hidden="true"></i><span>${m.label}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>`;
     btn.dataset.mode = currentMode;
   }
 }
@@ -654,8 +691,12 @@ export function resetMessageTools({ preserveModelTools = false } = {}) {
   syncPinnedToolSelection?.();
 }
 
-export function getEnabledTools() { return isToolEnabled('web_search') ? ['web_search'] : []; }
 export function getModelToolsSkipped() { return skipModelTools; }
+// P3-40: the chat search-depth dial value (speed / balanced / deep).
+export function getSearchDepth() { return searchDepth; }
+export function setSearchDepth(value) {
+  if (['speed', 'balanced', 'deep'].includes(value)) searchDepth = value;
+}
 export function getModelToolSelection() { return modelToolSelection; }
 export function setModelToolSelection(selection) {
   modelToolSelection = selection;
@@ -767,7 +808,15 @@ export function initPopovers() {
           <span><strong>${m.label}</strong><small>${unavailable || m.desc}</small></span>
           ${m.id === currentMode ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : ''}
         </button>`;
-      }).join('');
+      }).join('') + `
+        <label class="popover-check">
+          <input type="checkbox" data-agent-plan-first aria-label="Plan first" aria-describedby="planFirstHint"${agentPlanFirst ? ' checked' : ''}>
+          <i class="fa-solid fa-list-check" aria-hidden="true"></i>
+          <span><strong>Plan first</strong><small id="planFirstHint">In Agent mode, show the steps for your approval before changing anything.</small></span>
+        </label>`;
+      modePop.querySelector('[data-agent-plan-first]')?.addEventListener('change', (event) => {
+        setAgentPlanFirst(event.target.checked);
+      });
       modePop.classList.remove('hidden');
       modeBtn.setAttribute('aria-expanded', 'true');
       if (e.detail === 0) {
@@ -788,6 +837,21 @@ export function initPopovers() {
     }
   });
 
+  // P6-B: arrows move between mode options, like the model dropdown
+  // and the chat-item menu. Focus only — Enter/Space still activates
+  // (the options are aria-pressed toggle buttons, Tab also works).
+  modePop?.addEventListener('keydown', (e) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const options = [...modePop.querySelectorAll('.popover-option')];
+    if (!options.length) return;
+    e.preventDefault();
+    const index = options.indexOf(document.activeElement);
+    const next = e.key === 'Home' ? 0
+      : e.key === 'End' ? options.length - 1
+      : (index + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+    options[next].focus();
+  });
+
   // Tools popover
   const toolsBtn = document.getElementById('toolsBtn');
   const toolsPop = document.getElementById('toolsPopover');
@@ -806,6 +870,13 @@ export function initPopovers() {
           <i class="fa-solid fa-globe" aria-hidden="true"></i>
           <span><strong>Web search</strong><small id="webSearchHint">${description}</small></span>
         </label>
+        <fieldset data-search-depth-fieldset>
+          <legend>Search depth</legend>
+          <label><input type="radio" name="search-depth" value="speed"${searchDepth === 'speed' ? ' checked' : ''}> Speed</label>
+          <label><input type="radio" name="search-depth" value="balanced"${searchDepth === 'balanced' ? ' checked' : ''}> Balanced</label>
+          <label><input type="radio" name="search-depth" value="deep"${searchDepth === 'deep' ? ' checked' : ''}> Deep</label>
+          <span class="settings-hint">Speed keeps 3 results, Balanced 5, Deep 8 per search.</span>
+        </fieldset>
         <label class="popover-check" data-skip-model-tools-label>
           <input type="checkbox" data-skip-model-tools aria-label="Skip model tools for next reply">
           <span><strong>Skip model tools for next reply</strong><small>Web search has its own switch.</small></span>
@@ -841,6 +912,9 @@ export function initPopovers() {
       toolsPop.querySelectorAll('[data-tool]').forEach((cb) => {
         cb.addEventListener('change', () => setToolEnabled(cb.dataset.tool, cb.checked));
       });
+      toolsPop.querySelectorAll('input[name="search-depth"]').forEach((radio) => {
+        radio.addEventListener('change', () => setSearchDepth(radio.value));
+      });
       skip.addEventListener('change', () => setToolEnabled('skip_model_tools', skip.checked));
     }
   });
@@ -859,7 +933,7 @@ export function initPopovers() {
       const levels = getModelReasoningEfforts(getSelectedModel());
       const effort = levels.includes(getReasoningEffort()) ? REASONING_EFFORT_LABELS.get(getReasoningEffort()) : 'automatic';
       const limit = hasLimit ? `${tokens.toLocaleString()} tokens` : 'automatic reply limit';
-      tuneSummary.textContent = `Tune · ${hasLimit ? compact.format(tokens) : 'Auto'}`;
+      tuneSummary.textContent = `${t('tune')} · ${hasLimit ? compact.format(tokens) : 'Auto'}`;
       tuneBtn.title = `Tune generation. ${limit}, temperature ${temperature}${levels.length ? `, reasoning ${effort.toLowerCase()}` : ''}.`;
     };
     updateSummary();

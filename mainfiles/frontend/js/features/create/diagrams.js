@@ -12,17 +12,43 @@
  * checkable (accent count, node count, label length, title). Overlap and
  * clipping checks are visual. Import is best-effort (see backend).
  */
-import { apiGet, apiPost } from '../../shared/http.js';
+import { apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderMermaidSvg, mermaidDiagramText } from '../../shared/markdown.js';
+import {
+  DIAGRAM_TWEAKS_MANIFEST,
+  applyTweaksToElement,
+  mermaidFlowchartOverrides,
+  mountTweaksPanel,
+  setLiveTweaks,
+} from '../../shared/tweaks.js';
 
 console.log('[Module] create/diagrams.js loaded');
 
 let catalogue = [];
 let renderSeq = 0;
+let irTypes = [];
+// P3-46: live diagram tweak values (manifest defaults when null). The
+// Tweaks panel owns them; renderPreview reads them on every render, so
+// a tweak survives source edits, and the panel's Save persists them.
+let diagramTweaks = null;
+// Last successful IR import: {diagram, nodes, source}. Standalone
+// export reuses it when the editor still holds the imported source;
+// otherwise the editor source is imported first.
+let lastImport = null;
+// A failed-verification import blocks the preview until the source
+// changes: {source, findings}. A bad import never silently renders.
+let blockedImport = null;
 const previewIds = new WeakMap();
+
+async function loadIrTypes() {
+  if (irTypes.length) return irTypes;
+  const data = await (await apiGet('/diagrams/types')).json();
+  irTypes = (data && data.types) || [];
+  return irTypes;
+}
 
 async function loadCatalogue() {
   if (catalogue.length) return catalogue;
@@ -51,6 +77,14 @@ async function renderPreview(root) {
   const seq = ++renderSeq;
   previewIds.set(root, seq);
   preview.replaceChildren();
+  // A failed-verification import blocks the preview for exactly this
+  // source: the findings are the render, until the user edits it.
+  if (blockedImport && blockedImport.source === code) {
+    preview.innerHTML = `<div class="team-error"><p>Import failed verification — not rendered:</p><ul>${
+      blockedImport.findings.map((f) => `<li>${escapeHtml(f.code)}: ${escapeHtml(f.message)} — ${escapeHtml(f.supportedFixes || '')}</li>`).join('')
+    }</ul></div>`;
+    return;
+  }
   // The text view is derived from the source, not the render, so it is
   // updated before the Mermaid check: it stays available when the CDN is
   // missing and when the source fails to render.
@@ -59,8 +93,13 @@ async function renderPreview(root) {
   // OPT-8: renderMermaidSvg loads Mermaid on first use, so there is no
   // "not loaded yet" state anymore — the text view above stays available
   // while the lib loads, and a failed load lands in the catch below.
+  // P3-46: re-render with the live tweak values — node spacing / edge
+  // curvature ride the Mermaid flowchart config; label size / accent
+  // ride CSS custom properties on the preview element (applied by the
+  // panel's onApply and surviving innerHTML swaps, since they live on
+  // the container, not its children).
   try {
-    const svg = await renderMermaidSvg(code);
+    const svg = await renderMermaidSvg(code, { flowchart: mermaidFlowchartOverrides(diagramTweaks || {}) });
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
     preview.innerHTML = svg;
   } catch (err) {
@@ -80,36 +119,109 @@ function renderBrandOptions(root, brands) {
 export async function renderDiagramsSection(bodyEl) {
   bodyEl.innerHTML = `
     <div class="diagrams-section">
-      <h3>Diagrams</h3>
-      <div class="settings-hint diagrams-onboarding">
-        <strong>Style guide:</strong> one accent color for the one or two things that matter,
-        1px hairlines, no shadows, coordinates on a 4px grid.
+      <div class="diag-canvas">
+        <div class="diag-controls">
+          <p class="diag-start-label">Make a diagram yourself — no AI needed. Pick a type, add boxes and arrows below, or edit the text. The preview updates as you type.</p>
+          <div class="diagrams-picker" data-diag-picker><p class="settings-hint">Loading catalogue…</p></div>
+          <div class="diagrams-type-row">
+            <label>Diagram type
+              <select class="provider-key-input" data-diag-type-chooser aria-label="Diagram type">
+                <option value="">Choose a type…</option>
+              </select>
+            </label>
+            <span class="settings-hint" data-diag-type-use></span>
+          </div>
+          <div class="diagrams-editor-row">
+            <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="10" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
+          </div>
+          <div class="diagrams-builder" aria-label="Add boxes and arrows">
+            <div class="diagrams-editor-actions">
+              <input type="text" class="provider-key-input" data-diag-box placeholder="New box, e.g. Pay online" aria-label="New box name">
+              <button class="btn-secondary btn-sm" type="button" data-diag-add-box>Add box</button>
+            </div>
+            <div class="diagrams-editor-actions">
+              <input type="text" class="provider-key-input" data-diag-from placeholder="From box" aria-label="Arrow from box">
+              <input type="text" class="provider-key-input" data-diag-to placeholder="To box" aria-label="Arrow to box">
+              <button class="btn-secondary btn-sm" type="button" data-diag-add-arrow>Add arrow</button>
+            </div>
+            <p class="settings-hint">Boxes and arrows are added to the diagram text for you — you never have to learn the text format.</p>
+          </div>
+          <div class="diagrams-editor-actions">
+            <button class="btn-secondary btn-sm" type="button" data-diag-lint>Check diagram</button>
+            <span class="settings-hint">Checks labels and layout rules (lint).</span>
+          </div>
+          <div data-diag-lint-out role="status"></div>
+          <div data-diag-import-out role="status"></div>
+          <details class="diag-group">
+            <summary>Import a diagram</summary>
+            <div class="diagrams-editor-actions">
+              <select class="provider-key-input" data-diag-import-format aria-label="Import format">
+                <option value="mermaid">Mermaid</option>
+                <option value="plantuml">PlantUML</option>
+                <option value="drawio">draw.io</option>
+                <option value="excalidraw">Excalidraw</option>
+              </select>
+              <button class="btn-secondary btn-sm" type="button" data-diag-import-paste>Import pasted source</button>
+              <button class="btn-secondary btn-sm" type="button" data-diag-open-import>Import file</button>
+              <input type="file" data-diag-import hidden accept=".mmd,.mermaid,.drawio,.xml,.excalidraw,.json,.puml,.plantuml,.txt">
+            </div>
+            <p class="settings-hint">An import is checked (grid, overlap, clipping, contrast) before it renders, and unparseable lines are reported with line numbers instead of dropped.</p>
+          </details>
+          <details class="diag-group">
+            <summary>Brand style</summary>
+            <div class="diagrams-editor-actions">
+              <select class="provider-key-input" data-diag-brand aria-label="Brand"><option value="">Default style</option></select>
+              <button class="btn-secondary btn-sm" type="button" data-diag-apply-brand>Apply brand</button>
+            </div>
+            <div class="diagrams-brand-row">
+              <input type="text" class="provider-key-input" data-diag-brand-name placeholder="Brand name" aria-label="Brand name">
+              <input type="text" class="provider-key-input" data-diag-brand-accent placeholder="#3A7BD5" aria-label="Brand accent color">
+              <button class="btn-secondary btn-sm" type="button" data-diag-brand-create>Create your brand</button>
+            </div>
+            <p class="settings-hint">Style guide: one accent color for the one or two things that matter, 1px hairlines, no shadows, coordinates on a 4px grid.</p>
+          </details>
+        </div>
+        <div class="diag-stage">
+          <div class="diagrams-preview-row">
+            <div class="diagrams-preview" data-diag-preview><p class="settings-hint">Live preview appears here.</p></div>
+            <div data-diag-tweaks></div>
+          </div>
+          <div class="diagrams-editor-actions">
+            <input type="text" class="provider-key-input" data-diag-name
+              placeholder="Diagram name, e.g. Checkout flow" aria-label="Diagram name" maxlength="200">
+          </div>
+          <div class="diagrams-editor-actions">
+            <input type="search" class="provider-key-input" data-diag-saved-search
+              placeholder="Search saved diagrams by name or words inside…"
+              aria-label="Search saved diagrams" maxlength="150">
+          </div>
+          <div class="diagrams-editor-actions">
+            <select class="provider-key-input" data-diag-saved aria-label="Saved diagrams">
+              <option value="">Open a saved diagram…</option>
+            </select>
+            <button class="btn-secondary btn-sm" type="button" data-diag-open>Open</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-copy>Copy</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-saved-more hidden>Load more</button>
+          </div>
+          <p class="settings-hint" data-diag-saved-status role="status"></p>
+          <div class="diagrams-editor-actions">
+            <button class="btn-primary btn-sm" type="button" data-diag-save>Save diagram</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-save-as-new>Save as new</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-export-svg>Export SVG</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-export-png>Export PNG</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-export-source>Download source</button>
+          </div>
+          <details class="diag-group">
+            <summary>More export options</summary>
+            <div class="diagrams-editor-actions">
+              <button class="btn-secondary btn-sm" type="button" data-diag-export-svg2>Export SVG (standalone)</button>
+              <button class="btn-secondary btn-sm" type="button" data-diag-export-png2>Export PNG (2×)</button>
+            </div>
+            <p class="settings-hint">Standalone exports are rendered by Sangam itself, with style tokens resolved.</p>
+          </details>
+          <div data-diag-text></div>
+        </div>
       </div>
-      <details class="advanced-section"><summary>Advanced: brand style</summary>
-      <div class="diagrams-brand-row">
-        <input type="text" class="provider-key-input" data-diag-brand-name placeholder="Brand name" aria-label="Brand name">
-        <input type="text" class="provider-key-input" data-diag-brand-accent placeholder="#3A7BD5" aria-label="Brand accent color">
-        <button class="btn-secondary btn-sm" type="button" data-diag-brand-create>Create your brand</button>
-      </div>
-      </details>
-      <div class="diagrams-picker" data-diag-picker><p class="settings-hint">Loading catalogue…</p></div>
-      <div class="diagrams-editor-row">
-        <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="6" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
-      </div>
-      <div class="diagrams-editor-actions">
-        <select class="provider-key-input" data-diag-brand aria-label="Brand"><option value="">Default style</option></select>
-        <button class="btn-secondary btn-sm" type="button" data-diag-apply-brand>Apply brand</button>
-        <button class="btn-primary btn-sm" type="button" data-diag-lint>Run lint</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-export-source>Download source</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-export-svg>Export SVG</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-export-png>Export PNG</button>
-        <button class="btn-secondary btn-sm" type="button" data-diag-open-import>Import file</button>
-        <input type="file" data-diag-import hidden accept=".mmd,.mermaid,.drawio,.xml,.excalidraw,.json">
-      </div>
-      <div data-diag-lint-out role="status"></div>
-      <div data-diag-import-out role="status"></div>
-      <div class="diagrams-preview" data-diag-preview><p class="settings-hint">Live preview appears here.</p></div>
-      <div data-diag-text></div>
     </div>`;
 
   const picker = bodyEl.querySelector('[data-diag-picker]');
@@ -122,6 +234,13 @@ export async function renderDiagramsSection(bodyEl) {
   const brandAccent = brandForm.querySelector('[data-diag-brand-accent]');
   const brandCreate = brandForm.querySelector('[data-diag-brand-create]');
   let savedSource = '';
+  // P14-CAPABILITY: the saved diagram being edited, if any. Save
+  // updates it (a new version); Save as new always starts a fresh
+  // saved diagram. Before this, every Save created another
+  // indistinguishable "My diagram" and none could be reopened here.
+  let openedId = null;
+  let openedTitle = '';
+  let openedVersion = null;
   let savedBrand = JSON.stringify(['', '']);
   let sourceRevision = 0;
   let brandRevision = 0;
@@ -162,7 +281,173 @@ export async function renderDiagramsSection(bodyEl) {
   }
 
   editor.addEventListener('input', () => sourceChanged(400));
-  function replaceSource(value) {
+  // P9-EXIST plain builder: a beginner adds boxes/arrows by name; the
+  // flowchart text is written for them. Save keeps the diagram in
+  // Documents (diagram artifact) so it survives and can be reopened.
+  const nodeId = (label) => {
+    const base = label.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Box';
+    return /^[A-Za-z_]/.test(base) ? base : `N_${base}`;
+  };
+  const ensureFlowchart = () => {
+    if (!/^\s*(%%|flowchart|graph)/m.test(editor.value) || !/flowchart|graph/.test(editor.value)) {
+      editor.value = `flowchart TD\n${editor.value}`.trimEnd();
+    }
+  };
+  const appendLine = (line) => {
+    ensureFlowchart();
+    editor.value = `${editor.value.trimEnd()}\n    ${line}`;
+    sourceChanged();
+  };
+  bodyEl.querySelector('[data-diag-add-box]').addEventListener('click', () => {
+    const input = bodyEl.querySelector('[data-diag-box]');
+    const label = input.value.trim().replace(/[\[\]{}()]/g, '');
+    if (!label) { showToast({ type: 'info', title: 'Type a box name first' }); return; }
+    appendLine(`${nodeId(label)}[${label}]`);
+    input.value = '';
+  });
+  bodyEl.querySelector('[data-diag-add-arrow]').addEventListener('click', () => {
+    const from = bodyEl.querySelector('[data-diag-from]').value.trim().replace(/[\[\]{}()]/g, '');
+    const to = bodyEl.querySelector('[data-diag-to]').value.trim().replace(/[\[\]{}()]/g, '');
+    if (!from || !to) { showToast({ type: 'info', title: 'Type both box names first' }); return; }
+    appendLine(`${nodeId(from)}[${from}] --> ${nodeId(to)}[${to}]`);
+  });
+  const nameInput = bodyEl.querySelector('[data-diag-name]');
+  const savedSel = bodyEl.querySelector('[data-diag-saved]');
+  const savedSearch = bodyEl.querySelector('[data-diag-saved-search]');
+  const savedMore = bodyEl.querySelector('[data-diag-saved-more]');
+  const savedStatus = bodyEl.querySelector('[data-diag-saved-status]');
+  // P15-CAPABILITY: the picker used to list only the 50 most recent
+  // diagrams. Search (name + words inside, server-side) and Load
+  // more (offset paging) reach older ones; empty/no-match/error
+  // states say so plainly instead of looking like "none saved".
+  let savedOffset = 0;
+  let savedRequest = 0;
+  let savedSearchTimer = null;
+
+  async function refreshSaved(append = false) {
+    const request = ++savedRequest;
+    const needle = savedSearch.value.trim();
+    if (!append) savedOffset = 0;
+    const params = new URLSearchParams({
+      type: 'diagram', limit: '50', offset: String(savedOffset),
+    });
+    if (needle) {
+      params.set('q', needle);
+      params.set('search_content', 'true');
+    }
+    try {
+      const data = await (await apiGet(`/artifacts?${params}`)).json();
+      if (!bodyEl.isConnected || request !== savedRequest) return;
+      const previous = savedSel.value;
+      const items = data.artifacts || [];
+      const options = items.map((a) =>
+        `<option value="${escapeHtml(a.id)}">${escapeHtml(a.title)}</option>`).join('');
+      if (append) savedSel.insertAdjacentHTML('beforeend', options);
+      else {
+        savedSel.innerHTML = '<option value="">Open a saved diagram…</option>' + options;
+      }
+      if ([...savedSel.options].some((o) => o.value === previous)) {
+        savedSel.value = previous;
+      }
+      savedOffset += items.length;
+      const total = data.pagination?.total ?? savedOffset;
+      savedMore.hidden = !data.pagination?.has_more;
+      savedStatus.textContent = !total
+        ? (needle ? 'No saved diagrams match that search.'
+          : 'No saved diagrams yet — Save diagram keeps one here.')
+        : `Showing ${savedOffset} of ${total} saved diagram${total === 1 ? '' : 's'}${needle ? ' matching' : ''}.`;
+    } catch {
+      if (!bodyEl.isConnected || request !== savedRequest) return;
+      savedStatus.textContent = 'Could not load saved diagrams. Making diagrams still works.';
+    }
+  }
+  savedSearch.addEventListener('input', () => {
+    clearTimeout(savedSearchTimer);
+    savedSearchTimer = setTimeout(() => { void refreshSaved(); }, 250);
+  });
+  savedMore.addEventListener('click', () => { void refreshSaved(true); });
+
+  async function saveDiagram(asNew, btn) {
+    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Make a diagram first' }); return; }
+    let name = nameInput.value.trim() || openedTitle || 'Untitled diagram';
+    if (asNew && openedId && name === openedTitle) name = `${name} copy`;
+    btn.disabled = true;
+    try {
+      if (!asNew && openedId) {
+        const data = await (await apiPut(`/artifacts/${encodeURIComponent(openedId)}`, {
+          title: name, content: editor.value,
+          ...(openedVersion ? { expected_version: openedVersion } : {}),
+        })).json();
+        openedVersion = data.version || openedVersion;
+      } else {
+        const data = await post('/artifacts',
+          { title: name, type: 'diagram', content: editor.value });
+        openedId = data.id;
+        openedVersion = data.version || 1;
+      }
+      openedTitle = name;
+      nameInput.value = name;
+      savedSource = editor.value; syncSource();
+      showToast({ type: 'success',
+        title: asNew ? 'Saved as a new diagram' : 'Diagram saved',
+        message: 'Find it under "Open a saved diagram" here, and in Create → Documents.' });
+      savedSearch.value = '';
+      await refreshSaved();
+      if (openedId) savedSel.value = openedId;
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not save diagram', message: err?.message || String(err) });
+    } finally { btn.disabled = false; }
+  }
+  bodyEl.querySelector('[data-diag-save]').addEventListener('click',
+    (e) => { void saveDiagram(false, e.currentTarget); });
+  bodyEl.querySelector('[data-diag-save-as-new]').addEventListener('click',
+    (e) => { void saveDiagram(true, e.currentTarget); });
+
+  bodyEl.querySelector('[data-diag-open]').addEventListener('click', async (e) => {
+    const id = savedSel.value;
+    if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); return; }
+    if (!(await confirmReplace())) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const data = await (await apiGet(`/artifacts/${encodeURIComponent(id)}`)).json();
+      if (!bodyEl.isConnected) return;
+      replaceSource(data.content || '');
+      openedId = data.id;
+      openedTitle = data.title || '';
+      openedVersion = data.version || null;
+      nameInput.value = openedTitle;
+      savedSource = editor.value; syncSource();
+      showToast({ type: 'success', title: `Opened "${openedTitle}"` });
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not open diagram', message: err?.message || String(err) });
+    } finally { btn.disabled = false; }
+  });
+
+  bodyEl.querySelector('[data-diag-copy]').addEventListener('click', async (e) => {
+    const id = savedSel.value;
+    if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); return; }
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      // Copy the saved diagram as-is; the editor is untouched.
+      const copy = await post(`/artifacts/${encodeURIComponent(id)}/duplicate`, {});
+      showToast({ type: 'success', title: `Copied as "${copy.title}"`,
+        message: 'Open the copy to edit it. Nothing here changed.' });
+      savedSearch.value = '';
+      await refreshSaved();
+      savedSel.value = copy.id;
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not copy diagram', message: err?.message || String(err) });
+    } finally { btn.disabled = false; }
+  });
+
+  function replaceSource(value, keepOpened = false) {
+    if (!keepOpened) {
+      openedId = null;
+      openedTitle = '';
+      openedVersion = null;
+    }
     editor.value = value;
     sourceChanged();
   }
@@ -189,8 +474,119 @@ export async function renderDiagramsSection(bodyEl) {
           if (entry && await confirmReplace()) replaceSource(entry.template);
         });
       });
+      // D-P4-A3 (F-P2-18): the editor starts with a starter diagram
+      // instead of an empty box — the Flowchart template, which is also
+      // what the Flowchart picker chip loads. It is the saved baseline,
+      // so picking another type replaces it without a "replace unsaved
+      // source" prompt, and it does not flag the tab as having a draft.
+      if (!editor.value) {
+        const starter = cats.find((c) => c.id === 'flowchart');
+        if (starter) {
+          editor.value = starter.template;
+          savedSource = editor.value;
+          sourceChanged();
+        }
+      }
     } catch {
       picker.innerHTML = '<p class="team-error">Catalogue unavailable.</p>';
+    }
+  }
+
+  // P3-10: the type chooser lists only the types diagram_ir can render
+  // (GET /diagrams/types); picking one loads the matching template.
+  async function renderIrTypes() {
+    const sel = bodyEl.querySelector('[data-diag-type-chooser]');
+    const useEl = bodyEl.querySelector('[data-diag-type-use]');
+    try {
+      const types = await loadIrTypes();
+      if (!bodyEl.isConnected) return;
+      sel.innerHTML = '<option value="">Choose a type…</option>' + types.map((t) =>
+        `<option value="${escapeHtml(t.id)}" title="${escapeHtml(t.use)}">${escapeHtml(t.name)}</option>`).join('');
+      sel.addEventListener('change', async () => {
+        const entry = types.find((t) => t.id === sel.value);
+        useEl.textContent = entry ? entry.use : '';
+        if (!entry) return;
+        const cats = await loadCatalogue();
+        const template = cats.find((c) => c.id === entry.template_id);
+        if (template && await confirmReplace()) replaceSource(template.template);
+      });
+    } catch {
+      sel.innerHTML = '<option value="">Type chooser unavailable</option>';
+    }
+  }
+
+  // P3-10: import pasted/file source into the IR model. Returns the
+  // parsed result, or null after showing the line-numbered errors.
+  // Success notes are NOT written here: the caller replaces the
+  // editor source first (which clears the status area) and then
+  // renders them via renderImportNotes.
+  async function importIr(format, content) {
+    const data = await post('/diagrams/import-ir', { format, content });
+    if (data.errors && data.errors.length) {
+      importOut.innerHTML = `<div class="team-error"><p>Import failed — nothing was imported:</p><ul>${
+        data.errors.map((e) => `<li>${e.line != null ? `line ${e.line}: ` : ''}${escapeHtml(e.message)}</li>`).join('')
+      }</ul></div>`;
+      return null;
+    }
+    return data;
+  }
+
+  function renderImportNotes(data) {
+    const notes = [];
+    if (data.warnings && data.warnings.length) {
+      notes.push(...data.warnings.map((w) => `<p class="settings-hint">${escapeHtml(w)}</p>`));
+    }
+    if (data.verification && !data.verification.valid) {
+      notes.push(`<p class="team-error">Import failed verification — not rendered:</p><ul>${
+        data.verification.findings.map((f) => `<li>${escapeHtml(f.code)}: ${escapeHtml(f.message)}</li>`).join('')
+      }</ul>`);
+    } else if (data.diagram) {
+      notes.push('<p class="settings-hint">Import passed verification (4px grid, overlap, clipping, contrast).</p>');
+    }
+    importOut.innerHTML = notes.join('');
+  }
+
+  async function applyImportResult(data) {
+    if (!data || !data.diagram) return;
+    lastImport = { diagram: data.diagram, nodes: data.nodes, source: data.mermaid || '' };
+    if (data.verification && !data.verification.valid) {
+      // Block the preview for exactly this source until it changes.
+      blockedImport = { source: data.mermaid || '', findings: data.verification.findings };
+    } else {
+      blockedImport = null;
+    }
+    replaceSource(data.mermaid || '');
+    if (blockedImport) blockedImport.source = editor.value;
+    if (lastImport) lastImport.source = editor.value;
+    renderImportNotes(data);
+  }
+
+  // P3-10: the IR for the current editor source, for standalone export.
+  // Reuses the last import when the source is unchanged; otherwise the
+  // editor source is imported first (Mermaid flowchart/sequence only).
+  async function currentIr() {
+    if (lastImport && lastImport.source === editor.value) return lastImport;
+    if (!editor.value.trim()) throw new Error('Enter a diagram first');
+    const data = await importIr('mermaid', editor.value);
+    if (!data || !data.diagram) {
+      throw new Error('Could not import this diagram — see the import errors above.');
+    }
+    if (data.verification && !data.verification.valid) {
+      throw new Error('Diagram failed verification — fix the reported issues first.');
+    }
+    lastImport = { diagram: data.diagram, nodes: data.nodes, source: editor.value };
+    return lastImport;
+  }
+
+  async function exportStandalone(kind) {
+    try {
+      const ir = await currentIr();
+      const res = await apiPost(kind === 'png' ? '/diagrams/export-png' : '/diagrams/export-svg',
+        { diagram: ir.diagram, nodes: ir.nodes });
+      const blob = await res.blob();
+      download(kind === 'png' ? 'diagram.png' : 'diagram.svg', blob);
+    } catch (err) {
+      showToast({ type: 'error', title: `Standalone ${kind.toUpperCase()} export failed`, message: err?.message || String(err) });
     }
   }
 
@@ -222,7 +618,7 @@ export async function renderDiagramsSection(bodyEl) {
     try {
       const data = await post('/diagrams/brands/apply', { template: editor.value, brand_id: brandId });
       if (!bodyEl.isConnected || revision !== sourceRevision) return;
-      replaceSource(data.mermaid || editor.value);
+      replaceSource(data.mermaid || editor.value, true);
       showToast({ type: 'success', title: 'Brand applied' });
     } catch (err) {
       if (bodyEl.isConnected && revision === sourceRevision) {
@@ -250,21 +646,39 @@ export async function renderDiagramsSection(bodyEl) {
 
   const importInput = bodyEl.querySelector('[data-diag-import]');
   bodyEl.querySelector('[data-diag-open-import]').addEventListener('click', () => importInput.click());
+  // P3-10: paste import goes through /diagrams/import-ir (IR model +
+  // verification), not the old text passthrough.
+  bodyEl.querySelector('[data-diag-import-paste]').addEventListener('click', async () => {
+    const format = bodyEl.querySelector('[data-diag-import-format]').value;
+    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Paste a diagram first' }); return; }
+    if (!(await confirmReplace())) return;
+    try {
+      const data = await importIr(format, editor.value);
+      await applyImportResult(data);
+    } catch (err) {
+      importOut.innerHTML = `<p class="team-error">Import failed: ${escapeHtml(err?.message || String(err))}</p>`;
+    }
+  });
   importInput.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!file || !(await confirmReplace())) return;
     const revision = ++sourceRevision;
     const name = file.name.toLowerCase();
-    const format = name.endsWith('.drawio') || name.endsWith('.xml') ? 'drawio'
-      : (name.endsWith('.excalidraw') ? 'excalidraw' : 'mermaid');
+    // P3-10: every file format goes through /diagrams/import-ir. A
+    // .txt file is PlantUML when it starts with @startuml, else Mermaid.
+    let format = 'mermaid';
+    let content = '';
     try {
-      const content = await file.text();
+      content = await file.text();
+      if (name.endsWith('.drawio') || name.endsWith('.xml')) format = 'drawio';
+      else if (name.endsWith('.excalidraw')) format = 'excalidraw';
+      else if (name.endsWith('.puml') || name.endsWith('.plantuml')
+        || content.trimStart().startsWith('@startuml')) format = 'plantuml';
       if (!bodyEl.isConnected || sourceRevision !== revision) return;
-      const data = await post('/diagrams/import', { format, content });
+      const data = await importIr(format, content);
       if (!bodyEl.isConnected || sourceRevision !== revision) return;
-      replaceSource(data.mermaid || '');
-      importOut.innerHTML = (data.warnings || []).map((w) => `<p class="settings-hint">${escapeHtml(w)}</p>`).join('');
+      await applyImportResult(data);
     } catch (err) {
       if (bodyEl.isConnected && sourceRevision === revision) {
         importOut.innerHTML = `<p class="team-error">Import failed: ${escapeHtml(err?.message || String(err))}</p>`;
@@ -286,6 +700,12 @@ export async function renderDiagramsSection(bodyEl) {
     const text = new XMLSerializer().serializeToString(lastSvg);
     download('diagram.svg', new Blob([text], { type: 'image/svg+xml' }));
   });
+
+  // P3-10: standalone exports from the backend (IR model, tokens
+  // resolved, PNG at 2x) — separate from the client-side Mermaid
+  // render exports above.
+  bodyEl.querySelector('[data-diag-export-svg2]').addEventListener('click', () => void exportStandalone('svg'));
+  bodyEl.querySelector('[data-diag-export-png2]').addEventListener('click', () => void exportStandalone('png'));
 
   bodyEl.querySelector('[data-diag-export-png]').addEventListener('click', () => {
     const lastSvg = currentSvg();
@@ -329,7 +749,25 @@ export async function renderDiagramsSection(bodyEl) {
     img.src = url;
   });
 
-  await Promise.all([renderCatalogue(), refreshBrands().catch(() => {
+  // P3-46: manifest-driven Tweaks panel beside the Mermaid preview.
+  // Live-apply only re-renders when there is source to render (an empty
+  // editor keeps its placeholder); the CSS-var tweaks are applied to
+  // the preview container either way, so they are in place for the
+  // first render. A failed panel mount never blocks the preview.
+  const tweaksSlot = bodyEl.querySelector('[data-diag-tweaks]');
+  if (tweaksSlot) {
+    mountTweaksPanel(tweaksSlot, {
+      surfaceId: 'diagram',
+      onApply: (values) => {
+        diagramTweaks = values;
+        setLiveTweaks(preview, 'diagram', values);
+        applyTweaksToElement(preview, DIAGRAM_TWEAKS_MANIFEST, values);
+        if (editor.value.trim()) void renderPreview(bodyEl);
+      },
+    }).catch(() => { /* Tweaks panel unavailable; preview works without it. */ });
+  }
+
+  await Promise.all([renderCatalogue(), renderIrTypes(), refreshSaved(), refreshBrands().catch(() => {
     if (bodyEl.isConnected) showToast({ type: 'error', title: 'Could not load brands' });
   })]);
 }

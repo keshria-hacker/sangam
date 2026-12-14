@@ -51,7 +51,12 @@ function openInlinePreview(html) {
     <style>html,body,iframe{height:100%;width:100%;margin:0;border:0}</style>
     <iframe title="Design preview" sandbox="allow-scripts" srcdoc="${escapeHtml(html)}"></iframe>`;
   const url = URL.createObjectURL(new Blob([viewer], { type: 'text/html' }));
-  window.open(url, '_blank', 'noopener,noreferrer');
+  const win = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!win) {
+    URL.revokeObjectURL(url);
+    showToast({ type: 'error', title: 'Preview window blocked', message: 'Allow pop-ups for Sangam to open the preview in a new tab.' });
+    return;
+  }
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
@@ -80,10 +85,10 @@ export function renderDesignTab(bodyEl) {
     <div class="design-studio">
       <div class="ds-main">
         <div class="ds-brief-row">
-          <textarea id="dsBrief" rows="2" placeholder="Describe the page — e.g. 'A landing page for a coffee subscription with pricing tiers'…" aria-label="Design brief"></textarea>
-          <button class="btn-primary" id="dsGenerate" type="button"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate</button>
-          <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus"></i> New</button>
-          <button class="btn-secondary hidden" id="dsStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
+          <textarea id="dsBrief" rows="2" placeholder="Describe the page, e.g. a coffee subscription site" aria-label="Design brief"></textarea>
+          <button class="btn-primary" id="dsGenerate" type="button"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Generate</button>
+          <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus" aria-hidden="true"></i> New</button>
+          <button class="btn-secondary hidden" id="dsStop" type="button"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
         </div>
         <div class="ds-examples" role="group" aria-label="Try an example brief">
           <span class="settings-hint">Try an example:</span>
@@ -100,7 +105,7 @@ export function renderDesignTab(bodyEl) {
       </div>
       <div class="ds-preview">
         <div class="ds-preview-bar">
-          <span><i class="fa-solid fa-eye"></i> Preview</span>
+          <span><i class="fa-solid fa-eye" aria-hidden="true"></i> Preview</span>
           <label class="ds-preview-width">Preview width
             <select class="provider-key-input" disabled>
               <option value="">Fit workspace</option>
@@ -110,9 +115,9 @@ export function renderDesignTab(bodyEl) {
             </select>
           </label>
           <div>
-            <button class="icon-btn" id="dsRefresh" title="Refresh preview" aria-label="Refresh preview" disabled><i class="fa-solid fa-rotate"></i></button>
-            <button class="icon-btn" id="dsOpen" title="Open in new window" aria-label="Open in new window" disabled><i class="fa-solid fa-up-right-from-square"></i></button>
-            <button class="icon-btn" id="dsDownload" title="Download HTML" aria-label="Download HTML" disabled><i class="fa-solid fa-download"></i></button>
+            <button class="icon-btn" id="dsRefresh" title="Refresh preview" aria-label="Refresh preview" disabled><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
+            <button class="icon-btn" id="dsOpen" title="Open in new window" aria-label="Open in new window" disabled><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></button>
+            <button class="icon-btn" id="dsDownload" title="Download HTML" aria-label="Download HTML" disabled><i class="fa-solid fa-download" aria-hidden="true"></i></button>
           </div>
         </div>
         <p class="settings-hint" id="dsPreviewStatus" role="status" hidden></p>
@@ -359,7 +364,9 @@ export function renderDesignTab(bodyEl) {
   refreshBtn.addEventListener('click', refreshPreview);
   openBtn.addEventListener('click', () => {
     if (inlinePreview) openInlinePreview(inlinePreview);
-    else window.open(frame.src, '_blank', 'noopener,noreferrer');
+    else if (!window.open(frame.src, '_blank', 'noopener,noreferrer')) {
+      showToast({ type: 'error', title: 'Preview window blocked', message: 'Allow pop-ups for Sangam to open the preview in a new tab.' });
+    }
   });
   downloadBtn.addEventListener('click', async () => {
     if (downloadRequest || lifetime.signal.aborted) return;

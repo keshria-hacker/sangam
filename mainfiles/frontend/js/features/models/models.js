@@ -2,6 +2,7 @@
  * Models feature - Model selection, provider listing, and live model fetching.
  */
 
+import { getSetting } from '../../shared/settings_store.js';
 import { ApiError, getApiBaseUrl, apiFetch, streamChatCompletion } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, bucketFor } from '../../shared/utils.js';
@@ -46,6 +47,14 @@ function setCatalogState(state) {
 /** REF-3: current model-catalog load state ('loading' | 'ready' | 'partial' | 'stale' | 'error'). */
 export function getModelCatalogState() {
   return catalogState;
+}
+
+/** P4-G1 (G-17): provider reachability probe state
+ * ('loading' | 'ready' | 'unreachable' | 'error'). The composer's
+ * offline boundary line keys off this so it never renders an
+ * "unreachable" claim before the first real probe resolves. */
+export function getProviderReachabilityState() {
+  return providerState;
 }
 
 /**
@@ -198,7 +207,20 @@ function clearSelectedModel(name, description) {
  * 'unknown' → 'Status unavailable' even though it is the only working
  * model. Label it honestly as a local test model instead.
  */
+const VIRTUAL_PROVIDERS = {
+  auto: 'Auto routing', combo: 'Combos', alias: 'Aliases',
+};
+
 export function getProviderInfo(providerId) {
+  // P7-6: virtual auto/combo/alias entries are selectors over the
+  // connected providers, not providers themselves.
+  if (VIRTUAL_PROVIDERS[providerId]) {
+    return {
+      label: VIRTUAL_PROVIDERS[providerId], state: 'online',
+      statusLabel: 'Picks a connected model per request',
+      color: PROVIDER_COLORS[providerId] || '#9AA1AC',
+    };
+  }
   const status = getProviders().find((p) => p.id === providerId);
   const isMock = providerId === 'mock';
   const state = isMock && !status ? 'local' : (status?.state || 'unknown');
@@ -356,7 +378,10 @@ function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', 
     return;
   }
 
-  for (const [pid, models] of grouped) {
+  // Auto/combo/alias selectors first, then providers as listed.
+  const groupOrder = (pid) => ({ auto: 0, combo: 1, alias: 2 }[pid] ?? 3);
+  const orderedGroups = [...grouped].sort((a, b) => groupOrder(a[0]) - groupOrder(b[0]));
+  for (const [pid, models] of orderedGroups) {
     const info = getProviderInfo(pid);
     const label = document.createElement('div');
     label.className = 'model-group-label';
@@ -430,7 +455,11 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
   function render() {
     const focused = list.contains(document.activeElement) ? document.activeElement : null;
     const focusedId = focused?.dataset.modelId;
-    const choices = getModels();
+    // P7-11b: pinned models sort first in the picker.
+    let _pinned = [];
+    try { _pinned = JSON.parse(getSetting('pinnedModels') || '[]'); } catch { _pinned = []; }
+    const choices = [...getModels()].sort((a, b) =>
+      (_pinned.includes(b.id) ? 1 : 0) - (_pinned.includes(a.id) ? 1 : 0));
     list.replaceChildren();
     const status = catalogState === 'loading' ? (choices.length ? 'Refreshing model catalog…' : 'Loading models…')
       : catalogState === 'stale' ? 'Refresh failed. Showing the last loaded catalog.'
@@ -640,7 +669,7 @@ export function renderConnPulse() {
     // working local test model — say so instead of "No reachable providers".
     const hasLocalTestModel = getModels().some((m) => getProviderInfo(m.provider).state === 'local');
     const statusText = providerState === 'loading' ? 'Checking providers…'
-      : providerState === 'unreachable' ? 'Backend connection failed'
+      : providerState === 'unreachable' ? 'Not connected to Sangam'
       : providerState === 'error' ? 'Provider status unavailable'
       : online ? `${online} online · ${local} local`
       : local ? 'Local providers only' : hasLocalTestModel ? 'Local test model only' : 'No reachable providers';
@@ -660,7 +689,7 @@ export async function renderProviderStatusList() {
   if (!providers.length) {
     // OPT-7 (D-OPT7-4): "No reachable providers." reads as "nothing can
     // answer" when the local test model is in fact listed and working.
-    const text = providerState === 'unreachable' ? 'Could not reach the backend.'
+    const text = providerState === 'unreachable' ? 'Could not reach Sangam.'
       : providerState === 'error' ? 'Could not check provider status.'
       : getModels().length ? 'No live providers linked. The local test model is available in the model list.'
       : 'No reachable providers.';

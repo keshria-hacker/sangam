@@ -3,6 +3,7 @@ const REENGAGE_THRESHOLD_PX = 60;
 const SMOOTH_SCROLL_SETTLE_MS = 400;
 
 import { prefersReducedMotion } from '../../shared/utils.js';
+import { getSetting } from '../../shared/settings_store.js';
 
 export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen }) {
   let following = true;
@@ -84,6 +85,7 @@ export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen })
       finishScroll();
     },
     scrollToBottomIfNearBottom() {
+      if (getSetting('autoScrollResponses') === false) return; // P7-11b toggle
       if (following && distanceFromBottom() < FOLLOW_THRESHOLD_PX) scrollToBottom(false);
     },
     resetFollow() {

@@ -13,10 +13,14 @@ const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked',
 export async function renderProjectsWorkspace(body) {
   body.innerHTML = `
     <section class="library">
-      <h2>Projects</h2>
       <label>Project <select class="provider-key-input"></select></label>
+      <label>Search projects <input type="search" class="provider-key-input" data-project-search
+        placeholder="Search by name or instructions…" maxlength="200"></label>
       <label><input type="checkbox" data-show-archived> Show archived projects</label>
       <label><input type="checkbox" data-show-shared> Show projects shared with me</label>
+      <!-- P4-A4 (F-P2-24): a small list of existing projects above the form —
+           the select alone hid what exists. Clicking a name opens it. -->
+      <ul data-project-list></ul>
       <form data-project-editor class="field-stack">
         <label>Name <input class="provider-key-input" maxlength="80" required></label>
         <label>Chat instructions <textarea class="provider-key-input" rows="4" maxlength="2000"></textarea></label>
@@ -46,6 +50,25 @@ export async function renderProjectsWorkspace(body) {
       <section data-project-members hidden>
         <button type="button" class="btn-secondary" data-export>Export project snapshot</button>
         <label><input type="checkbox" data-export-source-text> Include saved source text</label>
+        <h3>Pack project</h3>
+        <p class="settings-hint">Pack the whole project into one Markdown or XML file — file tree, per-file token counts and a total — to hand to a model. Files matching known credential formats refuse the pack and are named, never silently dropped. Large projects split into numbered parts instead of being truncated.</p>
+        <button type="button" class="btn-secondary" data-pack-preview>Pack project preview</button>
+        <label>Pack format
+          <select class="provider-key-input" data-pack-format>
+            <option value="markdown">Markdown</option>
+            <option value="xml">XML</option>
+          </select>
+        </label>
+        <label>Include only (glob patterns, comma-separated)
+          <input class="provider-key-input" data-pack-include placeholder="e.g. src/**, *.md">
+        </label>
+        <label>Ignore (glob patterns, comma-separated)
+          <input class="provider-key-input" data-pack-ignore placeholder="e.g. **/test_*.py">
+        </label>
+        <p class="settings-hint" data-pack-status role="status"></p>
+        <div data-pack-parts hidden></div>
+        <button type="button" class="btn-secondary" data-pack-to-chat hidden>Copy to chat</button>
+        <button type="button" class="btn-secondary" data-pack-redacted hidden>Pack anyway (redact secrets)</button>
         <button type="button" class="btn-secondary" data-archive>Archive project</button>
         <button type="button" class="btn-secondary" data-delete-project aria-haspopup="dialog">Delete project…</button>
         <section data-project-sharing>
@@ -137,11 +160,20 @@ export async function renderProjectsWorkspace(body) {
         </form>
         <label>Add saved webpage <select class="provider-key-input" data-webpage-options></select></label>
         <button type="button" class="btn-secondary" data-add-webpage>Add webpage</button>
+        <h3>Glossary</h3>
+        <p class="settings-hint">One word where twenty would do. The agent loop loads this glossary into every chat turn in this project, and every save is a new version of GLOSSARY.md. One term per line: Term — definition.</p>
+        <form data-glossary-form class="field-stack">
+          <label>Terms <textarea class="provider-key-input" rows="6" data-glossary-terms aria-label="Glossary terms"></textarea></label>
+          <button type="submit" class="btn-secondary">Save glossary</button>
+          <p role="status" data-glossary-status></p>
+        </form>
       </section>
     </section>`;
   const projects = body.querySelector('select');
+  const projectList = body.querySelector('[data-project-list]');
   const showArchived = body.querySelector('[data-show-archived]');
   const showShared = body.querySelector('[data-show-shared]');
+  const projectSearch = body.querySelector('[data-project-search]');
   const editor = body.querySelector('[data-project-editor]');
   const importForm = body.querySelector('[data-project-import]');
   const importFile = importForm.querySelector('input');
@@ -206,6 +238,11 @@ export async function renderProjectsWorkspace(body) {
   let linkedFileIds = new Set();
   let linkedDocumentIds = new Set();
   let pending = false;
+  // True only while a membership change (Add/Remove) is in flight —
+  // distinct from the shared `pending` flag, which other writers
+  // (save, archive, upload) also set. renderKnowledge reads this so a
+  // list rebuilt by a save never disables its Remove buttons.
+  let membershipChanging = false;
   let baseline = '';
   let selected = '';
   let memberDraftProject = '';
@@ -261,21 +298,26 @@ export async function renderProjectsWorkspace(body) {
     const lookup = group.lookup = Symbol();
     const isCurrent = () => projectRequest === request && group.lookup === lookup && body.isConnected;
     const query = new URLSearchParams(term ? { q: term } : {});
-    // REF-15: preserve a just-made selection across the reload. The
-    // select used to be emptied first, so a reload landing between
-    // picking an option and clicking Add silently dropped the choice —
-    // changeMembership no-ops on an empty value (no POST, no feedback)
-    // and the smoke run lost a webpage membership that way (REF-6).
-    // A kept value is restored only if it is still offered after the
-    // reload (e.g. it is not restored once the item is linked).
-    const keep = group.select.value;
-    fillOptions(group.select, `Choose a ${group.label}`, []);
+    // REF-15 (strengthened 2026-12-10): preserve a just-made selection
+    // across the reload. The select used to be emptied BEFORE the fetch,
+    // so a reload landing between picking an option and clicking Add
+    // dropped the choice mid-flight — changeMembership read an empty
+    // value and no-op'd ("Choose a webpage first", no POST) and the
+    // smoke run lost a webpage membership that way (REF-6). REF-15's
+    // keep/restore only repaired the value AFTER the fetch; the window
+    // during the fetch stayed open and the smoke lost the same
+    // membership again. Now the options are replaced only once the new
+    // values arrive (render() swaps them atomically), so the selection
+    // is never empty mid-flight. A kept value is restored only if it
+    // is still offered after the reload (e.g. it is not restored once
+    // the item is linked).
     group.status.textContent = `Loading ${group.label} options…`;
     if (kind === 'chats') retryChats.hidden = true;
     try {
       const response = await apiGet(group.url(encodeURIComponent(id), query));
       const values = await response.json();
       if (isCurrent()) {
+        const keep = group.select.value;
         group.render(values);
         if (keep && [...group.select.options].some((option) => option.value === keep)) {
           group.select.value = keep;
@@ -376,15 +418,69 @@ export async function renderProjectsWorkspace(body) {
       : webpages.length ? '' : 'No unlinked webpages found. Add webpages to a notebook first.';
   }
 
-  async function loadProjects(id = '', archived = showArchived.checked) {
+  async function loadProjects(id = '', archived = showArchived.checked,
+                              keepSearch = false) {
     // SG-0732: the shared filter lists projects shared with the caller.
-    const path = showShared.checked ? '/projects?shared=true' : `/projects?archived=${archived}`;
+    // P15-CAPABILITY: q searches name/instructions server-side. When a
+    // specific project must be selected (after save/import), the
+    // search is cleared so it cannot hide that project.
+    if (id && !keepSearch) projectSearch.value = '';
+    const needle = projectSearch.value.trim();
+    const params = new URLSearchParams(showShared.checked
+      ? { shared: 'true' } : { archived: String(archived) });
+    if (needle) params.set('q', needle);
+    const path = `/projects?${params}`;
+    const previousLabel = projects.selectedOptions[0]?.textContent || '';
     const { projects: rows } = await (await apiGet(path)).json();
     if (!body.isConnected) return;
     fillOptions(projects, showShared.checked ? 'Choose a shared project' : archived ? 'Choose an archived project' : 'New project',
       rows.map((project) => [project.id, project.name]));
+    // A search must not silently deselect the open project.
+    if (id && !rows.some((project) => project.id === id)) {
+      projects.append(new Option(previousLabel || 'Open project', id));
+    }
     projects.value = id;
+    // P4-A4 (F-P2-24): the list above the form — name + one line (the
+    // first line of its instructions). Clicking a name opens it through
+    // the select's own change path, draft guard included.
+    projectList.replaceChildren(...rows.map((project) => {
+      const item = document.createElement('li');
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'btn-secondary btn-sm';
+      open.textContent = project.name;
+      open.setAttribute('aria-label', `Open project ${project.name}`);
+      open.addEventListener('click', () => {
+        projects.value = project.id;
+        projects.dispatchEvent(new Event('change'));
+      });
+      item.append(open);
+      const line = document.createElement('span');
+      line.className = 'settings-hint';
+      const firstLine = String(project.instructions || '').split('\n')[0].trim();
+      line.textContent = firstLine ? ` — ${firstLine.slice(0, 120)}` : ' — No instructions yet.';
+      item.append(' ', line);
+      return item;
+    }));
+    if (!rows.length) {
+      const empty = document.createElement('li');
+      empty.className = 'settings-hint';
+      empty.textContent = needle
+        ? 'No projects match that search.'
+        : 'No projects yet — create one below.';
+      projectList.append(empty);
+    }
   }
+
+  let projectSearchTimer = null;
+  projectSearch.addEventListener('input', () => {
+    clearTimeout(projectSearchTimer);
+    projectSearchTimer = setTimeout(() => {
+      void loadProjects(projects.value, showArchived.checked, true).catch(() => {
+        status.textContent = 'Could not search projects.';
+      });
+    }, 250);
+  });
 
   // SG-0732: load a project's members; only the owner sees the add form.
   async function loadSharing(id, role) {
@@ -606,9 +702,18 @@ export async function renderProjectsWorkspace(body) {
       const badge = document.createElement('span');
       badge.className = 'lib-kind';
       badge.textContent = entry.kind;
+      const removeButton = action(`Remove ${entry.title}`,
+        () => changeMembership(entry.removeKind, entry.id, false));
+      // Same race as changeMembership: this list re-renders mid-flight
+      // (showProject refreshes it before its trailing awaits finish),
+      // so a Remove rendered while a membership change is in flight
+      // must start disabled — otherwise the guard in changeMembership
+      // would silently drop the click. changeMembership re-enables the
+      // live buttons when the flight ends.
+      if (membershipChanging) removeButton.disabled = true;
       item.append(badge, ' ',
         action(entry.title, (event) => entry.open(event.currentTarget)), ' ',
-        action(`Remove ${entry.title}`, () => changeMembership(entry.removeKind, entry.id, false)));
+        removeButton);
       knowledgeList.append(item);
     }
   }
@@ -616,16 +721,19 @@ export async function renderProjectsWorkspace(body) {
   // SG-0093 (D-WS2-8): project tasks — list + create + per-row status
   // advance. Writes are owner-only (the form is hidden and the selects
   // omitted for viewers/editors); members read.
-  async function loadProjectTasks(id) {
+  async function loadProjectTasks(id, limit = 100) {
     const current = request;
     taskCreate.hidden = currentRole !== 'owner';
     taskList.replaceChildren();
     taskStatus.textContent = 'Loading tasks…';
     try {
-      const data = await (await apiGet(`/projects/${encodeURIComponent(id)}/tasks`)).json();
+      const data = await (await apiGet(
+        `/projects/${encodeURIComponent(id)}/tasks?limit=${limit}`)).json();
       if (request !== current || !members.isConnected) return;
       const rows = data.tasks || [];
-      taskStatus.textContent = rows.length ? '' : 'No tasks yet.';
+      taskStatus.textContent = rows.length
+        ? `Showing ${rows.length} of ${data.total ?? rows.length} tasks.`
+        : 'No tasks yet.';
       for (const task of rows) {
         const item = document.createElement('li');
         const title = document.createElement('strong');
@@ -664,10 +772,54 @@ export async function renderProjectsWorkspace(body) {
         }
         taskList.append(item);
       }
+      if (data.has_more) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn-secondary btn-sm';
+        more.textContent = 'Show more project tasks';
+        more.addEventListener('click', () => loadProjectTasks(id, limit + 100));
+        taskList.append(more);
+      }
     } catch (error) {
       if (request === current && members.isConnected) taskStatus.textContent = error.message;
     }
   }
+
+  // Phase 3 P3-54 (D-P54-2): the per-project glossary — a versioned
+  // GLOSSARY.md artifact, loaded by the agent loop every turn. One
+  // term per line ("Term — definition"); every save is a new version.
+  const glossaryForm = members.querySelector('[data-glossary-form]');
+  const glossaryTerms = glossaryForm.querySelector('[data-glossary-terms]');
+  const glossaryStatus = glossaryForm.querySelector('[data-glossary-status]');
+  async function loadGlossary(id) {
+    const current = request;
+    glossaryStatus.textContent = 'Loading glossary…';
+    try {
+      const data = await (await apiGet(`/projects/${encodeURIComponent(id)}/glossary`)).json();
+      if (request !== current || !members.isConnected) return;
+      glossaryTerms.value = (data.terms || []).map((t) => `${t.term} — ${t.definition}`).join('\n');
+      glossaryStatus.textContent = data.version ? `GLOSSARY.md v${data.version}` : 'No glossary yet — add the first term.';
+    } catch (error) {
+      if (request === current && members.isConnected) glossaryStatus.textContent = `Could not load glossary: ${error?.message || String(error)}`;
+    }
+  }
+  glossaryForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = projects.value;
+    if (!id) return;
+    const terms = glossaryTerms.value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+      const idx = line.search(/[:\u2014-]/);
+      if (idx === -1) return { term: line, definition: '' };
+      return { term: line.slice(0, idx).trim(), definition: line.slice(idx + 1).trim() };
+    }).filter((t) => t.term && t.definition);
+    glossaryStatus.textContent = 'Saving glossary…';
+    try {
+      const data = await (await apiPut(`/projects/${encodeURIComponent(id)}/glossary`, { terms })).json();
+      glossaryStatus.textContent = `Glossary saved (GLOSSARY.md v${data.version}). The next chat turn uses these terms.`;
+    } catch (error) {
+      glossaryStatus.textContent = `Could not save glossary: ${error?.message || String(error)}`;
+    }
+  });
 
   async function showProject(id, preserveEditor = false) {
     if (!body.isConnected) return;
@@ -730,6 +882,7 @@ export async function renderProjectsWorkspace(body) {
       // section refresh with the project.
       renderKnowledge(project);
       await loadProjectTasks(id);
+      await loadGlossary(id);
       linkedChatIds = new Set(project.chats.map(({ id: item }) => item));
       linkedFileIds = new Set(project.files.map(({ id: item }) => item));
       linkedDocumentIds = new Set(project.documents.map(({ id: item }) => item));
@@ -760,6 +913,27 @@ export async function renderProjectsWorkspace(body) {
       return;
     }
     pending = true;
+    membershipChanging = true;
+    // Smoke race (2026-12-10): `pending` stays true through
+    // showProject's trailing awaits (tasks, glossary) AFTER the
+    // Knowledge list already shows the previous change — a fast
+    // second Add/Remove click landed in that window and the guard
+    // above silently dropped it (no request, no feedback; the
+    // app-smoke lost a webpage membership that way, twice). Disable
+    // the membership buttons for the flight so the click waits for
+    // the first change to land instead of vanishing — a disabled
+    // button is also the honest state for keyboard users. The
+    // buttons are re-queried live when the flight ends: showProject
+    // rebuilds the Knowledge list mid-flight, so buttons captured
+    // here would be detached by then.
+    const setMemberButtonsDisabled = (disabled) => {
+      members.querySelectorAll('[data-add-chat], [data-add-file], [data-add-document], [data-add-note], [data-add-webpage]')
+        .forEach((button) => { button.disabled = disabled; });
+      [...knowledgeList.querySelectorAll('button')]
+        .filter((button) => button.textContent.startsWith('Remove '))
+        .forEach((button) => { button.disabled = disabled; });
+    };
+    setMemberButtonsDisabled(true);
     const finishWrite = beginWrite();
     const id = projects.value;
     try {
@@ -769,6 +943,8 @@ export async function renderProjectsWorkspace(body) {
       if (projects.value === id) status.textContent = error.message;
     } finally {
       finishWrite();
+      setMemberButtonsDisabled(false);
+      membershipChanging = false;
       pending = false;
     }
   }
@@ -1327,6 +1503,178 @@ export async function renderProjectsWorkspace(body) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  // P3-50 Pack project: preview totals (with the explicit part list)
+  // before exporting, then download or copy per part, or attach the
+  // whole pack as the context of a new chat. Strict secret failure names
+  // the offending files; the user may explicitly retry with redaction —
+  // a secret value is never emitted either way.
+  const packStatus = members.querySelector('[data-pack-status]');
+  const packParts = members.querySelector('[data-pack-parts]');
+  const packToChat = members.querySelector('[data-pack-to-chat]');
+  const packRedacted = members.querySelector('[data-pack-redacted]');
+  const packFormat = members.querySelector('[data-pack-format]');
+  const packInclude = members.querySelector('[data-pack-include]');
+  const packIgnore = members.querySelector('[data-pack-ignore]');
+  // Whether the last preview ran strict (true) or redacted (false);
+  // downloads and copies follow the preview so they never disagree.
+  let packStrict = true;
+  function packSecretMessage(error) {
+    const secretFiles = error.detail?.secret_files;
+    if (error.status !== 422 || !Array.isArray(secretFiles) || !secretFiles.length) return null;
+    return `Pack refused — ${secretFiles.length} ${secretFiles.length === 1 ? 'file matches' : 'files match'} known credential formats and ${secretFiles.length === 1 ? 'was' : 'were'} NOT packed: ${secretFiles.map((entry) => entry.path).join(', ')}. Remove ${secretFiles.length === 1 ? 'it' : 'them'} from the project, or pack with secrets redacted.`;
+  }
+  function packQuery(failOnSecrets) {
+    const params = new URLSearchParams();
+    if (packInclude.value.trim()) params.set('include', packInclude.value.trim());
+    if (packIgnore.value.trim()) params.set('ignore', packIgnore.value.trim());
+    if (!failOnSecrets) params.set('fail_on_secrets', 'false');
+    return params.toString();
+  }
+  function packFileName(id, format, part, partCount) {
+    return `sangam-project-${id}-pack${partCount > 1 ? `-part${part}-of-${partCount}` : ''}.${format === 'xml' ? 'xml' : 'md'}`;
+  }
+  async function fetchPackText(id, format, part, failOnSecrets) {
+    const params = new URLSearchParams({ format });
+    if (part) params.set('part', String(part));
+    if (packInclude.value.trim()) params.set('include', packInclude.value.trim());
+    if (packIgnore.value.trim()) params.set('ignore', packIgnore.value.trim());
+    if (!failOnSecrets) params.set('fail_on_secrets', 'false');
+    const response = await apiGet(`/projects/${encodeURIComponent(id)}/pack?${params}`);
+    return response.text();
+  }
+  function renderPackParts(id, data) {
+    packParts.innerHTML = '';
+    packParts.hidden = false;
+    for (const part of data.parts) {
+      const row = document.createElement('p');
+      row.className = 'settings-hint';
+      row.textContent = `Part ${part.part} of ${data.part_count} — ${part.file_count} ${part.file_count === 1 ? 'file' : 'files'} · ${part.total_tokens.toLocaleString()} tokens `;
+      const download = document.createElement('button');
+      download.type = 'button';
+      download.className = 'btn-secondary';
+      download.textContent = `Download part ${part.part}`;
+      download.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const format = packFormat.value;
+          const url = URL.createObjectURL(new Blob([await fetchPackText(id, format, part.part, packStrict)], {
+            type: format === 'xml' ? 'application/xml' : 'text/markdown',
+          }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = packFileName(id, format, part.part, data.part_count);
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          packStatus.textContent = `Part ${part.part} downloaded. Review it before sharing it.`;
+        } catch (error) {
+          packStatus.textContent = packSecretMessage(error) || error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'btn-secondary';
+      copy.textContent = `Copy part ${part.part}`;
+      copy.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          await navigator.clipboard.writeText(await fetchPackText(id, packFormat.value, part.part, packStrict));
+          packStatus.textContent = `Part ${part.part} copied to clipboard. Review it before pasting it anywhere.`;
+        } catch (error) {
+          packStatus.textContent = packSecretMessage(error) || error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+      row.append(download, ' ', copy);
+      packParts.append(row);
+    }
+  }
+  async function runPackPreview(failOnSecrets) {
+    const id = projects.value;
+    if (!id) return;
+    packStatus.textContent = 'Packing preview…';
+    packRedacted.hidden = true;
+    try {
+      const query = packQuery(failOnSecrets);
+      const data = await (await apiGet(`/projects/${encodeURIComponent(id)}/pack-preview${query ? `?${query}` : ''}`)).json();
+      packStrict = failOnSecrets;
+      const method = data.token_method === 'cl100k_base' ? 'exact token counts' : 'estimated token counts';
+      const excluded = data.excluded.map((entry) => `${entry.path} (${entry.reason})`).join(', ');
+      packStatus.textContent = `${data.file_count} ${data.file_count === 1 ? 'file' : 'files'} · `
+        + `${data.total_tokens.toLocaleString()} tokens (${method})`
+        + (data.part_count > 1 ? ` · splits into ${data.part_count} parts` : '')
+        + (data.redacted_count ? ` · ${data.redacted_count} ${data.redacted_count === 1 ? 'file' : 'files'} with secrets redacted` : '')
+        + (data.excluded_count ? ` · excluded: ${excluded}` : ' · nothing excluded')
+        + (failOnSecrets ? '' : ' · packed with secrets redacted');
+      renderPackParts(id, data);
+      packToChat.hidden = false;
+    } catch (error) {
+      packParts.hidden = true;
+      packToChat.hidden = true;
+      const secretMessage = packSecretMessage(error);
+      if (secretMessage) {
+        packStatus.textContent = secretMessage;
+        packRedacted.hidden = false;
+      } else {
+        packStatus.textContent = error.message;
+      }
+    }
+  }
+  members.querySelector('[data-pack-preview]').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await runPackPreview(true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  packRedacted.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await runPackPreview(false);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  packToChat.addEventListener('click', async (event) => {
+    const id = projects.value;
+    const button = event.currentTarget;
+    if (!id) return;
+    const model = savedModelId || getSelectedModel()?.id;
+    if (!model) {
+      packStatus.textContent = 'Choose a model in Chat or set a default model here.';
+      return;
+    }
+    button.disabled = true;
+    packStatus.textContent = 'Packing project into a new chat…';
+    try {
+      const data = await (await apiPost(`/projects/${encodeURIComponent(id)}/pack-to-chat`, {
+        format: packFormat.value,
+        model,
+        ...(packInclude.value.trim() ? { include: packInclude.value.trim() } : {}),
+        ...(packIgnore.value.trim() ? { ignore: packIgnore.value.trim() } : {}),
+        fail_on_secrets: packStrict,
+      })).json();
+      packStatus.textContent = `New chat created with the pack as context (${data.file_count} ${data.file_count === 1 ? 'file' : 'files'}, ${data.total_tokens.toLocaleString()} tokens${data.part_count > 1 ? `, ${data.part_count} parts` : ''}).`;
+      await openConversation(data.chat_id);
+    } catch (error) {
+      const secretMessage = packSecretMessage(error);
+      if (secretMessage) {
+        packStatus.textContent = secretMessage;
+        packRedacted.hidden = false;
+      } else {
+        packStatus.textContent = error.message;
+      }
     } finally {
       button.disabled = false;
     }

@@ -1,0 +1,200 @@
+/**
+ * Settings → Usage → Budgets (Phase 7 P7-3).
+ *
+ * Per-account daily/monthly soft + hard USD caps enforced on sends
+ * (worst-case pre-flight before the provider call), plus the
+ * all-modality usage ledger analytics. Not gated by the analytics
+ * feature flag: budgets are enforcement, not telemetry. Unknown
+ * prices are shown as unknown — never a guessed number.
+ */
+import { apiFetch } from '../../shared/http.js';
+import { escapeHtml } from '../../shared/utils.js';
+import { showToast } from '../../shared/toast.js';
+
+const currency = new Intl.NumberFormat(undefined, {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+});
+
+function money(value) {
+  if (!Number.isFinite(value)) return 'Unknown';
+  if (value > 0 && value < 0.000001) return '<$0.000001';
+  return currency.format(value);
+}
+
+function count(value) {
+  return Number.isFinite(value) ? value.toLocaleString() : '—';
+}
+
+function capInput(id, label, value) {
+  return `<label class="settings-field">${label}
+    <input id="${id}" type="number" min="0" step="0.01" inputmode="decimal"
+      class="provider-key-input" placeholder="No cap"
+      value="${value == null ? '' : escapeHtml(String(value))}">
+  </label>`;
+}
+
+function readCap(host, id) {
+  const raw = host.querySelector(`#${id}`)?.value?.trim();
+  if (!raw) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function spendLine(label, spend, soft, hard) {
+  if (!spend) return '';
+  const caps = [
+    soft != null ? `soft ${money(soft)}` : null,
+    hard != null ? `hard ${money(hard)}` : null,
+  ].filter(Boolean).join(' · ') || 'no cap';
+  const unknown = spend.unknown_cost_entries
+    ? ` (${count(spend.unknown_cost_entries)} call(s) with unknown cost — spend is a lower bound)`
+    : '';
+  return `<div><dt>${label}</dt><dd>${money(spend.spent_usd)} of ${caps}${unknown}</dd></div>`;
+}
+
+function ledgerTable(title, rows, keyLabel, keyField) {
+  if (!rows?.length) return '';
+  return `<div class="analytics-table-scroll" role="region"
+      aria-label="Scroll ${escapeHtml(title)}" tabindex="0">
+    <table class="cmp-lb"><caption>${escapeHtml(title)}</caption>
+    <thead><tr><th scope="col">${keyLabel}</th><th scope="col">Calls</th>
+      <th scope="col">Input tokens</th><th scope="col">Output tokens</th>
+      <th scope="col">Cached input</th><th scope="col">Estimated cost</th>
+      <th scope="col">Errors</th><th scope="col">Refused</th></tr></thead>
+    <tbody>${rows.map((row) => `<tr><th scope="row">${escapeHtml(row[keyField] || '—')}</th>
+      <td>${count(row.calls)}</td><td>${count(row.input_tokens)}</td>
+      <td>${count(row.output_tokens)}</td><td>${count(row.cached_input_tokens)}</td>
+      <td>${money(row.cost_usd)}${row.unknown_cost_calls ? ` + ${count(row.unknown_cost_calls)} unknown` : ''}</td>
+      <td>${count(row.errors)}</td><td>${count(row.refused)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+export async function renderBudgetsSection(host) {
+  host.innerHTML = `<h3 class="sp-section-title">Budgets</h3>
+    <div class="sp-section-body"><p class="settings-hint">Loading…</p></div>`;
+  const body = host.querySelector('.sp-section-body');
+  let status;
+  let usage;
+  try {
+    [status, usage] = await Promise.all([
+      (await apiFetch('/budgets')).json(),
+      (await apiFetch('/budgets/usage?days=30')).json(),
+    ]);
+  } catch (err) {
+    body.innerHTML = `<p class="settings-hint settings-error-hint">Could not load budgets: ${escapeHtml(err?.message || String(err))}</p>`;
+    return;
+  }
+  if (!host.isConnected) return;
+  const policy = status.policy || {};
+  const totals = usage.totals || {};
+  const latency = usage.latency_ms || {};
+  body.innerHTML = `
+    <p class="settings-hint">Caps are checked before every model call using a
+      worst-case estimate (full prompt + maximum reply). A soft cap warns; a
+      hard cap refuses the call before it can spend, or asks you first.
+      Leave a cap empty for no limit. Models with unknown prices are recorded
+      as unknown cost, never guessed.</p>
+    <dl class="analytics-usage">
+      ${spendLine('Spent today (UTC)', status.spend?.daily, policy.daily_soft_usd, policy.daily_hard_usd)}
+      ${spendLine('Spent this month (UTC)', status.spend?.monthly, policy.monthly_soft_usd, policy.monthly_hard_usd)}
+    </dl>
+    <div class="settings-grid">
+      ${capInput('budgetDailySoft', 'Daily soft cap (USD)', policy.daily_soft_usd)}
+      ${capInput('budgetDailyHard', 'Daily hard cap (USD)', policy.daily_hard_usd)}
+      ${capInput('budgetMonthlySoft', 'Monthly soft cap (USD)', policy.monthly_soft_usd)}
+      ${capInput('budgetMonthlyHard', 'Monthly hard cap (USD)', policy.monthly_hard_usd)}
+      <label class="settings-field">When a hard cap would be crossed
+        <select id="budgetOnHard" class="provider-key-input">
+          <option value="refuse" ${policy.on_hard_cap !== 'ask' ? 'selected' : ''}>Refuse the call</option>
+          <option value="ask" ${policy.on_hard_cap === 'ask' ? 'selected' : ''}>Ask me first</option>
+        </select></label>
+      <label class="settings-field">When a model's price is unknown
+        <select id="budgetUnknownPrice" class="provider-key-input">
+          <option value="allow" ${policy.unknown_price === 'allow' || !policy.unknown_price ? 'selected' : ''}>Allow and record unknown cost</option>
+          <option value="ask" ${policy.unknown_price === 'ask' ? 'selected' : ''}>Ask me first</option>
+          <option value="refuse" ${policy.unknown_price === 'refuse' ? 'selected' : ''}>Refuse the call</option>
+        </select></label>
+    </div>
+    <details class="advanced-section">
+      <summary>Per-provider and per-model hard caps (JSON)</summary>
+      <p class="settings-hint">Example: {"openai": {"daily_hard_usd": 2}} — keys are
+        provider ids or full model ids.</p>
+      <label class="settings-field">Per-provider caps
+        <textarea id="budgetPerProvider" class="provider-key-input" rows="3"
+          spellcheck="false">${escapeHtml(JSON.stringify(policy.per_provider || {}, null, 2))}</textarea></label>
+      <label class="settings-field">Per-model caps
+        <textarea id="budgetPerModel" class="provider-key-input" rows="3"
+          spellcheck="false">${escapeHtml(JSON.stringify(policy.per_model || {}, null, 2))}</textarea></label>
+    </details>
+    <p><button type="button" class="btn-primary" id="budgetSave">Save budgets</button>
+       <button type="button" class="btn-secondary" id="budgetCsv">Download usage CSV (30 days)</button></p>
+    <p data-budget-status role="status"></p>
+    <h4>Usage ledger — last 30 days, all modalities</h4>
+    <dl class="analytics-usage">
+      <div><dt>Calls</dt><dd>${count(totals.calls)}</dd></div>
+      <div><dt>Estimated cost</dt><dd>${money(totals.cost_usd)}${totals.unknown_cost_calls ? ` + ${count(totals.unknown_cost_calls)} unknown` : ''}</dd></div>
+      <div><dt>Latency p50 / p95 / p99</dt><dd>${latency.samples
+        ? `${count(Math.round(latency.p50))} / ${count(Math.round(latency.p95))} / ${count(Math.round(latency.p99))} ms (${count(latency.samples)} calls)`
+        : 'Unavailable'}</dd></div>
+      <div><dt>Error rate</dt><dd>${usage.error_rate == null ? 'Unavailable' : `${(usage.error_rate * 100).toFixed(1)}%`}</dd></div>
+      <div><dt>Cached input tokens</dt><dd>${count(usage.cache?.cached_input_tokens)}</dd></div>
+      <div><dt>Cache savings (upper bound)</dt><dd>${money(usage.cache?.savings_upper_bound_usd)}</dd></div>
+      <div><dt>Worst-case estimate minus actual</dt><dd>${money(usage.estimate_vs_actual?.worst_case_minus_actual_usd)}</dd></div>
+    </dl>
+    <p class="settings-hint">${escapeHtml(usage.cache?.note || '')}</p>
+    ${ledgerTable('Usage by modality', usage.by_modality, 'Modality', 'modality')}
+    ${ledgerTable('Usage by provider', usage.by_provider, 'Provider', 'provider')}
+    ${ledgerTable('Usage by model', usage.by_model, 'Model', 'model')}`;
+
+  body.querySelector('#budgetCsv').addEventListener('click', async () => {
+    try {
+      const blob = await (await apiFetch('/budgets/usage.csv?days=30')).blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'sangam-usage.csv';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not download usage CSV',
+        message: err?.message || String(err) });
+    }
+  });
+  body.querySelector('#budgetSave').addEventListener('click', async () => {
+    const statusEl = body.querySelector('[data-budget-status]');
+    let perProvider;
+    let perModel;
+    try {
+      perProvider = JSON.parse(body.querySelector('#budgetPerProvider').value || '{}');
+      perModel = JSON.parse(body.querySelector('#budgetPerModel').value || '{}');
+    } catch {
+      statusEl.textContent = 'Per-provider/per-model caps must be valid JSON.';
+      return;
+    }
+    const payload = {
+      daily_soft_usd: readCap(body, 'budgetDailySoft'),
+      daily_hard_usd: readCap(body, 'budgetDailyHard'),
+      monthly_soft_usd: readCap(body, 'budgetMonthlySoft'),
+      monthly_hard_usd: readCap(body, 'budgetMonthlyHard'),
+      on_hard_cap: body.querySelector('#budgetOnHard').value,
+      unknown_price: body.querySelector('#budgetUnknownPrice').value,
+      per_provider: perProvider,
+      per_model: perModel,
+    };
+    try {
+      const response = await apiFetch('/budgets', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      await response.json();
+      showToast({ type: 'success', title: 'Budgets saved' });
+      await renderBudgetsSection(host);
+      const fresh = host.querySelector('[data-budget-status]');
+      if (fresh) fresh.textContent = 'Budgets saved.';
+    } catch (err) {
+      statusEl.textContent = `Could not save budgets: ${err?.message || String(err)}`;
+    }
+  });
+}

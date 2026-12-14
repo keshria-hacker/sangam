@@ -29,9 +29,6 @@ export function listPaletteCommands() {
   return [...commands.values()];
 }
 
-export function hasPaletteCommand(id) {
-  return commands.has(id);
-}
 
 /** Test support: drop every contributed command (built-ins are unaffected). */
 export function clearPaletteCommands() {

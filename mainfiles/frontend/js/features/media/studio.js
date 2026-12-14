@@ -6,7 +6,9 @@
  * and run a node graph. Every output is an asset with its sidecar
  * (engine, parameters, evidence, cost) shown next to it. Plain-language
  * empty states explain what each tool does and what it refuses to do:
- * no voice cloning, no video, no face-identity work.
+ * no voice cloning, no face-identity work. Video/music generation
+ * (P8-MEDIA-1) runs through the user's own provider key via the
+ * backend adapters — never faked, honestly unavailable unconfigured.
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
@@ -16,45 +18,75 @@ console.log('[Module] media/studio.js loaded');
 
 export async function renderStudioSection(container) {
   container.innerHTML = `
-    <div class="studio-panel">
-      <h4 class="hub-section-title">Advanced: multi-step jobs</h4>
-      <p class="settings-hint">Build a staged job: stages run in order, and a stage set to
-        pause waits for your approval before the next stage runs. Nothing here clones
-        a voice, makes video, or uses face identity — those requests are refused.</p>
-      <div class="studio-form">
-        <label class="settings-hint">Job kind
-          <select id="studioKind" class="provider-key-input">
-            <option value="tts">Voice a script (text → audio)</option>
-            <option value="image">Image (prompt → image)</option>
-            <option value="audiobook">Audiobook (chapters → audio)</option>
-          </select>
-        </label>
-        <textarea id="studioText" class="create-ed-input" rows="4" aria-label="Pipeline script or prompt"
-          placeholder="Text to voice, image prompt, or audiobook text…"></textarea>
-        <label class="settings-hint"><input type="checkbox" id="studioCheckpoint">
-          Pause for my approval between steps</label>
-        <button class="btn-primary btn-sm" id="studioCreate">Create pipeline job</button>
+    <div class="studio-panel sg-lane">
+      <section class="sg-panel sg-prompt-panel" aria-labelledby="studioJobsTitle">
+      <div class="sg-panel-head"><h3 class="sg-panel-title" id="studioJobsTitle">New pipeline job</h3></div>
+      <textarea id="studioText" class="sg-prompt-box" rows="4" aria-label="Pipeline script or prompt"
+        placeholder="Describe it — text to voice, an image prompt, or audiobook text…"></textarea>
+      <div class="sg-prompt-row">
+        <select id="studioKind" class="provider-key-input" aria-label="Pipeline job kind">
+          <option value="tts">Voice a script</option>
+          <option value="image">Image</option>
+          <option value="audiobook">Audiobook</option>
+        </select>
+        <label class="kn-toggle"><input type="checkbox" id="studioCheckpoint">
+          Pause for approval between steps</label>
+        <button class="btn-primary" id="studioCreate">Create pipeline job</button>
       </div>
-      <div id="studioJobs"><p class="settings-hint">No pipeline jobs yet — create one above.</p></div>
-      <h4 class="hub-section-title">Diagram check</h4>
-      <p class="settings-hint">Paste a typed diagram (architecture, ERD, sequence, workflow,
-        timeline) as JSON to validate it, or check a layout's 4px grid and overlap.</p>
+      <p class="settings-hint">Stages run in order. No voice cloning or face identity.</p>
+      </section>
+      <section class="sg-panel" aria-label="Pipeline gallery">
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3></div>
+        <div id="studioJobs" class="sg-gallery"><p class="settings-hint">No pipeline jobs yet — create one above.</p></div>
+      </section>
+      <details class="sg-panel sg-panel-collapse">
+      <summary id="studioDiagramTitle">Diagram check</summary>
+      <p class="settings-hint">Validate a typed diagram JSON, or check a layout grid.</p>
       <div class="studio-form">
-        <textarea id="studioDiagram" class="create-ed-input" rows="4" aria-label="Diagram JSON"
+        <textarea id="studioDiagram" class="create-ed-input" rows="3" aria-label="Diagram JSON"
           placeholder='{"schema_version": 1, "diagram_type": "erd", "meta": {"title": "…", "evidence": "illustrative"}, "tables": []}'></textarea>
         <button class="btn-secondary btn-sm" id="studioValidate">Validate diagram</button>
         <pre id="studioValidateOut" class="settings-hint" role="status"></pre>
       </div>
-      <h4 class="hub-section-title">Subtitles for video</h4>
-      <p class="settings-hint">Subtitles for video fits a script onto timed subtitle segments and
-        exports SRT, VTT and word-level ASS. It needs timed segments — timings are never
-        invented. The Media jobs "dub" kind only voices a script; this section builds the timed subtitles.</p>
+      </details>
+      <details class="sg-panel sg-panel-collapse">
+      <summary id="studioDubTitle">Subtitles for video</summary>
+      <p class="settings-hint">Fit a script onto timed segments; exports SRT, VTT and ASS. Timings are never invented.</p>
       <div class="studio-form">
         <textarea id="studioDub" class="create-ed-input" rows="3" aria-label="Timed subtitle segments and script"
           placeholder='{"segments": [{"start": 0, "end": 2.5, "text": "Hello"}], "script": "Hello"}'></textarea>
         <button class="btn-secondary btn-sm" id="studioDubBtn">Build subtitles</button>
+        <div class="sg-prompt-row">
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="srt" disabled>Download .srt</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="vtt" disabled>Download .vtt</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="ass" disabled>Download .ass</button>
+        </div>
         <pre id="studioDubOut" class="settings-hint" role="status"></pre>
       </div>
+      </details>
+      <section class="sg-panel" aria-labelledby="studioGenTitle">
+      <div class="sg-panel-head"><h3 class="sg-panel-title" id="studioGenTitle">Make a video or music</h3></div>
+      <p class="settings-hint" id="genStatus">Checking what is configured…</p>
+      <textarea id="genPrompt" class="sg-prompt-box" rows="3" aria-label="What to generate"
+        placeholder="Describe the video or track…"></textarea>
+      <textarea id="genLyrics" class="create-ed-input" rows="2" aria-label="Lyrics (music only)"
+        placeholder="Lyrics (music only, optional)"></textarea>
+      <div class="sg-prompt-row">
+        <select id="genKind" class="provider-key-input" aria-label="Generate video or music">
+          <option value="video">Video</option>
+          <option value="music">Music</option>
+        </select>
+        <input id="genModel" class="provider-key-input" type="text" aria-label="Provider model (optional)"
+          placeholder="Model (optional)">
+        <input id="genBaseUrl" class="provider-key-input" type="url" aria-label="Provider base URL (optional)"
+          placeholder="Provider base URL (optional)">
+        <input id="genKey" class="provider-key-input" type="password" autocomplete="off"
+          aria-label="Your provider API key" placeholder="Your provider API key">
+        <button class="btn-secondary" id="genCreate">Generate</button>
+      </div>
+      <p class="settings-hint">Your key is used for this job only and is never stored — so retrying a failed job needs the key entered again. Generation happens at your provider and can take minutes; the job keeps running if you leave this tab.</p>
+      <div id="genResult" role="status"></div>
+      </section>
     </div>`;
 
   const select = (id) => container.querySelector(id);
@@ -141,7 +173,7 @@ export async function renderStudioSection(container) {
 
   function bindDraft({ buttonId, read, run, onError }) {
     const button = select(buttonId);
-    const form = button.closest('.studio-form');
+    const form = button.closest('.studio-form, .sg-prompt-panel');
     let saved = JSON.stringify(read());
     const update = () => setWorkspaceDraftStatus(form, JSON.stringify(read()) !== saved);
     form.addEventListener('input', update);
@@ -200,6 +232,20 @@ export async function renderStudioSection(container) {
   });
 
   const subtitles = select('#studioDubOut');
+  // P15-CREATIVE: built subtitles download as real files (the panel
+  // promised SRT/VTT/ASS export but only showed text, ASS hidden).
+  let subtitleFiles = {};
+  for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
+    btn.addEventListener('click', () => {
+      const kind = btn.dataset.subtitleDownload;
+      const text = subtitleFiles[kind];
+      if (!text) return;
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = `subtitles.${kind}`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
   bindDraft({
     buttonId: '#studioDubBtn',
     read: () => dubInput.value,
@@ -207,7 +253,11 @@ export async function renderStudioSection(container) {
     async run(source) {
       const res = await apiPost('/voice/dub', JSON.parse(source));
       const data = await res.json();
-      subtitles.textContent = `SRT:\n${data.srt}\nVTT:\n${data.vtt}`;
+      subtitleFiles = { srt: data.srt || '', vtt: data.vtt || '', ass: data.ass || '' };
+      for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
+        btn.disabled = !subtitleFiles[btn.dataset.subtitleDownload];
+      }
+      subtitles.textContent = `SRT:\n${data.srt}\nVTT:\n${data.vtt}\nASS:\n${data.ass || ''}`;
     },
   });
 
@@ -222,17 +272,20 @@ export async function renderStudioSection(container) {
         return;
       }
       jobs.innerHTML = staged.map((j) => `
-      <div class="hub-card">
-        <div class="hub-card-head"><strong>${escapeHtml(j.id)}</strong>
-          <span class="settings-hint">${escapeHtml(j.kind)} · ${escapeHtml(j.status)}</span></div>
-        <span class="settings-hint">${escapeHtml(JSON.stringify(j.result?.pipeline_state || {}))}</span>
+      <article class="sg-card">
+        <div class="sg-card-head"><strong>${escapeHtml(j.kind)}</strong>
+          <span class="kn-chip">${escapeHtml(j.status)}</span></div>
+        <div class="sg-card-body"><span class="settings-hint">Job ${escapeHtml(j.id)}</span>
+        <details><summary>Stage detail</summary><pre class="settings-hint">${escapeHtml(JSON.stringify(j.result?.pipeline_state || {}, null, 2))}</pre></details></div>
+        <div class="sg-card-foot">
         ${j.status === 'awaiting_approval'
           ? `<button class="btn-primary btn-sm" data-approve="${escapeHtml(j.id)}">Approve &amp; continue</button>`
           : ''}
         ${['failed', 'cancelled'].includes(j.status)
           ? `<button class="btn-secondary btn-sm" data-retry-job="${escapeHtml(j.id)}">Retry job</button>`
           : ''}
-      </div>`).join('');
+        </div>
+      </article>`).join('');
       jobs.querySelectorAll('[data-retry-job]').forEach((b) => {
         const id = b.dataset.retryJob;
         b.disabled = activeRequests.has(id);
@@ -246,7 +299,74 @@ export async function renderStudioSection(container) {
             if (data.id && !watchedJobs.has(data.id)) {
               watchedJobs.add(data.id); syncPendingMarker(); watchPipelineJob(data.id);
             }
-            await loadJobs();
+          
+  // P8-MEDIA-1: video/music generation panel.
+  const genStatus = select('#genStatus');
+  const genResult = select('#genResult');
+  void apiFetch('/media-gen/status').then((r) => r.json()).then((st) => {
+    if (!container.isConnected) return;
+    const line = (label, v) => v?.configured
+      ? `${label}: ready (${v.provider_host}${v.model ? `, ${v.model}` : ''}).`
+      : `${label}: not configured on the server — enter your provider base URL and key below.`;
+    genStatus.textContent = `${line('Video', st.video)} ${line('Music', st.music)}`;
+  }).catch(() => { if (container.isConnected) genStatus.textContent = 'Could not check generation setup.'; });
+
+  select('#genCreate').addEventListener('click', async () => {
+    const kind = select('#genKind').value;
+    const prompt = select('#genPrompt').value.trim();
+    if (!prompt) { showToast({ type: 'info', title: 'Describe what to generate first' }); return; }
+    const btn = select('#genCreate');
+    btn.disabled = true;
+    container.setAttribute('data-workspace-pending-action', '');
+    genResult.innerHTML = '<p class="settings-hint">Sending to your provider…</p>';
+    try {
+      const res = await apiPost('/media-jobs', {
+        kind, prompt,
+        lyrics: kind === 'music' ? (select('#genLyrics').value.trim() || undefined) : undefined,
+        model: select('#genModel').value.trim() || undefined,
+        provider_base_url: select('#genBaseUrl').value.trim() || undefined,
+        api_key: select('#genKey').value.trim() || undefined,
+      });
+      const job = await res.json();
+      select('#genKey').value = '';
+      const poll = async () => {
+        if (!container.isConnected) return;
+        try {
+          const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
+          const r = data.result || {};
+          if (data.status === 'succeeded' && r.media_id) {
+            const blob = await (await apiFetch(`/media/${encodeURIComponent(r.media_id)}`)).blob();
+            const url = URL.createObjectURL(blob);
+            genResult.innerHTML = kind === 'video'
+              ? `<video controls src="${url}" style="max-width:100%"></video>`
+              : `<audio controls src="${url}"></audio>`;
+            btn.disabled = false;
+            container.removeAttribute('data-workspace-pending-action');
+            return;
+          }
+          if (['failed', 'cancelled'].includes(data.status)) {
+            genResult.innerHTML = `<p class="settings-hint">${escapeHtml(data.error || 'Generation did not finish.')}</p>`;
+            btn.disabled = false;
+            container.removeAttribute('data-workspace-pending-action');
+            return;
+          }
+          const pct = typeof r.provider_progress === 'number'
+            ? ` (${Math.round(r.provider_progress)}%)` : '';
+          genResult.innerHTML = `<p class="settings-hint">Generating at your provider — ${escapeHtml(r.provider_status || data.status)}${pct}. This can take minutes.</p>`;
+          setTimeout(poll, 3000);
+        } catch {
+          setTimeout(poll, 5000);
+        }
+      };
+      void poll();
+    } catch (err) {
+      genResult.innerHTML = `<p class="settings-hint">${escapeHtml(err?.message || String(err))}</p>`;
+      btn.disabled = false;
+      container.removeAttribute('data-workspace-pending-action');
+    }
+  });
+
+  await loadJobs();
           } catch (err) {
             if (container.isConnected) showToast({ type: 'error', title: 'Retry failed', message: err?.message || String(err) });
           }
@@ -263,7 +383,74 @@ export async function renderStudioSection(container) {
             // SG-0010: the approved job keeps running — watch it until
             // a terminal state, as after create.
             if (!watchedJobs.has(id)) { watchedJobs.add(id); syncPendingMarker(); watchPipelineJob(id); }
-            await loadJobs();
+          
+  // P8-MEDIA-1: video/music generation panel.
+  const genStatus = select('#genStatus');
+  const genResult = select('#genResult');
+  void apiFetch('/media-gen/status').then((r) => r.json()).then((st) => {
+    if (!container.isConnected) return;
+    const line = (label, v) => v?.configured
+      ? `${label}: ready (${v.provider_host}${v.model ? `, ${v.model}` : ''}).`
+      : `${label}: not configured on the server — enter your provider base URL and key below.`;
+    genStatus.textContent = `${line('Video', st.video)} ${line('Music', st.music)}`;
+  }).catch(() => { if (container.isConnected) genStatus.textContent = 'Could not check generation setup.'; });
+
+  select('#genCreate').addEventListener('click', async () => {
+    const kind = select('#genKind').value;
+    const prompt = select('#genPrompt').value.trim();
+    if (!prompt) { showToast({ type: 'info', title: 'Describe what to generate first' }); return; }
+    const btn = select('#genCreate');
+    btn.disabled = true;
+    container.setAttribute('data-workspace-pending-action', '');
+    genResult.innerHTML = '<p class="settings-hint">Sending to your provider…</p>';
+    try {
+      const res = await apiPost('/media-jobs', {
+        kind, prompt,
+        lyrics: kind === 'music' ? (select('#genLyrics').value.trim() || undefined) : undefined,
+        model: select('#genModel').value.trim() || undefined,
+        provider_base_url: select('#genBaseUrl').value.trim() || undefined,
+        api_key: select('#genKey').value.trim() || undefined,
+      });
+      const job = await res.json();
+      select('#genKey').value = '';
+      const poll = async () => {
+        if (!container.isConnected) return;
+        try {
+          const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
+          const r = data.result || {};
+          if (data.status === 'succeeded' && r.media_id) {
+            const blob = await (await apiFetch(`/media/${encodeURIComponent(r.media_id)}`)).blob();
+            const url = URL.createObjectURL(blob);
+            genResult.innerHTML = kind === 'video'
+              ? `<video controls src="${url}" style="max-width:100%"></video>`
+              : `<audio controls src="${url}"></audio>`;
+            btn.disabled = false;
+            container.removeAttribute('data-workspace-pending-action');
+            return;
+          }
+          if (['failed', 'cancelled'].includes(data.status)) {
+            genResult.innerHTML = `<p class="settings-hint">${escapeHtml(data.error || 'Generation did not finish.')}</p>`;
+            btn.disabled = false;
+            container.removeAttribute('data-workspace-pending-action');
+            return;
+          }
+          const pct = typeof r.provider_progress === 'number'
+            ? ` (${Math.round(r.provider_progress)}%)` : '';
+          genResult.innerHTML = `<p class="settings-hint">Generating at your provider — ${escapeHtml(r.provider_status || data.status)}${pct}. This can take minutes.</p>`;
+          setTimeout(poll, 3000);
+        } catch {
+          setTimeout(poll, 5000);
+        }
+      };
+      void poll();
+    } catch (err) {
+      genResult.innerHTML = `<p class="settings-hint">${escapeHtml(err?.message || String(err))}</p>`;
+      btn.disabled = false;
+      container.removeAttribute('data-workspace-pending-action');
+    }
+  });
+
+  await loadJobs();
           } catch (err) {
             if (container.isConnected) showToast({ type: 'error', title: 'Approve failed', message: err?.message || String(err) });
           }
@@ -276,5 +463,77 @@ export async function renderStudioSection(container) {
     }
   }
 
+
+  // P8-MEDIA-1: video/music generation panel.
+  const genStatus = select('#genStatus');
+  const genResult = select('#genResult');
+  void apiFetch('/media-gen/status').then((r) => r.json()).then((st) => {
+    if (!container.isConnected) return;
+    const line = (label, v) => v?.configured
+      ? `${label}: ready (${v.provider_host}${v.model ? `, ${v.model}` : ''}).`
+      : `${label}: not configured on the server — enter your provider base URL and key below.`;
+    genStatus.textContent = `${line('Video', st.video)} ${line('Music', st.music)}`;
+  }).catch(() => { if (container.isConnected) genStatus.textContent = 'Could not check generation setup.'; });
+
+  select('#genCreate').addEventListener('click', async () => {
+    const kind = select('#genKind').value;
+    const prompt = select('#genPrompt').value.trim();
+    if (!prompt) { showToast({ type: 'info', title: 'Describe what to generate first' }); return; }
+    const btn = select('#genCreate');
+    btn.disabled = true;
+    container.setAttribute('data-workspace-pending-action', '');
+    genResult.innerHTML = '<p class="settings-hint">Sending to your provider…</p>';
+    try {
+      const res = await apiPost('/media-jobs', {
+        kind, prompt,
+        lyrics: kind === 'music' ? (select('#genLyrics').value.trim() || undefined) : undefined,
+        model: select('#genModel').value.trim() || undefined,
+        provider_base_url: select('#genBaseUrl').value.trim() || undefined,
+        api_key: select('#genKey').value.trim() || undefined,
+      });
+      const job = await res.json();
+      select('#genKey').value = '';
+      const poll = async () => {
+        if (!container.isConnected) return;
+        try {
+          const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
+          const r = data.result || {};
+          if (data.status === 'succeeded' && r.media_id) {
+            const blob = await (await apiFetch(`/media/${encodeURIComponent(r.media_id)}`)).blob();
+            const url = URL.createObjectURL(blob);
+            genResult.innerHTML = kind === 'video'
+              ? `<video controls src="${url}" style="max-width:100%"></video>`
+              : `<audio controls src="${url}"></audio>`;
+            btn.disabled = false;
+            container.removeAttribute('data-workspace-pending-action');
+            return;
+          }
+          if (['failed', 'cancelled'].includes(data.status)) {
+            genResult.innerHTML = `<p class="settings-hint">${escapeHtml(data.error || 'Generation did not finish.')}</p>`;
+            btn.disabled = false;
+            container.removeAttribute('data-workspace-pending-action');
+            return;
+          }
+          const pct = typeof r.provider_progress === 'number'
+            ? ` (${Math.round(r.provider_progress)}%)` : '';
+          genResult.innerHTML = `<p class="settings-hint">Generating at your provider — ${escapeHtml(r.provider_status || data.status)}${pct}. This can take minutes.</p>`;
+          setTimeout(poll, 3000);
+        } catch {
+          setTimeout(poll, 5000);
+        }
+      };
+      void poll();
+    } catch (err) {
+      genResult.innerHTML = `<p class="settings-hint">${escapeHtml(err?.message || String(err))}</p>`;
+      btn.disabled = false;
+      container.removeAttribute('data-workspace-pending-action');
+    }
+  });
+
   await loadJobs();
+  // P7-17: multi-speaker podcast studio section.
+  try {
+    const { renderPodcastSection } = await import('../polish/polish.js');
+    if (container.isConnected) await renderPodcastSection(container);
+  } catch { /* studio stays usable without it */ }
 }

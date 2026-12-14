@@ -4,18 +4,31 @@
  * Exports renderCreateHub(bodyEl). Parent wires it as a tab renderer.
  * Backend: /api/artifacts (CRUD + version history).
  */
-import { apiFetch, apiPost, apiPut, apiDelete } from '../../shared/http.js';
+import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, formatTime, debounce } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
-import { wireSectionTabs } from '../../shared/section_tabs.js';
+import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
 import { renderCodePreview, renderDiagram, validArtifactRevisionId } from '../../shared/artifact_preview.js';
+import {
+  ARTIFACT_TWEAKS_MANIFEST,
+  DIAGRAM_TWEAKS_MANIFEST,
+  applyTweaksToElement,
+  getLiveTweaks,
+  mountTweaksPanel,
+  setLiveTweaks,
+  tweakDefaults,
+} from '../../shared/tweaks.js';
 import { renderDataChart } from '../chat/data_chart.js';
+import { attachArtifactKV, buildArtifactSrcdoc, newKVNonce } from '../../shared/artifact_kv_bridge.js';
 import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
-import { wireRevisionDiff } from './revision_diff.js';
+import { wireChangeReview, wireRevisionDiff } from './revision_diff.js';
+import { mountSlideEditor } from './slide_editor.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
+import { mountSpreadsheet } from './spreadsheet.js';
+import { evaluateWorkbook, formatValue, parseWorkbook, serializeWorkbook, sheetTemplate } from './spreadsheet_core.js';
 
 console.log('[Module] create/hub.js loaded');
 
@@ -27,6 +40,13 @@ const TYPE_META = {
   html:    { label: 'HTML page',   icon: 'fa-globe',           placeholder: 'Untitled page' },
   react:   { label: 'React component', icon: 'fa-brands fa-react', placeholder: 'Untitled React component' },
   design:  { label: 'Design system', icon: 'fa-palette',       placeholder: 'Untitled design system' },
+  spec:    { label: 'Spec',            icon: 'fa-scroll',         placeholder: 'Untitled spec' },
+  // P3-23 (#89 anatomy, SVG-only): an isometric explainer figure — the
+  // artifact content is the figure's JSON model.
+  sheet:   { label: 'Spreadsheet', icon: 'fa-table-cells', placeholder: 'Untitled spreadsheet' },
+  slides:  { label: 'Slides', icon: 'fa-person-chalkboard', placeholder: 'Untitled slides' },
+  figure:  { label: 'Figure',          icon: 'fa-cube',           placeholder: 'Untitled figure' },
+  poster:  { label: 'Poster',          icon: 'fa-image',          placeholder: 'Untitled poster' },
 };
 
 const CODE_LANGUAGES = [
@@ -37,12 +57,24 @@ const CODE_LANGUAGES = [
 // REF-13 (M-P31/C11): the editor used to show raw markdown with no guidance.
 // One line per editable type that needs it, shown above the editor.
 const EDITOR_HINTS = {
+  sheet: 'Spreadsheet — click a cell and type. Start with = for a formula, like =SUM(B2:B5). Export as Excel or CSV when done. No AI needed.',
+  slides: 'Slides — drag slides to reorder, drag blocks to move them, double-click text to type. Present, or export as PowerPoint or PDF. No AI needed.',
   doc: 'Markdown — use # for headings, - for lists, - [ ] for checklists. The preview on the right updates as you type.',
   diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
+  spec: 'Spec document (Markdown) — constitution, spec, plan, tasks or a convergence report, published by the spec workflow. The preview on the right updates as you type.',
+  // P3-23: figure models are JSON — state variables, box parts, readouts.
+  // The preview audits the model: an intersecting part or a readout that
+  // disagrees with the model fails here, before it can be saved.
+  html: 'HTML page — runs sandboxed. Persist state with await sangam.kv.get(key) / set(key, value) / delete(key) / list(); values are JSON, scoped to this page only.',
+  poster: 'Poster design (JSON) — edit it by hand in Create → Poster; this view is the raw design data.',
+  figure: 'Figure model (JSON) — state variables, isometric box parts, readouts from the same model. The preview runs the self-audit: intersecting parts or a mismatched readout fail before saving.',
 };
 const EDITOR_PLACEHOLDERS = {
+  sheet: 'Item,Cost\nTrain,500\nHotel,2000\nTotal,=SUM(B2:B3)',
+  slides: '# My talk\n- First point\n\n---\n\n# Next slide\n- Another point',
   doc: 'Write in Markdown — # Heading, - list item, - [ ] checklist…',
   diagram: 'One line per step — A[Start], A --> B, C{Decision?}…',
+  spec: 'Spec Markdown — # Title, ## Principles, - FR-001: …',
 };
 
 const TEMPLATES = [
@@ -87,6 +119,64 @@ const TEMPLATES = [
     content: `# Design System\n\n> Single source of truth for UI tokens, components, and patterns.\n\n## Tokens\n\n### Color\n| Token | Light | Dark | Usage |\n|-------|-------|------|-------|\n| \`--bg-base\` | #F4F2ED | #121315 | Page ground |\n| \`--bg-surface\` | #FBFAF7 | #191A1D | Chrome |\n| \`--accent\` | #3A342B | #E6E4DE | Ink |\n\n### Typography\n| Token | Value | Usage |\n|-------|-------|-------|\n| \`--font-display\` | Sora | Headings |\n| \`--font-body\` | Inter | Body |\n| \`--font-mono\` | JetBrains Mono | Code |\n\n### Spacing\n- Base unit: 4px\n- Scale: 4 / 8 / 12 / 16 / 24 / 32 / 48\n\n### Radius\n- sm: 6px, md: 8px, lg: 12px, full: 999px\n\n## Components\n\n### Button\n- Primary: ink background, paper text\n- Secondary: transparent, bordered\n- Sizes: sm / md / lg\n\n### Card\n- Surface: --bg-elevated\n- Border: 1px var(--border-soft)\n- Radius: var(--radius-sm)\n\n## Patterns\n- No pure #FFF / #000\n- Color is semantic only (success/warning/danger)\n- 120ms / 200ms micro-interactions\n`,
   },
   {
+    name: 'Pin-tumbler lock', icon: 'fa-cube', type: 'figure',
+    title: 'Pin-tumbler lock — a cache key',
+    // P3-23: the built-in example figure is served by the backend, not
+    // duplicated here — the click handler fetches it once (loadFrom)
+    // and caches the model JSON on the template.
+    loadFrom: '/figures/examples/pin-tumbler-lock',
+  },
+  {
+    name: 'Monthly budget', icon: 'fa-table-cells', type: 'sheet',
+    title: 'Monthly budget',
+    content: serializeWorkbook(sheetTemplate('budget')),
+  },
+  {
+    name: 'Marks sheet', icon: 'fa-graduation-cap', type: 'sheet',
+    title: 'Marks sheet',
+    content: serializeWorkbook(sheetTemplate('marks')),
+  },
+  {
+    name: 'Inventory', icon: 'fa-boxes-stacked', type: 'sheet',
+    title: 'Inventory',
+    content: serializeWorkbook(sheetTemplate('inventory')),
+  },
+  {
+    name: 'Letter', icon: 'fa-envelope', type: 'doc',
+    title: 'Letter',
+    content: `Your name\nYour address\nPhone · Email\n\nDate: ${new Date().toLocaleDateString('en-IN')}\n\nTo,\nName / Office\nAddress\n\nSubject: \n\nRespected Sir/Madam,\n\nI am writing to …\n\nThank you for your time.\n\nYours faithfully,\nYour name`,
+  },
+  {
+    name: 'Leave application', icon: 'fa-calendar-day', type: 'doc',
+    title: 'Leave application',
+    content: `To,\nThe Principal / Manager\nSchool / Office name\n\nDate: ${new Date().toLocaleDateString('en-IN')}\n\nSubject: Application for leave\n\nRespected Sir/Madam,\n\nI request leave from ___ to ___ because ___. I will complete the missed work after I return.\n\nKindly grant me leave for these days.\n\nYours obediently,\nYour name\nClass / Department: \nRoll / ID: `,
+  },
+  {
+    name: 'Notice', icon: 'fa-bullhorn', type: 'doc',
+    title: 'Notice',
+    content: `# NOTICE\n\n**Date:** ${new Date().toLocaleDateString('en-IN')}\n\nAll students / members are informed that …\n\n| What | When | Where |\n|------|------|-------|\n|      |      |       |\n\nFor questions, contact ___.\n\n— Name, Designation`,
+  },
+  {
+    name: 'Resume', icon: 'fa-id-card', type: 'doc',
+    title: 'My resume',
+    content: `# Your name\nCity · Phone · Email\n\n## About me\nTwo lines about what you do well and what work you want.\n\n## Education\n| Course | School / College | Year | Marks |\n|--------|------------------|------|-------|\n|        |                  |      |       |\n\n## Skills\n- \n- \n\n## Experience / Projects\n- **What:** \n  - What you did and the result\n\n## Languages\nHindi, English`,
+  },
+  {
+    name: 'Lesson slides', icon: 'fa-chalkboard-user', type: 'slides',
+    title: 'Lesson',
+    content: `# Lesson title\n- What we will learn today\n\n---\n\n# Remember first\n- Yesterday we learnt…\n\n---\n\n# New idea\n- Point one\n- Point two\n\n---\n\n# Try it yourself\n- Question 1\n- Question 2\n\n---\n\n# Summary\n- The one line to remember`,
+  },
+  {
+    name: 'Project report slides', icon: 'fa-diagram-project', type: 'slides',
+    title: 'Project report',
+    content: `# Project name\n- Your name · Class / Team\n\n---\n\n# The problem\n- What was not working\n\n---\n\n# What we made\n- Main parts\n\n---\n\n# Result\n- What changed, with numbers\n\n---\n\n# Thank you\n- Questions?`,
+  },
+  {
+    name: 'Talk slides', icon: 'fa-person-chalkboard', type: 'slides',
+    title: 'My talk',
+    content: `# My talk\n- What this is about\n- Why it matters\n\n---\n\n# The main idea\n- Point one\n- Point two\n\n---\n\n# Thank you\n- Questions?`,
+  },
+  {
     name: 'Spec doc', icon: 'fa-scroll', type: 'doc',
     title: 'Feature spec',
     content: `# Spec: <feature name>\n\n## Problem\n\n> Who has this problem, and why is it worth solving?\n\n## Scope\n\n## In scope\n- \n\n## Out of scope\n- \n\n## Acceptance criteria\n1. [ ] \n2. [ ] \n3. [ ] \n\n## Open questions\n- `,
@@ -98,7 +188,71 @@ let docClickWired = false;
 function closeAllMenus() {
   document.querySelectorAll('.create-new-menu').forEach((menu) => {
     menu.classList.add('hidden');
-    menu.parentElement?.querySelector('#ceVersions')?.setAttribute('aria-expanded', 'false');
+    // P22-UI15: every opener, not only History — clicking elsewhere
+    // used to leave Export claiming aria-expanded="true" while shut.
+    menu.parentElement?.querySelector('[aria-expanded]')
+      ?.setAttribute('aria-expanded', 'false');
+  });
+}
+
+// P22-UI15: one menu keyboard pattern for Create (the History menu
+// already had it; New/Export claimed role=menu without it). Arrows
+// open and move, Home/End jump, Escape closes back to the button,
+// and tabbing away closes instead of leaving a menu floating open.
+// A menu anchored to a button that wrapped to the screen edge must
+// still land fully on screen (360px probe: right:0 from a left-edge
+// Export button pushed the menu off the left).
+function clampMenuToScreen(menu) {
+  menu.style.transform = '';
+  const rect = menu.getBoundingClientRect();
+  const shift = rect.left < 8 ? 8 - rect.left
+    : rect.right > window.innerWidth - 8
+      ? window.innerWidth - 8 - rect.right : 0;
+  if (shift) menu.style.transform = `translateX(${shift}px)`;
+}
+
+function wireMenuKeyboard(btn, menu, itemSelector) {
+  if (!btn || !menu) return;
+  const items = () => [...menu.querySelectorAll(itemSelector)]
+    .filter((el) => !el.disabled);
+  const isOpen = () => !menu.classList.contains('hidden');
+  const close = () => {
+    menu.classList.add('hidden');
+    btn.setAttribute('aria-expanded', 'false');
+  };
+  const open = (edge) => {
+    closeAllMenus();
+    menu.classList.remove('hidden');
+    btn.setAttribute('aria-expanded', 'true');
+    clampMenuToScreen(menu);
+    items().at(edge === 'ArrowUp' ? -1 : 0)?.focus();
+  };
+  btn.parentElement.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && isOpen()) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      btn.focus();
+    } else if (event.target === btn
+        && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      if (isOpen()) items().at(event.key === 'ArrowUp' ? -1 : 0)?.focus();
+      else open(event.key);
+    } else if (menu.contains(event.target)
+        && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      const list = items();
+      const index = list.indexOf(event.target);
+      if (index < 0) return;
+      event.preventDefault();
+      const step = event.key === 'ArrowUp' ? -1 : 1;
+      const next = event.key === 'Home' ? 0
+        : event.key === 'End' ? list.length - 1
+          : (index + step + list.length) % list.length;
+      list[next].focus();
+    }
+  });
+  btn.parentElement.addEventListener('focusout', (event) => {
+    if (isOpen() && !btn.parentElement.contains(event.relatedTarget)) close();
   });
 }
 
@@ -124,7 +278,7 @@ async function renderSavedRevision(root, artifactId, revisionId) {
   }
   const supported = Object.hasOwn(TYPE_META, artifact.type);
   const type = supported ? TYPE_META[artifact.type] : TYPE_META.doc;
-  const sourceOnly = !supported || artifact.type === 'html';
+  const sourceOnly = !supported || artifact.type === 'html' || artifact.type === 'slides';
   root.innerHTML = `
     <section class="create-editor create-saved-revision">
       <header class="create-ed-bar">
@@ -144,12 +298,24 @@ async function renderSavedRevision(root, artifactId, revisionId) {
       </details>
       <div class="${sourceOnly ? '' : 'create-ed-split'}">
         <textarea class="create-ed-input" readonly aria-label="${type.label} revision source" spellcheck="false"></textarea>
-        ${sourceOnly ? '' : `<div class="create-ed-preview" role="region" aria-label="${type.label} revision preview"></div>`}
+        ${sourceOnly ? '' : `<div class="create-ed-preview-col"><div class="create-ed-preview" role="region" aria-label="${type.label} revision preview"></div><div data-tweaks-slot></div></div>`}
       </div>
     </section>`;
   root.querySelector('h2').textContent = artifact.title || type.placeholder;
   root.querySelector('textarea').value = artifact.content || '';
-  if (!sourceOnly) updatePreview(artifact.type, artifact.content || '', root.querySelector('.create-ed-preview'), artifact.language);
+  if (artifact.type === 'sheet') {
+    // P10-SHEET: a saved revision reads as a grid, not raw workbook JSON.
+    root.querySelector('textarea').hidden = true;
+    mountSpreadsheet(root.querySelector('.create-ed-preview'),
+      { content: artifact.content || '', readOnly: true });
+  } else {
+    if (artifact.type === 'slides') {
+      const holder = document.createElement('div');
+      root.querySelector('textarea').after(holder);
+      mountSlideEditor(holder, { content: artifact.content || '', readOnly: true });
+    }
+    if (!sourceOnly) updatePreview(artifact.type, artifact.content || '', root.querySelector('.create-ed-preview'), artifact.language);
+  }
   wireRevisionDiff(root.querySelector('.revision-diff'), artifact);
   const open = root.querySelector('[data-open-current]');
   open.addEventListener('click', async () => {
@@ -161,6 +327,44 @@ async function renderSavedRevision(root, artifactId, revisionId) {
       document.getElementById(`tab-${id}`)?.focus();
     }
   });
+}
+
+// P3-55: render-gate verdict text — "not-converged" is a first-class
+// verdict and is never rendered as a pass; the done state follows the
+// gate (passed = done, anything else = not done).
+function renderCheckVerdictText(check) {
+  const rounds = check.rounds ?? 0;
+  const roundWord = rounds === 1 ? 'round' : 'rounds';
+  const failing = (check.failing_rules || []).join(', ');
+  if (check.verdict === 'passed') return `Render check passed — this page is done (${rounds} ${roundWord}).`;
+  if (check.verdict === 'not-converged') {
+    return `Render check not converged after ${rounds} ${roundWord} — this page is not done.`
+      + (failing ? ` Failing: ${failing}.` : '')
+      + (check.reason ? ` ${check.reason}` : '');
+  }
+  return `Render check ${check.verdict || 'failed'} — this page is not done.`
+    + (failing ? ` Failing: ${failing}.` : '');
+}
+
+function showRenderCheck(resultEl, reportEl, data) {
+  if (!resultEl || !data) return;
+  const counts = data.report?.counts || data.render_check?.counts || data.counts || {};
+  const countText = counts.PASS !== undefined
+    ? ` (${counts.PASS} PASS, ${counts.WARN} WARN, ${counts.FAIL} FAIL)` : '';
+  resultEl.textContent = renderCheckVerdictText(data) + countText;
+  if (!reportEl) return;
+  const table = data.report?.table;
+  if (!table) { reportEl.innerHTML = ''; return; }
+  const widths = [...new Set(table.map((row) => row.width))].sort((x, y) => y - x);
+  const rules = [...new Set(table.map((row) => row.rule))];
+  reportEl.innerHTML = `<table class="render-check-table"><thead><tr><th>Rule</th>${widths.map((w) => `<th>${w}px</th>`).join('')}</tr></thead><tbody>${
+    rules.map((rule) => `<tr><th>${escapeHtml(rule)}</th>${widths.map((w) => {
+      const row = table.find((r) => r.rule === rule && r.width === w);
+      const status = row?.status || 'PASS';
+      const title = (row?.findings || []).join('; ');
+      return `<td data-status="${status}" title="${escapeHtml(title)}">${status}</td>`;
+    }).join('')}</tr>`).join('')
+  }</tbody></table>`;
 }
 
 export async function renderDocumentsView(bodyEl, { artifactId = null, revisionId = null } = {}) {
@@ -204,11 +408,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       <div class="create-hub">
         <div class="hub-header create-hub-header">
           <div class="create-new-wrap">
-            <button class="btn-primary btn-sm" id="createNewBtn"><i class="fa-solid fa-plus"></i> New blank <i class="fa-solid fa-chevron-down"></i></button>
-            <div class="create-new-menu hidden" id="createNewMenu" role="menu">
+            <button type="button" class="btn-primary btn-sm" id="createNewBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="createNewMenu"><i class="fa-solid fa-plus" aria-hidden="true"></i> New blank <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+            <div class="create-new-menu hidden" id="createNewMenu" role="menu" aria-label="New blank">
               <div class="settings-hint create-new-menu-head">Blank — start empty. Templates below are pre-filled starters.</div>
-              ${Object.entries(TYPE_META).map(([k, m]) => `
-                <button type="button" data-newtype="${k}"><i class="fa-solid ${m.icon}"></i> ${m.label}</button>`).join('')}
+              ${Object.entries(TYPE_META).filter(([k]) => k !== 'poster').map(([k, m]) => `
+                <button type="button" role="menuitem" data-newtype="${k}"><i class="fa-solid ${m.icon}" aria-hidden="true"></i> ${m.label}</button>`).join('')}
             </div>
           </div>
         </div>
@@ -217,8 +421,8 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <h4 class="hub-section-title">Start from a template</h4>
           <div class="hub-grid" id="createTemplates"></div>
           <h4 class="hub-section-title">Saved documents</h4>
-          <p class="settings-hint">Documents and other saved outputs live in Work › Artifacts.</p>
-          <button type="button" class="btn-secondary" id="createSeeArtifacts">See all artifacts</button>
+          <p class="settings-hint">Documents and other saved outputs live in Work › Saved outputs.</p>
+          <button type="button" class="btn-secondary" id="createSeeArtifacts">See saved outputs</button>
         </div>
       </div>`;
 
@@ -238,24 +442,44 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       e.stopPropagation();
       const wasHidden = menu.classList.contains('hidden');
       closeAllMenus();
-      if (wasHidden) menu.classList.remove('hidden');
+      if (wasHidden) {
+        menu.classList.remove('hidden');
+        btn.setAttribute('aria-expanded', 'true');
+        clampMenuToScreen(menu);
+      }
     });
+    wireMenuKeyboard(btn, menu, '[data-newtype]');
     menu.querySelectorAll('[data-newtype]').forEach((b) => {
       b.addEventListener('click', async (e) => {
         e.stopPropagation();
         menu.classList.add('hidden');
+        btn.setAttribute('aria-expanded', 'false');
         await createArtifact(b.dataset.newtype, '', '');
       });
     });
   }
 
+  // P11-UI4: plain, everyday templates first; developer starters
+  // (API doc, React, DESIGN.md, the figure example) last — a beginner
+  // should meet Letter/Resume/Monthly budget before Pin-tumbler lock.
+  const TEMPLATE_ORDER = [
+    'Letter', 'Leave application', 'Resume', 'Notice',
+    'Monthly budget', 'Marks sheet', 'Inventory',
+    'Lesson slides', 'Project report slides', 'Talk slides',
+    'Meeting notes', 'Project plan', 'Blog post',
+    'Diagram starter', 'Spec doc', 'API doc', 'HTML starter',
+    'React starter', 'DESIGN.md', 'Pin-tumbler lock',
+  ];
   function renderTemplates() {
     const wrap = root.querySelector('#createTemplates');
-    wrap.innerHTML = TEMPLATES.map((t, i) => {
+    const ordered = TEMPLATES
+      .map((t, i) => ({ t, i }))
+      .sort((a, b) => TEMPLATE_ORDER.indexOf(a.t.name) - TEMPLATE_ORDER.indexOf(b.t.name));
+    wrap.innerHTML = ordered.map(({ t, i }) => {
       const label = escapeHtml(TYPE_META[t.type].label);
       return `
       <button type="button" class="hub-card create-tpl" data-tpl="${i}">
-        <div class="hub-card-head"><i class="fa-solid ${t.icon}"></i><strong>${escapeHtml(t.name)}</strong></div>
+        <div class="hub-card-head"><i class="fa-solid ${t.icon}" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
         <span class="settings-hint">${label}</span>
       </button>`;
     }).join('');
@@ -268,6 +492,13 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         // on confirm; the "+ New blank" path has no content to preview and
         // is unchanged.
         const t = TEMPLATES[Number(b.dataset.tpl)];
+        // P3-23: templates with loadFrom fetch their content once from
+        // the backend (the figure example lives there, not in this file).
+        if (t.loadFrom && !t.content) {
+          const data = await (await apiGet(t.loadFrom)).json();
+          t.content = JSON.stringify(data.model, null, 2);
+          t.title = data.model.title || t.title;
+        }
         if (!await previewTemplate(t)) return;
         createArtifact(t.type, t.title, t.content);
       });
@@ -281,6 +512,32 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   const TEMPLATE_PREVIEW_LINES = 6;
   const TEMPLATE_PREVIEW_LINE_CHARS = 60;
   function templatePreview(content) {
+    // P11-UI4: structured starters (spreadsheet/figure JSON) preview
+    // in plain words — the dialog used to show raw
+    // {"sangam_sheet":1,...} to a beginner.
+    const trimmed = (content || '').trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        const data = JSON.parse(trimmed);
+        const sheet = data?.sheets?.[0];
+        if (sheet) {
+          const byRow = new Map();
+          for (const [ref, cell] of Object.entries(sheet.cells || {})) {
+            const m = /^([A-Z]+)(\d+)$/.exec(ref);
+            const value = String(cell?.v ?? '').trim();
+            if (!m || !value || value.startsWith('=')) continue;
+            const row = Number(m[2]);
+            if (!byRow.has(row)) byRow.set(row, []);
+            byRow.get(row).push(value);
+          }
+          const rows = [...byRow.entries()].sort((a, b) => a[0] - b[0])
+            .map(([, values]) => values.join(' · ')).slice(0, 4);
+          return [`Sheet: ${sheet.name || 'Sheet'}`, ...rows].join('\n');
+        }
+        if (data?.title) return String(data.title);
+        return 'Ready-made starter content, filled in for you.';
+      } catch { return 'Ready-made starter content, filled in for you.'; }
+    }
     const lines = (content || '').split('\n');
     const shown = lines.slice(0, TEMPLATE_PREVIEW_LINES).map((line) => (line.length > TEMPLATE_PREVIEW_LINE_CHARS
       ? `${line.slice(0, TEMPLATE_PREVIEW_LINE_CHARS)}…` : line));
@@ -344,7 +601,8 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       if (request !== navigationRequest || startedRevision !== revision || !root.isConnected) return;
       if (editing && editing.id !== id) discardDocumentDraft(workspace, editing.id);
       editing = { id: a.id, title: a.title, type: a.type, language: a.language || 'plaintext',
-                  content: a.content || '', version: a.version, revisionId: a.revision_id, dirty: false };
+                  content: a.content || '', version: a.version, revisionId: a.revision_id, dirty: false,
+                  reproduce: a.reproduce || null, render_check: a.render_check || null };
       const draft = restoreDraft ? getDocumentDraft(workspace, a.id) : null;
       if (draft) {
         const { title, content, language, version, revisionId } = draft;
@@ -372,16 +630,39 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     wrap.innerHTML = `
       <div class="create-editor">
         <div class="create-ed-bar">
-          <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back"><i class="fa-solid fa-arrow-left"></i></button>
+          <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
           <input class="provider-key-input create-ed-title" id="ceTitle" value="${escapeHtml(a.title || '')}" placeholder="${m.placeholder}" aria-label="Title">
-          <span class="settings-hint">v${a.version}</span>
+          <span class="settings-hint">Version ${a.version}</span>
           <div class="create-ver-wrap">
             <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
             <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
           </div>
-          <button type="button" class="btn-danger btn-sm" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
+          <button type="button" class="btn-secondary btn-sm hub-danger" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
+          ${a.reproduce ? '<button type="button" class="btn-secondary btn-sm" id="ceReproduce"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Reproduce</button>' : ''}
+          ${a.type === 'html' ? '<button type="button" class="btn-secondary btn-sm" id="ceRenderCheck"><i class="fa-solid fa-eye" aria-hidden="true"></i> Render check</button>' : ''}
+          <div class="create-ver-wrap">
+            <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-expanded="false" aria-haspopup="menu" aria-controls="ceExportMenu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
+            <div class="create-new-menu hidden" id="ceExportMenu" role="menu" aria-label="Export as">
+              ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['odt','OpenDocument text (.odt)'],['ods','OpenDocument sheet (.ods)'],['odp','OpenDocument slides (.odp)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)'],...(a.type === 'slides' ? [['handout','Handout (PDF, 2 slides a page)']] : [])].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
+            </div>
+          </div>
           <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
         </div>
+        ${a.reproduce ? `<details class="create-ed-reproduce">
+          <summary>Reproduce manifest — the recorded recipe for this artifact</summary>
+          <dl>
+            <div><dt>Prompt</dt><dd>${escapeHtml(a.reproduce.prompt || 'unknown')}</dd></div>
+            <div><dt>Model</dt><dd>${escapeHtml(a.reproduce.model || 'unknown')}</dd></div>
+            <div><dt>Seed</dt><dd>${a.reproduce.seed ?? 'unknown'}</dd></div>
+            <div><dt>Parameters</dt><dd>${escapeHtml(Object.entries(a.reproduce.params || {}).map(([k, v]) => `${k}: ${v}`).join(', ') || 'unknown')}</dd></div>
+            <div><dt>Source version</dt><dd>${escapeHtml(a.reproduce.source_version || 'unknown')}</dd></div>
+          </dl>
+          <p class="settings-hint" id="ceReproduceResult" role="status"></p>
+        </details>` : ''}
+        ${a.type === 'html' ? `<section class="create-ed-render-check" aria-label="Render check">
+          <p class="settings-hint" id="ceRenderCheckResult" role="status"></p>
+          <div id="ceRenderCheckReport"></div>
+        </section>` : ''}
         ${a.type === 'code' ? `
         <div class="create-ed-tools">
           <label class="settings-hint">Language
@@ -393,26 +674,105 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         ${a.conflict ? `<div class="create-ver-banner">
           <span role="alert">A saved version changed while you were editing. Your draft is still here.</span>
           <button type="button" class="btn-secondary btn-sm" id="ceLoadLatest">Load latest version</button></div>` : ''}
-        ${viewVersion ? `<div class="create-ver-banner"><i class="fa-solid fa-eye"></i> Viewing version ${viewVersion.version} (read-only)
+        ${viewVersion ? `<div class="create-ver-banner"><i class="fa-solid fa-eye" aria-hidden="true"></i> Viewing version ${viewVersion.version} (read-only)
           ${validArtifactRevisionId(viewVersion.revisionId) ? '<button type="button" class="btn-secondary btn-sm" id="ceOpenRevision">Open revision in tab</button>' : ''}
           <button type="button" class="btn-secondary btn-sm" id="ceRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Restore source as draft</button>
           <button class="btn-secondary btn-sm" id="ceBackToCurrent">Back to current</button></div>` : ''}
         ${a.restoreUndo && !viewVersion ? `<div class="create-ver-banner" data-restore-draft>
-          <span>Version ${a.restoreUndo.version} is in the draft. Save to restore it as a new version.</span>
-          <button type="button" class="btn-secondary btn-sm" id="ceUndoRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>Undo restore</button></div>` : ''}
+          <span>${escapeHtml(a.restoreUndo.label || `Version ${a.restoreUndo.version} is in the draft. Save to restore it as a new version.`)}</span>
+          <button type="button" class="btn-secondary btn-sm" id="ceUndoRestore"${pendingSaves.has(a.id) ? ' disabled' : ''}>${a.restoreUndo.label ? 'Undo' : 'Undo restore'}</button></div>` : ''}
         ${EDITOR_HINTS[a.type] ? `<p class="settings-hint create-ed-hint">${EDITOR_HINTS[a.type]}</p>` : ''}
+        ${['doc', 'spec'].includes(a.type) ? `
+        <div class="create-ed-tools" role="toolbar" aria-label="Document tools">
+          <button type="button" class="btn-secondary btn-sm" data-doc-insert="heading">Heading</button>
+          <button type="button" class="btn-secondary btn-sm" data-doc-insert="bold">Bold</button>
+          <button type="button" class="btn-secondary btn-sm" data-doc-insert="list">List</button>
+          <button type="button" class="btn-secondary btn-sm" data-doc-insert="table">Insert table</button>
+          <button type="button" class="btn-secondary btn-sm" data-doc-outline aria-expanded="false">Contents</button>
+          <span class="slide-toolbar-sep" aria-hidden="true"></span>
+          <label class="settings-hint">Page
+            <select class="provider-key-input" data-page-size aria-label="Page size">
+              <option value="A4">A4</option><option value="Letter">Letter</option>
+            </select></label>
+          <label class="settings-hint">Margins
+            <select class="provider-key-input" data-page-margin aria-label="Page margins">
+              <option value="18mm">Normal</option><option value="10mm">Narrow</option><option value="25mm">Wide</option>
+            </select></label>
+          <button type="button" class="btn-secondary btn-sm" data-doc-print>Print</button>
+          <span class="slide-toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="btn-secondary btn-sm" data-doc-review aria-expanded="false">Review changes</button>
+          <span class="settings-hint" data-doc-word-count role="status"></span>
+        </div>` : ''}
+        ${['doc', 'spec'].includes(a.type)
+          ? '<nav class="create-doc-outline" data-doc-outline-nav hidden aria-label="Document contents"></nav>' : ''}
+        ${['doc', 'spec'].includes(a.type)
+          ? '<section class="change-review" data-change-review hidden aria-label="Review changes"></section>' : ''}
+        ${a.type === 'sheet' ? `
+        <div id="ceSheetGrid" class="create-sheet-grid-host"></div>
+        <textarea id="ceContent" hidden spellcheck="false"
+          aria-label="Spreadsheet source">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>
+        <div id="cePreview" hidden></div>` : a.type === 'slides' ? '<div id="ceSlideEditor"></div>' : `
         <div class="create-ed-split">
           <textarea id="ceContent" class="create-ed-input" spellcheck="false"
             aria-label="${m.label} source"
             placeholder="${EDITOR_PLACEHOLDERS[a.type] || 'Write here…'}">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>
-          <div id="cePreview" class="create-ed-preview" role="region" aria-label="${m.label} preview"></div>
-        </div>
+          <div class="create-ed-preview-col">
+            <div id="cePreview" class="create-ed-preview" role="region" aria-label="${m.label} preview"></div>
+            <div data-tweaks-slot></div>
+          </div>
+        </div>`}
+        ${a.type === 'slides' ? `<textarea id="ceContent" hidden aria-hidden="true">${escapeHtml(viewVersion ? viewVersion.content : a.content)}</textarea>` : ''}
       </div>`;
 
     const textarea = wrap.querySelector('#ceContent');
     const preview = wrap.querySelector('#cePreview');
     const saveBtn = wrap.querySelector('#ceSave');
     saveBtn.disabled = pendingSaves.has(a.id) || !a.dirty || Boolean(viewVersion) || Boolean(a.conflict);
+    // P9-EXIST: Export makes a real file locally (no AI needed), from
+    // the current editor text — unsaved drafts export too.
+    const exportBtn = wrap.querySelector('#ceExport');
+    const exportMenu = wrap.querySelector('#ceExportMenu');
+    exportBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wasHidden = exportMenu.classList.contains('hidden');
+      closeAllMenus();
+      if (wasHidden) { exportMenu.classList.remove('hidden'); exportBtn.setAttribute('aria-expanded', 'true'); clampMenuToScreen(exportMenu); }
+    });
+    wireMenuKeyboard(exportBtn, exportMenu, '[data-export]');
+    exportMenu?.querySelectorAll('[data-export]').forEach((b) => {
+      b.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        exportMenu.classList.add('hidden');
+        exportBtn.setAttribute('aria-expanded', 'false');
+        b.disabled = true;
+        try {
+          const res = await apiFetch(`/artifacts/${a.id}/export`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ format: b.dataset.export,
+              content: textarea.value,
+              title: wrap.querySelector('#ceTitle').value || a.title }),
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || `Export failed (HTTP ${res.status})`);
+          }
+          const blob = await res.blob();
+          const disposition = res.headers.get('Content-Disposition') || '';
+          const name = decodeURIComponent(
+            disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')
+            || disposition.match(/filename="([^"]+)"/)?.[1] || 'document';
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url; link.download = name; link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          const note = res.headers.get('X-Sangam-Export-Note');
+          showToast({ type: 'success', title: `Exported ${name}`,
+            message: note || undefined });
+        } catch (err) {
+          showToast({ type: 'error', title: 'Export failed', message: err?.message || String(err) });
+        } finally { b.disabled = false; }
+      });
+    });
     wrap.querySelector('#ceLoadLatest')?.addEventListener('click', async () => {
       const approvedLoad = await showConfirmDialog({
         title: 'Discard this draft?',
@@ -437,6 +797,23 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       syncDirty();
       saveBtn.disabled = pendingSaves.has(a.id) || Boolean(a.conflict);
     };
+
+    if (a.type === 'slides') {
+      const editor = mountSlideEditor(wrap.querySelector('#ceSlideEditor'), {
+        content: viewVersion ? viewVersion.content : a.content,
+        readOnly: Boolean(viewVersion),
+        onChange: (content) => {
+          if (viewVersion) return;
+          editing.content = content;
+          textarea.value = content;
+          markDirty();
+        },
+      });
+      if (!viewVersion) {
+        editing.content = editor.getContent();
+        textarea.value = editing.content;
+      }
+    }
 
     wrap.querySelector('#ceBack').addEventListener('click', async () => {
       if (editing.dirty) {
@@ -464,26 +841,146 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     let renderedContent;
     let renderedLanguage;
     const refreshPreview = () => {
-      if (!preview.isConnected || preview.contains(document.activeElement)
+      if (!preview || !preview.isConnected || preview.contains(document.activeElement)
         || (renderedContent === textarea.value && renderedLanguage === a.language)) return;
       renderedContent = textarea.value;
       renderedLanguage = a.language;
-      updatePreview(a.type, renderedContent, preview, renderedLanguage);
+      updatePreview(a.type, renderedContent, preview, renderedLanguage, a.id);
     };
     const doPreview = debounce(refreshPreview, 250);
+    const wordCount = wrap.querySelector('[data-doc-word-count]');
+    const syncWordCount = () => {
+      if (!wordCount) return;
+      const words = (textarea.value.match(/\S+/g) || []).length;
+      wordCount.textContent = `${words} word${words === 1 ? '' : 's'}`;
+    };
+    syncWordCount();
     textarea.addEventListener('input', () => {
       if (viewVersion) return;
       editing.content = textarea.value;
       markDirty();
+      syncWordCount();
       doPreview();
     });
     textarea.addEventListener('keydown', (event) => {
       if (event.key === 'Tab' && !event.shiftKey) refreshPreview();
     });
-    preview.addEventListener('focusout', (event) => {
+    preview?.addEventListener('focusout', (event) => {
       if (!preview.contains(event.relatedTarget)) doPreview();
     });
     refreshPreview();
+
+    // P11-OFFICE document tools: insert at the cursor, print with the
+    // chosen page setup. Plain markdown in, paper out — no AI needed.
+    wrap.querySelectorAll('[data-doc-insert]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (viewVersion) return;
+        const start = textarea.selectionStart ?? textarea.value.length;
+        const end = textarea.selectionEnd ?? start;
+        const selected = textarea.value.slice(start, end);
+        const kind = btn.dataset.docInsert;
+        const insert = kind === 'heading' ? `## ${selected || 'Heading'}`
+          : kind === 'bold' ? `**${selected || 'bold text'}**`
+            : kind === 'list' ? `- ${selected || 'First point'}\n- Second point`
+              : '| Column 1 | Column 2 | Column 3 |\n|----------|----------|----------|\n|          |          |          |\n|          |          |          |';
+        const before = textarea.value.slice(0, start);
+        const pad = before && !before.endsWith('\n') ? '\n\n' : '';
+        textarea.value = before + pad + insert
+          + textarea.value.slice(end);
+        editing.content = textarea.value;
+        markDirty();
+        doPreview();
+        textarea.focus();
+      });
+    });
+    // P12-OFFICE Contents: jump to any heading in a long document.
+    // Rebuilt from the current text each time it opens — no AI, no
+    // saved state to go stale.
+    wrap.querySelector('[data-doc-outline]')?.addEventListener('click', (event) => {
+      const nav = wrap.querySelector('[data-doc-outline-nav]');
+      if (!nav) return;
+      const opening = nav.hidden;
+      nav.hidden = !opening;
+      event.currentTarget.setAttribute('aria-expanded', String(opening));
+      if (!opening) return;
+      const headings = [];
+      let offset = 0;
+      textarea.value.split('\n').forEach((line) => {
+        const m = /^(#{1,6})\s+(.*)$/.exec(line.trim());
+        if (m) headings.push({ level: m[1].length, text: m[2], offset });
+        offset += line.length + 1;
+      });
+      nav.innerHTML = headings.length
+        ? headings.map((h, i) => `<button type="button" class="create-doc-outline-item"
+            data-outline-jump="${i}" style="padding-left:${(h.level - 1) * 14 + 8}px">${escapeHtml(h.text)}</button>`).join('')
+        : '<p class="settings-hint">No headings yet — use the Heading button to add one, then Contents will list it here.</p>';
+      nav.querySelectorAll('[data-outline-jump]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const h = headings[Number(btn.dataset.outlineJump)];
+          textarea.focus();
+          textarea.setSelectionRange(h.offset, h.offset);
+        });
+      });
+    });
+    wrap.querySelector('[data-doc-print]')?.addEventListener('click', () => {
+      refreshPreview();
+      const size = wrap.querySelector('[data-page-size]')?.value || 'A4';
+      const margin = wrap.querySelector('[data-page-margin]')?.value || '18mm';
+      const win = window.open('', '_blank');
+      if (!win) {
+        showToast({ type: 'error', title: 'Print window blocked',
+          message: 'Allow pop-ups for Sangam, or Export as PDF.' });
+        return;
+      }
+      win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">
+        <title>${escapeHtml(a.title || 'Document')}</title><style>
+        body{font-family:Georgia,serif;color:#262019;line-height:1.65;max-width:720px;margin:24px auto;padding:0 16px}
+        table{border-collapse:collapse;width:100%} th,td{border:1px solid #CBBFA5;padding:6px 9px;text-align:left}
+        th{background:#F3EDE0} @page{size:${size};margin:${margin}}
+        @media print{body{margin:0;max-width:none}}
+        </style></head><body>${preview?.innerHTML || ''}<script>window.onload=()=>window.print()<\/script></body></html>`);
+      win.document.close();
+    });
+
+    if (a.type === 'sheet') {
+      // P10-SHEET: the grid is the editor; it serializes the workbook
+      // into the same content the save/export/draft flow already owns.
+      mountSpreadsheet(wrap.querySelector('#ceSheetGrid'), {
+        content: viewVersion ? viewVersion.content : a.content,
+        readOnly: Boolean(viewVersion),
+        onChange: (serialized) => {
+          if (viewVersion) return;
+          editing.content = serialized;
+          textarea.value = serialized;
+          markDirty();
+        },
+        onImport: async (file) => {
+          if (editing?.dirty) {
+            const approvedDiscard = await showConfirmDialog({
+              title: 'Discard unsaved changes?',
+              message: 'Importing opens the imported spreadsheet as a new document. Your unsaved changes here will be permanently removed.',
+              confirmLabel: 'Discard changes',
+            });
+            if (!approvedDiscard) return;
+          }
+          try {
+            const form = new FormData();
+            form.append('file', file);
+            const res = await apiFetch('/artifacts/import-sheet', { method: 'POST', body: form });
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              throw new Error(err.detail || `Import failed (HTTP ${res.status})`);
+            }
+            const data = await res.json();
+            showToast({ type: 'success', title: `Imported ${data.title}` });
+            discardDocumentDraft(workspace, editing.id);
+            await openEditor(data.id);
+          } catch (err) {
+            showToast({ type: 'error', title: 'Import failed', message: err?.message || String(err) });
+          }
+        },
+      });
+    }
 
     wrap.querySelector('#ceLang')?.addEventListener('change', (e) => {
       editing.language = e.target.value;
@@ -511,7 +1008,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         a.dirty = revision !== savedRevision;
         delete a.restoreUndo;
         viewVersion = null;
-        showToast({ type: 'success', title: `Saved as v${res.version}` });
+        showToast({ type: 'success', title: `Saved as version ${res.version}` });
         renderEditor();
       } catch (err) {
         if (err?.status === 409 && editing === a && root.isConnected) {
@@ -553,6 +1050,100 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     });
 
     wireVersionsMenu(wrap);
+    // P15-OFFICE: review changes between an older saved version and the
+    // version on screen; the reviewed text lands as a draft with undo.
+    const reviewBtn = wrap.querySelector('[data-doc-review]');
+    const reviewPanel = wrap.querySelector('[data-change-review]');
+    let reviewWired = false;
+    reviewBtn?.addEventListener('click', () => {
+      const opening = reviewPanel.hidden;
+      reviewPanel.hidden = !opening;
+      reviewBtn.setAttribute('aria-expanded', String(opening));
+      if (!opening || reviewWired) return;
+      reviewWired = true;
+      wireChangeReview(reviewPanel, {
+        id: a.id,
+        version: viewVersion ? viewVersion.version : a.version,
+        revisionId: viewVersion ? viewVersion.revisionId : a.revisionId,
+      }, {
+        onUseDraft: async (data) => {
+          if (pendingSaves.has(a.id) || editing !== a) return;
+          if (a.dirty) {
+            const approved = await showConfirmDialog({
+              title: 'Replace unsaved draft?',
+              message: 'Your unsaved draft will be replaced with the reviewed text. You can undo this until you save or type.',
+              confirmLabel: 'Use reviewed text',
+            });
+            if (!approved) return;
+          }
+          a.restoreUndo = {
+            content: a.content, dirty: a.dirty,
+            label: `Reviewed text is in the draft (${data.kept} change${data.kept === 1 ? '' : 's'} kept, ${data.undone} undone, version ${data.from_version} to ${data.to_version}). Save to keep it as a new version.`,
+          };
+          a.content = data.content;
+          viewVersion = null;
+          a.dirty = true;
+          revision += 1;
+          renderEditor();
+          wrap.querySelector('#ceContent').focus();
+        },
+      });
+    });
+    // P3-48: Reproduce — re-run the recorded recipe and report whether
+    // the rebuild matches the stored artifact (never claims a match
+    // that did not happen). Read-only: no new version is created.
+    wrap.querySelector('#ceReproduce')?.addEventListener('click', async () => {
+      const button = wrap.querySelector('#ceReproduce');
+      const resultEl = wrap.querySelector('#ceReproduceResult');
+      if (!button) return;
+      button.disabled = true;
+      if (resultEl) resultEl.textContent = 'Reproducing…';
+      try {
+        const res = await (await apiPost(`/artifacts/${a.id}/reproduce`, {})).json();
+        const summary = res.diff_summary && (res.diff_summary.added_lines || res.diff_summary.removed_lines)
+          ? ` (+${res.diff_summary.added_lines} / −${res.diff_summary.removed_lines} lines${res.diff_summary.truncated ? ', diff truncated' : ''})`
+          : '';
+        if (resultEl) {
+          resultEl.textContent = res.match
+            ? `Match — the rebuild is byte-identical to v${res.version}.`
+            : `Differs — ${res.reason || 'the rebuild differs.'}${summary}`;
+        }
+        showToast({ type: res.match ? 'success' : 'info',
+                    title: res.match ? 'Reproduce: match' : 'Reproduce: differs',
+                    message: res.reason || '' });
+      } catch (err) {
+        if (resultEl) resultEl.textContent = `Reproduce failed: ${err?.message || String(err)}`;
+        showToast({ type: 'error', title: 'Reproduce failed', message: err?.message || String(err) });
+      } finally {
+        if (button.isConnected) button.disabled = false;
+      }
+    });
+    // P3-55: Render check — explicit action on HTML artifacts only.
+    // Runs the server-side render gate and shows the report + verdict;
+    // "not-converged" is shown honestly, never as a pass.
+    const renderCheckResultEl = wrap.querySelector('#ceRenderCheckResult');
+    const renderCheckReportEl = wrap.querySelector('#ceRenderCheckReport');
+    if (a.render_check) showRenderCheck(renderCheckResultEl, renderCheckReportEl, a.render_check);
+    wrap.querySelector('#ceRenderCheck')?.addEventListener('click', async () => {
+      const button = wrap.querySelector('#ceRenderCheck');
+      if (!button || !renderCheckResultEl) return;
+      button.disabled = true;
+      renderCheckResultEl.textContent = 'Running render check…';
+      try {
+        const res = await (await apiPost(`/artifacts/${a.id}/render-check`, {})).json();
+        if (editing !== a || !root.isConnected) return;
+        a.render_check = res.render_check || null;
+        showRenderCheck(renderCheckResultEl, renderCheckReportEl, res);
+        showToast({ type: res.done ? 'success' : 'info',
+                    title: res.done ? 'Render check passed' : 'Render check: not converged',
+                    message: res.reason || '' });
+      } catch (err) {
+        if (renderCheckResultEl.isConnected) renderCheckResultEl.textContent = `Render check failed: ${err?.message || String(err)}`;
+        showToast({ type: 'error', title: 'Render check failed', message: err?.message || String(err) });
+      } finally {
+        if (button.isConnected) button.disabled = false;
+      }
+    });
     wrap.querySelector('#ceOpenRevision')?.addEventListener('click', async (event) => {
       const button = event.currentTarget;
       const { openArtifactWorkspace } = await import('../tabs/tabs.js');
@@ -614,6 +1205,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       menu.innerHTML = '<span class="settings-hint" role="status" style="padding:var(--space-4)">Loading versions…</span>';
       menu.classList.remove('hidden');
       btn.setAttribute('aria-expanded', 'true');
+      clampMenuToScreen(menu);
       try {
         const data = await (await apiFetch(`/artifacts/${documentState.id}/versions`)).json();
         if (request !== listRequest || editing !== documentState || !btn.isConnected || !isOpen()) return;
@@ -665,6 +1257,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       if (isOpen()) close();
       else void open();
     });
+    btn.parentElement.addEventListener('focusout', (event) => {
+      if (isOpen() && !btn.parentElement.contains(event.relatedTarget)) close();
+    });
     btn.parentElement.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && isOpen()) {
         event.preventDefault();
@@ -692,32 +1287,144 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
 // --------------------------------------------------------------- previews ---
 
-function updatePreview(type, content, previewEl, language) {
+// P3-46: the Tweaks panel is a sibling of the preview (in the
+// [data-tweaks-slot] beside it), never inside it — updatePreview
+// replaces previewEl's children on every render, and the panel must
+// survive. Last-rendered args per preview element, so a panel change
+// can re-render the same content with new tweak values.
+const previewState = new WeakMap();
+const previewKVDispose = new WeakMap(); // P7-11 bridge listener per preview
+
+function tweakSurfaceFor(type) {
+  return type === 'diagram' ? 'diagram' : type === 'code' ? 'artifact' : null;
+}
+
+function tweakManifestFor(type) {
+  return type === 'diagram' ? DIAGRAM_TWEAKS_MANIFEST
+    : type === 'code' ? ARTIFACT_TWEAKS_MANIFEST : null;
+}
+
+function syncTweaksPanel(previewEl, type) {
+  const slot = previewEl.parentElement?.querySelector('[data-tweaks-slot]');
+  if (!slot) return;
+  const surfaceId = tweakSurfaceFor(type);
+  if (!surfaceId) {
+    // Not a tweakable surface: drop any panel a previous type mounted.
+    if (slot.dataset.tweaksSurface) {
+      slot.replaceChildren();
+      delete slot.dataset.tweaksSurface;
+    }
+    return;
+  }
+  if (slot.dataset.tweaksSurface === surfaceId) return; // already mounted
+  slot.dataset.tweaksSurface = surfaceId;
+  const manifest = tweakManifestFor(type);
+  mountTweaksPanel(slot, {
+    surfaceId,
+    onApply: (values) => {
+      setLiveTweaks(previewEl, surfaceId, values);
+      const state = previewState.get(previewEl);
+      if (state) updatePreview(state.type, state.content, previewEl, state.language, state.artifactId);
+    },
+  }).catch(() => {
+    delete slot.dataset.tweaksSurface;
+    slot.replaceChildren();
+  });
+}
+
+function updatePreview(type, content, previewEl, language, artifactId = null) {
+  previewState.set(previewEl, { type, content, language, artifactId });
+  previewKVDispose.get(previewEl)?.();
+  previewKVDispose.delete(previewEl);
+  // P3-46: live tweak values for this surface (panel-owned; defaults
+  // until the panel mounts and applies saved values). Tweaks only ever
+  // restyle / re-lay-out the render — the artifact content is untouched.
+  const live = getLiveTweaks(previewEl);
+  const manifest = tweakManifestFor(type);
+  const tweakValues = live ? live.values : manifest ? tweakDefaults(manifest) : {};
   try {
-    if (type === 'doc') {
+    if (type === 'doc' || type === 'spec') {
       previewEl.classList.add('assistant-response');
       previewEl.innerHTML = renderMarkdown(content || '*Nothing to preview*');
       finalizeMarkdownRender(previewEl);
+    } else if (type === 'sheet') {
+      // P10-SHEET: preview shows computed values (formulas resolved).
+      const wb = parseWorkbook(content || '');
+      const sheet = wb.sheets[wb.active || 0];
+      const values = evaluateWorkbook(wb)[wb.active || 0];
+      const refs = Object.keys(sheet.cells);
+      if (!refs.length) {
+        previewEl.innerHTML = '<p class="settings-hint">Nothing to preview yet — add some values.</p>';
+      } else {
+        const maxRow = Math.max(...refs.map((r) => Number(r.replace(/^[A-Z]+/, ''))));
+        const maxCol = Math.max(...refs.map((r) => {
+          let n = 0;
+          for (const ch of r.replace(/\d+$/, '')) n = n * 26 + (ch.charCodeAt(0) - 64);
+          return n;
+        }));
+        const letters = (col) => {
+          let out = ''; let c = col;
+          while (c > 0) { out = String.fromCharCode(65 + ((c - 1) % 26)) + out; c = Math.floor((c - 1) / 26); }
+          return out;
+        };
+        let table = '<table class="create-sheet-preview">';
+        for (let row = 1; row <= maxRow; row += 1) {
+          table += '<tr>';
+          for (let col = 1; col <= maxCol; col += 1) {
+            const ref = `${letters(col)}${row}`;
+            const cell = sheet.cells[ref];
+            const text = cell ? formatValue(values[ref], cell.fmt || 'general') : '';
+            table += `<${row === 1 ? 'th' : 'td'}>${escapeHtml(text)}</${row === 1 ? 'th' : 'td'}>`;
+          }
+          table += '</tr>';
+        }
+        previewEl.innerHTML = `${table}</table>`;
+      }
+    } else if (type === 'slides') {
+      const decks = (content || '').split(/^\s*---\s*$/m).filter((s) => s.trim());
+      previewEl.innerHTML = decks.length
+        ? decks.map((s, i) => `<section class="create-slide-preview"><p class="settings-hint">Slide ${i + 1} of ${decks.length}</p>${renderMarkdown(s)}</section>`).join('')
+        : '<p class="settings-hint">Nothing to preview — start with # Title</p>';
+      finalizeMarkdownRender(previewEl);
     } else if (type === 'diagram') {
-      previewEl.innerHTML = renderDiagram(content);
+      previewEl.innerHTML = renderDiagram(content, { tweaks: tweakValues });
     } else if (type === 'chart') {
       renderDataChart(previewEl, content);
     } else if (type === 'code') {
       renderCodePreview(previewEl, content, language);
+      applyTweaksToElement(previewEl, ARTIFACT_TWEAKS_MANIFEST, tweakValues);
     } else if (type === 'react') {
       renderReactArtifact(previewEl, content);
+    } else if (type === 'figure') {
+      // P3-23: a figure artifact is its JSON model — project it to
+      // interactive SVG in the preview. An invalid model renders its
+      // audit failure in place (renderFigureArtifact never throws).
+      import('../../shared/figure_artifact.js').then((mod) => {
+        if (previewEl.isConnected) mod.renderFigureArtifact(previewEl, content);
+      }).catch(() => { previewEl.textContent = content; });
     } else if (type === 'html') {
       previewEl.innerHTML = '';
       const frame = document.createElement('iframe');
       frame.className = 'create-html-frame';
       frame.setAttribute('sandbox', 'allow-scripts');
       frame.setAttribute('title', 'HTML preview');
-      frame.srcdoc = content;
-      previewEl.appendChild(frame);
+      // P7-11: saved pages get the KV bridge (parent-mediated,
+      // bound to this artifact id); the sandbox/CSP are unchanged.
+      if (artifactId) {
+        const nonce = newKVNonce();
+        frame.srcdoc = buildArtifactSrcdoc(content, nonce);
+        previewEl.appendChild(frame);
+        previewKVDispose.set(previewEl, attachArtifactKV(frame, artifactId, nonce));
+      } else {
+        frame.srcdoc = content;
+        previewEl.appendChild(frame);
+      }
     }
   } catch (err) {
     previewEl.innerHTML = `<p class="settings-hint">Preview error: ${escapeHtml(err?.message || String(err))}</p>`;
   }
+  // P3-46: mount (once) / clear the Tweaks panel beside the preview.
+  syncTweaksPanel(previewEl, type);
 }
 
 
@@ -728,50 +1435,56 @@ function updatePreview(type, content, previewEl, language) {
 // Image/Voice/Design were separate rail tabs; now they live here.
 // ---------------------------------------------------------------------------
 
+// P7-UI-2 lanes: six primary lanes on one row, the rest behind More.
+// Media jobs + Pipeline merged into the one Media lane (mode switch
+// inside); 'studio'/'pipeline' deep links land there (activator below).
 const CREATE_SUBVIEWS = [
-  { id: 'documents', label: 'Documents', icon: 'fa-file-lines' },
-  // Batch 7: editorial diagrams (catalogue, lint, brands, import, export).
-  { id: 'diagrams', label: 'Diagrams', icon: 'fa-diagram-project' },
-  { id: 'image',     label: 'Image',     icon: 'fa-image' },
-  { id: 'voice',     label: 'Voice',     icon: 'fa-microphone' },
-  { id: 'design',    label: 'Design',    icon: 'fa-palette' },
-  // Batch 1: media-job creation lives in Create; tracking lives in Work > Runs.
-  { id: 'media',     label: 'Media jobs', icon: 'fa-photo-film' },
-  // Batch 11: Pipeline is a SECTION inside Create (not a destination):
-  // one pipeline panel for image/audio/diagram/design stages.
-  // REF-13 (D-REF-8): the tab is labelled "Pipeline" — "Studio" named five
-  // different things, and the panel itself already calls its work pipeline jobs.
-  { id: 'studio',    label: 'Pipeline',   icon: 'fa-clapperboard' },
-  // Data-analysis workspace (SG-0701–SG-0710): a registry tab
-  // (create.data, promoted by REF-10/OQ-3) that shares the Create hub
-  // with the document/code editors; datasets, cleaning, statistics
-  // and charts live next to them.
-  { id: 'data',      label: 'Data',       icon: 'fa-table' },
+  { id: 'documents', label: 'Documents', icon: 'fa-file-lines', group: 'primary' },
+  { id: 'image',     label: 'Image',     icon: 'fa-image', group: 'primary' },
+  { id: 'voice',     label: 'Voice',     icon: 'fa-microphone', group: 'primary' },
+  { id: 'design',    label: 'Design',    icon: 'fa-palette', group: 'primary' },
+  { id: 'poster',    label: 'Poster',    icon: 'fa-image', group: 'primary' },
+  { id: 'media',     label: 'Media',     icon: 'fa-photo-film', group: 'primary' },
+  { id: 'data',      label: 'Data',      icon: 'fa-table', group: 'primary' },
+  { id: 'diagrams',  label: 'Diagrams',  icon: 'fa-diagram-project', group: 'more' },
+  { id: 'writing',   label: 'Writing',   icon: 'fa-pen', group: 'more' },
+  { id: 'motion',    label: 'Motion',    icon: 'fa-film', group: 'more' },
 ];
 
 // REF-13 (M-P30/C10): one line per making-surface, stating the job it does,
 // so a new user can tell Diagrams from Design from Pipeline from Media jobs
 // from Data without opening each one.
 const CREATE_SUBVIEW_JOBS = {
-  documents: 'Write and edit documents, code, pages and diagrams.',
+  documents: 'Write documents, spreadsheets, slides, code and pages yourself — then export as PDF, Word, Excel or PowerPoint. No AI needed.',
   diagrams: 'Draw flowcharts and system diagrams — pick a type, edit the source, check the lint.',
   image: 'Generate images from a prompt, then edit and keep them in the gallery.',
   voice: 'Turn text into speech, and speech into text.',
   design: 'Describe a page and generate it, then refine it from the live preview.',
-  media: 'Create long media work as background jobs and collect the results here.',
-  studio: 'Run a staged pipeline — image, audio, diagram and design steps in one job.',
+  poster: 'Make a poster by hand — words, shapes and pictures on a page, then download a PNG. No AI needed.',
+  media: 'Make audio and video: one job, or several steps with approvals. Results collect in the gallery.',
   data: 'Explore CSV data — clean it, analyse it and chart it.',
+  writing: 'Clean text, rewrite in a tone, build citations.',
+  motion: 'Motion explainers: write a scene, render video, review storyboard frames.',
 };
 
 /** Merged Create page — the rail 'Create' entry renders this. */
 export async function renderCreateHub(bodyEl) {
   bodyEl.innerHTML = `
     <div class="create-page">
-      <div class="library-tabs" role="tablist" aria-label="Create sections">
-        ${CREATE_SUBVIEWS.map((t, i) => `
-          <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
-            data-createsub="${t.id}" aria-selected="${i === 0}">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+      <div class="library-tabs sg-tabs-grouped" role="tablist" aria-label="Create sections">
+        ${CREATE_SUBVIEWS.filter((t) => t.group === 'primary').map((t) => `
+          <button class="library-tab${t.id === 'documents' ? ' active' : ''}" role="tab"
+            data-createsub="${t.id}" data-tab-group="primary" aria-selected="${t.id === 'documents'}">
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
+          </button>`).join('')}
+        <button class="library-tab sg-tab-more" type="button" data-create-more
+          aria-expanded="false" aria-label="More Create sections">
+          <span data-more-label>More</span> <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </button>
+        ${CREATE_SUBVIEWS.filter((t) => t.group === 'more').map((t) => `
+          <button class="library-tab" role="tab"
+            data-createsub="${t.id}" data-tab-group="more" aria-selected="false">
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
       </div>
       <p class="settings-hint create-subview-job" id="createSubviewJob">${CREATE_SUBVIEW_JOBS.documents}</p>
@@ -795,6 +1508,7 @@ export async function renderCreateHub(bodyEl) {
   const show = async (id) => {
     if (id === current) {
       tabs.select(id);
+      moreGroup.sync(id);
       return;
     }
     const previous = sections.get(current);
@@ -819,23 +1533,40 @@ export async function renderCreateHub(bodyEl) {
     }
     current = id;
     tabs.select(id);
+    moreGroup.sync(id);
     const jobLine = bodyEl.querySelector('#createSubviewJob');
     if (jobLine) jobLine.textContent = CREATE_SUBVIEW_JOBS[id] || '';
     if (!sections.has(id)) mount(id);
   };
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'createsub', show);
+  const moreGroup = wireMoreGroup(bodyEl.querySelector('[role="tablist"]'),
+    bodyEl.querySelector('[data-create-more]'), (tab) => tab.dataset.createsub);
   // REF-9 (D-REF-17): the Runs tab links to media tracking, not just
   // to Media jobs — 'media-track' opens the media sub-view and then
   // selects its Track tab (the media panel mounts async, so poll for
   // the tab button the same way tabs.js polls for a section).
   registerSectionActivator('create', bodyEl, (section) => {
+    // P7-UI-2: Pipeline merged into Media — old deep links (palette
+    // create.studio, 'studio', 'pipeline') land on the Media lane in
+    // Pipeline mode instead of a separate sub-tab.
+    if (section === 'studio' || section === 'pipeline') {
+      show('media');
+      let attempts = 0;
+      const tryMode = () => {
+        const button = sections.get('media')?.querySelector('[data-media-mode="pipeline"]');
+        if (button) { button.click(); return; }
+        if (++attempts <= 25) setTimeout(tryMode, 120);
+      };
+      tryMode();
+      return;
+    }
     if (section === 'media-track') {
       show('media');
       let attempts = 0;
       const tryTrack = () => {
         const panel = sections.get('media');
-        const button = panel?.querySelector('[data-mediatab="track"]');
-        if (button) { button.click(); return; }
+        const gallery = panel?.querySelector('[data-mj-gallery]');
+        if (gallery) { gallery.scrollIntoView({ block: 'start' }); return; }
         if (++attempts <= 25) setTimeout(tryTrack, 120);
       };
       tryTrack();
@@ -871,20 +1602,71 @@ async function renderCreateSubview(container, id) {
       const { renderDesignTab } = await import('../design/design-studio.js');
       if (!container.isConnected) return;
       return renderDesignTab(container);
+    } else if (id === 'poster') {
+      const { renderPosterSection } = await import('../design/poster-canvas.js');
+      if (!container.isConnected) return;
+      return renderPosterSection(container);
     } else if (id === 'media') {
-      const { renderMediaTab } = await import('../media/media.js');
-      if (!container.isConnected) return;
-      await renderMediaTab(container);
-    } else if (id === 'studio') {
-      const { renderStudioSection } = await import('../media/studio.js');
-      if (!container.isConnected) return;
-      await renderStudioSection(container);
+      await renderMediaLane(container);
     } else if (id === 'data') {
       const { renderDataSection } = await import('./data_analysis.js');
       if (!container.isConnected) return;
       return renderDataSection(container);
+    } else if (id === 'writing') {
+      const { renderWritingStudio } = await import('./writing_studio.js');
+      if (!container.isConnected) return;
+      await renderWritingStudio(container);
+    } else if (id === 'motion') {
+      const { renderMotionSection } = await import('./motion.js');
+      if (!container.isConnected) return;
+      return renderMotionSection(container);
     }
   } catch (err) {
     container.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;
   }
+}
+
+
+/** P7-UI-2 merged Media lane: Media jobs + Pipeline on one prompt-first
+ *  surface. A segmented mode switch (Single job | Pipeline) swaps the
+ *  two existing renderers, both kept mounted so drafts/jobs survive.
+ *  The gallery lives inside each mode (recent/all jobs as cards). */
+async function renderMediaLane(container) {
+  container.innerHTML = `
+    <div class="sg-lane">
+      <div class="sg-segmented" role="group" aria-label="Media mode">
+        <button type="button" class="sg-segment" data-media-mode="single" aria-pressed="true">One job</button>
+        <button type="button" class="sg-segment" data-media-mode="pipeline" aria-pressed="false">Multi-step</button>
+      </div>
+      <div data-media-host="single"></div>
+      <div data-media-host="pipeline" hidden></div>
+    </div>`;
+  const hosts = {
+    single: container.querySelector('[data-media-host="single"]'),
+    pipeline: container.querySelector('[data-media-host="pipeline"]'),
+  };
+  const mounted = new Set();
+  async function mountMode(mode) {
+    if (mounted.has(mode)) return;
+    mounted.add(mode);
+    if (mode === 'single') {
+      const { renderMediaTab } = await import('../media/media.js');
+      if (container.isConnected) await renderMediaTab(hosts.single);
+    } else {
+      const { renderStudioSection } = await import('../media/studio.js');
+      if (container.isConnected) await renderStudioSection(hosts.pipeline);
+    }
+  }
+  function selectMode(mode) {
+    for (const btn of container.querySelectorAll('[data-media-mode]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.mediaMode === mode));
+    }
+    hosts.single.hidden = mode !== 'single';
+    hosts.pipeline.hidden = mode !== 'pipeline';
+    void mountMode(mode);
+  }
+  container.querySelectorAll('[data-media-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => selectMode(btn.dataset.mediaMode));
+  });
+  await mountMode('single');
 }

@@ -20,13 +20,12 @@ function errText(err) {
     const blocked = (err.detail.unvalidated || []).map((f) => f.title).join(', ');
     return `${err.detail.error || 'Report refused'}${blocked ? `: ${blocked}` : ''}`;
   }
-  return (err && (err.detail || err.message)) || 'Request failed';
+  return (err && (err.detail || err.message)) || 'Something went wrong. Try again.';
 }
 
 export async function renderSecurityPage(bodyEl) {
   bodyEl.innerHTML = `
-    <section class="library" aria-labelledby="securityTitle">
-      <h2 id="securityTitle">Security</h2>
+    <section class="library">
       <p class="settings-hint" aria-label="Security steps">1 Allow &rarr; 2 Create &rarr; 3 Approve &rarr; 4 Report</p>
       <p class="settings-hint">Test only systems you own: add the target to the allowlist, create a run (it stays pending), then approve it. High-risk catalog tools are disabled by default and are data only — Sangam does not install or run them for you.</p>
       <h3>Allowlist</h3>
@@ -63,8 +62,8 @@ export async function renderSecurityPage(bodyEl) {
         <label><input type="checkbox" id="secBrowserSec"> Approve browser security-test for this run</label>
         <button type="submit" class="btn" aria-label="Create security run">Create run (pending)</button>
       </form>
-      <h3>Runs</h3>
-      <div id="secRuns" role="region" aria-label="Security runs"><p class="settings-hint">Loading…</p></div>
+      <h3>Past checks</h3>
+      <div id="secRuns" role="region" aria-label="Past security checks"><p class="settings-hint">Loading…</p></div>
     </section>`;
 
   const allowEl = bodyEl.querySelector('#secAllowList');
@@ -111,11 +110,20 @@ export async function renderSecurityPage(bodyEl) {
         <button type="button" class="btn" data-del-allow="${escapeHtml(t.id)}" aria-label="Delete allowlist target ${escapeHtml(t.host_pattern)}">Delete</button></li>`).join('')}</ul>`
         : '<p class="settings-hint">No allowlist targets yet. Nothing can run until you add one.</p>';
       allowEl.querySelectorAll('[data-del-allow]').forEach((b) => b.addEventListener('click', async () => {
-        await apiDelete(`/security/allowlist/${b.dataset.delAllow}`);
-        showToast({ message: 'Allowlist target deleted' });
-        await loadAllowlist();
+        try {
+          await apiDelete(`/security/allowlist/${b.dataset.delAllow}`);
+          showToast({ message: 'Allowlist target deleted' });
+          await loadAllowlist();
+        } catch (err) {
+          showToast({ type: 'error', title: 'Allowlist target could not be deleted',
+            message: errText(err) });
+        }
       }));
-    } catch (err) { allowEl.innerHTML = `<p class="settings-hint">${escapeHtml(errText(err))}</p>`; }
+    } catch (err) {
+      allowEl.innerHTML = `<p class="settings-hint" role="alert">${escapeHtml(errText(err))}
+        <button type="button" class="btn-secondary btn-sm" data-allow-retry>Try again</button></p>`;
+      allowEl.querySelector('[data-allow-retry]')?.addEventListener('click', loadAllowlist);
+    }
   }
 
   async function loadCatalog() {
@@ -127,10 +135,19 @@ export async function renderSecurityPage(bodyEl) {
         <button type="button" class="btn" data-tool-cat="${escapeHtml(t.name)}" data-enabled="${t.enabled ? 'false' : 'true'}" aria-label="${t.enabled ? 'Disable' : 'Enable'} ${escapeHtml(t.name)}">${t.enabled ? 'Disable' : 'Enable'}</button></li>`).join('')}</ul>
         <p class="settings-hint">Never offered here: ${(data.exclusions || []).join(', ')}.</p>`;
       catalogEl.querySelectorAll('[data-tool-cat]').forEach((b) => b.addEventListener('click', async () => {
-        await apiPost(`/security/catalog/${b.dataset.toolCat}/enable`, { enabled: b.dataset.enabled === 'true' });
-        await loadCatalog();
+        try {
+          await apiPost(`/security/catalog/${b.dataset.toolCat}/enable`, { enabled: b.dataset.enabled === 'true' });
+          await loadCatalog();
+        } catch (err) {
+          showToast({ type: 'error', title: 'That tool could not be changed',
+            message: errText(err) });
+        }
       }));
-    } catch (err) { catalogEl.innerHTML = `<p class="settings-hint">${escapeHtml(errText(err))}</p>`; }
+    } catch (err) {
+      catalogEl.innerHTML = `<p class="settings-hint" role="alert">${escapeHtml(errText(err))}
+        <button type="button" class="btn-secondary btn-sm" data-catalog-retry>Try again</button></p>`;
+      catalogEl.querySelector('[data-catalog-retry]')?.addEventListener('click', loadCatalog);
+    }
   }
 
   async function loadRuns() {
@@ -164,6 +181,45 @@ export async function renderSecurityPage(bodyEl) {
               <li>Abandon this run — it is already finished; nothing further runs.</li></ul>`;
           }
         } catch { barrierHtml = ''; }
+        // P3-17: the post-run judge verdict — success/failure, the
+        // injection / bot-block flags, and gotchas (lessons for the
+        // next run). The unavailable state renders honestly instead
+        // of inventing a verdict.
+        let judgeHtml = '';
+        try {
+          const j = await (await apiGet(`/security/runs/${r.id}/browser/judge`)).json();
+          if (j.judge) {
+            const v = j.judge;
+            const verdict = !v.available ? 'Judge unavailable'
+              : v.success ? 'Judge: passed' : 'Judge: failed';
+            judgeHtml = `<p><strong>${escapeHtml(verdict)}</strong>${v.available && v.failure_reason ? ` — ${escapeHtml(v.failure_reason)}` : ''}</p>
+              <p>${escapeHtml(v.description || '')}</p>
+              ${v.model ? `<p>Model: ${escapeHtml(v.model)}</p>` : ''}
+              ${v.prompt_injection_detected ? '<p><strong>Prompt injection detected in page content.</strong></p>' : ''}
+              ${v.bot_block_or_captcha_detected ? '<p><strong>Bot block or CAPTCHA detected.</strong></p>' : ''}
+              ${(v.gotchas || []).length ? `<p>Lessons for the next run:</p><ul>${v.gotchas.map((g) => `<li>${escapeHtml(g)}</li>`).join('')}</ul>` : ''}`;
+          }
+        } catch { judgeHtml = ''; }
+        // P3-42: the verified-action replay report — the latest
+        // `browser.replayed` audit row carries the compact report
+        // (status + per-step outcomes + model calls). Rendered next
+        // to the judge block; a missing/parsable row renders nothing.
+        let replayHtml = '';
+        try {
+          const a = await (await apiGet(`/security/runs/${r.id}/audit`)).json();
+          const rows = (a.audit || []).filter((x) => x.action === 'browser.replayed');
+          const last = rows[rows.length - 1];
+          if (last && last.poc_reference) {
+            const rep = JSON.parse(last.poc_reference);
+            const label = { replayed: 'Replay: all steps replayed',
+              healed: 'Replay: a renamed control healed',
+              needs_agent: 'Replay: the agent is needed',
+              failed: 'Replay: failed' }[rep.status] || `Replay: ${rep.status}`;
+            replayHtml = `<p><strong>${escapeHtml(label)}</strong> — recording ${escapeHtml(rep.recording || '')} · ${Number(rep.model_calls || 0)} model calls</p>
+              <ul>${(rep.steps || []).map((s) => `<li>Step ${Number(s.index) + 1}${s.target ? ` (${escapeHtml(s.target)})` : ''}: ${escapeHtml(s.status)}</li>`).join('')}</ul>
+              ${rep.fingerprint_changed ? '<p>The app changed since this recording was made (fingerprint differs) — the live page check is what decided each step.</p>' : ''}`;
+          }
+        } catch { replayHtml = ''; }
         const next = PHASES[PHASES.indexOf(r.phase) + 1];
         return `<article>
           <h4>${escapeHtml(r.target)}</h4>
@@ -175,6 +231,8 @@ export async function renderSecurityPage(bodyEl) {
           <ul>${findingsHtml}</ul>
           <div data-report-out="${escapeHtml(r.id)}" role="region" aria-label="Report output"></div>
           ${barrierHtml ? `<div data-barrier="${escapeHtml(r.id)}" role="region" aria-label="Access barrier for ${escapeHtml(r.target)}">${barrierHtml}</div>` : ''}
+          ${judgeHtml ? `<div data-judge="${escapeHtml(r.id)}" role="region" aria-label="Browser judge verdict for ${escapeHtml(r.target)}">${judgeHtml}</div>` : ''}
+          ${replayHtml ? `<div data-replay="${escapeHtml(r.id)}" role="region" aria-label="Browser replay report for ${escapeHtml(r.target)}">${replayHtml}</div>` : ''}
           <div data-downloads="${escapeHtml(r.id)}" role="region" aria-label="Downloads for ${escapeHtml(r.target)}">
             <button type="button" class="btn" data-show-downloads="${escapeHtml(r.id)}" aria-expanded="false" aria-label="Show downloads for ${escapeHtml(r.target)}">Show downloads</button>
             <div data-downloads-list="${escapeHtml(r.id)}" hidden></div>

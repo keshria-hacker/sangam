@@ -1,0 +1,902 @@
+/**
+ * Spreadsheet grid (P10-SHEET) — a real editable grid, no AI needed.
+ *
+ * Keyboard navigation, in-cell + formula-bar editing, copy/paste,
+ * fill handle + fill down/right, insert/delete rows and columns
+ * (formulas follow), column widths, number/currency/percent/date
+ * formats, multiple sheets, undo, CSV/Excel import. The model and
+ * formula engine live in spreadsheet_core.js (mirrors the backend).
+ * Every change serializes the workbook and hands it to onChange, so
+ * the existing artifact save/version/draft flow owns persistence.
+ */
+import { escapeHtml } from '../../shared/utils.js';
+import {
+  chartData, chartSvg, colToLetters, deleteCol, deleteRow,
+  evaluateWorkbook, fillRange, formatValue, insertCol, insertRow,
+  lettersToCol, makeRef, normalizeWorkbook, parseCsv, parseWorkbook,
+  replaceInSheet, rewriteFormula, rowHiddenByFilter, serializeWorkbook,
+  sortRange, valueToText,
+} from './spreadsheet_core.js';
+
+console.log('[Module] create/spreadsheet.js loaded');
+
+const RENDER_ROW_CAP = 300;
+const FORMAT_OPTIONS = [
+  ['general', 'General'], ['number', 'Number'], ['currency', 'Currency (₹)'],
+  ['percent', 'Percent'], ['date', 'Date'],
+];
+
+export function mountSpreadsheet(container, { content = '', readOnly = false,
+  onChange = () => {}, onImport = null } = {}) {
+  let wb;
+  try {
+    wb = parseWorkbook(content);
+  } catch {
+    wb = parseWorkbook('');
+  }
+  let sheetIdx = wb.active || 0;
+  let sel = { row: 1, col: 1 };       // active cell
+  let anchor = { row: 1, col: 1 };    // range anchor
+  let editing = null;                  // {row, col} while in-cell editing
+  let renderRows = RENDER_ROW_CAP;
+  const history = [];
+  let internalClip = null;             // {text, cells, fromRow, fromCol}
+  // The row filter is saved on the sheet (P12): sheet().filter.
+
+  const sheet = () => wb.sheets[sheetIdx];
+  const cellAt = (row, col) => sheet().cells[makeRef(row, col)] || { v: '' };
+  const range = () => ({
+    r1: Math.min(sel.row, anchor.row), r2: Math.max(sel.row, anchor.row),
+    c1: Math.min(sel.col, anchor.col), c2: Math.max(sel.col, anchor.col),
+  });
+
+  function commit(nextWb, { keepHistory = true } = {}) {
+    if (keepHistory) {
+      history.push(serializeWorkbook(wb));
+      if (history.length > 100) history.shift();
+    }
+    wb = normalizeWorkbook(nextWb);
+    sheetIdx = Math.min(sheetIdx, wb.sheets.length - 1);
+    wb.active = sheetIdx;
+    onChange(serializeWorkbook(wb));
+    render();
+  }
+
+  function setCell(row, col, raw, fmt) {
+    const next = JSON.parse(serializeWorkbook(wb));
+    const ref = makeRef(row, col);
+    const entry = { v: raw };
+    const keepFmt = fmt ?? next.sheets[sheetIdx].cells[ref]?.fmt;
+    if (keepFmt && keepFmt !== 'general') entry.fmt = keepFmt;
+    if (raw === '' && !entry.fmt) delete next.sheets[sheetIdx].cells[ref];
+    else next.sheets[sheetIdx].cells[ref] = entry;
+    next.sheets[sheetIdx].rows = Math.max(next.sheets[sheetIdx].rows, row);
+    next.sheets[sheetIdx].cols = Math.max(next.sheets[sheetIdx].cols, col);
+    commit(next);
+  }
+
+  // ------------------------------------------------------------ rendering
+  container.innerHTML = `
+    <div class="sheet-wrap">
+      <div class="sheet-toolbar" role="toolbar" aria-label="Spreadsheet tools">
+        <label class="settings-hint">Format
+          <select class="provider-key-input sheet-format" aria-label="Cell format">
+            ${FORMAT_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
+          </select>
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="insert-row">Insert row</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="delete-row">Delete row</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="insert-col">Insert column</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="delete-col">Delete column</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="fill-down" title="Copy the top cell down (Ctrl+D)">Fill down</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="fill-right" title="Copy the left cell right (Ctrl+R)">Fill right</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="undo" title="Undo (Ctrl+Z)">Undo</button>
+        <label class="btn-secondary btn-sm sheet-import-label">
+          Import CSV, Excel or ODS
+          <input type="file" class="sheet-import" accept=".csv,.tsv,.xlsx,.ods" hidden>
+        </label>
+      </div>
+      <div class="sheet-toolbar sheet-toolbar-2" role="toolbar" aria-label="Charts, sort and print">
+        <label class="settings-hint">Chart
+          <select class="provider-key-input sheet-chart-kind" aria-label="Chart kind">
+            <option value="bar">Bar chart</option>
+            <option value="line">Line chart</option>
+            <option value="pie">Pie chart</option>
+          </select>
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="add-chart"
+          title="Select labels and numbers first, then add the chart">Add chart from selection</button>
+        <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-chart-multi" checked> Compare all number columns</label>
+        <label class="settings-hint">Only columns
+          <input class="provider-key-input sheet-chart-cols" type="text" size="8"
+            aria-label="Only these columns in the chart, like B, D"
+            placeholder="e.g. B, D">
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="freeze"
+          title="Keep the rows above and columns left of the active cell on screen">Freeze here</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="unfreeze">Unfreeze</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="sort-asc"
+          title="Sort the selected rows by the active column">Sort A to Z</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="sort-desc">Sort Z to A</button>
+        <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-sort-header" checked> First row is a heading</label>
+        <label class="settings-hint">Show rows with
+          <input class="provider-key-input sheet-filter" type="text" size="10"
+            aria-label="Filter text for the active column" placeholder="filter text">
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="filter-apply">Filter</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="filter-clear">Show all rows</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="print-area"
+          title="Print and PDF then cover only the selected cells">Print only selection</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="print-area-add"
+          title="Add the selected cells as another print area">Add print area</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="print-area-clear">Clear print area</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="print">Print</button>
+      </div>
+      <div class="sheet-toolbar sheet-toolbar-3" role="toolbar" aria-label="Find and replace">
+        <label class="settings-hint">Find
+          <input class="provider-key-input sheet-find" type="text" size="14"
+            aria-label="Find text in this sheet" placeholder="find text">
+        </label>
+        <label class="settings-hint">Replace with
+          <input class="provider-key-input sheet-replace" type="text" size="14"
+            aria-label="Replacement text" placeholder="new text">
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="replace-all"
+          title="Replace in typed values only — formulas are not changed">Replace all</button>
+        <span class="settings-hint">Typed values only — formulas are not changed.</span>
+      </div>
+      <div class="sheet-formula-bar">
+        <span class="sheet-ref" aria-hidden="true">A1</span>
+        <label class="sheet-formula-label" for="">Formula</label>
+        <input class="provider-key-input sheet-formula" type="text" spellcheck="false"
+          aria-label="Formula bar — type a value or a formula like =SUM(B2:B5)"
+          placeholder="Type a value, or a formula like =SUM(B2:B5)">
+      </div>
+      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down, Ctrl+F finds text. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column, or only the columns you name in Only columns; a pie chart uses the last number column. The filter is saved with the sheet: filter one column, then another, and rows must match every filter. Print areas can be added one selection at a time.</p>
+      <div class="sheet-scroll">
+        <table class="sheet-grid" role="grid" aria-label="Spreadsheet grid"></table>
+      </div>
+      <div class="sheet-charts" aria-label="Charts"></div>
+      <div class="sheet-more" hidden>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="more-rows">Show more rows</button>
+      </div>
+      <div class="sheet-foot">
+        <div class="sheet-tabs" role="tablist" aria-label="Sheets"></div>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="add-sheet">Add sheet</button>
+        <span class="settings-hint sheet-status" role="status"></span>
+      </div>
+    </div>`;
+
+  const grid = container.querySelector('.sheet-grid');
+  const scrollEl = container.querySelector('.sheet-scroll');
+  const formulaInput = container.querySelector('.sheet-formula');
+  const refLabel = container.querySelector('.sheet-ref');
+  const formatSelect = container.querySelector('.sheet-format');
+  const statusEl = container.querySelector('.sheet-status');
+  const tabsEl = container.querySelector('.sheet-tabs');
+  if (readOnly) {
+    container.querySelectorAll('button, select, input').forEach((el) => { el.disabled = true; });
+  }
+
+  function render() {
+    const current = sheet();
+    const values = evaluateWorkbook(wb)[sheetIdx];
+    const { r1, r2, c1, c2 } = range();
+    const rowsShown = Math.min(current.rows, renderRows);
+    let html = '<thead><tr><th class="sheet-corner" aria-hidden="true"></th>';
+    for (let col = 1; col <= current.cols; col += 1) {
+      const letters = colToLetters(col);
+      const width = current.col_widths[letters] || 120;
+      const frozenCol = col <= (current.freeze_cols || 0);
+      let frozenLeft = 44;
+      for (let c = 1; c < col; c += 1) {
+        frozenLeft += current.col_widths[colToLetters(c)] || 120;
+      }
+      html += `<th class="sheet-colhead${col >= c1 && col <= c2 ? ' sheet-head-active' : ''}${frozenCol ? ' sheet-frozen' : ''}"
+        style="width:${width}px;min-width:${width}px${frozenCol ? `;left:${frozenLeft}px` : ''}" data-col="${col}">
+        <span>${letters}</span><span class="sheet-col-resize" data-resize="${col}"
+        title="Drag to change column width" aria-hidden="true"></span></th>`;
+    }
+    html += '</tr></thead><tbody>';
+    const freezeRows = current.freeze_rows || 0;
+    const freezeCols = current.freeze_cols || 0;
+    const colLeft = (col) => {
+      let left = 44;
+      for (let c = 1; c < col; c += 1) {
+        left += current.col_widths[colToLetters(c)] || 120;
+      }
+      return left;
+    };
+    const filter = current.filter || null;
+    const filterInput = container.querySelector('.sheet-filter');
+    if (filterInput && document.activeElement !== filterInput) {
+      // Show this column's own condition, if it has one.
+      filterInput.value = filter?.find((c) => c.col === sel.col)?.text || '';
+    }
+    let hiddenRows = 0;
+    for (let row = 1; row <= rowsShown; row += 1) {
+      if (filter && row > Math.max(1, freezeRows)
+        && rowHiddenByFilter(current, values, row)) {
+        hiddenRows += 1; continue;
+      }
+      const frozenRow = row <= freezeRows;
+      html += `<tr><th class="sheet-rowhead${row >= r1 && row <= r2 ? ' sheet-head-active' : ''}${frozenRow ? ' sheet-frozen' : ''}"
+        ${frozenRow ? `style="top:${31 + (row - 1) * 31}px"` : ''}
+        data-row="${row}">${row}</th>`;
+      for (let col = 1; col <= current.cols; col += 1) {
+        const ref = makeRef(row, col);
+        const cell = current.cells[ref];
+        const value = values[ref];
+        const text = cell ? formatValue(value, cell.fmt || 'general') : '';
+        const numeric = typeof value === 'number';
+        const isError = typeof value === 'string' && value.startsWith('#');
+        const selected = row >= r1 && row <= r2 && col >= c1 && col <= c2;
+        const active = row === sel.row && col === sel.col;
+        const frozen = row <= freezeRows || col <= freezeCols;
+        const frozenStyle = frozen
+          ? ` style="${row <= freezeRows ? `top:${31 + (row - 1) * 31}px;` : ''}${col <= freezeCols ? `left:${colLeft(col)}px;` : ''}"`
+          : '';
+        html += `<td class="sheet-cell${selected ? ' sheet-selected' : ''}${active ? ' sheet-active' : ''}${frozen ? ' sheet-frozen' : ''}"
+          role="gridcell" aria-selected="${active}" data-row="${row}" data-col="${col}"${frozenStyle}
+          tabindex="${active ? '0' : '-1'}">
+          <span class="sheet-cell-text${numeric ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}">${escapeHtml(text)}</span>
+          ${active && !readOnly ? '<span class="sheet-fill-handle" title="Drag to fill" aria-hidden="true"></span>' : ''}
+        </td>`;
+      }
+      html += '</tr>';
+    }
+    grid.innerHTML = `${html}</tbody>`;
+    container.querySelector('.sheet-more').hidden = current.rows <= rowsShown;
+
+    refLabel.textContent = makeRef(sel.row, sel.col);
+    if (document.activeElement !== formulaInput) {
+      formulaInput.value = cellAt(sel.row, sel.col).v || '';
+    }
+    formatSelect.value = cellAt(sel.row, sel.col).fmt || 'general';
+
+    // Status: honest summary of the selection.
+    const nums = [];
+    for (let row = r1; row <= r2; row += 1) {
+      for (let col = c1; col <= c2; col += 1) {
+        const v = values[makeRef(row, col)];
+        if (typeof v === 'number') nums.push(v);
+      }
+    }
+    statusEl.textContent = (nums.length
+      ? `Sum ${formatValue(nums.reduce((a, b) => a + b, 0), 'number')} · Average ${
+        formatValue(nums.reduce((a, b) => a + b, 0) / nums.length, 'number')} · ${nums.length} numbers`
+      : '')
+      + (filter ? `${nums.length ? ' · ' : ''}Saved filter (${
+        filter.map((c) => `${colToLetters(c.col)} has “${c.text}”`).join(', ')
+      }): ${hiddenRows} rows hidden` : '')
+      + (current.print_areas?.length
+        ? ` · Print area${current.print_areas.length > 1 ? 's' : ''} ${
+          current.print_areas.join(', ')}` : '')
+      + ((current.freeze_rows || current.freeze_cols)
+        ? ` · Frozen: ${current.freeze_rows} row(s), ${current.freeze_cols} column(s)` : '');
+
+    const chartsEl = container.querySelector('.sheet-charts');
+    chartsEl.innerHTML = (current.charts || []).map((chart) => {
+      let svg = ''; let seriesNote = '';
+      try {
+        const data = chartData(wb, sheetIdx, chart);
+        svg = chartSvg(data);
+        if (data.series.length > 1) {
+          seriesNote = ` · comparing ${data.series.map((x) => x.name).join(', ')}`;
+        }
+      } catch { svg = ''; }
+      return `<figure class="sheet-chart">${svg}
+        <figcaption><span class="settings-hint">${escapeHtml(chart.kind)} chart · ${escapeHtml(chart.range)}${escapeHtml(seriesNote)}</span>
+        ${readOnly ? '' : `<button type="button" class="btn-secondary btn-sm" data-chart-delete="${escapeHtml(chart.id)}">Remove chart</button>`}
+        </figcaption></figure>`;
+    }).join('');
+
+    tabsEl.innerHTML = wb.sheets.map((s, i) => `
+      <button type="button" role="tab" class="sheet-tab${i === sheetIdx ? ' active' : ''}"
+        aria-selected="${i === sheetIdx}" data-sheet-tab="${i}"
+        title="Double-click to rename">${escapeHtml(s.name)}</button>`).join('')
+      + (wb.sheets.length > 1 && !readOnly
+        ? '<button type="button" class="btn-secondary btn-sm" data-sheet-act="delete-sheet">Delete sheet</button>' : '');
+  }
+
+  function focusCell() {
+    grid.querySelector(`td[data-row="${sel.row}"][data-col="${sel.col}"]`)?.focus();
+  }
+
+  function move(row, col, extend = false) {
+    sel = {
+      row: Math.max(1, Math.min(sheet().rows, row)),
+      col: Math.max(1, Math.min(sheet().cols, col)),
+    };
+    if (!extend) anchor = { ...sel };
+    if (sel.row > renderRows) renderRows = sel.row + 50;
+    render();
+    focusCell();
+  }
+
+  // -------------------------------------------------------------- editing
+  function startEdit(row, col, initial = null) {
+    if (readOnly) return;
+    editing = { row, col };
+    const td = grid.querySelector(`td[data-row="${row}"][data-col="${col}"]`);
+    if (!td) return;
+    const input = document.createElement('input');
+    input.className = 'sheet-cell-editor';
+    input.value = initial ?? (cellAt(row, col).v || '');
+    input.setAttribute('aria-label', `Edit cell ${makeRef(row, col)}`);
+    td.replaceChildren(input);
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    formulaInput.value = input.value;
+    input.addEventListener('input', () => { formulaInput.value = input.value; });
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') { finishEdit(input.value); move(sel.row + 1, sel.col); }
+      else if (event.key === 'Tab') {
+        event.preventDefault();
+        finishEdit(input.value);
+        move(sel.row, sel.col + (event.shiftKey ? -1 : 1));
+      } else if (event.key === 'Escape') { editing = null; render(); focusCell(); }
+    });
+    input.addEventListener('blur', () => {
+      if (editing) finishEdit(input.value);
+    });
+  }
+
+  function finishEdit(raw) {
+    if (!editing) return;
+    const { row, col } = editing;
+    editing = null;
+    if (raw !== (cellAt(row, col).v || '')) setCell(row, col, raw);
+    else render();
+  }
+
+  formulaInput.addEventListener('keydown', (event) => {
+    if (readOnly) return;
+    if (event.key === 'Enter') {
+      setCell(sel.row, sel.col, formulaInput.value);
+      move(sel.row + 1, sel.col);
+    } else if (event.key === 'Escape') {
+      formulaInput.value = cellAt(sel.row, sel.col).v || '';
+      focusCell();
+    }
+  });
+
+  formatSelect.addEventListener('change', () => {
+    if (readOnly) return;
+    const { r1, r2, c1, c2 } = range();
+    const next = JSON.parse(serializeWorkbook(wb));
+    for (let row = r1; row <= r2; row += 1) {
+      for (let col = c1; col <= c2; col += 1) {
+        const ref = makeRef(row, col);
+        const cell = next.sheets[sheetIdx].cells[ref] || { v: '' };
+        if (formatSelect.value === 'general') delete cell.fmt;
+        else cell.fmt = formatSelect.value;
+        if (cell.v === '' && !cell.fmt) delete next.sheets[sheetIdx].cells[ref];
+        else next.sheets[sheetIdx].cells[ref] = cell;
+      }
+    }
+    commit(next);
+    focusCell();
+  });
+
+  // ----------------------------------------------------------- grid input
+  grid.addEventListener('click', (event) => {
+    const td = event.target.closest('td.sheet-cell');
+    if (td) {
+      sel = { row: Number(td.dataset.row), col: Number(td.dataset.col) };
+      if (!event.shiftKey) anchor = { ...sel };
+      render();
+      focusCell();
+      return;
+    }
+    const colHead = event.target.closest('th.sheet-colhead');
+    if (colHead) {
+      const col = Number(colHead.dataset.col);
+      anchor = { row: 1, col };
+      sel = { row: sheet().rows, col };
+      render();
+      return;
+    }
+    const rowHead = event.target.closest('th.sheet-rowhead');
+    if (rowHead) {
+      const row = Number(rowHead.dataset.row);
+      anchor = { row, col: 1 };
+      sel = { row, col: sheet().cols };
+      render();
+    }
+  });
+  grid.addEventListener('dblclick', (event) => {
+    const td = event.target.closest('td.sheet-cell');
+    if (td) startEdit(Number(td.dataset.row), Number(td.dataset.col));
+  });
+
+  grid.addEventListener('keydown', (event) => {
+    if (editing) return;
+    const key = event.key;
+    const mod = event.ctrlKey || event.metaKey;
+    if (mod && key.toLowerCase() === 'f') {
+      event.preventDefault();
+      container.querySelector('.sheet-find')?.focus();
+      return;
+    }
+    if (mod && key.toLowerCase() === 'z') { event.preventDefault(); undo(); return; }
+    if (mod && key.toLowerCase() === 'd') { event.preventDefault(); fillDown(); return; }
+    if (mod && key.toLowerCase() === 'r') { event.preventDefault(); fillRight(); return; }
+    if (mod && key.toLowerCase() === 'c') { copySelection(); return; }
+    if (mod && key.toLowerCase() === 'x') { copySelection(); clearSelection(); return; }
+    // Paste arrives through the paste event below.
+    if (key === 'ArrowDown') { event.preventDefault(); move(sel.row + 1, sel.col, event.shiftKey); }
+    else if (key === 'ArrowUp') { event.preventDefault(); move(sel.row - 1, sel.col, event.shiftKey); }
+    else if (key === 'ArrowRight') { event.preventDefault(); move(sel.row, sel.col + 1, event.shiftKey); }
+    else if (key === 'ArrowLeft') { event.preventDefault(); move(sel.row, sel.col - 1, event.shiftKey); }
+    else if (key === 'Tab') {
+      event.preventDefault();
+      move(sel.row, sel.col + (event.shiftKey ? -1 : 1));
+    } else if (key === 'Enter' || key === 'F2') {
+      event.preventDefault();
+      startEdit(sel.row, sel.col);
+    } else if ((key === 'Delete' || key === 'Backspace') && !readOnly) {
+      event.preventDefault();
+      clearSelection();
+    } else if (key === 'Home') { event.preventDefault(); move(sel.row, 1); }
+    else if (key === 'End') { event.preventDefault(); move(sel.row, sheet().cols); }
+    else if (key.length === 1 && !mod && !event.altKey && !readOnly) {
+      event.preventDefault();
+      startEdit(sel.row, sel.col, key);
+    }
+  });
+
+  function clearSelection() {
+    if (readOnly) return;
+    const { r1, r2, c1, c2 } = range();
+    const next = JSON.parse(serializeWorkbook(wb));
+    for (let row = r1; row <= r2; row += 1) {
+      for (let col = c1; col <= c2; col += 1) {
+        delete next.sheets[sheetIdx].cells[makeRef(row, col)];
+      }
+    }
+    commit(next);
+    focusCell();
+  }
+
+  function selectionText() {
+    const values = evaluateWorkbook(wb)[sheetIdx];
+    const { r1, r2, c1, c2 } = range();
+    const lines = [];
+    for (let row = r1; row <= r2; row += 1) {
+      const cells = [];
+      for (let col = c1; col <= c2; col += 1) {
+        cells.push(valueToText(values[makeRef(row, col)]));
+      }
+      lines.push(cells.join('\t'));
+    }
+    return lines.join('\n');
+  }
+
+  function copySelection() {
+    const { r1, r2, c1, c2 } = range();
+    const cells = [];
+    for (let row = r1; row <= r2; row += 1) {
+      const line = [];
+      for (let col = c1; col <= c2; col += 1) line.push({ ...cellAt(row, col) });
+      cells.push(line);
+    }
+    internalClip = { text: selectionText(), cells, fromRow: r1, fromCol: c1 };
+    // Internal paste always works; say so when the system clipboard
+    // is unavailable (plain-HTTP LAN) or refuses, instead of leaving
+    // the user to paste stale text into another app.
+    if (!navigator.clipboard) {
+      statusEl.textContent = 'Copied inside Sangam — this browser cannot reach the system clipboard here, but paste inside Sangam still works.';
+    } else {
+      navigator.clipboard.writeText(internalClip.text).catch(() => {
+        statusEl.textContent = 'Copied inside Sangam — the system clipboard refused, but paste inside Sangam still works.';
+      });
+    }
+  }
+
+  grid.addEventListener('paste', (event) => {
+    if (readOnly || editing) return;
+    const text = event.clipboardData?.getData('text') || '';
+    if (!text) return;
+    event.preventDefault();
+    pasteText(text);
+  });
+
+  function pasteText(text) {
+    const next = JSON.parse(serializeWorkbook(wb));
+    const target = next.sheets[sheetIdx];
+    if (internalClip && text === internalClip.text) {
+      // Copied inside Sangam: formulas adjust like a fill.
+      internalClip.cells.forEach((line, dr) => line.forEach((cell, dc) => {
+        const row = sel.row + dr;
+        const col = sel.col + dc;
+        const raw = rewriteFormula(cell.v || '', (ref) => {
+          const m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/.exec(ref);
+          const newCol = m[1] ? lettersToCol(m[2]) : lettersToCol(m[2]) + (sel.col - internalClip.fromCol);
+          const newRow = m[3] ? Number(m[4]) : Number(m[4]) + (sel.row - internalClip.fromRow);
+          return newRow < 1 || newCol < 1 ? '#REF!' : `${m[1]}${colToLetters(newCol)}${m[3]}${newRow}`;
+        });
+        const entry = { v: raw };
+        if (cell.fmt) entry.fmt = cell.fmt;
+        if (raw === '' && !entry.fmt) delete target.cells[makeRef(row, col)];
+        else target.cells[makeRef(row, col)] = entry;
+        target.rows = Math.max(target.rows, row);
+        target.cols = Math.max(target.cols, col);
+      }));
+    } else {
+      const rows = text.includes('\t') || text.includes('\n')
+        ? text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').map((l) => l.split('\t'))
+        : parseCsv(text);
+      rows.forEach((line, dr) => line.forEach((value, dc) => {
+        const row = sel.row + dr;
+        const col = sel.col + dc;
+        if (value === '') delete target.cells[makeRef(row, col)];
+        else target.cells[makeRef(row, col)] = { v: value };
+        target.rows = Math.max(target.rows, row);
+        target.cols = Math.max(target.cols, col);
+      }));
+    }
+    commit(next);
+    focusCell();
+  }
+
+  // -------------------------------------------------------- fill + resize
+  function fillDown() {
+    if (readOnly) return;
+    const { r1, r2, c1, c2 } = range();
+    let next = wb;
+    for (let col = c1; col <= c2; col += 1) {
+      next = fillRange(next, sheetIdx, makeRef(r1, col),
+        `${makeRef(r1, col)}:${makeRef(Math.max(r2, r1 + 1), col)}`);
+    }
+    commit(next);
+    focusCell();
+  }
+
+  function fillRight() {
+    if (readOnly) return;
+    const { r1, r2, c1, c2 } = range();
+    let next = wb;
+    for (let row = r1; row <= r2; row += 1) {
+      next = fillRange(next, sheetIdx, makeRef(row, c1),
+        `${makeRef(row, c1)}:${makeRef(row, Math.max(c2, c1 + 1))}`);
+    }
+    commit(next);
+    focusCell();
+  }
+
+  grid.addEventListener('pointerdown', (event) => {
+    const handle = event.target.closest('.sheet-fill-handle');
+    const resize = event.target.closest('.sheet-col-resize');
+    if (resize && !readOnly) {
+      event.preventDefault();
+      const col = Number(resize.dataset.resize);
+      const startX = event.clientX;
+      const startWidth = sheet().col_widths[colToLetters(col)] || 120;
+      const onMove = (e) => {
+        const width = Math.max(48, Math.min(480, startWidth + e.clientX - startX));
+        const th = grid.querySelector(`th[data-col="${col}"]`);
+        if (th) { th.style.width = `${width}px`; th.style.minWidth = `${width}px`; }
+        resize.dataset.width = String(width);
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        const next = JSON.parse(serializeWorkbook(wb));
+        next.sheets[sheetIdx].col_widths[colToLetters(col)] =
+          Math.round(Number(resize.dataset.width || startWidth));
+        commit(next);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      return;
+    }
+    if (!handle || readOnly) return;
+    event.preventDefault();
+    const source = { ...sel };
+    const onMove = (e) => {
+      const td = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('td.sheet-cell');
+      if (!td) return;
+      anchor = { ...source };
+      sel = { row: Number(td.dataset.row), col: Number(td.dataset.col) };
+      render();
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      const { r1, r2, c1, c2 } = range();
+      if (r1 === r2 && c1 === c2) { render(); return; }
+      // Fill from the source cell across the dragged range.
+      const fromRow = Math.min(source.row, r1) === source.row ? source.row : r2;
+      const fromCol = Math.min(source.col, c1) === source.col ? source.col : c2;
+      commit(fillRange(wb, sheetIdx, makeRef(fromRow, fromCol),
+        `${makeRef(r1, c1)}:${makeRef(r2, c2)}`));
+      focusCell();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+
+  function undo() {
+    if (readOnly || !history.length) return;
+    wb = parseWorkbook(history.pop());
+    sheetIdx = Math.min(sheetIdx, wb.sheets.length - 1);
+    onChange(serializeWorkbook(wb));
+    render();
+    focusCell();
+  }
+
+  // ------------------------------------------------- charts/sort/print
+  function addChart() {
+    const { r1, r2, c1, c2 } = range();
+    if (r2 - r1 < 1) {
+      statusEl.textContent = 'Select the labels and numbers first (at least two rows), then add the chart.';
+      return;
+    }
+    const kind = container.querySelector('.sheet-chart-kind').value;
+    const next = JSON.parse(serializeWorkbook(wb));
+    const charts = next.sheets[sheetIdx].charts || [];
+    if (charts.length >= 12) {
+      statusEl.textContent = 'This sheet already has 12 charts — remove one first.';
+      return;
+    }
+    const compareAll = container.querySelector('.sheet-chart-multi')?.checked;
+    const chart = { id: `chart${Date.now().toString(36)}`, kind, title: '',
+      range: `${makeRef(r1, c1)}:${makeRef(r2, c2)}` };
+    const onlyText = container.querySelector('.sheet-chart-cols')?.value.trim();
+    if (onlyText && kind !== 'pie') {
+      // "B, D" — compare exactly those columns of the selection.
+      const picked = onlyText.split(/[\s,]+/).filter(Boolean)
+        .map((letters) => (/^[A-Za-z]{1,3}$/.test(letters)
+          ? lettersToCol(letters) : NaN));
+      if (picked.some((col) => !(col > c1 && col <= c2))) {
+        statusEl.textContent = `Only columns must name columns inside `
+          + `the selection, after the labels — like ${colToLetters(c1 + 1)}, `
+          + `${colToLetters(Math.min(c2, c1 + 2))}.`;
+        return;
+      }
+      chart.cols = [...new Set(picked)];
+      if (chart.cols.length > 1) chart.multi = true;
+    } else if (compareAll && kind !== 'pie' && c2 - c1 >= 2) {
+      chart.multi = true;
+    }
+    charts.push(chart);
+    next.sheets[sheetIdx].charts = charts;
+    commit(next);
+  }
+
+  function printSheet() {
+    const current = sheet();
+    const values = evaluateWorkbook(wb)[sheetIdx];
+    const refs = Object.keys(current.cells);
+    const usedRow = refs.length
+      ? Math.max(...refs.map((r) => Number(r.replace(/^[A-Z]+/, '')))) : 1;
+    const usedCol = refs.length
+      ? Math.max(...refs.map((r) => lettersToCol(r.replace(/[0-9]+$/, '')))) : 1;
+    // Every saved print area prints as its own table (P13); with no
+    // area, the whole used sheet prints, as before.
+    const areas = (current.print_areas?.length ? current.print_areas
+      : [`A1:${makeRef(usedRow, usedCol)}`]).map((area) => {
+      const [a, b] = area.split(':');
+      return {
+        r1: Number(a.replace(/^[A-Z]+/, '')),
+        c1: lettersToCol(a.replace(/[0-9]+$/, '')),
+        r2: Number((b || a).replace(/^[A-Z]+/, '')),
+        c2: lettersToCol((b || a).replace(/[0-9]+$/, '')),
+      };
+    });
+    const cells = areas.reduce(
+      (n, a) => n + (a.r2 - a.r1 + 1) * (a.c2 - a.c1 + 1), 0);
+    if (cells > 250000) {
+      // One far-corner cell must not build a million-cell print page
+      // (same cap as the backend rectangle exports).
+      statusEl.textContent = 'This sheet spans too wide an area to '
+        + 'print in one page — export as Excel instead.';
+      return;
+    }
+    const tables = areas.map(({ r1, c1, r2, c2 }) => {
+      let table = '<table><thead><tr>';
+      for (let col = c1; col <= c2; col += 1) {
+        const ref = makeRef(r1, col);
+        table += `<th>${escapeHtml(formatValue(values[ref],
+          current.cells[ref]?.fmt || 'general'))}</th>`;
+      }
+      table += '</tr></thead><tbody>';
+      for (let row = r1 + 1; row <= r2; row += 1) {
+        if (rowHiddenByFilter(current, values, row)) continue;
+        table += '<tr>';
+        for (let col = c1; col <= c2; col += 1) {
+          const ref = makeRef(row, col);
+          const numeric = typeof values[ref] === 'number';
+          table += `<td${numeric ? ' class="num"' : ''}>${escapeHtml(
+            formatValue(values[ref], current.cells[ref]?.fmt || 'general'))}</td>`;
+        }
+        table += '</tr>';
+      }
+      return `${table}</tbody></table>`;
+    }).join('');
+    const charts = (current.charts || []).map((chart) => {
+      try { return chartSvg(chartData(wb, sheetIdx, chart)); }
+      catch { return ''; }
+    }).join('');
+    const win = window.open('', '_blank');
+    if (!win) {
+      statusEl.textContent = 'The print window was blocked — allow pop-ups for Sangam, or Export as PDF.';
+      return;
+    }
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">
+      <title>${escapeHtml(current.name)}</title><style>
+      body{font-family:system-ui,sans-serif;color:#262019;margin:24px}
+      h1{font-size:18px} table{border-collapse:collapse;width:100%;page-break-after:always}
+      table:last-of-type{page-break-after:auto}
+      th,td{border:1px solid #CBBFA5;padding:5px 8px;text-align:left;font-size:13px}
+      th{background:#F3EDE0} td.num{text-align:right}
+      thead{display:table-header-group} figure{margin:18px 0}
+      @page{margin:14mm} @media print{body{margin:0}}
+      </style></head><body><h1>${escapeHtml(current.name)}</h1>${tables}${charts}
+      <script>window.onload=()=>window.print()<\/script></body></html>`);
+    win.document.close();
+  }
+
+  // -------------------------------------------------------------- toolbar
+  container.addEventListener('click', (event) => {
+    const chartDelete = event.target.closest('[data-chart-delete]');
+    if (chartDelete && !readOnly) {
+      const next = JSON.parse(serializeWorkbook(wb));
+      next.sheets[sheetIdx].charts = (next.sheets[sheetIdx].charts || [])
+        .filter((c) => c.id !== chartDelete.dataset.chartDelete);
+      commit(next);
+      return;
+    }
+    const tab = event.target.closest('[data-sheet-tab]');
+    if (tab) {
+      sheetIdx = Number(tab.dataset.sheetTab);
+      wb.active = sheetIdx;
+      sel = { row: 1, col: 1 };
+      anchor = { ...sel };
+      render();
+      return;
+    }
+    const btn = event.target.closest('[data-sheet-act]');
+    if (!btn || readOnly) return;
+    const act = btn.dataset.sheetAct;
+    if (act === 'insert-row') commit(insertRow(wb, sheetIdx, sel.row));
+    else if (act === 'delete-row') commit(deleteRow(wb, sheetIdx, sel.row));
+    else if (act === 'insert-col') commit(insertCol(wb, sheetIdx, sel.col));
+    else if (act === 'delete-col') commit(deleteCol(wb, sheetIdx, sel.col));
+    else if (act === 'add-chart') { addChart(); return; }
+    else if (act === 'freeze') {
+      const next = JSON.parse(serializeWorkbook(wb));
+      next.sheets[sheetIdx].freeze_rows = sel.row - 1;
+      next.sheets[sheetIdx].freeze_cols = sel.col - 1;
+      commit(next);
+    } else if (act === 'unfreeze') {
+      const next = JSON.parse(serializeWorkbook(wb));
+      next.sheets[sheetIdx].freeze_rows = 0;
+      next.sheets[sheetIdx].freeze_cols = 0;
+      commit(next);
+    } else if (act === 'sort-asc' || act === 'sort-desc') {
+      const { r1, r2, c1, c2 } = range();
+      const hasHeader = container.querySelector('.sheet-sort-header').checked;
+      try {
+        commit(sortRange(wb, sheetIdx,
+          `${makeRef(r1, c1)}:${makeRef(r2, c2)}`, sel.col,
+          { descending: act === 'sort-desc', hasHeader }));
+      } catch (err) { statusEl.textContent = err.message; return; }
+    } else if (act === 'filter-apply') {
+      // Add/replace this column's condition; other columns' filters
+      // stay, and a row must match every one (P13). Empty text
+      // removes this column's condition.
+      const text = container.querySelector('.sheet-filter').value.trim();
+      const next = JSON.parse(serializeWorkbook(wb));
+      const kept = (next.sheets[sheetIdx].filter || [])
+        .filter((c) => c.col !== sel.col);
+      if (text) kept.push({ col: sel.col, text });
+      next.sheets[sheetIdx].filter = kept.length ? kept : null;
+      commit(next);
+      return;
+    } else if (act === 'filter-clear') {
+      const next = JSON.parse(serializeWorkbook(wb));
+      next.sheets[sheetIdx].filter = null;
+      commit(next);
+      return;
+    } else if (act === 'print-area' || act === 'print-area-add') {
+      const { r1, r2, c1, c2 } = range();
+      const area = `${makeRef(r1, c1)}:${makeRef(r2, c2)}`;
+      const next = JSON.parse(serializeWorkbook(wb));
+      const areas = act === 'print-area-add'
+        ? [...(next.sheets[sheetIdx].print_areas || []), area] : [area];
+      next.sheets[sheetIdx].print_areas = [...new Set(areas)].slice(0, 8);
+      commit(next);
+      return;
+    } else if (act === 'print-area-clear') {
+      const next = JSON.parse(serializeWorkbook(wb));
+      next.sheets[sheetIdx].print_areas = [];
+      commit(next);
+      return;
+    } else if (act === 'replace-all') {
+      const find = container.querySelector('.sheet-find').value;
+      const replacement = container.querySelector('.sheet-replace').value;
+      if (!find.trim()) {
+        statusEl.textContent = 'Type the text to find first.';
+        return;
+      }
+      const [next, changed] = replaceInSheet(wb, sheetIdx, find, replacement);
+      if (changed) commit(next);
+      statusEl.textContent = changed
+        ? `Replaced in ${changed} cell${changed === 1 ? '' : 's'}. `
+          + 'Formulas were not changed.'
+        : `No typed cell contains “${find}” — formulas are not searched.`;
+      return;
+    } else if (act === 'print') { printSheet(); return; }
+    else if (act === 'fill-down') { fillDown(); return; }
+    else if (act === 'fill-right') { fillRight(); return; }
+    else if (act === 'undo') { undo(); return; }
+    else if (act === 'more-rows') { renderRows += RENDER_ROW_CAP; render(); return; }
+    else if (act === 'add-sheet') {
+      const next = JSON.parse(serializeWorkbook(wb));
+      next.sheets.push({
+        name: `Sheet${next.sheets.length + 1}`, cells: {}, col_widths: {},
+        rows: 50, cols: 12,
+      });
+      sheetIdx = next.sheets.length - 1;
+      sel = { row: 1, col: 1 };
+      anchor = { ...sel };
+      commit(next);
+      return;
+    } else if (act === 'delete-sheet') {
+      if (wb.sheets.length <= 1) return;
+      const next = JSON.parse(serializeWorkbook(wb));
+      next.sheets.splice(sheetIdx, 1);
+      sheetIdx = Math.max(0, sheetIdx - 1);
+      commit(next);
+      return;
+    } else return;
+    focusCell();
+  });
+
+  tabsEl.addEventListener('dblclick', (event) => {
+    const tab = event.target.closest('[data-sheet-tab]');
+    if (!tab || readOnly) return;
+    const idx = Number(tab.dataset.sheetTab);
+    const input = document.createElement('input');
+    input.className = 'sheet-tab-rename';
+    input.value = wb.sheets[idx].name;
+    input.setAttribute('aria-label', 'Sheet name');
+    tab.replaceChildren(input);
+    input.focus();
+    input.select();
+    const done = (save) => {
+      if (save && input.value.trim()) {
+        const next = JSON.parse(serializeWorkbook(wb));
+        next.sheets[idx].name = input.value.trim().slice(0, 31);
+        commit(next);
+      } else render();
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') done(true);
+      if (e.key === 'Escape') done(false);
+    });
+    input.addEventListener('blur', () => done(true));
+  });
+
+  container.querySelector('.sheet-import').addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || readOnly) return;
+    if (onImport) { await onImport(file); return; }
+    // No host handler: CSV can still come in locally.
+    if (/\.csv$|\.tsv$|\.txt$/i.test(file.name)) {
+      commit(parseWorkbook(await file.text()));
+    }
+  });
+
+  render();
+  return {
+    getContent: () => serializeWorkbook(wb),
+    focus: focusCell,
+    scrollEl,
+  };
+}

@@ -8,7 +8,7 @@
  * the object form showToast({ message }).
  */
 import { apiFetch } from '../../shared/http.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { showToast } from '../../shared/toast.js';
 
@@ -136,7 +136,7 @@ async function loadNotebooks(bodyEl) {
   const box = el(bodyEl, 'nbList');
   if (!box?.isConnected) return;
   const isCurrent = beginRead(box);
-  box.innerHTML = '<p class="settings-hint">Loading notebooks…</p>';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading notebooks…</p>';
   try {
     const data = await (await apiFetch('/notebooks')).json();
     if (!isCurrent()) return;
@@ -149,9 +149,10 @@ async function loadNotebooks(bodyEl) {
       <div class="nb-row">
         <strong>${escapeHtml(n.name)}</strong>
         <span class="settings-hint">${escapeHtml(n.description || '')}</span>
-        <button class="btn-secondary btn-sm" data-nb-open="${escapeHtml(n.id)}">Open</button>
-        <button class="icon-btn" data-nb-del="${escapeHtml(n.id)}" title="Delete notebook" aria-label="Delete notebook"><i class="fa-solid fa-trash"></i></button>
+        <button class="btn-secondary btn-sm" data-nb-open="${escapeHtml(n.id)}" data-nb-action aria-label="Open notebook ${escapeHtml(n.name)}">Open</button>
+        <button class="icon-btn" data-nb-del="${escapeHtml(n.id)}" data-nb-action title="Delete notebook ${escapeHtml(n.name)}" aria-label="Delete notebook ${escapeHtml(n.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`).join('');
+    syncRovingTabStops(box, '[data-nb-action]');
     box.querySelectorAll('[data-nb-open]').forEach((btn) => {
       btn.addEventListener('click', () => openNotebook(bodyEl, btn.dataset.nbOpen));
     });
@@ -186,7 +187,11 @@ async function loadNotebooks(bodyEl) {
       });
     });
   } catch {
-    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
+    if (isCurrent()) {
+      box.innerHTML = `<p class="settings-hint" role="alert">Notebooks could not be loaded just now.
+        <button type="button" class="btn-secondary btn-sm" data-nb-retry>Try again</button></p>`;
+      box.querySelector('[data-nb-retry]')?.addEventListener('click', () => loadNotebooks(bodyEl));
+    }
   }
 }
 
@@ -257,6 +262,7 @@ async function openNotebook(bodyEl, nbId) {
           <input type="text" id="nbRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about this notebook…" aria-label="Notebook retrieve query">
           <button class="btn-secondary" id="nbRetrieveBtn">Retrieve</button>
         </div>
+        <label class="settings-hint"><input type="checkbox" id="nbStructuralToggle"> Structural context (parents, children, backlinks)</label>
         <div id="nbRetrieveResults" class="kn-mem-list"></div>
       </section>
       <section>
@@ -285,6 +291,12 @@ async function openNotebook(bodyEl, nbId) {
           <input type="text" id="nbTransformPrompt" class="provider-key-input flex-1" placeholder="Prompt, e.g. Summarize the key insights" aria-label="Transform prompt">
           <button class="btn-secondary" id="nbTransformBtn">Run transform</button>
         </div>
+        <div class="kn-mem-controls">
+          <strong>Built-in transforms</strong>
+          <span class="settings-hint">Summarise, timeline, FAQ, key claims, study guide, flashcards, quiz, briefing, mind map, data table — one click runs one and saves the result as a note.</span>
+          <button class="btn-secondary btn-sm" id="nbSeedLibraryBtn">Seed built-ins</button>
+        </div>
+        <div id="nbTransformLibrary" class="kn-mem-list"></div>
         <div id="nbTransforms" class="kn-mem-list"></div>
       </section>
     </div>`;
@@ -307,7 +319,8 @@ async function openNotebook(bodyEl, nbId) {
   panel.querySelector('#nbNoteBtn').addEventListener('click', () => addNote(bodyEl, panel, nbId, path));
   panel.querySelector('#nbFromChatBtn').addEventListener('click', () => noteFromChat(bodyEl, panel, nbId, path));
   panel.querySelector('#nbTransformBtn').addEventListener('click', () => runTransform(bodyEl, panel, nbId, path));
-  await Promise.all([loadSources(bodyEl, panel, nbId, path), loadNotes(panel, path), loadTransforms(panel, path)]);
+  panel.querySelector('#nbSeedLibraryBtn').addEventListener('click', () => seedTransformLibrary(panel, path));
+  await Promise.all([loadSources(bodyEl, panel, nbId, path), loadNotes(panel, path), loadTransforms(panel, path), loadTransformLibrary(panel, path)]);
 }
 
 async function loadSources(bodyEl, panel, id, path) {
@@ -369,16 +382,20 @@ async function retrieveNotebook(panel, path) {
   if (!q) { box.innerHTML = '<p class="settings-hint">Type a question first.</p>'; return; }
   box.innerHTML = '<p class="settings-hint">Retrieving…</p>';
   try {
-    const data = await (await apiFetch(`${path}/retrieve?q=${encodeURIComponent(q)}`)).json();
+    const structural = el(panel, 'nbStructuralToggle')?.checked;
+    const data = await (await apiFetch(`${path}/retrieve?q=${encodeURIComponent(q)}${structural ? '&structural=true' : ''}`)).json();
     if (!isCurrent()) return;
     const entries = data.context || [];
     if (!entries.length) {
       box.innerHTML = '<p class="settings-hint">Nothing in this notebook matches (excluded sources are skipped).</p>';
       return;
     }
-    box.innerHTML = entries.map((e) => `
+    const summary = data.structural?.enabled
+      ? `<p class="settings-hint" id="nbStructuralSummary">Structural context added: ${data.structural.added} note(s) via links (seeds: ${escapeHtml((data.structural.seeds || []).join(', ') || 'none')})</p>`
+      : '';
+    box.innerHTML = summary + entries.map((e) => `
       <div class="nb-row">
-        <span class="kn-chip">${escapeHtml(e.kind)} · ${escapeHtml(e.mode)}</span>
+        <span class="kn-chip">${e.origin === 'structural' ? `structural · ${escapeHtml(e.relation || '')}` : `${escapeHtml(e.kind)} · ${escapeHtml(e.mode)}`}</span>
         <span class="kn-mem-content">${e.text ? escapeHtml(e.text.slice(0, 400)) : escapeHtml(e.note || e.ref || '')}</span>
       </div>`).join('');
   } catch {
@@ -398,13 +415,17 @@ async function loadNotes(panel, path) {
       <div class="nb-row">
         <strong>${escapeHtml(n.title)}</strong>
         <span class="kn-mem-content">${escapeHtml((n.content || '').slice(0, 120))}</span>
-        <button class="btn-secondary btn-sm" data-nb-note-view="${escapeHtml(n.id)}">View</button>
+        <button class="btn-secondary btn-sm" data-nb-note-view="${escapeHtml(n.id)}" aria-label="View note ${escapeHtml(n.title)}">View</button>
       </div>`).join('') : '<p class="settings-hint">No notes yet.</p>';
     box.querySelectorAll('[data-nb-note-view]').forEach((btn) => {
       btn.addEventListener('click', () => viewNote(panel, path, btn.dataset.nbNoteView));
     });
   } catch {
-    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load notes.</p>';
+    if (isCurrent()) {
+      box.innerHTML = `<p class="settings-hint" role="alert">Notes could not be loaded just now.
+        <button type="button" class="btn-secondary btn-sm" data-nb-notes-retry>Try again</button></p>`;
+      box.querySelector('[data-nb-notes-retry]')?.addEventListener('click', () => loadNotes(panel, path));
+    }
   }
 }
 
@@ -443,7 +464,128 @@ async function viewNote(panel, path, noteId) {
           <strong>Backlinks (${links.length})</strong>
           ${links.length ? `<ul>${links.map((b) => `<li>${escapeHtml(b.title)}</li>`).join('')}</ul>` : '<p class="settings-hint">No notes link here yet.</p>'}
         </div>
+        <div class="kn-mem-controls">
+          <button class="btn-secondary btn-sm" id="nbAttachNoteBtn">Attach to chat</button>
+        </div>
+        <div id="nbRewriteBox">
+          <strong>AI rewrite</strong>
+          <p class="settings-hint">Select part of the note above to rewrite only that, or rewrite the whole note. Preview first — nothing changes until you apply.</p>
+          <div class="kn-mem-controls">
+            <select id="nbRewriteStyle" class="provider-key-input" aria-label="Rewrite style">
+              <option value="clearer">Clearer</option>
+              <option value="shorter">Shorter</option>
+              <option value="formal">Formal</option>
+              <option value="friendly">Friendly</option>
+              <option value="fix">Fix grammar</option>
+            </select>
+            <input type="text" id="nbRewriteInstruction" class="provider-key-input flex-1" placeholder="Extra instruction (optional)" aria-label="Extra rewrite instruction" maxlength="500">
+            <button class="btn-secondary btn-sm" id="nbRewriteBtn">Rewrite</button>
+          </div>
+          <div id="nbRewriteResult"></div>
+        </div>
+        <div id="nbRenameBox">
+          <strong>Rename note</strong>
+          <div class="kn-mem-controls">
+            <input type="text" id="nbRenameTitle" class="provider-key-input flex-1" placeholder="New title" aria-label="New note title">
+            <button class="btn-secondary btn-sm" id="nbRenamePreviewBtn">Preview rename</button>
+            <button class="btn-secondary btn-sm" id="nbRenameApplyBtn">Apply rename</button>
+          </div>
+          <div id="nbRenamePreview" class="settings-hint"></div>
+        </div>
       </div>`;
+    const previewBox = el(box, 'nbRenamePreview');
+    el(box, 'nbRenamePreviewBtn').addEventListener('click', async () => {
+      const newTitle = el(box, 'nbRenameTitle').value.trim();
+      if (!newTitle) { showToast({ type: 'error', message: 'Enter a new title first.' }); return; }
+      try {
+        const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}?preview=true`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: newTitle }),
+        })).json();
+        const dangling = data.dangling || [];
+        previewBox.textContent = `Rename to "${newTitle}": will rewrite links in ${data.updates_count} note(s); ${dangling.length} dangling reference(s)${dangling.length ? ` — e.g. ${dangling[0].raw} in ${dangling[0].note_title}` : ''}.`;
+      } catch (err) {
+        previewBox.textContent = `Rename preview failed: ${errMessage(err)}`;
+      }
+    });
+    el(box, 'nbAttachNoteBtn').addEventListener('click', async () => {
+      try {
+        const chat = await import('../chat/chat.js');
+        if (!chat.attachNoteToChat(noteId)) {
+          showToast({ type: 'info', message: 'Up to 5 notes per message — send or clear some first.' });
+          return;
+        }
+        const tabs = await import('../tabs/tabs.js');
+        tabs.switchTab('main');
+        showToast({ type: 'success', message: `Note attached: ${note.title}` });
+      } catch (err) {
+        showToast({ type: 'error', message: `Attach failed: ${errMessage(err)}` });
+      }
+    });
+    el(box, 'nbRewriteBtn').addEventListener('click', async () => {
+      const resultBox = el(box, 'nbRewriteResult');
+      const selection = String(window.getSelection?.() || '');
+      const payload = {
+        style: el(box, 'nbRewriteStyle').value,
+        instruction: el(box, 'nbRewriteInstruction').value.trim(),
+        selection: selection && (note.content || '').includes(selection) ? selection : '',
+        apply: false,
+      };
+      resultBox.innerHTML = '<p class="settings-hint">Rewriting…</p>';
+      try {
+        const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}/rewrite`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })).json();
+        resultBox.innerHTML = `
+          <p class="settings-hint">${payload.selection ? 'Rewritten selection' : 'Rewritten note'} — preview only:</p>
+          <p data-nb-rewrite-text></p>
+          <div class="kn-mem-controls">
+            <button class="btn-primary btn-sm" id="nbRewriteApplyBtn">Apply rewrite</button>
+            <button class="btn-secondary btn-sm" id="nbRewriteDiscardBtn">Discard</button>
+          </div>`;
+        resultBox.querySelector('[data-nb-rewrite-text]').textContent = data.rewritten;
+        el(resultBox, 'nbRewriteDiscardBtn').addEventListener('click', () => {
+          resultBox.innerHTML = '';
+        });
+        el(resultBox, 'nbRewriteApplyBtn').addEventListener('click', async () => {
+          try {
+            // Apply the exact previewed text; the server validates
+            // the selection still exists before splicing.
+            await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}/rewrite`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ...payload, apply: true, rewritten: data.rewritten }),
+            })).json();
+            showToast({ type: 'success', message: 'Rewrite applied' });
+            await viewNote(panel, path, noteId);
+            await loadNotes(panel, path);
+          } catch (err) {
+            showToast({ type: 'error', message: `Apply failed: ${errMessage(err)}` });
+          }
+        });
+      } catch (err) {
+        resultBox.innerHTML = `<p class="settings-hint">Rewrite failed: ${escapeHtml(errMessage(err))}</p>`;
+      }
+    });
+    el(box, 'nbRenameApplyBtn').addEventListener('click', async () => {
+      const newTitle = el(box, 'nbRenameTitle').value.trim();
+      if (!newTitle) { showToast({ type: 'error', message: 'Enter a new title first.' }); return; }
+      try {
+        const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: newTitle }),
+        })).json();
+        showToast({ type: 'success', message: `Renamed — links rewritten in ${data.links_rewritten_in} note(s).` });
+        await viewNote(panel, path, noteId);
+        await loadNotes(panel, path);
+      } catch (err) {
+        showToast({ type: 'error', message: `Rename failed: ${errMessage(err)}` });
+      }
+    });
   } catch {
     if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load note.</p>';
   }
@@ -476,6 +618,66 @@ function runTransform(bodyEl, panel, id, path) {
       loadTransforms(visible, path);
       loadNotes(visible, path);
     });
+}
+
+// P3-28 (#31 open-notebook, ADAPT): built-in transform library —
+// seed the four named transforms, then run any of them in one click.
+async function loadTransformLibrary(panel, path) {
+  const box = el(panel, 'nbTransformLibrary');
+  if (!box?.isConnected) return;
+  const isCurrent = beginRead(box);
+  try {
+    const [library, saved] = await Promise.all([
+      (await apiFetch(`${path}/transform-library`)).json(),
+      (await apiFetch(`${path}/saved-transforms`)).json(),
+    ]);
+    if (!isCurrent()) return;
+    const byName = new Map((saved.saved_transforms || []).map((t) => [t.name, t.id]));
+    const items = library.transforms || [];
+    box.innerHTML = items.length ? items.map((t) => {
+      const savedId = byName.get(t.name);
+      return `
+      <div class="nb-row">
+        <strong>${escapeHtml(t.name)}</strong>
+        <span class="kn-mem-content">${escapeHtml((t.prompt || '').slice(0, 120))}</span>
+        ${savedId
+          ? `<button class="btn-secondary btn-sm" data-nb-library-run="${escapeHtml(savedId)}" data-nb-library-name="${escapeHtml(t.name)}" aria-label="Run transform ${escapeHtml(t.name)}">Run</button>`
+          : '<span class="settings-hint">Seed built-ins to run</span>'}
+      </div>`;
+    }).join('') : '<p class="settings-hint">No built-in transforms.</p>';
+    box.querySelectorAll('[data-nb-library-run]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await apiFetch(`${path}/saved-transforms/${encodeURIComponent(btn.dataset.nbLibraryRun)}/run`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          showToast({ type: 'success', message: `"${btn.dataset.nbLibraryName}" saved as a note` });
+          await loadTransforms(panel, path);
+          await loadNotes(panel, path);
+        } catch (err) {
+          showToast({ type: 'error', message: `Transform failed: ${errMessage(err)}` });
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch {
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load the transform library.</p>';
+  }
+}
+
+async function seedTransformLibrary(panel, path) {
+  try {
+    const data = await (await apiFetch(`${path}/transform-library/seed`, { method: 'POST' })).json();
+    const created = (data.created || []).length;
+    showToast({ type: 'success', message: created ? `Seeded ${created} built-in transform(s)` : 'Built-in transforms already seeded' });
+    await loadTransformLibrary(panel, path);
+  } catch (err) {
+    showToast({ type: 'error', message: `Seed failed: ${errMessage(err)}` });
+  }
 }
 
 // ------------------------------------------------------------- memory tools

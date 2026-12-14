@@ -1,4 +1,5 @@
-import { apiGet, apiPost } from '../../shared/http.js';
+import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
 
 const PROVIDER_LABELS = new Map([['duckduckgo', 'DuckDuckGo'], ['brave', 'Brave Search'], ['tavily', 'Tavily']]);
@@ -59,31 +60,77 @@ export function wireResearchRecipient(form, { manualTest = false } = {}) {
 export async function renderResearchWorkspace(body) {
   body.innerHTML = `
     <section class="library">
-      <h2>Research</h2>
+      <p class="settings-hint">Start a research report and browse research jobs, sources and cited notes.</p>
       <form class="field-stack" data-research-form>
         <label>Research question <textarea class="provider-key-input" rows="3" maxlength="2000" required></textarea></label>
-        <label>Depth <select class="provider-key-input"><option value="1">Quick</option><option value="2" selected>Standard</option><option value="4">Deep</option></select></label>
+        <fieldset data-depth-fieldset>
+          <legend>Search depth</legend>
+          <label><input type="radio" name="research-depth" value="speed"> Speed</label>
+          <label><input type="radio" name="research-depth" value="balanced" checked> Balanced</label>
+          <label><input type="radio" name="research-depth" value="deep"> Deep</label>
+          <span class="settings-hint" data-depth-hint>Speed: 2 questions, up to 3 results each, 4 pages read, summary report. Balanced: 4 questions, up to 5 results each, 10 pages read, full report. Deep: 6 questions, up to 8 results each, 20 pages read, recursive tree, full report.</span>
+        </fieldset>
+        <label>Source focus <select class="provider-key-input" data-focus>
+          <option value="web" selected>All web</option>
+          <option value="discussions">Discussions</option>
+          <option value="academic">Academic</option>
+          <option value="news">News</option>
+          <option value="docs">Docs</option>
+        </select><span class="settings-hint">Biases the search queries toward that kind of source. It is still ordinary web search, not a special index.</span></label>
+        <p class="settings-hint" data-clarify aria-live="polite"></p>
+        <label>Limit to domains (optional) <input type="text" class="provider-key-input" data-domains placeholder="example.com, docs.example.com" maxlength="500"><span class="settings-hint">Comma-separated bare domains. Only results from these sites are read; a bad domain is rejected, not ignored. Leave empty to search all web.</span></label>
+        <label><input type="checkbox" data-pixel-read> Read thin pages as screenshots <span class="settings-hint">When a source's extracted text is thin, render the page in the headless browser and let the vision model read the table or layout from the screenshot. Requires Pixel RAG in Research settings.</span></label>
         ${RESEARCH_RECIPIENT_DISCLOSURE}
         <button type="submit" class="btn-primary" disabled>Run research</button>
+        <button type="button" class="btn-secondary" data-review-plan>Review the plan first</button>
+        <span class="settings-hint">See the searches first — edit, note, or skip any of them before anything runs.</span>
       </form>
+      <label>Search past research <input type="search" class="provider-key-input" data-jobs-search maxlength="200" placeholder="Search question, report, or source…"></label>
       <label>Recent research <select class="provider-key-input" data-jobs><option value="">Choose a job</option></select></label>
+      <button type="button" class="btn-secondary btn-sm" data-jobs-more hidden>Load older research</button>
+      <span class="settings-hint" data-jobs-status role="status"></span>
+      <button type="button" class="btn-secondary btn-sm" data-jobs-delete disabled>Delete chosen research</button>
       <p role="status"></p>
       <section data-results aria-label="Research results"></section>
     </section>`;
   const form = body.querySelector('form');
   const question = form.querySelector('textarea');
-  const depth = form.querySelector('select');
+  const domainsInput = form.querySelector('[data-domains]');
   const run = form.querySelector('[type="submit"]');
   const recipient = wireResearchRecipient(form);
   const jobs = body.querySelector('[data-jobs]');
-  const status = body.querySelector('[role="status"]');
+  const jobsSearch = body.querySelector('[data-jobs-search]');
+  const jobsMore = body.querySelector('[data-jobs-more]');
+  const jobsStatus = body.querySelector('[data-jobs-status]');
+  const jobsDelete = body.querySelector('[data-jobs-delete]');
+  // The jobs-history status span also has role=status and sits earlier
+  // in the DOM; the run status is the section's own <p role=status>.
+  const status = body.querySelector('p[role="status"]');
   const results = body.querySelector('[data-results]');
   let revision = 0;
   let retryJob;
   let lastSaved = '';
-  const signature = () => JSON.stringify([question.value.trim(), depth.value]);
+  // P3-40: the depth dial (Speed / Balanced / Deep) + domain scope
+  // are part of the draft signature, so changing the dial marks the
+  // draft unsaved — the dial is the run, not a label.
+  const selectedDepth = () => form.querySelector('input[name="research-depth"]:checked')?.value || 'balanced';
+  const readDomains = () => domainsInput.value.split(',').map((d) => d.trim()).filter(Boolean);
+  const selectedFocus = () => form.querySelector('[data-focus]')?.value || 'web';
+  const signature = () => JSON.stringify([question.value.trim(), selectedDepth(),
+    readDomains(), form.querySelector('[data-pixel-read]')?.checked ?? false,
+    selectedFocus()]);
   const syncDraft = () => setWorkspaceDraftStatus(form, Boolean(question.value.trim()) && signature() !== lastSaved);
   form.addEventListener('input', syncDraft);
+  question.addEventListener('blur', async () => {
+    const text = question.value.trim();
+    const hint = form.querySelector('[data-clarify]');
+    if (!text || !hint) return;
+    try {
+      const data = await (await apiPost('/research/clarify', { question: text })).json();
+      hint.textContent = data.ready ? ''
+        : `Optional, to sharpen the search: ${data.questions.map((q) => q.question).join(' ')}`;
+    } catch { hint.textContent = ''; }
+  });
   form.addEventListener('change', syncDraft);
 
   function section(title, contents) {
@@ -110,6 +157,112 @@ export async function renderResearchWorkspace(body) {
     const title = document.createElement('h3');
     title.textContent = job.question;
     results.append(title);
+    // P3-49 (D-P49-5): per-run cost ledger line (tokens + cost,
+    // from the run's ledger). The cost is shown ONLY when the
+    // provider reported one — otherwise the line says the cost was
+    // not reported, never "$0.00" (which would claim a free run
+    // nobody verified). Same for the model: shown only when a
+    // model actually did work in the run.
+    if (job.cost) {
+      const cost = document.createElement('p');
+      cost.setAttribute('data-cost-line', '');
+      const modelPart = job.cost.model ? `, model ${job.cost.model}` : '';
+      const amount = job.cost.cost_usd == null
+        ? 'cost not reported by the provider'
+        : `$${Number(job.cost.cost_usd).toFixed(4)}`;
+      cost.textContent = `Cost: ${job.cost.total_tokens.toLocaleString()} tokens `
+        + `(${job.cost.prompt_tokens.toLocaleString()} in / ${job.cost.completion_tokens.toLocaleString()} out${modelPart}) — ${amount}. ${job.cost.note || ''}`;
+      results.append(cost);
+    }
+    if (job.filter) {
+      const filter = document.createElement('p');
+      filter.setAttribute('data-filter-line', '');
+      filter.textContent = job.filter.no_signal
+        ? `Context filter: no relevance signal — kept all ${job.filter.total} passages.`
+        : `Context filter: kept ${job.filter.kept} of ${job.filter.total} passages (dropped ${job.filter.dropped}).`;
+      results.append(filter);
+    }
+    if (job.mode) {
+      const mode = document.createElement('p');
+      mode.setAttribute('data-research-mode', '');
+      mode.textContent = `Mode: ${job.mode === 'deep' ? 'Deep research' : 'Standard'}${job.planner === 'llm' ? ' · planner: model' : ' · planner: template'}`;
+      results.append(mode);
+    }
+    // P3-40: the dial + scope as the run actually did them — the
+    // depth label with its mapping, and the domain allow-list (or
+    // "All web"). The job output always carries these (older fixture
+    // jobs without them degrade to Balanced / All web).
+    const depthLine = document.createElement('p');
+    depthLine.setAttribute('data-research-depth', '');
+    const depthMode = job.depth_mode || 'balanced';
+    const depthCfg = job.depth_config || {};
+    const depthLabel = depthMode.charAt(0).toUpperCase() + depthMode.slice(1);
+    depthLine.textContent = depthCfg.breadth
+      ? `Depth: ${depthLabel} — ${depthCfg.breadth} questions, up to ${depthCfg.max_results} results each, ${depthCfg.max_sources} pages read, ${depthCfg.report_detail === 'summary' ? 'summary' : 'full'} report.`
+      : `Depth: ${depthLabel}.`;
+    results.append(depthLine);
+    const scopeLine = document.createElement('p');
+    scopeLine.setAttribute('data-research-scope', '');
+    scopeLine.textContent = job.domains?.length
+      ? `Search limited to: ${job.domains.join(', ')}.`
+      : 'Search scope: All web.';
+    results.append(scopeLine);
+    // P18-PLAN: say plainly whether the user reviewed this plan.
+    if (job.plan_status && job.plan_status !== 'unreviewed') {
+      const planLine = document.createElement('p');
+      planLine.setAttribute('data-research-plan-status', '');
+      planLine.textContent = job.plan_status === 'rejected'
+        ? 'Plan: rejected by you — this research will not run until you review the plan again.'
+        : `Plan: reviewed by you (${job.plan_status.replaceAll('_', ' ')}).`;
+      results.append(planLine);
+    }
+    if (job.adaptive_stop) {
+      const line = document.createElement('p');
+      line.setAttribute('data-adaptive-stop', '');
+      line.textContent = job.adaptive_stop.enough
+        ? `Evidence looks sufficient (${job.adaptive_stop.distinct_domains} domains, ${job.adaptive_stop.learnings} source notes).`
+        : `Evidence is still thin (${job.adaptive_stop.distinct_domains} domains, ${job.adaptive_stop.learnings} source notes) — a deeper run may help.`;
+      results.append(line);
+    }
+    if (job.report) {
+      const check = document.createElement('button');
+      check.type = 'button';
+      check.className = 'btn-secondary btn-sm';
+      check.textContent = 'Double-check report claims';
+      check.addEventListener('click', async () => {
+        check.disabled = true;
+        try {
+          const data = await (await apiPost('/research/double-check',
+            { text: job.report, job_id: job.id })).json();
+          section('Double-check', textList(data.claims.map(
+            (c) => `${c.verdict}: ${c.text} — ${c.reason}`)));
+        } catch (error) {
+          status.textContent = `Double-check failed: ${error.message || error}`;
+        } finally { check.disabled = false; }
+      });
+      results.append(check);
+    }
+    if (job.sections?.length) {
+      const perQuestion = document.createElement('ol');
+      for (const section of job.sections) {
+        const item = document.createElement('li');
+        const heading = document.createElement('strong');
+        heading.textContent = section.question;
+        const summary = document.createElement('p');
+        summary.textContent = section.summary;
+        const cites = document.createElement('p');
+        cites.textContent = section.source_ids?.length
+          ? `Sources: ${section.source_ids.map((id) => `[${id}]`).join(' ')}` : 'No retrieved sources for this sub-question.';
+        item.append(heading, summary, cites);
+        perQuestion.append(item);
+      }
+      section('Per-question findings', perQuestion);
+    }
+    if (job.claim_confidence?.length) {
+      section('Claim confidence', textList(job.claim_confidence.map(
+        (entry) => `${entry.band.toUpperCase()} (${Number(entry.score).toFixed(2)}) — ${entry.text} — ${entry.reason}`,
+      )));
+    }
     if (job.queries?.length) section('Search log', textList(job.queries));
     if (job.sources?.length) {
       const sources = document.createElement('ol');
@@ -126,6 +279,14 @@ export async function renderResearchWorkspace(body) {
         const excerpt = document.createElement('p');
         excerpt.textContent = source.snippet || source.text?.slice(0, 600) || '';
         item.append(label, excerpt);
+        // P3-27: one-line pixel-read status per source when attempted.
+        if (source.pixel?.attempted) {
+          const pixel = document.createElement('p');
+          pixel.textContent = source.pixel.status === 'ok'
+            ? `Pixel read: ${source.pixel.tiles} tile(s), vision model ${source.pixel.vision_model || 'unknown'}.`
+            : `Pixel read ${String(source.pixel.status).replaceAll('_', ' ')} — fell back to extracted text.`;
+          item.append(pixel);
+        }
         sources.append(item);
       }
       section('Sources', sources);
@@ -145,22 +306,82 @@ export async function renderResearchWorkspace(body) {
       report.setAttribute('aria-label', 'Scrollable cited report');
       section('Cited report', report);
     }
-  }
-
-  async function loadJobs(selected = '', owner = revision) {
-    try {
-      const { jobs: items } = await (await apiGet('/research/jobs')).json();
-      if (!body.isConnected || owner !== revision) return;
-      jobs.replaceChildren(new Option('Choose a job', ''),
-        ...items.map((job) => new Option(`${job.question} (${job.status})`, job.id)));
-      jobs.value = selected;
-    } catch {
-      if (body.isConnected && owner === revision) jobs.replaceChildren(new Option('Research history unavailable', ''));
+    // P18-PLAN: a job that has not run yet can still be reviewed.
+    if ((job.status === 'planned' || job.status === 'failed')
+        && job.plan_steps?.length) {
+      renderPlanCard(job);
     }
   }
 
+  // P15-CAPABILITY: history pages past the first 50 (offset), with
+  // an honest count; searching resets to the first page.
+  let jobsOffset = 0;
+  async function loadJobs(selected = '', owner = revision, append = false) {
+    try {
+      const needle = jobsSearch.value.trim();
+      if (!append) jobsOffset = 0;
+      const params = new URLSearchParams({
+        limit: '50', offset: String(jobsOffset),
+      });
+      if (needle) params.set('q', needle);
+      const data = await (await apiGet(`/research/jobs?${params}`)).json();
+      if (!body.isConnected || owner !== revision) return;
+      const items = data.jobs || [];
+      const options = items.map(
+        (job) => new Option(`${job.question} (${job.status})`, job.id));
+      if (append) jobs.append(...options);
+      else {
+        jobs.replaceChildren(new Option(
+          needle && !items.length ? 'No research matches' : 'Choose a job', ''),
+          ...options);
+      }
+      jobsOffset += items.length;
+      jobsMore.hidden = !data.has_more;
+      jobsStatus.textContent = data.total
+        ? `Showing ${jobsOffset} of ${data.total}.` : '';
+      if (selected) jobs.value = selected;
+      jobsDelete.disabled = !jobs.value;
+    } catch {
+      if (body.isConnected && owner === revision) {
+        jobs.replaceChildren(new Option('Research history unavailable', ''));
+        jobsMore.hidden = true;
+        jobsStatus.textContent = '';
+      }
+    }
+  }
+  jobsMore.addEventListener('click', () => { void loadJobs(jobs.value, revision, true); });
+
+  let jobsSearchTimer = null;
+  jobsSearch.addEventListener('input', () => {
+    clearTimeout(jobsSearchTimer);
+    jobsSearchTimer = setTimeout(() => loadJobs(), 250);
+  });
+
+  jobsDelete.addEventListener('click', async () => {
+    const id = jobs.value;
+    if (!id || jobsDelete.disabled) return;
+    const label = jobs.selectedOptions[0]?.textContent || 'this research';
+    const approved = await showConfirmDialog({
+      title: 'Delete this research?',
+      message: `“${label}” and its report will be removed. This cannot be undone.`,
+      confirmLabel: 'Delete',
+    });
+    if (!approved || !body.isConnected) return;
+    jobsDelete.disabled = true;
+    try {
+      await apiDelete(`/research/jobs/${encodeURIComponent(id)}`);
+      results.replaceChildren();
+      status.textContent = 'Research deleted.';
+      await loadJobs();
+    } catch (error) {
+      status.textContent = `Could not delete: ${error.message || String(error)}`;
+      jobsDelete.disabled = !jobs.value;
+    }
+  });
+
   jobs.addEventListener('change', async () => {
     const id = jobs.value;
+    jobsDelete.disabled = !id;
     const request = ++revision;
     results.replaceChildren();
     status.textContent = id ? 'Loading research…' : '';
@@ -173,44 +394,245 @@ export async function renderResearchWorkspace(body) {
     }
   });
 
+  // P18-PLAN: run a created job (shared by Run research and by
+  // approving a reviewed plan), then write + show the cited report.
+  async function runCreatedJob(job, { expectedProvider, pixelRead, request }) {
+    // P3-40/P8-RESEARCH-1: the run body stays exactly
+    // {expected_search_provider, focus} (+ pixel_read when on) —
+    // the job already carries the depth dial and the domain scope,
+    // and the run resolves its mode from the dial. No mode key.
+    const completed = await (await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
+      expected_search_provider: expectedProvider,
+      ...(pixelRead ? { pixel_read: true } : {}),
+      focus: selectedFocus(),
+    })).json();
+    if (!body.isConnected || revision !== request) return;
+    if (completed.status !== 'failed') retryJob = undefined;
+    // P3-8: write the cited report right after the run, so the
+    // report — per-question sections, cost line, claim confidence —
+    // renders here. Claims are derived from the run's own
+    // learnings, each citing its own source, so the uncited-claim
+    // rule still holds; a report failure never hides the run.
+    let shown = completed;
+    if (completed.status === 'done' && completed.learnings?.length) {
+      try {
+        const claims = completed.learnings.slice(0, 8).map((item) => ({
+          text: (item.text || '').split(/(?<=[.!?])\s/)[0].slice(0, 200) || item.title || item.source_id,
+          citations: [item.source_id],
+        }));
+        await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/report`, { claims });
+        shown = await (await apiGet(`/research/jobs/${encodeURIComponent(job.id)}`)).json();
+      } catch {
+        shown = completed;
+      }
+    }
+    display(shown);
+    await loadJobs(job.id, request);
+  }
+
+  function setBusy(busy) {
+    recipient.setPending(busy);
+    jobs.disabled = busy;
+    form.querySelector('[data-review-plan]').disabled = busy;
+    if (busy) {
+      form.setAttribute('aria-busy', 'true');
+      form.setAttribute('data-workspace-pending-action', '');
+    } else {
+      form.removeAttribute('aria-busy');
+      form.removeAttribute('data-workspace-pending-action');
+    }
+  }
+
+  // P18-PLAN: inline plan annotation for research. Each planned
+  // search can be edited, noted (the note joins that search), or
+  // skipped before anything runs. One primary action; native
+  // labelled controls throughout.
+  function renderPlanCard(job) {
+    const steps = Array.isArray(job.plan_steps) ? job.plan_steps : [];
+    if (!steps.length || !job.id) return;
+    const card = document.createElement('section');
+    card.className = 'ca-plan-card';
+    card.setAttribute('aria-label', 'Review the research plan');
+    const heading = document.createElement('h4');
+    heading.textContent = 'Review the plan';
+    const hint = document.createElement('p');
+    hint.className = 'settings-hint';
+    hint.textContent = 'Edit any search, add a note (it joins that search, e.g. “only India”), or skip a search. Approving runs exactly this plan — skipped searches are not searched.';
+    const list = document.createElement('ol');
+    list.className = 'ca-plan-steps';
+    const rows = steps.map((step, i) => {
+      const original = step.original_text || step.text || '';
+      const li = document.createElement('li');
+      li.className = 'ca-plan-step';
+      const textLabel = document.createElement('label');
+      textLabel.textContent = `Search ${i + 1}`;
+      const text = document.createElement('textarea');
+      text.rows = 2;
+      text.value = step.text || original;
+      text.setAttribute('aria-label', `Search ${i + 1} text`);
+      textLabel.append(text);
+      const comment = document.createElement('input');
+      comment.type = 'text';
+      comment.value = step.comment || '';
+      comment.placeholder = 'Note added to this search (optional)';
+      comment.setAttribute('aria-label', `Comment on search ${i + 1}`);
+      const skipLabel = document.createElement('label');
+      skipLabel.className = 'ca-plan-skip';
+      const skip = document.createElement('input');
+      skip.type = 'checkbox';
+      skip.checked = Boolean(step.skipped);
+      skipLabel.append(skip, document.createTextNode(' Skip this search'));
+      li.append(textLabel, comment, skipLabel);
+      list.append(li);
+      return { step, original, text, comment, skip };
+    });
+    const cardStatus = document.createElement('p');
+    cardStatus.className = 'settings-hint';
+    cardStatus.setAttribute('role', 'status');
+    const actions = document.createElement('div');
+    actions.className = 'ca-plan-actions';
+    const approveBtn = document.createElement('button');
+    approveBtn.type = 'button';
+    approveBtn.className = 'btn-primary';
+    approveBtn.textContent = 'Approve and run';
+    const rejectBtn = document.createElement('button');
+    rejectBtn.type = 'button';
+    rejectBtn.className = 'btn-secondary';
+    rejectBtn.textContent = 'Reject plan';
+    actions.append(approveBtn, rejectBtn);
+    const isChanged = () => rows.some(({ original, text, comment, skip }) => skip.checked
+      || text.value.trim() !== original || comment.value.trim());
+    const syncLabel = () => {
+      approveBtn.textContent = isChanged()
+        ? 'Approve with changes and run' : 'Approve and run';
+    };
+    card.addEventListener('input', syncLabel);
+    card.addEventListener('change', syncLabel);
+    syncLabel();
+    const decide = async (decision) => {
+      const expectedProvider = recipient.read();
+      if (decision === 'approve' && !expectedProvider) {
+        cardStatus.textContent = 'Web search is not ready yet — check the search setup above, then approve.';
+        return;
+      }
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      cardStatus.textContent = decision === 'approve' ? 'Approving…' : 'Rejecting…';
+      const request = ++revision;
+      try {
+        const annotations = rows
+          .filter(({ original, text, comment, skip }) => skip.checked
+            || text.value.trim() !== original || comment.value.trim())
+          .map(({ step, text, comment, skip }) => ({
+            step_id: step.id, text: text.value, comment: comment.value,
+            skipped: skip.checked,
+          }));
+        const decided = await (await apiPost(
+          `/research/jobs/${encodeURIComponent(job.id)}/plan/decide`,
+          { decision, annotations })).json();
+        if (!body.isConnected || revision !== request) return;
+        if (decided.plan_status === 'rejected') {
+          cardStatus.textContent = 'Plan rejected. Nothing was searched. You can review it again or change the question.';
+          status.textContent = 'Research plan rejected — nothing was searched.';
+          approveBtn.disabled = false;
+          rejectBtn.disabled = false;
+          return;
+        }
+        cardStatus.textContent = 'Approved — running the plan you reviewed.';
+        setBusy(true);
+        results.replaceChildren();
+        status.textContent = 'Searching and reading sources…';
+        try {
+          await runCreatedJob(decided, {
+            expectedProvider,
+            pixelRead: form.querySelector('[data-pixel-read]')?.checked ?? false,
+            request,
+          });
+        } finally {
+          setBusy(false);
+        }
+      } catch (error) {
+        if (body.isConnected && revision === request) {
+          cardStatus.textContent = `Could not decide: ${error.message || String(error)} You can fix it and try again.`;
+          approveBtn.disabled = false;
+          rejectBtn.disabled = false;
+        }
+      }
+    };
+    approveBtn.addEventListener('click', () => decide('approve'));
+    rejectBtn.addEventListener('click', () => decide('reject'));
+    card.append(heading, hint, list, actions, cardStatus);
+    results.append(card);
+    heading.setAttribute('tabindex', '-1');
+    heading.focus();
+  }
+
+  form.querySelector('[data-review-plan]').addEventListener('click', async () => {
+    const text = question.value.trim();
+    if (!text) {
+      status.textContent = 'Write the research question first, then review the plan.';
+      question.focus();
+      return;
+    }
+    const submitted = signature();
+    const request = ++revision;
+    setBusy(true);
+    results.replaceChildren();
+    status.textContent = 'Preparing the plan…';
+    try {
+      const job = retryJob?.signature === submitted
+          && retryJob.job.status !== 'done'
+        ? retryJob.job
+        : await (await apiPost('/research/jobs', {
+          question: text, depth_mode: selectedDepth(), domains: readDomains(),
+        })).json();
+      if (!body.isConnected || revision !== request) return;
+      retryJob = { job, signature: submitted };
+      lastSaved = submitted;
+      syncDraft();
+      status.textContent = 'Review the plan — nothing has been searched yet.';
+      const title = document.createElement('h3');
+      title.textContent = job.question;
+      results.append(title);
+      renderPlanCard(job);
+      await loadJobs(job.id, request);
+    } catch (error) {
+      if (body.isConnected && revision === request) {
+        status.textContent = `Could not prepare the plan: ${error.message || String(error)}`;
+      }
+    } finally {
+      setBusy(false);
+    }
+  });
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const text = question.value.trim();
     const expectedProvider = recipient.read();
     if (run.disabled || !expectedProvider || !text) return;
     const submitted = signature();
-    const selectedDepth = Number(depth.value);
+    const depthMode = selectedDepth();
+    const domains = readDomains();
+    const pixelRead = form.querySelector('[data-pixel-read]')?.checked ?? false;
     const request = ++revision;
-    recipient.setPending(true);
-    jobs.disabled = true;
-    form.setAttribute('aria-busy', 'true');
-    form.setAttribute('data-workspace-pending-action', '');
+    setBusy(true);
     results.replaceChildren();
     status.textContent = 'Searching and reading sources…';
     try {
       const job = retryJob?.signature === submitted ? retryJob.job
-        : await (await apiPost('/research/jobs', { question: text, depth: selectedDepth })).json();
+        : await (await apiPost('/research/jobs', { question: text, depth_mode: depthMode, domains })).json();
       if (!body.isConnected) return;
       retryJob = { job, signature: submitted };
       lastSaved = submitted;
       syncDraft();
-      const completed = await (await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
-        expected_search_provider: expectedProvider,
-      })).json();
-      if (!body.isConnected || revision !== request) return;
-      if (completed.status !== 'failed') retryJob = undefined;
-      display(completed);
-      await loadJobs(job.id, request);
+      await runCreatedJob(job, { expectedProvider, pixelRead, request });
     } catch (error) {
       if (body.isConnected && revision === request) {
         status.textContent = `Research could not complete: ${error.message || String(error)}`;
         if (error.status === 409 || error.status === 403) await recipient.refresh();
       }
     } finally {
-      form.removeAttribute('aria-busy');
-      form.removeAttribute('data-workspace-pending-action');
-      recipient.setPending(false);
-      jobs.disabled = false;
+      setBusy(false);
     }
   });
   await Promise.all([loadJobs(), recipient.refresh()]);

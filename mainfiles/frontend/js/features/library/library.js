@@ -17,15 +17,16 @@
 import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { getFeatures } from '../../shared/features.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
+import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
 
 console.log('[Module] library.js loaded');
 
 const TABS = [
   { id: 'skills', label: 'Skills', icon: 'fa-wand-magic-sparkles' },
-  { id: 'mcp', label: 'MCP Servers', icon: 'fa-plug' },
+  { id: 'mcp', label: 'Tool servers', icon: 'fa-plug' },
   { id: 'extensions', label: 'Extensions', icon: 'fa-puzzle-piece' },
   { id: 'templates', label: 'Prompts', icon: 'fa-file-lines' },
   // D-TAB-4: moved here from Knowledge — reference entries for MCP
@@ -43,7 +44,7 @@ let changeRevision = 0;
 
 function createLibraryState(activeTab) {
   return {
-    activeTab, extensions: [], kindFilter: 'all', features: {},
+    activeTab, extensions: [], kindFilter: 'all', extQuery: '', features: {},
     versionDrafts: new Map(), confirmedVersions: new Map(), pendingWrites: new Set(),
   };
 }
@@ -121,7 +122,7 @@ export function renderLibrary(bodyEl) {
         ${TABS.map((t) => `
           <button class="library-tab${t.id === state.activeTab ? ' active' : ''}" role="tab"
             data-libtab="${t.id}" aria-selected="${t.id === state.activeTab}">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
       </div>
       <div data-library-panels><div class="library-body" id="libraryBody"></div></div>
@@ -196,7 +197,7 @@ export async function renderLibrarySection(bodyEl, tabId) {
         ${TABS.map((t) => `
           <button class="library-tab${t.id === state.activeTab ? ' active' : ''}" role="tab"
             data-libtab="${t.id}" aria-selected="${t.id === state.activeTab}">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
       </div>
       <div data-library-panels><div class="library-body" id="libraryBody"></div></div>
@@ -242,6 +243,57 @@ function renderTab(bodyEl, state) {
   else if (state.activeTab === 'extensions') renderExtensions(wrap, state);
   else if (state.activeTab === 'reference') renderReference(wrap, state);
   else renderTemplates(wrap);
+  syncSwitchTabStops(wrap);
+}
+
+// P13-UI6: a long switch list is ONE Tab stop, not one per row
+// (Extensions alone had 123). Arrow keys move between switches,
+// Home/End jump; Space still toggles the focused switch, and every
+// switch stays clickable. Same pattern as the chat history (P12-UI5).
+function syncSwitchTabStops(el, preferred) {
+  // Skills switches arrive asynchronously after renderTab; wireToggles
+  // re-syncs from wherever it was called, rooted at the library body.
+  const wrap = el.closest?.('#libraryBody') || el;
+  const switches = [...wrap.querySelectorAll('.switch input[type="checkbox"]')]
+    .filter((input) => !input.disabled);
+  if (!switches.length) return;
+  const active = preferred && switches.includes(preferred) ? preferred : switches[0];
+  switches.forEach((input) => { input.tabIndex = input === active ? 0 : -1; });
+  if (!wrap.dataset.switchKeys) {
+    wrap.dataset.switchKeys = '1';
+    wrap.addEventListener('keydown', (e) => {
+      const current = e.target.closest?.('.switch input[type="checkbox"]');
+      if (!current) return;
+      const list = [...wrap.querySelectorAll('.switch input[type="checkbox"]')]
+        .filter((input) => !input.disabled);
+      const index = list.indexOf(current);
+      const target = e.key === 'ArrowDown' ? list[index + 1]
+        : e.key === 'ArrowUp' ? list[index - 1]
+        : e.key === 'Home' ? list[0]
+        : e.key === 'End' ? list.at(-1)
+        : null;
+      if (!target) return;
+      e.preventDefault();
+      syncSwitchTabStops(wrap, target);
+      target.focus();
+    });
+    // Clicking a switch makes it the Tab stop, so Tab returns here.
+    wrap.addEventListener('focusin', (e) => {
+      const current = e.target.closest?.('.switch input[type="checkbox"]');
+      if (current) syncSwitchTabStops(wrap, current);
+    });
+  }
+}
+
+/**
+ * P10-UI: plain name first. Registry names read like
+ * "tool:calendar_list_events" — a beginner should see "Calendar list
+ * events"; the exact name stays on the card, one line deeper, and
+ * search still matches it.
+ */
+function plainExtensionName(name) {
+  const bare = String(name || '').replace(/^[a-z_]+:/, '').replace(/[_-]+/g, ' ').trim();
+  return bare ? bare[0].toUpperCase() + bare.slice(1) : String(name || '');
 }
 
 function kindBadge(kind) {
@@ -250,7 +302,7 @@ function kindBadge(kind) {
 
 function toggleSwitch(ext) {
   return `<label class="switch" title="${ext.enabled ? 'Disable' : 'Enable'}">
-    <input type="checkbox" data-toggle-ext="${escapeHtml(ext.name)}"${ext.enabled ? ' checked' : ''}>
+    <input type="checkbox" data-toggle-ext="${escapeHtml(ext.name)}" aria-label="${ext.enabled ? 'Disable' : 'Enable'} ${escapeHtml(plainExtensionName(ext.name))}"${ext.enabled ? ' checked' : ''}>
     <span class="switch-track"><span class="switch-thumb"></span></span>
   </label>`;
 }
@@ -260,6 +312,7 @@ function wireToggles(wrap) {
     cb.addEventListener('change', () => changeExtension(wrap.closest('[data-library-state]'), cb.dataset.toggleExt, cb.checked));
   });
   syncExtensionControls();
+  syncSwitchTabStops(wrap);
 }
 
 function wireVersionEditor(edit, { key, saved, submit, label, allowEmpty = true }) {
@@ -327,20 +380,43 @@ function wireVersionEditor(edit, { key, saved, submit, label, allowEmpty = true 
 // neither a listed skill nor a member of a listed pack (today: none in
 // production; the workspace-tabs fixture's pack-less entries exercise them).
 function renderSkills(wrap, state) {
+  // P7-UI-1: catalogue first; creation collapses below the list.
   wrap.innerHTML = `
-    <p class="settings-hint">Skills are reusable instructions agents can follow. Each skill is listed once — enable a pack to load its skills. Toggling a skill only marks it enabled in the list — the skill stays loaded and agents can still use it either way.</p>
+    <p class="settings-hint">Reusable instructions agents can follow. Enable a pack to load its skills.</p>
     <div class="lib-toolbar">
       <label>Search skills <input type="search" class="provider-key-input" data-search-skills placeholder="Search skills…" aria-label="Search skills"></label>
       <span class="settings-hint" role="status" data-search-status></span>
     </div>
     <div class="lib-grid" id="libSkillList"><p class="settings-hint">Loading skills…</p></div>
+    <details class="sg-panel sg-panel-collapse" id="libNewSkill">
+      <summary>New skill</summary>
+      <div class="field-stack">
+        <p class="settings-hint">Drafts a SKILL.md (name + description). Nothing installs until you install it.</p>
+        <label>Skill name (lowercase, hyphens instead of spaces) <input class="provider-key-input" id="libScaffoldName" placeholder="my-skill" aria-label="New skill name"></label>
+        <label>Description <input class="provider-key-input" id="libScaffoldDesc" placeholder="What this skill does and when to use it" aria-label="New skill description"></label>
+        <button class="btn-primary btn-sm" id="libScaffoldBtn" type="button">Create skill draft</button>
+        <p class="settings-hint" role="status" id="libScaffoldStatus"></p>
+        <pre class="lib-skill-md hidden" id="libScaffoldPreview"></pre>
+      </div>
+    </details>
+    <div class="lib-section" id="libSkillProposals">
+      <h4><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Extracted skill proposals</h4>
+      <p class="settings-hint">Patterns proposed from finished team runs. Approving only drafts the skill file.</p>
+      <div id="libProposalList"><p class="settings-hint">Loading proposals…</p></div>
+    </div>
     <div class="lib-section">
-      <h4><i class="fa-solid fa-file-import"></i> Imported drafts</h4>
+      <h4><i class="fa-solid fa-file-import" aria-hidden="true"></i> Imported drafts</h4>
       <div id="libDrafts" class="lib-grid"></div>
     </div>
     <div class="lib-section" id="libSkillsV2">
-      <h4><i class="fa-solid fa-wand-magic-sparkles"></i> Skill recommendations and repository inventory</h4>
+      <h4><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Skill recommendations and repository inventory</h4>
       <div id="libRecommend" class="lib-section"><p class="settings-hint">Loading recommendations…</p></div>
+      <div id="libStackSuggest" class="lib-section">
+        <h5>Stack suggestions for this workspace</h5>
+        <p class="settings-hint">Suggest-only — nothing installs until you click Install.</p>
+        <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Detect stack</button>
+        <div id="libStackResult" role="status"></div>
+      </div>
       <div id="libDiscovery" class="lib-section"><p class="settings-hint">Loading discovered skills…</p></div>
       <details class="advanced-section" data-lib-advanced>
         <summary>Advanced skill tools</summary>
@@ -361,9 +437,131 @@ function renderSkills(wrap, state) {
     for (const card of cards) card.hidden = !card.dataset.skillSearch.includes(term);
     const count = cards.filter((card) => !card.hidden).length;
     status.textContent = term ? `${count} matching skills` : '';
+    // P15-UI8: filtered-out cards leave the roving group.
+    syncRovingTabStops(wrap, '[data-skill-action]');
   });
   renderDrafts(wrap);
+  wireScaffold(wrap);
+  wireStackSuggest(wrap, state);
   loadSkillsUnified(wrap, state);
+  loadSkillProposals(wrap);
+}
+
+/** P3-65: extracted skill proposals from finished team runs. Lists
+ * proposed (unapproved) proposals with an Approve action per item;
+ * approval only drafts the skill file — nothing installs here. When
+ * teams are disabled the endpoint 404s and the section keeps its
+ * loading hint replaced by an honest note. */
+async function loadSkillProposals(wrap) {
+  const list = wrap.querySelector('#libProposalList');
+  if (!list) return;
+  let data;
+  try {
+    data = await (await apiGet('/teams/pipeline/skill-proposals?status=proposed')).json();
+  } catch (err) {
+    list.innerHTML = '<p class="settings-hint">Skill proposals unavailable (teams are not enabled).</p>';
+    return;
+  }
+  const proposals = Array.isArray(data?.proposals) ? data.proposals : [];
+  if (!proposals.length) {
+    list.innerHTML = '<p class="settings-hint">No skill proposals yet — finish a team run and recurring patterns will be proposed here.</p>';
+    return;
+  }
+  list.innerHTML = `<ol>${proposals.map((p) => `<li><strong>${escapeHtml(String(p?.name || ''))}</strong> — ${escapeHtml(String(p?.scope || '').slice(0, 200))}<br><span class="settings-hint">${escapeHtml(String(p?.trigger || '').slice(0, 200))} · from run ${escapeHtml(String(p?.run_ref || ''))}</span><br><button type="button" class="btn-secondary btn-sm" data-proposal-approve="${escapeHtml(String(p?.id || ''))}">Approve proposal</button> <span class="settings-hint" role="status" data-proposal-status="${escapeHtml(String(p?.id || ''))}"></span></li>`).join('')}</ol>`;
+  for (const button of list.querySelectorAll('[data-proposal-approve]')) {
+    button.addEventListener('click', async () => {
+      const status = list.querySelector(`[data-proposal-status="${button.dataset.proposalApprove}"]`);
+      button.disabled = true;
+      if (status) status.textContent = 'Approving…';
+      try {
+        const approved = await (await apiPost(`/teams/pipeline/skill-proposals/${encodeURIComponent(button.dataset.proposalApprove)}/approve`, {})).json();
+        if (status) status.textContent = approved?.skill_draft ? 'Approved — skill draft ready (draft only, nothing installed).' : 'Approved.';
+        button.remove();
+      } catch (err) {
+        if (status) status.textContent = `Approval failed: ${err?.message || err}`;
+        button.disabled = false;
+      }
+    });
+  }
+}
+
+/** P3-52: "New skill" scaffold — POST /api/skills/scaffold renders a
+ * spec-conforming SKILL.md from the Agent Skills template and reports
+ * its conformance verdict in the status line, with the scaffolded
+ * text in the preview below. Draft only: install it to publish. */
+function wireScaffold(wrap) {
+  const btn = wrap.querySelector('#libScaffoldBtn');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const name = wrap.querySelector('#libScaffoldName').value.trim();
+    const desc = wrap.querySelector('#libScaffoldDesc').value.trim();
+    const status = wrap.querySelector('#libScaffoldStatus');
+    const preview = wrap.querySelector('#libScaffoldPreview');
+    status.textContent = 'Creating draft…';
+    preview.classList.add('hidden');
+    try {
+      const data = await (await apiPost('/skills/scaffold', { name, description: desc })).json();
+      const conf = data.conformance || {};
+      status.textContent = conf.conformant
+        ? `Scaffolded draft "${data.draft}" — Agent Skills conformance passed (${conf.passed} checks). Draft only: install it to publish.`
+        : `Scaffolded draft "${data.draft}" — conformance FAILED (${conf.failed} checks). See the preview below.`;
+      preview.textContent = data.skill_md || '';
+      preview.classList.remove('hidden');
+    } catch (err) {
+      status.textContent = `Scaffold failed: ${err?.message || err}`;
+    }
+  });
+}
+
+/** P3-57: stack detection → skill suggestion/install. Click-triggered
+ * only (no auto-fetch, so mocked environments never see the call):
+ * Detect stack posts the workspace to POST /skills/stack-suggest and
+ * renders each suggestion with its install action and dry-run preview;
+ * Install posts to POST /skills/stack-install — one explicit click per
+ * skill, never a bulk install — then refreshes the unified skill list.
+ * A tampered pack is refused by the server (409) and the refusal is
+ * shown in place of a success, never silently installed. */
+function wireStackSuggest(wrap, state) {
+  const btn = wrap.querySelector('#libStackDetectBtn');
+  const out = wrap.querySelector('#libStackResult');
+  if (!btn || !out) return;
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    out.innerHTML = '<p class="settings-hint">Detecting stack…</p>';
+    try {
+      const data = await (await apiPost('/skills/stack-suggest', {})).json();
+      const stack = (data.detected_stack || []).join(', ') || 'none';
+      const unmapped = (data.unmapped_stack || []).join(', ');
+      const rows = (data.suggestions || []).map((s) => {
+        const action = s.action === 'enable-pack'
+          ? `Enable pack ${s.pack}`
+          : s.action === 'none' ? 'Already loaded' : 'Unavailable';
+        return `<li>${escapeHtml(s.name)} — ${escapeHtml(action)}${s.installed ? ' (installed)' : ''}<br><span class="settings-hint">${escapeHtml(s.dry_run?.detail || '')}</span>${s.action === 'enable-pack' ? ` <button class="btn-secondary btn-sm" type="button" data-stack-install="${escapeHtml(s.name)}">Install</button>` : ''}<span class="settings-hint" role="status" data-stack-install-status="${escapeHtml(s.name)}"></span></li>`;
+      }).join('');
+      out.innerHTML = `
+        <p class="settings-hint">Detected stack: ${escapeHtml(stack)}${unmapped ? ` · No registry skill for: ${escapeHtml(unmapped)}` : ''}</p>
+        <ul class="lib-risks">${rows || '<li class="settings-hint">No suggestions for this stack.</li>'}</ul>`;
+      for (const installBtn of out.querySelectorAll('[data-stack-install]')) {
+        installBtn.addEventListener('click', async () => {
+          const name = installBtn.dataset.stackInstall;
+          const status = out.querySelector(`[data-stack-install-status="${CSS.escape(name)}"]`);
+          installBtn.disabled = true;
+          try {
+            const result = await (await apiPost('/skills/stack-install', { skill: name })).json();
+            if (status) status.textContent = result.already_loaded ? 'Already loaded.' : `Installed via pack ${result.pack || ''}.`;
+            loadSkillsUnified(wrap, state);
+          } catch (err) {
+            installBtn.disabled = false;
+            if (status) status.textContent = `Install refused: ${err?.message || String(err)}`;
+          }
+        });
+      }
+    } catch (err) {
+      out.innerHTML = `<p class="team-error">Stack detection failed: ${escapeHtml(err?.message || String(err))}</p>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 }
 
 /** REF-7: one control set per skill card. Preview + Skill details +
@@ -381,10 +579,12 @@ function wireSkillCardActions(card, skillId) {
     if (!detail.classList.contains('hidden')) {
       detail.classList.add('hidden');
       previewBtn.textContent = 'Preview';
+      previewBtn.setAttribute('aria-label', `Preview ${card.dataset.lockName || skillId}`);
       previewBtn.setAttribute('aria-expanded', 'false');
       return;
     }
     previewBtn.textContent = 'Hide';
+    previewBtn.setAttribute('aria-label', `Hide preview of ${card.dataset.lockName || skillId}`);
     previewBtn.setAttribute('aria-expanded', 'true');
     detail.classList.remove('hidden');
     if (detail.dataset.loaded || detail.getAttribute('aria-busy') === 'true') return;
@@ -406,7 +606,7 @@ function wireSkillCardActions(card, skillId) {
           <h5>Risk scan (client-side, kept as-is)</h5>
           ${risks.length ? `
             <ul class="lib-risks">
-              ${risks.map((r) => `<li class="lib-risk-${r.level}"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(r.msg)}</li>`).join('')}
+              ${risks.map((r) => `<li class="lib-risk-${r.level}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(r.msg)}</li>`).join('')}
             </ul>` : '<p class="settings-hint">No risks detected.</p>'}
           <h5>Server-side scan</h5>
           <div data-server-scan><p class="settings-hint">Loading server scan…</p></div>
@@ -554,7 +754,13 @@ function loadSkillsUnified(wrap, state) {
     for (const card of wrap.querySelectorAll('#libSkillList [data-skill]')) {
       const value = lockMap?.get(card.dataset.skill) || lockMap?.get(card.dataset.lockName) || 'unlocked';
       const el = card.querySelector('[data-lock-status]');
-      if (el) el.textContent = lockMap ? `Lock status ${value}` : 'Lock status unavailable.';
+      if (el) {
+        el.textContent = lockMap ? `Lock status ${value}` : 'Lock status unavailable.';
+        // D-P4-A2-6 (F-P1-13): "unlocked" is the uniform case — showing it
+        // on every card is noise. The line appears only when the lock
+        // state actually differs (matched / locked / unavailable).
+        el.hidden = Boolean(lockMap) && value === 'unlocked';
+      }
     }
   };
   lockP.then((map) => { lockMap = map; lockDone = true; applyLock(); });
@@ -642,32 +848,44 @@ function renderUnifiedSkillList(wrap, state, { skills, packs, discovery }) {
   // A refresh (e.g. after a pack toggle) must not clear the user's filter.
   const search = wrap.querySelector('[data-search-skills]');
   if (search?.value.trim()) search.dispatchEvent(new Event('input'));
+  // P15-UI8: the skill-card button wall is one Tab stop (arrows move).
+  syncRovingTabStops(wrap, '[data-skill-action]');
 }
 
-/** One skill card: display name, one control set, and — M-P27 — one line
- * stating what the switch changes. A-REF-7-2, stated honestly: the switch
- * only marks the skill enabled in the extension list; no backend path
- * consults that flag, so the skill stays loaded and usable either way. */
+/** One skill card: display name, description, status, and one control set.
+ * A-REF-7-2, stated honestly: the switch only marks the skill enabled in
+ * the extension list; no backend path consults that flag, so the skill
+ * stays loaded and usable either way — that sentence lives ONCE in the
+ * intro above, not on every card. */
+// The license every bundled Sangam skill carries; cards omit it.
+const BUNDLED_SKILL_LICENSE = 'MIT (Sangam project LICENSE)';
 function skillCardHtml(c, discoverById) {
   const disc = discoverById.get(c.id);
   const searchHay = [c.name, c.id, c.desc, ...(c.tags || [])].filter(Boolean).join(' ').toLowerCase();
+  // P3-57: audit state from GET /skills/discover (null when no ingest
+  // review has been recorded — shown as nothing, never invented).
+  const auditLine = disc?.audit?.verdict
+    ? ` · Audit: ${escapeHtml(disc.audit.verdict)}`
+    : '';
+  const licenseLine = disc?.license && disc.license !== BUNDLED_SKILL_LICENSE
+    ? ` · License: ${escapeHtml(disc.license)}`
+    : '';
   const statusLine = disc
-    ? `<p class="settings-hint">${escapeHtml(disc.status === 'loaded' ? 'Loaded' : disc.status === 'unparseable' ? `Unparseable: ${disc.reason || 'registry parser rejected the file'}` : `Available — not loaded`)}${disc.license ? ` · License: ${escapeHtml(disc.license)}` : ''}</p>`
+    ? `<p class="settings-hint">${escapeHtml(disc.status === 'loaded' ? 'Loaded' : disc.status === 'unparseable' ? `Unparseable: ${disc.reason || 'registry parser rejected the file'}` : `Available — not loaded`)}${licenseLine}${auditLine}</p>`
     : '';
   return `
     <div class="lib-card" data-skill="${escapeHtml(c.id)}" data-lock-name="${escapeHtml(c.name)}"
       data-skill-search="${escapeHtml(searchHay)}">
       <div class="lib-card-head"><strong>${escapeHtml(c.name)}</strong>${kindBadge(c.cat || 'skill')}</div>
       <p class="lib-desc">${escapeHtml(c.desc || 'No description.')}</p>
-      <p class="lib-effect">Toggle marks it enabled only — the skill stays loaded either way.</p>
       ${statusLine}
       <p class="settings-hint" data-lock-status>Loading lock status…</p>
       <div class="lib-card-foot">
         <span class="settings-hint">v${escapeHtml(c.ext?.version || c.version || '?')}</span>
-        <button class="btn-secondary btn-sm" data-preview type="button" aria-expanded="false">Preview</button>
-        <button class="btn-secondary btn-sm" data-skill-metadata type="button">Skill details</button>
-        <button class="btn-secondary btn-sm" data-skill-scan type="button">Server scan</button>
-        <button class="btn-secondary btn-sm" data-skill-checks type="button">Run checks</button>
+        <button class="btn-secondary btn-sm" data-preview data-skill-action type="button" aria-expanded="false" aria-label="Preview ${escapeHtml(c.name)}">Preview</button>
+        <button class="btn-secondary btn-sm" data-skill-metadata data-skill-action type="button" aria-label="Skill details for ${escapeHtml(c.name)}">Skill details</button>
+        <button class="btn-secondary btn-sm" data-skill-scan data-skill-action type="button" aria-label="Server scan for ${escapeHtml(c.name)}">Server scan</button>
+        <button class="btn-secondary btn-sm" data-skill-checks data-skill-action type="button" aria-label="Run checks for ${escapeHtml(c.name)}">Run checks</button>
         ${c.ext ? toggleSwitch(c.ext) : ''}
       </div>
       <div class="lib-skill-detail hidden" data-detail></div>
@@ -694,15 +912,15 @@ function packCardHtml(p, ext, real, discoverById) {
       <p class="settings-hint">Available v${escapeHtml(p.available_version || p.version || '?')} · Pinned <span data-saved-version></span>${members.length ? ` · Members (${members.length}): ${escapeHtml(memberText)}` : ''}</p>
       <div class="lib-card-foot">
         <label class="switch" title="${p.enabled ? 'Disable' : 'Enable'}">
-          <input type="checkbox" data-pack-toggle="${escapeHtml(p.name)}"${p.enabled ? ' checked' : ''}>
+          <input type="checkbox" data-pack-toggle="${escapeHtml(p.name)}" aria-label="${p.enabled ? 'Disable' : 'Enable'} ${escapeHtml(p.name)} skill pack"${p.enabled ? ' checked' : ''}>
           <span class="switch-track"><span class="switch-thumb"></span></span>
         </label>
         <span class="settings-hint">${p.enabled ? 'Enabled — skills loaded' : 'Disabled'}</span>
       </div>
       <div class="lib-version-pin">
-        <input class="provider-key-input" data-pack-pin data-version-input placeholder="Pin version" aria-label="Pack pin version">
-        <button class="btn-secondary btn-sm" data-pack-pin-save data-version-action="save" type="button">Pin</button>
-        <button class="btn-secondary btn-sm" data-pack-unpin data-version-action="clear" type="button">Unpin</button>
+        <input class="provider-key-input" data-pack-pin data-version-input placeholder="Pin version" aria-label="Pin version for ${escapeHtml(p.name)} pack">
+        <button class="btn-secondary btn-sm" data-pack-pin-save data-version-action="save" type="button" aria-label="Pin ${escapeHtml(p.name)} pack version">Pin</button>
+        <button class="btn-secondary btn-sm" data-pack-unpin data-version-action="clear" type="button" aria-label="Unpin ${escapeHtml(p.name)} pack">Unpin</button>
       </div>
       <p class="settings-hint" role="status" data-version-status></p>
     </div>`;
@@ -814,9 +1032,10 @@ async function renderDrafts(wrap) {
       <p class="lib-desc">${escapeHtml((d.content || '').slice(0, 120))}…</p>
       <div class="lib-card-foot">
         <span class="settings-hint">${escapeHtml((d.savedAt || '').slice(0, 10))}</span>
-        <button class="btn-secondary btn-sm" data-del-draft="${escapeHtml(d.name)}">Delete</button>
+        <button class="btn-secondary btn-sm" data-draft-action data-del-draft="${escapeHtml(d.name)}" aria-label="Delete skill draft ${escapeHtml(d.name)}">Delete</button>
       </div>
     </div>`).join('') || '<p class="settings-hint">No drafts. <button class="btn-secondary btn-sm" type="button" data-lib-import>Use Learn → Import skill</button></p>';
+  syncRovingTabStops(el, '[data-draft-action]');
   wireImportLinks(el);
   el.querySelectorAll('[data-del-draft]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -830,34 +1049,202 @@ async function renderDrafts(wrap) {
   });
 }
 
-// --- MCP Servers ---
+// --- MCP Servers (P8-BIG-1 catalogue) ---
+// Local curated catalogue + custom servers. Adding never runs
+// anything: a server starts disabled, and connecting requires
+// approving the exact command/address that will run.
+
+async function mcpJson(promise) {
+  const res = await promise;
+  return res?.json ? res.json() : res;
+}
 
 function renderMcp(wrap, state) {
-  const servers = state.extensions.filter((e) => e.kind === 'mcp_server');
+  const envServers = state.extensions.filter((e) => e.kind === 'mcp_server');
   wrap.innerHTML = `
-    <p class="settings-hint">MCP servers expose tools to agents automatically once connected. Servers are registered on this Sangam server — there is no add-server form here yet. Library › Reference lists the MCP servers Sangam already knows about, with the feature that covers each one.</p>
-    <p><button class="btn-secondary btn-sm" type="button" data-mcp-reference>Browse MCP servers in Reference</button></p>
-    <div class="lib-list">
-      ${servers.map((s) => `
-        <div class="lib-row">
-          <i class="fa-solid fa-plug lib-row-icon"></i>
+    <p class="settings-hint">Tool servers give agents extra tools — files, web pages, search and more. (Developers call them MCP servers.)
+    Pick one below, or add your own. Nothing runs until you approve exactly what will run on this machine.</p>
+    <div data-mcp-mine><p class="settings-hint" role="status">Loading your servers…</p></div>
+    <h3 class="lib-subhead">Add a tool server</h3>
+    <div data-mcp-catalogue><p class="settings-hint" role="status">Loading catalogue…</p></div>
+    <details class="lib-details">
+      <summary>Add a custom tool server</summary>
+      <form data-mcp-custom class="lib-form">
+        <label>Name <input name="name" required maxlength="48" placeholder="my-server"></label>
+        <label>How it runs
+          <select name="transport">
+            <option value="stdio">Local command on this machine</option>
+            <option value="http">Web address (https)</option>
+          </select></label>
+        <label data-mcp-command-row>Command <input name="command" placeholder="npx -y @modelcontextprotocol/server-memory"></label>
+        <label data-mcp-url-row hidden>Address <input name="url" placeholder="https://example.com/mcp"></label>
+        <p class="settings-hint">Local commands may only start with npx, uvx, python, python3 or node.
+        Keys or tokens the server needs can be added after — they are stored encrypted and never shown back.</p>
+        <button class="btn-secondary btn-sm" type="submit">Add (stays off until you approve)</button>
+        <span class="settings-hint" role="status" data-mcp-custom-status></span>
+      </form>
+    </details>
+    ${envServers.length ? `<h3 class="lib-subhead">From server configuration</h3>
+    <div class="lib-list">${envServers.map((srv) => `
+      <div class="lib-row">
+        <i class="fa-solid fa-plug lib-row-icon" aria-hidden="true"></i>
+        <div class="lib-row-main"><strong>${escapeHtml(srv.name)}</strong>
+        <span class="settings-hint">Set in MCP_SERVERS_JSON — managed outside Sangam.</span></div>
+        <span class="lib-status ${srv.enabled ? 'on' : 'off'}">${srv.enabled ? 'Connected' : 'Off'}</span>
+      </div>`).join('')}</div>` : ''}`;
+
+  const mine = wrap.querySelector('[data-mcp-mine]');
+  const catalogueEl = wrap.querySelector('[data-mcp-catalogue]');
+
+  async function refreshMine() {
+    try {
+      const data = await mcpJson(apiGet('/mcp-servers'));
+      const servers = data.servers || [];
+      mine.innerHTML = servers.length ? `<h3 class="lib-subhead">Your tool servers</h3>
+        <div class="lib-list">${servers.map((srv) => `
+        <div class="lib-row" data-mcp-row="${escapeHtml(srv.id)}">
+          <i class="fa-solid fa-plug lib-row-icon" aria-hidden="true"></i>
           <div class="lib-row-main">
-            <strong>${escapeHtml(s.name)}</strong>
-            <span class="settings-hint">${escapeHtml(s.description || '')}</span>
+            <strong>${escapeHtml(srv.name)}</strong>
+            <span class="settings-hint"><code>${escapeHtml(srv.approval_target)}</code></span>
+            ${srv.env_keys?.length ? `<span class="settings-hint">Keys stored: ${srv.env_keys.map(escapeHtml).join(', ')}</span>` : ''}
+            ${srv.last_error ? `<span class="settings-hint">Last error: ${escapeHtml(srv.last_error)}</span>` : ''}
           </div>
-          <span class="lib-status ${s.enabled ? 'on' : 'off'}">${s.enabled ? 'Connected' : 'Off'}</span>
-          <button class="btn-secondary btn-sm" data-mcp="${escapeHtml(s.name)}" data-on="${s.enabled ? '0' : '1'}">
-            ${s.enabled ? 'Disconnect' : 'Connect'}
-          </button>
-        </div>`).join('') || '<p class="settings-hint">No MCP servers configured.</p>'}
-    </div>`;
-  wrap.querySelectorAll('[data-mcp]').forEach((b) => {
-    b.addEventListener('click', () => changeExtension(wrap.closest('[data-library-state]'), b.dataset.mcp, b.dataset.on === '1'));
+          <span class="lib-status ${srv.connected ? 'on' : 'off'}">${srv.connected ? `Connected · ${srv.tool_count} tools` : srv.enabled ? 'On, not connected' : 'Off'}</span>
+          ${srv.enabled
+            ? `<button class="btn-secondary btn-sm" data-mcp-action data-mcp-disable="${escapeHtml(srv.id)}" aria-label="Turn off tool server ${escapeHtml(srv.name)}">Turn off</button>`
+            : `<button class="btn-secondary btn-sm" data-mcp-action data-mcp-enable="${escapeHtml(srv.id)}" aria-label="Approve and connect tool server ${escapeHtml(srv.name)}">Approve &amp; connect</button>`}
+          <button class="btn-secondary btn-sm" data-mcp-action data-mcp-delete="${escapeHtml(srv.id)}" aria-label="Remove tool server ${escapeHtml(srv.name)}">Remove</button>
+        </div>`).join('')}</div>`
+        : '<p class="settings-hint">No tool servers added yet.</p>';
+      syncRovingTabStops(mine, '[data-mcp-action]');
+      mine.querySelectorAll('[data-mcp-enable]').forEach((b) => b.addEventListener('click', async () => {
+        const srv = servers.find((x) => x.id === b.dataset.mcpEnable);
+        const ok = await showConfirmDialog({
+          title: `Connect ${srv.name}?`,
+          message: `This will run on this machine:\n${srv.approval_target}\n\nIts tools become available to your agents. You can turn it off any time.`,
+          confirmLabel: 'Approve & connect', danger: false,
+        });
+        if (!ok) return;
+        b.disabled = true;
+        try {
+          await mcpJson(apiPost(`/mcp-servers/${srv.id}/enable`, { confirm: srv.approval_target }));
+          showToast({ type: 'success', title: `${srv.name} connected` });
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not connect', message: err?.message || String(err) });
+        }
+        refreshMine();
+      }));
+      mine.querySelectorAll('[data-mcp-disable]').forEach((b) => b.addEventListener('click', async () => {
+        try {
+          await mcpJson(apiPost(`/mcp-servers/${b.dataset.mcpDisable}/disable`, {}));
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not turn that server off',
+            message: err?.message || String(err) });
+        }
+        refreshMine();
+      }));
+      mine.querySelectorAll('[data-mcp-delete]').forEach((b) => b.addEventListener('click', async () => {
+        const srv = servers.find((x) => x.id === b.dataset.mcpDelete);
+        const ok = await showConfirmDialog({
+          title: `Remove ${srv.name}?`,
+          message: 'The server and its stored keys will be permanently removed.',
+          confirmLabel: 'Remove',
+        });
+        if (!ok) return;
+        try {
+          await apiDelete(`/mcp-servers/${srv.id}`);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not remove that server',
+            message: err?.message || String(err) });
+        }
+        refreshMine();
+      }));
+    } catch (err) {
+      mine.innerHTML = `<p class="settings-hint" role="alert">Could not load your servers: ${escapeHtml(err?.message || String(err))}</p>
+        <button class="btn-secondary btn-sm" type="button" data-mcp-mine-retry>Try again</button>`;
+      mine.querySelector('[data-mcp-mine-retry]')?.addEventListener('click', refreshMine);
+    }
+  }
+
+  async function refreshCatalogue() {
+    try {
+      const data = await mcpJson(apiGet('/mcp-catalogue'));
+      catalogueEl.innerHTML = `<div class="lib-list">${(data.catalogue || []).map((entry) => `
+        <div class="lib-row">
+          <i class="fa-solid fa-plug lib-row-icon" aria-hidden="true"></i>
+          <div class="lib-row-main">
+            <strong>${escapeHtml(entry.name)}</strong>
+            <span class="settings-hint">${escapeHtml(entry.description)}</span>
+            <span class="settings-hint"><code>${escapeHtml((entry.command || []).join(' '))}</code></span>
+          </div>
+          <button class="btn-secondary btn-sm" data-mcp-action data-mcp-add="${escapeHtml(entry.id)}" aria-label="Add ${escapeHtml(entry.name)}">Add</button>
+        </div>
+        <form class="lib-form" data-mcp-add-form="${escapeHtml(entry.id)}" hidden>
+          ${(entry.placeholders || []).map((ph) => `
+            <label>${escapeHtml(ph.label)} <input name="value:${escapeHtml(ph.key)}" required placeholder="${escapeHtml(ph.placeholder || '')}"></label>`).join('')}
+          ${(entry.env_keys || []).map((key) => `
+            <label>${escapeHtml(key)} <input name="env:${escapeHtml(key)}" type="password" autocomplete="off" placeholder="Stored encrypted, never shown back"></label>`).join('')}
+          <button class="btn-primary btn-sm" type="submit">Add ${escapeHtml(entry.name)} (stays off)</button>
+          <span class="settings-hint" role="status"></span>
+        </form>`).join('')}</div>`;
+      syncRovingTabStops(catalogueEl, '[data-mcp-action]');
+      catalogueEl.querySelectorAll('[data-mcp-add]').forEach((b) => b.addEventListener('click', () => {
+        const form = catalogueEl.querySelector(`[data-mcp-add-form="${CSS.escape(b.dataset.mcpAdd)}"]`);
+        if (form) form.hidden = !form.hidden;
+      }));
+      catalogueEl.querySelectorAll('[data-mcp-add-form]').forEach((form) => form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const values = {}; const env = {};
+        for (const [k, v] of new FormData(form).entries()) {
+          if (k.startsWith('value:')) values[k.slice(6)] = v;
+          if (k.startsWith('env:') && v) env[k.slice(4)] = v;
+        }
+        const status = form.querySelector('[role="status"]');
+        try {
+          await mcpJson(apiPost('/mcp-servers/from-catalogue', {
+            catalogue_id: form.dataset.mcpAddForm, values, env,
+          }));
+          form.hidden = true;
+          showToast({ type: 'success', title: 'Added — approve it above to connect' });
+          refreshMine();
+        } catch (err) {
+          status.textContent = err?.message || String(err);
+        }
+      }));
+    } catch (err) {
+      catalogueEl.innerHTML = `<p class="settings-hint" role="alert">Could not load the catalogue: ${escapeHtml(err?.message || String(err))}</p>
+        <button class="btn-secondary btn-sm" type="button" data-mcp-cat-retry>Try again</button>`;
+      catalogueEl.querySelector('[data-mcp-cat-retry]')?.addEventListener('click', refreshCatalogue);
+    }
+  }
+
+  const custom = wrap.querySelector('[data-mcp-custom]');
+  custom?.querySelector('[name="transport"]')?.addEventListener('change', (ev) => {
+    const http = ev.target.value === 'http';
+    custom.querySelector('[data-mcp-command-row]').hidden = http;
+    custom.querySelector('[data-mcp-url-row]').hidden = !http;
   });
-  wrap.querySelector('[data-mcp-reference]')?.addEventListener('click', () => {
-    import('../tabs/tabs.js').then((m) => m.openToolTab('library.reference'));
+  custom?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(custom);
+    const status = custom.querySelector('[data-mcp-custom-status]');
+    const transport = fd.get('transport');
+    const body = { name: fd.get('name'), transport, env: {} };
+    if (transport === 'http') body.url = fd.get('url');
+    else body.command = String(fd.get('command') || '').trim().split(/\s+/).filter(Boolean);
+    try {
+      await mcpJson(apiPost('/mcp-servers', body));
+      status.textContent = 'Added — approve it above to connect.';
+      custom.reset();
+      refreshMine();
+    } catch (err) {
+      status.textContent = err?.message || String(err);
+    }
   });
-  syncExtensionControls();
+
+  refreshMine();
+  refreshCatalogue();
 }
 
 // --- Extensions ---
@@ -884,7 +1271,7 @@ function capabilityControl(ext, state) {
   if (FEATURE_MANAGED_CAPABILITIES.has(flag)) {
     const on = Boolean(state.features?.[flag]);
     return `<span class="lib-status ${on ? 'on' : 'off'}" data-capability-flag="${escapeHtml(flag)}">${on ? 'On' : 'Off'}</span>
-      <button type="button" class="btn-secondary btn-sm" data-lib-features-link>Managed in Settings → Features</button>`;
+      <button type="button" class="btn-secondary btn-sm" data-lib-features-link data-card-link aria-label="Manage ${escapeHtml(plainExtensionName(ext.name))} in Settings, Features">Settings → Features</button>`;
   }
   return `<span class="lib-status on">Always on</span>
     <span class="settings-hint">Not toggleable</span>`;
@@ -906,34 +1293,81 @@ function refreshCapabilityStatuses(wrap, state) {
 
 /** REF-7: a skill row in Extensions is a link to its one home (Skills),
  * never a second toggle. */
-function skillListLink() {
-  return `<button type="button" class="btn-secondary btn-sm" data-lib-skills-link>View in Skills</button>`;
+function skillListLink(ext) {
+  return `<button type="button" class="btn-secondary btn-sm" data-lib-skills-link data-card-link aria-label="View ${escapeHtml(plainExtensionName(ext.name))} in Skills">View in Skills</button>`;
+}
+
+// P14-UI7: repeated card links (View in Skills x12, Settings ->
+// Features x5) are one Tab stop with arrow keys, like the switch
+// list (P13-UI6) — Extensions measured 94 Tab stops before this.
+function syncCardLinkTabStops(wrap, preferred) {
+  const links = [...wrap.querySelectorAll('[data-card-link]')].filter((b) => !b.disabled);
+  if (!links.length) return;
+  const active = preferred && links.includes(preferred) ? preferred : links[0];
+  links.forEach((b) => { b.tabIndex = b === active ? 0 : -1; });
+  if (!wrap.dataset.cardLinkKeys) {
+    wrap.dataset.cardLinkKeys = '1';
+    wrap.addEventListener('keydown', (e) => {
+      const current = e.target.closest?.('[data-card-link]');
+      if (!current) return;
+      const list = [...wrap.querySelectorAll('[data-card-link]')].filter((b) => !b.disabled);
+      const index = list.indexOf(current);
+      const target = e.key === 'ArrowDown' ? list[index + 1]
+        : e.key === 'ArrowUp' ? list[index - 1]
+        : e.key === 'Home' ? list[0]
+        : e.key === 'End' ? list.at(-1)
+        : null;
+      if (!target) return;
+      e.preventDefault();
+      syncCardLinkTabStops(wrap, target);
+      target.focus();
+    });
+    wrap.addEventListener('focusin', (e) => {
+      const current = e.target.closest?.('[data-card-link]');
+      if (current) syncCardLinkTabStops(wrap, current);
+    });
+  }
 }
 
 function renderExtensions(wrap, state) {
   const { extensions, kindFilter } = state;
   const kinds = [...new Set(extensions.map((e) => e.kind).filter(Boolean))];
-  const shown = extensions.filter((e) => kindFilter === 'all' || e.kind === kindFilter);
+  const q = (state.extQuery || '').trim().toLowerCase();
+  const shown = extensions.filter((e) => (kindFilter === 'all' || e.kind === kindFilter)
+    && (!q || `${e.name} ${e.kind} ${e.description || ''}`.toLowerCase().includes(q)));
   wrap.innerHTML = `
-    <div class="lib-toolbar">
-      <label class="settings-hint">Kind:</label>
+    <div class="sg-toolbar">
+      <input type="search" class="provider-key-input flex-1" data-ext-search
+        placeholder="Search extensions…" aria-label="Search extensions"
+        value="${escapeHtml(state.extQuery || '')}">
       <select id="libKindFilter" class="provider-key-input" aria-label="Filter by kind">
         ${KIND_OPTIONS.filter((k) => k === 'all' || kinds.includes(k)).map((k) =>
-          `<option value="${k}"${k === kindFilter ? ' selected' : ''}>${k}</option>`).join('')}
+          `<option value="${k}"${k === kindFilter ? ' selected' : ''}>${k === 'all' ? 'All kinds' : k}</option>`).join('')}
       </select>
       <span class="settings-hint">${shown.length} of ${extensions.length}</span>
     </div>
-    <div class="lib-list">
+    <div class="sg-card-grid">
       ${shown.map((e) => `
-        <div class="lib-row">
-          <div class="lib-row-main">
-            <strong>${escapeHtml(e.name)}</strong> ${kindBadge(e.kind)}
-            <span class="settings-hint">${escapeHtml(e.description || '')}</span>
+        <article class="sg-card">
+          <div class="sg-card-head"><strong>${escapeHtml(plainExtensionName(e.name))}</strong>${kindBadge(e.kind)}</div>
+          <div class="lib-exact-name">${escapeHtml(e.name)}</div>
+          <p class="sg-card-text" title="${escapeHtml(e.description || '')}">${escapeHtml(e.description || 'No description.')}</p>
+          <div class="sg-card-foot">
+            <span class="settings-hint">Version ${escapeHtml(e.version || '?')}</span>
+            ${e.kind === 'capability' ? capabilityControl(e, state) : e.kind === 'skill' ? skillListLink(e) : toggleSwitch(e)}
           </div>
-          <span class="settings-hint">v${escapeHtml(e.version || '?')}</span>
-          ${e.kind === 'capability' ? capabilityControl(e, state) : e.kind === 'skill' ? skillListLink() : toggleSwitch(e)}
-        </div>`).join('') || '<p class="settings-hint">No extensions.</p>'}
+        </article>`).join('')
+        || '<div class="sg-empty"><p>No extensions match. Clear the search or pick another kind.</p></div>'}
     </div>`;
+  const search = wrap.querySelector('[data-ext-search]');
+  search?.addEventListener('input', () => {
+    state.extQuery = search.value;
+    const pos = search.selectionStart;
+    renderExtensions(wrap, state);
+    const next = wrap.querySelector('[data-ext-search]');
+    next?.focus();
+    next?.setSelectionRange(pos, pos);
+  });
   wrap.querySelector('#libKindFilter')?.addEventListener('change', (ev) => {
     state.kindFilter = ev.target.value;
     renderExtensions(wrap, state);
@@ -952,7 +1386,17 @@ function renderExtensions(wrap, state) {
     });
   });
   wireToggles(wrap);
+  syncCardLinkTabStops(wrap);
   refreshCapabilityStatuses(wrap, state);
+  // P7-12: Tools panel (programmatic calling + OpenAPI import) lives
+  // under the Extensions list — same destination, no new tab.
+  const toolsHost = document.createElement('div');
+  wrap.append(toolsHost);
+  import('./tools.js').then((m) => {
+    if (toolsHost.isConnected) m.renderToolsPanel(toolsHost);
+  }).catch(() => {
+    if (toolsHost.isConnected) toolsHost.innerHTML = '<p class="settings-hint" role="alert">Tool servers could not load. Reload Sangam to try again.</p>';
+  });
 }
 
 // --- Templates ---
@@ -1007,7 +1451,7 @@ async function loadMyPrompts(container) {
       <label>Title<input type="text" name="title" required maxlength="200" class="provider-key-input"></label>
       <label>Category<input type="text" name="category" maxlength="64" class="provider-key-input" placeholder="general"></label>
       <label>Tags (comma-separated)<input type="text" name="tags" class="provider-key-input" placeholder="review, code"></label>
-      <label>Prompt<textarea name="body" rows="4" required class="provider-key-input"></textarea></label>
+      <label>Prompt<textarea name="body" rows="4" required class="provider-key-input" placeholder="Use {{variable}} or {{variable=default}} — you will be asked to fill them in when you use the prompt."></textarea></label>
       <div class="hub-form-actions">
         <button type="submit" class="btn-primary btn-sm">Save prompt</button>
         <button type="button" class="btn-secondary btn-sm" data-prompt-cancel>Cancel</button>
@@ -1045,26 +1489,31 @@ async function loadMyPrompts(container) {
             <span class="lib-kind">${escapeHtml(p.category || 'general')}</span>
           </div>
           <pre class="lib-template-body">${escapeHtml(p.body.slice(0, 160))}${p.body.length > 160 ? '…' : ''}</pre>
-          <div class="lib-card-meta settings-hint">Used ${Number(p.use_count || 0)}×${(p.tags || []).length ? ` · ${escapeHtml(p.tags.join(', '))}` : ''}</div>
+          <div class="lib-card-meta settings-hint">Used ${Number(p.use_count || 0)}×${(p.tags || []).length ? ` · ${escapeHtml(p.tags.join(', '))}` : ''}${(p.variables || []).length ? ` · variables: ${escapeHtml(p.variables.map((v) => v.name).join(', '))}` : ''}</div>
           <div class="lib-card-foot">
-            <button class="btn-secondary btn-sm" data-prompt-use><i class="fa-regular fa-comment"></i> Use in chat</button>
-            <button class="btn-secondary btn-sm" data-prompt-copy><i class="fa-regular fa-copy"></i> Copy</button>
-            <button class="btn-secondary btn-sm" data-prompt-edit>Edit</button>
-            <button class="btn-secondary btn-sm hub-danger" data-prompt-del aria-label="Delete prompt"><i class="fa-solid fa-trash"></i></button>
+            <button class="btn-secondary btn-sm" data-prompt-use data-prompt-action aria-label="Use prompt ${escapeHtml(p.title)} in chat">Use in chat</button>
+            <button class="btn-secondary btn-sm" data-prompt-copy data-prompt-action aria-label="Copy prompt ${escapeHtml(p.title)}">Copy</button>
+            <button class="btn-secondary btn-sm" data-prompt-edit data-prompt-action aria-label="Edit prompt ${escapeHtml(p.title)}">Edit</button>
+            <button class="btn-secondary btn-sm hub-danger" data-prompt-del data-prompt-action aria-label="Delete prompt ${escapeHtml(p.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
           </div>
         </div>`).join('');
+      syncRovingTabStops(list, '[data-prompt-action]');
       list.querySelectorAll('.lib-card').forEach((card) => {
         const prompt = prompts.find((x) => x.id === card.dataset.id);
         if (!prompt) return;
         card.querySelector('[data-prompt-use]')?.addEventListener('click', async () => {
           try {
-            await apiPost(`/prompts/${encodeURIComponent(prompt.id)}/use`, {});
+            // P7-11: fill {{variables}} first; cancel = no use counted.
+            const values = await fillPromptVariables(prompt.title, prompt.body);
+            if (values === null) return;
+            const used = await (await apiPost(
+              `/prompts/${encodeURIComponent(prompt.id)}/use`, { values })).json();
             const tabs = await import('../tabs/tabs.js');
             tabs.switchTab('main');
             const chat = await import('../chat/chat.js');
-            await chat.startNewChatWithText(prompt.body);
-          } catch {
-            showToast({ type: 'error', title: 'Could not open chat' });
+            await chat.startNewChatWithText(used.body);
+          } catch (err) {
+            showToast({ type: 'error', title: 'Could not open chat', message: err?.message });
           }
         });
         card.querySelector('[data-prompt-copy]')?.addEventListener('click', async () => {
@@ -1102,7 +1551,10 @@ async function loadMyPrompts(container) {
         });
       });
     } catch (err) {
-      list.innerHTML = `<p class="settings-hint">Could not load prompts: ${escapeHtml(err?.message || err)}</p>`;
+      // P15-UI8: an error state needs a way forward, not just words.
+      list.innerHTML = `<p class="settings-hint" role="alert">Could not load prompts: ${escapeHtml(err?.message || err)}</p>
+        <p><button class="btn-secondary btn-sm" type="button" data-prompt-retry>Try again</button></p>`;
+      list.querySelector('[data-prompt-retry]')?.addEventListener('click', () => { void refresh(); });
     }
   }
 
@@ -1166,33 +1618,125 @@ async function loadMyPrompts(container) {
 // Entries are reference only — they never install themselves.
 function renderReference(wrap, state) {
   wrap.innerHTML = `
-    <p class="settings-hint">Documented MCP servers and AI app patterns, with risk notes and the Sangam feature that already covers each pattern. Entries are reference only — they never install themselves.</p>
-    <div class="kn-mem-controls">
-      <input type="text" class="provider-key-input flex-1" data-ref-q placeholder="Search the catalogue…" aria-label="Catalogue search">
-      <button type="button" class="btn-secondary" data-ref-search>Search</button>
+    <p class="settings-hint">MCP servers and AI patterns, with risk notes. Reference only — nothing installs.</p>
+    <div class="sg-toolbar">
+      <input type="search" class="provider-key-input flex-1" data-ref-q
+        placeholder="Search the catalogue…" aria-label="Catalogue search">
+      <span class="sg-segmented" role="group" aria-label="Catalogue kind">
+        <button type="button" class="sg-segment" data-ref-kind="all" aria-pressed="true">All</button>
+        <button type="button" class="sg-segment" data-ref-kind="mcp_server" aria-pressed="false">MCP servers</button>
+        <button type="button" class="sg-segment" data-ref-kind="llm_pattern" aria-pressed="false">Patterns</button>
+        <button type="button" class="sg-segment" data-ref-kind="reference_note" aria-pressed="false">Notes</button>
+      </span>
     </div>
-    <div class="kn-mem-list" data-ref-list></div>`;
+    <div class="sg-card-grid" data-ref-list></div>`;
   const list = wrap.querySelector('[data-ref-list]');
   const input = wrap.querySelector('[data-ref-q]');
+  let kind = 'all';
+  let items = [];
+  let emptyState = '';
+  const draw = () => {
+    const shown = items.filter((e) => kind === 'all' || e.kind === kind);
+    if (!shown.length) {
+      list.innerHTML = `<div class="sg-empty"><p>${escapeHtml(emptyState || 'No catalogue entries match.')}</p></div>`;
+      return;
+    }
+    list.innerHTML = shown.map((e) => `
+      <article class="sg-card">
+        <div class="sg-card-head"><strong>${escapeHtml(e.name)}</strong>
+          <span class="kn-chip">${escapeHtml(e.kind)}</span></div>
+        <p class="sg-card-text">${escapeHtml(e.description)}</p>
+        <dl class="sg-card-meta">
+          <dt>Risk</dt><dd>${escapeHtml(e.risk)}</dd>
+          ${e.sangam_equivalent ? `<dt>In Sangam</dt><dd>${escapeHtml(e.sangam_equivalent)}</dd>` : ''}
+        </dl>
+      </article>`).join('');
+  };
+  let timer = null;
   const load = async () => {
     const q = input.value.trim();
     list.innerHTML = '<p class="settings-hint">Loading…</p>';
     try {
       const data = await (await apiFetch(`/knowledge/catalogue?q=${encodeURIComponent(q)}`)).json();
       if (!wrap.isConnected) return;
-      const items = data.entries || [];
-      if (!items.length) {
-        list.innerHTML = `<p class="settings-hint">${escapeHtml(data.empty_state || 'No catalogue entries match.')}</p>`;
-        return;
-      }
-      list.innerHTML = items.map((e) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(e.kind)}</span><span class="kn-mem-content"><strong>${escapeHtml(e.name)}</strong> — ${escapeHtml(e.description)}<br>Risk: ${escapeHtml(e.risk)}${e.sangam_equivalent ? `<br>Sangam equivalent: ${escapeHtml(e.sangam_equivalent)}` : ''}</span></div>`).join('');
+      items = data.entries || [];
+      emptyState = data.empty_state || '';
+      draw();
     } catch {
       if (wrap.isConnected) list.innerHTML = '<p class="settings-hint">Could not load the catalogue.</p>';
     }
   };
-  wrap.querySelector('[data-ref-search]').addEventListener('click', load);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); load(); } });
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 250);
+  });
+  wrap.querySelectorAll('[data-ref-kind]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      kind = btn.dataset.refKind;
+      wrap.querySelectorAll('[data-ref-kind]').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === btn)));
+      draw();
+    });
+  });
   void load();
+  renderToolCatalog(wrap);
+}
+
+/** P3-73: generated tool catalog — built on read from the live tool
+ * registry + result schemas + agent contracts/prompts, so it cannot
+ * rot. Fingerprint shown so change is visible. */
+function renderToolCatalog(wrap) {
+  const section = document.createElement('div');
+  section.innerHTML = `
+    <h4>Tool catalog</h4>
+    <p class="settings-hint" data-catalog-meta>Loading…</p>
+    <div class="kn-mem-controls">
+      <input type="text" class="provider-key-input flex-1" data-catalog-q
+        placeholder="Search tools…" aria-label="Tool catalog search">
+    </div>
+    <div class="sg-card-grid" data-catalog-list></div>
+    <p class="settings-hint" data-fixtures-meta></p>`;
+  wrap.appendChild(section);
+  const list = section.querySelector('[data-catalog-list]');
+  const meta = section.querySelector('[data-catalog-meta]');
+  const input = section.querySelector('[data-catalog-q]');
+  let tools = [];
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    const shown = tools.filter((tool) => !q
+      || `${tool.name} ${tool.description} ${tool.category}`.toLowerCase().includes(q));
+    list.innerHTML = shown.length ? shown.map((tool) => `
+      <article class="sg-card">
+        <div class="sg-card-head"><strong>${escapeHtml(tool.name)}</strong>
+          <span class="kn-chip">${escapeHtml(tool.category)}</span></div>
+        <p class="sg-card-text">${escapeHtml(tool.description)}</p>
+        <dl class="sg-card-meta">
+          <dt>Inputs</dt><dd>${escapeHtml((tool.inputs || []).join(', ') || 'none')}</dd>
+          <dt>Access</dt><dd>${tool.read_only ? 'read-only' : 'writes'} · safety ${escapeHtml(tool.safety_level)} · cost ${escapeHtml(tool.cost_tier)}</dd>
+          ${tool.limitations ? `<dt>Limits</dt><dd>${escapeHtml(tool.limitations)}</dd>` : ''}
+        </dl>
+      </article>`).join('')
+      : '<p class="settings-hint">No tools match.</p>';
+  };
+  input.addEventListener('input', draw);
+  void (async () => {
+    try {
+      const data = await (await apiFetch('/library/tool-catalog')).json();
+      if (!wrap.isConnected) return;
+      tools = data.tools || [];
+      meta.textContent = `${data.tool_count ?? tools.length} tools from the live registry · ${(data.contracts || []).length} agent contracts.`;
+      draw();
+    } catch {
+      if (wrap.isConnected) meta.textContent = 'Could not load the tool catalog.';
+    }
+    try {
+      const fx = await (await apiFetch('/library/practice-fixtures')).json();
+      if (!wrap.isConnected) return;
+      section.querySelector('[data-fixtures-meta]').textContent =
+        `Practice fixtures from recorded verified sessions: ${fx.fixture_count ?? (fx.fixtures || []).length}`
+        + ((fx.skipped || []).length ? ` (${fx.skipped.length} recording(s) skipped)` : '');
+    } catch { /* fixtures line is best-effort */ }
+  })();
 }
 
 function renderTemplates(wrap) {
@@ -1202,15 +1746,15 @@ function renderTemplates(wrap) {
     <div class="lib-card">
       <div class="lib-card-head">
         <strong>${escapeHtml(t.name)}</strong>
-        ${t.icon ? `<i class="fa-solid ${t.icon}"></i>` : ''}
+        ${t.icon ? `<i class="fa-solid ${t.icon}" aria-hidden="true"></i>` : ''}
       </div>
       <pre class="lib-template-body">${escapeHtml(t.body.slice(0, 160))}${t.body.length > 160 ? '…' : ''}</pre>
       <div class="lib-card-foot">
-        <button class="btn-secondary btn-sm" data-copy-tpl="${escapeHtml(t.name)}">
-          <i class="fa-regular fa-copy"></i> Copy
+        <button class="btn-secondary btn-sm" data-copy-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Copy template ${escapeHtml(t.name)}">
+          <i class="fa-regular fa-copy" aria-hidden="true"></i> Copy
         </button>
-        <button class="btn-secondary btn-sm" data-use-tpl="${escapeHtml(t.name)}">
-          <i class="fa-regular fa-comment"></i> Use in chat
+        <button class="btn-secondary btn-sm" data-use-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Use template ${escapeHtml(t.name)} in chat">
+          <i class="fa-regular fa-comment" aria-hidden="true"></i> Use in chat
         </button>
       </div>
     </div>`;
@@ -1221,16 +1765,20 @@ function renderTemplates(wrap) {
     <div class="lib-section"><h4>Prompt templates</h4>
       <div class="lib-grid">${PROMPT_TEMPLATES.map(card).join('')}</div></div>`;
   loadMyPrompts(wrap.querySelector('#libMyPrompts'));
+  syncRovingTabStops(wrap, '[data-tpl-action]');
   const all = [...ARTIFACT_TEMPLATES, ...PROMPT_TEMPLATES];
   wrap.querySelectorAll('[data-use-tpl]').forEach((b) => {
     b.addEventListener('click', async () => {
       const t = all.find((x) => x.name === b.dataset.useTpl);
       if (!t) return;
       try {
+        const values = await fillPromptVariables(t.name, t.body);
+        if (values === null) return;
+        const { text } = renderPromptVariables(t.body, values);
         const tabs = await import('../tabs/tabs.js');
         tabs.switchTab('main');
         const chat = await import('../chat/chat.js');
-        await chat.startNewChatWithText(t.body);
+        await chat.startNewChatWithText(text);
       } catch {
         showToast({ type: 'error', title: 'Could not open chat' });
       }

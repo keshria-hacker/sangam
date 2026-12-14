@@ -8,25 +8,29 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
-import { getDraftRecoveryPreference, readInterruptedReply, readWorkspaceDrafts, saveInterruptedReply,
-  clearInterruptedReply, saveRecoverableDrafts, serialiseInterruptedRecovery } from './draft_recovery.js';
+import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
+  readInterruptedReply, readPendingSubmittedDraft, readWorkspaceDrafts, saveInterruptedReply,
+  savePendingSubmittedDraft, clearInterruptedReply, saveRecoverableDrafts,
+  serialiseInterruptedRecovery } from './draft_recovery.js';
 import {
-  createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, subscribeProviders,
+  createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, getProviders, subscribeProviders,
   subscribeSelectedModel, getMaxTokens, subscribeMaxTokens, getReasoningEffort, subscribeReasoningEffort, getTemperature, getThinkingDisplay,
   getChats, setChats,
 } from '../../core/state.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { FILE_ICON_MAP } from '../../shared/constants.js';
 import { getSetting } from '../../shared/settings_store.js';
+import { applyI18n } from '../../shared/i18n.js';
 import {
-  CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getMode, getModelToolSelection, getModelToolsSkipped,
-  getPinnedSampling, isChatPreset, isToolEnabled, modeUnavailableReason, replyLimitForModel, resetMessageTools,
+  CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getAgentPlanFirst, getMode, getModelToolSelection, getModelToolsSkipped,
+  getPinnedSampling, getSearchDepth, isChatPreset, isToolEnabled, modeUnavailableReason, replyLimitForModel, resetMessageTools,
   samplingForModel, setMode, setModelToolSelection, setToolEnabled, syncPinnedToolControl, wireWorkspaceTune,
 } from '../composer/popovers.js';
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
 import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts, getModelCatalogState,
+  getProviderReachabilityState,
   modelSupportsChatTools, selectModel as chooseChatModel, wireWorkspaceModelPicker } from '../models/models.js';
-import { getActiveTabId, switchTab } from '../tabs/tabs.js';
+import { getActiveTabId, openToolTab, switchTab } from '../tabs/tabs.js';
 import {
   createMessageRenderer,
   loadChatImage,
@@ -61,6 +65,59 @@ const CHAT_AUDIO_CLIPBOARD_NAMES = new Map([
 const CHAT_IMAGE_CLIPBOARD_NAMES = new Map([
   ['image/png', 'pasted.png'], ['image/jpeg', 'pasted.jpg'], ['image/webp', 'pasted.webp'], ['image/gif', 'pasted.gif'],
 ]);
+
+// P3-28 (#31 open-notebook, ADAPT): notebook source picker state.
+// Module-level on purpose: creating a chat (or switching chats)
+// re-initialises the chat workspace closure, and closure-level state
+// would be lost — the picker would forget its notebook mid-conversation
+// (found by the P3-28 probe: the reopen rendered no sources). The
+// selection is therefore shared across chat tabs in the same page
+// session and resets on reload; the panel element itself stays
+// closure-local because it is DOM-bound.
+let chatNotebookPicker = { notebookId: null, excludedSourceIds: [] };
+
+// P4-G1 (G-08, D-P4G1-1/2): per-question watched-folder scope.
+// null = unscoped (today's behaviour, nothing sent); a non-empty
+// array = the ticked folders are the only watched folders this
+// question may use. Same module-level lifetime as the notebook
+// picker above; resets on reload, never persisted per chat.
+let chatWatchedScope = null;
+
+// P7-11: notes attached to the next turn (full text injected
+// server-side). Module-level like the picker above; max 5, matching
+// the API cap. Cleared with the Sources panel's Clear button.
+let chatAttachedNoteIds = [];
+
+// P4-G1 (G-17, D-P4G1-6): the offline boundary line's text, or null
+// when there is nothing honest to say. `configured` is the
+// /settings/providers list (linked + non-legacy only — a legacy key
+// is never resolved for this account, so it is not configured);
+// `reachable` is the real /providers probe result; `models` decides
+// whether the local test model genuinely exists. Local/mock chat is
+// only claimed when it is actually available.
+export function offlineBoundaryText(configured, reachable, models) {
+  const reachableIds = new Set((reachable || []).map((p) => p?.id).filter(Boolean));
+  const unavailable = (configured || [])
+    .filter((p) => p?.linked && !p?.legacy && !reachableIds.has(p.provider_id))
+    .map((p) => p.label || p.provider_id);
+  if (!unavailable.length) return null;
+  const names = unavailable.length === 1
+    ? unavailable[0]
+    : `${unavailable.slice(0, -1).join(', ')} and ${unavailable.at(-1)}`;
+  const verb = unavailable.length === 1 ? 'is' : 'are';
+  const stillWorks = [];
+  if (reachableIds.has('ollama')) stillWorks.push('local Ollama chat');
+  if ((models || []).some((m) => m?.provider === 'mock')) {
+    stillWorks.push('the local test model');
+  }
+  if (!stillWorks.length) {
+    return `${names} ${verb} unreachable right now, and no local model is available either. Check the connection, or start Ollama for local chat.`;
+  }
+  const works = stillWorks.length === 1
+    ? stillWorks[0]
+    : `${stillWorks[0]} and ${stillWorks[1]}`;
+  return `${names} ${verb} unreachable right now. ${works[0].toUpperCase()}${works.slice(1)} still works.`;
+}
 
 function readStreamCitation(event) {
   const metadata = event.metadata?.citation ?? event.metadata;
@@ -161,6 +218,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   let projectUsesMemory = false;
   let chatUsesSavedMemory = true;
   let projectSource;
+  // P3-28: the picker panel is DOM-bound (closure-local); the picker
+  // *state* lives at module scope (see above) so it survives chat
+  // creation/switching.
+  let chatNotebookPickerPanel = null;
+  let offlineBoundarySeq = 0;
   let replyMediaChoice;
   let attachmentPreviewDialog;
   let displayedChatId;
@@ -169,6 +231,21 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   const conversationScrollPositions = new Map();
   const composerDrafts = new Map();
   const interruptedReplies = new WeakMap();
+  // P4-G6: the submitted-but-not-yet-successful prompt for this view.
+  // localStorage is the reload copy; this is the in-memory copy if storage
+  // is unavailable or full.
+  let pendingSubmittedDraft = null;
+  let restoredPendingDraft = null;
+  // P7-1: temporary (no-save) chat + follow-up queue. Both live only
+  // in this workspace's memory: temporary turns go to the no-save
+  // endpoint and never touch draft recovery; queued follow-ups send
+  // in order when the current reply finishes and can be cancelled.
+  let temporaryMode = false;
+  // P7-13: background turns poll + follow-up chips for this workspace.
+  let backgroundPollTimer = null;
+  let backgroundKnownStatus = new Map();
+  let queuedMessages = [];
+  let queueDrainTimer = null;
 
   // Monotonic generation counter — prevents a stale minimum-duration
   // pause in one runGeneration() from resetting the button while a
@@ -194,6 +271,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       backendDownState: find('backendDownState'),
       fileChips: find('fileChips'),
       attachBtn: find('attachBtn'),
+      sourcesBtn: find('sourcesBtn'),
       fileInput: find('fileInput'),
       messageInput: find('messageInput'),
       sendBtn: find('sendBtn'),
@@ -201,6 +279,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       composer: find('composer'),
       tokenCounter: find('tokenCounter'),
       providerNotice: find('chatProviderNotice'),
+      offlineBoundaryLine: find('offlineBoundaryLine'),
       replyMediaControl: find('chatReplyMediaControl'),
       replyMedia: find('chatReplyMedia'),
       projectSource: find('chatProjectSource'),
@@ -210,11 +289,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       findBtn: find('chatFindBtn'),
       modelPicker: find('chatWorkspaceModel'),
       webSearch: find('chatWorkspaceWebSearch'),
+      answerQuery: find('chatAnswerQuery'),
       toolControl: find('chatWorkspaceToolControl'),
       disableTools: find('chatWorkspaceDisableTools'),
       toolSelection: find('chatWorkspaceToolSelection'),
       taskMode: find('chatWorkspaceMode'),
       taskModeStatus: find('chatWorkspaceModeStatus'),
+      temporaryBtn: find('chatTemporaryBtn'),
+      backgroundBtn: find('chatBackgroundBtn'),
+      backgroundBar: find('chatBackgroundBar'),
+      followups: find('chatFollowups'),
+      branchesBtn: find('chatBranchesBtn'),
+      temporaryBanner: find('chatTemporaryBanner'),
+      chatQueue: find('chatQueue'),
       tune: find('chatWorkspaceTune'),
       suggestionCards: root.querySelectorAll('.suggestion-card'),
     };
@@ -268,6 +355,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     projectUsesMemory = false;
     chatUsesSavedMemory = true;
     replyMediaChoice = undefined;
+    temporaryMode = false; // P7-1: opening a saved chat leaves temporary mode
+    clearQueue();
+    syncTemporaryUi();
     updateProjectSourceButton();
     const { welcomeScreen, messages, errorState, skeletonWrap } = elements;
     knownHistoryRevision = undefined;
@@ -326,6 +416,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // SG-0369: a snapshot for this chat restores its interrupted turn
       // (unsaved user prompt + partial reply) with a Continue button.
       recoverInterruptedReply(chatId);
+      // P4-G6: even when a partial reply restores for Continue, the exact
+      // typed prompt also returns to the composer after a reload.
+      restorePendingSubmittedDraft(chatId);
       displayedChatId = chatId;
       updateTokenCounter();
       if (elements.findBtn) elements.findBtn.disabled = false;
@@ -335,11 +428,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       messages?.classList.remove('hidden');
       autoscroll?.restore(conversationScrollPositions.get(chatId));
       void loadFailedTurn(chatId);
+      void refreshChatDepth(chatId);
     } catch (error) {
       if (getChatHistoryLoad() !== load) return;
       load.status = 'failed';
       renderWorkspaceModels();
       skeletonWrap?.classList.add('hidden');
+      restorePendingSubmittedDraft(chatId);
       errorState?.classList.remove('hidden');
       const title = errorState?.querySelector('strong');
       const detail = errorState?.querySelector('p');
@@ -864,7 +959,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       elements.taskModeStatus.hidden = !requestedModeUnavailable;
       elements.taskModeStatus.textContent = requestedModeUnavailable ? `Using Chat. ${requestedModeUnavailable}` : '';
     }
-    if (select.value === 'think') workspaceTune?.applyThinkPreset();
+    workspaceTune?.applyModePreset?.(select.value);
     if (effectiveTaskMode !== previous) setWebSearchEnabled(effectiveTaskMode === 'research');
   }
 
@@ -954,7 +1049,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     } else {
       sendBtn.classList.remove('hidden');
       stopBtn.classList.add('hidden');
-      if (isPinned) document.title = 'Sangam — Universal AI Chat Platform';
+      if (isPinned) {
+        // P7-11b: chat title in tab (setting-gated).
+        const chat = getChats?.().find((c) => c.id === getActiveChatId());
+        document.title = getSetting('displayChatTitleInTab') !== false && chat?.title
+          ? `${chat.title} — Sangam` : 'Sangam — Universal AI Chat Platform';
+        onReplyFinished();
+      }
     }
   }
 
@@ -1174,14 +1275,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         ? '<img class="file-chip-thumb" alt="">'
         : f.imageUrl
         ? `<img class="file-chip-thumb" src="${escapeHtml(f.imageUrl)}" alt="">`
-        : `<span class="file-chip-icon" style="background:${info.color}"><i class="fa-solid ${f.uploading ? 'fa-spinner fa-spin' : info.icon}"></i></span>`;
+        : `<span class="file-chip-icon" style="background:${info.color}">${f.uploading ? '<span class="sg-inline-loader" aria-hidden="true"></span>' : `<i class="fa-solid ${info.icon}" aria-hidden="true"></i>`}</span>`;
       chip.innerHTML = `
         ${thumb}
         <span class="file-chip-info">
           <span class="file-chip-name">${escapeHtml(f.name)}</span>
           <span class="file-chip-size">${f.uploading ? (f.isAudio ? 'Transcribing…' : 'Uploading…') : formatBytes(f.size)}</span>
         </span>
-        <button type="button" class="file-chip-remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        <button type="button" class="file-chip-remove" aria-label="Remove ${escapeHtml(f.name)}" title="Remove ${escapeHtml(f.name)}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       `;
 
       const removeButton = chip.querySelector('.file-chip-remove');
@@ -1219,7 +1320,318 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     });
   }
 
+  /**
+   * P3-28 (#31 open-notebook, ADAPT): notebook source picker.
+   * A small panel above the composer: pick a notebook, then check
+   * exactly which of its sources this chat may use. Unchecked sources
+   * (and sources already `excluded` in the notebook) are dropped from
+   * the turn's RAG before retrieval. The panel is created lazily and
+   * reuses existing control classes; state lives in
+   * `chatNotebookPicker` and is read when the stream body is built.
+   */
+  function updateSourcesButton() {
+    const btn = elements.sourcesBtn;
+    if (!btn) return;
+    const { notebookId, excludedSourceIds } = chatNotebookPicker;
+    btn.setAttribute('aria-expanded', String(Boolean(chatNotebookPickerPanel && !chatNotebookPickerPanel.hidden)));
+    const scopedFolders = chatWatchedScope?.length || 0;
+    btn.title = chatAttachedNoteIds.length
+      ? `Knowledge sources — ${chatAttachedNoteIds.length} note(s) attached to the next message`
+      : scopedFolders
+      ? `Knowledge sources — this question may use ${scopedFolders} watched folder(s)${notebookId ? ' plus the picked notebook' : ''}`
+      : notebookId
+        ? `Notebook sources — ${excludedSourceIds.length} source(s) excluded from this chat`
+        : 'Knowledge sources — choose which notebook and watched-folder sources this question may use';
+    btn.setAttribute('aria-label', scopedFolders || notebookId
+      ? 'Knowledge sources (scoped for this question)' : 'Knowledge sources');
+    btn.style.setProperty('--sources-excluded',
+      excludedSourceIds.length || scopedFolders ? '#D97757' : 'transparent');
+  }
+
+  // P4-G1 (G-17, D-P4G1-6): offline boundary line. Renders only
+  // from a resolved reachability probe (the providers signal, fed by
+  // GET /providers) plus the configured-provider list; any failure
+  // hides the line instead of guessing an offline state.
+  async function refreshOfflineBoundary(reachable) {
+    const line = elements.offlineBoundaryLine;
+    if (!line) return;
+    const seq = ++offlineBoundarySeq;
+    try {
+      const configured = await (await apiFetch('/settings/providers')).json();
+      if (seq !== offlineBoundarySeq || !line.isConnected) return;
+      const text = offlineBoundaryText(
+        Array.isArray(configured) ? configured : [], reachable, getModels());
+      line.textContent = text || '';
+      line.hidden = !text;
+    } catch {
+      if (seq === offlineBoundarySeq && line.isConnected) line.hidden = true;
+    }
+  }
+
+  async function reprobeOfflineBoundary() {
+    const line = elements.offlineBoundaryLine;
+    if (!line) return;
+    try {
+      const reachable = await (await apiFetch('/providers')).json();
+      if (Array.isArray(reachable)) await refreshOfflineBoundary(reachable);
+    } catch {
+      // Backend itself unreachable: the backend-down state owns that
+      // message; naming providers here would be a guess.
+      line.hidden = true;
+    }
+  }
+
+  function closeNotebookSourcePicker() {
+    if (chatNotebookPickerPanel) chatNotebookPickerPanel.hidden = true;
+    updateSourcesButton();
+  }
+
+  async function renderNotebookPickerSources(panel, notebookId) {
+    const box = panel.querySelector('[data-nb-picker-sources]');
+    if (!box) return;
+    box.innerHTML = '<p class="settings-hint">Loading sources…</p>';
+    try {
+      const data = await (await apiFetch(`/notebooks/${encodeURIComponent(notebookId)}/sources`)).json();
+      const sources = data.sources || [];
+      if (!panel.isConnected) return;
+      if (!sources.length) {
+        box.innerHTML = '<p class="settings-hint">This notebook has no sources yet — add some in Knowledge → Notebooks.</p>';
+        return;
+      }
+      box.innerHTML = sources.map((s) => {
+        const alreadyExcluded = s.context_mode === 'excluded';
+        const unchecked = chatNotebookPicker.excludedSourceIds.includes(s.id);
+        return `<label class="settings-hint" style="display:flex;gap:var(--space-4);align-items:center;">
+          <input type="checkbox" data-nb-picker-source="${escapeHtml(s.id)}"
+            ${alreadyExcluded || unchecked ? '' : 'checked'}
+            ${alreadyExcluded ? 'disabled' : ''}
+            aria-label="Include source ${escapeHtml(s.ref)}">
+          <span class="kn-chip">${escapeHtml(s.kind)}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.ref)}</span>
+          ${alreadyExcluded ? '<span>(excluded in notebook)</span>' : ''}
+        </label>`;
+      }).join('');
+      box.querySelectorAll('[data-nb-picker-source]').forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+          const id = checkbox.dataset.nbPickerSource;
+          const excluded = new Set(chatNotebookPicker.excludedSourceIds);
+          if (checkbox.checked) excluded.delete(id);
+          else excluded.add(id);
+          chatNotebookPicker.excludedSourceIds = [...excluded];
+          updateSourcesButton();
+        });
+      });
+    } catch {
+      if (panel.isConnected) box.innerHTML = '<p class="settings-hint">Could not load sources.</p>';
+    }
+  }
+
+  // P4-G1 (G-08): watched-folder checkboxes in the same Sources
+  // panel. Ticking is the allow-list (D-P4G1-1); unticking the last
+  // folder returns to unscoped.
+  async function renderWatchedPickerSources(panel) {
+    const box = panel.querySelector('[data-watched-picker-sources]');
+    if (!box) return;
+    box.innerHTML = '<p class="settings-hint">Loading watched folders…</p>';
+    try {
+      const data = await (await apiFetch('/knowledge/watched-folders')).json();
+      const folders = data.sources || [];
+      if (!panel.isConnected) return;
+      if (!folders.length) {
+        box.innerHTML = '<p class="settings-hint">No watched folders yet — add one in Knowledge → Watched folders.</p>';
+        return;
+      }
+      box.innerHTML = folders.map((folder) => {
+        const name = folder.name || folder.path || folder.id;
+        const ticked = chatWatchedScope?.includes(folder.id);
+        const count = Number.isSafeInteger(folder.files_count)
+          ? ` (${folder.files_count} file${folder.files_count === 1 ? '' : 's'})` : '';
+        return `<label class="settings-hint" style="display:flex;gap:var(--space-4);align-items:center;">
+          <input type="checkbox" data-watched-picker-source="${escapeHtml(folder.id)}"
+            ${ticked ? 'checked' : ''}
+            aria-label="Use watched folder ${escapeHtml(name)} for this question">
+          <span class="kn-chip">watched</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(name)}${escapeHtml(count)}</span>
+          ${folder.enabled === false ? '<span>(sync off)</span>' : ''}
+        </label>`;
+      }).join('');
+      box.querySelectorAll('[data-watched-picker-source]').forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+          const ticked = new Set(chatWatchedScope || []);
+          if (checkbox.checked) ticked.add(checkbox.dataset.watchedPickerSource);
+          else ticked.delete(checkbox.dataset.watchedPickerSource);
+          chatWatchedScope = ticked.size ? [...ticked] : null;
+          updateSourcesButton();
+        });
+      });
+    } catch {
+      if (panel.isConnected) {
+        box.innerHTML = '<p class="settings-hint">Could not load watched folders.</p>';
+      }
+    }
+  }
+
+  // P7-11: attach-note checkboxes in the Sources panel.
+  // P15-CAPABILITY: search + Load more — the picker used to stop at
+  // the 100 most recent notes with no way to older ones. Ticked
+  // notes stay ticked across searches/pages (ids are the state).
+  async function renderNotePickerNotes(panel) {
+    const box = panel.querySelector('[data-note-picker-notes]');
+    if (!box) return;
+    box.innerHTML = `
+      <input type="search" class="provider-key-input" data-note-picker-search
+        placeholder="Search notes by title or words inside…"
+        aria-label="Search notes" maxlength="200">
+      <div data-note-picker-list><p class="settings-hint">Loading notes…</p></div>
+      <button type="button" class="btn-secondary btn-sm" data-note-picker-more hidden>Load more notes</button>
+      <span class="settings-hint" data-note-picker-status role="status"></span>`;
+    const searchInput = box.querySelector('[data-note-picker-search]');
+    const list = box.querySelector('[data-note-picker-list]');
+    const moreBtn = box.querySelector('[data-note-picker-more]');
+    const statusEl = box.querySelector('[data-note-picker-status]');
+    let offset = 0;
+    let request = 0;
+    let timer = null;
+    const noteRow = (note) => `
+        <label class="settings-hint" style="display:flex;gap:var(--space-4);align-items:center;">
+          <input type="checkbox" data-note-picker-note="${escapeHtml(note.id)}"
+            ${chatAttachedNoteIds.includes(note.id) ? 'checked' : ''}
+            aria-label="Attach note ${escapeHtml(note.title)} to the next message">
+          <span class="kn-chip">note</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(note.title)}${note.notebook_name ? ` · ${escapeHtml(note.notebook_name)}` : ''}</span>
+        </label>`;
+    const wire = (root) => root.querySelectorAll('[data-note-picker-note]')
+      .forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+          const id = checkbox.dataset.notePickerNote;
+          if (checkbox.checked) {
+            if (chatAttachedNoteIds.length >= 5) {
+              checkbox.checked = false;
+              showToast({ type: 'info', title: 'Up to 5 notes per message' });
+              return;
+            }
+            if (!chatAttachedNoteIds.includes(id)) {
+              chatAttachedNoteIds = [...chatAttachedNoteIds, id];
+            }
+          } else {
+            chatAttachedNoteIds = chatAttachedNoteIds.filter((x) => x !== id);
+          }
+          updateSourcesButton();
+        });
+      });
+    async function load(append = false) {
+      const current = ++request;
+      const needle = searchInput.value.trim();
+      if (!append) offset = 0;
+      const params = new URLSearchParams({
+        limit: '50', offset: String(offset),
+      });
+      if (needle) params.set('q', needle);
+      try {
+        const data = await (await apiFetch(`/notes?${params}`)).json();
+        if (!panel.isConnected || current !== request) return;
+        const notes = data.notes || [];
+        if (append) {
+          list.insertAdjacentHTML('beforeend', notes.map(noteRow).join(''));
+        } else if (!notes.length) {
+          list.innerHTML = `<p class="settings-hint">${needle
+            ? 'No notes match that search.'
+            : 'No notes yet — add some in Knowledge → Notebooks.'}</p>`;
+        } else {
+          list.innerHTML = notes.map(noteRow).join('');
+        }
+        wire(list);
+        offset += notes.length;
+        moreBtn.hidden = !data.has_more;
+        statusEl.textContent = data.total
+          ? `Showing ${offset} of ${data.total}.` : '';
+      } catch {
+        if (panel.isConnected && current === request) {
+          list.innerHTML = '<p class="settings-hint">Could not load notes.</p>';
+          moreBtn.hidden = true;
+          statusEl.textContent = '';
+        }
+      }
+    }
+    searchInput.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { void load(); }, 250);
+    });
+    moreBtn.addEventListener('click', () => { void load(true); });
+    await load();
+  }
+
+  async function openNotebookSourcePicker() {
+    const composer = elements.composer;
+    if (!composer) return;
+    if (!chatNotebookPickerPanel) {
+      const panel = document.createElement('div');
+      panel.id = 'notebookSourcePicker';
+      panel.hidden = true;
+      panel.setAttribute('style', 'border:1px solid var(--hatch-widget-border, #444);border-radius:8px;padding:10px;margin-bottom:8px;');
+      panel.innerHTML = `
+        <div class="kn-mem-controls">
+          <select id="nbPickerSelect" class="provider-key-input flex-1" aria-label="Notebook for this chat">
+            <option value="">No notebook — use attached files only</option>
+          </select>
+          <button type="button" class="btn-secondary btn-sm" id="nbPickerClear">Clear</button>
+          <button type="button" class="btn-secondary btn-sm" id="nbPickerDone">Done</button>
+        </div>
+        <p class="settings-hint">Checked sources are shared with the AI for this chat; unchecked ones are excluded from retrieval. Sources already excluded in the notebook stay excluded.</p>
+        <div data-nb-picker-sources></div>
+        <p class="settings-hint">Watched folders: tick the folders this question may use. Once any folder is ticked, only ticked folders are used — files from unticked watched folders are left out, even if attached earlier. Nothing ticked means no folder scoping.</p>
+        <div data-watched-picker-sources></div>
+        <p class="settings-hint">Attach notes: tick up to 5 notes to include their full text with your next message.</p>
+        <div data-note-picker-notes></div>`;
+      elements.fileChips?.after(panel);
+      chatNotebookPickerPanel = panel;
+      const select = panel.querySelector('#nbPickerSelect');
+      select.addEventListener('change', async () => {
+        const id = select.value || null;
+        chatNotebookPicker = { notebookId: id, excludedSourceIds: [] };
+        updateSourcesButton();
+        if (id) await renderNotebookPickerSources(panel, id);
+        else panel.querySelector('[data-nb-picker-sources]').innerHTML = '';
+      });
+      panel.querySelector('#nbPickerClear').addEventListener('click', () => {
+        chatNotebookPicker = { notebookId: null, excludedSourceIds: [] };
+        chatWatchedScope = null;
+        chatAttachedNoteIds = [];
+        panel.querySelectorAll('[data-note-picker-note]').forEach((box) => {
+          box.checked = false;
+        });
+        select.value = '';
+        panel.querySelector('[data-nb-picker-sources]').innerHTML = '';
+        panel.querySelectorAll('[data-watched-picker-source]').forEach((box) => {
+          box.checked = false;
+        });
+        updateSourcesButton();
+      });
+      panel.querySelector('#nbPickerDone').addEventListener('click', closeNotebookSourcePicker);
+    }
+    const panel = chatNotebookPickerPanel;
+    const wasHidden = panel.hidden;
+    if (wasHidden) {
+      try {
+        const data = await (await apiFetch('/notebooks')).json();
+        const notebooks = data.notebooks || [];
+        const select = panel.querySelector('#nbPickerSelect');
+        const current = chatNotebookPicker.notebookId || '';
+        select.innerHTML = '<option value="">No notebook — use attached files only</option>'
+          + notebooks.map((nb) => `<option value="${escapeHtml(nb.id)}" ${nb.id === current ? 'selected' : ''}>${escapeHtml(nb.name)}</option>`).join('');
+        if (current) await renderNotebookPickerSources(panel, current);
+      } catch {
+        panel.querySelector('[data-nb-picker-sources]').innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
+      }
+      await renderWatchedPickerSources(panel);
+      await renderNotePickerNotes(panel);
+    }
+    panel.hidden = !wasHidden;
+    updateSourcesButton();
+  }
+
   function rememberComposerDraft() {
+    if (temporaryMode) return; // P7-1: temporary drafts are discarded
     const id = getActiveChatId();
     const text = elements.messageInput?.value || '';
     const files = getAttachedFiles();
@@ -1248,10 +1660,85 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function discardComposerDraft(id) {
     composerDrafts.delete(id);
     conversationScrollPositions.delete(id);
+    if (id !== null) {
+      clearPendingSubmittedDraftsForChat(id);
+      if (pendingSubmittedDraft?.chatId === id) pendingSubmittedDraft = null;
+      if (restoredPendingDraft?.chatId === id) restoredPendingDraft = null;
+    }
     scheduleDraftSnapshot();
   }
 
+  function pendingDraftId() {
+    return globalThis.crypto?.randomUUID?.()
+      || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+  }
+
+  function rememberPendingSubmittedDraft(chatId, text, policy = draftReplyOptions(), id = pendingDraftId()) {
+    if (!text) return null;
+    pendingSubmittedDraft = { chatId, id, text, ...policy, originTab: tabId };
+    savePendingSubmittedDraft(chatId, id, text, policy, tabId);
+    return pendingSubmittedDraft;
+  }
+
+  function pendingForChat(chatId, id = null) {
+    if (pendingSubmittedDraft?.chatId === chatId && (id === null || pendingSubmittedDraft.id === id)) {
+      return pendingSubmittedDraft;
+    }
+    return readPendingSubmittedDraft(chatId, id);
+  }
+
+  function clearPendingDraft(id) {
+    if (!id) return;
+    clearPendingSubmittedDraft(id);
+    if (pendingSubmittedDraft?.id === id) pendingSubmittedDraft = null;
+  }
+
+  function completePendingDraft(id) {
+    if (!id) return;
+    clearPendingDraft(id);
+    if (restoredPendingDraft?.id === id) {
+      const storedDraft = composerDrafts.get(restoredPendingDraft.chatId);
+      if (storedDraft?.text === restoredPendingDraft.text) {
+        composerDrafts.delete(restoredPendingDraft.chatId);
+        scheduleDraftSnapshot();
+      }
+      if ((restoredPendingDraft.chatId === null
+          || restoredPendingDraft.chatId === getActiveChatId())
+        && elements.messageInput?.value === restoredPendingDraft.text) {
+        elements.messageInput.value = '';
+        autoResizeTextarea();
+      }
+      restoredPendingDraft = null;
+    }
+  }
+
+  function restorePendingSubmittedDraft(chatId, id = null) {
+    const pending = pendingForChat(chatId, id);
+    if (!pending || !elements.messageInput) return false;
+    const current = elements.messageInput.value || '';
+    const storedDraft = composerDrafts.get(chatId);
+    const base = current || storedDraft?.text || '';
+    if (!current && storedDraft) composerDrafts.delete(chatId);
+    if (base !== pending.text) {
+      elements.messageInput.value = base ? `${pending.text}\n\n${base}` : pending.text;
+    }
+    if (!base) restoreDraftReplyOptions(pending);
+    restoredPendingDraft = elements.messageInput.value === pending.text
+      ? { chatId, id: pending.id, text: pending.text } : null;
+    clearPendingDraft(pending.id);
+    autoResizeTextarea();
+    if (!isPinned) syncWorkspaceDraft();
+    return true;
+  }
+
+  function rearmRestoredPendingDraft(chatId) {
+    if (!restoredPendingDraft || restoredPendingDraft.chatId !== chatId) return null;
+    const { id, text } = restoredPendingDraft;
+    return rememberPendingSubmittedDraft(chatId, text, draftReplyOptions(), id);
+  }
+
   function snapshotComposerDrafts() {
+    if (temporaryMode) return true; // P7-1: never persist temporary text
     if ((!isPinned && !canRecover()) || !getDraftRecoveryPreference().enabled) return false;
     const drafts = new Map(composerDrafts);
     drafts.set(getActiveChatId(), { text: elements.messageInput?.value || '', ...draftReplyOptions() });
@@ -1268,11 +1755,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     if (composerDrafts.has(chatId)) restoreComposerDraft(chatId);
     else syncWorkspaceDraft();
+    restorePendingSubmittedDraft(chatId);
   }
 
   // SG-0369 (D-CR-2/D-CR-3/D-CR-4): persist an interrupted reply so it can
-  // continue after a reload. The snapshot lives in the same opt-in
-  // sessionStorage snapshot as the composer drafts (draft_recovery.js);
+  // continue after a reload. The snapshot lives in the same
+  // localStorage snapshot as the composer drafts (draft_recovery.js);
   // the backend deliberately never saves interrupted turns (orphan
   // avoidance), so this is the recovery path. Text replies only: image
   // input cannot be replayed after reload (local File objects are gone),
@@ -1358,7 +1846,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const saved = snapshotComposerDrafts();
     const hasFiles = getAttachedFiles().length || [...composerDrafts.values()].some(({ files }) => files.length);
     const hasText = elements.messageInput?.value.trim() || [...composerDrafts.values()].some(({ text }) => text.trim());
-    if (!hasFiles && (saved || !hasText)) return;
+    const pendingSaved = !pendingSubmittedDraft
+      || Boolean(readPendingSubmittedDraft(pendingSubmittedDraft.chatId, pendingSubmittedDraft.id));
+    if (!hasFiles && pendingSaved && (saved || !hasText)) return;
     event.preventDefault();
     event.returnValue = '';
   }
@@ -1423,8 +1913,25 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         || [...composerDrafts.values()].some((draft) => draft.files.includes(placeholder));
       if (!retained()) continue;
       try {
+        // P7-11b: optional client-side image compression on attach.
+        let uploadFile = file;
+        if (placeholder.isImage && getSetting('imageCompression') === true
+            && typeof createImageBitmap === 'function') {
+          try {
+            const bitmap = await createImageBitmap(file);
+            const maxW = Number(getSetting('imageMaxWidth')) || 1600;
+            if (bitmap.width > maxW) {
+              const canvas = document.createElement('canvas');
+              canvas.width = maxW;
+              canvas.height = Math.round(bitmap.height * maxW / bitmap.width);
+              canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+              const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+              if (blob) uploadFile = new File([blob], placeholder.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' });
+            }
+          } catch { /* compression is best-effort; original uploads */ }
+        }
         const form = new FormData();
-        form.append('file', file, placeholder.name);
+        form.append('file', uploadFile, placeholder.name);
         const endpoint = placeholder.isImage ? '/media/upload' : '/files';
         const res = await apiFetch(endpoint, { method: 'POST', body: form });
         const data = await res.json();
@@ -1556,18 +2063,580 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     return true;
   }
 
+  // P3-51 (D-P51-5): /spec in chat opens the per-project spec
+  // workflow (Work → Engineering) for this chat's project, with the
+  // title prefilled from the text after /spec. It never goes to the
+  // model: the spec form is the interface, and creating the spec
+  // writes the versioned constitution / spec / plan / tasks
+  // artifacts into the project.
+  async function openSpecWorkflow(title) {
+    try {
+      const { setSpecPrefill } = await import('../work/engineering.js');
+      setSpecPrefill({ projectId: activeProjectId || null,
+                       title: (title || '').trim() });
+      openToolTab('work.engineering');
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not open the spec workflow',
+                  message: err?.message || String(err) });
+    }
+  }
+
+
+  // ---- P7-1: temporary chat + message queue -------------------------
+
+  function renderQueue() {
+    const box = elements.chatQueue;
+    if (!box) return;
+    box.hidden = queuedMessages.length === 0;
+    box.replaceChildren(...queuedMessages.map((item, index) => {
+      const row = document.createElement('div');
+      row.className = 'chat-queue-item';
+      const label = document.createElement('span');
+      label.textContent = `Queued ${index + 1}: ${item}`;
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancel';
+      cancel.setAttribute('aria-label', `Cancel queued message ${index + 1}`);
+      cancel.addEventListener('click', () => {
+        queuedMessages.splice(index, 1);
+        renderQueue();
+      });
+      row.append(label, cancel);
+      return row;
+    }));
+  }
+
+  function clearQueue() {
+    queuedMessages = [];
+    if (queueDrainTimer) { clearInterval(queueDrainTimer); queueDrainTimer = null; }
+    renderQueue();
+  }
+
+  // Send queued follow-ups in order once generation finishes. A short
+  // poll is deliberate: generation can end through several paths
+  // (normal, agent, council, temporary, stop), and the queue must
+  // drain after any of them without coupling to each finally-block.
+  function armQueueDrain() {
+    if (queueDrainTimer) return;
+    queueDrainTimer = setInterval(() => {
+      if (!queuedMessages.length) { clearQueue(); return; }
+      if (getIsGenerating() || getChatHistoryLoad().status !== 'ready') return;
+      if (elements.messageInput?.value.trim()) return; // never clobber a new draft
+      const next = queuedMessages.shift();
+      renderQueue();
+      elements.messageInput.value = next;
+      autoResizeTextarea();
+      void handleSend();
+    }, 300);
+  }
+
+  function queueFollowUp(text) {
+    if (queuedMessages.length >= 10) {
+      showToast({ type: 'info', title: 'Queue is full', message: 'At most 10 follow-ups can wait.' });
+      return;
+    }
+    queuedMessages.push(text);
+    elements.messageInput.value = '';
+    autoResizeTextarea();
+    renderQueue();
+    armQueueDrain();
+  }
+
+  function syncTemporaryUi() {
+    if (elements.temporaryBtn) {
+      elements.temporaryBtn.setAttribute('aria-pressed', String(temporaryMode));
+      elements.temporaryBtn.classList.toggle('active', temporaryMode);
+    }
+    if (elements.temporaryBanner) elements.temporaryBanner.hidden = !temporaryMode;
+  }
+
+  async function setTemporaryMode(on) {
+    if (on === temporaryMode) return;
+    if (getIsGenerating()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish first' });
+      return;
+    }
+    clearQueue();
+    if (on) {
+      // Start a fresh, unsaved conversation; any saved chat stays in
+      // history untouched and can be reopened from the sidebar.
+      await startNewChat({ restoreDraft: false });
+      temporaryMode = true;
+      if (elements.messageInput) elements.messageInput.value = '';
+      autoResizeTextarea();
+    } else {
+      // Keep temporaryMode on during the reset so the temporary
+      // composer text is discarded, not remembered as a draft.
+      await startNewChat({ restoreDraft: false });
+      temporaryMode = false;
+    }
+    syncTemporaryUi();
+    elements.messageInput?.focus({ preventScroll: true });
+  }
+
+  // One temporary turn: history comes from memory, the reply streams
+  // from the no-save endpoint, and nothing is persisted anywhere —
+  // no chat row, no draft recovery, no memory extraction.
+  async function runTemporaryGeneration(model) {
+    const history = getChatHistoryLoad();
+    const controller = new AbortController();
+    setAbortController(controller);
+    setIsGenerating(true);
+    setSendButtonState(true);
+    const reply = { role: 'assistant', content: '', created_at: new Date().toISOString(), model: model.id };
+    setMessages([...getMessages(), reply]);
+    let node = buildMessageNode(reply);
+    elements.messages?.appendChild(node);
+    scrollToBottom(true);
+    try {
+      const response = await apiFetch('/chat/temporary/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: model.id,
+          messages: getMessages().slice(0, -1).slice(-200)
+            .filter(({ role }) => role === 'user' || role === 'assistant')
+            .map(({ role, content }) => ({ role, content })),
+        }),
+        signal: controller.signal,
+      }, false);
+      if (!response.ok || !response.body) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail || `Temporary chat failed (${response.status})`);
+      }
+      for await (const { event, data } of parseSSE(response.body)) {
+        if (controller.signal.aborted || getChatHistoryLoad() !== history) break;
+        if (event === 'token') {
+          try { reply.content += JSON.parse(data).text || ''; } catch { /* keep streaming */ }
+          const fresh = buildMessageNode(reply);
+          node.replaceWith(fresh);
+          node = fresh;
+          scrollToBottom();
+        } else if (event === 'error') {
+          throw new Error(data || 'The model could not reply.');
+        }
+      }
+      if (!reply.content.trim() && !controller.signal.aborted) {
+        reply.content = '(No reply received.)';
+        const fresh = buildMessageNode(reply);
+        node.replaceWith(fresh);
+        node = fresh;
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        reply.content = reply.content || `Temporary chat error: ${error.message || error}`;
+        node.replaceWith(buildMessageNode(reply));
+      }
+    } finally {
+      setMessages([...getMessages()]);
+      if (getAbortController() === controller) {
+        setAbortController(null);
+        setIsGenerating(false);
+        setSendButtonState(false);
+      }
+    }
+  }
+
+
+  // ---- P7-13: background turns, steer/queue, branches, follow-ups ----
+
+  function stopBackgroundPoll() {
+    if (backgroundPollTimer) { clearInterval(backgroundPollTimer); backgroundPollTimer = null; }
+  }
+
+  async function refreshChatDepth(chatId) {
+    stopBackgroundPoll();
+    backgroundKnownStatus = new Map();
+    if (elements.followups) { elements.followups.hidden = true; elements.followups.replaceChildren(); }
+    if (!chatId || temporaryMode) { renderBackgroundBar([]); return; }
+    await pollBackgroundTurns(chatId, true);
+    void loadFollowupChips(chatId);
+  }
+
+  async function pollBackgroundTurns(chatId, first = false) {
+    if (getActiveChatId() !== chatId) { stopBackgroundPoll(); return; }
+    let turns = [];
+    try {
+      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}/background-turns`, {}, false);
+      if (!res.ok) return;
+      turns = (await res.json()).turns || [];
+    } catch { return; }
+    if (getActiveChatId() !== chatId) return;
+    let finishedNow = false;
+    for (const turn of turns) {
+      const before = backgroundKnownStatus.get(turn.id);
+      if (!first && before && ['queued', 'running'].includes(before)
+          && ['done', 'failed', 'cancelled', 'interrupted'].includes(turn.status)) {
+        finishedNow = true;
+        showToast(turn.status === 'done'
+          ? { type: 'success', title: 'Background reply ready' }
+          : { type: 'info', title: `Background reply ${turn.status}`,
+              message: turn.error || '' });
+      }
+      backgroundKnownStatus.set(turn.id, turn.status);
+    }
+    renderBackgroundBar(turns);
+    const active = turns.some((t) => ['queued', 'running'].includes(t.status));
+    if (active && !backgroundPollTimer) {
+      backgroundPollTimer = setInterval(() => void pollBackgroundTurns(chatId), 3000);
+    } else if (!active) {
+      stopBackgroundPoll();
+    }
+    if (finishedNow && !getIsGenerating() && !elements.messageInput?.value.trim()) {
+      // The reply landed in the chat; reload so it is visible in place.
+      void openConversation(chatId);
+    }
+  }
+
+  function renderBackgroundBar(turns) {
+    const bar = elements.backgroundBar;
+    if (!bar) return;
+    const visible = turns.filter((t) => ['queued', 'running'].includes(t.status)
+      || (t.status === 'done' && backgroundKnownStatus.get(t.id) === 'done'));
+    const active = visible.filter((t) => ['queued', 'running'].includes(t.status));
+    bar.hidden = active.length === 0;
+    bar.replaceChildren(...active.map((turn) => {
+      const row = document.createElement('div');
+      row.className = 'chat-queue-item chat-background-item';
+      const label = document.createElement('span');
+      const steerNote = turn.pending_steer?.length
+        ? ` · steering queued: ${turn.pending_steer.join('; ')}` : '';
+      label.textContent = `${turn.status === 'running' ? 'Background reply running' : 'Background reply queued'}: ${turn.content}${steerNote}`;
+      const steer = document.createElement('button');
+      steer.type = 'button';
+      steer.textContent = 'Steer';
+      steer.title = 'Send guidance that redirects this reply while it runs';
+      steer.addEventListener('click', () => void steerBackgroundTurn(turn));
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancel';
+      cancel.addEventListener('click', async () => {
+        try {
+          await apiPost(`/background-turns/${encodeURIComponent(turn.id)}/cancel`, {});
+          void pollBackgroundTurns(getActiveChatId());
+        } catch (error) {
+          showToast({ type: 'error', title: 'Could not cancel', message: error.message });
+        }
+      });
+      row.append(label, steer, cancel);
+      return row;
+    }));
+  }
+
+  async function sendBackgroundTurn() {
+    const chatId = getActiveChatId();
+    const text = elements.messageInput?.value.trim() || '';
+    if (temporaryMode) {
+      showToast({ type: 'info', title: 'Temporary chat is not saved', message: 'Background replies need a saved conversation.' });
+      return;
+    }
+    if (!chatId) {
+      showToast({ type: 'info', title: 'Send a first message normally', message: 'Background replies attach to a saved conversation.' });
+      return;
+    }
+    if (!text) {
+      showToast({ type: 'info', title: 'Type a message first', message: 'It will run in the background and land here when done.' });
+      elements.messageInput?.focus();
+      return;
+    }
+    const model = getWorkspaceModel();
+    if (!model) {
+      showToast({ type: 'info', title: 'Model required', message: 'Select a model before sending.' });
+      return;
+    }
+    try {
+      const res = await apiPost(`/chats/${encodeURIComponent(chatId)}/background-turns`, {
+        content: text, model: model.id, use_tools: getAgentModeEnabled(),
+      });
+      const turn = await res.json();
+      elements.messageInput.value = '';
+      autoResizeTextarea();
+      showToast({ type: 'success',
+        title: turn.queued_position > 0 ? 'Queued as a follow-up' : 'Running in the background',
+        message: 'You can close this tab — you will be notified when the reply lands.' });
+      void pollBackgroundTurns(chatId);
+    } catch (error) {
+      showToast({ type: 'error', title: 'Could not start background reply', message: error.message });
+    }
+  }
+
+  async function steerBackgroundTurn(turn) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'file-preview-dialog';
+    dialog.innerHTML = `<h2>Steer this reply</h2>
+      <p>Guidance is applied while the reply runs — the agent lane picks it up at the next step; a plain reply is revised with it before landing.</p>
+      <form><label>Steering <input class="provider-key-input" required maxlength="4000" placeholder="e.g. focus on cost, skip the history"></label>
+      <p role="status"></p>
+      <button type="button" data-cancel class="btn-secondary">Cancel</button>
+      <button type="submit" class="btn-primary">Send steering</button></form>`;
+    const input = dialog.querySelector('input');
+    const status = dialog.querySelector('[role="status"]');
+    dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.querySelector('form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        await apiPost(`/background-turns/${encodeURIComponent(turn.id)}/steer`,
+          { message: input.value.trim() });
+        dialog.close();
+        showToast({ type: 'success', title: 'Steering sent' });
+        void pollBackgroundTurns(getActiveChatId());
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    input.focus();
+  }
+
+
+  // ---- P7-11b preference behaviours --------------------------------
+  let lastFinishedReply = '';
+  function onReplyFinished() {
+    const last = getMessages().at(-1);
+    if (!last || last.role !== 'assistant' || !last.content
+        || last.content === lastFinishedReply) return;
+    lastFinishedReply = last.content;
+    if (getSetting('hapticFeedback') === true) navigator.vibrate?.(30);
+    if (getSetting('autoCopyResponse') === true) {
+      void copyReplyText(last.content).then(() =>
+        showToast({ type: 'success', title: 'Reply copied' }))
+        .catch(() => showToast({ type: 'error', title: 'Reply could not be copied' }));
+    }
+    if (getSetting('notificationSound') === true && document.hidden) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator(); const gain = ctx.createGain();
+        osc.frequency.value = 880; gain.gain.value = 0.05;
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(); osc.stop(ctx.currentTime + 0.18);
+      } catch { /* sound is best-effort */ }
+    }
+    // Title/tags auto-generation once a saved chat has its first reply
+    // and still carries the first-message title.
+    const chatId = getActiveChatId();
+    if (chatId && !temporaryMode
+        && (getSetting('titleAutoGeneration') !== false
+            || getSetting('tagsAutoGeneration') !== false)
+        && getMessages().filter((m) => m.role === 'assistant').length === 1) {
+      void apiPost(`/chats/${encodeURIComponent(chatId)}/auto-title-tags`,
+        { model: getWorkspaceModel()?.id || null }).then(async (res) => {
+        const data = await res.json();
+        if (data.title && getSetting('displayChatTitleInTab') !== false && isPinned) {
+          document.title = `${data.title} — Sangam`;
+        }
+        if (isPinned) {
+          const sidebar = await import('../sidebar/sidebar.js');
+          sidebar.renderChatHistory(document.getElementById('searchChats')?.value || '');
+        }
+      }).catch(() => {});
+    }
+  }
+  async function copyReplyText(text) {
+    if (getSetting('copyFormattedText') === true && window.ClipboardItem) {
+      const html = renderMarkdown(text);
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+      })]);
+    } else {
+      await navigator.clipboard.writeText(text);
+    }
+  }
+  function initPreferenceBehaviours(signal) {
+    // Default model for new chats + temporary-by-default.
+    const defaultModel = String(getSetting('defaultModel') || '');
+    if (defaultModel && !getActiveChatId()) {
+      const model = getModels().find((m) => m.id === defaultModel);
+      if (model) { if (isPinned) selectModel(model, { silent: true }); else setWorkspaceModelId(defaultModel); }
+    }
+    if (getSetting('temporaryChatByDefault') === true && !getActiveChatId() && !temporaryMode) {
+      void setTemporaryMode(true);
+    }
+    // Floating quick actions over a text selection in replies.
+    document.addEventListener('selectionchange', () => {
+      document.querySelector('.floating-quick-actions')?.remove();
+      if (getSetting('floatingQuickActions') === false) return;
+      const selection = window.getSelection();
+      const text = selection?.toString().trim();
+      if (!text || text.length < 3 || !selection.rangeCount) return;
+      const node = selection.anchorNode?.parentElement;
+      if (!node?.closest?.('.msg')) return;
+      const rect = selection.getRangeAt(0).getBoundingClientRect();
+      const bar = document.createElement('div');
+      bar.className = 'floating-quick-actions';
+      bar.style.left = `${Math.max(8, rect.left)}px`;
+      bar.style.top = `${Math.max(8, rect.top - 42)}px`;
+      let custom = [];
+      try { custom = JSON.parse(getSetting('customQuickActions') || '[]'); } catch { custom = []; }
+      const actions = [
+        { label: 'Ask', prompt: `About this:\n\n{{CONTENT}}\n\n` },
+        { label: 'Explain', prompt: 'Explain this simply:\n\n{{CONTENT}}' },
+        ...(Array.isArray(custom) ? custom.slice(0, 6) : []),
+      ];
+      for (const action of actions) {
+        if (!action?.label || !action?.prompt) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.textContent = String(action.label).slice(0, 40);
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          elements.messageInput.value = String(action.prompt).replaceAll('{{CONTENT}}', text);
+          autoResizeTextarea(); elements.messageInput.focus(); bar.remove();
+        });
+        bar.appendChild(btn);
+      }
+      document.body.appendChild(bar);
+    }, { signal });
+    // Chat hover previews in history lists.
+    document.addEventListener('mouseover', (event) => {
+      document.querySelector('.chat-hover-preview')?.remove();
+      if (getSetting('chatHoverPreviews') === false) return;
+      const item = event.target.closest?.('[data-chat-id]');
+      if (!item) return;
+      const chat = getChats?.().find((c) => c.id === item.dataset.chatId);
+      if (!chat) return;
+      const preview = document.createElement('div');
+      preview.className = 'chat-hover-preview';
+      const rect = item.getBoundingClientRect();
+      preview.style.left = `${rect.right + 10}px`;
+      preview.style.top = `${rect.top}px`;
+      preview.textContent = [chat.title,
+        chat.key_topics?.length ? `Tags: ${chat.key_topics.join(', ')}` : '',
+        chat.model ? `Model: ${chat.model}` : ''].filter(Boolean).join(' · ');
+      document.body.appendChild(preview);
+      item.addEventListener('mouseleave', () => preview.remove(), { once: true });
+    }, { signal });
+    // Collapse-code-blocks: click a collapsed block to expand it.
+    elements.messages?.addEventListener('click', (event) => {
+      const pre = event.target.closest?.('pre');
+      if (pre && getSetting('collapseCodeBlocks') === true) pre.classList.toggle('pref-expanded');
+    }, { signal });
+  }
+
+  async function loadFollowupChips(chatId) {
+    const box = elements.followups;
+    if (!box || getActiveChatId() !== chatId || temporaryMode) return;
+    if (getSetting('followUpAutoGeneration') === false) { box.hidden = true; return; }
+    const last = getMessages().at(-1);
+    if (!last || last.role !== 'assistant' || getIsGenerating()) {
+      box.hidden = true;
+      return;
+    }
+    try {
+      const res = await apiPost(`/chats/${encodeURIComponent(chatId)}/follow-up-suggestions`,
+        { model: getWorkspaceModel()?.id || null });
+      const data = await res.json();
+      if (getActiveChatId() !== chatId || !data.suggestions?.length) return;
+      box.replaceChildren(...data.suggestions.map((text) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chat-followup-chip';
+        chip.textContent = text;
+        chip.title = data.source === 'model' ? 'Suggested follow-up' : 'Suggested follow-up (from the reply itself)';
+        chip.addEventListener('click', () => {
+          if (getSetting('keepFollowUpPrompts') !== true) box.hidden = true;
+          if (getSetting('insertFollowUpToInput') === true) {
+            elements.messageInput.value = text;
+            autoResizeTextarea();
+            elements.messageInput.focus();
+            return;
+          }
+          if (getIsGenerating()) { queueFollowUp(text); return; }
+          elements.messageInput.value = text;
+          autoResizeTextarea();
+          void handleSend();
+        });
+        return chip;
+      }));
+      box.hidden = false;
+    } catch { /* chips are optional; never block the chat */ }
+  }
+
+  async function openBranchTree() {
+    const chatId = getActiveChatId();
+    if (!chatId) return;
+    let tree;
+    try {
+      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}/tree`, {}, false);
+      if (!res.ok) throw new Error(`Could not load branches (${res.status})`);
+      tree = await res.json();
+    } catch (error) {
+      showToast({ type: 'error', title: 'Branches unavailable', message: error.message });
+      return;
+    }
+    const dialog = document.createElement('dialog');
+    dialog.className = 'file-preview-dialog chat-branch-dialog';
+    dialog.setAttribute('aria-label', 'Conversation branches');
+    const heading = document.createElement('h2');
+    heading.textContent = 'Conversation branches';
+    const note = document.createElement('p');
+    note.textContent = tree.nodes.length > 1
+      ? 'Every fork of this conversation. Branch from any message with its Branch action; the original is never changed.'
+      : 'No branches yet. Use a message’s Branch action to fork the conversation from that point — the original stays untouched.';
+    const list = document.createElement('div');
+    list.className = 'chat-branch-list';
+    for (const node of tree.nodes) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'chat-branch-row';
+      row.style.marginLeft = `${node.depth * 1.25}rem`;
+      row.disabled = node.current;
+      row.textContent = `${node.depth ? '↳ ' : ''}${node.title || 'Untitled'}${node.current ? ' (this conversation)' : ''}`;
+      row.addEventListener('click', () => {
+        dialog.close();
+        void openConversation(node.id);
+      });
+      list.append(row);
+    }
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const close = document.createElement('button');
+    close.className = 'btn-secondary';
+    close.textContent = 'Close';
+    close.autofocus = true;
+    form.append(close);
+    dialog.append(heading, note, list, form);
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
   async function handleSend() {
     const history = getChatHistoryLoad();
     if (history.status !== 'ready' || needsLatestHistory()) return;
     const draft = elements.messageInput?.value || '';
     const text = draft.trim();
+    // P3-51: a message starting with /spec is a command, not a
+    // prompt — route it to the spec workflow instead of sending it.
+    // (The slash menu handles the bare "/spec" token; this catches
+    // "/spec <title>" typed in full, where the menu has closed.)
+    if (/^\/spec(\s|$)/.test(text)) {
+      const title = text.replace(/^\/spec\s*/, '');
+      elements.messageInput.value = '';
+      elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+      autoResizeTextarea();
+      await openSpecWorkflow(title);
+      return;
+    }
     const files = getAttachedFiles();
     const source = projectSource;
 
     if (!text && files.length === 0) return;
-    if (getIsGenerating()) return;
-    const agentMode = getAgentModeEnabled();
-    const councilMode = isPinned && getMode() === 'council';
+    if (getIsGenerating()) {
+      // P7-1: queue the follow-up; it sends in order when the reply
+      // finishes. Attachments cannot queue (their uploads belong to
+      // the current turn), so say so instead of dropping them.
+      if (text && files.length === 0 && !source) queueFollowUp(text);
+      else showToast({ type: 'info', title: 'Wait for this reply to finish to send attachments' });
+      return;
+    }
+    if (temporaryMode && (files.length || source)) {
+      showToast({ type: 'info', title: 'Temporary chat is text-only', message: 'Remove attachments to send, or turn Temporary off.' });
+      return;
+    }
+    const agentMode = !temporaryMode && getAgentModeEnabled();
+    const councilMode = !temporaryMode && isPinned && getMode() === 'council';
     if ((agentMode || councilMode) && (files.length || source)) {
       showToast({ type: 'info', title: source ? 'Switch to Chat to use the project source' : 'Switch to Chat to use attachments' });
       return;
@@ -1580,8 +2649,27 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       return;
     }
     if (files.some((f) => f.uploading)) {
-      showToast({ type: 'info', message: 'Still uploading a file — one moment.' });
-      return;
+      // P8-CHAT-2 attachment queue: wait for uploads, then send. A
+      // failed upload removes its placeholder — that holds the queue
+      // (never send without the file the user attached).
+      showToast({ type: 'info',
+        message: 'Queued — this will send when the upload finishes.' });
+      const deadline = Date.now() + 180000;
+      while (files.some((f) => f.uploading) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        if (elements.messageInput?.value !== draft
+            || getAttachedFiles() !== files || getIsGenerating()) {
+          showToast({ type: 'info',
+            message: 'Queued send cancelled — the draft changed.' });
+          return;
+        }
+      }
+      if (files.some((f) => f.uploading)
+          || files.some((f) => !getAttachedFiles().includes(f))) {
+        showToast({ type: 'error',
+          message: 'An upload did not finish, so nothing was sent. Check the attachments and try again.' });
+        return;
+      }
     }
     const recording = files.find((file) => file.audioFile);
     const audioFile = recording?.audioFile;
@@ -1631,8 +2719,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         && (!audioFile || (getActiveTabId() === tabId && recording.audioFile === audioFile && !recording.uploading));
     };
 
-    // Routing: check if a rule matches this message (backend evaluation)
+    // Routing: check if a rule matches this message (backend evaluation).
+    // P7-1: temporary chat uses the chosen model as-is.
     try {
+      if (temporaryMode) throw new Error('temporary');
       const { evaluateRoutes } = await import('../routing/routes.js');
       if (!isCurrentSend()) return;
       const routedModel = requireImageInput || replyMedia ? null : await evaluateRoutes(text);
@@ -1714,6 +2804,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const userNode = buildMessageNode(userMsg);
     elements.messages?.appendChild(userNode);
     setLastUserText(userMsg.content);
+    // P4-G6: hold the exact typed text as pending before clearing the
+    // composer; it is cleared only when this turn succeeds.
+    const pendingDraft = temporaryMode ? null : rememberPendingSubmittedDraft(originChatId, draft,
+      { skipModelTools: skipTools, toolNames, webSearch });
 
     elements.messageInput.value = '';
     projectSource = undefined;
@@ -1727,6 +2821,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     autoscroll?.resetFollow();
     scrollToBottom(true);
 
+    if (temporaryMode) {
+      void runTemporaryGeneration(originModel);
+      return;
+    }
     const persistTurn = async (reply, replyNode) => {
       let chatId = originChatId;
       if (!chatId) {
@@ -1759,8 +2857,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     };
     const handleTurnSaveFailure = (error) => {
       if (getChatHistoryLoad() === history && error instanceof ApiError && error.status === 409) {
-        showHistoryConflict(error.message, text, files);
-      } else console.warn('[Chat] persist failed', error);
+        showHistoryConflict(error.message, draft, files,
+          { skipModelTools: skipTools, toolNames, webSearch });
+        if (elements.messageInput?.value === draft) {
+          restoredPendingDraft = pendingDraft
+            ? { chatId: originChatId, id: pendingDraft.id, text: draft } : null;
+          clearPendingDraft(pendingDraft?.id);
+        } else restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+      } else {
+        console.warn('[Chat] persist failed', error);
+        if (getChatHistoryLoad() === history) {
+          restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+        }
+      }
     };
 
     if (agentMode) {
@@ -1770,21 +2879,35 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       setSendButtonState(true);
       try {
         const { runAgentGeneration } = await import('./agent_mode.js');
-        if (controller.signal.aborted || getChatHistoryLoad() !== history) return;
+        if (controller.signal.aborted || getChatHistoryLoad() !== history) {
+          if (controller.signal.aborted && getChatHistoryLoad() === history) {
+            restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+          }
+          return;
+        }
         const answer = await runAgentGeneration({
           content: userMsg.content,
           model: originModel,
           messagesEl: elements.messages,
           scrollToBottom,
           signal: controller.signal,
+          // P19-PLAN: opt-in Plan first (Mode popover checkbox).
+          planFirst: getAgentPlanFirst(),
         });
         if (answer && !controller.signal.aborted && getChatHistoryLoad() === history) {
           const asstMsg = { role: 'assistant', content: answer, created_at: new Date().toISOString() };
           setMessages([...getMessages(), asstMsg]);
-          try { await persistTurn(asstMsg); }
-        catch (e) { handleTurnSaveFailure(e); }
+          try {
+            await persistTurn(asstMsg);
+            completePendingDraft(pendingDraft?.id);
+          } catch (e) { handleTurnSaveFailure(e); }
+        } else if (getChatHistoryLoad() === history) {
+          restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
         }
       } catch (err) {
+        if (getChatHistoryLoad() === history) {
+          restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+        }
         if (!controller.signal.aborted && getChatHistoryLoad() === history) {
           showToast({ type: 'error', title: 'Agent mode could not start', message: err?.message || String(err) });
         }
@@ -1819,7 +2942,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             signal: controller.signal,
           });
           const data = await res.json().catch(() => ({}));
-          if (controller.signal.aborted || getChatHistoryLoad() !== history) return;
+          if (controller.signal.aborted || getChatHistoryLoad() !== history) {
+            if (controller.signal.aborted && getChatHistoryLoad() === history) {
+              restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+            }
+            return;
+          }
           if (!res.ok) throw new Error(data.detail || `Council run failed (${res.status})`);
           const tally = data.tally || {};
           const totals = Object.entries(tally.totals || {}).map(([opt, w]) => `- ${opt}: ${Number(w).toFixed(2)} / ${tally.denominator ?? ''}`).join('\n');
@@ -1832,9 +2960,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           setMessages([...getMessages(), asstMsg]);
           const replyNode = buildMessageNode(asstMsg);
           elements.messages?.appendChild(replyNode);
-          try { await persistTurn(asstMsg, replyNode); }
-          catch (e) { handleTurnSaveFailure(e); }
+          try {
+            await persistTurn(asstMsg, replyNode);
+            completePendingDraft(pendingDraft?.id);
+          } catch (e) { handleTurnSaveFailure(e); }
         } catch (err) {
+          if (getChatHistoryLoad() === history) {
+            restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
+          }
           if (!controller.signal.aborted && getChatHistoryLoad() === history) {
             showToast({ type: 'error', title: 'Council run failed', message: err?.message || String(err) });
           }
@@ -1853,6 +2986,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       runGeneration({
         content: userMsg.content, fileIds, mediaIds, requireImageInput, submittedFiles: files, regenerate: false,
       webSearch, allowTools, toolNames, source, replyMedia, audioInput, audioDraft: audioInput ? draft : undefined,
+        pendingDraftId: pendingDraft?.id,
       });
     }
   }
@@ -1876,8 +3010,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const history = getChatHistoryLoad();
     const path = `/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}`;
     const saved = await (await apiPost(`${path}/replies/${encodeURIComponent(message.id)}/document`, {})).json();
-    for (const panel of document.querySelectorAll('[data-tool="knowledge.projects"]')) {
-      panel.dispatchEvent(new CustomEvent('sangam:project-document-saved', { detail: { projectId } }));
+    // D-P4-A2-2: under the grouped tab model there is no
+    // [data-tool="knowledge.projects"] panel — Projects mounts inside the
+    // Knowledge tab. Dispatch on the section's mount element, found via
+    // the section tab's aria-controls panel (every mounted copy hears it,
+    // e.g. a split view; an unmounted section needs no refresh — a fresh
+    // mount loads the project with the document already linked).
+    for (const tab of document.querySelectorAll('[data-knsection="projects"]')) {
+      const panel = document.getElementById(tab.getAttribute('aria-controls') || '');
+      panel?.querySelector('[data-kn-mount]')?.dispatchEvent(
+        new CustomEvent('sangam:project-document-saved', { detail: { projectId } }));
     }
     if (getChatHistoryLoad() !== history || getActiveTabId() !== tabId) return;
     const { openArtifactWorkspace } = await import('../tabs/tabs.js');
@@ -1885,6 +3027,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   async function editMessage(message, content) {
+    if (temporaryMode) {
+      showToast({ type: 'info', title: 'Temporary chat', message: 'This conversation is not saved, so it cannot be branched or regenerated into history.' });
+      return false;
+    }
     const recovery = interruptedReplies.get(message);
     const messages = getMessages();
     if (!recovery || recovery.regenerate || message.id || messages.at(-1) !== message) {
@@ -1915,11 +3061,24 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     setMessages([...messages.slice(0, -1), { ...message, content }]);
     setLastUserText(content);
     renderMessages();
-    runGeneration({ ...recovery, content, model });
+    const pending = pendingForChat(getActiveChatId())
+      || rearmRestoredPendingDraft(getActiveChatId());
+    const pendingDraft = pending
+      ? rememberPendingSubmittedDraft(getActiveChatId(), content,
+        { skipModelTools: !recovery.allowTools, toolNames: recovery.toolNames,
+          webSearch: recovery.webSearch }, pending.id)
+      : rememberPendingSubmittedDraft(getActiveChatId(), content,
+        { skipModelTools: !recovery.allowTools, toolNames: recovery.toolNames,
+          webSearch: recovery.webSearch });
+    runGeneration({ ...recovery, content, model, pendingDraftId: pendingDraft?.id });
     return true;
   }
 
   async function branchMessage(message, content = null, model = getWorkspaceModel()) {
+    if (temporaryMode) {
+      showToast({ type: 'info', title: 'Temporary chat', message: 'This conversation is not saved, so it cannot be branched or regenerated into history.' });
+      return false;
+    }
     const history = getChatHistoryLoad();
     const messages = getMessages();
     const index = messages.indexOf(message);
@@ -1934,7 +3093,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       setMessages([...messages.slice(0, index), { ...message, content }]);
       setLastUserText(content);
       renderMessages();
-      runGeneration({ content, ...promptOptions(message), regenerate: false });
+      const pendingDraft = rememberPendingSubmittedDraft(null, content);
+      runGeneration({ content, ...promptOptions(message), regenerate: false,
+        pendingDraftId: pendingDraft?.id });
       return true;
     }
     if (!sourceId || !message.id) {
@@ -1957,7 +3118,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     await opening;
     if (content !== null && getChatHistoryLoad() === branchHistory && branchHistory.status === 'ready'
         && getActiveChatId() === branch.id && getActiveTabId() === tabId) {
-      runGeneration({ content, ...promptOptions(getMessages().at(-1)), regenerate: true, webSearch: message.webSearch, model });
+      const pending = pendingForChat(sourceId) || rearmRestoredPendingDraft(sourceId);
+      runGeneration({ content, ...promptOptions(getMessages().at(-1)), regenerate: true,
+        webSearch: message.webSearch, model, pendingDraftId: pending?.id });
     }
     return true;
   }
@@ -2026,6 +3189,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    * Regenerate last assistant response.
    */
   function regenerate(response) {
+    if (temporaryMode) {
+      showToast({ type: 'info', title: 'Temporary chat', message: 'Send a new message instead — temporary replies are not saved.' });
+      return;
+    }
     if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory() || getIsGenerating() || !getLastUserText()) return;
     const messages = getMessages();
     const latest = messages.at(-1);
@@ -2052,15 +3219,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(Array.isArray(latest?.generation?.tool_names)
         ? { toolNames: readModelToolSelection(latest.generation.tool_names) } : {}),
     };
+    const pending = pendingForChat(getActiveChatId())
+      || rearmRestoredPendingDraft(getActiveChatId());
     if (replaceResponse) {
-      return runGeneration({ ...options, replaceResponse });
+      return runGeneration({ ...options, replaceResponse, pendingDraftId: pending?.id });
     }
     if (latest?.role === 'assistant') {
       setMessages(messages.slice(0, -1));
       renderMessages();
     }
 
-    runGeneration(interrupted || options);
+    runGeneration({ ...(interrupted || options), pendingDraftId: pending?.id });
   }
 
   function restoreAudioDraft(message, recovery, draft = recovery.audioDraft) {
@@ -2094,7 +3263,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const interrupted = interruptedReplies.get(response);
     if (!interrupted || interrupted.audioDraft !== undefined
         || getMessages().at(-1) !== response || response.content.length > 100_000) return;
-    return runGeneration({ ...interrupted, resumeResponse: response });
+    const pending = pendingForChat(getActiveChatId())
+      || rearmRestoredPendingDraft(getActiveChatId());
+    return runGeneration({ ...interrupted, resumeResponse: response,
+      pendingDraftId: pending?.id });
   }
 
   /**
@@ -2103,8 +3275,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function runGeneration({
     content, fileIds, mediaIds, requireImageInput = false, submittedFiles, regenerate, resumeResponse, replaceResponse, webSearch = false,
     taskMode = (isPinned ? getMode() : elements.taskMode?.value) === 'analyze' ? 'analyze' : 'chat',
-    allowTools = true, toolNames = null, source, retryAttemptId, replyMedia, audioInput, audioDraft,
-    model = getWorkspaceModel(),
+    routingMode = isPinned ? getMode() : elements.taskMode?.value,
+    allowTools = true, toolNames = null, source, retryAttemptId, replyMedia, audioInput, audioDraft, pendingDraftId,
+    model = getWorkspaceModel(), budgetConfirmed = false,
   }) {
     const history = getChatHistoryLoad();
     if (history.status !== 'ready' || needsLatestHistory() || getIsGenerating()) return;
@@ -2133,7 +3306,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const messagesEl = elements.messages;
     const previousReplyNode = previousReply ? messagesEl?.lastElementChild : null;
     const recoveryOptions = { content, fileIds, mediaIds, requireImageInput, submittedFiles, regenerate, webSearch,
-      taskMode, allowTools, toolNames, model, source, retryAttemptId, replyMedia, audioDraft };
+      taskMode, allowTools, toolNames, model, source, retryAttemptId, replyMedia, audioDraft, pendingDraftId };
     const isStale = () => genId !== _genCounter || elements.messages !== messagesEl
       || getChatHistoryLoad() !== history || getActiveChatId() !== genChatId;
     setIsGenerating(true);
@@ -2174,10 +3347,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     typingNode.setAttribute('aria-label', `Response from ${escapeHtml(model.name)}, generating`);
     typingNode.style.setProperty('--provider-color', info.color);
     typingNode.innerHTML = `
-      <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-sparkles" aria-hidden="true"></i></div>
+      <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span>${model.name.toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}</div>
-        <article class="assistant-response" aria-busy="true"><div class="typing-indicator">thinking<span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
+        <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"><div class="typing-indicator" aria-hidden="true"><span></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
       </div>`;
     messagesEl?.appendChild(typingNode);
     scrollToBottom(true);
@@ -2191,7 +3364,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         var phaseEl = typingNode.querySelector(".msg-phase-status");
         if (phaseEl) {
           var es = phaseEl.querySelector(".msg-thinking-elapsed");
-          if (!es) { es = document.createElement("span"); es.className = "msg-thinking-elapsed"; phaseEl.appendChild(es); }
+          if (!es) { es = document.createElement("span"); es.className = "msg-thinking-elapsed"; es.setAttribute("aria-hidden", "true"); phaseEl.appendChild(es); }
           es.textContent = elapsed + "s";
         }
       }, 1000);
@@ -2226,6 +3399,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(replaceResponse ? { replace_response_id: replaceResponse.id } : {}),
       ...(retryAttemptId ? { retry_attempt_id: retryAttemptId } : {}),
       file_ids: fileIds,
+      // P3-28 (#31 open-notebook, ADAPT): notebook source picker —
+      // scope this turn's RAG to the picked notebook, minus unchecked
+      // sources. Read live so retries use the current picker.
+      ...(chatNotebookPicker.notebookId
+        ? { notebook_id: chatNotebookPicker.notebookId,
+            excluded_source_ids: [...chatNotebookPicker.excludedSourceIds] } : {}),
+      // P4-G1 (G-08): watched-folder allow-list for this question;
+      // absent when unscoped so the turn is exactly today's.
+      ...(chatWatchedScope?.length
+        ? { watched_folder_ids: [...chatWatchedScope] } : {}),
+      // P7-11: attached notes for this turn (full text server-side).
+      ...(chatAttachedNoteIds.length
+        ? { note_ids: [...chatAttachedNoteIds] } : {}),
       ...(source ? { project_source: { project_id: source.project_id, kind: source.kind, id: source.id } } : {}),
       media_ids: mediaIds || [],
       ...(requireImageInput ? { require_image_input: true } : {}),
@@ -2237,12 +3423,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(replyMedia ? { reply_media: replyMedia } : {}),
       ...(audioInput ? { audio_input: audioInput } : {}),
       ...(taskMode === 'analyze' ? { task_mode: taskMode } : {}),
+      ...(elements.answerQuery?.checked
+        ? { answer_mode: 'query' } : {}),
+      // P7-6 mode dial bias for auto/combo/alias resolution.
+      ...(['fast', 'think', 'heavy', 'analyze', 'research'].includes(routingMode)
+        ? { routing_mode: routingMode } : {}),
       regenerate,
       web_search: webSearch && getSetting('webSearchEnabled') !== false,
+      ...(webSearch ? { search_depth: getSearchDepth() } : {}),
       ...(toolNames !== null ? { tool_names: toolNames } : {}),
       ...(replyMedia || !allowTools || !projectAllowsModelTools || (model.capabilities?.chat_tools_requires_reasoning_off
         && !modelSupportsChatTools(model, tune.effort)) ? { allow_tools: false } : {}),
       web_search_max_results: getSetting('webSearchMaxResults'),
+      // P7-3: only after the user confirmed past an "ask" budget cap.
+      ...(budgetConfirmed ? { budget_confirmed: true } : {}),
     };
 
     let collected = '';
@@ -2276,6 +3470,25 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // finalized reply so the user sees the search was automatic.
     // Null when the turn did not auto-search.
     let pendingAutoSearch = null;
+    // P3-26: the route-level `provider_fallback` SSE event for this
+    // turn (from/to model + provider, error category), rendered as a
+    // small note on the finalized reply so the user sees the reply
+    // came from a fallback provider. Null when no fallback happened.
+    let pendingProviderFallback = null;
+    // P3-34: the route-level `routing_decision` SSE event for this
+    // turn (requested/model + the rule that matched), rendered as a
+    // small note on the finalized reply so the user sees why this
+    // model answered. Null when no rule matched, or when the rule
+    // agreed with the model already selected.
+    let pendingRoutingDecision = null;
+    // P3-40: the route-level `answer_widget` SSE event(s) for this
+    // turn (deterministic calculation cards, computed locally with
+    // no model call), rendered inline in the finalized reply.
+    // Empty when the message held no arithmetic.
+    let pendingAnswerWidgets = [];
+    // P7-3: budget refusal for this turn (soft warnings toast at once;
+    // a confirmation_required refusal offers confirm-and-resend).
+    let pendingBudgetRefusal = null;
     const renderStreamArtifact = (artifact, index) => {
       showArtifactInNode(typingNode, artifact, { index });
     };
@@ -2361,6 +3574,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           const saved = toolCalls.find(t => t.id === toolId);
           const tc = saved || { id: toolId, name: event.metadata?.name || 'Tool' };
           tc.result = event.content ?? '';
+          tc.data = event.metadata?.data || null;  // P9-AGENT-LIVE result card
           tc.error = Boolean(event.metadata?.is_error || event.metadata?.error);
           tc.status = 'completed';
           // SG-0378 (D-CR-7): the provider layer marks a failed read-only
@@ -2493,11 +3707,71 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           } catch { /* Ignore a malformed optional auto-search notice. */ }
           continue;
         }
+        if (event === 'answer_widget') {
+          try {
+            const parsed = JSON.parse(data);
+            const widgets = Array.isArray(parsed) ? parsed : [parsed];
+            for (const widget of widgets) {
+              if (widget && widget.kind === 'calculation'
+                && typeof widget.expression === 'string' && widget.expression
+                && typeof widget.result_text === 'string') {
+                pendingAnswerWidgets.push(widget);
+              }
+            }
+          } catch { /* Ignore a malformed optional widget. */ }
+          continue;
+        }
+        if (event === 'provider_fallback') {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed && typeof parsed.to_model === 'string' && parsed.to_model) {
+              pendingProviderFallback = parsed;
+            }
+          } catch { /* Ignore a malformed optional fallback notice. */ }
+          continue;
+        }
+        if (event === 'routing_decision') {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed && typeof parsed.model === 'string' && parsed.model
+              && parsed.model !== parsed.requested_model) {
+              pendingRoutingDecision = parsed;
+            }
+          } catch { /* Ignore a malformed optional routing notice. */ }
+          continue;
+        }
+        if (event === 'budget_warning') {
+          try {
+            const parsed = JSON.parse(data);
+            for (const warning of parsed.warnings || []) {
+              showToast({ type: 'warning', title: 'Budget', message: warning });
+            }
+          } catch { /* Ignore a malformed optional budget notice. */ }
+          continue;
+        }
+        if (event === 'budget_refusal') {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed?.refusal) pendingBudgetRefusal = parsed.refusal;
+          } catch { /* Ignore a malformed optional budget notice. */ }
+          continue;
+        }
         if (event === 'context_budget') {
           const { removed_messages, estimated_input_tokens, input_budget } = JSON.parse(data);
           const omitted = removed_messages > 0 ? `${removed_messages} conversation ${removed_messages === 1 ? 'message was' : 'messages were'} omitted. ` : '';
           showToast({ type: 'info', title: 'Model context limit',
             message: `${omitted}Estimated input ${estimated_input_tokens.toLocaleString()} of ${input_budget.toLocaleString()} tokens.` });
+          continue;
+        }
+        // P4-B2 (P2-11, D-P4-B2-4): the server's per-turn degradation
+        // signal — a best-effort context source failed, so the reply
+        // may be missing context the account usually has.
+        if (event === 'degraded') {
+          try {
+            const { parts, message } = JSON.parse(data);
+            showToast({ type: 'warning', title: 'Reply degraded',
+              message: message || `Some context failed to load (${(parts || []).join(', ')}). The reply may be missing context.` });
+          } catch { /* Ignore malformed optional evidence. */ }
           continue;
         }
         if (event === 'user_message_id') {
@@ -2529,6 +3803,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               reason: node.reason, purpose: 'prompt_context',
             }));
             citations.push(...sources.filter((source) => source?.purpose === 'prompt_context'));
+            // P4-G1 (G-08): retrieved-chunk citations ride the same
+            // event; they render as real citations with an
+            // "Open passage" anchor, live and after reload alike.
+            if (Array.isArray(evidence.citations)) {
+              citations.push(...evidence.citations.filter(
+                (cite) => cite && typeof cite === 'object'));
+            }
           } catch { /* ignore malformed provenance */ }
           continue;
         }
@@ -2579,6 +3860,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // drop the orphaned node without mutating the current chat's state.
       if (isStale()) {
         typingNode.remove();
+        if (!streamError && !aborted && (replySaved || askedForClarification || collected.trim())) {
+          completePendingDraft(pendingDraftId);
+        }
       } else if (replaceResponse && aborted) {
         typingNode.remove();
         showToast({ type: 'info', title: 'Regeneration stopped' });
@@ -2588,16 +3872,34 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
           setActiveChatId(newChatId);
         }
+        completePendingDraft(pendingDraftId);
         showHistoryConflict('The conversation was saved and part of the stream was interrupted. Load the conversation to see what was saved.');
       } else if (historyConflict && streamError) {
         typingNode.remove();
-        showHistoryConflict(streamError.message || String(streamError), regenerate ? '' : (audioDraft ?? content),
+        const pending = pendingForChat(genChatId, pendingDraftId);
+        showHistoryConflict(streamError.message || String(streamError),
+          regenerate ? '' : (pending?.text ?? audioDraft ?? content),
           submittedFiles, { skipModelTools: !allowTools, toolNames, webSearch });
+        if (pending && elements.messageInput?.value === pending.text) {
+          restoredPendingDraft = { chatId: genChatId, id: pending.id, text: pending.text };
+          clearPendingDraft(pending.id);
+        } else if (pending) restorePendingSubmittedDraft(genChatId, pending.id);
       } else if (streamError && !canRecoverPrefix) {
         typingNode.remove();
         if (userMessage?.role === 'user' && !previousReply && getMessages().at(-1) === userMessage) {
           interruptedReplies.set(userMessage, recoveryOptions);
           snapshotInterruptedState();
+        }
+        // P4-G6: a plain error returns the exact typed text to the
+        // composer. Clear the interrupted-transcript snapshot then, so a
+        // reload restores the composer draft once, not the same prompt in
+        // both places. Partial/aborted replies keep Continue recovery.
+        // A failed continuation/regeneration (previousReply) keeps that
+        // recovery instead: the prompt is already in the transcript, so
+        // restoring it would duplicate it ahead of any unsent draft
+        // (P5-D smoke pin); the pending draft stays armed for Retry.
+        if (!previousReply && restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
+          clearInterruptedReply(genChatId, tabId);
         }
         elements.errorState?.classList.remove('hidden');
         const providerLabel = info.label || model.provider || 'Provider';
@@ -2606,6 +3908,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
         const streamErrorMessage = streamError.message || String(streamError);
         let guidance = streamErrorMessage;
+        if (pendingBudgetRefusal?.message) guidance = pendingBudgetRefusal.message;
         const errLow = streamErrorMessage.toLowerCase();
         const category = streamError.category || 'unknown';
         const rateLimited = category === 'rate_limit';
@@ -2618,7 +3921,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           guidance = delay
             ? `${providerLabel} is limiting requests. Wait at least ${delay} before retrying.`
             : `${providerLabel} is limiting requests. Wait a moment before retrying.`;
-        } else if (quotaExceeded) {
+        } else if (quotaExceeded && !pendingBudgetRefusal) {
           guidance = `${providerLabel} reached a usage or billing limit. Check your API account limits and balance.`;
         } else if (category === 'model_not_found' || errLow.includes('not available') || errLow.includes('model not found') || errLow.includes('does not exist') || errLow.includes('subscription')) {
           guidance = `The model "${modelName}" is not available on ${providerLabel}. It may require a different subscription or have been deprecated. Try selecting a different model.`;
@@ -2653,6 +3956,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // handled by models module
         }
       } else if (askedForClarification && !aborted) {
+        completePendingDraft(pendingDraftId);
         if (newChatId && !getActiveChatId()) {
           chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
           setActiveChatId(newChatId);
@@ -2680,6 +3984,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         if (interrupted) {
           interruptedReplies.set(finalMsg, recoveryOptions);
         } else {
+          completePendingDraft(pendingDraftId);
           // A turn completed in this chat supersedes any interrupted
           // snapshot for it — the snapshot's turn is no longer the
           // latest unsaved turn.
@@ -2718,6 +4023,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (pendingAutoSearch && !interrupted) {
             appendAutoSearchNote(finalNode, pendingAutoSearch);
           }
+          if (pendingProviderFallback && !interrupted) {
+            appendProviderFallbackNote(finalNode, pendingProviderFallback);
+          }
+          if (pendingRoutingDecision && !interrupted) {
+            appendRoutingNote(finalNode, pendingRoutingDecision);
+          }
+          if (pendingAnswerWidgets.length && !interrupted) {
+            for (const widget of pendingAnswerWidgets) appendAnswerWidget(finalNode, widget);
+          }
         } else typingNode.remove();
         if (aborted) showToast({ type: 'info', title: 'Generation stopped. Partial reply is available in this session.' });
         else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted. Partial text is available in this tab.' });
@@ -2731,11 +4045,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           interruptedReplies.set(latest, recoveryOptions);
           snapshotInterruptedState();
         }
+        if (!aborted && restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
+          clearInterruptedReply(genChatId, tabId);
+        }
         typingNode.remove();
-        showToast({ type: 'info', title: 'Generation stopped' });
+        showToast({ type: 'info', title: aborted ? 'Generation stopped' : 'No reply received' });
       }
     } catch (_err) {
       streamError = { message: _err?.message || String(_err) };
+      if (!isStale() && restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
+        clearInterruptedReply(genChatId, tabId);
+      }
       showToast({ type: 'error', title: 'Unexpected error', message: _err?.message || String(_err) });
     }
     if (_thinkTimer) { clearInterval(_thinkTimer); _thinkTimer = null; }
@@ -2756,6 +4076,30 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     await new Promise((r) => setTimeout(r, 16));
     autoscroll?.scrollToBottomIfNearBottom();
+    // P7-3: "ask" budget policy — the person decides, then the same
+    // turn resends confirmed. A "refuse" policy never reaches here.
+    if (pendingBudgetRefusal?.confirmation_required && !isStale()
+        && !budgetConfirmed) {
+      const approved = await showConfirmDialog({
+        title: 'Send past your budget cap?',
+        message: pendingBudgetRefusal.message,
+        confirmLabel: 'Send anyway',
+        danger: false,
+      });
+      if (approved && !getIsGenerating()
+          && getChatHistoryLoad() === history
+          && getActiveChatId() === genChatId) {
+        if (elements.messageInput && elements.messageInput.value === content) {
+          elements.messageInput.value = '';
+        }
+        const pending = pendingForChat(genChatId)
+          || rearmRestoredPendingDraft(genChatId);
+        runGeneration({
+          ...recoveryOptions, budgetConfirmed: true,
+          pendingDraftId: pending?.id ?? pendingDraftId,
+        });
+      }
+    }
   }
 
   /**
@@ -2826,6 +4170,34 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   /**
+   * Answer widget (P3-40): a deterministic calculation card rendered
+   * inline in the reply — the expression and its exact result,
+   * computed locally with no model call. Same append-note pattern
+   * as the auto-search note: the card is evidence, not a chip, so
+   * there is nothing to tap. Values are textContent, never HTML.
+   */
+  function appendAnswerWidget(node, widget) {
+    const body = node.querySelector('.msg-body');
+    if (!body) return;
+    const row = document.createElement('div');
+    row.className = 'chat-answer-widget';
+    row.setAttribute('data-widget-kind', 'calculation');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', `Calculation: ${widget.expression} equals ${widget.result_text}`);
+    const label = document.createElement('span');
+    label.textContent = 'Calculation';
+    const expression = document.createElement('code');
+    expression.textContent = widget.expression;
+    const equals = document.createElement('span');
+    equals.textContent = '=';
+    const result = document.createElement('strong');
+    result.textContent = widget.result_text;
+    row.append(label, expression, equals, result);
+    const before = body.querySelector(':scope > .msg-actions');
+    body.insertBefore(row, before);
+  }
+
+  /**
    * Auto-search notice (SG-0286/SG-0287): a plain note, not a chip —
    * the search already happened, so there is nothing to tap. It
    * tells the user why the reply is grounded in web results.
@@ -2836,6 +4208,48 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const row = document.createElement('div');
     row.className = 'chat-auto-search';
     row.textContent = `Searched the web automatically — ${reason}.`;
+    const before = body.querySelector(':scope > .msg-actions');
+    body.insertBefore(row, before);
+  }
+
+  /**
+   * Routing-rule notice (P3-34): a plain note, not a chip — the
+   * rule already picked the model, so there is nothing to tap. It
+   * tells the user why this model answered ("Routed to X — routing
+   * rule matched keyword 'code'").
+   */
+  function appendRoutingNote(node, routing) {
+    const body = node.querySelector('.msg-body');
+    if (!body || body.querySelector('.chat-routing-note')) return;
+    const row = document.createElement('div');
+    row.className = 'chat-routing-note';
+    const to = routing.model || 'another model';
+    const why = typeof routing.reason === 'string' && routing.reason
+      ? routing.reason : 'a routing rule matched';
+    row.textContent = `Routed to ${to} — ${why}.`;
+    const before = body.querySelector(':scope > .msg-actions');
+    body.insertBefore(row, before);
+  }
+
+  /**
+   * Provider-fallback notice (P3-26): a plain note, not a chip — the
+   * switch already happened, so there is nothing to tap. It tells the
+   * user the reply came from a fallback provider and why the first
+   * provider could not answer (rate limit / quota).
+   */
+  function appendProviderFallbackNote(node, fallback) {
+    const body = node.querySelector('.msg-body');
+    if (!body || body.querySelector('.chat-provider-fallback')) return;
+    const row = document.createElement('div');
+    row.className = 'chat-provider-fallback';
+    const from = fallback.from_model || fallback.from_provider || 'the requested model';
+    const to = fallback.to_model || fallback.to_provider || 'another provider';
+    const why = fallback.error_category === 'quota_exceeded'
+      ? 'its quota was exhausted'
+      : fallback.error_category === 'rate_limit'
+        ? 'it hit its rate limit'
+        : 'it could not answer';
+    row.textContent = `Switched to ${to} — ${from} ${why}.`;
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(row, before);
   }
@@ -2903,6 +4317,58 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const actions = dialog.querySelector('form');
       actions.before(heading, delivery);
     }
+    // P7-13: server context breakdown + manual Compact.
+    const chatId = getActiveChatId();
+    if (chatId && !temporaryMode) {
+      const section = document.createElement('div');
+      section.className = 'chat-context-breakdown';
+      const heading = document.createElement('h3');
+      heading.textContent = 'Conversation context';
+      const body = document.createElement('p');
+      body.textContent = 'Loading breakdown…';
+      const compactBtn = document.createElement('button');
+      compactBtn.type = 'button';
+      compactBtn.className = 'btn-secondary';
+      compactBtn.textContent = 'Compact conversation';
+      compactBtn.title = 'Summarise older messages; future replies send the summary plus recent history instead of the full transcript. Nothing is deleted.';
+      section.append(heading, body, compactBtn);
+      dialog.querySelector('form').before(section);
+      const renderBreakdown = (data) => {
+        const c = data.categories || {};
+        const rows = [
+          ['Instructions', c.instructions], ['Summary', c.summary],
+          ['Your messages', c.user_history], ['Replies', c.assistant_history],
+          ['Already compacted (not resent)', c.compacted_history],
+        ].filter(([, v]) => v > 0)
+          .map(([label, v]) => `${label}: ~${v.toLocaleString()} tokens`);
+        body.textContent = rows.join(' · ')
+          + ` — estimated sent ~${data.estimated_sent_tokens.toLocaleString()} tokens`
+          + (data.context_window ? ` of ${data.context_window.toLocaleString()} (${data.utilization_pct}%)` : '')
+          + '. Estimates only.';
+      };
+      apiFetch(`/chats/${encodeURIComponent(chatId)}/context`, {}, false)
+        .then((res) => res.ok ? res.json() : Promise.reject(new Error(String(res.status))))
+        .then(renderBreakdown)
+        .catch(() => { body.textContent = 'Breakdown unavailable right now.'; });
+      compactBtn.addEventListener('click', async () => {
+        compactBtn.disabled = true;
+        body.textContent = 'Compacting…';
+        try {
+          const res = await apiPost(`/chats/${encodeURIComponent(chatId)}/compact`,
+            { model: getWorkspaceModel()?.id || null, keep_recent: 6 });
+          const data = await res.json();
+          body.textContent = `Compacted ${data.compacted_messages} messages into a summary `
+            + `(${data.summary_source === 'model' ? 'model-written' : 'extractive — no model answered'}). `
+            + `Estimated sent context ~${data.estimated_sent_before.toLocaleString()} → `
+            + `~${data.estimated_sent_after.toLocaleString()} tokens. Full transcript stays readable.`;
+          showToast({ type: 'success', title: 'Conversation compacted' });
+        } catch (error) {
+          body.textContent = error.message;
+        } finally {
+          compactBtn.disabled = false;
+        }
+      });
+    }
     dialog.addEventListener('close', () => {
       if (budgetDialog === dialog) budgetDialog = undefined;
       dialog.remove();
@@ -2922,7 +4388,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const draftTokens = estimateTextTokens(draft);
     // REF-13 (M-P26/C5): an empty draft reads "~0 tokens" with no explanation,
     // so the counter says so in place instead of leaving the user to guess.
-    const details = [draftTokens === 0 ? '~0 tokens — nothing typed yet' : `~${draftTokens.toLocaleString()} tokens`];
+    const details = [draftTokens === 0 ? '~0 tokens' : `~${draftTokens.toLocaleString()} tokens`];
     const notes = ['Estimated draft tokens, including any transcribed audio. The model’s tokenizer determines actual usage.'];
     if (draftTokens === 0) notes.push('Nothing typed yet — type a message to see an estimate of its size.');
     tokenCounter.classList.remove('warning', 'danger');
@@ -2988,6 +4454,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (projectSource) notes.push('The selected project source can add up to 2,000 characters.');
     budgetNotes = notes;
     tokenCounter.textContent = details.join(' · ');
+    // D-P4-A3-4 (F-P2-11): the counter opens the estimate dialog, so it
+    // is a control, not a status display — carry a visible info affordance
+    // so keyboard focus on it reads as intentional. (textContent above
+    // wipes children, so the icon is appended after, on every update.)
+    const infoIcon = document.createElement('i');
+    infoIcon.className = 'fa-solid fa-circle-info';
+    infoIcon.setAttribute('aria-hidden', 'true');
+    tokenCounter.append(infoIcon);
     tokenCounter.title = notes.join(' ');
     tokenCounter.setAttribute('aria-label', `Context and cost estimate. ${tokenCounter.textContent}`);
   }
@@ -3054,6 +4528,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     attachmentPreviewDialog?.close();
     const leavingConversation = getActiveChatId() !== null;
     if (leavingConversation) rememberComposerDraft();
+    temporaryMode = false; // P7-1: a new chat is saved unless Temporary is on
+    clearQueue();
+    syncTemporaryUi();
     activeProjectId = undefined;
     projectAllowsModelTools = true;
     projectUsesMemory = false;
@@ -3075,6 +4552,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!preserveDraft) {
       if (!leavingConversation || !restoreDraft) discardComposerDraft(null);
       restoreComposerDraft(null);
+      // P4-G6: abandoning an interrupted first turn must not abandon its
+      // typed prompt; surface it in the new-chat composer instead.
+      if (restoreDraft) restorePendingSubmittedDraft(null);
       if (getActiveTabId() !== tabId) switchTab(tabId);
     }
     if (!elements.messageInput?.value && !getAttachedFiles().length) {
@@ -3158,6 +4638,32 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const updateCompareBar = () => { if (elements.compareBar) elements.compareBar.hidden = !getActiveChatId(); };
     elements.instructionsBtn?.addEventListener('click', (event) => openChatInstructions(event.currentTarget), { signal });
     elements.findBtn?.addEventListener('click', (event) => openChatFind(event.currentTarget), { signal });
+    // P3-28 (#31 open-notebook, ADAPT): notebook source picker.
+    elements.sourcesBtn?.addEventListener('click', () => void openNotebookSourcePicker(), { signal });
+    updateSourcesButton();
+    // P4-G1 (G-17): offline boundary line — follow the real
+    // reachability probe; re-probe when the browser's connectivity
+    // flips so the line appears/disappears with the network, and
+    // refresh when the catalog lands (local test model truth).
+    if (elements.offlineBoundaryLine) {
+      if (getProviderReachabilityState() === 'ready') {
+        void refreshOfflineBoundary(getProviders());
+      }
+      signal.addEventListener('abort', subscribeProviders(() => {
+        if (getProviderReachabilityState() === 'ready') {
+          void refreshOfflineBoundary(getProviders());
+        } else if (elements.offlineBoundaryLine) {
+          elements.offlineBoundaryLine.hidden = true;
+        }
+      }), { once: true });
+      signal.addEventListener('abort', subscribeModels(() => {
+        if (getProviderReachabilityState() === 'ready') {
+          void refreshOfflineBoundary(getProviders());
+        }
+      }), { once: true });
+      window.addEventListener('online', () => void reprobeOfflineBoundary(), { signal });
+      window.addEventListener('offline', () => void reprobeOfflineBoundary(), { signal });
+    }
     const unsubscribeCompareBar = subscribeActiveChatId((chatId) => {
       showFailedTurn(null);
       if (getChatHistoryLoad().status === 'ready') {
@@ -3203,7 +4709,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         }
         // SG-0369: a first-turn interruption in the new-chat view
         // restores its prompt + partial reply with a Continue button.
-        if (getActiveChatId() === null) recoverInterruptedReply(null);
+        // P4-G6: otherwise a pending submitted prompt (reload mid-turn or
+        // after a plain error) returns to the composer.
+        if (getActiveChatId() === null) {
+          recoverInterruptedReply(null);
+          restorePendingSubmittedDraft(null);
+        }
       }, { signal });
     }
     if (elements.modelPicker) {
@@ -3235,6 +4746,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     autoscroll = elements.chatScroll ? createAutoscroll(elements) : null;
     // Send button — always sends a message.
     elements.sendBtn?.addEventListener('click', handleSend, { signal });
+    elements.temporaryBtn?.addEventListener('click', () => void setTemporaryMode(!temporaryMode), { signal });
+    elements.backgroundBtn?.addEventListener('click', () => void sendBackgroundTurn(), { signal });
+    elements.branchesBtn?.addEventListener('click', () => void openBranchTree(), { signal });
+    syncTemporaryUi();
+    renderQueue();
     elements.replyMedia?.addEventListener('change', () => {
       const model = getWorkspaceModel();
       const kind = elements.replyMedia.value;
@@ -3308,6 +4824,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.messageInput?.addEventListener('paste', (event) => {
       const clipboard = event.clipboardData;
       if (!clipboard) return;
+      // P7-11b: paste large text as a file (Ctrl+Shift+V bypass is the
+      // browser's plain-paste; here a held Shift on paste also bypasses).
+      const pastedText = clipboard.getData('text/plain') || '';
+      const threshold = Number(getSetting('pasteLargeTextThreshold')) || 8000;
+      if (getSetting('pasteLargeTextAsFile') !== false && !event.shiftKey
+          && pastedText.length > threshold && !clipboard.files.length) {
+        event.preventDefault();
+        const file = new File([pastedText], 'pasted-text.txt', { type: 'text/plain' });
+        handleFileSelection([file]);
+        showToast({ type: 'info', title: 'Large paste attached as a file',
+          message: `${pastedText.length.toLocaleString()} characters. Shift+paste keeps it inline.` });
+        return;
+      }
       const files = clipboard.files.length ? [...clipboard.files]
         : [...clipboard.items].filter((item) => item.kind === 'file').map((item) => item.getAsFile()).filter(Boolean);
       if (!files.length) return;
@@ -3412,10 +4941,51 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         cmd: 'tune', label: 'Tune', desc: 'Open generation settings for this Chat',
         available: () => Boolean(workspaceTune), run: () => workspaceTune.open(),
       },
+      {
+        // P3-51 (D-P51-5): /spec opens the per-project spec workflow
+        // for this chat's project. It is a command, not a mode: the
+        // slash menu runs it directly, and a fully typed "/spec
+        // <title>" is intercepted in handleSend instead of going to
+        // the model. The pinned chat has no project context, so it
+        // is workspace-chat only (workspaceCommands is undefined
+        // when pinned).
+        cmd: 'spec', label: 'Start a spec', desc: 'Open the per-project spec workflow for this chat’s project',
+        run: () => openSpecWorkflow(''),
+      },
     ];
     import('../composer/slash.js').then((m) => {
       m.initSlashMenu(elements.messageInput, signal, { workspaceCommands });
     }).catch(() => {});
+    // P7-11b: @/#/$/: triggers + ghost Tab completion.
+    import('../composer/triggers.js').then((m) => {
+      m.initComposerTriggers(elements.messageInput, signal, {
+        onModel: (modelId) => {
+          const model = getModels().find((item) => item.id === modelId);
+          if (!model) return;
+          if (isPinned) selectModel(model); else setWorkspaceModelId(modelId);
+          showToast({ type: 'info', title: `Model: ${model.name || modelId}` });
+        },
+        onUrl: async (url) => {
+          try {
+            await apiPost('/knowledge/ingest-url', { url });
+            showToast({ type: 'success', title: 'URL added to knowledge' });
+          } catch (err) { showError(err, 'Could not ingest that URL'); }
+        },
+      });
+    }).catch(() => {});
+    // P8-CHAT-1: formatting toolbar + panel reload hook.
+    import('../composer/format_toolbar.js').then((m) => {
+      m.initFormatToolbar(elements.messageInput, signal);
+    }).catch(() => {});
+    document.addEventListener('sangam:reload-active-chat', () => {
+      const active = getActiveChatId();
+      if (active && !getIsGenerating()) void openConversation(active);
+    }, { signal });
+    import('../composer/ghost.js').then((m) => {
+      m.initGhostCompletion(elements.messageInput, signal,
+        { getModel: () => getWorkspaceModel()?.id || null });
+    }).catch(() => {});
+    initPreferenceBehaviours(signal);
     autoResizeTextarea();
   }
 
@@ -3457,6 +5027,15 @@ export const {
   focusMessage,
 } = createChatWorkspace(pinnedChatWorkspaceState, () => document.getElementById('chatView') || document);
 
+// P7-11: attach a note from elsewhere (Knowledge → Notebooks) to
+// the next chat turn. Returns false when the 5-note cap is full.
+export function attachNoteToChat(noteId) {
+  if (!noteId || chatAttachedNoteIds.includes(noteId)) return true;
+  if (chatAttachedNoteIds.length >= 5) return false;
+  chatAttachedNoteIds = [...chatAttachedNoteIds, noteId];
+  return true;
+}
+
 export function mountChatWorkspace(container, {
   tabId, chatId, modelId, tune, taskMode, onConversationChange, onModelChange, onTuneChange, onTaskModeChange,
   restoreDrafts, canRecover,
@@ -3464,6 +5043,7 @@ export function mountChatWorkspace(container, {
   const template = document.getElementById('chatWorkspaceTemplate');
   container.append(template.content.cloneNode(true));
   const root = container.querySelector('.chat-view');
+  applyI18n(root);
   const state = createChatWorkspaceState();
   const workspace = createChatWorkspace(state, () => root, tabId, {
     canRecover, initialModelId: modelId, onModelChange, initialTune: tune, onTuneChange,

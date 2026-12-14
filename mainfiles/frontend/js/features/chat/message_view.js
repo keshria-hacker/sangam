@@ -7,12 +7,13 @@ artifacts). No streaming or event logic lives here — that is chat.js.
 */
 import { escapeHtml, formatTime, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
 import { openShareDialog } from '../sidebar/chat_sharing.js';
 import { isDataChartMime, renderDataChart } from './data_chart.js';
+import { getSetting } from '../../shared/settings_store.js';
 
 const pendingChatActions = new WeakMap();
 const renderedCharts = new WeakMap();
@@ -35,10 +36,10 @@ function startChatAction(origin) {
 
 function addCodeDocumentActions(response, chatId, messageId) {
   const savedReply = /^[a-f0-9]{12}$/.test(chatId || '') && /^[a-f0-9]{12}$/.test(messageId || '');
-  for (const block of response.querySelectorAll('.code-block')) {
+  [...response.querySelectorAll('.code-block')].forEach((block, blockIndex) => {
     const code = block.querySelector('pre > code');
     const controls = block.querySelector('.code-block-controls');
-    if (!controls || !code?.textContent.trim() || controls.querySelector('.open-code-document-btn')) continue;
+    if (!controls || !code?.textContent.trim() || controls.querySelector('.open-code-document-btn')) return;
     const content = code.textContent;
     const language = /(?:^|\s)language-([a-z0-9_+.-]{1,32})(?=\s|$)/i.exec(code.className)?.[1] || '';
     const button = document.createElement('button');
@@ -89,13 +90,86 @@ function addCodeDocumentActions(response, chatId, messageId) {
         finish?.();
       }
     });
-  }
+    // P8-CHAT-1: run Python blocks in the sandbox; edit a block in
+    // place (previous reply kept as a version server-side).
+    if (['python', 'py'].includes(language.toLowerCase())) {
+      const run = document.createElement('button');
+      run.type = 'button';
+      run.className = 'copy-code-btn run-code-btn';
+      run.dataset.testId = 'run-code-btn';
+      run.textContent = 'Run';
+      run.title = 'Run this Python in a sandbox (no files, network or tools)';
+      const output = document.createElement('pre');
+      output.className = 'code-run-output';
+      output.hidden = true;
+      block.appendChild(output);
+      run.addEventListener('click', async () => {
+        run.disabled = true;
+        output.hidden = false;
+        output.textContent = 'Running…';
+        try {
+          const data = await (await apiPost('/chat/code-run',
+            { language: 'python', code: code.textContent })).json();
+          const parts = [data.output || '', data.error || '',
+                         data.result != null ? `Result: ${JSON.stringify(data.result)}` : '']
+            .filter(Boolean);
+          output.textContent = parts.join('\n') || '(no output)';
+        } catch (error) {
+          output.textContent = `Could not run. ${error.message}`;
+        } finally { run.disabled = false; }
+      });
+      controls.appendChild(run);
+    }
+    if (savedReply) {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'copy-code-btn edit-code-btn';
+      edit.dataset.testId = 'edit-code-btn';
+      edit.textContent = 'Edit code';
+      edit.addEventListener('click', () => {
+        if (block.querySelector('.code-edit-area')) return;
+        const area = document.createElement('textarea');
+        area.className = 'code-edit-area provider-key-input';
+        area.value = code.textContent;
+        area.rows = Math.min(20, Math.max(4, area.value.split('\n').length));
+        area.setAttribute('aria-label', 'Edit this code block');
+        const save = document.createElement('button');
+        save.type = 'button';
+        save.className = 'btn-primary btn-sm';
+        save.textContent = 'Save code';
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'btn-secondary btn-sm';
+        cancel.textContent = 'Cancel';
+        const cleanup = () => { area.remove(); save.remove(); cancel.remove(); };
+        cancel.addEventListener('click', cleanup);
+        save.addEventListener('click', async () => {
+          save.disabled = true;
+          try {
+            await apiPatch(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}`,
+                           { code_block_index: blockIndex, code: area.value });
+            code.textContent = area.value;
+            cleanup();
+            showToast({ type: 'success', title: 'Code saved',
+                        message: 'The earlier reply is kept as a version.' });
+            document.dispatchEvent(new CustomEvent('sangam:reload-active-chat'));
+          } catch (error) {
+            showToast({ type: 'error', title: 'Could not save code', message: error.message });
+            save.disabled = false;
+          }
+        });
+        block.append(area, save, cancel);
+        area.focus();
+      });
+      controls.appendChild(edit);
+    }
+  });
 }
 
 function wireArtifactActions(element, artifact, { source, chart }) {
   const type = chart ? 'chart' : 'artifact';
   const canSaveSource = source && typeof artifact.content === 'string' && artifact.content.trim()
-    && (['doc', 'markdown', 'text', 'diagram', 'mermaid', 'code', 'html', 'design', 'react'].includes(artifact.type)
+    && (['doc', 'markdown', 'text', 'diagram', 'mermaid', 'code', 'html', 'design', 'react', 'figure'].includes(artifact.type)
       || ['text/plain', 'text/markdown', 'text/html', 'text/x-mermaid'].includes(artifact.mime));
   const reference = source && artifact.saved_artifact;
   let saved = validArtifactId(reference?.id) && validArtifactRevisionId(reference?.revision_id) ? reference : null;
@@ -109,6 +183,12 @@ function wireArtifactActions(element, artifact, { source, chart }) {
   original.type = 'button';
   original.className = 'btn-secondary btn-sm';
   original.textContent = 'Open original revision';
+  // P8-BIG-1 canvas: keep chatting on the left, edit on the right.
+  const beside = document.createElement('button');
+  beside.type = 'button';
+  beside.className = 'btn-secondary btn-sm';
+  beside.textContent = 'Open beside chat';
+  beside.title = 'Open this beside the conversation so you can keep chatting while you edit';
   const status = document.createElement('span');
   status.className = 'settings-hint';
   status.setAttribute('role', 'status');
@@ -117,7 +197,7 @@ function wireArtifactActions(element, artifact, { source, chart }) {
     original.hidden = !saved?.revision_id;
   };
   refresh();
-  controls.append(button, original, status);
+  controls.append(button, beside, original, status);
   element.append(controls);
   async function open(revisionId = null) {
     const { openArtifactWorkspace } = await import('../tabs/tabs.js');
@@ -125,6 +205,32 @@ function wireArtifactActions(element, artifact, { source, chart }) {
     const tab = openArtifactWorkspace(saved.id, { revisionId });
     if (tab) document.getElementById(`tab-${tab}`)?.focus();
   }
+  beside.addEventListener('click', async () => {
+    if (beside.disabled) return;
+    beside.disabled = true;
+    try {
+      if (!saved) {
+        // Save first (same path as the Save button), then open beside.
+        status.textContent = `Saving ${type}…`;
+        const path = source ? `/chats/${source.chatId}/messages/${source.messageId}/artifacts/${source.index}` : '/artifacts';
+        const payload = source ? {} : { title: chart.title, type: 'chart', content: artifact.content };
+        const result = await (await apiPost(path, payload)).json();
+        if (!validArtifactId(result.id)) throw new Error('The server did not return the saved artifact.');
+        saved = result;
+        if (source) artifact.saved_artifact = result;
+        refresh();
+      }
+      const { openArtifactBesideChat } = await import('../tabs/tabs.js');
+      const opened = openArtifactBesideChat(saved.id);
+      status.textContent = opened?.beside
+        ? 'Opened beside the chat — edit on the right, keep chatting on the left.'
+        : 'Opened in a tab (the window is too narrow for side-by-side).';
+    } catch (error) {
+      status.textContent = `Could not open beside chat. ${error?.message || String(error)}`;
+    } finally {
+      beside.disabled = false;
+    }
+  });
   original.addEventListener('click', () => {
     void open(saved?.revision_id).catch(() => { status.textContent = 'Could not open the original revision.'; });
   });
@@ -198,7 +304,7 @@ export function setThinkingPhase(node, phase, elapsedSec = null) {
     displayText = `Done — ${elapsedSec}s`;
   }
   statusEl.className = `msg-phase-status ${phase}`;
-  statusEl.innerHTML = `<i class="${p.icon}"></i><span>${displayText}</span>`;
+  statusEl.innerHTML = `<i class="${p.icon}" aria-hidden="true"></i><span>${displayText}</span>`;
   statusEl.setAttribute('aria-live', 'polite');
 }
 
@@ -218,7 +324,7 @@ export function showReasoningInNode(node, text, opts = {}) {
     section.className = 'msg-reasoning';
     section.dataset.thinkStart = String(Date.now());
     section.innerHTML = `<details${displayPref === 'expand' ? ' open' : ''}>
-      <summary><i class="fa-solid fa-brain"></i> Thinking <span class="think-elapsed"></span></summary>
+      <summary><i class="fa-solid fa-brain" aria-hidden="true"></i> Thinking <span class="think-elapsed"></span></summary>
       <div class="msg-reasoning-content"></div>
     </details>`;
     const body = node.querySelector('.msg-body');
@@ -254,6 +360,243 @@ export function showReasoningInNode(node, text, opts = {}) {
  * rendered (finalized) nodes carry one — a live streaming node has no saved
  * message to address yet, so it never offers the retry.
  */
+export function toolHtmlEmbed(result) {
+  if (typeof result !== 'string' || result.length > 200_000) return null;
+  let parsed;
+  try { parsed = JSON.parse(result); } catch { return null; }
+  if (!parsed || typeof parsed !== 'object' || typeof parsed.html !== 'string'
+      || !parsed.html.trim() || parsed.html.length > 200_000) return null;
+  const height = Number(parsed.height);
+  return {
+    html: parsed.html,
+    title: typeof parsed.title === 'string' ? parsed.title.slice(0, 120) : '',
+    height: Number.isFinite(height) ? Math.min(720, Math.max(80, height)) : 320,
+    key: `${parsed.html.length}:${parsed.html.slice(0, 64)}`,
+  };
+}
+
+
+/**
+ * P9-AGENT-LIVE live activity: plain language first. The summary says
+ * what Sangam is doing for the user ("Creating your calendar event"),
+ * never the raw tool name; the technical name/args/result stay in the
+ * collapsible details for anyone who wants them. A finished action
+ * gets a small result card linking to the created thing, with Undo
+ * where undoing is safe (delete the thing just created).
+ */
+const TOOL_ACTIVITY = {
+  calendar_list_events: ['Checking your calendar', 'work.calendar'],
+  calendar_create_event: ['Creating your calendar event', 'work.calendar'],
+  calendar_update_event: ['Updating your calendar event', 'work.calendar'],
+  calendar_delete_event: ['Deleting your calendar event', 'work.calendar'],
+  email_list_messages: ['Checking your email', 'work.email'],
+  email_read_message: ['Reading that email', 'work.email'],
+  email_create_draft: ['Drafting your email (not sent)', 'work.email'],
+  memory_recall: ['Remembering what you told me', 'knowledge'],
+  memory_save: ['Saving this to memory', 'knowledge'],
+  knowledge_search: ['Searching your knowledge', 'knowledge.files'],
+  search_chats: ['Searching your past chats', null],
+  list_notes: ['Looking at your notes', 'create.documents'],
+  create_note: ['Saving your note', 'create.documents'],
+  list_artifacts: ['Looking at your saved work', 'work.artifacts'],
+  create_artifact: ['Creating it for you', 'create.documents'],
+  list_automations: ['Checking your automations', 'work.agents'],
+  create_automation: ['Setting up your automation draft', 'work.agents'],
+  list_life_entries: ['Checking your life entries', 'home'],
+  add_life_entry: ['Adding that for you', 'home'],
+  budget_status: ['Checking your budget', 'settings'],
+  list_models_status: ['Checking your models', 'settings.models'],
+  list_connectors_status: ['Checking your connectors', 'library.mcp'],
+  list_agents_skills: ['Checking your agents and skills', 'work.agents'],
+  speak_text: ['Reading it aloud', 'create.voice'],
+  publish_artifact: ['Publishing your page', 'work.artifacts'],
+  list_eval_tasks: ['Checking your eval tasks', 'work.devqa'],
+  create_eval_task: ['Creating your eval task', 'work.devqa'],
+  web_search: ['Searching the web', null],
+  generate_image: ['Creating your image', 'create.image'],
+  render_motion_scene: ['Making your video', 'create.media'],
+  diary_write: ['Writing in the diary', 'work.agents'],
+  ask_user: ['Asking you a question', null],
+  wait_timer: ['Waiting a moment', null],
+  // P10-AGENT: read/update/delete existing work + projects/goals/tasks.
+  get_artifact: ['Opening your saved work', 'work.artifacts'],
+  update_artifact: ['Updating it for you', 'create.documents'],
+  delete_artifact: ['Deleting your saved work', 'work.artifacts'],
+  update_note: ['Updating your note', 'create.documents'],
+  delete_note: ['Deleting your note', 'create.documents'],
+  set_automation_enabled: ['Changing your automation', 'work.agents'],
+  delete_automation: ['Deleting your automation', 'work.agents'],
+  delete_life_entry: ['Deleting that entry', 'home'],
+  list_projects: ['Looking at your projects', 'knowledge.projects'],
+  create_project: ['Creating your project', 'knowledge.projects'],
+  list_goals_tasks: ['Checking your goals and tasks', 'home'],
+  create_goal: ['Setting your goal', 'home'],
+  create_task: ['Adding your task', 'home'],
+  update_task_status: ['Updating your task', 'home'],
+  edit_photo: ['Editing your photo', 'create.image'],
+  extract_web_page: ['Reading that web page', 'knowledge.files'],
+};
+
+export function toolActivityLabel(name) {
+  return TOOL_ACTIVITY[name]?.[0] || null;
+}
+
+function parseToolData(toolCall) {
+  if (toolCall.data && typeof toolCall.data === 'object') return toolCall.data;
+  if (typeof toolCall.result !== 'string') return null;
+  try {
+    const parsed = JSON.parse(toolCall.result);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch { return null; }
+}
+
+/** Result card model for a finished action, or null. */
+export function toolResultCard(toolCall) {
+  if (!toolCall || toolCall.error) return null;
+  const data = parseToolData(toolCall);
+  if (!data || data.ok !== true) return null;
+  const feature = TOOL_ACTIVITY[toolCall.name]?.[1] || null;
+  const card = (title, undoPath = null, openFeature = feature) => {
+    // P10-AGENT: the server undo descriptor (tools/undo.py) is the
+    // source of truth — delete offers Undo, restore/none say plainly
+    // why there is no Undo button instead of silently omitting it.
+    const undo = data.undo && typeof data.undo === 'object' ? data.undo : null;
+    let undoNote = null;
+    if (undo?.kind === 'delete' && typeof undo.path === 'string') {
+      undoPath = undo.path;
+    } else if (undo?.kind === 'none') {
+      undoPath = null;
+      undoNote = `Can't undo — ${undo.reason || 'this cannot be undone.'}`;
+    } else if (undo?.kind === 'restore') {
+      undoPath = null;
+      undoNote = undo.reason || 'The previous state is kept.';
+    }
+    return {
+      title: String(title || 'Done').slice(0, 160),
+      undoPath, openFeature, undoNote,
+    };
+  };
+  switch (toolCall.name) {
+    case 'calendar_create_event':
+      return card(data.event?.title || 'Calendar event',
+        data.event?.id ? `/calendar/events/${encodeURIComponent(data.event.id)}` : null);
+    case 'create_note':
+      return card(data.note?.title || 'Note',
+        data.note?.id ? `/quick-notes/${encodeURIComponent(data.note.id)}` : null);
+    case 'create_artifact': {
+      const open = data.artifact?.type === 'diagram' ? 'create.diagrams'
+        : data.artifact?.type === 'design' ? 'create.design'
+        : data.artifact?.type === 'poster' ? 'create.poster' : 'create.documents';
+      return card(data.artifact?.title || 'Created',
+        data.artifact?.id ? `/artifacts/${encodeURIComponent(data.artifact.id)}` : null,
+        open);
+    }
+    case 'create_automation':
+      return card(`${data.automation?.name || 'Automation'} (draft, off)`,
+        data.automation?.id ? `/automations/${encodeURIComponent(data.automation.id)}` : null);
+    case 'add_life_entry':
+      return card(data.entry?.title || 'Life entry',
+        data.entry?.id ? `/life/entries/${encodeURIComponent(data.entry.id)}` : null);
+    case 'memory_save':
+      return card(data.content || 'Saved to memory',
+        data.memory_id ? `/memory/${encodeURIComponent(data.memory_id)}` : null);
+    case 'publish_artifact':
+      return card(data.page?.title || 'Published page',
+        data.page?.id ? `/distribution/pages/${encodeURIComponent(data.page.id)}` : null);
+    case 'create_eval_task':
+      return card(`${data.eval_task?.name || 'Eval task'} (not approved yet)`);
+    case 'speak_text':
+      return card('Speech saved to your media');
+    case 'edit_photo':
+      return card('Edited photo saved — original unchanged');
+    case 'extract_web_page':
+      return card(data.title ? `Read: ${data.title}` : 'Read that web page');
+    case 'email_create_draft':
+      return card('Email draft saved — review and send it yourself');
+    // P10-AGENT result cards.
+    case 'update_artifact':
+      return card(`${data.artifact?.title || 'Updated'} (version ${data.artifact?.version ?? ''})`.trim());
+    case 'delete_artifact':
+    case 'delete_note':
+    case 'delete_automation':
+    case 'delete_life_entry':
+      return card(`Deleted ${data.deleted?.title || data.deleted?.name || 'item'}`);
+    case 'update_note':
+      return card(data.note?.title || 'Note updated');
+    case 'set_automation_enabled':
+      return card(`${data.automation?.name || 'Automation'} is ${data.automation?.enabled ? 'on' : 'off'}`);
+    case 'create_project':
+      return card(data.project?.name || 'Project');
+    case 'create_goal':
+      return card(data.goal?.title || 'Goal');
+    case 'create_task':
+      return card(data.task?.title || 'Task');
+    case 'update_task_status':
+      return card(`${data.task?.title || 'Task'} — ${data.task?.status || 'updated'}`);
+    default:
+      // Any other mutating result with a server undo descriptor still
+      // gets an honest card (Undo, or why there is none).
+      if (data.undo) return card('Done');
+      return null;
+  }
+}
+
+function renderToolResultCard(toolEl, toolCall) {
+  const model = toolResultCard(toolCall);
+  let cardEl = toolEl.querySelector('.tool-result-card');
+  if (!model) { cardEl?.remove(); return; }
+  const key = `${toolCall.name}:${model.title}:${model.undoPath || ''}:${model.undoNote || ''}`;
+  if (cardEl?.dataset.cardKey === key) return;
+  cardEl?.remove();
+  cardEl = document.createElement('div');
+  cardEl.className = 'tool-result-card';
+  cardEl.dataset.cardKey = key;
+  const title = document.createElement('span');
+  title.className = 'tool-result-title';
+  title.textContent = toolCall.undone ? `${model.title} — undone` : model.title;
+  cardEl.appendChild(title);
+  if (model.openFeature) {
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'btn-secondary btn-sm tool-result-open';
+    openBtn.textContent = 'Open';
+    openBtn.addEventListener('click', async () => {
+      const { openToolTab } = await import('../tabs/tabs.js');
+      openToolTab(model.openFeature);
+    });
+    cardEl.appendChild(openBtn);
+  }
+  if (model.undoPath && !toolCall.undone) {
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'btn-secondary btn-sm tool-result-undo';
+    undoBtn.textContent = 'Undo';
+    undoBtn.addEventListener('click', async () => {
+      if (undoBtn.disabled) return;
+      undoBtn.disabled = true;
+      try {
+        await apiDelete(model.undoPath);
+        toolCall.undone = true;
+        undoBtn.textContent = 'Undone';
+        title.textContent = `${model.title} — undone`;
+        showToast({ type: 'success', title: 'Undone' });
+      } catch (error) {
+        undoBtn.disabled = false;
+        showToast({ type: 'error', title: 'Could not undo',
+                    message: error?.message || String(error) });
+      }
+    });
+    cardEl.appendChild(undoBtn);
+  }
+  if (model.undoNote && !toolCall.undone) {
+    const note = document.createElement('span');
+    note.className = 'tool-result-undo-note';
+    note.textContent = model.undoNote;
+    cardEl.appendChild(note);
+  }
+  toolEl.appendChild(cardEl);
+}
+
 export function showToolCallInNode(node, toolCall, source = null) {
   let container = node.querySelector(".msg-tool-calls");
   if (!container) {
@@ -278,7 +621,7 @@ export function showToolCallInNode(node, toolCall, source = null) {
     toolEl.dataset.toolId = toolCall.id;
     toolEl.innerHTML = `<details open>
       <summary><i class="fa-solid fa-wrench" aria-hidden="true"></i>
-        <span class="tool-call-name">${escapeHtml(toolCall.name || 'Tool')}</span>
+        <span class="tool-call-name" title="${escapeHtml(toolCall.name || 'Tool')}">${escapeHtml(toolActivityLabel(toolCall.name) || toolCall.name || 'Tool')}</span>
         <span class="tool-call-status" role="status"></span>
       </summary>
       <div class="tool-call-args" hidden><pre tabindex="0" role="region" aria-label="Tool input"><code></code></pre></div>
@@ -295,14 +638,55 @@ export function showToolCallInNode(node, toolCall, source = null) {
     const value = String(toolCall[key]);
     if (code.textContent !== value) code.textContent = value;
   }
+  // P8-EXT-1 rich tool embeds (Open WebUI row #57): a tool result that
+  // is JSON with an "html" string renders in a fully sandboxed frame
+  // (no scripts, no same-origin, no forms) above the raw result,
+  // which stays available in the details. External tools (MCP /
+  // OpenAPI) can return dashboards/tables this way; the frame can
+  // never run code or reach Sangam.
+  const embed = toolHtmlEmbed(toolCall.result);
+  let frame = toolEl.querySelector('.tool-call-embed');
+  if (!embed) {
+    frame?.remove();
+  } else if (!frame || frame.dataset.embedKey !== embed.key) {
+    frame?.remove();
+    frame = document.createElement('iframe');
+    frame.className = 'tool-call-embed';
+    frame.dataset.embedKey = embed.key;
+    frame.setAttribute('sandbox', '');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.setAttribute('loading', 'lazy');
+    frame.title = embed.title || `${toolCall.name || 'Tool'} result`;
+    frame.style.height = `${embed.height}px`;
+    frame.srcdoc = embed.html;
+    toolEl.querySelector('details').appendChild(frame);
+  }
   const completed = toolCall.status === 'completed' || toolCall.result != null;
   const status = toolEl.querySelector('.tool-call-status');
   const label = toolCall.error ? 'Failed' : completed ? 'Completed'
     : toolCall.status === 'starting' ? 'Running…' : 'Interrupted';
-  if (status.textContent !== label) status.textContent = label;
+  // P10-AGENT visible progress: a long run shows elapsed time (and
+  // "Still working" past 20s) instead of a frozen "Running…".
+  if (label === 'Running…') {
+    if (!toolEl._toolStartedAt) toolEl._toolStartedAt = Date.now();
+    const tick = () => {
+      const seconds = Math.floor((Date.now() - toolEl._toolStartedAt) / 1000);
+      status.textContent = seconds >= 20
+        ? `Still working… ${seconds}s` : `Running… ${seconds}s`;
+    };
+    tick();
+    if (!toolEl._toolTimer) toolEl._toolTimer = setInterval(tick, 1000);
+  } else {
+    if (toolEl._toolTimer) {
+      clearInterval(toolEl._toolTimer);
+      toolEl._toolTimer = null;
+    }
+    if (status.textContent !== label) status.textContent = label;
+  }
   status.classList.toggle('running', label === 'Running…');
   status.classList.toggle('complete', label === 'Completed');
   status.classList.toggle('error', label === 'Failed');
+  renderToolResultCard(toolEl, toolCall);
   // SG-0378 (D-CR-9): a failed call to a known, enabled, read-only tool
   // offers a manual retry that re-runs just that tool and shows the fresh
   // result in place. The button needs a saved message to address, so it
@@ -380,14 +764,139 @@ function citationNumber(citation, fallback) {
   return Number.isSafeInteger(citation.index) && citation.index > 0 ? citation.index : fallback;
 }
 
+// P4-G1 (G-08, D-P4G1-4): a citation that carries a chunk anchor
+// (file_id + chunk_index / element_id, as the chat stream now emits
+// for retrieved chunks) can open the exact passage. Anything else
+// keeps today's behaviour (title + optional web link + preview).
+export function citationPassageAnchor(citation) {
+  if (!citation || typeof citation !== 'object') return null;
+  const fileId = typeof citation.file_id === 'string' ? citation.file_id : '';
+  if (!/^[a-f0-9]{12}$/.test(fileId)) return null;
+  if (Number.isSafeInteger(citation.chunk_index) && citation.chunk_index >= 0) {
+    return { fileId, chunkIndex: citation.chunk_index };
+  }
+  if (typeof citation.element_id === 'string' && citation.element_id) {
+    return { fileId, elementId: citation.element_id };
+  }
+  return null;
+}
+
+async function openCitationPassage(citation, trigger) {
+  const anchor = citationPassageAnchor(citation);
+  if (!anchor || document.getElementById('citationPassageDialog')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'citationPassageDialog';
+  dialog.className = 'file-preview-dialog citation-passage-dialog';
+  dialog.setAttribute('aria-labelledby', 'citationPassageTitle');
+  dialog.innerHTML = `
+    <h2 id="citationPassageTitle"></h2>
+    <p class="settings-hint" data-passage-status role="status">Loading passage…</p>
+    <pre class="passage-view" data-passage-view hidden></pre>
+    <form method="dialog"><button class="btn-secondary" autofocus>Close passage</button></form>`;
+  dialog.querySelector('h2').textContent =
+    citation.title || citation.filename || 'Source passage';
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (trigger?.isConnected) trigger.focus();
+  }, { once: true });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  const status = dialog.querySelector('[data-passage-status]');
+  const view = dialog.querySelector('[data-passage-view]');
+  const query = anchor.chunkIndex !== undefined
+    ? `chunk_index=${anchor.chunkIndex}`
+    : `element_id=${encodeURIComponent(anchor.elementId)}`;
+  try {
+    const data = await (await apiFetch(
+      `/files/${encodeURIComponent(anchor.fileId)}/passage?${query}`)).json();
+    if (!dialog.open) return;
+    // Build with text nodes only: passage text is untrusted file
+    // content and must never become markup. The cited chunk is the
+    // <mark>, scrolled into view inside its neighbouring context.
+    const mark = document.createElement('mark');
+    mark.textContent = data.passage || '';
+    view.replaceChildren(
+      document.createTextNode(data.before ? `${data.before}\n\n` : ''),
+      mark,
+      document.createTextNode(data.after ? `\n\n${data.after}` : ''),
+    );
+    view.hidden = false;
+    const where = Number.isSafeInteger(data.chunk_index)
+      ? `Passage ${data.chunk_index + 1}${data.chunk_count ? ` of ${data.chunk_count}` : ''} in ${data.filename || 'this file'}, highlighted below.`
+      : `Cited passage in ${data.filename || 'this file'}, highlighted below.`;
+    status.textContent = where;
+    mark.scrollIntoView({ block: 'center' });
+  } catch (error) {
+    if (dialog.open) {
+      status.textContent = `Could not open the passage. ${error?.message || error}`;
+    }
+  }
+}
+
+// P8-CHAT-1: excerpt citations without a chunk anchor open a
+// paragraph-numbered panel (copy one paragraph, or all). Chunk-anchored
+// citations keep the exact-passage dialog above — better mechanism wins.
+export function citationParagraphs(citation) {
+  const excerpt = [citation?.content, citation?.snippet, citation?.text, citation?.reason]
+    .find((value) => typeof value === 'string' && value.trim()) || '';
+  return excerpt.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
+}
+
+function openCitationParagraphs(citation, trigger) {
+  if (document.getElementById('citationParagraphDialog')) return;
+  const paragraphs = citationParagraphs(citation);
+  if (!paragraphs.length) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'citationParagraphDialog';
+  dialog.className = 'file-preview-dialog citation-passage-dialog';
+  dialog.setAttribute('aria-label', 'Source paragraphs');
+  const heading = document.createElement('h2');
+  heading.textContent = citation.title || citation.filename || 'Source';
+  dialog.appendChild(heading);
+  paragraphs.forEach((paragraph, i) => {
+    const row = document.createElement('div');
+    row.className = 'citation-paragraph-row';
+    const text = document.createElement('p');
+    text.textContent = paragraph;
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'btn-secondary btn-sm';
+    copy.textContent = `Copy paragraph ${i + 1}`;
+    copy.addEventListener('click', () => {
+      if (!navigator.clipboard) {
+        showToast({ type: 'error', title: `Paragraph ${i + 1} could not be copied`, message: 'Select it and copy it manually.' });
+        return;
+      }
+      navigator.clipboard.writeText(paragraph).then(() =>
+        showToast({ type: 'success', title: `Paragraph ${i + 1} copied` }))
+        .catch(() => showToast({ type: 'error', title: `Paragraph ${i + 1} could not be copied`, message: 'Select it and copy it manually.' }));
+    });
+    row.append(text, copy);
+    dialog.appendChild(row);
+  });
+  const closeForm = document.createElement('form');
+  closeForm.method = 'dialog';
+  closeForm.innerHTML = '<button class="btn-secondary" autofocus>Close</button>';
+  dialog.appendChild(closeForm);
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (trigger?.isConnected) trigger.focus();
+  }, { once: true });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+}
+
 function citationMarkup(citation, index) {
   const title = escapeHtml(citation.title || citation.label || citation.filename
     || (typeof citation.text === 'string' && citation.text.slice(0, 80)) || 'Source');
   const url = webLink(citation.url);
   const excerpt = [citation.content, citation.snippet, citation.text, citation.reason]
     .find((value) => typeof value === 'string' && value.trim());
+  const anchor = citationPassageAnchor(citation);
   return `<span class="citation-badge">[${index}]</span>
     <span class="citation-title">${title}</span>
+    ${anchor ? `<button type="button" class="btn-secondary btn-sm citation-passage-btn" data-test-id="citation-passage-btn">Open passage<span class="sr-only"> in ${title}</span></button>` : ''}
+    ${excerpt && !anchor ? `<button type="button" class="btn-secondary btn-sm citation-paragraphs-btn" data-test-id="citation-paragraphs-btn">Read paragraphs<span class="sr-only"> from ${title}</span></button>` : ''}
     ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title}</span></a>` : ''}
     ${excerpt ? `<details class="citation-preview"><summary>Preview source<span class="sr-only"> ${title}</span></summary><p>${escapeHtml(excerpt.slice(0, 2400))}</p></details>` : ''}`;
 }
@@ -424,13 +933,21 @@ export function showCitationInNode(node, citation) {
   }
   const view = citationInteraction(citeEl);
   citeEl.innerHTML = citationMarkup(citation, idx);
+  citeEl.querySelector('.citation-passage-btn')?.addEventListener('click', (event) => {
+    void openCitationPassage(citation, event.currentTarget);
+  });
+  citeEl.querySelector('.citation-paragraphs-btn')?.addEventListener('click', (event) => {
+    openCitationParagraphs(citation, event.currentTarget);
+  });
   restoreCitationInteraction(citeEl, view);
 }
 
 function citationInteraction(item) {
   const active = document.activeElement;
   const focused = item.contains(active)
-    ? (active.matches('summary') ? 'summary' : active.matches('a') ? 'a' : 'item') : null;
+    ? (active.matches('summary') ? 'summary'
+      : active.matches('.citation-passage-btn') ? '.citation-passage-btn'
+      : active.matches('a') ? 'a' : 'item') : null;
   return { focused, open: Boolean(item.querySelector('details')?.open) };
 }
 
@@ -523,7 +1040,7 @@ export function replaceLiveReply(live, final) {
 
 function promptSourcesMarkup(sources) {
   if (!sources.length) return '';
-  return `<details class="msg-prompt-sources">
+  return `<details class="msg-prompt-sources" data-test-id="msg-prompt-sources">
     <summary>Context supplied to the model (${sources.length})</summary>
     <ul>${sources.map((source) => {
       const title = escapeHtml(source.title);
@@ -565,7 +1082,7 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
     artifactEl.className = "artifact";
     artifactEl.dataset.artifactId = id;
     if (!chart) {
-      artifactEl.innerHTML = '<div class="artifact-header"><span class="artifact-type"><i class="fa-solid fa-file-code"></i> ' + escapeHtml(artifact.type || "artifact") + '</span><span class="artifact-title">' + escapeHtml(artifact.title || "Untitled") + '</span></div>';
+      artifactEl.innerHTML = '<div class="artifact-header"><span class="artifact-type"><i class="fa-solid fa-file-code" aria-hidden="true"></i> ' + escapeHtml(artifact.type || "artifact") + '</span><span class="artifact-title">' + escapeHtml(artifact.title || "Untitled") + '</span></div>';
     }
     const content = document.createElement('div');
     content.className = 'artifact-content';
@@ -587,6 +1104,12 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
     } else if (artifact.type === 'react') {
       import('../../shared/react_artifact.js').then((mod) => {
         if (contentEl.isConnected) mod.renderReactArtifact(contentEl, artifact.content);
+      }).catch(() => { contentEl.textContent = artifact.content; });
+    } else if (artifact.type === 'figure') {
+      // P3-23 (#89 anatomy, SVG-only): a figure artifact is its JSON
+      // model; the shared renderer projects it to interactive SVG.
+      import('../../shared/figure_artifact.js').then((mod) => {
+        if (contentEl.isConnected) mod.renderFigureArtifact(contentEl, artifact.content);
       }).catch(() => { contentEl.textContent = artifact.content; });
     } else if (mime.startsWith("text/") || artifact.type === "code") {
       contentEl.innerHTML = "<pre><code>" + escapeHtml(artifact.content) + "</code></pre>";
@@ -700,6 +1223,25 @@ export function mediaHtml(msg, { chatId, messageId } = {}) {
   // is owner-required now. Non-stored URLs are left untouched.
   const scopedPath = (id) => (validId(chatId) && validId(messageId) && /^[a-f0-9]{12}$/.test(id || '')
     ? `/chats/${chatId}/messages/${messageId}/attachments/${id}` : null);
+  // P3-76 (D-P3-76-3): recipe panel in the chat attachment view. Disk
+  // media carries its recipe in media_json; provider-generated blobs
+  // have no metadata path, so they say "recipe unknown" honestly.
+  const recipePanel = (m) => {
+    const r = m.recipe;
+    if (!r) {
+      return m.generated === true
+        ? '<details class="media-recipe"><summary>Recipe</summary><p class="settings-hint">Recipe unknown — this media was generated by a provider stream that carries no prompt, model or seed.</p></details>'
+        : '';
+    }
+    const rows = [
+      ['Kind', r.kind], ['Prompt', r.prompt], ['Model', r.model],
+      ['Engine', r.engine], ['Seed', r.seed],
+      ['Operations', (r.parameters?.operations || []).map((o) => o.op).join(' → ') || null],
+      ['Voice', r.parameters?.voice],
+      ['Derived from', r.source_media_id], ['Source run', r.source_run_id],
+    ].filter(([, v]) => v !== null && v !== undefined && v !== '');
+    return `<details class="media-recipe"><summary>Recipe</summary><dl>${rows.map(([k, v]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(String(v))}</dd></div>`).join('')}</dl></details>`;
+  };
   return '<div class="msg-media">' + msg.media.map((m) => {
     const url = escapeHtml(scopedPath(m.id) || m.url || "");
     const label = escapeHtml(m.filename || m.kind);
@@ -707,17 +1249,21 @@ export function mediaHtml(msg, { chatId, messageId } = {}) {
       if (m.kind === 'audio') return `<div class="media-item generated-chat-audio">
         <div class="media-label">${label}</div>
         <button type="button" class="msg-action-btn" data-load-audio hidden>Load audio</button>
-        <span data-audio-status role="status"></span>
+        <span data-audio-status role="status"></span>${recipePanel(m)}
       </div>`;
-      return `<div class="media-item"><div class="media-label">${label}</div></div>`;
+      if (m.kind === 'video') return `<div class="media-item"><video controls preload="metadata" src="${url}"></video><div class="media-label">${label}</div>${recipePanel(m)}</div>`;
+      return `<div class="media-item"><div class="media-label">${label}</div>${recipePanel(m)}</div>`;
     }
     if (m.kind === 'image' && m.requires_vision && /^[a-f0-9]{12}$/.test(m.id)) {
       return `<div class="media-item"><img data-chat-image-id="${m.id}" alt="${label}"></div>`;
     }
     if (m.kind === "audio") {
-      return '<div class="media-item"><audio controls preload="metadata" src="' + url + '"></audio><div class="media-label">' + label + "</div></div>";
+      return '<div class="media-item"><audio controls preload="metadata" src="' + url + '"></audio><div class="media-label">' + label + '</div>' + recipePanel(m) + '</div>';
     }
-    return '<div class="media-item"><img src="' + url + '" alt="' + label + '" loading="lazy"></div>';
+    if (m.kind === "video") {
+      return '<div class="media-item"><video controls preload="metadata" src="' + url + '"></video><div class="media-label">' + label + '</div>' + recipePanel(m) + '</div>';
+    }
+    return '<div class="media-item"><img src="' + url + '" alt="' + label + '" loading="lazy">' + recipePanel(m) + '</div>';
   }).join("") + "</div>";
 }
 
@@ -843,6 +1389,48 @@ function wireCopySelection(node) {
   });
 }
 
+// P8-EXT-1: the owner's declarative reply actions (Settings → Your
+// actions & filters). Fetched once and cached briefly; buttons live
+// in the More menu so the reply row stays calm. An action fills the
+// composer (review first) or sends straight away, per its valve.
+let customActionsCache = { at: 0, actions: [] };
+async function loadCustomActions() {
+  if (Date.now() - customActionsCache.at < 30_000) return customActionsCache.actions;
+  try {
+    const data = await (await apiFetch('/ext/actions-filters')).json();
+    const actions = (Array.isArray(data?.actions) ? data.actions : [])
+      .filter((a) => a && a.enabled !== false && a.label && a.prompt);
+    customActionsCache = { at: Date.now(), actions };
+  } catch {
+    customActionsCache = { at: Date.now(), actions: [] };
+  }
+  return customActionsCache.actions;
+}
+
+function wireCustomActions(node, msg) {
+  const menu = node.querySelector('.msg-more-menu');
+  if (!menu || !msg.content) return;
+  void loadCustomActions().then((actions) => {
+    if (!node.isConnected || !actions.length) return;
+    for (const action of actions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'msg-action-btn custom-action-btn';
+      btn.dataset.testId = 'custom-action-btn';
+      btn.textContent = String(action.label).slice(0, 40);
+      btn.addEventListener('click', () => {
+        const input = document.getElementById('messageInput');
+        if (!input) return;
+        input.value = String(action.prompt).replaceAll('{{CONTENT}}', msg.content);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+        if (action.send) document.getElementById('sendBtn')?.click();
+      });
+      menu.appendChild(btn);
+    }
+  });
+}
+
 function wireMessageActions(node) {
   const trigger = node.querySelector('.msg-more-btn');
   const menu = node.querySelector('.msg-more-menu');
@@ -890,22 +1478,25 @@ function buildMessageNode(msg, {
     const hasMoreActions = true;
     const node = document.createElement('div');
     node.className = 'msg user';
+    // P3-47 (D-P47-3): stable test hook — probes select by
+    // [data-test-id="msg-user"], never by the styling classes.
+    node.dataset.testId = 'msg-user';
     node.dataset.id = msg.id || '';
     node.setAttribute('role', 'article');
     node.setAttribute('aria-label', `Your message, ${formatTime(msg.created_at)}`);
     node.innerHTML = `
-      <div class="msg-avatar" aria-hidden="true"><i class="fa-solid fa-user" aria-hidden="true"></i></div>
+      <div class="msg-avatar" aria-hidden="true">${getSetting('profileAvatar') === 'photo' ? '<img class="msg-avatar-photo" src="${escapeHtml(getApiBaseUrl())}/user/profile/avatar" alt="">' : getSetting('profileAvatar') ? escapeHtml(getSetting('profileAvatar')) : '<i class="fa-solid fa-user" aria-hidden="true"></i>'}</div>
       <div class="msg-body">
-        <div class="msg-meta"><span class="msg-author">You</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
-        <div class="msg-content">${escapeHtml(msg.content)}</div>
+        <div class="msg-meta"><span class="msg-author" data-test-id="msg-author">${escapeHtml(getSetting('displayUsername') === true && getSetting('displayName') ? getSetting('displayName') : 'You')}</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
+        <div class="msg-content">${getSetting('renderUserMarkdown') === true ? renderMarkdown(msg.content) : escapeHtml(msg.content)}</div>
         ${mediaHtml(msg, { chatId, messageId: msg.id })}
         <div class="msg-actions always-visible" role="group" aria-label="Message actions">
           <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</button>
-          <button type="button" class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+          <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
           <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
           ${hasMoreActions ? `
-          <button type="button" class="msg-action-btn msg-more-btn" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
-          <div class="msg-more-menu hidden" role="group" aria-label="More message actions">
+          <button type="button" class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
+          <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
             ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}
             ${quoteMessage ? '<button type="button" class="msg-action-btn quote-msg-btn">Quote in draft</button>' : ''}
             ${openMessageLabels ? `<button type="button" class="msg-action-btn labels-msg-btn${msg.id ? '' : ' hidden'}">Edit labels</button>` : ''}
@@ -1028,6 +1619,9 @@ function buildMessageNode(msg, {
   const info = getProviderInfo(model);
   const node = document.createElement('div');
   node.className = 'msg assistant';
+  // P3-47 (D-P47-3): stable test hook — probes select by
+  // [data-test-id="msg-assistant"], never by the styling classes.
+  node.dataset.testId = 'msg-assistant';
   node.dataset.id = msg.id || '';
   // ARIA: mark as article for assistive tech, with role="log" for live content
   node.setAttribute('role', 'article');
@@ -1058,6 +1652,18 @@ function buildMessageNode(msg, {
   const reloadCitations = sources.filter((source) => !isPromptSource(source));
   const reloadArtifacts = Array.isArray(msg.artifacts) ? msg.artifacts : [];
 
+  // P3-58 (D-P58-2): one-line state strip above the reply, rendered
+  // only when the turn's generation record carries one — i.e. only
+  // when the "Concise replies" pack was on for that turn. The text
+  // comes from session state (project / next task / last decision),
+  // never from the model, and is escaped like all message text.
+  const stateStrip = msg.generation?.state_strip;
+  const stateStripText = stateStrip && typeof stateStrip.text === 'string'
+    ? stateStrip.text.trim() : '';
+  const stateStripHtml = stateStripText
+    ? `<div class="msg-state-strip" data-test-id="msg-state-strip" title="Current state, from your project and plan — not generated by the model">${escapeHtml(stateStripText)}</div>`
+    : '';
+
   // Render tool calls if present
   const toolCallsHtml = reloadToolCalls.length ? '<div class="msg-tool-calls" role="group" aria-label="Tool activity"></div>' : '';
 
@@ -1067,12 +1673,13 @@ function buildMessageNode(msg, {
   node.innerHTML = `
     <div class="msg-body">
       <div class="msg-meta">
-        <span class="msg-author">${escapeHtml(model?.name || msg.model || "Assistant")}</span>
+        <span class="msg-author" data-test-id="msg-author">${escapeHtml(model?.name || msg.model || "Assistant")}</span>
         ${(model?.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}
         <span class="msg-time">${formatTime(msg.created_at)}</span>
         ${msg.response_time != null ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
       </div>
-      <article class="assistant-response">${msg.content ? renderMarkdown(msg.content) : ""}</article>
+      ${stateStripHtml}
+      <article class="assistant-response" data-test-id="assistant-response">${msg.content ? (getSetting('renderAssistantMarkdown') === false ? escapeHtml(msg.content) : renderMarkdown(msg.content)) : ""}</article>
       ${toolCallsHtml}
       ${citationsHtml}
       ${promptSourcesMarkup(sources.filter(isPromptSource))}
@@ -1080,18 +1687,31 @@ function buildMessageNode(msg, {
       ${mediaHtml(msg, { chatId, messageId: msg.id })}
       ${labelMarkup(msg.labels)}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
-        <button type="button" class="msg-action-btn copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+        <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
         <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
-        ${msg.interrupted ? `<span class="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
-        ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn">Continue reply</button>' : ''}
-        <button class="msg-action-btn regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> Regenerate</button>
+        ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
+        ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
+        <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> Regenerate</button>
+        ${Array.isArray(msg.generation?.versions) && msg.generation.versions.length ? `<span class="msg-version-pager" data-test-id="msg-version-pager" role="group" aria-label="Earlier versions of this reply">
+          <button type="button" class="msg-action-btn version-prev-btn" aria-label="View earlier version">‹</button>
+          <span class="msg-version-label">Version ${msg.generation.versions.length + 1} of ${msg.generation.versions.length + 1}</span>
+          <button type="button" class="msg-action-btn version-next-btn" aria-label="View later version" disabled>›</button>
+          <button type="button" class="msg-action-btn version-restore-btn" hidden>Use this version</button>
+        </span>` : ''}
+        ${msg.generation?.edited_at ? '<span class="msg-edited" data-test-id="msg-edited">Edited</span>' : ''}
         <button class="msg-action-btn save-msg-btn" aria-label="Save as Markdown file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Save</button>
-        <button class="msg-action-btn msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
-        <div class="msg-more-menu hidden" role="group" aria-label="More message actions">
+        <button class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
+        <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
         <button type="button" class="msg-action-btn save-artifact-btn">Save as document</button>
         ${getProjectId?.() && msg.content?.trim() ? `<button type="button" class="msg-action-btn save-project-reply-btn${msg.id ? '' : ' hidden'}">Save reply to project</button>` : ''}
         ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}
         ${branchWithModel ? `<button type="button" class="msg-action-btn branch-model-btn${msg.id ? '' : ' hidden'}">Branch with another model</button>` : ''}
+        ${msg.id && chatId ? `<button type="button" class="msg-action-btn edit-reply-btn" data-test-id="edit-reply-btn">Edit reply</button>
+        <button type="button" class="msg-action-btn side-chat-btn" data-test-id="side-chat-btn">Side chat</button>
+        <button type="button" class="msg-action-btn multi-ask-btn" data-test-id="multi-ask-btn">Ask other models</button>
+        <button type="button" class="msg-action-btn rewrite-btn" data-test-id="rewrite-btn">Rewrite reply</button>
+        <button type="button" class="msg-action-btn overview-btn" data-test-id="overview-btn">Conversation overview</button>
+        <button type="button" class="msg-action-btn bg-command-btn" data-test-id="bg-command-btn">Run command in background</button>` : ''}
         ${quoteMessage ? '<button type="button" class="msg-action-btn quote-msg-btn">Quote in draft</button>' : ''}
         ${openMessageLabels ? `<button type="button" class="msg-action-btn labels-msg-btn${msg.id ? '' : ' hidden'}">Edit labels</button>` : ''}
         ${copyMessageLink ? `<button type="button" class="msg-action-btn link-msg-btn${msg.id ? '' : ' hidden'}">Copy message link</button>` : ''}
@@ -1102,8 +1722,8 @@ function buildMessageNode(msg, {
         <button class="msg-action-btn quality-msg-btn" aria-label="Check this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
         <button class="msg-action-btn humanize-msg-btn" aria-label="Rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
         ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Read aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
-        ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" aria-label="Thumbs up" data-value="up"${msg.feedback === 'up' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
-        <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" aria-label="Thumbs down" data-value="down"${msg.feedback === 'down' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
+        ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs up" data-value="up"${msg.feedback === 'up' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
+        <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs down" data-value="down"${msg.feedback === 'down' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
         </div>
       </div>
     </div>`; // Copy button
@@ -1127,6 +1747,76 @@ function buildMessageNode(msg, {
   const regenBtn = node.querySelector('.regenerate-btn');
   regenBtn.addEventListener('click', () => regenerate(msg));
   node.querySelector('.branch-model-btn')?.addEventListener('click', () => branchWithModel(msg));
+  // P8-CHAT-1: edit reply / side chat / ask other models / version pager.
+  const refreshAfterPanel = () => {
+    // Panels append or edit saved messages; reload this conversation
+    // through the same path a reopen uses.
+    document.dispatchEvent(new CustomEvent('sangam:reload-active-chat'));
+  };
+  node.querySelector('.edit-reply-btn')?.addEventListener('click', async () => {
+    const { openEditAssistant } = await import('./chat_panels.js');
+    openEditAssistant({ chatId, message: msg, onSaved: refreshAfterPanel });
+  });
+  node.querySelector('.side-chat-btn')?.addEventListener('click', async () => {
+    const { openSideChat } = await import('./chat_panels.js');
+    openSideChat({ chatId, messageId: msg.id,
+                   modelId: getSelectedModel?.()?.id || msg.model,
+                   onKept: refreshAfterPanel });
+  });
+  node.querySelector('.rewrite-btn')?.addEventListener('click', async () => {
+    const { openRewrite } = await import('./chat_panels.js');
+    openRewrite({ chatId, message: msg,
+                  modelId: getSelectedModel?.()?.id || msg.model,
+                  onSaved: refreshAfterPanel });
+  });
+  node.querySelector('.overview-btn')?.addEventListener('click', async () => {
+    const { openOverview } = await import('./chat_panels.js');
+    openOverview({ chatId, onChanged: refreshAfterPanel });
+  });
+  node.querySelector('.bg-command-btn')?.addEventListener('click', async () => {
+    const { openBackgroundCommand } = await import('./chat_panels.js');
+    openBackgroundCommand({ chatId,
+      modelId: getSelectedModel?.()?.id || msg.model,
+      onDone: refreshAfterPanel });
+  });
+  node.querySelector('.multi-ask-btn')?.addEventListener('click', async () => {
+    const { openMultiAsk } = await import('./chat_panels.js');
+    const prompt = (getMessages?.() || []).filter((m) => m.role === 'user').at(-1);
+    openMultiAsk({ chatId, initialPrompt: prompt?.content || '',
+                   onKept: refreshAfterPanel });
+  });
+  const versions = Array.isArray(msg.generation?.versions) ? msg.generation.versions : [];
+  if (versions.length) {
+    let viewing = versions.length; // index of current; < length = a version
+    const label = node.querySelector('.msg-version-label');
+    const prev = node.querySelector('.version-prev-btn');
+    const next = node.querySelector('.version-next-btn');
+    const restore = node.querySelector('.version-restore-btn');
+    const article = node.querySelector('article.assistant-response');
+    const currentHtml = article.innerHTML;
+    const show = () => {
+      label.textContent = `Version ${viewing + 1} of ${versions.length + 1}`;
+      prev.disabled = viewing === 0;
+      next.disabled = viewing === versions.length;
+      restore.hidden = viewing === versions.length;
+      if (viewing === versions.length) article.innerHTML = currentHtml;
+      else article.innerHTML = renderMarkdown(versions[viewing].content);
+      finalizeMarkdownRender(article);
+    };
+    prev.addEventListener('click', () => { viewing = Math.max(0, viewing - 1); show(); });
+    next.addEventListener('click', () => { viewing = Math.min(versions.length, viewing + 1); show(); });
+    restore.addEventListener('click', async () => {
+      restore.disabled = true;
+      try {
+        await apiPost(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(msg.id)}/restore`,
+                      { version_index: viewing });
+        refreshAfterPanel();
+      } catch (error) {
+        showToast({ type: 'error', title: 'Could not restore that version', message: error.message });
+        restore.disabled = false;
+      }
+    });
+  }
   node.querySelector('.quote-msg-btn')?.addEventListener('click', () => quoteMessage(msg));
   node.querySelector('.labels-msg-btn')?.addEventListener('click', () => openMessageLabels(msg, moreBtn));
   node.querySelector('.link-msg-btn')?.addEventListener('click', () => copyMessageLink(msg));
@@ -1198,7 +1888,7 @@ function buildMessageNode(msg, {
     try {
       const res = await apiFetch('/files', { method: 'POST', body: form });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Save failed (${res.status})`);
-      saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Saved';
+      saveBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Saved';
       showToast({ type: 'success', title: 'Answer saved', message: 'Saved as a file — find it in Create → Documents.' });
     } catch (err) {
       saveBtn.disabled = false;
@@ -1272,7 +1962,7 @@ function buildMessageNode(msg, {
         const active = (state === 'speaking' || state === 'fetching') && m.getSpeakingNode() === node;
         speakBtn.classList.toggle('speaking', active);
         speakBtn.innerHTML = active
-          ? '<i class="fa-solid fa-stop"></i> Stop'
+          ? '<i class="fa-solid fa-stop" aria-hidden="true"></i> Stop'
           : baseHtml;
         speakBtn.setAttribute('aria-pressed', String(active));
       });
@@ -1316,7 +2006,7 @@ function buildMessageNode(msg, {
       const fmt = (hits) => (hits || []).map((h) => `<li>${escapeHtml(h.pattern || h.rule || '')} (line ${h.line}): “${escapeHtml(h.quote || '')}” — ${escapeHtml(h.fix || h.suggestion || '')}</li>`).join('');
       panel.innerHTML = `<div class="quality-report"><p><strong>Writing check:</strong> ${escapeHtml(data.summary || '')}</p>`
         + `<p>Readability (rough figures, not a grade): ${r.words ?? 0} words, ${r.sentences ?? 0} sentences, avg ${r.avg_sentence_words ?? 0} words/sentence, ${r.long_sentences ?? 0} long sentences. ${escapeHtml(r.note || '')}</p>`
-        + (pre.issues?.length ? `<p>ADHD pre-send check: ${escapeHtml(pre.issues.join('; '))}</p>` : '<p>ADHD pre-send check: first line is an action and last line is a next step.</p>')
+        + (pre.issues?.length ? `<p>Concise-replies pre-send check: ${escapeHtml(pre.issues.join('; '))}</p>` : '<p>Concise-replies pre-send check: first line is an action and last line is a next step.</p>')
         + (data.slop?.length ? `<p>Slop hits:</p><ul>${fmt(data.slop)}</ul>` : '')
         + (data.structure?.length ? `<p>Structural patterns:</p><ul>${fmt(data.structure)}</ul>` : '')
         + `<p>Full ranked findings with fixes: use Check in Settings → Quality, or POST /quality/check. This panel never rewrites your message.</p></div>`;
@@ -1342,7 +2032,7 @@ function buildMessageNode(msg, {
       if (!res.ok) throw new Error(data.detail || `Rewrite failed (${res.status})`);
       const changes = (data.changes || []).map((c) => `<li>${escapeHtml(c.pattern)}: “${escapeHtml(c.before)}” → “${escapeHtml(c.after)}”</li>`).join('');
       panel.innerHTML = `<div class="quality-rewrite"><p><strong>Natural rewrite (readability only):</strong></p>`
-        + `<article class="assistant-response">${renderMarkdown(data.rewritten || '')}</article>`
+        + `<article class="assistant-response" data-test-id="assistant-response">${renderMarkdown(data.rewritten || '')}</article>`
         + `<p>${escapeHtml(data.note || '')}</p>`
         + (changes ? `<p>What changed:</p><ul>${changes}</ul>` : '<p>No changes: the text was already plain.</p>')
         + `<button class="msg-action-btn quality-copy-btn" type="button"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy rewrite</button>`
@@ -1358,7 +2048,7 @@ function buildMessageNode(msg, {
       panel.querySelector('.quality-copy-btn')?.addEventListener('click', () => {
         navigator.clipboard.writeText(data.rewritten || '').then(() => {
           showToast({ type: 'success', title: 'Rewrite copied' });
-        }).catch(() => {});
+        }).catch(() => showToast({ type: 'error', title: 'Rewrite could not be copied' }));
       });
     } catch (err) {
       panel.innerHTML = `<p>Rewrite failed: ${escapeHtml(err?.message || String(err))}</p>`;
@@ -1411,6 +2101,7 @@ function buildMessageNode(msg, {
     });
   });
 
+  wireCustomActions(node, msg);
   const response = node.querySelector('.assistant-response');
   if (response) {
     finalizeMarkdownRender(response);

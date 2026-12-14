@@ -12,7 +12,7 @@ import { downloadConversationExport } from '../../shared/downloads.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { bindingMatchesEvent, getEffectiveShortcuts } from '../../shared/shortcuts.js';
 import { listPaletteCommands } from './contributions.js';
-import { FEATURES } from '../tabs/features.js';
+import { FEATURES, GROUP_LABELS } from '../tabs/features.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 import { toggleTheme } from '../settings/appearance.js';
@@ -68,7 +68,7 @@ function buildActions() {
       id: 'export', label: 'Export current chat', run: (source) => openExportFormatDialog(source),
     },
     {
-      id: 'import-chat', label: 'Import conversation JSON',
+      id: 'import-chat', label: 'Import conversations',
       run: (source) => import('../sidebar/chat_import.js').then(({ openChatImportDialog }) => openChatImportDialog(source)),
     },
     { id: 'theme', label: 'Toggle theme', hint: 'Ctrl+Shift+T', run: () => toggleTheme() },
@@ -94,7 +94,7 @@ function buildActions() {
     run: () => import('../tabs/tabs.js').then((m) => m.showToolSub('agents', 'data-agentsub', 'compare')),
   });
   actions.push({
-    id: 'runs', label: 'Open Runs',
+    id: 'runs', label: 'Open Activity', keywords: 'runs run history jobs',
     run: () => import('../tabs/tabs.js').then((m) => m.openToolTab('work.activity')),
   });
   if (flags.learning) {
@@ -119,18 +119,18 @@ function buildActions() {
   actions.push(
     { id: 'settings-provider-keys', label: 'Open Provider API keys',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'provider-keys'); }) },
-    { id: 'settings-doctor', label: 'Open Doctor',
+    { id: 'settings-doctor', label: 'Open Connection check', keywords: 'doctor diagnostics health',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'doctor'); }) },
-    { id: 'settings-model-fit', label: 'Open Model Fit',
+    { id: 'settings-model-fit', label: 'Open Models for this computer', keywords: 'model fit local hardware vram',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'model-fit'); }) },
     { id: 'settings-shortcuts', label: 'Open Shortcuts',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'shortcuts'); }) },
-    { id: 'settings-eval-tasks', label: 'Open Evaluation tasks',
+    { id: 'settings-eval-tasks', label: 'Open Model score checks', keywords: 'eval evaluation benchmark score',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'eval-tasks'); }) },
     { id: 'settings-writing-cleanup', label: 'Open Writing cleanup',
       run: () => import('../tabs/tabs.js').then((m) => { m.showToolSection('settings', 'quality-preview'); }) },
   );
-  // REF-10 (D-REF-16-H): every feature tab is palette-reachable. Generated
+  // REF-10 (D-REF-16-H): every feature is palette-reachable. Generated
   // from the registry so a future feature cannot be palette-invisible.
   // 'work.activity' already has its dedicated "Open Runs" action above, so
   // it is skipped here rather than listed twice. Each action routes through
@@ -139,6 +139,8 @@ function buildActions() {
     if (f.id === 'work.activity') continue;
     actions.push({
       id: `open-feature-${f.id}`, label: `Open ${f.title}`,
+      hint: GROUP_LABELS[f.dest] || f.dest,
+      keywords: `${f.desc} ${f.keywords || ''}`,
       run: () => import('../tabs/tabs.js').then((m) => m.openToolTab(f.id)),
     });
   }
@@ -196,9 +198,11 @@ function openExportFormatDialog(source) {
   dialog.setAttribute('aria-labelledby', 'chatExportTitle');
   dialog.innerHTML = `
     <h2 id="chatExportTitle">Export current chat</h2>
-    <p>Choose a format. Both contain the conversation title and full message text. JSON also includes dates and attachment references.</p>
+    <p>Choose a format. All contain the conversation title and full message text. JSON also includes dates and attachment references; PDF is a plain readable transcript.</p>
     <div class="chat-share-actions">
       <button type="button" class="btn-secondary" data-format="markdown">Markdown</button>
+      <button type="button" class="btn-secondary" data-format="txt">Plain text</button>
+      <button type="button" class="btn-secondary" data-format="pdf">PDF</button>
       <button type="button" class="btn-secondary" data-format="json">JSON</button>
     </div>
     <form method="dialog"><button class="btn-secondary" data-close>Close</button></form>`;
@@ -227,11 +231,17 @@ async function toggleWebSearch() {
 function copyLast() {
   const msgs = app().getMessages?.() || [];
   const last = msgs.slice().reverse().find((m) => m.role === 'assistant');
-  if (last?.content) {
-    navigator.clipboard.writeText(last.content).then(() => {
-      app().showToast?.({ type: 'success', message: 'Last response copied.' });
-    });
+  if (!last?.content) {
+    app().showToast?.({ type: 'info', message: 'No assistant message to copy.' });
+    return;
   }
+  if (!navigator.clipboard) {
+    app().showToast?.({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' });
+    return;
+  }
+  navigator.clipboard.writeText(last.content).then(() => {
+    app().showToast?.({ type: 'success', message: 'Last response copied.' });
+  }).catch(() => app().showToast?.({ type: 'error', message: 'Last response could not be copied — select it and copy it manually.' }));
 }
 
 function ensurePalette() {
@@ -242,12 +252,12 @@ function ensurePalette() {
   paletteEl.innerHTML = `
     <div class="modal palette-modal" role="dialog" aria-modal="true" aria-label="Command palette">
       <div class="palette-modes" role="group" aria-label="Search mode">
-        <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Everything</button>
-        <button type="button" class="btn-secondary btn-sm" data-palette-mode="commands">Commands</button>
+        <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Search everything</button>
+        <button type="button" class="btn-secondary btn-sm" data-palette-mode="commands">All features</button>
       </div>
       <div class="palette-input-wrap">
-        <i class="fa-solid fa-terminal"></i>
-        <input id="paletteInput" placeholder="Type a command…" autocomplete="off" aria-label="Command search"
+        <i class="fa-solid fa-terminal" aria-hidden="true"></i>
+        <input id="paletteInput" placeholder="Search features and commands…" autocomplete="off" aria-label="Search features and commands"
           role="combobox" aria-autocomplete="list" aria-controls="paletteList" aria-expanded="false">
       </div>
       <div class="palette-list" id="paletteList" role="listbox"></div>
@@ -298,7 +308,10 @@ function ensurePalette() {
 }
 
 function matches(action, query) {
-  return action.label.toLowerCase().includes(query.toLowerCase());
+  // P8-UI-1: plain label first, old/jargon terms still findable.
+  const q = query.toLowerCase();
+  return action.label.toLowerCase().includes(q)
+    || (action.keywords || '').toLowerCase().includes(q);
 }
 
 function renderList(query = '') {
@@ -316,7 +329,8 @@ function renderList(query = '') {
   input.setAttribute('aria-expanded', String(Boolean(visibleActions.length)));
   if (!visibleActions.length) {
     input.removeAttribute('aria-activedescendant');
-    list.innerHTML = contentSearch ? '' : '<div class="palette-empty">No matching commands.</div>';
+    list.innerHTML = contentSearch ? '' : '<div class="palette-empty">No matching feature. Try another word.</div>';
+    syncPaletteScrollCue();
     return;
   }
   input.setAttribute('aria-activedescendant', `palette-option-${selectedIndex}`);
@@ -345,6 +359,46 @@ function renderList(query = '') {
       }
     });
   });
+  syncPaletteScrollCue();
+}
+
+// F-P1-04: the list used to show a 9th item sliced in half
+// at its bottom edge with no cue that more existed. Two corrections:
+// (1) the list's max-height is aligned to a whole number of items, so
+// no item is ever half-visible; (2) the hint names the result count
+// and says "scroll for more" while the list is scrollable. Measured
+// live (first item height + list padding), not hard-coded, so it holds
+// across themes and font sizes.
+function syncPaletteScrollCue() {
+  const list = paletteEl.querySelector('#paletteList');
+  const hint = paletteEl.querySelector('.palette-hint');
+  if (!list || !hint) return;
+  const base = '<kbd>↑↓</kbd> navigate · <kbd>↵</kbd> run · <kbd>esc</kbd> close';
+  const first = list.querySelector('.palette-item');
+  if (!first) {
+    hint.innerHTML = base;
+    list.style.maxHeight = '';
+    return;
+  }
+  const cs = getComputedStyle(list);
+  // Anchor on the stylesheet max-height (stored on first run): reading
+  // the computed value after this function set an inline max-height
+  // would shrink the list again on every re-render.
+  if (!list.dataset.p4a1BaseMaxH) list.dataset.p4a1BaseMaxH = cs.maxHeight;
+  const maxH = parseFloat(list.dataset.p4a1BaseMaxH) || list.clientHeight;
+  const padTop = parseFloat(cs.paddingTop);
+  const padBottom = parseFloat(cs.paddingBottom);
+  const itemH = first.offsetHeight;
+  if (itemH > 0 && maxH > padTop + padBottom + itemH) {
+    // Whole items only: the height stops at the last full item's bottom
+    // edge — counting the bottom padding too would let the next item
+    // peek 6px into view at the fold.
+    const n = Math.max(1, Math.floor((maxH - padTop - padBottom) / itemH));
+    list.style.maxHeight = `${padTop + n * itemH}px`;
+  }
+  const scrollable = list.scrollHeight > list.clientHeight + 1;
+  const count = visibleActions.length;
+  hint.innerHTML = `${base} · ${count} result${count === 1 ? '' : 's'}${scrollable ? ' — scroll for more' : ''}`;
 }
 
 function queueContentSearch(value) {
@@ -479,8 +533,8 @@ export async function openPalette({ searchContent = false, focusOnClose = docume
   const input = paletteEl.querySelector('#paletteInput');
   input.value = '';
   input.maxLength = contentSearch ? 150 : 200;
-  input.placeholder = contentSearch ? 'Search everything…' : 'Type a command…';
-  input.setAttribute('aria-label', contentSearch ? 'Search everything' : 'Command search');
+  input.placeholder = contentSearch ? 'Search everything…' : 'Search features and commands…';
+  input.setAttribute('aria-label', contentSearch ? 'Search everything' : 'Search features and commands');
   if (contentSearch) queueContentSearch('');
   else renderList('');
   input.focus();
@@ -500,10 +554,13 @@ export function isPaletteOpen() {
 }
 
 export async function initPalette() {
-  await loadFlags();
-  // D-SB-1: the sidebar-footer "Search everything" button is gone — the
-  // palette itself (Ctrl+P / Ctrl+Shift+F / the "Search everything"
-  // command) is the canonical entry point, so there is no button to wire.
+  // Register the shortcut FIRST, before awaiting loadFlags() below: a
+  // Ctrl+P pressed while the flags fetch was still in flight used to
+  // vanish silently — no listener existed yet, so the palette never
+  // opened and the app-smoke lost the Library open twice (Dec 2026).
+  // The handler only calls openPalette(), which awaits loadFlags()
+  // itself before showing anything, so registering early changes
+  // nothing except that the press is never dropped.
   document.addEventListener('keydown', (e) => {
     // SG-0175 (D-EXT-5): the palette openers are rebindable actions; the
     // effective binding comes from the `customShortcuts` setting.
@@ -518,6 +575,10 @@ export async function initPalette() {
       closePalette(true);
     }
   });
+  // D-SB-1: the sidebar-footer "Search everything" button is gone — the
+  // palette itself (Ctrl+P / Ctrl+Shift+F / the "Search everything"
+  // command) is the canonical entry point, so there is no button to wire.
+  await loadFlags();
   // Phase 8 B5: the topbar terminal button is removed (redundant with Ctrl+P).
   // The palette stays available via Ctrl+P / Cmd+P.
 }

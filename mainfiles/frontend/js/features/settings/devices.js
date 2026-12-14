@@ -121,7 +121,7 @@ export async function renderDevicesSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section devices-section';
   wrap.setAttribute('data-devices-section', '');
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-mobile-screen"></i> Devices &amp; LAN access</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-mobile-screen" aria-hidden="true"></i> Devices &amp; LAN access</h3>
     <div class="sp-section-body" data-devices-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   const body = wrap.querySelector('[data-devices-body]');
@@ -180,11 +180,15 @@ export async function renderDevicesSection(container) {
   const ips = Array.isArray(lanData.ips) ? lanData.ips : [];
   const port = lanData.port || 8001;
   const lanEnabled = !!getSetting('LAN_ENABLED');
-  const httpFallback = !!getSetting('LAN_ALLOW_HTTP');
+  const requireTls = !!getSetting('LAN_REQUIRE_TLS');
 
+  const scheme = lanData.tls ? 'https' : 'http';
   const urlList = ips.length
-    ? ips.map((ip) => `<li><code>http://${escapeHtml(ip)}:${port}</code></li>`).join('')
+    ? ips.map((ip) => `<li><code>${scheme}://${escapeHtml(ip)}:${port}</code></li>`).join('')
+      + `<li><code>${scheme}://sangam.local:${port}</code> <span class="settings-hint">(if the address changes, this name usually still finds the laptop)</span></li>`
     : `<li class="settings-hint">No LAN address detected on this machine.</li>`;
+  // P7-2b three honest states: off / on-but-loopback / reachable.
+  const lanState = lanData.state || (lanEnabled ? 'loopback_only' : 'off');
 
   body.innerHTML = `
     ${window.location.protocol === 'http:' && !isLoopbackHost(window.location.hostname)
@@ -193,20 +197,28 @@ export async function renderDevicesSection(container) {
       Your laptop stays the host; the phone just talks to it.</p>
     <h4>Your LAN addresses</h4>
     <ul class="lan-url-list">${urlList}</ul>
-    ${lanData.loaded_via_loopback
-      ? `<p class="settings-hint devices-note">This page was loaded via localhost, so LAN reachability can't be confirmed from here.
-         To let a phone connect, start the server with <code>--host 0.0.0.0</code> (today's default binds loopback only),
-         then open one of the addresses above from the phone.</p>`
-      : `<p class="settings-hint devices-note">This page was loaded over the network. If the phone can't reach these addresses,
-         make sure the server was started with <code>--host 0.0.0.0</code>.</p>`}
-    <p class="settings-hint devices-note">If the server runs behind a custom origin, set
-      <code>SANGAM_EXTRA_ORIGINS</code> (comma-separated, e.g. <code>http://192.168.1.42:8001</code>)
-      before starting it — that list is added to CORS and to the page's connect policy. CORS is never opened to *.
-      Do not port-forward Sangam to the internet.</p>
-    ${httpFallback
-      ? `<div class="lan-banner">Unencrypted LAN fallback is ON — anyone on this Wi-Fi can read your traffic.
-         Turn it off above (Allow unencrypted LAN) unless a phone browser rejects the certificate.</div>`
-      : `<p class="settings-hint devices-note">HTTP fallback is off. Phones connect over TLS once the server is restarted with the certificate below.</p>`}
+    ${lanState === 'off'
+      ? `<p class="settings-hint devices-note">LAN mode is off — nothing on your Wi-Fi can reach Sangam.
+         Turn it on above, and start Sangam with <code>python start.py --lan</code>.</p>`
+      : lanState === 'loopback_only'
+        ? `<div class="lan-banner">LAN mode is on, but this server only listens on this laptop
+           (bound to ${escapeHtml(lanData.bound_host || '127.0.0.1')}). Restart it with
+           <code>python start.py --lan</code> so a phone can connect. On Windows, allow Python
+           through the firewall on Private networks when asked.</div>`
+        : `<p class="settings-hint devices-note">Reachable on your Wi-Fi${lanData.tls ? ' over TLS' : ''} —
+           scan the QR below with your phone camera. Do not port-forward Sangam to the internet.</p>`}
+    ${requireTls
+      ? `<p class="settings-hint devices-note">Encrypted LAN (TLS) is required: unencrypted phone
+         connections are rejected. ${lanData.tls ? 'This server is serving TLS.' :
+         'This server is NOT serving TLS yet — generate a certificate below and restart with <code>python start.py --lan</code>.'}</p>`
+      : `<div class="lan-banner">Phones connect over plain HTTP — anyone on this Wi-Fi can read the
+         traffic. For encryption, generate a certificate below, restart with
+         <code>python start.py --lan</code> (TLS is then automatic), and turn on
+         “Require encrypted LAN (TLS)” above.</div>`}
+    ${window.__sangamSwError
+      ? `<p class="settings-hint devices-note">Diagnostics: service worker unavailable here
+         (${escapeHtml(window.__sangamSwError)}). Install/offline needs HTTPS or localhost;
+         pairing and chat still work.</p>` : ''}
     <h4>Pair a new device</h4>
     <form class="devices-pair-form" ${lanEnabled ? '' : 'hidden'}>
       <input type="text" class="provider-key-input" data-pair-name placeholder="Device name (e.g. My phone)" aria-label="Device name">
@@ -226,9 +238,11 @@ export async function renderDevicesSection(container) {
     <div data-cert-block></div>
     <h4>If the laptop's address changes</h4>
     <p class="settings-hint devices-note">Wi-Fi addresses change when the router reassigns them (DHCP).
-      If your phone stops reaching Sangam, just scan a fresh QR code here — the QR doubles as rediscovery.
-      Automatic discovery (mDNS) is not in this version.</p>
-    <p class="settings-hint devices-note">Changing your password does not revoke paired devices — use Revoke all below if you need that.</p>
+      If your phone stops reaching Sangam, try <code>sangam.local:${port}</code> first
+      (mDNS rediscovery), or just scan a fresh QR code here — the QR doubles as rediscovery.
+      Some guest Wi-Fi networks block device-to-device traffic entirely; use your main network.</p>
+    <p class="settings-hint devices-note">Resetting your password revokes every paired device.
+      Use Revoke below to remove one phone immediately (for example a stolen phone).</p>
     ${THREAT_HTML}`;
 
   const pairCard = body.querySelector('[data-pair-card]');
@@ -288,7 +302,7 @@ export async function renderDevicesSection(container) {
   }
 
   function renderPairings(list) {
-    const rows = (list || []).filter((p) => p.status === 'pending' || p.status === 'approved');
+    const rows = (list || []).filter((p) => ['pending', 'requested', 'approved'].includes(p.status));
     if (!rows.length) {
       pairingsList.innerHTML = '<p class="settings-hint">No pairings waiting.</p>';
       return;
@@ -296,18 +310,19 @@ export async function renderDevicesSection(container) {
     pairingsList.innerHTML = rows.map((p) => `
       <div class="device-row" data-pairing-row="${escapeHtml(p.pairing_id)}">
         <span><strong>${escapeHtml(p.device_name)}</strong>
-          <span class="settings-hint">${p.code
-            ? `code ${escapeHtml(p.code)}`
-            // Restart-hydrated pairing: only the code hash survives, so
-            // the digits are unrecoverable by design. Never render a
-            // placeholder code (it looks like a hidden-but-real code);
-            // approval works by pairing_id, so approve by device name.
-            : 'code unavailable after restart — approve by device name'} · ${escapeHtml(p.status)} · expires ${escapeHtml(fmtTime(p.expires_at))}</span></span>
+          <span class="settings-hint">${p.status === 'requested'
+            ? `wants to pair${p.requested_ip ? ` from ${escapeHtml(p.requested_ip)}` : ''}${p.requested_ua ? ` · ${escapeHtml(p.requested_ua)}` : ''}`
+            : p.status === 'pending'
+              ? (p.code ? `waiting for the phone to scan the QR / type the code ${escapeHtml(p.code)}`
+                : 'code unavailable after restart — approve by device name')
+              : 'approved — waiting for the phone to finish'} · expires ${escapeHtml(fmtTime(p.expires_at))}</span></span>
         <span>
-          ${p.status === 'pending'
-            ? `<button type="button" class="btn-secondary btn-sm" data-approve-pairing="${escapeHtml(p.pairing_id)}">Approve</button>
-               <button type="button" class="btn-secondary btn-sm" data-deny-pairing="${escapeHtml(p.pairing_id)}">Deny</button>`
-            : `<span class="settings-hint">Approved — waiting for the phone to claim it.</span>`}
+          ${p.status === 'requested'
+            ? `<button type="button" class="btn-secondary btn-sm" data-approve-pairing="${escapeHtml(p.pairing_id)}" aria-label="Approve pairing for ${escapeHtml(p.device_name)}">Approve</button>
+               <button type="button" class="btn-secondary btn-sm" data-deny-pairing="${escapeHtml(p.pairing_id)}" aria-label="Deny pairing for ${escapeHtml(p.device_name)}">Deny</button>`
+            : p.status === 'pending'
+              ? `<button type="button" class="btn-secondary btn-sm" data-deny-pairing="${escapeHtml(p.pairing_id)}" aria-label="Cancel pairing for ${escapeHtml(p.device_name)}">Cancel</button>`
+              : ''}
         </span>
       </div>`).join('');
     pairingsList.querySelectorAll('[data-approve-pairing]').forEach((btn) => {
@@ -317,7 +332,7 @@ export async function renderDevicesSection(container) {
           const data = await resp.json();
           if (!resp.ok) throw new Error(data.detail || `Approve failed (${resp.status})`);
           if (!wrap.isConnected) return;
-          showToast({ type: 'success', message: 'Pairing approved. The phone can now claim it.' });
+          showToast({ type: 'success', message: 'Pairing approved. The phone is signing in.' });
           await refreshPairings();
         } catch (e) {
           if (wrap.isConnected) showToast({ type: 'error', message: `Could not approve pairing: ${e.message || e}` });
@@ -343,8 +358,12 @@ export async function renderDevicesSection(container) {
   async function refreshPairings() {
     const request = ++pairingsRequest;
     try {
-      const r = await fetchJson('/devices/pairing');
-      if (r.ok && wrap.isConnected && request === pairingsRequest) renderPairings(r.data?.pairings || []);
+      const [r, d] = await Promise.all([fetchJson('/devices/pairing'), fetchJson('/devices')]);
+      if (!wrap.isConnected || request !== pairingsRequest) return;
+      if (r.ok) renderPairings(r.data?.pairings || []);
+      // P7-2b: a just-claimed phone must appear (revocable) without
+      // reopening Settings.
+      if (d.ok) renderPaired(d.data?.devices || []);
     } catch { /* keep the last list; the next poll retries */ }
   }
 
@@ -359,7 +378,7 @@ export async function renderDevicesSection(container) {
         <span><strong>${escapeHtml(d.device_name)}</strong>
           <span class="settings-hint">paired ${escapeHtml(fmtTime(d.created_at))} · expires ${escapeHtml(fmtTime(d.expires_at))}
           · last used ${d.last_used_at ? escapeHtml(fmtTime(d.last_used_at)) : 'never'}${d.revoked ? ' · revoked' : ''}</span></span>
-        ${d.revoked ? '' : `<button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-device="${escapeHtml(d.id)}">Revoke</button>`}
+        ${d.revoked ? '' : `<button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-device="${escapeHtml(d.id)}" aria-label="Revoke device ${escapeHtml(d.device_name)}">Revoke</button>`}
       </div>`).join('')
       + `<p><button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-all>Revoke all devices</button></p>`;
     pairedList.querySelectorAll('[data-revoke-device]').forEach((btn) => {
@@ -407,8 +426,10 @@ export async function renderDevicesSection(container) {
         <p class="settings-hint">Created ${escapeHtml(fmtTime(info.created_at))}.
         On first connect, the phone browser will warn about the self-signed certificate — compare the fingerprint
         it shows with this one. Browsers do not let a web page pin a certificate automatically, so this manual
-        comparison is the check. Generating a certificate does not switch the running server to TLS by itself:
-        restart it with <code>--ssl-certfile mainfiles/config/lan-cert/cert.pem --ssl-keyfile mainfiles/config/lan-cert/key.pem</code>.</p>`;
+        comparison is the check. On the phone: tap Advanced / Show details, then Proceed/Continue,
+        after comparing. Restart Sangam with <code>python start.py --lan</code> to serve TLS
+        (automatic once a certificate exists; <code>--no-tls</code> overrides). If the laptop's
+        Wi-Fi address changes, the certificate no longer matches it — regenerate here (revokes all devices).</p>`;
     } else {
       certBlock.innerHTML = `<p class="settings-hint">No certificate yet. Generate one to enable TLS mode.</p>`;
     }
@@ -458,18 +479,20 @@ export async function renderDevicesSection(container) {
         submittedName = draft;
         syncDraft();
         const expiresAt = new Date(data.expires_at);
-        const { fingerprint } = data.payload ? JSON.parse(data.payload) : {};
+        const fingerprint = data.fingerprint || '';
         pairCard.innerHTML = `
           <div class="pair-card">
-            <div class="qr-wrap"><canvas data-qr-canvas width="220" height="220" aria-label="Pairing QR code"></canvas></div>
-            <p class="settings-hint">Scan this QR code with the phone, or type the code on the phone:</p>
+            <div class="qr-wrap"><canvas data-qr-canvas width="220" height="220" role="img" aria-label="Pairing QR code"></canvas></div>
+            <p class="settings-hint">Scan this QR code with the phone camera — Sangam opens on the phone.
+              Or open <code>${escapeHtml(data.lan_url)}/pair</code> on the phone and type the code:</p>
             <div class="pair-code" data-pair-code>${escapeHtml(data.code)}</div>
             <p class="settings-hint" data-pair-countdown>Code expires at ${escapeHtml(fmtTime(data.expires_at))}</p>
             <p class="settings-hint">LAN address: <code>${escapeHtml(data.lan_url)}</code></p>
             <p class="settings-hint">Certificate fingerprint: <code>${fingerprint
               ? escapeHtml(fingerprint) : 'none yet — generate a certificate below'}</code></p>
-            <p class="settings-hint">After the phone claims, approve it in “Pairings waiting for you” above — the code alone is never enough.
-              The code is single-use and expires in 5 minutes.</p>
+            <p class="settings-hint">The phone will appear in “Pairings waiting for you” above with its
+              name and address — approve it there. The code alone is never enough; it is single-use
+              and expires in 5 minutes.</p>
           </div>`;
         const canvas = pairCard.querySelector('[data-qr-canvas]');
         const countdownEl = pairCard.querySelector('[data-pair-countdown]');
@@ -491,9 +514,9 @@ export async function renderDevicesSection(container) {
         }, 1000);
         void ensureQrLibrary().then((ok) => {
           if (!canvas.isConnected) return;
-          if (ok && window.SangamQR?.drawToCanvas(canvas, data.payload, 4)) return;
-          canvas.parentElement.innerHTML = `<p class="settings-hint">QR unavailable. Enter the pairing code.</p>
-            <p><code>${escapeHtml(data.payload)}</code></p>`;
+          if (ok && window.SangamQR?.drawToCanvas(canvas, data.pair_url || data.payload, 4)) return;
+          canvas.parentElement.innerHTML = `<p class="settings-hint">QR unavailable. Open this address on the phone:</p>
+            <p><code>${escapeHtml(data.pair_url || data.payload)}</code></p>`;
         });
         await refreshPairings();
       } catch (e) {
@@ -502,14 +525,19 @@ export async function renderDevicesSection(container) {
     });
   });
 
-  // Poll pending pairings while this section is on screen.
-  const poll = setInterval(() => {
+  // Poll pairings while this section is on screen: 3 s while a
+  // pairing is live (approval should feel instant), else 15 s.
+  let pollTimer;
+  const poll = () => {
     if (!wrap.isConnected) {
-      clearInterval(poll);
       clearInterval(countdown);
       lifetime.abort();
       return;
     }
     if (!writing && !wrap.closest('[hidden], .hidden')) void refreshPairings();
-  }, 15000);
+    const live = pairingsList.querySelector('[data-pairing-row]') !== null
+      || pairCard.querySelector('[data-pair-code]') !== null;
+    pollTimer = setTimeout(poll, live ? 3000 : 15000);
+  };
+  pollTimer = setTimeout(poll, 3000);
 }

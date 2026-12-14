@@ -8,7 +8,7 @@
 
 import { ApiError, apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
-import { getSettingsAccount } from '../../shared/settings_store.js';
+import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { attachStudioImage } from '../chat/chat.js';
@@ -17,9 +17,6 @@ console.log('[Module] image.js loaded');
 
 let imageGenEnabled = false;
 
-export function isImageGenEnabled() {
-  return imageGenEnabled;
-}
 
 export async function initImage() {
   // Navigation via studio rail (core/nav.js) — no per-button wiring needed.
@@ -79,18 +76,28 @@ function renderGallery(bodyEl, hostedGallery) {
     grid.innerHTML = '<div class="no-results">No images yet — generate one above.</div>';
     return;
   }
+  const totalImages = getGallery().length + hostedGallery.length;
   grid.innerHTML = g.map((img, i) => `
     <div class="gallery-item" data-idx="${i}">
-      <img ${/^[a-f0-9]{12}$/.test(img.id) ? '' : `src="${escapeHtml(img.url)}"`} alt="${escapeHtml(img.prompt || 'Generated image')}">
+      <button type="button" class="gallery-open" aria-label="Open image: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}"><img ${/^[a-f0-9]{12}$/.test(img.id) ? '' : `src="${escapeHtml(img.url)}"`} alt="${escapeHtml(img.prompt || 'Generated image')}"></button>
       <div class="gallery-item-actions">
-        ${/^[a-f0-9]{12}$/.test(img.id) ? '<button class="icon-btn" data-act="attach" title="Attach to main Chat" aria-label="Attach to main Chat"><i class="fa-solid fa-paperclip" aria-hidden="true"></i></button>' : ''}
-        <button class="icon-btn" data-act="download" title="Download" aria-label="Download"><i class="fa-solid fa-download"></i></button>
+        ${/^[a-f0-9]{12}$/.test(img.id) ? `<button class="icon-btn" data-act="attach" title="Attach to main Chat" aria-label="Attach to main Chat: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}"><i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i></button>` : ''}
+        <button class="icon-btn" data-act="download" title="Download" aria-label="Download image: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
       </div>
     </div>`).join('');
+  if (totalImages > g.length) {
+    grid.insertAdjacentHTML('beforeend',
+      `<p class="settings-hint">Showing the newest ${g.length} of ${totalImages} images.</p>`);
+  }
   grid.querySelectorAll('.gallery-item').forEach((el) => {
     const img = g[+el.dataset.idx];
     const stored = /^[a-f0-9]{12}$/.test(img.id);
     if (stored) loadChatImage(el.querySelector('img'), img.id);
+    // P3-36: clicking the image opens its recipe detail (Re-run / Vary).
+    // P18-UI11: the image itself was click-only — a real button
+    // wrapping it gives keyboard users the recipe detail too
+    // (role=button on the img would hide its img role).
+    el.querySelector('.gallery-open')?.addEventListener('click', () => openImageDetail(bodyEl, img));
     el.querySelector('[data-act="attach"]')?.addEventListener('click', async () => {
       const { switchTab } = await import('../tabs/tabs.js');
       if (!el.isConnected) return;
@@ -112,6 +119,143 @@ function renderGallery(bodyEl, hostedGallery) {
   });
 }
 
+/* ============ Recipe detail — P3-36 ============ */
+
+function recipeRows(recipe) {
+  if (!recipe || typeof recipe !== 'object') return null;
+  const params = recipe.parameters && typeof recipe.parameters === 'object' ? recipe.parameters : {};
+  const extra = Object.keys(params).sort()
+    .filter((key) => params[key] !== null && params[key] !== undefined && key !== 'style' && key !== 'size')
+    .map((key) => {
+      const value = params[key];
+      return `${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`;
+    });
+  return [
+    ['Prompt', recipe.prompt || 'unknown', 'recipe-prompt'],
+    ['Model', recipe.model || 'unknown', 'recipe-model'],
+    ['Engine', recipe.engine || 'unknown', 'recipe-engine'],
+    ['Seed', recipe.seed === null || recipe.seed === undefined ? 'unknown' : String(recipe.seed), 'recipe-seed'],
+    ['Style', params.style || 'unknown', 'recipe-style'],
+    ['Size', params.size || 'unknown', 'recipe-size'],
+    ['Parameters', extra.length ? extra.join(', ') : 'unknown', 'recipe-parameters'],
+    ...(recipe.source_media_id ? [['Derived from', recipe.source_media_id, 'recipe-source']] : []),
+    ...(recipe.source_run_id ? [['Source run', recipe.source_run_id, 'recipe-run']] : []),
+  ];
+}
+
+function openImageDetail(bodyEl, img) {
+  const detail = bodyEl.querySelector('#imageDetail');
+  if (!detail) return;
+  const rows = recipeRows(img.recipe);
+  const stored = /^[a-f0-9]{12}$/.test(img.id);
+  detail.hidden = false;
+  detail.innerHTML = `
+    <h3 class="gallery-title">Image detail</h3>
+    <div class="image-detail-body">
+      <img class="image-detail-preview" ${stored ? '' : `src="${escapeHtml(img.url)}"`} alt="${escapeHtml(img.prompt || 'Generated image')}">
+      <div class="image-detail-recipe">
+        <h4>Recipe</h4>
+        ${rows ? rows.map(([label, value, cls]) => `
+          <div class="recipe-row"><span class="recipe-label">${escapeHtml(label)}</span>
+          <span class="recipe-value ${cls}">${escapeHtml(value)}</span></div>`).join('')
+        : '<p class="settings-hint">Recipe unknown — this image was generated before recipe capture, or its recipe was never recorded.</p>'}
+        <div class="image-gen-row">
+          <button class="btn-primary btn-sm" type="button" data-act="rerun">Re-run</button>
+        </div>
+        <div class="vary-form">
+          <label for="varyPrompt">Vary the prompt</label>
+          <textarea id="varyPrompt" rows="2" maxlength="2000" aria-label="Varied prompt">${escapeHtml(img.recipe?.prompt || img.prompt || '')}</textarea>
+          <label for="varySeed">Seed (blank keeps the recipe seed)</label>
+          <input id="varySeed" class="provider-key-input" type="number" inputmode="numeric" aria-label="Varied seed" value="${img.recipe?.seed ?? ''}" placeholder="Keep recipe seed">
+          <button class="btn-secondary btn-sm" type="button" data-act="vary-run">Vary</button>
+        </div>
+        <p class="image-gen-status" id="imageDetailStatus" role="status"></p>
+      </div>
+    </div>`;
+  const preview = detail.querySelector('.image-detail-preview');
+  if (stored) loadChatImage(preview, img.id);
+  detail.querySelector('[data-act="rerun"]').addEventListener('click', () => rerunDetailImage(bodyEl, img, detail));
+  detail.querySelector('[data-act="vary-run"]').addEventListener('click', () => varyDetailImage(bodyEl, img, detail));
+  detail.scrollIntoView({ block: 'nearest' });
+}
+
+function detailKeyHeaders(bodyEl) {
+  const key = bodyEl.querySelector('#studioOpenRouterKey')?.value.trim();
+  return key ? { 'X-OpenRouter-API-Key': key } : {};
+}
+
+function detailStatus(detail, text) {
+  const status = detail.querySelector('#imageDetailStatus');
+  if (status) status.textContent = text;
+}
+
+function addDetailResult(bodyEl, res, fallbackPrompt) {
+  const images = (res && res.images) || [];
+  if (!images.length) throw new Error('No images returned');
+  const account = getSettingsAccount();
+  const hostedGalleryKey = account ? `sangam-hosted-image-gallery:${account.cacheKey}` : null;
+  const items = images.map((img) => ({
+    id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes,
+    prompt: img.recipe?.prompt || fallbackPrompt, recipe: img.recipe || null,
+  }));
+  items.forEach((item) => {
+    if (item.recipe?.engine === 'openrouter' && hostedGalleryKey) addToGallery(item, hostedGalleryKey);
+    else addToGallery(item);
+  });
+  const refresh = bodyEl._sangamRefreshGallery;
+  if (typeof refresh === 'function') refresh();
+  return items[0];
+}
+
+async function rerunDetailImage(bodyEl, img, detail) {
+  detailStatus(detail, 'Re-running the recipe…');
+  try {
+    const res = await (await apiFetch(`/media/${img.id}/rerun`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...detailKeyHeaders(bodyEl) },
+      body: JSON.stringify({}),
+    })).json();
+    const item = addDetailResult(bodyEl, res, img.prompt);
+    detailStatus(detail, '');
+    openImageDetail(bodyEl, item);
+    showToast({ type: 'success', title: 'Re-run ready' });
+  } catch (err) {
+    detailStatus(detail, err?.message || String(err));
+    showToast({ type: 'error', title: 'Re-run failed', message: err?.message || String(err) });
+  }
+}
+
+async function varyDetailImage(bodyEl, img, detail) {
+  const prompt = detail.querySelector('#varyPrompt')?.value.trim();
+  const seedRaw = detail.querySelector('#varySeed')?.value.trim();
+  if (!prompt) {
+    detailStatus(detail, 'Enter a prompt to vary with.');
+    return;
+  }
+  const body = { prompt };
+  if (seedRaw) {
+    const seed = Number(seedRaw);
+    if (!Number.isInteger(seed)) {
+      detailStatus(detail, 'Seed must be a whole number.');
+      return;
+    }
+    body.seed = seed;
+  }
+  detailStatus(detail, 'Varying the recipe…');
+  try {
+    const res = await (await apiFetch(`/media/${img.id}/vary`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...detailKeyHeaders(bodyEl) },
+      body: JSON.stringify(body),
+    })).json();
+    const item = addDetailResult(bodyEl, res, prompt);
+    detailStatus(detail, '');
+    openImageDetail(bodyEl, item);
+    showToast({ type: 'success', title: 'Varied image ready' });
+  } catch (err) {
+    detailStatus(detail, err?.message || String(err));
+    showToast({ type: 'error', title: 'Vary failed', message: err?.message || String(err) });
+  }
+}
+
 /**
  * Render the Image tab into a tab body.
  */
@@ -122,6 +266,7 @@ export async function renderImageTab(bodyEl) {
   const refreshGallery = () => renderGallery(
     bodyEl, account?.signal.aborted ? [] : hostedGalleryKey ? getGallery(hostedGalleryKey) : sessionImages,
   );
+  bodyEl._sangamRefreshGallery = refreshGallery;
   bodyEl.innerHTML = `
     <div class="image-studio">
       <div class="image-studio-form">
@@ -146,7 +291,7 @@ export async function renderImageTab(bodyEl) {
           <p id="studioHostedStatus" class="settings-hint" role="status"></p>
         </div>
         <div class="image-gen-row">
-          <select id="studioStyle" class="provider-key-input" aria-label="Style"><option value="none">Loading styles…</option></select>
+          <select id="studioStyle" class="provider-key-input" aria-label="Style" disabled aria-busy="true"><option value="none">Loading styles…</option></select>
           <select id="studioSize" class="provider-key-input" aria-label="Size">
             <option value="1024x1024">Square 1024</option>
             <option value="1792x1024">Wide 1792×1024</option>
@@ -160,16 +305,19 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" id="studioStatusRetry" type="button" hidden>Check again</button>
         </div>
       </div>
-      <details class="advanced-section"><summary>Advanced: edit an image</summary>
+      <details class="advanced-section"><summary>Edit a photo — rotate, flip, resize (works without AI)</summary>
       <div class="image-ops">
-        <h3 class="gallery-title">Image operations</h3>
+        <h3 class="gallery-title">Edit a photo</h3>
         <p class="settings-hint">Pick a source image file, then run an operation. If the configured engine does not support an operation, you get a plain capability message — never a fake image. Upscale without an engine that supports it is a local Pillow resize, not AI upscaling.</p>
         <div class="image-gen-row">
           <label>Source image <input type="file" id="opsSource" accept="image/*" aria-label="Source image"></label>
           <label>Mask (inpaint) <input type="file" id="opsMask" accept="image/png" aria-label="Mask image"></label>
+          <label>Extra references (image prompt) <input type="file" id="opsRefs" accept="image/*" multiple aria-label="Reference images"></label>
+          <label>Second photo (compare) <input type="file" id="opsOther" accept="image/*" aria-label="Second photo"></label>
         </div>
+        <p class="settings-hint">Remove background uses your provider when it offers it; otherwise it removes a solid backdrop colour locally — it is not AI segmentation. Erase an object with Inpaint: paint a mask over it and describe what should be there instead.</p>
         <div class="image-gen-row">
-          <input type="text" id="opsPrompt" class="provider-key-input" placeholder="Prompt (inpaint / outpaint / image-prompt / describe)" aria-label="Image operation prompt">
+          <input type="text" id="opsPrompt" class="provider-key-input" placeholder="Prompt, or words to write on the photo" aria-label="Image operation prompt">
         </div>
         <div class="image-gen-row">
           <select id="opsVaryStrength" class="provider-key-input" aria-label="Vary strength">
@@ -188,13 +336,38 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsOutpaint">Outpaint</button>
           <button class="btn-secondary btn-sm" type="button" id="opsImagePrompt">Image prompt</button>
           <button class="btn-secondary btn-sm" type="button" id="opsDescribe">Describe</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsRemoveBg">Remove background</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsCompare">Compare two photos</button>
         </div>
+        <p class="settings-hint">These run on this device — no AI or key needed:</p>
+        <div class="image-gen-row">
+          <button class="btn-secondary btn-sm" type="button" id="opsRotate">Rotate 90°</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsFlip">Flip sideways</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsGray">Black and white</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsResize">Resize to 800×600</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsBrighter">Brighter</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsContrast">More contrast</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsVivid">Vivid colour</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsSharpen">Sharpen</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsBlur">Blur a little</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsSquare">Square crop</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsPixel">Pixel art</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsSepia">Sepia</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsInvert">Invert colours</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsBorder">White border</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsRounded">Rounded corners</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsFitSquare">Fit square (no crop)</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsJpg">Smaller JPG</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsWatermark">Add text to photo</button>
+        </div>
+        <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
         <div class="image-gen-status hidden" id="opsStatus" role="status"></div>
         <div id="opsDescribeOut"></div>
       </div>
       </details>
       <h3 class="gallery-title">Gallery</h3>
       <div class="image-gallery" id="imageGallery"></div>
+      <div id="imageDetail" class="image-detail" hidden></div>
     </div>`;
 
   const promptEl = bodyEl.querySelector('#studioPrompt');
@@ -306,6 +479,14 @@ export async function renderImageTab(bodyEl) {
       });
       modelEl.replaceChildren(new Option('Choose an image model', ''), ...options);
       if (entries.some(({ id }) => id === selectedModel)) modelEl.value = selectedModel;
+      // P8-GAP-2: preselect the saved default image model when the
+      // loaded catalogue offers it (never invent an unavailable one).
+      if (!modelEl.value) {
+        const preferred = getSetting('defaultImageModel');
+        if (preferred && entries.some(({ id }) => id === preferred)) {
+          modelEl.value = preferred;
+        }
+      }
       catalogBase = entries.length ? base : null;
       catalogKey = entries.length ? key : null;
       hostedStatus.textContent = modelEl.value ? 'OpenRouter image models refreshed.'
@@ -339,13 +520,17 @@ export async function renderImageTab(bodyEl) {
       const previousStyle = styleEl.value;
       styleEl.replaceChildren(...(styles.length ? styles.map((style) => new Option(style.name, style.id))
         : [new Option('No style', 'none')]));
+      styleEl.disabled = false;
+      styleEl.removeAttribute('aria-busy');
       if (Array.from(styleEl.options).some((choice) => choice.value === previousStyle)) styleEl.value = previousStyle;
       if (previousStyle === savedGeneration[1]) savedGeneration[1] = styleEl.value;
       updateDraft();
-      availability.textContent = available ? '' : 'Configure an image engine in Settings to generate images.';
+      availability.textContent = available ? '' : 'No image engine connected — generation needs one (Settings), but “Edit a photo” below works without AI.';
     } catch (error) {
       const previousStyle = styleEl.value;
       styleEl.replaceChildren(new Option('No style', 'none'));
+      styleEl.disabled = false;
+      styleEl.removeAttribute('aria-busy');
       if (previousStyle === savedGeneration[1]) savedGeneration[1] = styleEl.value;
       updateDraft();
       availability.textContent = error instanceof ApiError && error.status === 404
@@ -387,7 +572,10 @@ export async function renderImageTab(bodyEl) {
       savedGeneration = submitted;
       updateDraft();
       images.forEach((img) => {
-        const item = { id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes, prompt };
+        // P3-36: the generation recipe rides with the gallery item so
+        // the detail panel can show it (and re-run / vary from it)
+        // without another fetch.
+        const item = { id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes, prompt, recipe: img.recipe || null };
         if (!hosted) addToGallery(item);
         else if (hostedGalleryKey) addToGallery(item, hostedGalleryKey);
         else sessionImages.unshift({ ...item, ts: Date.now() });
@@ -421,7 +609,7 @@ export async function renderImageTab(bodyEl) {
       reader.readAsDataURL(file);
     });
   }
-  function bindOperation(selector, action, { requiresPrompt = false, usesMask = false, fields } = {}) {
+  function bindOperation(selector, action, { requiresPrompt = false, usesMask = false, fields, extraFields } = {}) {
     bodyEl.querySelector(selector).addEventListener('click', async () => {
       if (!opsEnabled || operationPending) return;
       const submitted = operationDraft();
@@ -439,9 +627,14 @@ export async function renderImageTab(bodyEl) {
         if (!bodyEl.isConnected) return;
         operationSubmitted = true;
         updatePending();
-        const body = { image_b64, ...fields?.({ prompt, strength, factor }), ...(usesMask && { mask_b64 }) };
+        const body = { image_b64, ...fields?.({ prompt, strength, factor }),
+          ...(usesMask && { mask_b64 }), ...(extraFields ? await extraFields() : {}) };
         const res = await (await apiPost(`/image/${action}`, body)).json();
-        if (action === 'describe') {
+        if (action === 'compare') {
+          opsDescribeOut.innerHTML = `<p>${res.identical_pixels ? 'The two photos are pixel-identical.'
+            : `${Math.round((res.changed_pixel_share || 0) * 100)}% of pixels changed (average difference ${escapeHtml(String(res.mean_abs_diff))}).`}</p><p class="settings-hint">${escapeHtml(res.note || '')}${res.second_resized_for_compare ? ' The second photo was resized to match for the comparison.' : ''}</p>`;
+          opsStatus.classList.add('hidden');
+        } else if (action === 'describe') {
           opsDescribeOut.innerHTML = `<p>${escapeHtml(res.description || '')}</p><p class="settings-hint">Model: ${escapeHtml(res.model_id || '')}</p>`;
           opsStatus.classList.add('hidden');
         } else {
@@ -475,8 +668,41 @@ export async function renderImageTab(bodyEl) {
   const maskedPrompt = { requiresPrompt: true, usesMask: true, fields: ({ prompt }) => ({ prompt }) };
   bindOperation('#opsInpaint', 'inpaint', maskedPrompt);
   bindOperation('#opsOutpaint', 'outpaint', maskedPrompt);
-  bindOperation('#opsImagePrompt', 'image-prompt', { requiresPrompt: true, fields: ({ prompt }) => ({ prompt }) });
+  bindOperation('#opsImagePrompt', 'image-prompt', { requiresPrompt: true, fields: ({ prompt }) => ({ prompt }),
+    extraFields: async () => {
+      const refs = [...(bodyEl.querySelector('#opsRefs')?.files || [])].slice(0, 4);
+      return refs.length ? { references_b64: await Promise.all(refs.map(fileToB64)) } : {};
+    } });
+  bindOperation('#opsRemoveBg', 'remove-background', {});
+  bindOperation('#opsCompare', 'compare', {
+    extraFields: async () => {
+      const other = bodyEl.querySelector('#opsOther')?.files?.[0];
+      if (!other) throw new Error('Pick a second photo to compare');
+      return { other_b64: await fileToB64(other) };
+    } });
   bindOperation('#opsDescribe', 'describe', { fields: ({ prompt }) => ({ prompt: prompt || null }) });
+  // P9-EXIST local photo edits (Pillow, provider-free).
+  bindOperation('#opsRotate', 'edit', { fields: () => ({ instruction: 'rotate 90 degrees' }) });
+  bindOperation('#opsFlip', 'edit', { fields: () => ({ instruction: 'flip horizontal' }) });
+  bindOperation('#opsGray', 'edit', { fields: () => ({ instruction: 'black and white' }) });
+  bindOperation('#opsResize', 'edit', { fields: () => ({ instruction: 'resize to 800x600' }) });
+  // P15-CREATIVE local finishing (same provider-free edit route).
+  bindOperation('#opsBrighter', 'edit', { fields: () => ({ instruction: 'brighter' }) });
+  bindOperation('#opsContrast', 'edit', { fields: () => ({ instruction: 'more contrast' }) });
+  bindOperation('#opsVivid', 'edit', { fields: () => ({ instruction: 'vivid colour' }) });
+  bindOperation('#opsSharpen', 'edit', { fields: () => ({ instruction: 'sharpen' }) });
+  bindOperation('#opsBlur', 'edit', { fields: () => ({ instruction: 'blur a little' }) });
+  bindOperation('#opsSquare', 'edit', { fields: () => ({ instruction: 'crop to square' }) });
+  bindOperation('#opsPixel', 'edit', { fields: () => ({ instruction: 'pixel art' }) });
+  bindOperation('#opsSepia', 'edit', { fields: () => ({ instruction: 'sepia' }) });
+  bindOperation('#opsInvert', 'edit', { fields: () => ({ instruction: 'invert colours' }) });
+  bindOperation('#opsBorder', 'edit', { fields: () => ({ instruction: 'add white border' }) });
+  bindOperation('#opsRounded', 'edit', { fields: () => ({ instruction: 'rounded corners' }) });
+  bindOperation('#opsFitSquare', 'edit', { fields: () => ({ instruction: 'fit square' }) });
+  bindOperation('#opsJpg', 'edit', { fields: () => ({ instruction: 'convert to jpg quality 80' }) });
+  // P22-CREATIVE-EVERYDAY: name/date watermark from the prompt box.
+  bindOperation('#opsWatermark', 'edit', { requiresPrompt: true,
+    fields: ({ prompt }) => ({ instruction: `add text "${String(prompt || '').replace(/"/g, '')}"` }) });
 
   setTimeout(() => { if (promptEl.getClientRects().length) promptEl.focus(); }, 0);
 }

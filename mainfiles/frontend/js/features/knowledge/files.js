@@ -12,12 +12,30 @@ export async function renderFilesWorkspace(body) {
   const destinationHintId = `files-destination-${++nextFilesWorkspace}`;
   body.innerHTML = `
     <section class="library files-workspace">
-      <h2>Files</h2>
       <div class="artifact-pages">
         <label>File scope
           <select class="provider-key-input" data-file-scope><option value="">All uploads</option></select>
         </label>
-        <button class="btn-secondary" type="button" data-project-refresh>Refresh project list</button>
+        <label>Kind
+          <select class="provider-key-input" data-file-kind>
+            <option value="">All kinds</option>
+            <option value="documents">Documents</option>
+            <option value="images">Images</option>
+            <option value="code">Code</option>
+            <option value="data">Data (CSV, Excel, JSON)</option>
+          </select>
+        </label>
+        <label>Sort by
+          <select class="provider-key-input" data-file-sort>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="name">Name (A to Z)</option>
+            <option value="name_desc">Name (Z to A)</option>
+            <option value="largest">Largest first</option>
+            <option value="smallest">Smallest first</option>
+          </select>
+        </label>
+        <button class="btn-secondary" type="button" data-project-refresh>Refresh files</button>
       </div>
       <p class="settings-hint" aria-live="polite" data-project-status></p>
       <form class="artifact-pages" data-file-search>
@@ -26,19 +44,33 @@ export async function renderFilesWorkspace(body) {
       </form>
       <p class="settings-hint">Searches filenames and file text.</p>
       <details>
-        <summary>Upload a file</summary>
+        <summary>Upload files</summary>
         <form class="artifact-pages" data-file-upload>
-          <label>Choose a document <input type="file" required
-            accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r,.md,.png,.jpg,.jpeg,.gif,.webp"></label>
+          <label>Choose files <input type="file" required multiple
+            accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.odt,.ods,.odp,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r,.md,.png,.jpg,.jpeg,.gif,.webp"></label>
           <label>Upload destination
             <select class="provider-key-input" data-upload-project aria-describedby="${destinationHintId}">
               <option value="">No project</option>
             </select>
           </label>
-          <button class="btn-secondary" type="submit" disabled>Upload document</button>
+          <button class="btn-secondary" type="submit" disabled>Upload</button>
         </form>
         <p id="${destinationHintId}" class="settings-hint" data-upload-destination aria-live="polite"></p>
         <p aria-live="polite" data-upload-status></p>
+      </details>
+      <details data-search-index>
+        <summary>Search index</summary>
+        <p class="settings-hint">How your files are split for search and chat answers. Refreshing re-splits files with your current chunk settings; a file that fails keeps its old search entries.</p>
+        <p aria-live="polite" data-index-summary>Open to check the search index.</p>
+        <div class="artifact-pages">
+          <button class="btn-secondary" type="button" data-index-refresh-needed disabled>Refresh files that need it</button>
+          <button class="btn-secondary" type="button" data-index-refresh-all disabled>Refresh all files</button>
+          <button class="btn-secondary" type="button" data-index-stop hidden>Stop</button>
+          <button class="btn-secondary" type="button" data-index-resume hidden>Resume refreshing</button>
+          <button class="btn-secondary" type="button" data-index-retry-failed hidden>Retry failed files</button>
+        </div>
+        <progress data-index-progress hidden aria-label="Refreshing the search index"></progress>
+        <p aria-live="polite" data-index-status></p>
       </details>
       <p role="status" data-file-status></p>
       <p aria-live="polite" data-file-action-status></p>
@@ -53,8 +85,10 @@ export async function renderFilesWorkspace(body) {
   const form = body.querySelector('[data-file-search]');
   const input = form.querySelector('input');
   const scope = body.querySelector('[data-file-scope]');
+  const kind = body.querySelector('[data-file-kind]');
+  const sort = body.querySelector('[data-file-sort]');
   const projectStatus = body.querySelector('[data-project-status]');
-  const projectRefresh = body.querySelector('[data-project-refresh]');
+  const fileRefresh = body.querySelector('[data-project-refresh]');
   const upload = body.querySelector('[data-file-upload]');
   const fileInput = upload.querySelector('input');
   const uploadProject = upload.querySelector('select');
@@ -74,15 +108,17 @@ export async function renderFilesWorkspace(body) {
   const linkControls = new Map();
   let uploadTarget = null;
   let uploading = false;
+  let reindexRunning = false;
   let activeQuery = '';
   let confirmedPage = 0;
   let requestedPage = 0;
+  let hasNextPage = false;
   const pageStarts = [null];
   let load;
 
   function syncWorkspace() {
     setWorkspaceDraftStatus(section, Boolean(fileInput.files.length || linkDrafts.size));
-    section.toggleAttribute('data-workspace-pending-action', uploading || pendingLinks.size > 0 || pendingDeletions.size > 0);
+    section.toggleAttribute('data-workspace-pending-action', uploading || reindexRunning || pendingLinks.size > 0 || pendingDeletions.size > 0);
     fileInput.disabled = uploading;
     uploadProject.disabled = uploading;
     const targetId = uploadTarget?.id ?? scope.value;
@@ -111,8 +147,8 @@ export async function renderFilesWorkspace(body) {
   }
 
   async function loadProjects() {
-    if (projectRefresh.getAttribute('aria-disabled') === 'true') return;
-    projectRefresh.setAttribute('aria-disabled', 'true');
+    if (fileRefresh.getAttribute('aria-disabled') === 'true') return;
+    fileRefresh.setAttribute('aria-disabled', 'true');
     projectStatus.textContent = 'Loading projects…';
     try {
       const { projects } = await (await apiFetch('/projects')).json();
@@ -127,16 +163,16 @@ export async function renderFilesWorkspace(body) {
       }
       for (const sync of linkControls.values()) sync(true);
       projectStatus.textContent = '';
-      projectRefresh.textContent = 'Refresh project list';
+      fileRefresh.textContent = 'Refresh files';
       syncWorkspace();
       if (selected !== scope.value) {
         browse();
       }
     } catch (error) {
       projectStatus.textContent = `Could not load projects. ${error.message}`;
-      projectRefresh.textContent = 'Retry loading projects';
+      fileRefresh.textContent = 'Refresh files';
     } finally {
-      projectRefresh.removeAttribute('aria-disabled');
+      fileRefresh.removeAttribute('aria-disabled');
     }
   }
 
@@ -144,7 +180,14 @@ export async function renderFilesWorkspace(body) {
     const item = document.createElement('li');
     const details = document.createElement('details');
     const name = document.createElement('summary');
-    name.textContent = `${file.filename} (${Number(file.size_bytes).toLocaleString()} bytes)`;
+    name.title = file.filename;
+    const nameText = document.createElement('span');
+    nameText.className = 'file-row-name';
+    nameText.textContent = file.filename;
+    const sizeText = document.createElement('span');
+    sizeText.className = 'file-row-size';
+    sizeText.textContent = ` (${Number(file.size_bytes).toLocaleString()} bytes)`;
+    name.append(nameText, sizeText);
     const deleteButton = document.createElement('button');
     deleteButton.className = 'btn-secondary';
     deleteButton.type = 'button';
@@ -450,12 +493,18 @@ export async function renderFilesWorkspace(body) {
     const page = requestedPage;
     const projectId = scope.value;
     const params = new URLSearchParams({ q: activeQuery });
-    if (page > 0) {
+    // P13-CAPABILITY: cursor paging is newest-only; other sorts page
+    // by offset (50 per page, the server page size).
+    if (sort.value !== 'newest') {
+      params.set('sort', sort.value);
+      params.set('offset', String(page * 50));
+    } else if (page > 0) {
       const { created_at, id } = pageStarts[page];
       params.set('cursor_created_at', created_at);
       params.set('cursor_id', id);
     } else params.set('offset', '0');
     if (projectId) params.set('project_id', projectId);
+    if (kind.value) params.set('kind', kind.value);
     previous.setAttribute('aria-disabled', 'true');
     next.setAttribute('aria-disabled', 'true');
     fileRetry.setAttribute('aria-disabled', 'true');
@@ -486,10 +535,14 @@ export async function renderFilesWorkspace(body) {
         // searches. The scope ("Searches filenames and file text.") stays
         // as the hint under the search form, not in the empty state.
         : activeQuery ? searchNoResults(activeQuery) : projectId ? 'No files linked to this project.' : 'No uploaded files.';
+      hasNextPage = Boolean(data.has_more);
       previous.disabled = page === 0;
-      next.disabled = !pageStarts[page + 1];
+      next.disabled = sort.value === 'newest' ? !pageStarts[page + 1] : !hasNextPage;
       // R-55: no pager for an empty list.
-      previous.closest('nav').hidden = count === 0;
+      // D-P4-A3 (F-P2-17): no pager on a single page either — page 0
+      // with no next page known. Later pages keep Previous; a next page
+      // keeps Next.
+      previous.closest('nav').hidden = count === 0 || (page === 0 && next.disabled);
       if ((focused === previous && previous.disabled) || (focused === next && next.disabled)) {
         (list.querySelector('summary') || input).focus();
       }
@@ -533,40 +586,57 @@ export async function renderFilesWorkspace(body) {
     syncWorkspace();
     browse();
   });
+  kind.addEventListener('change', () => browse());
+  sort.addEventListener('change', () => browse());
   upload.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (uploadButton.disabled || accountSignal?.aborted) return;
-    const data = new FormData();
-    data.set('file', fileInput.files[0]);
+    // P12-CAPABILITY: upload every chosen file, one by one, and say
+    // plainly which ones failed — before, only the first file went up
+    // and the rest were silently ignored.
+    const chosen = [...fileInput.files];
     const id = uploadProject.value;
     const projectName = projectNames.get(id);
     uploadTarget = { id, name: projectName };
     uploading = true;
     syncWorkspace();
-    uploadStatus.textContent = id ? `Uploading to ${projectName}…` : 'Uploading…';
-    try {
-      const path = id ? `/files?project_id=${encodeURIComponent(id)}` : '/files';
-      const file = await (await apiPostForm(path, data)).json();
-      if (!section.isConnected || accountSignal?.aborted) return;
-      const restoreFocus = document.activeElement === uploadButton || document.activeElement === document.body;
+    const done = [];
+    const failed = [];
+    let projectGone = false;
+    for (const [index, chosenFile] of chosen.entries()) {
+      uploadStatus.textContent = chosen.length > 1
+        ? `Uploading ${index + 1} of ${chosen.length}: ${chosenFile.name}…`
+        : `Uploading ${chosenFile.name}…`;
+      const data = new FormData();
+      data.set('file', chosenFile);
+      try {
+        const path = id ? `/files?project_id=${encodeURIComponent(id)}` : '/files';
+        const file = await (await apiPostForm(path, data)).json();
+        done.push(file.filename);
+      } catch (error) {
+        failed.push(`${chosenFile.name} (${error.message || 'failed'})`);
+        if (id && error.status === 404) { projectGone = true; break; }
+      }
+      if (accountSignal?.aborted) return;
+    }
+    const restoreFocus = document.activeElement === uploadButton || document.activeElement === document.body;
+    uploading = false;
+    if (!failed.length) {
       upload.reset();
       uploadTarget = null;
       refreshUploadOptions();
-      uploadStatus.textContent = id ? `${file.filename} uploaded to ${projectName}.` : `${file.filename} uploaded.`;
-      if (restoreFocus) {
-        fileInput.disabled = false;
-        fileInput.focus();
-      }
-      if ((!scope.value || scope.value === id) && requestedPage === 0) showFiles();
-    } catch (error) {
-      if (section.isConnected && !accountSignal?.aborted) {
-        uploadStatus.textContent = error.message;
-        if (id && error.status === 404) await loadProjects();
-      }
-    } finally {
-      uploading = false;
-      syncWorkspace();
     }
+    uploadStatus.textContent = [
+      done.length ? `${done.join(', ')} uploaded${id ? ` to ${projectName}` : ''}.` : '',
+      failed.length ? `Could not upload: ${failed.join('; ')}.` : '',
+    ].filter(Boolean).join(' ');
+    syncWorkspace();
+    if (restoreFocus && !failed.length) {
+      fileInput.disabled = false;
+      fileInput.focus();
+    }
+    if (done.length && (!scope.value || scope.value === id) && requestedPage === 0) showFiles();
+    if (projectGone) await loadProjects();
   });
   fileInput.addEventListener('change', () => {
     if (fileInput.files.length && !uploadTarget) {
@@ -582,7 +652,7 @@ export async function renderFilesWorkspace(body) {
     uploadStatus.textContent = '';
     syncWorkspace();
   });
-  projectRefresh.addEventListener('click', loadProjects);
+  fileRefresh.addEventListener('click', async () => { await loadProjects(); browse(); });
   fileRetry.addEventListener('click', () => {
     if (fileRetry.getAttribute('aria-disabled') !== 'true') showFiles({ retrying: true });
   });
@@ -592,10 +662,160 @@ export async function renderFilesWorkspace(body) {
     void showFiles();
   });
   next.addEventListener('click', () => {
-    if (list.hasAttribute('aria-busy') || !pageStarts[confirmedPage + 1]) return;
+    if (list.hasAttribute('aria-busy') || next.disabled) return;
     requestedPage = confirmedPage + 1;
     void showFiles();
   });
+  // P22-RAG-EXTRACT: search-index status + resumable refresh. The
+  // server processes a few files per request and returns a cursor;
+  // stopping (or a failed request) keeps the cursor here so Resume
+  // continues where it left off instead of starting over.
+  const indexPanel = body.querySelector('[data-search-index]');
+  const indexSummary = body.querySelector('[data-index-summary]');
+  const indexStatus = body.querySelector('[data-index-status]');
+  const indexProgress = body.querySelector('[data-index-progress]');
+  const refreshNeeded = body.querySelector('[data-index-refresh-needed]');
+  const refreshAll = body.querySelector('[data-index-refresh-all]');
+  const indexStop = body.querySelector('[data-index-stop]');
+  const indexResume = body.querySelector('[data-index-resume]');
+  const indexRetryFailed = body.querySelector('[data-index-retry-failed]');
+  let indexLoaded = false;
+  let reindexStopRequested = false;
+  let reindexResumeState = null;
+  let reindexFailed = [];
+
+  function syncIndexButtons(needsWork = null) {
+    refreshNeeded.disabled = reindexRunning || needsWork === 0;
+    refreshAll.disabled = reindexRunning;
+    indexStop.hidden = !reindexRunning;
+    indexResume.hidden = reindexRunning || !reindexResumeState;
+    indexRetryFailed.hidden = reindexRunning || !reindexFailed.length;
+  }
+
+  async function loadIndexStatus() {
+    try {
+      const data = await (await apiFetch('/knowledge/kb-status')).json();
+      if (!section.isConnected || accountSignal?.aborted) return;
+      indexLoaded = true;
+      const needsWork = (data.outdated_files || 0)
+        + (data.unindexed_count || 0);
+      const parts = [
+        `${data.files} ${data.files === 1 ? 'file' : 'files'}`,
+        `${data.indexed_files} searchable`,
+        `${data.total_chunks} search ${data.total_chunks === 1 ? 'entry' : 'entries'}`,
+      ];
+      if (data.outdated_files) {
+        parts.push(`${data.outdated_files} using an older split — refresh recommended`);
+      }
+      if (data.unindexed_count) {
+        parts.push(`${data.unindexed_count} not searchable yet`);
+      }
+      indexSummary.textContent = `${parts.join(' · ')}.`;
+      refreshNeeded.textContent = needsWork
+        ? `Refresh files that need it (${needsWork})`
+        : 'Refresh files that need it';
+      syncIndexButtons(needsWork);
+    } catch (error) {
+      if (!section.isConnected || accountSignal?.aborted) return;
+      indexSummary.textContent = `Could not check the search index. ${error.message}`;
+      syncIndexButtons();
+    }
+  }
+
+  async function runReindex(state) {
+    if (reindexRunning || accountSignal?.aborted) return;
+    reindexRunning = true;
+    reindexStopRequested = false;
+    reindexResumeState = null;
+    syncIndexButtons();
+    syncWorkspace();
+    let { after, onlyOutdated, processed, failed } = state;
+    indexProgress.hidden = false;
+    try {
+      for (;;) {
+        const params = new URLSearchParams({ limit: '5' });
+        if (after) params.set('after', after);
+        if (onlyOutdated) params.set('only_outdated', 'true');
+        const data = await (await apiPost(
+          `/knowledge/reindex?${params}`, {})).json();
+        if (!section.isConnected || accountSignal?.aborted) return;
+        processed += data.outcomes.length;
+        failed = failed.concat(
+          data.outcomes.filter((o) => o.status === 'failed'));
+        after = data.next_after || after;
+        indexProgress.max = Math.max(processed + data.remaining, 1);
+        indexProgress.value = processed;
+        if (data.done) {
+          indexStatus.textContent = failed.length
+            ? `Refreshing finished. ${failed.length} ${failed.length === 1 ? 'file' : 'files'} could not be refreshed and kept the old search entries: ${failed.map((f) => f.filename).join(', ')}.`
+            : `Refreshing finished. ${processed} ${processed === 1 ? 'file' : 'files'} checked.`;
+          reindexFailed = failed;
+          break;
+        }
+        indexStatus.textContent = `Refreshing… ${processed} of ${processed + data.remaining} files.`;
+        if (reindexStopRequested) {
+          reindexResumeState = { after, onlyOutdated, processed, failed };
+          indexStatus.textContent = `Stopped after ${processed} files. Resume continues from there — finished files are not redone.`;
+          break;
+        }
+      }
+    } catch (error) {
+      if (!section.isConnected || accountSignal?.aborted) return;
+      reindexResumeState = { after, onlyOutdated, processed, failed };
+      indexStatus.textContent = `Refreshing paused: ${error.message} Files already done stay refreshed; resume continues from there.`;
+    } finally {
+      reindexRunning = false;
+      syncIndexButtons();
+      syncWorkspace();
+      if (section.isConnected && !accountSignal?.aborted) loadIndexStatus();
+    }
+  }
+
+  indexPanel.addEventListener('toggle', () => {
+    if (indexPanel.open && !indexLoaded) loadIndexStatus();
+  });
+  refreshNeeded.addEventListener('click', () => runReindex(
+    { after: '', onlyOutdated: true, processed: 0, failed: [] }));
+  refreshAll.addEventListener('click', () => runReindex(
+    { after: '', onlyOutdated: false, processed: 0, failed: [] }));
+  indexStop.addEventListener('click', () => {
+    reindexStopRequested = true;
+    indexStatus.textContent = 'Stopping after the current files…';
+  });
+  indexResume.addEventListener('click', () => {
+    if (reindexResumeState) runReindex(reindexResumeState);
+  });
+  indexRetryFailed.addEventListener('click', async () => {
+    if (reindexRunning || accountSignal?.aborted) return;
+    const retrying = reindexFailed;
+    reindexFailed = [];
+    reindexRunning = true;
+    syncIndexButtons();
+    syncWorkspace();
+    const stillFailed = [];
+    try {
+      for (const [index, file] of retrying.entries()) {
+        indexStatus.textContent = `Retrying ${index + 1} of ${retrying.length}: ${file.filename}…`;
+        const data = await (await apiPost(
+          `/knowledge/reindex?file_id=${encodeURIComponent(file.file_id)}`,
+          {})).json();
+        if (data.failed) stillFailed.push(file);
+      }
+      reindexFailed = stillFailed;
+      indexStatus.textContent = stillFailed.length
+        ? `Still could not refresh: ${stillFailed.map((f) => f.filename).join(', ')}. Their old search entries are unchanged.`
+        : 'All failed files refreshed.';
+    } catch (error) {
+      reindexFailed = stillFailed.concat(retrying.slice(stillFailed.length));
+      indexStatus.textContent = `Retry paused: ${error.message}`;
+    } finally {
+      reindexRunning = false;
+      syncIndexButtons();
+      syncWorkspace();
+      if (section.isConnected && !accountSignal?.aborted) loadIndexStatus();
+    }
+  });
+
   syncWorkspace();
   await Promise.all([showFiles(), loadProjects()]);
 }

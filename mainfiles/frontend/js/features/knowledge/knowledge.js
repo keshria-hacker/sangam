@@ -20,7 +20,7 @@ import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '..
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
-import { wireSectionTabs } from '../../shared/section_tabs.js';
+import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
 
 console.log('[Module] knowledge.js loaded');
 
@@ -30,6 +30,12 @@ const TYPE_COLORS = {
   document: '#3b82f6',
   code: '#22c55e',
   chat: '#f59e0b',
+  // P3-39: node types enrichment deltas can introduce (file/module
+  // nodes from code enrichers, entity nodes, web source nodes).
+  file: '#14b8a6',
+  module: '#64748b',
+  source: '#0ea5e9',
+  entity: '#ec4899',
 };
 
 // REF-6: Knowledge sub-tabs — the same sub-tab treatment Work/Create
@@ -43,16 +49,20 @@ const TYPE_COLORS = {
 // left Knowledge for Library (library.reference); D-TAB-3: 'Tools' is
 // 'Memory tools', matching the panel heading it already had.
 const SECTIONS = [
-  { id: 'graph', label: 'Graph', desc: 'A map of your memories, documents, code and chats. Select a node to see its details.' },
-  { id: 'memories', label: 'Memories', desc: 'Saved memories, observations and memory notes.' },
-  { id: 'files', label: 'Files', desc: 'Search and inspect uploaded documents, retrieve answers from them, or add a page from the web.' },
-  { id: 'research', label: 'Research', desc: 'Start a research report and browse research jobs, sources and cited notes.' },
-  { id: 'projects', label: 'Projects', desc: 'Organize project instructions, conversations and files.' },
-  { id: 'notebooks', label: 'Notebooks', desc: 'Sources, notes and transforms, grouped per project.' },
-  { id: 'learn', label: 'Learn', desc: 'Lessons and a Socratic tutor, built on what you know.' },
-  { id: 'tools', label: 'Memory tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
-  { id: 'pack', label: 'Workspace pack', desc: 'Build an AI-ready text pack from a workspace folder.' },
-  { id: 'crawl', label: 'Crawl', desc: 'Index a whole public site from one seed page — with your explicit approval.' },
+  { id: 'graph', group: 'primary', label: 'Graph', desc: 'A map of your memories, documents, code and chats. Select a node to see its details.' },
+  { id: 'memories', group: 'primary', label: 'Memories', desc: 'Saved memories, observations and memory notes.' },
+  { id: 'learnings', group: 'more', label: 'Learnings', desc: 'Recorded decisions from earlier sessions — the next run starts from these, and a change that contradicts one is held until an override is recorded.' },
+  { id: 'files', group: 'primary', label: 'Files', desc: 'Search and inspect uploaded documents, retrieve answers from them, or add a page from the web.' },
+  { id: 'research', group: 'more', label: 'Research', desc: 'Start a research report and browse research jobs, sources and cited notes.' },
+  { id: 'projects', group: 'primary', label: 'Projects', desc: 'Organize project instructions, conversations and files.' },
+  { id: 'notebooks', group: 'primary', label: 'Notebooks', desc: 'Sources, notes and transforms, grouped per project.' },
+  { id: 'learn', group: 'primary', label: 'Learn', desc: 'Lessons and a Socratic tutor, built on what you know.' },
+  { id: 'tools', group: 'more', label: 'Memory tools', desc: 'Extract facts, reflect on memories, trace timelines and transcripts, and update saved memories.' },
+  { id: 'pack', group: 'more', label: 'Folder pack', desc: 'Turn a folder into one text file an AI can read.' },
+  { id: 'crawl', group: 'more', label: 'Import a website', desc: 'Save a whole public site into Knowledge — only with your approval.' },
+  // P3-38: watched folders — incremental KB sync (manual Sync now +
+  // sync-on-create; no background watcher).
+  { id: 'sync', group: 'more', label: 'Watched folders', desc: 'Mirror a folder into Knowledge — only added or changed files are re-ingested.' },
 ];
 
 // Each mounted Knowledge workspace owns its graph and outstanding reads.
@@ -63,6 +73,18 @@ export async function renderKnowledgeTab(bodyEl) {
   const state = {
     graphData: { nodes: [], edges: [], stats: {} }, includeCode: false,
     selectedNode: null, zoom: 1, searchTimer: null, graphRequest: 0, searchRequest: 0,
+    // P3-39: the enricher registry, fetched once for the node menu.
+    enrichers: null, enrichersPromise: null,
+    // P3-62: teach-first graph layer — detail level is user-controlled
+    // (overview / standard / deep) and persisted per view, never
+    // picked by role; teachView tracks which teaching panel is open.
+    detailLevel: (() => {
+      try {
+        const saved = localStorage.getItem('knGraphDetailLevel');
+        return ['overview', 'standard', 'deep'].includes(saved) ? saved : 'standard';
+      } catch { return 'standard'; }
+    })(),
+    teachView: null,
     memoryActions: new Set(),
     // SG-0086/SG-0033 canvas keyboard navigation: roving-tabindex node id
     // (the single Tab stop in the graph), which node focus arrived from
@@ -76,8 +98,8 @@ export async function renderKnowledgeTab(bodyEl) {
     <div class="knowledge-view">
       <div class="kn-header">
         <div class="kn-search-wrap">
-          <i class="fa-solid fa-magnifying-glass"></i>
-          <input type="search" id="knSearch" placeholder="Search knowledge (memories, documents, chats)" maxlength="200" autocomplete="off" aria-label="Search knowledge (memories, documents, chats)" aria-controls="knSearchResults">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <input type="search" id="knSearch" placeholder="Search knowledge…" maxlength="200" autocomplete="off" aria-label="Search knowledge (memories, documents, chats)" aria-controls="knSearchResults">
           <div class="kn-search-results hidden" id="knSearchResults" role="region" aria-label="Knowledge search results"></div>
         </div>
         <div class="kn-stats" id="knStats"></div>
@@ -96,6 +118,10 @@ export async function renderKnowledgeTab(bodyEl) {
             <button class="icon-btn" id="knZoomOut" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i><span>Zoom out</span></button>
             <button class="icon-btn" id="knZoomReset" title="Reset zoom" aria-label="Reset zoom"><i class="fa-solid fa-maximize" aria-hidden="true"></i><span>Reset zoom</span></button>
           </div>
+          <div class="sg-skeleton" data-kn-skeleton role="status" aria-label="Loading graph">
+            <div class="sg-skeleton-line"></div><div class="sg-skeleton-line"></div>
+            <div class="sg-skeleton-line"></div><div class="sg-skeleton-line"></div>
+          </div>
           <svg id="knGraph" class="kn-graph" role="group" aria-label="Knowledge graph. Tab to enter the graph. Left and Right arrows move between connected nodes, Up and Down arrows move through all nodes, Home and End jump to the first and last node, Enter selects a node."></svg>
           <div class="kn-tooltip hidden" id="knTooltip"></div>
         </div>
@@ -103,8 +129,26 @@ export async function renderKnowledgeTab(bodyEl) {
       </div>
       <div id="knGraphText" class="kn-graph-text"></div>
       <div id="knGraphEmpty"></div>
+      <!-- P3-62: teach-first graph layer — detail switch (user-controlled,
+           persisted per view), domain view, mind map, guided tour, reviewer. -->
+      <div class="kn-teach-bar">
+        <label class="kn-toggle">Detail
+          <select id="knDetailLevel" class="provider-key-input" aria-label="Graph detail level">
+            <option value="overview">Overview</option>
+            <option value="standard">Standard</option>
+            <option value="deep">Deep</option>
+          </select>
+        </label>
+        <button class="btn-secondary" id="knDomainView" type="button" aria-pressed="false">Domain view</button>
+        <button class="btn-secondary" id="knMindMap" type="button" aria-pressed="false">Mind map</button>
+        <button class="btn-secondary" id="knTourBtn" type="button">Guided tour</button>
+        <button class="btn-secondary" id="knReviewBtn" type="button">Review graph</button>
+        <button class="btn-secondary" id="knDiagnosisBtn" type="button">Architecture diagnosis</button>
+        <button class="btn-secondary" id="knWalkthroughBtn" type="button">PR walkthrough</button>
+      </div>
+      <div id="knTeachPanel" class="kn-teach-panel hidden" role="region" aria-label="Graph teaching panel"></div>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-brain"></i> Memories</h3>
+        <h3><i class="fa-solid fa-brain" aria-hidden="true"></i> Memories</h3>
         <div class="kn-mem-controls">
           <select id="knMemView" class="provider-key-input" aria-label="Memory view">
             <option value="list">List</option>
@@ -116,36 +160,46 @@ export async function renderKnowledgeTab(bodyEl) {
             <option value="semantic">Facts</option>
             <option value="procedural">How-tos</option>
           </select>
-          <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom"></i> Clean up old memories</button>
+          <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom" aria-hidden="true"></i> Clean up old memories</button>
           <button class="btn-secondary" id="knExport" type="button" aria-label="Export memories" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
+        <h4 class="kn-mem-label">Pinned facts</h4>
+        <p class="settings-hint">Facts Sangam always applies. Yours alone — no other account sees them.</p>
+        <form class="kn-mem-controls" id="knPinForm">
+          <input type="text" id="knPinText" class="provider-key-input flex-1" placeholder="A fact to pin, e.g. My preferred programming language is Python" aria-label="Fact to pin" required>
+          <button type="submit" class="btn-secondary" id="knPinAddBtn">Pin fact</button>
+        </form>
+        <div id="knPinStatus" class="settings-hint" role="status"></div>
+        <div id="knPinned" class="kn-mem-list"></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-magnifying-glass"></i> Retrieve documents</h3>
+        <h3><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Ask your documents</h3>
         <p class="settings-hint">Searches your documents by meaning and by exact words, with citations.</p>
         <div class="kn-mem-controls">
-          <input type="text" id="knRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about your documents…" aria-label="Retrieve documents query">
-          <button class="btn-secondary" id="knRetrieveBtn">Retrieve</button>
+          <input type="text" id="knRetrieveQ" class="provider-key-input flex-1" placeholder="Ask about your documents…" aria-label="Ask your documents">
+          <button class="btn-secondary" id="knRetrieveBtn">Search documents</button>
         </div>
         <div id="knRetrieveResults" class="kn-mem-list"></div>
       </section>
       <section class="kn-section" data-study-section>
-        <h3><i class="fa-solid fa-graduation-cap"></i> Learn</h3>
+        <h3><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Learn</h3>
         <div id="knStudyBody"><p class="settings-hint">Loading…</p></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-globe"></i> Add from URL</h3>
-        <p class="settings-hint">Ingest a public web page as a document. Only public http/https pages are fetched; private addresses and redirects are refused.</p>
+        <h3><i class="fa-solid fa-globe" aria-hidden="true"></i> Add from URL</h3>
+        <p class="settings-hint">Read a public web page as clean text first, then save it to your knowledge if it is useful. Private addresses are refused.</p>
         <form class="kn-mem-controls" id="knIngestForm">
-          <input type="url" id="knIngestUrl" class="provider-key-input flex-1" placeholder="https://example.com/article" aria-label="URL to ingest" required>
-          <button type="submit" class="btn-secondary" id="knIngestBtn">Ingest page</button>
+          <input type="url" id="knIngestUrl" class="provider-key-input flex-1" placeholder="https://example.com/article" aria-label="Web page address to add" required>
+          <button type="button" class="btn-secondary" id="knExtractBtn">Read page</button>
+          <button type="submit" class="btn-secondary" id="knIngestBtn">Add page</button>
         </form>
         <div id="knIngestStatus" class="settings-hint" role="status"></div>
+        <div id="knExtractPreview"></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-globe"></i> Crawl a site into Knowledge</h3>
-        <p class="settings-hint">Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in Runs.</p>
+        <h3><i class="fa-solid fa-globe" aria-hidden="true"></i> Crawl a site into Knowledge</h3>
+        <p class="settings-hint">Crawling fetches third-party sites, so it needs your explicit approval below. Progress is also visible in Activity.</p>
         <form class="kn-mem-controls" id="knCrawlForm">
           <input type="url" id="knCrawlUrl" class="provider-key-input flex-1" placeholder="https://example.com/docs" aria-label="Seed URL to crawl" required>
           <label class="kn-toggle">Max pages <input type="number" id="knCrawlMax" class="provider-key-input kn-crawl-max" value="20" min="1" max="200" aria-label="Maximum pages to crawl"></label>
@@ -155,7 +209,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="knCrawlStatus" class="settings-hint" role="status"></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-book"></i> Notebooks</h3>
+        <h3><i class="fa-solid fa-book" aria-hidden="true"></i> Notebooks</h3>
         <p class="settings-hint">Retrieval honours each source's context mode.</p>
         <div class="kn-mem-controls">
           <input type="text" id="nbName" class="provider-key-input" placeholder="Notebook name" aria-label="Notebook name">
@@ -166,7 +220,7 @@ export async function renderKnowledgeTab(bodyEl) {
         <div id="nbDetail"></div>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-brain"></i> Memory tools</h3>
+        <h3><i class="fa-solid fa-brain" aria-hidden="true"></i> Memory tools</h3>
         <p class="settings-hint">AI tools need a configured model.</p>
         <h4 class="kn-mem-label">Extract facts</h4>
         <form class="kn-mem-controls" id="memv2ExtractForm">
@@ -207,10 +261,10 @@ export async function renderKnowledgeTab(bodyEl) {
         </form>
       </section>
       <section class="kn-section">
-        <h3><i class="fa-solid fa-flask"></i> Memory &amp; Research</h3>
+        <h3><i class="fa-solid fa-flask" aria-hidden="true"></i> Memory &amp; Research</h3>
         <p class="settings-hint">Consolidated beliefs backed by evidence, research jobs with cited reports, workspace packs, and memory notes. Nothing here installs or runs remote code on its own.</p>
         <h4>Observations</h4>
-        <p class="settings-hint">A belief Sangam holds with its evidence attached. Supporting evidence strengthens it; contradicting evidence weakens it without erasing history.</p>
+        <p class="settings-hint">A belief with its evidence attached. Contradictions weaken it, never erase it.</p>
         <form class="kn-mem-controls" id="mrObsForm">
           <input type="text" id="mrObsClaim" class="provider-key-input flex-1" placeholder="A belief, e.g. I prefer concise answers" aria-label="Observation claim" required>
           <select id="mrObsKind" class="provider-key-input" aria-label="Observation kind">
@@ -223,7 +277,7 @@ export async function renderKnowledgeTab(bodyEl) {
         </form>
         <div id="mrObsStatus" class="settings-hint" role="status"></div>
         <div id="mrObsList" class="kn-mem-list"></div>
-        <h4>Workspace pack</h4>
+        <h4>Folder pack</h4>
         <p class="settings-hint">Files that look like credentials are left out and listed, never included.</p>
         <div class="kn-mem-controls">
           <input type="text" id="mrPackPath" class="provider-key-input flex-1" placeholder="Folder inside the workspace (blank = whole workspace)" aria-label="Pack path">
@@ -231,7 +285,7 @@ export async function renderKnowledgeTab(bodyEl) {
         </div>
         <div id="mrPackStatus" class="kn-mem-list"></div>
         <h4>Memory notes</h4>
-        <p class="settings-hint">Dated, typed Markdown notes in one browsable folder — memory you can read and correct by hand.</p>
+        <p class="settings-hint">Dated Markdown notes you can read and correct by hand.</p>
         <div id="mrNotesList" class="kn-mem-list"></div>
       </section>
     </div>`;
@@ -241,25 +295,39 @@ export async function renderKnowledgeTab(bodyEl) {
   // Memory & Research section is split across Memories / Research /
   // Workspace pack. (D-TAB-4: the Reference catalogue split out of this
   // section in the same move lives in Library now.) Nothing is removed.
-  const tabListHTML = `<div class="library-tabs" role="tablist" aria-label="Knowledge sections">
-        ${SECTIONS.map((s, i) => `
-          <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
-            data-knsection="${s.id}" aria-selected="${i === 0}">
+  // P7-UI-2 de-nest: six primary sections on one row; the rest group
+  // behind More (same buttons/ids — deep links and palette unchanged,
+  // the strip never wraps). Order: primary, More, grouped.
+  const ordered = [...SECTIONS.filter((s) => s.group === 'primary'),
+    ...SECTIONS.filter((s) => s.group === 'more')];
+  const tabBtn = (s) => `
+          <button class="library-tab${s.id === 'graph' ? ' active' : ''}" role="tab"
+            data-knsection="${s.id}" data-tab-group="${s.group}"
+            aria-selected="${s.id === 'graph'}">
             ${escapeHtml(s.label)}
-          </button>`).join('')}
+          </button>`;
+  const tabListHTML = `<div class="library-tabs sg-tabs-grouped" role="tablist" aria-label="Knowledge sections">
+        ${ordered.filter((s) => s.group === 'primary').map(tabBtn).join('')}
+        <button class="library-tab sg-tab-more" type="button" data-kn-more
+          aria-expanded="false" aria-label="More Knowledge sections">
+          <span data-more-label>More</span> <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </button>
+        ${ordered.filter((s) => s.group === 'more').map(tabBtn).join('')}
       </div>
-      <p class="settings-hint" id="knSectionDesc">${escapeHtml(SECTIONS[0].desc)}</p>
       <div id="knSubBody"></div>`;
   bodyEl.querySelector('#knMcp').insertAdjacentHTML('afterend', tabListHTML);
   const subBody = bodyEl.querySelector('#knSubBody');
-  const descEl = bodyEl.querySelector('#knSectionDesc');
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'knsection', show);
+  const moreGroup = wireMoreGroup(bodyEl.querySelector('[role="tablist"]'),
+    bodyEl.querySelector('[data-kn-more]'), (tab) => tab.dataset.knsection);
   const mountedSections = new Set();
 
   const LOADERS = {
     files: async () => (await import('./files.js')).renderFilesWorkspace,
     research: async () => (await import('./research.js')).renderResearchWorkspace,
     projects: async () => (await import('./projects.js')).renderProjectsWorkspace,
+    learnings: async () => (await import('./learnings.js')).renderLearningsWorkspace,
+    sync: async () => (await import('./watched_folders.js')).renderWatchedFoldersWorkspace,
   };
 
   async function loadSection(container, section) {
@@ -292,8 +360,19 @@ export async function renderKnowledgeTab(bodyEl) {
   async function show(id) {
     const section = SECTIONS.find((s) => s.id === id) || SECTIONS[0];
     tabs.select(section.id);
-    descEl.textContent = section.desc;
-    if (mountedSections.has(section.id)) return;
+    moreGroup.sync(section.id);
+    if (mountedSections.has(section.id)) {
+      // Phase 3 P3-15: a lazily-loaded section refreshes on revisit so
+      // a list changed elsewhere (e.g. an override recorded via the
+      // API) is not shown stale. Renderers opt in by stashing a refresh
+      // function on their mount element; a failed refresh keeps the
+      // stale list rather than blanking the section.
+      const mount = tabs.panel(section.id).querySelector('[data-kn-mount]');
+      if (mount && typeof mount._refresh === 'function') {
+        try { await mount._refresh(); } catch { /* keep the stale list */ }
+      }
+      return;
+    }
     mountedSections.add(section.id);
     if (!LOADERS[section.id]) return;
     await loadSection(tabs.panel(section.id).querySelector('[data-kn-mount]'), section);
@@ -309,7 +388,8 @@ export async function renderKnowledgeTab(bodyEl) {
   const codeToggle = bodyEl.querySelector('#knIncludeCode')?.closest('.kn-toggle');
   graphPanel.append(...(codeToggle ? [codeToggle] : []),
     bodyEl.querySelector('.kn-graph-row'),
-    bodyEl.querySelector('#knGraphText'), bodyEl.querySelector('#knGraphEmpty'));
+    bodyEl.querySelector('#knGraphText'), bodyEl.querySelector('#knGraphEmpty'),
+    bodyEl.querySelector('.kn-teach-bar'), bodyEl.querySelector('#knTeachPanel'));
   const templateSections = [...bodyEl.querySelectorAll('.knowledge-view > .kn-section')];
   const sectionBy = (test) => templateSections.find(test);
   const memoriesSection = sectionBy((s) => s.querySelector('#knMemories'));
@@ -329,7 +409,7 @@ export async function renderKnowledgeTab(bodyEl) {
     if (child.tagName === 'H4') {
       const heading = child.textContent.trim();
       currentBucket = heading === 'Observations' ? 'obs'
-        : heading === 'Workspace pack' ? 'pack'
+        : heading === 'Folder pack' ? 'pack'
         : heading === 'Memory notes' ? 'notes' : null;
       if (currentBucket) buckets[currentBucket].push(child);
       continue;
@@ -361,7 +441,7 @@ export async function renderKnowledgeTab(bodyEl) {
   // REF-15 (D-REF-2 amendment): one Research tab — the retired
   // "Deep research" tab merged into Research. D-POL-3 (R-04): the
   // research workspace (research.js) is the only form here now.
-  panel('pack').append(wrapSection('Workspace pack', buckets.pack));
+  panel('pack').append(wrapSection('Folder pack', buckets.pack));
   panel('crawl').append(crawlSection);
   const filesPanel = panel('files');
   const filesMount = document.createElement('div');
@@ -376,6 +456,12 @@ export async function renderKnowledgeTab(bodyEl) {
   const projectsMount = document.createElement('div');
   projectsMount.setAttribute('data-kn-mount', '');
   panel('projects').append(projectsMount);
+  const learningsMount = document.createElement('div');
+  learningsMount.setAttribute('data-kn-mount', '');
+  panel('learnings').append(learningsMount);
+  const syncMount = document.createElement('div');
+  syncMount.setAttribute('data-kn-mount', '');
+  panel('sync').append(syncMount);
 
   // REF-6: section activator for palette/aliases/deep links. 'study' is
   // the legacy section id for Learn (ALIASES.learn, palette "Open Learn
@@ -466,6 +552,20 @@ export async function renderKnowledgeTab(bodyEl) {
   bodyEl.querySelector('#knZoomOut').addEventListener('click', () => { state.zoom = Math.max(state.zoom / 1.2, 0.4); applyZoom(bodyEl); });
   bodyEl.querySelector('#knZoomReset').addEventListener('click', () => { state.zoom = 1; applyZoom(bodyEl); });
 
+  // P3-62: teach-first graph layer — detail switch (persisted per view),
+  // domain view, mind map, guided tour, graph reviewer.
+  const detailSelect = bodyEl.querySelector('#knDetailLevel');
+  if (detailSelect) {
+    detailSelect.value = state.detailLevel;
+    detailSelect.addEventListener('change', (e) => {
+      state.detailLevel = e.target.value;
+      try { localStorage.setItem('knGraphDetailLevel', state.detailLevel); } catch { /* private mode: keep in-memory */ }
+      layoutAndRender(bodyEl);
+      renderDetail(bodyEl);
+    });
+  }
+  wireTeachBar(bodyEl);
+
   // SG-0086/SG-0033 canvas keyboard navigation: Escape inside the detail
   // panel closes it via the Close button, reusing its focus return
   // exactly (the panel element survives renderDetail's innerHTML swaps,
@@ -484,6 +584,32 @@ export async function renderKnowledgeTab(bodyEl) {
   bodyEl.querySelector('#knMemKind').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knMemView').addEventListener('change', () => loadMemories(bodyEl));
   bodyEl.querySelector('#knTidy').addEventListener('click', () => tidyMemories(bodyEl));
+  // P3-34: pinned facts — add / list / unpin / forget, all through
+  // the existing memory endpoints (POST /memory with drawer
+  // "pinned", PUT to move out, DELETE to forget).
+  bodyEl.querySelector('#knPinForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const input = bodyEl.querySelector('#knPinText');
+    const status = bodyEl.querySelector('#knPinStatus');
+    const text = input.value.trim();
+    if (!text) { status.textContent = 'Enter a fact to pin.'; input.focus(); return; }
+    status.textContent = 'Pinning fact…';
+    try {
+      const res = await apiFetch('/memory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: text, kind: 'semantic', importance: 1.0, room: 'default', drawer: 'pinned' }),
+      });
+      if (!res.ok) throw new Error(`Pin failed (${res.status})`);
+      input.value = '';
+      status.textContent = 'Fact pinned.';
+      showToast({ type: 'success', title: 'Fact pinned' });
+      loadPinnedFacts(bodyEl);
+      loadMemories(bodyEl);
+    } catch (err) {
+      status.textContent = `Could not pin fact: ${err.message}`;
+    }
+  });
   // R-18: the export description lives on the Export button it describes.
   const knExport = bodyEl.querySelector('#knExport');
   knExport.title = 'Export knowledge downloads your memories, code graph, notebooks and documents as one file.';
@@ -496,7 +622,7 @@ export async function renderKnowledgeTab(bodyEl) {
   wirePageIngestion(bodyEl);
   wireCrawl(bodyEl);
 
-  await Promise.all([loadGraph(bodyEl), loadMcp(bodyEl), loadMemories(bodyEl)]);
+  await Promise.all([loadGraph(bodyEl), loadMcp(bodyEl), loadMemories(bodyEl), loadPinnedFacts(bodyEl)]);
 }
 
 // --- Graph ---------------------------------------------------------------
@@ -508,7 +634,9 @@ async function loadGraph(bodyEl) {
   const isCurrent = () => svg.isConnected && knowledgeStates.get(bodyEl) === state
     && state.graphRequest === request;
   svg.setAttribute('aria-busy', 'true');
-  svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle" class="kn-loading">Loading graph…</text>';
+  // P7-UI-1: skeleton, not a blank panel with a loading caption.
+  bodyEl.querySelector('.kn-graph-wrap')?.classList.add('is-loading');
+  svg.innerHTML = '';
   try {
     const data = await (await apiFetch(`/knowledge/graph?include_code=${state.includeCode}&max_nodes=200`)).json();
     if (!isCurrent()) return;
@@ -535,8 +663,298 @@ async function loadGraph(bodyEl) {
     // Do not leave a text view describing a graph that failed to load.
     bodyEl.querySelector('#knGraphText')?.replaceChildren();
   } finally {
-    if (isCurrent()) svg.setAttribute('aria-busy', 'false');
+    if (isCurrent()) {
+      svg.setAttribute('aria-busy', 'false');
+      bodyEl.querySelector('.kn-graph-wrap')?.classList.remove('is-loading');
+      bodyEl.querySelector('[data-kn-skeleton]')?.remove();
+    }
   }
+}
+
+// --- P3-62 teach-first graph layer ---------------------------------------
+// Guided tours, domain view, mind map, graph reviewer. The deterministic
+// structure comes from the backend; the UI only renders it and never
+// invents notes, labels or relationships of its own.
+
+const TEACH_HUB_COUNT = 8;
+
+/** Deterministic per-node summary (mirrors backend derive_summary). */
+function deriveNodeSummary(nd) {
+  const meta = nd.metadata || {};
+  const kind = meta.kind || nd.type || 'node';
+  let loc = meta.file || '';
+  if (meta.line) loc += `:${meta.line}`;
+  const sig = meta.signature || '';
+  return [kind, loc ? `in ${loc}` : '', sig ? `— ${sig}` : ''].filter(Boolean).join(' ');
+}
+
+/** The nodes/edges the canvas draws at the current detail level. */
+function visibleGraphData(state) {
+  const nodes = state.graphData.nodes || [];
+  const edges = state.graphData.edges || [];
+  if (state.detailLevel !== 'overview') return { nodes, edges };
+  const degree = new Map();
+  for (const e of edges) {
+    degree.set(e.from, (degree.get(e.from) || 0) + 1);
+    degree.set(e.to, (degree.get(e.to) || 0) + 1);
+  }
+  const ranked = [...nodes].sort((a, b) => (degree.get(b.id) || 0) - (degree.get(a.id) || 0)
+    || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const keep = new Set(ranked.slice(0, TEACH_HUB_COUNT).map((n) => n.id));
+  for (const n of nodes) if (n.type === 'wing') keep.add(n.id);
+  return {
+    nodes: nodes.filter((n) => keep.has(n.id)),
+    edges: edges.filter((e) => keep.has(e.from) && keep.has(e.to)),
+  };
+}
+
+function wireTeachBar(bodyEl) {
+  bodyEl.querySelector('#knDomainView')?.addEventListener('click', () => showDomainView(bodyEl));
+  bodyEl.querySelector('#knMindMap')?.addEventListener('click', () => showMindMap(bodyEl));
+  bodyEl.querySelector('#knTourBtn')?.addEventListener('click', () => generateTour(bodyEl));
+  bodyEl.querySelector('#knReviewBtn')?.addEventListener('click', () => runGraphReview(bodyEl));
+  bodyEl.querySelector('#knDiagnosisBtn')?.addEventListener('click', () => runArchitectureDiagnosis(bodyEl));
+  bodyEl.querySelector('#knWalkthroughBtn')?.addEventListener('click', () => showPrWalkthrough(bodyEl));
+}
+
+function setTeachPanel(bodyEl, view, html) {
+  const state = knowledgeStates.get(bodyEl);
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  const domainBtn = bodyEl.querySelector('#knDomainView');
+  const mindBtn = bodyEl.querySelector('#knMindMap');
+  if (state.teachView === view) {
+    state.teachView = null;
+    panel.classList.add('hidden');
+    panel.innerHTML = '';
+    domainBtn?.setAttribute('aria-pressed', 'false');
+    mindBtn?.setAttribute('aria-pressed', 'false');
+    return;
+  }
+  state.teachView = view;
+  panel.classList.remove('hidden');
+  panel.innerHTML = html;
+  domainBtn?.setAttribute('aria-pressed', String(view === 'domain'));
+  mindBtn?.setAttribute('aria-pressed', String(view === 'mindmap'));
+}
+
+const TEACH_NAMES = {
+  domain: 'the domain view', mindmap: 'the mind map', tour: 'the guided tour',
+  review: 'the graph review', diagnosis: 'the architecture diagnosis',
+};
+
+function teachError(bodyEl, view, message, retry) {
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  knowledgeStates.get(bodyEl).teachView = view;
+  // P18-UI11: plain name, announced, and a way to try again — the
+  // raw view key ("mindmap") with no retry was the whole error state.
+  panel.innerHTML = `<h4>Could not load ${escapeHtml(TEACH_NAMES[view] || view)}</h4>`
+    + `<p class="settings-hint" role="alert">${escapeHtml(message)}</p>`
+    + (retry ? '<button type="button" class="btn-secondary btn-sm" data-kn-teach-retry>Try again</button>' : '');
+  if (retry) {
+    panel.querySelector('[data-kn-teach-retry]')?.addEventListener('click', () => {
+      knowledgeStates.get(bodyEl).teachView = null;
+      retry(bodyEl);
+    });
+  }
+}
+
+async function showDomainView(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  if (state.teachView === 'domain') { setTeachPanel(bodyEl, 'domain', ''); return; }
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  panel.innerHTML = '<p class="settings-hint" role="status">Loading domain view…</p>';
+  try {
+    const data = await (await apiFetch('/code-graph/domains')).json();
+    const cols = (data.view?.columns || []).map((col) => {
+      const d = col.domain || {};
+      const allNodes = col.nodes || [];
+      const nodes = allNodes.slice(0, 20);
+      return `<div class="kn-domain-col">
+        <h4>${escapeHtml(d.label || d.id || '')}${d.label_source ? ` <small class="settings-hint">(${escapeHtml(d.label_source)} label)</small>` : ''}</h4>
+        <p class="settings-hint">${escapeHtml(String(d.node_count ?? nodes.length))} nodes · ${escapeHtml(String(d.edge_count ?? 0))} internal edges · snapshot ${escapeHtml(String(d.snapshot || ''))}</p>
+        <details><summary>Supporting nodes (${escapeHtml(String(allNodes.length))})</summary>
+          <ul>${nodes.map((n) => `<li><code>${escapeHtml(n)}</code></li>`).join('')}</ul>
+          ${allNodes.length > nodes.length ? `<p class="settings-hint">Showing the first ${nodes.length} of ${allNodes.length}.</p>` : ''}
+        </details>
+      </div>`;
+    }).join('');
+    const cross = (data.view?.edges || []).map((e) => `<li><code>${escapeHtml(e.from_domain)}</code> → <code>${escapeHtml(e.to_domain)}</code> (${escapeHtml(String(e.count))} ${escapeHtml((e.types || []).join(', '))})</li>`).join('');
+    setTeachPanel(bodyEl, 'domain', `<h4>Domain view — horizontal graph</h4>
+      <p class="settings-hint">Domains are grouped from the graph's structure; every domain lists its supporting nodes. A domain with no supporting nodes is never shown.</p>
+      <div class="kn-domain-row">${cols || '<p class="settings-hint">No domains yet — build the code graph first.</p>'}</div>
+      ${cross ? `<h5>Across domains</h5><ul>${cross}</ul>` : ''}`);
+  } catch (err) {
+    teachError(bodyEl, 'domain', err.message, showDomainView);
+  }
+}
+
+async function showMindMap(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  if (state.teachView === 'mindmap') { setTeachPanel(bodyEl, 'mindmap', ''); return; }
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  panel.innerHTML = '<p class="settings-hint" role="status">Loading mind map…</p>';
+  try {
+    const data = await (await apiFetch(`/knowledge/graph/mind-map?include_code=${state.includeCode}&max_nodes=200`)).json();
+    const byId = new Map((data.nodes || []).map((n) => [n.id, n]));
+    const links = new Map();
+    for (const e of data.edges || []) {
+      if (!links.has(e.from)) links.set(e.from, []);
+      links.get(e.from).push(e);
+    }
+    const items = (data.nodes || []).slice(0, 60).map((n) => {
+      const outs = (links.get(n.id) || []).map((e) => {
+        const target = byId.get(e.to);
+        return `<li>${escapeHtml(e.type || 'related')} → ${escapeHtml(target?.label || e.to)}</li>`;
+      }).join('');
+      return `<li><strong>${escapeHtml(n.label || n.id)}</strong> <small>${escapeHtml(n.kind || '')}</small>${outs ? `<ul>${outs}</ul>` : ''}</li>`;
+    }).join('');
+    setTeachPanel(bodyEl, 'mindmap', `<h4>Mind map — read-only concept graph</h4>
+      <p class="settings-hint">${escapeHtml(String(data.stats?.concepts ?? 0))} concepts · ${escapeHtml(String(data.stats?.relationships ?? 0))} relationships. This view never edits the graph.</p>
+      <ul class="kn-mindmap">${items || '<li>No concepts yet — save memories or upload documents.</li>'}</ul>
+      ${(data.nodes || []).length > 60 ? `<p class="settings-hint">Showing the first 60 of ${(data.nodes || []).length} concepts.</p>` : ''}`);
+  } catch (err) {
+    teachError(bodyEl, 'mindmap', err.message, showMindMap);
+  }
+}
+
+async function generateTour(bodyEl) {
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  knowledgeStates.get(bodyEl).teachView = 'tour';
+  panel.innerHTML = '<p class="settings-hint" role="status">Generating guided tour…</p>';
+  try {
+    const tour = await (await apiFetch('/code-graph/tour', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ save: true }),
+    })).json();
+    const stops = (tour.stops || []).map((s, i) => `<li>
+        <strong>${i + 1}. <code>${escapeHtml(s.node)}</code></strong>
+        ${s.note ? `<p>${escapeHtml(s.note)}</p>` : '<p class="settings-hint">Note unavailable (structure-only tour).</p>'}
+        ${s.why_next ? `<p class="settings-hint">${escapeHtml(s.why_next)}</p>` : ''}
+        ${(s.concepts || []).map((c) => `<p class="settings-hint" data-concept="${escapeHtml(c.concept)}"><strong>${escapeHtml(c.concept)}:</strong> ${escapeHtml(c.explanation)}</p>`).join('')}
+      </li>`).join('');
+    const notesState = tour.notes_available
+      ? ''
+      : `<p class="settings-hint">${escapeHtml(tour.notes_unavailable_reason || 'Notes unavailable — structure-only tour.')}</p>`;
+    panel.innerHTML = `<h4>Guided tour — ${escapeHtml(tour.project || '')}</h4>
+      <p class="settings-hint">Dependency-first order · graph snapshot ${escapeHtml(String(tour.basis?.graph_snapshot || ''))} · ${escapeHtml(String(tour.stops?.length ?? 0))} stops${tour.basis?.cycle_breaks?.length ? ` · cycles broken at ${escapeHtml(tour.basis.cycle_breaks.join(', '))}` : ''}</p>
+      ${notesState}
+      <ol class="kn-tour">${stops || '<li>No stops — the code graph is empty.</li>'}</ol>
+      ${tour.document_id ? `<p><button class="btn-secondary" type="button" id="knTourOpenLib">Open tour in Library</button></p>` : ''}`;
+    panel.querySelector('#knTourOpenLib')?.addEventListener('click', () => {
+      import('../tabs/tabs.js').then(({ openToolTab }) => openToolTab('library')).catch(() => {});
+    });
+  } catch (err) {
+    teachError(bodyEl, 'tour', err.message, generateTour);
+  }
+}
+
+async function runGraphReview(bodyEl) {
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  knowledgeStates.get(bodyEl).teachView = 'review';
+  panel.innerHTML = '<p class="settings-hint" role="status">Reviewing graph…</p>';
+  try {
+    const report = await (await apiFetch('/code-graph/review')).json();
+    const findings = (report.findings || []).map((f) => `<li>
+        <strong>${escapeHtml(f.type)}</strong> <small>(${escapeHtml(f.severity || '')})</small>
+        <p>${escapeHtml(f.detail || '')}</p>
+        ${f.node ? `<p><code>${escapeHtml(f.node)}</code></p>` : ''}
+      </li>`).join('');
+    const gaps = (report.gaps || []).map((g) => `<li><strong>${escapeHtml(g.type)}</strong><p>${escapeHtml(g.detail || '')}</p></li>`).join('');
+    panel.innerHTML = `<h4>Graph review — ${report.clean ? 'clean' : `${escapeHtml(String(report.counts?.findings ?? 0))} finding(s)`}</h4>
+      <p class="settings-hint">${escapeHtml(report.absence_note || '')}</p>
+      ${findings ? `<ul class="kn-review">${findings}</ul>` : '<p>No findings — the graph is internally consistent.</p>'}
+      ${gaps ? `<h5>Gaps (checked, not proven)</h5><ul>${gaps}</ul>` : ''}`;
+  } catch (err) {
+    teachError(bodyEl, 'review', err.message, runGraphReview);
+  }
+}
+
+
+// --- P3-70 architecture diagnosis + PR walkthrough -----------------------
+// Deterministic structure from the backend code graph; the UI renders
+// findings with their file:line evidence and invents nothing.
+
+async function runArchitectureDiagnosis(bodyEl) {
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  knowledgeStates.get(bodyEl).teachView = 'diagnosis';
+  panel.innerHTML = '<p class="settings-hint" role="status">Diagnosing architecture…</p>';
+  try {
+    const report = await (await apiFetch('/code-graph/diagnosis')).json();
+    const sum = report.summary || {};
+    const cycles = (report.cycles || []).map((c) => `<li>
+        <strong>Dependency cycle</strong> <small>(${escapeHtml(String(c.size))} files)</small>
+        <p>${(c.files || []).map((f) => `<code>${escapeHtml(f)}</code>`).join(' → ')}</p>
+        ${(c.edges || []).slice(0, 6).map((e) => `<p class="settings-hint"><code>${escapeHtml(e.file)}:${escapeHtml(String(e.line ?? ''))}</code> imports <code>${escapeHtml(e.to_file)}</code></p>`).join('')}
+        ${(c.edges || []).length > 6 ? `<p class="settings-hint">…and ${(c.edges || []).length - 6} more import edges in this cycle.</p>` : ''}
+      </li>`).join('');
+    const breaks = (report.layer_breaks?.breaks || []).slice(0, 10).map((b) => `<li>
+        <strong>Layer break</strong> <small>(${escapeHtml(b.from_layer)} → ${escapeHtml(b.to_layer)})</small>
+        <p><code>${escapeHtml(b.file)}:${escapeHtml(String(b.line ?? ''))}</code> ${escapeHtml(b.kind)}s upward into <code>${escapeHtml(b.to_file)}</code></p>
+      </li>`).join('');
+    const hotspots = (report.hotspots?.symbols || []).slice(0, 8).map((h) => `<li>
+        <strong>Hotspot</strong> <code>${escapeHtml(h.symbol)}</code>
+        <p class="settings-hint">${escapeHtml(String(h.callers))} caller(s) · ${escapeHtml(String(h.callees))} callee(s) · <code>${escapeHtml(h.file)}:${escapeHtml(String(h.line ?? ''))}</code></p>
+      </li>`).join('');
+    const pairs = (report.coupling?.pairs || []).slice(0, 8).map((pr) => `<li>
+        <strong>Coupled pair</strong> <code>${escapeHtml(pr.from_file)}</code> → <code>${escapeHtml(pr.to_file)}</code>
+        <p class="settings-hint">weight ${escapeHtml(String(pr.weight))} (${escapeHtml(String(pr.imports))} import(s), ${escapeHtml(String(pr.calls))} call(s))</p>
+      </li>`).join('');
+    panel.innerHTML = `<h4>Architecture diagnosis — ${escapeHtml(String(sum.cycles ?? 0))} cycle(s), ${escapeHtml(String(sum.layer_breaks ?? 0))} layer break(s)</h4>
+      <p><strong>Conclusion:</strong> ${escapeHtml(report.explainer?.conclusion || '')}</p>
+      <p class="settings-hint">${escapeHtml(String(sum.files ?? 0))} files · ${escapeHtml(String(sum.symbols ?? 0))} symbols · layers ${escapeHtml((report.layer_breaks?.layers || []).join(' > '))} · ${escapeHtml(report.limitations?.note || '')}</p>
+      <ul class="kn-review">${cycles}${breaks}${hotspots}${pairs || '<li>No coupling found in the resolved graph.</li>'}</ul>
+      ${(report.layer_breaks?.breaks || []).length > 10 ? `<p class="settings-hint">Showing the first 10 of ${(report.layer_breaks?.breaks || []).length} layer breaks.</p>` : ''}
+      ${(report.hotspots?.symbols || []).length > 8 ? `<p class="settings-hint">Showing the first 8 of ${(report.hotspots?.symbols || []).length} hotspots.</p>` : ''}
+      ${(report.coupling?.pairs || []).length > 8 ? `<p class="settings-hint">Showing the first 8 of ${(report.coupling?.pairs || []).length} coupled pairs.</p>` : ''}`;
+  } catch (err) {
+    teachError(bodyEl, 'diagnosis', err.message, runArchitectureDiagnosis);
+  }
+}
+
+function showPrWalkthrough(bodyEl) {
+  const panel = bodyEl.querySelector('#knTeachPanel');
+  panel.classList.remove('hidden');
+  knowledgeStates.get(bodyEl).teachView = 'walkthrough';
+  panel.innerHTML = `<h4>PR walkthrough</h4>
+    <p class="settings-hint">Paste a unified diff. Steps are ordered by impact and marked on the architecture diagram; the diff is never applied.</p>
+    <textarea id="knWalkDiff" class="provider-key-input" rows="8" aria-label="Unified diff" placeholder="--- a/path/to/file.py&#10;+++ b/path/to/file.py"></textarea>
+    <p><button class="btn-secondary" type="button" id="knWalkRun">Walk through change</button></p>
+    <div id="knWalkResult"></div>`;
+  panel.querySelector('#knWalkRun')?.addEventListener('click', async () => {
+    const result = panel.querySelector('#knWalkResult');
+    const diff = panel.querySelector('#knWalkDiff')?.value || '';
+    if (!diff.trim()) {
+      result.innerHTML = '<p class="settings-hint">Paste a unified diff first.</p>';
+      return;
+    }
+    result.innerHTML = '<p class="settings-hint">Walking through change…</p>';
+    try {
+      const walk = await (await apiFetch('/code-graph/walkthrough', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diff }),
+      })).json();
+      const marks = (walk.marks || []).map((m) => `<li><strong>Marked component</strong> <code>${escapeHtml(m.label || m.component_id)}</code> <small>${escapeHtml((m.files || []).join(', '))}</small></li>`).join('');
+      const steps = (walk.steps || []).map((st) => `<li>
+          <strong>${escapeHtml(String(st.step))}. <code>${escapeHtml(st.file)}</code></strong>
+          <small>component ${escapeHtml(st.component_label || '—')} · up to ${escapeHtml(String(st.max_caller_count))} transitive caller(s)</small>
+          ${(st.mentioned_symbols || []).map((sym) => `<p><code>${escapeHtml(sym)}</code></p>`).join('')}
+          ${(st.risk_notes || []).map((n) => `<p class="settings-hint">${escapeHtml(n)}</p>`).join('')}
+          ${st.note ? `<p class="settings-hint">${escapeHtml(st.note)}</p>` : ''}
+        </li>`).join('');
+      result.innerHTML = `<ul class="kn-review">${marks}${steps || '<li>No files found in that diff.</li>'}</ul>
+        <p class="settings-hint">${escapeHtml(walk.limitations || '')}</p>`;
+    } catch (err) {
+      result.innerHTML = `<p class="settings-hint">Could not walk through change: ${escapeHtml(err.message)}</p>`;
+    }
+  });
 }
 
 // SG-0249: open a workspace file from a Markdown file link.
@@ -588,11 +1006,28 @@ function renderStats(bodyEl) {
   const { graphData } = knowledgeStates.get(bodyEl);
   const s = graphData.stats || {};
   // R-17: singularise at count 1 ("1 chats" -> "1 chat").
+  // P4-A4 (F-P2-23, D-P4-A4-2): the code chip is labelled as the current
+  // view — "0 code" read as a global count even though the code graph was
+  // simply off. Memories/documents/chats are always in the view, so only
+  // the code chip (gated by the "Include code graph" toggle) needs it.
   const SINGULAR = { memories: 'memory', documents: 'document', code: 'code', chats: 'chat' };
-  bodyEl.querySelector('#knStats').innerHTML = ['memories', 'documents', 'code', 'chats'].map((t) => `
-    <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}">
-      <i class="fa-solid fa-circle"></i> ${s[t] || 0} ${(s[t] || 0) === 1 ? SINGULAR[t] : t}
-    </span>`).join('');
+  // P12-UI5: the graph loader caps each kind (memories/documents 100,
+  // chats 50) — a chip at the cap is a view count, not a total, so it
+  // reads "100+ documents in view" instead of claiming exactly 100.
+  const GRAPH_CAPS = { memories: 100, documents: 100, chats: 50 };
+  bodyEl.querySelector('#knStats').innerHTML = ['memories', 'documents', 'code', 'chats'].map((t) => {
+    const count = s[t] || 0;
+    const capped = GRAPH_CAPS[t] && count >= GRAPH_CAPS[t];
+    const label = `${count}${capped ? '+' : ''} ${count === 1 ? SINGULAR[t] : t}`
+      + (t === 'code' || capped ? ' in view' : '');
+    const title = t === 'code'
+      ? ' title="Code nodes in this view — turn on “Include code graph” to show them"'
+      : capped ? ` title="Showing the first ${GRAPH_CAPS[t]} — you may have more"` : '';
+    return `
+    <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}"${title}>
+      <i class="fa-solid fa-circle" aria-hidden="true"></i> ${label}
+    </span>`;
+  }).join('');
 }
 
 /** Simple force-directed layout: 30 iterations of repulsion + spring forces. */
@@ -645,6 +1080,45 @@ function forceLayout(nodes, edges, width, height) {
       p.x = Math.min(Math.max(p.x + f.x * 0.5, 30), width - 30);
       p.y = Math.min(Math.max(p.y + f.y * 0.5, 30), height - 30);
     }
+  }
+  // D-P4-A1-1: label-aware de-overlap. A label sits beside its node
+  // (13px gap, up to 28 chars at ~6.5px/char, flipped left when the
+  // right side would cross the canvas edge — the same rule the
+  // renderer applies with measured widths). The force pass above only
+  // separates node centres, so two labels on one row still collided.
+  // Separate overlapping label boxes vertically, a few passes,
+  // clamped to the canvas; labels keep their node association because
+  // the node centre moves with its box.
+  const labelWidth = (nd) => Math.min((nd.label || '').length, 28) * 6.5;
+  const labelBox = (nd) => {
+    const p = pos.get(nd.id);
+    const w = labelWidth(nd);
+    const flipped = p.x + 13 + w > width - 8 && p.x - 13 - w >= 8;
+    return flipped
+      ? { left: p.x - 13 - w, right: p.x - 13, top: p.y - 8, bottom: p.y + 8 }
+      : { left: p.x + 13, right: p.x + 13 + w, top: p.y - 8, bottom: p.y + 8 };
+  };
+  for (let pass = 0; pass < 8; pass++) {
+    let moved = false;
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = labelBox(nodes[i]), b = labelBox(nodes[j]);
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX <= 0 || overlapY <= 0) continue;
+        const pa = pos.get(nodes[i].id), pb = pos.get(nodes[j].id);
+        const shift = overlapY / 2 + 2;
+        if (pa.y <= pb.y) {
+          pa.y = Math.max(30, pa.y - shift);
+          pb.y = Math.min(height - 30, pb.y + shift);
+        } else {
+          pb.y = Math.max(30, pb.y - shift);
+          pa.y = Math.min(height - 30, pa.y + shift);
+        }
+        moved = true;
+      }
+    }
+    if (!moved) break;
   }
   return pos;
 }
@@ -706,18 +1180,36 @@ function layoutAndRender(bodyEl) {
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svg.innerHTML = '';
 
-  const nodes = graphData.nodes || [];
-  const edges = graphData.edges || [];
+  // P3-62: the detail level filters what the canvas draws (overview:
+  // hubs + groups only; deep: the full graph with edge labels). The
+  // text view below stays the complete accessible alternative.
+  const { nodes, edges } = visibleGraphData(state);
+
   const emptyBox = bodyEl.querySelector('#knGraphEmpty');
+  // P7-UI-1: empty graph collapses; the landing is the filling
+  // actions, and graph-only controls (zoom, teach bar) hide.
+  wrap.classList.toggle('is-empty', !nodes.length);
+  bodyEl.querySelector('.kn-teach-bar')?.classList.toggle('hidden', !nodes.length);
   if (!nodes.length) {
     renderGraphText(bodyEl);
+    svg.setAttribute('viewBox', `0 0 ${width} 96`);
     svg.innerHTML = `<text x="50%" y="50%" text-anchor="middle" class="kn-loading">No knowledge yet — chat, upload files, or save memories.</text>`;
     if (emptyBox) {
-      emptyBox.innerHTML = `<button type="button" class="btn-primary btn-sm" id="knEmptyAdd">Add your first document</button>`;
+      emptyBox.innerHTML = `<div class="sg-empty">
+        <p>Your graph grows from chats, files and saved memories.</p>
+        <div class="sg-empty-actions">
+          <button type="button" class="btn-primary btn-sm" id="knEmptyAdd">Add your first document</button>
+          <button type="button" class="btn-secondary btn-sm" id="knEmptyMemory">Save a memory</button>
+        </div>
+      </div>`;
       emptyBox.querySelector('#knEmptyAdd').addEventListener('click', () => {
         // REF-6: the ingest form lives in the Files tab now.
         knowledgeStates.get(bodyEl)?.showSection?.('files');
         bodyEl.querySelector('#knIngestUrl')?.focus();
+      });
+      emptyBox.querySelector('#knEmptyMemory').addEventListener('click', () => {
+        knowledgeStates.get(bodyEl)?.showSection?.('memories');
+        bodyEl.querySelector('#knPinText')?.focus();
       });
     }
     return;
@@ -752,12 +1244,31 @@ function layoutAndRender(bodyEl) {
       showEdgeDetail(bodyEl, e);
     });
     g.appendChild(line);
+    // P3-62 deep detail: label every edge with its type + provenance.
+    if (state.detailLevel === 'deep') {
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('x', (a.x + b.x) / 2);
+      label.setAttribute('y', (a.y + b.y) / 2);
+      label.setAttribute('class', 'kn-edge-label');
+      label.textContent = `${e.type || ''}${e.provenance ? ` (${e.provenance})` : ''}`;
+      g.appendChild(label);
+    }
   }
 
   // Nodes — roving tabindex: exactly one circle is the Tab stop.
   const tooltip = bodyEl.querySelector('#knTooltip');
-  const rovingId = graphRovingId(state);
+  // P3-62: the roving node must be one of the VISIBLE nodes (overview
+  // hides the rest) or keyboard entry would land on no circle.
+  const visibleIds = new Set(nodes.map((n) => n.id));
+  const wantedRoving = graphRovingId(state);
+  const rovingId = visibleIds.has(wantedRoving) ? wantedRoving : nodes[0]?.id;
   state.graphFocusNodeId = rovingId;
+  // P6-B: invisible 26px hit circles under the 18px visible nodes —
+  // the pointer target clears the 24px minimum without enlarging the
+  // drawn node or changing the layout. Keyboard behaviour is unchanged
+  // (the visible circle stays the roving Tab stop).
+  const hitLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  g.appendChild(hitLayer);
   for (const nd of nodes) {
     const p = pos.get(nd.id);
     const color = TYPE_COLORS[nd.type] || '#888';
@@ -779,11 +1290,24 @@ function layoutAndRender(bodyEl) {
     circle.setAttribute('tabindex', nd.id === rovingId ? '0' : '-1');
     if (selectedNode?.id === nd.id) circle.setAttribute('aria-current', 'true');
     circle.style.cursor = 'pointer';
-    circle.addEventListener('click', () => {
+    const selectNode = () => {
       state.selectedVia = 'canvas';
       state.graphFocusNodeId = nd.id;
       state.selectedNode = nd; renderDetail(bodyEl); layoutAndRender(bodyEl);
+    };
+    circle.addEventListener('click', selectNode);
+    const hit = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    hit.setAttribute('cx', p.x); hit.setAttribute('cy', p.y);
+    hit.setAttribute('r', 13);
+    hit.setAttribute('class', 'kn-node-hit');
+    hit.setAttribute('data-node-id', nd.id);
+    hit.setAttribute('aria-hidden', 'true');
+    hit.addEventListener('click', selectNode);
+    hit.addEventListener('mouseenter', (ev) => {
+      showNodeTooltip(bodyEl, nd, { right: ev.clientX, top: ev.clientY, height: 0 });
     });
+    hit.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
+    hitLayer.appendChild(hit);
     circle.addEventListener('focus', () => {
       state.graphFocusNodeId = nd.id;
       bodyEl.querySelectorAll('#knGraph .kn-node').forEach((c) => {
@@ -861,7 +1385,15 @@ function layoutAndRender(bodyEl) {
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
     text.setAttribute('x', p.x + 13); text.setAttribute('y', p.y + 4);
     text.setAttribute('class', 'kn-label');
-    text.textContent = (nd.label || '').slice(0, 28);
+    // D-P4-A1-1: truncate with an honest ellipsis (was a silent
+    // mid-word cut) and keep the full label on a <title> so hovering
+    // the label itself reads it in full.
+    const fullLabel = nd.label || '';
+    const shownLabel = fullLabel.length > 28 ? `${fullLabel.slice(0, 27)}…` : fullLabel;
+    text.textContent = shownLabel;
+    const labelTitle = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+    labelTitle.textContent = fullLabel;
+    text.appendChild(labelTitle);
     g.appendChild(text);
     // SG-0086 200% zoom: a node near the right edge (forceLayout clamps
     // centres to width-30) had its label drawn past the viewBox, where the
@@ -875,9 +1407,11 @@ function layoutAndRender(bodyEl) {
         text.setAttribute('text-anchor', 'end');
       } else {
         const available = Math.max(0, width - 16 - 13);
-        const approxChar = labelLength / Math.max(text.textContent.length, 1);
+        const approxChar = labelLength / Math.max(shownLabel.length, 1);
         const keep = Math.max(0, Math.floor(available / Math.max(approxChar, 1)));
-        text.textContent = text.textContent.slice(0, keep);
+        // Shorten the text node only — setting textContent would drop
+        // the <title> child. Keep the ellipsis so the cut stays honest.
+        text.firstChild.nodeValue = keep > 1 ? `${shownLabel.slice(0, keep - 1)}…` : '';
       }
     }
   }
@@ -959,6 +1493,100 @@ function applyZoom(bodyEl) {
   g.setAttribute('transform', `translate(${cx},${cy}) scale(${zoom}) translate(${-cx},${-cy})`);
 }
 
+// --- Graph enrichers (P3-39, #76 flowsint pattern) -------------------------
+// The node menu lists the registry entries for the selected node's
+// type; running one merges the returned delta into the graph the user
+// already has — pure addition, never a rewrite (D-P339-5). A failed
+// run leaves the graph untouched and reports in the panel (D-P339-6).
+
+function enrichNodeKind(nodeId) {
+  if (nodeId.startsWith('file:')) return 'file';
+  if (nodeId.startsWith('code:')) return 'symbol';
+  if (nodeId.startsWith('ent:')) return 'entity';
+  return null;
+}
+
+function enrichersForNode(enrichers, nodeId) {
+  const kind = enrichNodeKind(nodeId);
+  if (!kind) return [];
+  return (enrichers || []).filter((e) => (e.input_types || []).includes(kind)
+    // D-P339-3: file enrichers also accept a symbol node — a symbol
+    // belongs to exactly one file, so the resolution is unambiguous.
+    || (kind === 'symbol' && (e.input_types || []).includes('file')));
+}
+
+async function ensureEnrichers(bodyEl) {
+  const state = knowledgeStates.get(bodyEl);
+  if (state.enrichers) return state.enrichers;
+  if (!state.enrichersPromise) {
+    state.enrichersPromise = (async () => {
+      try {
+        const data = await (await apiFetch('/knowledge/graph/enrichers')).json();
+        state.enrichers = data.enrichers || [];
+      } catch {
+        state.enrichers = [];
+      }
+      return state.enrichers;
+    })();
+  }
+  return state.enrichersPromise;
+}
+
+async function runEnricher(bodyEl, nodeId, enricherId, btn) {
+  const state = knowledgeStates.get(bodyEl);
+  const panel = bodyEl.querySelector('#knDetail');
+  const status = panel?.querySelector('[data-kn-enrich-status]');
+  btn.disabled = true;
+  if (status) status.textContent = 'Running…';
+  try {
+    const data = await (await apiFetch('/knowledge/graph/enrich', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ node_id: nodeId, enricher: enricherId }),
+    })).json();
+    if (!panel.isConnected) return;
+    if ((data.errors || []).length) {
+      const msg = data.errors[0].error || 'Enricher failed.';
+      if (status) status.textContent = msg;
+      showToast({ type: 'error', title: msg });
+      return;
+    }
+    // Merge the delta: only nodes/edges the graph does not already
+    // have, by id / from+to+type. Nothing is removed or rewritten.
+    const seenNodes = new Set((state.graphData.nodes || []).map((n) => n.id));
+    let addedNodes = 0;
+    for (const n of data.nodes || []) {
+      if (!seenNodes.has(n.id)) { seenNodes.add(n.id); state.graphData.nodes.push(n); addedNodes += 1; }
+    }
+    const seenEdges = new Set((state.graphData.edges || [])
+      .map((e) => `${e.from}|${e.to}|${e.type}`));
+    let addedEdges = 0;
+    for (const e of data.edges || []) {
+      const key = `${e.from}|${e.to}|${e.type}`;
+      if (!seenEdges.has(key)) { seenEdges.add(key); state.graphData.edges.push(e); addedEdges += 1; }
+    }
+    const msg = addedNodes || addedEdges
+      ? `Added ${addedNodes} node(s), ${addedEdges} connection(s).`
+      // The delta can name neighbours the graph already holds (the
+      // base graph loads every symbol/relation it can fit): report
+      // that honestly instead of the delta's counts.
+      : `Already in the graph (${(data.nodes || []).length} neighbour(s) found).`;
+    showToast({ type: 'success', title: msg });
+    renderDetail(bodyEl);
+    layoutAndRender(bodyEl);
+    // renderDetail rebuilds the panel, so the status is written
+    // after it — writing before would be wiped by the re-render.
+    const freshStatus = bodyEl.querySelector('#knDetail [data-kn-enrich-status]');
+    if (freshStatus) freshStatus.textContent = msg;
+  } catch (err) {
+    const msg = err?.message || String(err);
+    if (panel.isConnected && status) status.textContent = msg;
+    showToast({ type: 'error', title: msg });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function renderDetail(bodyEl) {
   const state = knowledgeStates.get(bodyEl);
   const { graphData, selectedNode } = state;
@@ -980,22 +1608,32 @@ function renderDetail(bodyEl) {
     .map(([k, v]) => `<div class="insp-row"><span>${escapeHtml(k)}</span><strong>${escapeHtml(String(v).slice(0, 80))}</strong></div>`)
     .join('');
 
+  // P3-39: enrichers for this node (registry fetched once, lazily —
+  // the menu appears when it arrives; kinds with no enrichers get
+  // no section rather than a dead menu).
+  const enrichers = enrichersForNode(state.enrichers || [], nd.id);
+
   panel.innerHTML = `
     <div class="kn-detail-head">
       <span class="kn-chip" style="--chip-color:${TYPE_COLORS[nd.type] || '#888'}">
-        <i class="fa-solid fa-circle"></i> ${escapeHtml(nd.type || '')}
+        <i class="fa-solid fa-circle" aria-hidden="true"></i> ${escapeHtml(nd.type || '')}
       </span>
       <button class="icon-btn" id="knDetailClose" aria-label="Close details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <h4>${escapeHtml(nd.label || nd.id)}</h4>
+    ${state.detailLevel === 'deep' ? `<p class="settings-hint">${escapeHtml(deriveNodeSummary(nd))}</p>` : ''}
     ${metaRows ? `<div class="kn-meta">${metaRows}</div>` : ''}
     ${related.length ? `<h5>Related (${related.length})</h5>
       <ul class="kn-related">${related.slice(0, 12).map((r) => `
         <li><button class="kn-related-btn" data-id="${escapeHtml(r.id)}">
-          <i class="fa-solid fa-circle" style="color:${TYPE_COLORS[r.type] || '#888'}"></i>
+          <i class="fa-solid fa-circle kn-type-dot" style="--chip-color:${TYPE_COLORS[r.type] || '#888'}" aria-hidden="true"></i>
           ${escapeHtml((r.label || r.id).slice(0, 40))}
           <small>${escapeHtml(r.edgeType || '')}</small>
-        </button></li>`).join('')}</ul>` : '<p class="settings-hint">No connections.</p>'}`;
+        </button></li>`).join('')}</ul>` : '<p class="settings-hint">No connections.</p>'}
+    ${enrichers.length ? `<h5>Expand</h5>
+      <div>${enrichers.map((e) => `
+        <button class="btn-secondary" type="button" data-enricher="${escapeHtml(e.id)}" title="${escapeHtml(e.description || '')}">${escapeHtml(e.label)}</button>`).join('')}</div>
+      <p class="settings-hint" data-kn-enrich-status></p>` : ''}`;
 
   panel.querySelector('#knDetailClose').addEventListener('click', () => {
     const closedId = state.selectedNode?.id;
@@ -1017,6 +1655,18 @@ function renderDetail(bodyEl) {
       || fallback;
     target?.focus();
   });
+  panel.querySelectorAll('[data-enricher]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      void runEnricher(bodyEl, nd.id, btn.dataset.enricher, btn);
+    });
+  });
+  // P3-39: the registry arrives lazily; re-render the panel once it
+  // lands so the Expand menu appears without another click.
+  if (!state.enrichers) {
+    void ensureEnrichers(bodyEl).then(() => {
+      if (state.selectedNode?.id === nd.id && panel.isConnected) renderDetail(bodyEl);
+    });
+  }
   panel.querySelectorAll('.kn-related-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = (graphData.nodes || []).find((n) => n.id === btn.dataset.id);
@@ -1134,9 +1784,9 @@ function loadMcp(bodyEl) {
   if (!box) return;
   // REF-6: MCP is a pointer, not a section — one line linking to the
   // canonical home in Library. The button keeps its id.
-  box.innerHTML = `MCP servers are managed in Library.
+  box.innerHTML = `Tool servers are managed in Library.
     <button class="btn-secondary btn-sm" id="knMcpOpenLibrary" type="button">
-    <i class="fa-solid fa-plug"></i> Open MCP Servers in Library
+    <i class="fa-solid fa-plug" aria-hidden="true"></i> Open Tool servers in Library
   </button>`;
   box.querySelector('#knMcpOpenLibrary').addEventListener('click', () => {
     import('../tabs/tabs.js').then((m) => m.showToolSection('library', 'mcp')).catch(() => {});
@@ -1184,9 +1834,9 @@ async function loadMemories(bodyEl) {
         <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
         ${m.room && m.room !== 'default' ? `<span class="kn-mem-room" title="Group / folder">${escapeHtml(m.room)}/${escapeHtml(m.drawer || 'general')}</span>` : ''}
         ${m.importance != null ? `<span class="kn-mem-imp" title="Importance">${Number(m.importance).toFixed(2)}</span>` : ''}
-        <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen"></i></button>
-        <button class="icon-btn kn-mem-move" title="Move to group/folder" aria-label="Move memory"><i class="fa-solid fa-folder-open"></i></button>
-        <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash"></i></button>
+        <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-mem-move" title="Move to group/folder" aria-label="Move memory"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`).join('');
     box.querySelectorAll('.kn-mem-edit').forEach((btn, i) => {
       btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i]));
@@ -1197,6 +1847,68 @@ async function loadMemories(bodyEl) {
     wireForgetButtons(bodyEl, box, () => loadMemories(bodyEl));
   } catch {
     if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load memories.</p>';
+  }
+}
+
+/** P3-34: pinned facts — the account's memories in the "pinned" drawer. */
+async function loadPinnedFacts(bodyEl) {
+  const box = bodyEl.querySelector('#knPinned');
+  if (!box) return;
+  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  try {
+    const items = await (await apiFetch('/memory/rooms/default/pinned?limit=50')).json();
+    if (!box.isConnected) return;
+    if (!items.length) {
+      box.innerHTML = '<p class="settings-hint">No pinned facts yet.</p>';
+      return;
+    }
+    box.innerHTML = items.map((m) => `
+      <div class="kn-mem" data-id="${escapeHtml(m.id)}">
+        <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">pinned</span>
+        <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
+        <button class="icon-btn kn-pin-edit" title="Edit" aria-label="Edit pinned fact"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-pin-unpin" title="Unpin (keep as an ordinary memory)" aria-label="Unpin fact"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-pin-del" title="Forget" aria-label="Forget pinned fact"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      </div>`).join('');
+    box.querySelectorAll('.kn-pin-edit').forEach((btn, i) => {
+      btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i]));
+    });
+    box.querySelectorAll('.kn-pin-unpin').forEach((btn, i) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await apiFetch(`/memory/${encodeURIComponent(items[i].id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ drawer: 'general' }),
+          });
+          showToast({ type: 'success', title: 'Fact unpinned' });
+          loadPinnedFacts(bodyEl);
+          loadMemories(bodyEl);
+        } catch {
+          showToast({ type: 'error', title: 'Could not unpin fact' });
+        }
+      });
+    });
+    box.querySelectorAll('.kn-pin-del').forEach((btn, i) => {
+      btn.addEventListener('click', async () => {
+        const approvedForget = await showConfirmDialog({
+          title: 'Forget this pinned fact?',
+          message: 'This pinned fact will be permanently removed.',
+          confirmLabel: 'Forget',
+        });
+        if (!approvedForget) return;
+        try {
+          await apiFetch(`/memory/${encodeURIComponent(items[i].id)}`, { method: 'DELETE' });
+          showToast({ type: 'success', title: 'Pinned fact forgotten' });
+          loadPinnedFacts(bodyEl);
+          loadMemories(bodyEl);
+        } catch {
+          showToast({ type: 'error', title: 'Delete failed' });
+        }
+      });
+    });
+  } catch {
+    if (box.isConnected) box.innerHTML = '<p class="settings-hint">Could not load pinned facts.</p>';
   }
 }
 
@@ -1264,7 +1976,7 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
     box.innerHTML = rooms.map((room) => `
       <details class="kn-room" ${room.name === 'default' ? 'open' : ''}>
         <summary>
-          <i class="fa-solid fa-folder"></i>
+          <i class="fa-solid fa-folder" aria-hidden="true"></i>
           <strong>${escapeHtml(room.name)}</strong>
           <span class="kn-room-count">${room.total} memories</span>
         </summary>
@@ -1272,7 +1984,7 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
           ${room.drawers.map((d) => `
             <details class="kn-drawer">
               <summary>
-                <i class="fa-solid fa-folder-open"></i>
+                <i class="fa-solid fa-folder-open" aria-hidden="true"></i>
                 ${escapeHtml(d.name)}
                 <span class="kn-room-count">${d.count}</span>
               </summary>
@@ -1305,8 +2017,8 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
             <div class="kn-mem" data-id="${escapeHtml(m.id)}">
               <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">${escapeHtml(kindLabel(m.kind))}</span>
               <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 120))}</span>
-              <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen"></i></button>
-              <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash"></i></button>
+              <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+              <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
             </div>`).join('');
           memsEl.querySelectorAll('.kn-mem-edit').forEach((btn, i) => {
             btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory({
@@ -1347,7 +2059,7 @@ async function tidyMemories(bodyEl) {
   return runMemoryAction(bodyEl, memoryCleanup, button, async () => {
     try {
       const data = await (await apiFetch('/memory/consolidate', { method: 'POST' })).json();
-      showToast({ type: 'success', title: 'Memories cleaned up', message: JSON.stringify(data).slice(0, 120) });
+      showToast({ type: 'success', title: 'Memories cleaned up', message: data.removed != null ? `${data.removed} removed.` : 'Done.' });
       if (bodyEl.isConnected) {
         loadMemories(bodyEl);
         loadGraph(bodyEl);
@@ -1487,9 +2199,33 @@ async function retrieveDocuments(bodyEl) {
     }
     box.innerHTML = results.map((r) => {
       const c = r.citation || {};
+      // P3-25 (#88 RAG-Anything): modality chip (non-text only),
+      // belongs_to section chain, and the structured interpretation
+      // for table / equation elements — the element is shown with its
+      // context, not as a lone flattened chunk.
+      const modality = r.modality || 'text';
+      const modalityChip = modality !== 'text'
+        ? `<span class="kn-chip" style="--chip-color:${TYPE_COLORS.document}">${escapeHtml(modality)}</span>` : '';
+      const chain = Array.isArray(r.context_chain) ? r.context_chain : [];
+      const chainLine = chain.length > 1
+        ? `<br><span class="settings-hint">${escapeHtml(chain.slice(1).map((n) => n.label).join(' › '))}</span>` : '';
+      const interp = r.interpretation || null;
+      let interpLine = '';
+      if (interp && modality === 'table') {
+        const trends = Array.isArray(interp.trends) && interp.trends.length
+          ? ` — ${escapeHtml(interp.trends.join('; '))}` : '';
+        interpLine = `<br><span class="settings-hint">Table: ${escapeHtml((interp.headers || []).join(', '))} · ${interp.row_count || 0} rows${trends}</span>`;
+      } else if (interp && modality === 'equation') {
+        interpLine = `<br><span class="settings-hint">Equation: ${escapeHtml(interp.latex || '')}</span>`;
+      } else if (interp && modality === 'visual') {
+        interpLine = `<br><span class="settings-hint">Image: ${escapeHtml(interp.alt || 'untitled')} · caption pending a vision model</span>`;
+      }
+      const incomplete = r.context_complete === false
+        ? `<br><span class="settings-hint">Context incomplete — indexed before structural metadata was added.</span>` : '';
       return `<div class="kn-mem">
         <span class="kn-chip" style="--chip-color:${TYPE_COLORS.document}">${escapeHtml(c.source || 'vector')}</span>
-        <span class="kn-mem-content"><strong>${escapeHtml(c.filename || r.filename || '')}</strong>${c.chunk_index != null ? ` · chunk ${c.chunk_index}` : ''}<br>${escapeHtml(c.excerpt || r.text || '')}</span>
+        ${modalityChip}
+        <span class="kn-mem-content"><strong>${escapeHtml(c.filename || r.filename || '')}</strong>${c.chunk_index != null ? ` · chunk ${c.chunk_index}` : ''}<br>${escapeHtml(c.excerpt || r.text || '')}${chainLine}${interpLine}${incomplete}</span>
       </div>`;
     }).join('');
   } catch {
@@ -1497,14 +2233,122 @@ async function retrieveDocuments(bodyEl) {
   }
 }
 
-/** Phase 2 remainder: ingest a public page as a document. */
+/** Phase 2 remainder: ingest a public page as a document.
+ * P17-EXTRACT: "Read page" previews the clean structured result
+ * (title, outline, text, counts) before anything is saved; the
+ * preview's Save button stores it in Knowledge. Errors are the
+ * backend's plain-language reasons (paywall, JavaScript-only,
+ * blocked) — never a fake preview. */
 function wirePageIngestion(bodyEl) {
   const form = bodyEl.querySelector('#knIngestForm');
   const input = form.querySelector('#knIngestUrl');
   const button = form.querySelector('#knIngestBtn');
+  const readButton = form.querySelector('#knExtractBtn');
   const status = bodyEl.querySelector('#knIngestStatus');
+  const preview = bodyEl.querySelector('#knExtractPreview');
   const updateDraft = () => setWorkspaceDraftStatus(form, Boolean(input.value.trim()));
   input.addEventListener('input', updateDraft);
+  readButton?.addEventListener('click', async () => {
+    const url = input.value.trim();
+    if (readButton.disabled || !url) {
+      if (!url) status.textContent = 'Paste a web page address first.';
+      return;
+    }
+    readButton.disabled = true;
+    status.textContent = 'Reading…';
+    try {
+      const data = await (await apiFetch('/knowledge/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      })).json();
+      if (!form.isConnected) return;
+      status.textContent = '';
+      const meta = data.metadata || {};
+      const kindLabel = { feed: 'Feed', pdf: 'PDF', csv: 'Spreadsheet data',
+        json: 'Data file', text: 'Plain text' }[data.kind] || '';
+      const metaBits = [kindLabel, meta.author,
+        meta.published ? String(meta.published).slice(0, 10) : '',
+        `${data.word_count} words`, `about ${data.reading_time_minutes} min to read`,
+        `${(data.links || []).length} links`, `${(data.images || []).length} images`,
+        `${(data.tables || []).length} tables`,
+        (data.entries || []).length ? `${data.entries.length} entries` : '',
+        (data.feeds || []).length ? `${data.feeds.length} feed${data.feeds.length === 1 ? '' : 's'} found` : '',
+      ].filter(Boolean);
+      const outline = (data.headings || []).slice(0, 30)
+        .map((h) => `<li>${escapeHtml(h.text)}</li>`).join('');
+      // P18-EXTRACT: feed entries and spreadsheet-ready tables.
+      const entries = (data.entries || []).slice(0, 20).map((entry) => {
+        const safe = /^https?:\/\//.test(entry.url || '');
+        const title = safe
+          ? `<a href="${escapeHtml(entry.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(entry.title || 'Untitled')}</a>`
+          : escapeHtml(entry.title || 'Untitled');
+        return `<li>${title}${entry.published ? ` <span class="settings-hint">${escapeHtml(String(entry.published).slice(0, 16))}</span>` : ''}</li>`;
+      }).join('');
+      const tableButtons = (data.tables || []).map((table, i) =>
+        `<button type="button" class="btn-secondary kn-extract-csv" data-table="${i}">Download table ${i + 1} (.csv)</button>`).join('');
+      const warnings = (data.warnings || [])
+        .map((w) => `<p class="settings-hint">${escapeHtml(w)}</p>`).join('');
+      preview.innerHTML = `<div class="kn-extract-preview">
+          <h4>${escapeHtml(data.title || 'Untitled page')}</h4>
+          <p class="settings-hint">${escapeHtml(metaBits.join(' · '))}</p>
+          ${meta.description ? `<p class="settings-hint">${escapeHtml(meta.description)}</p>` : ''}
+          ${warnings}
+          ${entries ? `<ul class="kn-extract-outline">${entries}</ul>` : ''}
+          ${outline ? `<ul class="kn-extract-outline">${outline}</ul>` : ''}
+          ${(data.entries || []).length > 20 ? `<p class="settings-hint">Showing the first 20 of ${(data.entries || []).length} entries.</p>` : ''}
+          ${(data.headings || []).length > 30 ? `<p class="settings-hint">Outline shows the first 30 of ${(data.headings || []).length} headings. The full text below has everything.</p>` : ''}
+          <p class="kn-extract-text"></p>
+          <div class="kn-extract-actions">
+            <button type="button" class="btn-secondary" id="knExtractSaveBtn">Save to Knowledge</button>
+            ${tableButtons}
+          </div>
+        </div>`;
+      preview.querySelectorAll('.kn-extract-csv').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const table = (data.tables || [])[Number(btn.dataset.table)];
+          if (!table?.csv) return;
+          const blob = new Blob([table.csv], { type: 'text/csv' });
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = `table-${Number(btn.dataset.table) + 1}.csv`;
+          link.click();
+          URL.revokeObjectURL(link.href);
+        });
+      });
+      // Page text goes in as text, never markup.
+      preview.querySelector('.kn-extract-text').textContent = data.markdown || '';
+      const saveButton = preview.querySelector('#knExtractSaveBtn');
+      saveButton.addEventListener('click', async () => {
+        if (saveButton.disabled) return;
+        saveButton.disabled = true;
+        status.textContent = 'Saving page…';
+        try {
+          const saved = await (await apiFetch('/knowledge/extract', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, save: true }),
+          })).json();
+          if (!form.isConnected) return;
+          showToast({ type: 'success', title: 'Page saved' });
+          status.textContent = saved.saved?.deduped
+            ? 'This page is already in your knowledge.'
+            : `Added ${saved.saved?.filename || 'the page'} to your knowledge.`;
+          if (input.value.trim() === url) input.value = '';
+          updateDraft();
+          loadGraph(bodyEl);
+        } catch (err) {
+          if (form.isConnected) status.textContent = `Could not save that page: ${err?.message || String(err)}`;
+        } finally {
+          saveButton.disabled = false;
+        }
+      });
+    } catch (err) {
+      if (form.isConnected) status.textContent = `Could not read that page: ${err?.message || String(err)}`;
+    } finally {
+      readButton.disabled = false;
+    }
+  });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const url = input.value.trim();
@@ -1522,10 +2366,10 @@ function wirePageIngestion(bodyEl) {
       if (!form.isConnected) return;
       if (input.value.trim() === url) input.value = '';
       updateDraft();
-      status.textContent = `Ingested ${data.filename} (${data.chunks_indexed} chunks).`;
+      status.textContent = `Added ${data.filename} to your knowledge.`;
       loadGraph(bodyEl);
     } catch (err) {
-      if (form.isConnected) status.textContent = `Ingest failed: ${err?.message || String(err)}`;
+      if (form.isConnected) status.textContent = `Could not add that page: ${err?.message || String(err)}`;
     } finally {
       button.disabled = false;
       form.removeAttribute('data-workspace-pending-action');

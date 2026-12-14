@@ -35,8 +35,22 @@ export async function openCodeAgentWithTask(task) {
 async function renderCodeAgentView(bodyEl) {
   bodyEl.innerHTML = `
     <div class="code-agent">
+      <section class="ca-human" aria-label="Write code yourself">
+        <h3>Write code yourself</h3>
+        <p class="settings-hint">No AI needed. Write a file, save it in your workspace, and run it here. Python (.py) and JavaScript (.js) can run; other files can be edited and saved. Click a file in Workspace below to open it here. Shortcuts: Ctrl+S saves, Ctrl+Enter runs, Tab indents.</p>
+        <div class="ca-files-controls">
+          <input type="text" id="caHumanPath" class="provider-key-input" value="hello.py" aria-label="File name" placeholder="hello.py">
+          <button class="btn-secondary btn-sm" id="caHumanOpen" type="button">Open file</button>
+          <button class="btn-secondary btn-sm" id="caHumanSave" type="button">Save file</button>
+          <button class="btn-primary btn-sm" id="caHumanRun" type="button"><i class="fa-solid fa-play" aria-hidden="true"></i> Run file</button>
+        </div>
+        <textarea id="caHumanCode" rows="10" spellcheck="false" aria-label="Your code" placeholder="print('Hello from Sangam')"></textarea>
+        <p class="settings-hint" id="caHumanStatus" role="status"></p>
+        <pre class="ca-file-preview hidden" id="caHumanOut" tabindex="0" aria-label="Program output"></pre>
+      </section>
+      <h3>Or ask the code agent</h3>
       <div class="ca-input-row">
-        <textarea id="caTask" rows="3" placeholder="Describe the coding task — e.g. 'Add input validation to the signup form and write a test'…" aria-label="Coding task"></textarea>
+        <textarea id="caTask" rows="3" placeholder="Describe the coding task, e.g. add input validation and a test" aria-label="Coding task"></textarea>
         <div class="ca-controls">
           <label class="ca-iter">Max steps
             <select id="caIters" class="provider-key-input">
@@ -46,17 +60,106 @@ async function renderCodeAgentView(bodyEl) {
             </select>
           </label>
           <label class="ca-tdd"><input type="checkbox" id="caTdd"> Write the test first <span class="settings-hint">TDD</span></label>
-          <button class="btn-primary" id="caRun" type="button"><i class="fa-solid fa-play"></i> Run agent</button>
-          <button class="btn-secondary hidden" id="caStop" type="button"><i class="fa-solid fa-stop"></i> Stop</button>
+          <button class="btn-secondary" id="caEstimate" type="button">Estimate cost</button>
+          <button class="btn-primary" id="caRun" type="button"><i class="fa-solid fa-play" aria-hidden="true"></i> Run agent</button>
+          <button class="btn-secondary hidden" id="caStop" type="button"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
         </div>
+        <details class="ca-run-options">
+          <summary>Run options</summary>
+          <div class="ca-controls">
+          <label class="ca-mode">Mode
+            <select id="caMode" class="provider-key-input" aria-label="Run mode">
+              <option value="build" selected>Build</option>
+              <option value="review">Review</option>
+              <option value="audit">Audit</option>
+              <option value="ponytail-review">Ponytail review</option>
+              <option value="ponytail-audit">Ponytail audit</option>
+            </select>
+          </label>
+          <label class="ca-mode">Reuse ladder
+            <select id="caPonytail" class="provider-key-input" aria-label="Reuse ladder mode">
+              <option value="off" selected>Off</option>
+              <option value="lite">Lite — ladder only</option>
+              <option value="full">Full — ladder + review</option>
+              <option value="ultra">Ultra — ladder + review + audit hooks</option>
+            </select>
+          </label>
+          <label class="ca-mode">Permission
+            <select id="caPermission" class="provider-key-input" aria-label="Permission mode">
+              <option value="ask" selected>Ask — approve edits &amp; commands</option>
+              <option value="plan">Plan — read-only, review each step before building</option>
+              <option value="accept-edits">Accept edits — edits auto, commands ask</option>
+              <option value="auto">Auto — safe actions auto, rest ask</option>
+              <option value="bypass">Bypass — no approval prompts this run</option>
+            </select>
+          </label>
+          <label class="ca-mode">Folder scope
+            <input type="text" id="caScope" class="provider-key-input" placeholder="Whole workspace" aria-label="Monorepo folder scope" list="caScopeList">
+            <datalist id="caScopeList"></datalist>
+          </label>
+          <label class="ca-lifecycle"><input type="checkbox" id="caIsolate"> Isolate in a worktree <span class="settings-hint">own branch, kept for review</span></label>
+          <label class="ca-lifecycle"><input type="checkbox" id="caLifecycle"> Guided run lifecycle <span class="settings-hint">clarify → design → plan → build → test → review → finish</span></label>
+          <fieldset class="ca-gates hidden" id="caGates">
+            <legend>Pause for approval before…</legend>
+            <label><input type="checkbox" data-gate-stage="clarify"> Clarify</label>
+            <label><input type="checkbox" data-gate-stage="design"> Design</label>
+            <label><input type="checkbox" data-gate-stage="plan"> Plan</label>
+            <label><input type="checkbox" data-gate-stage="build"> Build</label>
+            <label><input type="checkbox" data-gate-stage="test"> Test</label>
+            <label><input type="checkbox" data-gate-stage="review"> Review</label>
+            <label><input type="checkbox" data-gate-stage="finish"> Finish</label>
+          </fieldset>
+          </div>
+        </details>
+        <div id="caEstimateOut" class="settings-hint" role="status"></div>
       </div>
       <div class="ca-log" id="caLog">
-        <div class="no-results">The agent will inspect your workspace, edit files, and run commands here. Nothing runs until you press Run.</div>
+        <div class="no-results"><strong>Nothing here yet — press Run to start.</strong>The agent will inspect your workspace, edit files, and run commands here. When a run starts, this panel shows the files it plans to change, the commands it runs, and the result of each step. Nothing runs until you press Run.</div>
       </div>
       <p class="settings-hint" data-ca-phase role="status"></p>
+      <section class="ca-debt" aria-label="Shortcut debt ledger">
+        <h3>Debt ledger</h3>
+        <p class="settings-hint">Comments marked <code>shortcut:</code> in your code are harvested here, ranked with debt that has no upgrade trigger first. Resolve starts a Code Agent run with the fix.</p>
+        <button class="btn-secondary btn-sm" id="caDebtLoad" type="button">Load debt ledger</button>
+        <p class="settings-hint" id="caDebtStatus" role="status"></p>
+        <div id="caDebtList" data-debt-list></div>
+      </section>
       <section class="ca-terminal" aria-label="Terminal output">
         <h3>Terminal</h3>
         <div class="ca-terminal-view" id="caTerminal"></div>
+      </section>
+      <section class="ca-workspace" aria-label="Workspace explorer">
+        <h3>Workspace</h3>
+        <p class="settings-hint">Browse the code workspace, preview a file, and see its git diff. Secret-like files are never previewed.</p>
+        <div class="ca-files-controls">
+          <button class="btn-secondary btn-sm" id="caWsLoad" type="button">Load workspace</button>
+          <button class="btn-secondary btn-sm" id="caGitStatus" type="button">Git status</button>
+          <button class="btn-secondary btn-sm" id="caCommitDraft" type="button">Draft commit</button>
+          <button class="btn-secondary btn-sm" id="caPrDraft" type="button">Draft pull request</button>
+        </div>
+        <p class="settings-hint" id="caWsStatus" role="status"></p>
+        <div class="ca-explorer-grid">
+          <div id="caWsTree"></div>
+          <div>
+            <button class="btn-secondary btn-sm hidden" id="caWsEdit" type="button">Edit this file above</button>
+            <pre class="ca-file-preview hidden" id="caWsPreview" tabindex="0" aria-label="Workspace file preview"></pre>
+            <pre class="ca-file-preview hidden" id="caWsDiff" tabindex="0" aria-label="Workspace file diff"></pre>
+          </div>
+        </div>
+        <div id="caGitOut"></div>
+        <details>
+          <summary>Code help for the previewed file</summary>
+          <p class="settings-hint">Definition, references and hover for a symbol; ghost-text and next-edit suggestions from your model. Suggestions are shown only — nothing is written.</p>
+          <div class="ca-files-controls">
+            <input type="text" id="caLspSymbol" class="provider-key-input" placeholder="Symbol name" aria-label="Symbol name">
+            <button class="btn-secondary btn-sm" id="caLspDefinition" type="button">Definition</button>
+            <button class="btn-secondary btn-sm" id="caLspReferences" type="button">References</button>
+            <button class="btn-secondary btn-sm" id="caGhost" type="button">Ghost-text</button>
+            <button class="btn-secondary btn-sm" id="caNextEdit" type="button">Next edit</button>
+          </div>
+          <p class="settings-hint" id="caLspStatus" role="status"></p>
+          <pre class="ca-file-preview hidden" id="caLspOut" tabindex="0" aria-label="Code help result"></pre>
+        </details>
       </section>
       <section class="ca-files" aria-label="Workspace files">
         <h3>Files</h3>
@@ -66,11 +169,13 @@ async function renderCodeAgentView(bodyEl) {
           <button class="btn-secondary btn-sm" id="caFilesRefresh" type="button">Refresh files</button>
         </div>
         <p class="settings-hint" id="caFilesStatus" role="status"></p>
-        <div id="caFileTree"></div>
-        <pre class="ca-file-preview hidden" id="caFilePreview" tabindex="0" aria-label="File preview"></pre>
+        <div class="ca-explorer-grid">
+          <div id="caFileTree"></div>
+          <pre class="ca-file-preview hidden" id="caFilePreview" tabindex="0" aria-label="File preview"></pre>
+        </div>
       </section>
       <details class="ca-explore">
-        <summary><i class="fa-solid fa-diagram-project"></i> Find code</summary>
+        <summary><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Find code</summary>
         <form class="ca-explore-row">
           <select id="caMapQuery" class="provider-key-input" aria-label="Code lookup type">
             <option value="explain">What calls / uses…</option>
@@ -94,6 +199,114 @@ async function renderCodeAgentView(bodyEl) {
   // log — it shows the raw command output behind the agent's steps,
   // with search/filter, copy and error highlighting (terminal.js).
   const terminal = createTerminalViewer(bodyEl.querySelector('#caTerminal'));
+  // P9-EXIST human coding: open/save/run own files, provider-free.
+  const humanPath = bodyEl.querySelector('#caHumanPath');
+  const humanCode = bodyEl.querySelector('#caHumanCode');
+  const humanStatus = bodyEl.querySelector('#caHumanStatus');
+  const humanOut = bodyEl.querySelector('#caHumanOut');
+  const humanJson = async (path, payload) => {
+    const res = payload
+      ? await apiPost(path, payload)
+      : await apiFetch(path);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    return data;
+  };
+  // P12-CAPABILITY: the human editor used to lose work quietly —
+  // opening another file discarded unsaved edits, saving a large
+  // (truncated-on-open) file overwrote it with only its first part,
+  // and Tab jumped out of the editor. Track dirty/truncated state
+  // and guard both paths; Ctrl+S / Ctrl+Enter / Tab behave as a
+  // person writing code expects.
+  let caHumanSaved = humanCode.value;
+  let caHumanTruncatedPath = '';
+  // P15-CREATIVE stale-save guard: remember the opened file's hash so
+  // saving refuses to overwrite a version changed since opening.
+  let caHumanOpened = { path: '', sha256: null };
+  const caHumanDirty = () => humanCode.value !== caHumanSaved;
+  const caHumanTruncated = () => caHumanTruncatedPath !== ''
+    && humanPath.value.trim() === caHumanTruncatedPath;
+  humanCode.addEventListener('input', () => {
+    if (caHumanDirty()) humanStatus.textContent = 'Unsaved changes';
+  });
+  humanCode.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      bodyEl.querySelector('#caHumanSave').click();
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      bodyEl.querySelector('#caHumanRun').click();
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      const { selectionStart, selectionEnd, value } = humanCode;
+      if (e.shiftKey) {
+        const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
+        const cut = value.slice(lineStart).match(/^ {1,4}/)?.[0].length || 0;
+        if (cut) {
+          humanCode.setRangeText('', lineStart, lineStart + cut, 'end');
+          humanCode.selectionStart = Math.max(lineStart, selectionStart - cut);
+          humanCode.selectionEnd = Math.max(lineStart, selectionEnd - cut);
+        }
+      } else {
+        humanCode.setRangeText('    ', selectionStart, selectionEnd, 'end');
+      }
+      humanCode.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+  bodyEl.querySelector('#caHumanOpen').addEventListener('click', async () => {
+    if (caHumanDirty() && !await showConfirmDialog({
+      title: 'Discard unsaved changes?',
+      message: 'Your unsaved code will be replaced by the file you open.',
+      confirmLabel: 'Discard and open',
+    })) return;
+    try {
+      const data = await humanJson(`/code-agent/workspace/preview?path=${encodeURIComponent(humanPath.value.trim())}`);
+      if (data.binary) throw new Error('That is a binary file — it cannot be edited here.');
+      humanCode.value = data.content || '';
+      caHumanSaved = humanCode.value;
+      caHumanOpened = { path: humanPath.value.trim(), sha256: data.sha256 || null };
+      caHumanTruncatedPath = data.truncated ? humanPath.value.trim() : '';
+      humanStatus.textContent = data.truncated
+        ? `Opened ${data.path} — first part only (file is large). Saving is blocked so the rest is not lost; change the file name to save this part as a copy.`
+        : `Opened ${data.path}.`;
+    } catch (err) { humanStatus.textContent = `Could not open: ${err.message}`; }
+  });
+  const humanSave = async () => {
+    if (caHumanTruncated()) {
+      throw new Error('this file was opened truncated — saving would '
+        + 'delete the rest. Change the file name to save a copy instead.');
+    }
+    const savePath = humanPath.value.trim();
+    const data = await humanJson('/code-agent/workspace/file', {
+      path: savePath, content: humanCode.value,
+      ...(caHumanOpened.path === savePath && caHumanOpened.sha256
+        ? { expected_sha256: caHumanOpened.sha256 } : {}),
+    });
+    caHumanSaved = humanCode.value;
+    caHumanOpened = { path: savePath, sha256: data.sha256 || null };
+    humanStatus.textContent = `Saved ${data.path} (${data.lines} lines).`;
+    return data;
+  };
+  bodyEl.querySelector('#caHumanSave').addEventListener('click', async () => {
+    try { await humanSave(); } catch (err) { humanStatus.textContent = `Could not save: ${err.message}`; }
+  });
+  bodyEl.querySelector('#caHumanRun').addEventListener('click', async () => {
+    const btn = bodyEl.querySelector('#caHumanRun');
+    btn.disabled = true;
+    try {
+      await humanSave();
+      humanStatus.textContent = 'Running…';
+      const run = await humanJson('/code-agent/workspace/run',
+        { path: humanPath.value.trim() });
+      humanOut.classList.remove('hidden');
+      humanOut.textContent = [run.stdout, run.stderr].filter(Boolean).join('\n')
+        || '(no output)';
+      humanStatus.textContent = run.timed_out
+        ? 'Stopped — the program ran too long.'
+        : `Finished (exit code ${run.returncode})${run.truncated ? ' — output shortened' : ''}.`;
+    } catch (err) { humanStatus.textContent = `Could not run: ${err.message}`; }
+    finally { btn.disabled = false; }
+  });
   // SG-0088 (D-WS2-2): unified file tree — the caller's uploads +
   // code artifacts, owner-scoped by the endpoints themselves. No raw
   // WORKSPACE_ROOT listing: it defaults to the server project root.
@@ -157,6 +370,7 @@ async function renderCodeAgentView(bodyEl) {
         button.type = 'button';
         button.className = 'btn-secondary btn-sm';
         button.textContent = group.label(row);
+        button.title = group.label(row);
         button.addEventListener('click', () => group.open(row));
         item.append(button);
         list.append(item);
@@ -188,17 +402,176 @@ async function renderCodeAgentView(bodyEl) {
   void loadCodeFiles();
   const iterationsEl = bodyEl.querySelector('#caIters');
   const tddEl = bodyEl.querySelector('#caTdd');
+  const modeEl = bodyEl.querySelector('#caMode');
+  const ponytailEl = bodyEl.querySelector('#caPonytail');
+  const lifecycleEl = bodyEl.querySelector('#caLifecycle');
+  const gatesEl = bodyEl.querySelector('#caGates');
+  const estimateBtn = bodyEl.querySelector('#caEstimate');
+  const estimateOut = bodyEl.querySelector('#caEstimateOut');
+  const selectedGates = () => [...bodyEl.querySelectorAll('#caGates [data-gate-stage]:checked')]
+    .map((box) => box.dataset.gateStage);
+  const syncGates = () => gatesEl.classList.toggle('hidden', !lifecycleEl.checked || (modeEl.value || 'build') !== 'build');
   if (pendingCodeTask) {
     taskEl.value = pendingCodeTask;
     pendingCodeTask = null;
   }
-  const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked]);
+  const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked, modeEl.value, ponytailEl.value, lifecycleEl.checked, selectedGates()]);
   let completedSignature = null;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl, Boolean(taskEl.value.trim()) && signature() !== completedSignature);
   taskEl.addEventListener('input', syncDraft);
   iterationsEl.addEventListener('change', syncDraft);
   tddEl.addEventListener('change', syncDraft);
+  modeEl.addEventListener('change', syncDraft);
+  ponytailEl.addEventListener('change', syncDraft);
+  modeEl.addEventListener('change', syncGates);
+  lifecycleEl.addEventListener('change', syncDraft);
+  lifecycleEl.addEventListener('change', syncGates);
+  gatesEl.addEventListener('change', syncDraft);
+  syncGates();
+  // P3-11 pre-run estimate: the scored provider choice + its audit
+  // log (POST /runs/estimate — the real routing scores, never a
+  // silent default), shown before the run starts.
+  estimateBtn.addEventListener('click', async () => {
+    estimateBtn.disabled = true;
+    estimateOut.textContent = 'Estimating…';
+    try {
+      const res = await apiPost('/runs/estimate', { task: 'coding' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (data.refused || !data.model_id) {
+        estimateOut.textContent = `No provider fits: ${data.reason || 'selection refused'}.`;
+        return;
+      }
+      const cost = typeof data.estimated_cost_usd === 'number'
+        ? `$${Number(data.estimated_cost_usd).toFixed(4)}` : 'cost unknown';
+      const scores = Array.isArray(data.scores) ? data.scores : [];
+      const rows = scores.map((s) => `${s.model}: ${typeof s.estimated_cost_usd === 'number' ? `$${Number(s.estimated_cost_usd).toFixed(4)}` : 'cost unknown'}`
+        + `${typeof s.avg_duration_ms === 'number' ? `, ${Math.round(s.avg_duration_ms)} ms avg` : ', latency not recorded'}`
+        + `, ${s.capability_matches ?? 0} capability matches, ${s.runs ?? 0} runs`).join(' | ');
+      estimateOut.textContent = `Provider ${data.model_id} · estimated ${cost} per run. Scored: ${rows || 'no candidates scored'}.`;
+    } catch (err) {
+      estimateOut.textContent = `Could not estimate: ${err?.message || err}`;
+    } finally {
+      estimateBtn.disabled = false;
+    }
+  });
   let abort = null;
+
+  // P17-PLAN: inline plan annotation. A plan-mode run ends with a
+  // structured plan step; the user edits / comments on / skips each
+  // step here, then approves (the annotated plan becomes the build
+  // run's task) or rejects (nothing is built). One primary action;
+  // every control is a native, labelled input for keyboard use.
+  const renderPlanCard = (planStep) => {
+    const steps = Array.isArray(planStep.tool_args?.steps) ? planStep.tool_args.steps : [];
+    const runId = planStep.tool_args?.run_id || '';
+    if (!steps.length || !runId) return;
+    const card = document.createElement('section');
+    card.className = 'ca-plan-card';
+    card.setAttribute('aria-label', 'Review the plan');
+    const heading = document.createElement('h4');
+    heading.textContent = 'Review the plan';
+    const hint = document.createElement('p');
+    hint.className = 'settings-hint';
+    hint.textContent = 'Edit any step, add a note for the agent, or skip a step. Approving builds exactly this version — skipped steps are not done.';
+    const list = document.createElement('ol');
+    list.className = 'ca-plan-steps';
+    const rows = steps.map((step, i) => {
+      const li = document.createElement('li');
+      li.className = 'ca-plan-step';
+      const textLabel = document.createElement('label');
+      textLabel.textContent = `Step ${i + 1}`;
+      const text = document.createElement('textarea');
+      text.rows = 2;
+      text.value = step.text || '';
+      text.setAttribute('aria-label', `Step ${i + 1} text`);
+      textLabel.append(text);
+      const comment = document.createElement('input');
+      comment.type = 'text';
+      comment.placeholder = 'Note for the agent (optional)';
+      comment.setAttribute('aria-label', `Comment on step ${i + 1}`);
+      const skipLabel = document.createElement('label');
+      skipLabel.className = 'ca-plan-skip';
+      const skip = document.createElement('input');
+      skip.type = 'checkbox';
+      skipLabel.append(skip, document.createTextNode(' Skip this step'));
+      li.append(textLabel, comment, skipLabel);
+      list.append(li);
+      return { step, text, comment, skip };
+    });
+    const status = document.createElement('p');
+    status.className = 'settings-hint';
+    status.setAttribute('role', 'status');
+    const actions = document.createElement('div');
+    actions.className = 'ca-plan-actions';
+    const approveBtn = document.createElement('button');
+    approveBtn.type = 'button';
+    approveBtn.className = 'btn-primary';
+    approveBtn.textContent = 'Approve and build';
+    const rejectBtn = document.createElement('button');
+    rejectBtn.type = 'button';
+    rejectBtn.className = 'btn-secondary';
+    rejectBtn.textContent = 'Reject plan';
+    actions.append(approveBtn, rejectBtn);
+    const isChanged = () => rows.some(({ step, text, comment, skip }) => skip.checked
+      || text.value.trim() !== (step.text || '') || comment.value.trim());
+    const syncLabel = () => {
+      approveBtn.textContent = isChanged()
+        ? 'Approve with changes and build' : 'Approve and build';
+      // P18-UI11: approving with every step skipped (or a step
+      // emptied) only earned a server error. Say why up front.
+      const allSkipped = rows.every(({ skip }) => skip.checked);
+      const emptyStep = rows.some(({ text, skip }) => !skip.checked && !text.value.trim());
+      approveBtn.disabled = allSkipped || emptyStep;
+      status.textContent = allSkipped
+        ? 'Every step is skipped — unskip at least one, or reject the plan.'
+        : emptyStep ? 'A step is empty — write it or skip it.' : '';
+    };
+    card.addEventListener('input', syncLabel);
+    card.addEventListener('change', syncLabel);
+    const decide = async (decision) => {
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      status.textContent = decision === 'approve' ? 'Approving…' : 'Rejecting…';
+      try {
+        const annotations = rows
+          .filter(({ step, text, comment, skip }) => skip.checked
+            || text.value.trim() !== (step.text || '') || comment.value.trim())
+          .map(({ step, text, comment, skip }) => ({
+            step_id: step.id, text: text.value, comment: comment.value,
+            skipped: skip.checked,
+          }));
+        const res = await apiPost('/code-agent/plan/decide', {
+          run_id: runId, decision, annotations,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (data.status === 'rejected') {
+          status.textContent = 'Plan rejected. Nothing was built.';
+          card.querySelectorAll('textarea, input').forEach((el) => { el.disabled = true; });
+          return;
+        }
+        // The annotated plan IS the build task; permission returns to
+        // Ask so edits/commands still need approval during the build.
+        taskEl.value = data.execution_task || '';
+        const permissionEl = bodyEl.querySelector('#caPermission');
+        if (permissionEl) permissionEl.value = 'ask';
+        status.textContent = 'Approved — building the plan you reviewed.';
+        syncDraft();
+        runBtn.click();
+      } catch (err) {
+        status.textContent = `Could not decide: ${err?.message || err} You can fix it and try again.`;
+        approveBtn.disabled = false;
+        rejectBtn.disabled = false;
+      }
+    };
+    approveBtn.addEventListener('click', () => decide('approve'));
+    rejectBtn.addEventListener('click', () => decide('reject'));
+    card.append(heading, hint, list, actions, status);
+    logEl.append(card);
+    heading.setAttribute('tabindex', '-1');
+    heading.focus();
+  };
 
   runBtn.addEventListener('click', async () => {
     if (abort) return;
@@ -207,6 +580,13 @@ async function renderCodeAgentView(bodyEl) {
     const submittedSignature = signature();
     const maxIterations = parseInt(iterationsEl.value, 10) || 12;
     const tddMode = tddEl.checked;
+    // Phase 3 P3-4: lifecycle is build-only; the backend 422s a
+    // lifecycle review/audit run, so the checkbox is ignored there.
+    const runMode = modeEl.value || 'build';
+    const lifecycleMode = lifecycleEl.checked && runMode === 'build';
+    // Phase 3 P3-56: ponytail ladder mode rides with build runs only;
+    // the backend 422s a lifecycle run that carries one.
+    const ponytailMode = ponytailEl.value || 'off';
     runBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
     clearLog(logEl);
@@ -236,13 +616,14 @@ async function renderCodeAgentView(bodyEl) {
       const res = await apiFetch('/code-agent/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, require_approval: requireApproval }),
+        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, ponytail_mode: ponytailMode, require_approval: requireApproval, approval_gates: lifecycleMode ? selectedGates() : undefined, permission_mode: bodyEl.querySelector('#caPermission')?.value || 'ask', scope: bodyEl.querySelector('#caScope')?.value.trim() || '', isolate: Boolean(bodyEl.querySelector('#caIsolate')?.checked) }),
         signal: controller.signal,
       });
       if (!res.ok && res.status !== 200) throw new Error(`HTTP ${res.status}`);
       let completed = false;
       let ended = false;
       let lastError = '';
+      let planStep = null;
       for await (const { event, data } of parseSSE(res.body)) {
         if (event === 'error') throw new Error(data);
         if (!data) continue;
@@ -252,10 +633,26 @@ async function renderCodeAgentView(bodyEl) {
           break;
         }
         if (step.kind === 'done') completed = true;
+        // P18-PLAN: a lifecycle plan is decided at its build-stage
+        // gate (Runs board), not by this post-run card.
+        if (step.kind === 'plan'
+            && step.tool_args?.surface !== 'lifecycle') planStep = step;
         if (step.kind === 'error') lastError = step.content || '';
         stepCount += 1;
         if (step.kind === 'tool_call') {
           setPhase(`Step ${stepCount}/${maxIterations} · Running ${step.tool || 'tool'}…`);
+        } else if (step.kind === 'test_gate') {
+          // Phase 4 P4-E3: the wired test gate — the verdict is text
+          // in the log; the phase line says which attempt it was.
+          const verdict = String(step.tool_args?.status || '');
+          setPhase(verdict === 'passed' ? 'Tests passed'
+            : verdict === 'failed' ? `Tests failed (attempt ${Number(step.tool_args?.attempt) || 1}) — fixing…`
+            : verdict === 'untested' ? 'No test command declared — untested'
+            : 'Running tests…');
+        } else if (step.kind === 'review_gate') {
+          setPhase(step.tool_args?.status === 'failed' ? 'Review gate failed' : 'Review gate passed');
+        } else if (step.kind === 'stage') {
+          setPhase(`Lifecycle · ${step.stage || 'stage'} ${step.stage_status || ''}`);
         } else if (step.kind === 'thought') {
           setPhase(`Step ${stepCount}/${maxIterations} · Thinking…`);
         } else if (step.kind === 'done') {
@@ -285,10 +682,11 @@ async function renderCodeAgentView(bodyEl) {
         setPhase(`Failed: ${message.slice(0, 120)}`);
         jobsMod.finishJob(jobId, 'failed', message);
       } else {
-        setPhase('Done', { progress: 1 });
+        setPhase(planStep ? 'Plan ready for your review' : 'Done', { progress: 1 });
         jobsMod.finishJob(jobId, 'done');
         completedSignature = submittedSignature;
         syncDraft();
+        if (planStep) renderPlanCard(planStep);
       }
     } catch (err) {
       if (controller.signal.aborted) {
@@ -309,6 +707,268 @@ async function renderCodeAgentView(bodyEl) {
   });
 
   stopBtn.addEventListener('click', () => { abort?.abort(); });
+
+  // Phase 3 P3-56: debt ledger — read-only harvest of `shortcut:`
+  // comments, ranked rot-first, each with a resolve action that
+  // prefills the task box with the fix task (nothing runs until Run).
+  const debtBtn = bodyEl.querySelector('#caDebtLoad');
+  const debtStatus = bodyEl.querySelector('#caDebtStatus');
+  const debtList = bodyEl.querySelector('#caDebtList');
+  debtBtn.addEventListener('click', async () => {
+    debtBtn.disabled = true;
+    debtStatus.textContent = 'Loading debt ledger…';
+    debtList.replaceChildren();
+    try {
+      const data = await (await apiFetch('/code-agent/debt')).json();
+      const items = Array.isArray(data.items) ? data.items : [];
+      debtStatus.textContent = items.length
+        ? `${data.count} shortcut(s), ${data.rot_count} with no upgrade trigger.`
+        : 'No shortcut: comments found in the workspace.';
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'ca-debt-row';
+        const label = document.createElement('span');
+        label.textContent = `${item.file}:${item.line} — ceiling: ${item.ceiling}; upgrade when: ${item.trigger || '(none)'}${item.rot ? ' [ROT: no upgrade trigger]' : ''}`;
+        const resolve = document.createElement('button');
+        resolve.type = 'button';
+        resolve.className = 'btn-secondary btn-sm';
+        resolve.textContent = 'Resolve';
+        resolve.addEventListener('click', () => {
+          taskEl.value = item.resolve_task || '';
+          taskEl.focus();
+          syncDraft();
+        });
+        row.append(label, resolve);
+        debtList.append(row);
+      }
+    } catch (err) {
+      debtStatus.textContent = `Could not load the debt ledger: ${err?.message || err}`;
+    } finally {
+      debtBtn.disabled = false;
+    }
+  });
+
+
+  // P8-CODE-1 workspace explorer + git helpers. Everything is a plain
+  // list/preview; commit and PR creation need an explicit confirm and
+  // state what they do (PR creation pushes the current branch).
+  const wsStatus = bodyEl.querySelector('#caWsStatus');
+  const wsTree = bodyEl.querySelector('#caWsTree');
+  const wsPreview = bodyEl.querySelector('#caWsPreview');
+  const wsDiff = bodyEl.querySelector('#caWsDiff');
+  const gitOut = bodyEl.querySelector('#caGitOut');
+  const scopeValue = () => bodyEl.querySelector('#caScope')?.value.trim() || '';
+  async function wsJson(url, options) {
+    const res = await apiFetch(url, options);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    return data;
+  }
+  void (async () => {
+    try {
+      const data = await wsJson('/code-agent/workspace/scopes');
+      const list = bodyEl.querySelector('#caScopeList');
+      for (const scope of data.scopes || []) {
+        const option = document.createElement('option');
+        option.value = scope.path;
+        option.label = scope.source;
+        list.append(option);
+      }
+    } catch { /* scope stays a free-text folder */ }
+  })();
+  bodyEl.querySelector('#caWsLoad')?.addEventListener('click', async () => {
+    wsStatus.textContent = 'Loading workspace…';
+    wsTree.replaceChildren();
+    try {
+      const scope = scopeValue();
+      const data = await wsJson(`/code-agent/workspace/tree${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`);
+      wsStatus.textContent = `${data.entries.length} entries${data.truncated ? ' (truncated)' : ''}${data.is_git ? '' : ' — not a git repository'}.`;
+      const list = document.createElement('ul');
+      list.className = 'ca-file-tree';
+      for (const entry of data.entries) {
+        const item = document.createElement('li');
+        item.style.marginLeft = `${entry.depth * 14}px`;
+        if (entry.type === 'directory') {
+          item.textContent = `${entry.name}/`;
+        } else {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'btn-secondary btn-sm';
+          button.textContent = entry.name + (entry.git ? ` (${entry.git})` : '') + (entry.secret ? ' (secret — no preview)' : '');
+          button.disabled = entry.secret;
+          button.addEventListener('click', async () => {
+            wsPreview.classList.remove('hidden');
+            wsDiff.classList.remove('hidden');
+            wsPreview.textContent = 'Loading preview…';
+            wsDiff.textContent = '';
+            try {
+              const preview = await wsJson(`/code-agent/workspace/preview?path=${encodeURIComponent(entry.path)}`);
+              wsPreview.dataset.path = entry.path;
+              wsPreview.textContent = preview.binary ? 'Binary file — no text preview.' : (preview.content || '(empty file)');
+              // P12-CAPABILITY: the hint above promises clicking a
+              // workspace file opens it in the editor — it only
+              // previewed. Offer the real open, with the same
+              // unsaved-changes and truncated-file guards.
+              const editBtn = bodyEl.querySelector('#caWsEdit');
+              editBtn.classList.toggle('hidden', Boolean(preview.binary));
+              editBtn.onclick = async () => {
+                if (caHumanDirty() && !await showConfirmDialog({
+                  title: 'Discard unsaved changes?',
+                  message: 'Your unsaved code will be replaced by this file.',
+                  confirmLabel: 'Discard and open',
+                })) return;
+                humanPath.value = entry.path;
+                humanCode.value = preview.content || '';
+                caHumanSaved = humanCode.value;
+                caHumanOpened = { path: entry.path, sha256: preview.sha256 || null };
+                caHumanTruncatedPath = preview.truncated ? entry.path : '';
+                humanStatus.textContent = preview.truncated
+                  ? `Opened ${entry.path} — first part only (file is large). Saving is blocked so the rest is not lost.`
+                  : `Opened ${entry.path}.`;
+                humanCode.focus();
+              };
+              const diff = await wsJson(`/code-agent/git/diff?path=${encodeURIComponent(entry.path)}`);
+              wsDiff.textContent = diff.empty ? 'No git diff for this file.' : diff.diff;
+            } catch (err) {
+              wsPreview.textContent = `Could not load: ${err?.message || err}`;
+            }
+          });
+          item.append(button);
+        }
+        list.append(item);
+      }
+      wsTree.append(list);
+    } catch (err) {
+      wsStatus.textContent = `Could not load workspace: ${err?.message || err}`;
+    }
+  });
+
+  // P8-MISC-1 LSP-lite + ghost-text + next-edit (suggestions only).
+  const lspStatus = bodyEl.querySelector('#caLspStatus');
+  const lspOut = bodyEl.querySelector('#caLspOut');
+  function showLsp(text) {
+    lspOut.classList.remove('hidden');
+    lspOut.textContent = text;
+  }
+  async function lspCall(method) {
+    const symbol = bodyEl.querySelector('#caLspSymbol')?.value.trim() || '';
+    if (!symbol) { lspStatus.textContent = 'Type a symbol name first.'; return; }
+    lspStatus.textContent = 'Looking…';
+    try {
+      const data = await wsJson('/code-agent/lsp', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ method, symbol, path: wsPreview.dataset.path || '' }),
+      });
+      const rows = data.definitions || data.references || [];
+      lspStatus.textContent = data.note || `${rows.length} result(s).`;
+      showLsp(rows.length ? rows.map((r) => (
+        `${r.path}:${(r.range.start.line + 1)} ${r.signature || r.preview || ''}`)).join('\n')
+        : 'Nothing found in this workspace.');
+    } catch (err) {
+      lspStatus.textContent = `Could not look up: ${err?.message || err}`;
+    }
+  }
+  bodyEl.querySelector('#caLspDefinition')?.addEventListener('click', () => lspCall('definition'));
+  bodyEl.querySelector('#caLspReferences')?.addEventListener('click', () => lspCall('references'));
+  bodyEl.querySelector('#caGhost')?.addEventListener('click', async () => {
+    const content = wsPreview.textContent || '';
+    if (!wsPreview.dataset.path || !content) {
+      lspStatus.textContent = 'Preview a file first.';
+      return;
+    }
+    lspStatus.textContent = 'Asking your model…';
+    try {
+      const data = await wsJson('/code-agent/ghost-text', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: wsPreview.dataset.path,
+          prefix: content.slice(-8000), suffix: '' }),
+      });
+      lspStatus.textContent = data.note || '';
+      showLsp(data.insertion || '(no suggestion)');
+    } catch (err) {
+      lspStatus.textContent = `Ghost-text unavailable: ${err?.message || err}`;
+    }
+  });
+  bodyEl.querySelector('#caNextEdit')?.addEventListener('click', async () => {
+    const content = wsPreview.textContent || '';
+    if (!wsPreview.dataset.path || !content) {
+      lspStatus.textContent = 'Preview a file first.';
+      return;
+    }
+    lspStatus.textContent = 'Asking your model…';
+    try {
+      const data = await wsJson('/code-agent/next-edit', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: wsPreview.dataset.path, content }),
+      });
+      if (data.suggestion) {
+        lspStatus.textContent = `Suggested next edit at line ${data.suggestion.line}: ${data.suggestion.reason}`;
+        showLsp(`- ${data.suggestion.old}\n+ ${data.suggestion.new}`);
+      } else {
+        lspStatus.textContent = data.abstain_reason || 'No suggestion.';
+        showLsp('(abstained — nothing suggested)');
+      }
+    } catch (err) {
+      lspStatus.textContent = `Next edit unavailable: ${err?.message || err}`;
+    }
+  });
+  function showGitText(text) {
+    const pre = document.createElement('pre');
+    pre.className = 'ca-file-preview';
+    pre.tabIndex = 0;
+    pre.textContent = text;
+    gitOut.replaceChildren(pre);
+    return pre;
+  }
+  bodyEl.querySelector('#caGitStatus')?.addEventListener('click', async () => {
+    try {
+      const scope = scopeValue();
+      const data = await wsJson(`/code-agent/git/status${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`);
+      const lines = [`Branch ${data.branch || '(detached)'}${data.upstream ? ` → ${data.upstream}` : ''} · ahead ${data.ahead}, behind ${data.behind}`];
+      if (data.clean) lines.push('Working tree clean.');
+      else for (const f of data.files) lines.push(`${f.state}: ${f.path}`);
+      showGitText(lines.join('\n'));
+    } catch (err) { showGitText(`Git status failed: ${err?.message || err}`); }
+  });
+  bodyEl.querySelector('#caCommitDraft')?.addEventListener('click', async () => {
+    try {
+      const scope = scopeValue();
+      const draft = await wsJson(`/code-agent/git/commit-draft${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`);
+      if (draft.empty) { showGitText(draft.detail); return; }
+      showGitText(draft.message);
+      const commitBtn = document.createElement('button');
+      commitBtn.type = 'button';
+      commitBtn.className = 'btn-secondary btn-sm';
+      commitBtn.textContent = `Commit these ${draft.files.length} file(s)`;
+      commitBtn.addEventListener('click', async () => {
+        if (!await showConfirmDialog({ title: 'Commit files?', message: `Commit exactly these ${draft.files.length} file(s) on ${draft.branch}? Nothing else is staged.`, confirmLabel: 'Commit', danger: false })) return;
+        try {
+          const done = await wsJson('/code-agent/git/commit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: draft.message, paths: draft.files, confirm: true }) });
+          showGitText(`Committed ${done.sha}: ${done.paths.join(', ')}`);
+        } catch (err) { showGitText(`Commit failed: ${err?.message || err}`); }
+      });
+      gitOut.append(commitBtn);
+    } catch (err) { showGitText(`Commit draft failed: ${err?.message || err}`); }
+  });
+  bodyEl.querySelector('#caPrDraft')?.addEventListener('click', async () => {
+    try {
+      const draft = await wsJson('/code-agent/git/pr-draft');
+      if (draft.empty) { showGitText(draft.detail); return; }
+      showGitText(`${draft.title}\n\n${draft.body}`);
+      const prBtn = document.createElement('button');
+      prBtn.type = 'button';
+      prBtn.className = 'btn-secondary btn-sm';
+      prBtn.textContent = 'Create pull request';
+      prBtn.addEventListener('click', async () => {
+        if (!await showConfirmDialog({ title: 'Create pull request?', message: `This pushes branch ${draft.branch} to origin and opens a PR into ${draft.base}.`, confirmLabel: 'Create PR', danger: false })) return;
+        try {
+          const done = await wsJson('/code-agent/git/pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: draft.title, body: draft.body, base: draft.base, confirm: true }) });
+          showGitText(`Pull request created: ${done.url}`);
+        } catch (err) { showGitText(`PR creation failed: ${err?.message || err}`); }
+      });
+      gitOut.append(prBtn);
+    } catch (err) { showGitText(`PR draft failed: ${err?.message || err}`); }
+  });
 
   wireCodeLookup(bodyEl.querySelector('.ca-explore'));
   setTimeout(() => taskEl.focus(), 0);
@@ -412,7 +1072,7 @@ export async function renderCodePage(bodyEl) {
         ${CODE_SUBVIEWS.map((t, i) => `
           <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
             data-codesub="${t.id}" aria-selected="${i === 0}">
-            <i class="fa-solid ${t.icon}"></i> ${t.label}
+            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
           </button>`).join('')}
       </div>
       <div class="code-subbody" id="codeSubBody"></div>
