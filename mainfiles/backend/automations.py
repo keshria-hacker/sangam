@@ -680,9 +680,46 @@ def _record_run(db: Any, *, run_id: str, auto_id: str, user_id: Any,
         diff_text=diff[:2000], detail=detail[:1000]))
 
 
+# P21-AUTO-AGENT: automation ids executing right now in this
+# process. The same automation must never run twice at once —
+# run-now racing the scheduler (or a trigger) duplicated the side
+# effect (two chats, two model spends) and raced check state and
+# run counters, with the loser's commit overwriting the winner's.
+# Single-process guard, matching Sangam's single-person local shape;
+# a second concurrent run is refused honestly, never queued into a
+# duplicate.
+_RUNNING_AUTOMATIONS: set[str] = set()
+
+
 async def execute_automation(auto: Any, db: Any,
                              due_at: datetime | None = None,
                              scheduled_now: datetime | None = None) -> dict:
+    """Execute one automation, refusing a concurrent duplicate run."""
+    auto_id = getattr(auto, "id", None)
+    if auto_id:
+        if auto_id in _RUNNING_AUTOMATIONS:
+            detail = (f"'{getattr(auto, 'name', '') or auto_id}' is "
+                      "already running, so this run was not started "
+                      "again. Wait for it to finish, then run it if "
+                      "you still need to.")
+            return {"ok": False, "status": "already_running",
+                    "changed": False, "model_invoked": False,
+                    "diff": "", "detail": detail, "error": detail,
+                    "run_id": None, "recipient": None,
+                    "missed_runs": 0,
+                    "recipient_note": "no provider call"}
+        _RUNNING_AUTOMATIONS.add(auto_id)
+    try:
+        return await _execute_automation_once(
+            auto, db, due_at=due_at, scheduled_now=scheduled_now)
+    finally:
+        if auto_id:
+            _RUNNING_AUTOMATIONS.discard(auto_id)
+
+
+async def _execute_automation_once(auto: Any, db: Any,
+                                   due_at: datetime | None = None,
+                                   scheduled_now: datetime | None = None) -> dict:
     """Execute an automation's action.
 
     SG-0139 (D-SN-13): the agent action resolves its model BEFORE

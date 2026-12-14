@@ -287,9 +287,15 @@ def _coerce_value(  # noqa: PLR0911, PLR0912, PLR0915 — one branch per JSON ty
         return int(value), "number to integer"
     if schema_type == "number" and isinstance(value, str):
         try:
-            return float(value.strip().replace(",", "")), "string to number"
+            parsed = float(value.strip().replace(",", ""))
         except ValueError:
             return value, None
+        # P21-AUTO-AGENT: never invent a non-finite number from
+        # "nan"/"inf"/"1e999" text — leave it for validation to
+        # reject honestly (same rule as workflow _coerce_scalar, P20).
+        if not math.isfinite(parsed):
+            return value, None
+        return parsed, "string to number"
     if schema_type == "boolean" and isinstance(value, str):
         lowered = value.strip().lower()
         if lowered in ("true", "yes", "1", "on"):

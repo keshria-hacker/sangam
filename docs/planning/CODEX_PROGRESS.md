@@ -6835,3 +6835,30 @@ Shape: 1,327 routes, 111 modules, 182 tables, Alembic 65,
 first-load 454,520 B gz. Counts 729/4/0; i18n held; flagged
 untouched; local only, no push. Full record: RESUME.md
 Phase 20 COMPLETE section.
+
+## Phase 21 P21-AUTO-AGENT (2026-12-14; branch `phase21/auto`, base `fd52bdd6`)
+
+Automation/agent unseen-states hunt, failing-first
+(`tests/test_p21_auto_agent.py`, 9 tests; 8 failed pre-fix).
+Fixed: planned dependent executed after its dependency failed
+(now honest not-run, transitive; siblings still run);
+`independent_calls` treated unknown/self/cyclic dependencies as
+independent during approval waits; chat provider loop reassembled
+tool results by call id, losing the first of a weaker model's
+duplicate-id calls (now by position); approval-tray preview leaked
+`x-api-key`/`auth`/`cookie`/`session_id` and in-string secrets
+(command/URL/userinfo) and a non-text decision reason crashed after
+the decision applied; durable approval rows could be
+re-transitioned (waking run erased approved+edit record, concurrent
+decisions flipped) — now atomic exactly-once, decide/ambient claim
+before waking (lost race = 409), live gate requires a real boolean;
+same automation could execute twice at once (run-now vs
+scheduler/trigger duplicated side effects) — single-process
+in-flight guard returns honest `already_running`; repair invented
+NaN/inf numbers from text; undo offered delete paths from
+dict/list/bool ids. Email still has NO send tool; AI drafts never
+auto-activate. Counts 729/4/0; i18n held; flagged untouched; local
+only, no push, not merged. Evidence: isolated new+P17–P20+
+deep-agent+batch10 112 passed; behaviour clusters+P3-3+P3-11+
+P3-72+P7-10+P3-29+P18-plan 229 passed; ruff new files clean.
+Record: `docs/planning/phase21/P21-AUTO-AGENT.md`.

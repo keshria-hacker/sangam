@@ -1097,6 +1097,12 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
                     trigger_id=trigger_id, user_id=trigger_user_id,
                     run_id=failed_run_id, status="error")
             raise
+        # P21-AUTO-AGENT: an already-running refusal is not a done
+        # run — surface it as the fire's failure, honestly.
+        if result.get("status") == "already_running":
+            raise RuntimeError(
+                str(result.get("error") or result.get("detail")
+                    or "Automation did not run."))
         run_id = str(result.get("run_id") or "")
         await notify_trigger_run_finished(
             trigger_id=trigger_id, user_id=trigger_user_id,

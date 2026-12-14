@@ -152,9 +152,15 @@ async def approve_always(approval_id: str,
             status_code=422,
             detail=f"Always-allow is not available for {row.tool!r}; "
                    "decide this one on its own.")
+    # P21-AUTO-AGENT: claim the durable row before waking the run
+    # (exactly-once); a lost race is a 409, not a silent overwrite.
+    if not await transition_approval_row(
+            db, approval_id, "approved",
+            "approved (always allow this tool)"):
+        raise HTTPException(
+            status_code=409,
+            detail="Approval already decided; decisions apply once")
     live = resolve_approval(approval_id, True, owner_id=user.id)
-    await transition_approval_row(db, approval_id, "approved",
-                                  "approved (always allow this tool)")
     perm = (await db.execute(
         select(ToolPermission).where(
             ToolPermission.user_id == user.id,
@@ -228,11 +234,14 @@ async def answer_questions(approval_id: str, payload: AnswerIn,
     if errors or answers is None:
         raise HTTPException(status_code=422, detail="; ".join(errors))
     instruction = answers_instruction(questions, answers)
+    if not await transition_approval_row(
+            db, approval_id, "approved",
+            json.dumps({"answers": answers})[:2000]):
+        raise HTTPException(
+            status_code=409,
+            detail="Approval already decided; decisions apply once")
     live = resolve_approval(approval_id, True, owner_id=user.id,
                             edited_instruction=instruction)
-    await transition_approval_row(
-        db, approval_id, "approved",
-        json.dumps({"answers": answers})[:2000])
     _publish_approvals_changed(user.id, approval_id)
     return {"ok": True, "id": approval_id, "status": "approved",
             "answers": answers, "live_run_woken": live}
