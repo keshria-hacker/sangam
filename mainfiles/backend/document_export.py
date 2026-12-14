@@ -1018,6 +1018,82 @@ def _image_bytes(src: str) -> bytes | None:
         return None
 
 
+def _image_natural_cm(raw: bytes) -> tuple[float, float] | None:  # noqa: PLR0911,PLR0912,PLR0915 — one branch per image format
+    """A picture's natural size in cm (pixels at its own DPI, 96
+    when the file carries none) — the coordinate space an
+    OpenDocument fo:clip is measured in, proven against
+    LibreOffice. None when the size cannot be read."""
+    import struct
+
+    def cm(px: int, dpi: float) -> float:
+        return px / dpi * 2.54 if dpi > 0 else px / 96 * 2.54
+
+    try:
+        if raw[:8] == b"\x89PNG\r\n\x1a\n":
+            width = height = None
+            dpi_x = dpi_y = 96.0
+            pos = 8
+            while pos + 8 <= len(raw):
+                length = struct.unpack(">I", raw[pos:pos + 4])[0]
+                kind = raw[pos + 4:pos + 8]
+                chunk = raw[pos + 8:pos + 8 + length]
+                if kind == b"IHDR" and len(chunk) >= 8:
+                    width, height = struct.unpack(">II", chunk[:8])
+                elif kind == b"pHYs" and len(chunk) >= 9 \
+                        and chunk[8] == 1:
+                    ppu_x, ppu_y = struct.unpack(">II", chunk[:8])
+                    if ppu_x and ppu_y:
+                        dpi_x, dpi_y = ppu_x * 0.0254, ppu_y * 0.0254
+                elif kind == b"IDAT":
+                    break
+                pos += 12 + length
+            if width and height:
+                return cm(width, dpi_x), cm(height, dpi_y)
+        elif raw[:2] == b"\xff\xd8":  # JPEG
+            dpi_x = dpi_y = 96.0
+            i = 2
+            while i + 9 < len(raw) and raw[i] == 0xFF:
+                marker = raw[i + 1]
+                length = int.from_bytes(raw[i + 2:i + 4], "big")
+                seg = raw[i + 4:i + 2 + length]
+                if marker == 0xE0 and seg[:5] == b"JFIF\x00" \
+                        and len(seg) >= 12 and seg[7] in (1, 2):
+                    dens_x = int.from_bytes(seg[8:10], "big")
+                    dens_y = int.from_bytes(seg[10:12], "big")
+                    factor = 1 if seg[7] == 1 else 2.54
+                    if dens_x and dens_y:
+                        dpi_x, dpi_y = dens_x * factor, dens_y * factor
+                elif marker in (0xC0, 0xC1, 0xC2) and len(seg) >= 5:
+                    height = int.from_bytes(seg[1:3], "big")
+                    width = int.from_bytes(seg[3:5], "big")
+                    if width and height:
+                        return cm(width, dpi_x), cm(height, dpi_y)
+                i += 2 + length
+        elif raw[:6] in (b"GIF87a", b"GIF89a") and len(raw) >= 10:
+            width, height = struct.unpack("<HH", raw[6:10])
+            if width and height:
+                return cm(width, 96), cm(height, 96)
+        elif raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+            kind = raw[12:16]
+            if kind == b"VP8X" and len(raw) >= 30:
+                width = int.from_bytes(raw[24:27], "little") + 1
+                height = int.from_bytes(raw[27:30], "little") + 1
+                return cm(width, 96), cm(height, 96)
+            if kind == b"VP8L" and len(raw) >= 25:
+                bits = int.from_bytes(raw[21:25], "little")
+                return (cm((bits & 0x3FFF) + 1, 96),
+                        cm(((bits >> 14) & 0x3FFF) + 1, 96))
+            if kind == b"VP8 " and len(raw) >= 30 \
+                    and raw[23:26] == b"\x9d\x01\x2a":
+                width = int.from_bytes(raw[26:28], "little") & 0x3FFF
+                height = int.from_bytes(raw[28:30], "little") & 0x3FFF
+                if width and height:
+                    return cm(width, 96), cm(height, 96)
+    except (struct.error, IndexError, OverflowError):
+        return None
+    return None
+
+
 def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:  # noqa: PLR0912,PLR0915 — one branch per block kind
     from pptx import Presentation
     from pptx.dml.color import RGBColor
@@ -1087,6 +1163,11 @@ def _deck_to_pptx(title: str, deck: dict) -> tuple[bytes, str]:  # noqa: PLR0912
                 try:
                     picture = slide.shapes.add_picture(
                         io.BytesIO(raw), x, y, w, h)
+                    if b.get("alt"):
+                        # Alt text for screen readers (P22-OFFICE).
+                        from .spreadsheet import xml_safe  # noqa: PLC0415
+                        picture._element.nvPicPr.cNvPr.set(
+                            "descr", xml_safe(b["alt"]))
                     crop = b.get("crop")
                     if crop:  # native PowerPoint crop (P14-OFFICE)
                         picture.crop_left = crop["l"]
@@ -2150,7 +2231,7 @@ class _OdpBuilder:
         self.styles: dict[str, str] = {}
         self.pictures: dict[str, tuple[bytes, str]] = {}
         self.skipped_pictures = 0
-        self.cropped = 0
+        self.uncropped = 0
 
     def _style(self, key: str, xml: str) -> str:
         if key not in self.styles:
@@ -2166,6 +2247,31 @@ class _OdpBuilder:
             '<style:style style:name="{name}" style:family="graphic">'
             '<style:graphic-properties draw:fill="none" '
             'draw:stroke="none"/></style:style>')
+
+    def picture_style(self, crop: dict | None, raw: bytes) -> str:
+        """Graphic style for a picture frame; a crop becomes the
+        native OpenDocument fo:clip (P22-OFFICE), measured in the
+        picture's natural size — the space LibreOffice reads it
+        in, proven by rendering a cropped quadrant picture. The
+        original pixels stay in the file, exactly like
+        PowerPoint's crop. A picture whose size cannot be read
+        keeps no clip and is counted for the export note."""
+        if not crop:
+            return self.frame_style()
+        natural = _image_natural_cm(raw)
+        if natural is None:
+            self.uncropped += 1
+            return self.frame_style()
+        nat_w, nat_h = natural
+        clip = (f"rect({crop['t'] * nat_h:.3f}cm, "
+                f"{crop['r'] * nat_w:.3f}cm, "
+                f"{crop['b'] * nat_h:.3f}cm, "
+                f"{crop['l'] * nat_w:.3f}cm)")
+        return self._style(
+            f"picture-{clip}",
+            '<style:style style:name="{name}" style:family="graphic">'
+            '<style:graphic-properties draw:fill="none" '
+            f'draw:stroke="none" fo:clip="{clip}"/></style:style>')
 
     def shape_style(self, fill: str) -> str:
         return self._style(
@@ -2237,10 +2343,11 @@ def _odp_note(builder: _OdpBuilder) -> str:
             f"{builder.skipped_pictures} linked picture(s) were not "
             "embedded - Sangam does not fetch remote pictures. Upload "
             "the picture to embed it.")
-    if builder.cropped:
+    if builder.uncropped:
         notes.append(
-            "Picture cropping is not carried into OpenDocument slides "
-            "yet — PowerPoint (.pptx) keeps it.")
+            f"Picture cropping could not be carried for "
+            f"{builder.uncropped} picture(s) whose size could not "
+            "be read — PowerPoint (.pptx) keeps it.")
     return " ".join(notes)
 
 
@@ -2336,8 +2443,6 @@ def _deck_to_odp(title: str, deck: dict) -> tuple[bytes, str]:
                 if raw is None:
                     builder.skipped_pictures += 1
                     continue
-                if block.get("crop"):
-                    builder.cropped += 1
                 mime = block["src"].split(";", 1)[0].removeprefix("data:")
                 ext = {"image/png": "png", "image/jpeg": "jpg",
                        "image/gif": "gif", "image/webp": "webp"}.get(
@@ -2345,13 +2450,19 @@ def _deck_to_odp(title: str, deck: dict) -> tuple[bytes, str]:
                 name = f"Pictures/pic{len(builder.pictures) + 1}.{ext}"
                 builder.pictures[name] = (raw, mime if "/" in mime
                                           else "image/png")
+                alt_xml = ""
+                if block.get("alt"):
+                    alt = esc(xml_safe(block["alt"]))
+                    alt_xml = (f"<svg:title>{alt}</svg:title>"
+                               f"<svg:desc>{alt}</svg:desc>")
                 frames.append(
-                    f'<draw:frame draw:style-name="{builder.frame_style()}" '
+                    '<draw:frame draw:style-name="'
+                    f'{builder.picture_style(block.get("crop"), raw)}" '
                     f'svg:x="{x:.2f}cm" svg:y="{y:.2f}cm" '
                     f'svg:width="{w:.2f}cm" svg:height="{h:.2f}cm">'
                     f'<draw:image xlink:href="{esc_attr(name)}" '
                     'xlink:type="simple" xlink:show="embed" '
-                    'xlink:actuate="onLoad"/></draw:frame>')
+                    f'xlink:actuate="onLoad"/>{alt_xml}</draw:frame>')
         pages.append(builder.page(f"Slide {index}", frames,
                                   slide_data["notes"]))
     return builder.finish(xml_safe(title), pages, bg), _odp_note(builder)

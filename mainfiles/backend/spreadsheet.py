@@ -1785,6 +1785,30 @@ _XLSX_FORMATS = {"currency": "₹#,##0.00", "number": "#,##0.00",
                  "percent": "0.00%", "date": "dd mmm yyyy"}
 
 
+def _chart_layout(wb: dict, sheet_idx: int, chart: dict,
+                  values: dict) -> dict:
+    """Which columns a chart plots, shared by the Excel and ODS
+    exporters so the two files can never draw different charts."""
+    data_info = chart_data(wb, sheet_idx, chart)
+    start, _, end = chart["range"].partition(":")
+    r1, c1 = parse_ref(start)
+    r2, c2 = parse_ref(end)
+    multi = data_info["multi"]
+    picked = chart.get("cols") if chart["kind"] != "pie" else None
+    if picked:
+        series_cols = picked
+    elif multi:
+        series_cols = list(range(c1 + 1,
+                                 min(c2, c1 + MAX_CHART_SERIES) + 1))
+    else:
+        series_cols = [c2]
+    return {"data": data_info, "r1": r1, "c1": c1, "r2": r2, "c2": c2,
+            "multi": multi, "picked": picked,
+            "series_cols": series_cols,
+            "heading": _chart_heading(values, r1, series_cols,
+                                      multi or bool(picked))}
+
+
 def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, print setup and charts in one pass
     from openpyxl import Workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
     from openpyxl.chart import BarChart, LineChart, PieChart, Reference  # noqa: PLC0415
@@ -1851,23 +1875,16 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
         # below the data so they never cover it. A multi chart exports
         # every series column with a legend; single/pie as before.
         for n, chart in enumerate(sheet["charts"]):
-            data_info = chart_data(wb, sheet_idx, chart)
+            layout = _chart_layout(wb, sheet_idx, chart,
+                                   values_all[sheet_idx])
+            data_info = layout["data"]
             if not data_info["labels"]:
                 continue
-            start, _, end = chart["range"].partition(":")
-            r1, c1 = parse_ref(start)
-            r2, c2 = parse_ref(end)
-            multi = data_info["multi"]
-            picked = chart.get("cols") if chart["kind"] != "pie" else None
-            if picked:
-                series_cols = picked
-            elif multi:
-                series_cols = list(range(
-                    c1 + 1, min(c2, c1 + MAX_CHART_SERIES) + 1))
-            else:
-                series_cols = [c2]
-            heading = _chart_heading(values_all[sheet_idx], r1,
-                                     series_cols, multi or bool(picked))
+            r1, c1, r2, c2 = (layout["r1"], layout["c1"],
+                              layout["r2"], layout["c2"])
+            multi, picked = layout["multi"], layout["picked"]
+            series_cols, heading = (layout["series_cols"],
+                                    layout["heading"])
             cls = {"bar": BarChart, "line": LineChart,
                    "pie": PieChart}[chart["kind"]]
             xl_chart = cls()
@@ -2192,7 +2209,131 @@ def _ods_cell(cell) -> tuple[str, str | None] | None:  # noqa: PLR0911 — one r
     return None
 
 
-def _ods_sheet(table, fallback_name: str) -> dict:
+# P22-OFFICE: reading back what the ODS exporter (and LibreOffice)
+# write — print ranges, database-range filters, embedded charts,
+# column widths and frozen panes, mirroring the XLSX import.
+_ODS_ADDR = r"(?:'(?:[^']|\\')+'|[^\s.:]+)\.\$?[A-Za-z]{1,3}\$?\d+"
+_ODS_RANGE_RE = re.compile(_ODS_ADDR + r"(?::" + _ODS_ADDR + r")?")
+_ODS_ONE_ADDR_RE = re.compile(
+    r"(?:'((?:[^']|\\')+)'|([^\s.:]+))\.(\$?[A-Za-z]{1,3}\$?\d+)")
+
+
+def _parse_ods_range(text: str) -> tuple[str, str, str] | None:
+    """``'Marks Sheet'.A1:'Marks Sheet'.C3`` -> (sheet, A1, C3)."""
+    found = _ODS_ONE_ADDR_RE.findall(text or "")
+    if not found:
+        return None
+    sheet = (found[0][0] or found[0][1]).replace("\\'", "'")
+    start = found[0][2].replace("$", "").upper()
+    end = found[-1][2].replace("$", "").upper()
+    if _clean_range(f"{start}:{end}") is None:
+        return None
+    return sheet, start, end
+
+
+def _ods_print_areas(table) -> list[str]:
+    areas = []
+    for token in _ODS_RANGE_RE.findall(
+            _ods_attr(table, "print-ranges")):
+        parsed = _parse_ods_range(token)
+        if parsed:
+            cleaned = _clean_range(f"{parsed[1]}:{parsed[2]}")
+            if cleaned and cleaned not in areas:
+                areas.append(cleaned)
+    return areas[:MAX_PRINT_AREAS]
+
+
+def _ods_column_widths(root) -> dict[str, int]:
+    """Automatic table-column styles -> width in px."""
+    widths = {}
+    for node in root.iter():
+        if _ods_local(node.tag) != "style" \
+                or _ods_attr(node, "family") != "table-column":
+            continue
+        for child in node:
+            raw = _ods_attr(child, "column-width")
+            match = re.fullmatch(r"([\d.]+)(cm|mm|in|pt)", raw or "")
+            if match:
+                factor = {"cm": 96 / 2.54, "mm": 96 / 25.4,
+                          "in": 96, "pt": 96 / 72}[match.group(2)]
+                widths[_ods_attr(node, "name")] = round(
+                    float(match.group(1)) * factor)
+    return widths
+
+
+def _chart_from_ods(content: bytes, number: int) -> dict | None:  # noqa: PLR0912 — one branch per malformed chart shape
+    """One embedded chart object -> a Sangam chart, best-effort like
+    the XLSX chart import: anything unparseable is skipped and the
+    data itself always imports."""
+    import xml.etree.ElementTree as ET  # noqa: PLC0415 — lazy
+
+    try:
+        root = ET.fromstring(content)
+    except Exception:  # noqa: BLE001 — one bad chart never sinks data
+        return None
+    chart_el = next((node for node in root.iter()
+                     if _ods_local(node.tag) == "chart"
+                     and _ods_attr(node, "class")), None)
+    if chart_el is None:
+        return None
+    kind = {"chart:bar": "bar", "chart:line": "line",
+            "chart:circle": "pie"}.get(_ods_attr(chart_el, "class"))
+    if kind is None:
+        return None
+    title = ""
+    for node in chart_el:
+        if _ods_local(node.tag) == "title":
+            title = "".join(node.itertext()).strip()
+    cats = None
+    for node in chart_el.iter():
+        if _ods_local(node.tag) == "categories":
+            cats = _parse_ods_range(
+                _ods_attr(node, "cell-range-address"))
+            break
+    parsed = []
+    for node in chart_el.iter():
+        if _ods_local(node.tag) != "series":
+            continue
+        values = _parse_ods_range(
+            _ods_attr(node, "values-cell-range-address"))
+        if values is None:
+            continue
+        label = _parse_ods_range(
+            _ods_attr(node, "label-cell-address"))
+        parsed.append((values, label))
+        if len(parsed) >= MAX_CHART_SERIES:
+            break
+    if not parsed:
+        return None
+    rows, cols = [], []
+    for values, label in parsed:
+        for ref in (values[1], values[2]):
+            rows.append(parse_ref(ref)[0])
+            cols.append(parse_ref(ref)[1])
+        if label and parse_ref(label[1])[0] == \
+                parse_ref(values[1])[0] - 1:
+            rows.append(parse_ref(label[1])[0])
+            cols.append(parse_ref(label[1])[1])
+    if cats:
+        for ref in (cats[1], cats[2]):
+            rows.append(parse_ref(ref)[0])
+            cols.append(parse_ref(ref)[1])
+    chart = {"id": f"chart{number}", "kind": kind,
+             "title": xml_safe(title)[:80],
+             "range": f"{make_ref(min(rows), min(cols))}:"
+                      f"{make_ref(max(rows), max(cols))}"}
+    if len(parsed) > 1 and kind != "pie":
+        chart["multi"] = True
+        series_cols = [parse_ref(v[1])[1] for v, _label in parsed]
+        if series_cols != list(range(min(cols) + 1,
+                                     min(cols) + 1 + len(series_cols))):
+            chart["cols"] = series_cols
+    return chart
+
+
+def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915 — cells, widths and charts in one pass
+               column_styles: dict | None = None,
+               chart_objects: dict | None = None) -> dict:
     """One ODS table -> one Sangam sheet, caps enforced honestly."""
     cells: dict[str, dict] = {}
     state = {"row_idx": 0, "row_count": 0, "col_count": 0}
@@ -2253,15 +2394,60 @@ def _ods_sheet(table, fallback_name: str) -> dict:
                 walk(child, depth + 1)
 
     walk(table)
+    # Column widths: an explicitly styled single column always
+    # counts; a repeated run is LibreOffice's padding to column
+    # 16384, so it only counts over the columns the data uses.
+    widths: dict[str, int] = {}
+    column_specs: list[tuple[str, int]] = []
+
+    def collect_columns(element, depth: int = 0) -> None:
+        if depth > 4:
+            return
+        for child in element:
+            local = _ods_local(child.tag)
+            if local == "table-column":
+                column_specs.append((
+                    _ods_attr(child, "style-name"),
+                    _ods_repeat(child, "number-columns-repeated")))
+            elif local in ("table-columns", "table-header-columns"):
+                collect_columns(child, depth + 1)
+
+    collect_columns(table)
+    position = 0
+    for style_name, repeat in column_specs:
+        px = (column_styles or {}).get(style_name)
+        for offset in range(min(repeat, MAX_COLS - position)):
+            col = position + offset + 1
+            if px and (repeat == 1 or col <= state["col_count"]):
+                widths[col_to_letters(col)] = px
+        position += repeat
+        if position >= MAX_COLS:
+            break
+    # Embedded chart objects anchored in this table.
+    charts = []
+    for node in table.iter():
+        if _ods_local(node.tag) != "object":
+            continue
+        href = _ods_attr(node, "href").removeprefix("./")
+        content = (chart_objects or {}).get(href)
+        if content is None:
+            continue
+        chart = _chart_from_ods(content, len(charts) + 1)
+        if chart is not None:
+            charts.append(chart)
+        if len(charts) >= MAX_CHARTS_PER_SHEET:
+            break
     sheet = _empty_sheet(_clean_sheet_name(
         _ods_attr(table, "name"), fallback_name))
-    sheet.update({"cells": cells,
+    sheet.update({"cells": cells, "col_widths": widths,
+                  "charts": charts,
+                  "print_areas": _ods_print_areas(table),
                   "rows": max(DEFAULT_ROWS, state["row_count"]),
                   "cols": max(DEFAULT_COLS, state["col_count"])})
     return sheet
 
 
-def import_ods(data: bytes) -> dict:
+def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter, freeze and charts in one pass
     """ODS (OpenDocument spreadsheet) bytes -> workbook (P20-OFFICE).
 
     Stdlib zip/XML only, same caps and honest refusals as XLSX
@@ -2277,6 +2463,8 @@ def import_ods(data: bytes) -> dict:
         raise SpreadsheetError(
             "That file is larger than 5 MB — split it and import again.")
     content = None
+    settings_content = None
+    chart_objects: dict[str, bytes] = {}
     too_big = False
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -2285,6 +2473,14 @@ def import_ods(data: bytes) -> dict:
                 info.file_size for info in infos) > MAX_XLSX_UNCOMPRESSED
             if not too_big and "content.xml" in archive.namelist():
                 content = archive.read("content.xml")
+                if "settings.xml" in archive.namelist():
+                    settings_content = archive.read("settings.xml")
+                # Embedded chart subdocuments ("Object 1/content.xml").
+                for info in infos:
+                    if info.filename.endswith("/content.xml") \
+                            and info.filename != "content.xml":
+                        chart_objects[info.filename.rsplit(
+                            "/", 1)[0]] = archive.read(info.filename)
     except Exception as exc:
         raise SpreadsheetError("That ODS file could not be read.") from exc
     if too_big:
@@ -2308,8 +2504,75 @@ def import_ods(data: bytes) -> dict:
         raise SpreadsheetError(
             f"That ODS file has more than {MAX_SHEETS} sheets — "
             "split it and import again.")
-    sheets = [_ods_sheet(table, f"Sheet{index + 1}")
+    column_styles = _ods_column_widths(root)
+    sheets = [_ods_sheet(table, f"Sheet{index + 1}",
+                         column_styles, chart_objects)
               for index, table in enumerate(tables)]
+    by_name = {sheet["name"].lower(): sheet for sheet in sheets}
+    # Saved filters: database ranges whose conditions all must
+    # match. An OR filter cannot be a Sangam filter (every
+    # condition must match), so it is left behind rather than
+    # approximated into hiding different rows; operators other
+    # than contains/equal are skipped the same way.
+    for node in container:
+        if _ods_local(node.tag) != "database-ranges":
+            continue
+        for range_el in node:
+            if _ods_local(range_el.tag) != "database-range":
+                continue
+            target = _parse_ods_range(
+                _ods_attr(range_el, "target-range-address"))
+            if target is None:
+                continue
+            sheet = by_name.get(target[0].lower())
+            if sheet is None or sheet.get("filter"):
+                continue
+            if any(_ods_local(n.tag) == "filter-or"
+                   for n in range_el.iter()):
+                continue
+            start_col = parse_ref(target[1])[1]
+            conditions = []
+            for cond in range_el.iter():
+                if _ods_local(cond.tag) != "filter-condition":
+                    continue
+                if _ods_attr(cond, "operator") not in (
+                        "contains", "=", "equal"):
+                    continue
+                try:
+                    field = int(_ods_attr(cond, "field-number"))
+                except ValueError:
+                    continue
+                conditions.append({
+                    "col": start_col + field,
+                    "text": _ods_attr(cond, "value")})
+            sheet["filter"] = _clean_filter(conditions)
+    # Frozen panes live in settings.xml view settings.
+    if settings_content:
+        try:
+            settings_root = ET.fromstring(settings_content)
+        except Exception:  # noqa: BLE001 — freeze is best-effort
+            settings_root = None
+        if settings_root is not None:
+            for entry in settings_root.iter():
+                if _ods_local(entry.tag) != "config-item-map-entry":
+                    continue
+                sheet = by_name.get(
+                    _ods_attr(entry, "name").lower())
+                if sheet is None:
+                    continue
+                items = {_ods_attr(item, "name"):
+                         (item.text or "").strip()
+                         for item in entry
+                         if _ods_local(item.tag) == "config-item"}
+                for mode_key, pos_key, field in (
+                        ("VerticalSplitMode", "VerticalSplitPosition",
+                         "freeze_rows"),
+                        ("HorizontalSplitMode",
+                         "HorizontalSplitPosition", "freeze_cols")):
+                    if items.get(mode_key) == "2":
+                        with contextlib.suppress(ValueError):
+                            sheet[field] = _clean_freeze(
+                                int(items.get(pos_key) or 0))
     return normalize_workbook({"sangam_sheet": 1, "sheets": sheets})
 
 
@@ -2343,9 +2606,11 @@ def import_sheet_file(filename: str, data: bytes) -> dict:
 # The other half of P20's ODS import: a Sangam workbook saves as a real
 # OpenDocument spreadsheet (LibreOffice's native format) with typed
 # cells, translated formulas plus their cached values, column widths,
-# a bold header row and frozen panes. Charts, filters and print areas
-# have no honest stdlib mapping yet, so the export note names them and
-# points at Excel, which carries them — never a silent drop.
+# a bold header row and frozen panes. P22-OFFICE carries the rest of
+# the sheet too: charts as embedded chart objects, the saved filter
+# as a database range, print areas as print ranges — the same shapes
+# LibreOffice writes. Only a chart that plots nothing is left out,
+# and the export note names it — never a silent drop.
 _ODS_DATA_STYLES = {
     "percent": ('<number:percentage-style style:name="Npct">'
                 '<number:number number:decimal-places="2" '
@@ -2476,6 +2741,186 @@ def _ods_cell_xml(raw: str, fmt: str, value: object,
             f"<text:p>{esc(xml_safe(display))}</text:p></table:table-cell>")
 
 
+# Calm categorical colours for ODS chart series/slices (paper-friendly,
+# no neon): the same family the in-app charts draw with.
+_ODS_CHART_COLOURS = ("#4f81bd", "#c0504d", "#9bbb59", "#8064a2",
+                      "#4bacc6", "#f79646", "#7f7f7f", "#b08d57")
+
+
+def _ods_address(sheet_name: str, ref: str) -> str:
+    """``'Marks Sheet'.B2`` — quote the sheet name when it needs it."""
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", sheet_name):
+        return f"{sheet_name}.{ref}"
+    return "'" + sheet_name.replace("'", "\\'") + f"'.{ref}"
+
+
+def _ods_range_address(sheet_name: str, start: str, end: str) -> str:
+    return (f"{_ods_address(sheet_name, start)}:"
+            f"{_ods_address(sheet_name, end)}")
+
+
+def _ods_chart_object(wb: dict, sheet_idx: int, chart: dict,  # noqa: PLR0912,PLR0915 — title, axes, series and cache in one pass
+                      values: dict) -> tuple[dict[str, str], str] | None:
+    """One chart as an embedded OpenDocument chart subdocument
+    (P22-OFFICE), or None when it plots nothing — the caller labels
+    that in the export note instead of embedding an empty chart.
+
+    Series/categories point at the real sheet cells, so editing the
+    numbers in LibreOffice redraws the chart, exactly as in Sangam
+    and in the Excel export. A cached local table carries the
+    plotted labels/values for readers that do not recalculate.
+    Returns (object parts, notify-on-update ranges)."""
+    from .odf import NS, esc, esc_attr  # noqa: PLC0415 — lazy
+
+    layout = _chart_layout(wb, sheet_idx, chart, values)
+    data = layout["data"]
+    if not data["labels"]:
+        return None
+    sheet_name = wb["sheets"][sheet_idx]["name"]
+    r1, c1, r2, c2 = (layout["r1"], layout["c1"],
+                      layout["r2"], layout["c2"])
+    series_cols, heading = layout["series_cols"], layout["heading"]
+    first_data_row = r1 + (1 if heading else 0)
+    kind = {"bar": "chart:bar", "line": "chart:line",
+            "pie": "chart:circle"}[chart["kind"]]
+
+    def addr(row: int, col: int) -> str:
+        return _ods_address(sheet_name, make_ref(row, col))
+
+    def rng(row_a: int, col_a: int, row_b: int, col_b: int) -> str:
+        return (f"{addr(row_a, col_a)}:{addr(row_b, col_b)}")
+
+    styles = [
+        '<style:style style:name="ch-title" style:family="chart">'
+        '<style:chart-properties chart:auto-position="true"/>'
+        '<style:text-properties fo:font-size="14pt" '
+        'fo:font-weight="bold"/></style:style>',
+        '<style:style style:name="ch-legend" style:family="chart">'
+        '<style:chart-properties chart:auto-position="true"/>'
+        '<style:text-properties fo:font-size="10pt"/></style:style>',
+        '<style:style style:name="ch-plot" style:family="chart">'
+        '<style:chart-properties chart:auto-position="true" '
+        'chart:auto-size="true" '
+        'chart:treat-empty-cells="leave-gap"/></style:style>',
+    ]
+    for i in range(max(len(series_cols), len(data["labels"]))):
+        colour = _ODS_CHART_COLOURS[i % len(_ODS_CHART_COLOURS)]
+        styles.append(
+            f'<style:style style:name="ch-s{i}" style:family="chart">'
+            '<style:graphic-properties draw:stroke="none" '
+            f'draw:fill-color="{colour}"/></style:style>')
+    title_xml = ""
+    if data["title"]:
+        title_xml = ('<chart:title chart:style-name="ch-title">'
+                     f"<text:p>{esc(xml_safe(data['title']))}</text:p>"
+                     "</chart:title>")
+    legend_xml = ""
+    if layout["multi"] or chart["kind"] == "pie":
+        position = "end" if chart["kind"] == "pie" else "bottom"
+        legend_xml = (f'<chart:legend chart:legend-position="{position}" '
+                      'chart:style-name="ch-legend"/>')
+    has_labels_col = c2 > c1
+    labels_kind = ("both" if heading and has_labels_col else
+                   "row" if heading else
+                   "column" if has_labels_col else "none")
+    axes = ""
+    if has_labels_col:
+        axes += ('<chart:axis chart:dimension="x" '
+                 'chart:name="primary-x"><chart:categories '
+                 f'table:cell-range-address="'
+                 f'{esc_attr(rng(first_data_row, c1, r2, c1))}"/>'
+                 "</chart:axis>")
+    if chart["kind"] != "pie":
+        axes += ('<chart:axis chart:dimension="y" '
+                 'chart:name="primary-y">'
+                 '<chart:grid chart:class="major"/></chart:axis>')
+    series_xml = []
+    notify = []
+    if has_labels_col:
+        notify.append(rng(first_data_row, c1, r2, c1))
+    for i, col in enumerate(series_cols):
+        label_attr = ""
+        if heading:
+            label_attr = (' chart:label-cell-address="'
+                          + esc_attr(rng(r1, col, r1, col)) + '"')
+            notify.append(rng(r1, col, r1, col))
+        values_range = rng(first_data_row, col, r2, col)
+        notify.append(values_range)
+        if chart["kind"] == "pie":
+            points = "".join(
+                f'<chart:data-point chart:style-name="ch-s{j}"/>'
+                for j in range(len(data["labels"])))
+        else:
+            points = (f'<chart:data-point chart:repeated="'
+                      f'{len(data["labels"])}"/>')
+        series_xml.append(
+            f'<chart:series chart:style-name="ch-s{i}" '
+            f'chart:values-cell-range-address="'
+            f'{esc_attr(values_range)}"{label_attr} '
+            f'chart:class="{kind}">{points}</chart:series>')
+    # Cached local table: heading row (when there is one) + one row
+    # per plotted label, values as plotted (gaps stay empty cells).
+    local_rows = []
+    if heading:
+        head = ["<table:table-cell><text:p/></table:table-cell>"]
+        head += ['<table:table-cell office:value-type="string">'
+                 f"<text:p>{esc(xml_safe(name))}</text:p>"
+                 "</table:table-cell>"
+                 for name in (s["name"] for s in data["series"])]
+        local_rows.append("<table:table-row>" + "".join(head)
+                          + "</table:table-row>")
+    for row_idx, label in enumerate(data["labels"]):
+        cells = ['<table:table-cell office:value-type="string">'
+                 f"<text:p>{esc(xml_safe(label))}</text:p>"
+                 "</table:table-cell>"]
+        for series in data["series"]:
+            value = series["values"][row_idx]
+            if value is None:
+                cells.append("<table:table-cell/>")
+            else:
+                cells.append(
+                    '<table:table-cell office:value-type="float" '
+                    f'office:value="{value!r}"><text:p>'
+                    f"{esc(format_value(value, 'general'))}</text:p>"
+                    "</table:table-cell>")
+        local_rows.append("<table:table-row>" + "".join(cells)
+                          + "</table:table-row>")
+    content_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<office:document-content {NS} office:version="1.2">'
+        "<office:automatic-styles>" + "".join(styles)
+        + "</office:automatic-styles>"
+        "<office:body><office:chart>"
+        '<chart:chart svg:width="15cm" svg:height="7.5cm" '
+        'xlink:href=".." xlink:type="simple" '
+        f'chart:class="{kind}">'
+        + title_xml + legend_xml
+        + '<chart:plot-area chart:style-name="ch-plot" '
+        f'table:cell-range-address="'
+        f'{esc_attr(rng(r1, c1, r2, c2))}" '
+        f'chart:data-source-has-labels="{labels_kind}" '
+        'svg:x="0.3cm" svg:y="1.2cm" svg:width="14.4cm" '
+        'svg:height="5.8cm">'
+        + axes + "".join(series_xml)
+        + "</chart:plot-area>"
+        '<table:table table:name="local-table">'
+        + "".join(local_rows)
+        + "</table:table></chart:chart>"
+        "</office:chart></office:body></office:document-content>")
+    styles_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<office:document-styles {NS} office:version="1.2">'
+        "<office:styles/></office:document-styles>")
+    meta_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<office:document-meta {NS} office:version="1.2">'
+        "<office:meta><meta:generator>Sangam</meta:generator>"
+        "</office:meta></office:document-meta>")
+    parts = {"content.xml": content_xml, "styles.xml": styles_xml,
+             "meta.xml": meta_xml}
+    return parts, " ".join(notify)
+
+
 def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912,PLR0915 — styles, tables, freeze and note in one pass
     """Workbook -> (ODS bytes, honest note about anything not carried)."""
     from .odf import NS, esc_attr, package  # noqa: PLC0415 — lazy
@@ -2508,14 +2953,15 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
 
     tables: list[str] = []
     settings: list[str] = []
-    missing: set[str] = set()
+    database_ranges: list[str] = []
+    objects: dict[str, dict[str, str]] = {}
+    empty_charts = 0
+    # Graphic style for chart frames, defined once.
+    style_xml.append(
+        '<style:style style:name="gr-chart" style:family="graphic">'
+        '<style:graphic-properties draw:fill="none" '
+        'draw:stroke="none"/></style:style>')
     for sheet_idx, sheet in enumerate(wb["sheets"]):
-        if sheet.get("charts"):
-            missing.add("charts")
-        if sheet.get("filter"):
-            missing.add("filters")
-        if sheet.get("print_areas"):
-            missing.add("print areas")
         columns = []
         for letters in sorted(sheet["col_widths"],
                               key=letters_to_col):
@@ -2546,14 +2992,33 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                 values_all[sheet_idx].get(ref),
                 cell_style(fmt, row == 1))
             by_row.setdefault(row, []).append((col, xml))
+        sheet_values = values_all[sheet_idx]
+
+        def hidden_attr(row: int, sheet=sheet,
+                        sheet_values=sheet_values) -> str:
+            # Rows the saved filter hides in the grid/print stay
+            # hidden on open (header row 1 always shows).
+            if row > 1 and sheet.get("filter") and \
+                    row_hidden_by_filter(sheet, sheet_values, row):
+                return ' table:visibility="filter"'
+            return ""
+
         rows_xml: list[str] = []
         previous = 0
         for row in sorted(by_row):
             if row - previous > 1:
-                rows_xml.append(
-                    '<table:table-row table:number-rows-repeated="'
-                    f'{row - previous - 1}"><table:table-cell/>'
-                    "</table:table-row>")
+                if sheet.get("filter"):
+                    # Empty rows in the filtered range hide too;
+                    # emit them one by one so each can say so.
+                    for gap_row in range(previous + 1, row):
+                        rows_xml.append(
+                            f"<table:table-row{hidden_attr(gap_row)}>"
+                            "<table:table-cell/></table:table-row>")
+                else:
+                    rows_xml.append(
+                        '<table:table-row table:number-rows-repeated="'
+                        f'{row - previous - 1}"><table:table-cell/>'
+                        "</table:table-row>")
             cells_xml: list[str] = []
             last_col = 0
             for col, xml in sorted(by_row[row]):
@@ -2564,15 +3029,78 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                         f'{col - last_col - 1}"/>')
                 cells_xml.append(xml)
                 last_col = col
-            rows_xml.append("<table:table-row>" + "".join(cells_xml)
-                            + "</table:table-row>")
+            rows_xml.append(f"<table:table-row{hidden_attr(row)}>"
+                            + "".join(cells_xml) + "</table:table-row>")
             previous = row
         if not rows_xml:
             rows_xml.append(
                 "<table:table-row><table:table-cell/></table:table-row>")
+            previous = 1
+        max_row = max((parse_ref(r)[0] for r in sheet["cells"]),
+                      default=1)
+        max_col = max((parse_ref(r)[1] for r in sheet["cells"]),
+                      default=1)
+        # Charts anchor below the data (the Excel export's layout),
+        # each an embedded chart object over the same cells.
+        for n, chart in enumerate(sheet["charts"]):
+            built = _ods_chart_object(wb, sheet_idx, chart,
+                                      values_all[sheet_idx])
+            if built is None:
+                empty_charts += 1
+                continue
+            parts, notify = built
+            directory = f"Object {len(objects) + 1}"
+            objects[directory] = parts
+            anchor = max_row + 2 + n * 16
+            if anchor - previous > 1:
+                rows_xml.append(
+                    '<table:table-row table:number-rows-repeated="'
+                    f'{anchor - previous - 1}"><table:table-cell/>'
+                    "</table:table-row>")
+            rows_xml.append(
+                "<table:table-row><table:table-cell>"
+                f'<draw:frame draw:name="'
+                f'{esc_attr(xml_safe(chart["title"] or chart["id"]))}" '
+                'draw:style-name="gr-chart" svg:x="0cm" svg:y="0cm" '
+                'svg:width="15cm" svg:height="7.5cm">'
+                f'<draw:object draw:notify-on-update-of-ranges="'
+                f'{esc_attr(notify)}" '
+                f'xlink:href="./{directory}" xlink:type="simple" '
+                'xlink:show="embed" xlink:actuate="onLoad"/>'
+                "</draw:frame></table:table-cell></table:table-row>")
+            previous = anchor
+        print_attr = ""
+        if sheet.get("print_areas"):
+            ranges = " ".join(
+                _ods_range_address(sheet["name"],
+                                   *area.partition(":")[::2])
+                for area in sheet["print_areas"])
+            print_attr = f' table:print-ranges="{esc_attr(ranges)}"'
         tables.append(
-            f'<table:table table:name="{esc_attr(sheet["name"])}">'
+            f'<table:table table:name="{esc_attr(sheet["name"])}"'
+            f"{print_attr}>"
             + column_xml + "".join(rows_xml) + "</table:table>")
+        if sheet.get("filter"):
+            # The saved filter as a database range over the used
+            # cells: filter buttons on, every condition must match
+            # (contains, like the grid and the Excel auto-filter).
+            conditions = "".join(
+                '<table:filter-condition '
+                f'table:field-number="{cond["col"] - 1}" '
+                'table:operator="contains" '
+                f'table:value="{esc_attr(xml_safe(cond["text"]))}"/>'
+                for cond in sheet["filter"])
+            target = _ods_range_address(
+                sheet["name"], "A1", make_ref(max_row, max_col))
+            database_ranges.append(
+                '<table:database-range '
+                f'table:name="__Anonymous_Sheet_DB__{sheet_idx}" '
+                f'table:target-range-address="{esc_attr(target)}" '
+                'table:display-filter-buttons="true">'
+                "<table:filter><table:filter-and>"
+                + conditions
+                + "</table:filter-and></table:filter>"
+                "</table:database-range>")
         freeze_rows, freeze_cols = sheet["freeze_rows"], sheet["freeze_cols"]
         if freeze_rows or freeze_cols:
             settings.append(
@@ -2598,7 +3126,16 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
         f'<office:document-content {NS} office:version="1.2">'
         "<office:automatic-styles>" + data_styles + "".join(style_xml)
         + "</office:automatic-styles>"
-        "<office:body><office:spreadsheet>" + "".join(tables)
+        "<office:body><office:spreadsheet>"
+        # Sangam's filter/formula matching is literal text, so the
+        # file says wildcards/regex are off — a filter for "a*b"
+        # must not become a pattern in LibreOffice.
+        '<table:calculation-settings table:case-sensitive="false" '
+        'table:use-regular-expressions="false" '
+        'table:use-wildcards="false"/>'
+        + "".join(tables)
+        + ("<table:database-ranges>" + "".join(database_ranges)
+           + "</table:database-ranges>" if database_ranges else "")
         + "</office:spreadsheet></office:body></office:document-content>")
     styles_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -2621,10 +3158,11 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             "</config:config-item-set>"
             "</office:settings></office:document-settings>")
     note = ""
-    if missing:
-        note = ("This ODS file does not carry "
-                + ", ".join(sorted(missing))
-                + " yet — export as Excel (.xlsx) to keep them.")
+    if empty_charts:
+        note = (f"{empty_charts} chart(s) plot no numbers yet, so "
+                "they were not carried into this ODS file — add "
+                "numbers to the chart's cells and export again.")
     return package("ods", content_xml, styles_xml,
                    xml_safe(title or wb["sheets"][0]["name"]),
-                   settings_xml=settings_xml), note
+                   settings_xml=settings_xml,
+                   objects=objects or None), note

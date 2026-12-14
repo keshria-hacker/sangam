@@ -163,8 +163,12 @@ def test_ods_export_labels_what_it_does_not_carry():
                     "filter": [{"col": 1, "text": "x"}],
                     "print_areas": ["A1:B3"]}]})
     out = export_document("S", content, "sheet", "ods")
+    # P22-OFFICE carries filter + print areas; this chart plots no
+    # numbers, so it alone is labelled in the note.
+    body = _members(out.data)["content.xml"].decode()
+    assert "table:print-ranges=" in body
+    assert "<table:database-ranges>" in body
     assert "chart" in out.note.lower()
-    assert "Excel" in out.note  # points at the format that keeps them
 
 
 def test_ods_from_plain_rows_and_odt_from_sheet(tmp_path):
