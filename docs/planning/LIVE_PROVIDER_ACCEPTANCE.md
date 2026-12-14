@@ -19,7 +19,9 @@ step) records an `accepted` / `rejected` outcome in
    fixtures cannot: a real provider answering, and accepting or rejecting
    a real parameter value.
 3. Verified the provider registry (`mainfiles/backend/providers/__init__.py`
-   + `registry.py`, 11 providers) and the canonical env-key names, and
+   + `registry.py`, 11 providers at audit time; 12 since the Phase 8
+   `azure` provider joined the registry and the live matrix) and the
+   canonical env-key names, and
    checked — names only, values never read, stored, or logged — which keys
    are present in this environment.
 4. Grounded every probe model in the codebase (curated catalog
@@ -60,6 +62,7 @@ the registry.
 | deepseek | hosted | `DEEPSEEK_API_KEY` | BLOCKED — no key |
 | mistral | hosted | `MISTRAL_API_KEY` | BLOCKED — no key |
 | gemini | hosted | `GEMINI_API_KEY` | BLOCKED — no key |
+| azure | hosted | `AZURE_OPENAI_API_KEY` | BLOCKED — no key/endpoint; deployments are operator-named, so catalog/tool probes need a `SANGAM_LIVE_MODEL_AZURE` override |
 | ollama | local | none | BLOCKED — no local server |
 | gateway (Smart Gateway) | local | `GATEWAY_API_KEY` | BLOCKED — no local server |
 
@@ -103,8 +106,9 @@ Dec 3 probes (5 live checks skipped in the default run).
   with reasoning off (the only effort for which `deepseek_sampling`
   forwards them), OpenRouter top-p/top-k/penalties via the
   `SANGAM_LIVE_MODEL_OPENROUTER` override, Ollama top-p/top-k/
-  repeat_penalty via `SANGAM_LIVE_MODEL_OLLAMA`. Anthropic, Gemini,
-  NVIDIA, Together and Gateway advertise no sampling fields, so the
+  repeat_penalty/seed (seed added P8-MISC-1) via
+  `SANGAM_LIVE_MODEL_OLLAMA`. Anthropic, Gemini, NVIDIA, Together,
+  Azure and Gateway advertise no sampling fields, so the
   probe records `not-applicable` for them and continues to the next
   provider (it does not abort the loop the way a `skipTest` would).
   The probe map is grounded by self-tests against the capability
@@ -207,7 +211,8 @@ and `test_tool_probe_map_matches_app_tool_mapping`):
 | deepseek | `deepseek-chat` | `deepseek-v4-pro` (high) | `deepseek-v4-pro` (top-p, penalties; effort off) | `deepseek-chat` |
 | mistral | `mistral-large` | `mistral-large` (medium) | `mistral-large` (all four fields) | — (app maps Mistral chat `tools=False`) |
 | gemini | `gemini-2-5-flash` | `gemini-4-hydrogen` (medium) | — (no sampling fields) | `gemini-2-5-flash` |
-| ollama | catalog-only (`SANGAM_LIVE_MODEL_OLLAMA` override) | — | same override (top-p, top-k, repeat_penalty) | same override |
+| azure | catalog-only (`SANGAM_LIVE_MODEL_AZURE` override; deployment names are operator-chosen) | — | — (no sampling fields) | same override |
+| ollama | catalog-only (`SANGAM_LIVE_MODEL_OLLAMA` override) | — | same override (top-p, top-k, repeat_penalty, seed) | same override |
 | gateway | catalog-only (`SANGAM_LIVE_MODEL_GATEWAY` override) | — | — (no sampling fields) | same override |
 
 ## Manual live checks (SG-0054 only; SG-0042/SG-0045 app-path steps below)
