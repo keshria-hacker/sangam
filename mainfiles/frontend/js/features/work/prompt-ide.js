@@ -306,23 +306,26 @@ export async function renderPromptIdeTab(bodyEl) {
       const runs = data.runs || [];
       historyEl.innerHTML = runs.length ? runs.map((run) => `
         <div class="hub-card" data-id="${escapeHtml(run.id)}">
-          <p><strong>${escapeHtml((run.prompt || '').slice(0, 80))}</strong></p>
+          <p><strong>${escapeHtml((run.prompt || '').slice(0, 80))}${(run.prompt || '').length > 80 ? '…' : ''}</strong></p>
           <p class="cmp-muted">${escapeHtml((run.models || []).join(', '))} · ${escapeHtml(run.created_at || '')}</p>
-          <button class="btn-secondary btn-sm" type="button" data-pi-reopen="${escapeHtml(run.id)}">Reopen</button>
+          <button class="btn-secondary btn-sm" type="button" data-pi-reopen="${escapeHtml(run.id)}" aria-label="Reopen saved run: ${escapeHtml((run.prompt || '').slice(0, 80))}">Reopen</button>
         </div>`).join('') : '<p class="cmp-muted">No saved runs yet.</p>';
       historyEl.querySelectorAll('[data-pi-reopen]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           try {
             const run = await (await apiGet(`/prompt-ide/runs/${btn.dataset.piReopen}`)).json();
             renderResults(run);
-            statusEl.textContent = `Reopened run ${run.id}.`;
+            statusEl.textContent = 'Saved run reopened.';
           } catch (err) {
             showToast({ type: 'error', title: `Could not reopen run: ${err?.message || String(err)}` });
           }
         });
       });
     } catch {
-      historyEl.innerHTML = '<p class="cmp-muted">Could not load saved runs.</p>';
+      historyEl.innerHTML = '<p class="cmp-muted" role="alert">Could not load saved runs.</p>'
+        + '<button class="btn-secondary btn-sm" type="button" data-pi-history-retry>Try again</button>';
+      historyEl.querySelector('[data-pi-history-retry]')
+        ?.addEventListener('click', loadHistory);
     }
   }
 
@@ -339,7 +342,10 @@ export async function renderPromptIdeTab(bodyEl) {
           ${e.note ? `<p><em>Note: ${escapeHtml(e.note)}</em></p>` : ''}
         </div>`).join('') : '<p class="cmp-muted">No traces match this filter yet.</p>';
     } catch {
-      datasetEl.innerHTML = '<p class="cmp-muted">Could not load the dataset.</p>';
+      datasetEl.innerHTML = '<p class="cmp-muted" role="alert">Could not load the dataset.</p>'
+        + '<button class="btn-secondary btn-sm" type="button" data-pi-dataset-retry>Try again</button>';
+      datasetEl.querySelector('[data-pi-dataset-retry]')
+        ?.addEventListener('click', loadDataset);
     }
   }
 

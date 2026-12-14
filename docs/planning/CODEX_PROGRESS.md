@@ -6466,3 +6466,22 @@ guardrails + P9/P10 agent-live + P18 140 passed + 1 exact-shape
 pin, re-proven 15 passed; ruff clean on new test file.
 Leftover: workflow idempotency check-then-insert (resume-scope
 keys deliberately reused); live legs unexercised.
+## Phase 18 P18-UI11 — UI round 11 (2026-12-14, branch phase18/ui11, base a9fcd035)
+
+Unseen-states audit (long/many/narrow/dark/high-contrast/keyboard).
+P1: input focus ring restored (outline:none outranked global
+:focus-visible), forced-colours focus+selected outlines, gallery
+hover-only actions + click-only image fixed, focus timer per-second
+aria-live removed, learnings native prompts replaced with inline
+form + per-list error/retry. P2: silent caps say showing N of M
+(life/mindmap/domain/outline/run steps/pinned/gallery), split-bill
+unread lines named, QR blank download refused + canvas named, copy
+feedback, plain password strength, PDF irrelevant fields disabled,
+habits/teach/prompt-ide status+alert+retry, plain generic errors in
+shared http, toast pause on hover/focus, life/habit delete confirm,
+plan approve disabled-with-reason, per-item button names, quiz
+correct/not-correct words. Pins test_p18_ui11 8; isolated neighbours
+74 passed; modules 155/155; slop 0 FAIL/1 WARN; Chromium probe
+(scratch DB) 19/19, 0 page errors; first-load 453,332 B gz
+(<455,000). Counts 729/4/0; i18n held; flagged untouched; local
+only, coordinator merges.

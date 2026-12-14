@@ -518,6 +518,14 @@ async function renderCodeAgentView(bodyEl) {
     const syncLabel = () => {
       approveBtn.textContent = isChanged()
         ? 'Approve with changes and build' : 'Approve and build';
+      // P18-UI11: approving with every step skipped (or a step
+      // emptied) only earned a server error. Say why up front.
+      const allSkipped = rows.every(({ skip }) => skip.checked);
+      const emptyStep = rows.some(({ text, skip }) => !skip.checked && !text.value.trim());
+      approveBtn.disabled = allSkipped || emptyStep;
+      status.textContent = allSkipped
+        ? 'Every step is skipped — unskip at least one, or reject the plan.'
+        : emptyStep ? 'A step is empty — write it or skip it.' : '';
     };
     card.addEventListener('input', syncLabel);
     card.addEventListener('change', syncLabel);

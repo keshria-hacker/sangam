@@ -737,11 +737,26 @@ function setTeachPanel(bodyEl, view, html) {
   mindBtn?.setAttribute('aria-pressed', String(view === 'mindmap'));
 }
 
-function teachError(bodyEl, view, message) {
+const TEACH_NAMES = {
+  domain: 'the domain view', mindmap: 'the mind map', tour: 'the guided tour',
+  review: 'the graph review', diagnosis: 'the architecture diagnosis',
+};
+
+function teachError(bodyEl, view, message, retry) {
   const panel = bodyEl.querySelector('#knTeachPanel');
   panel.classList.remove('hidden');
   knowledgeStates.get(bodyEl).teachView = view;
-  panel.innerHTML = `<h4>Could not load ${escapeHtml(view)}</h4><p class="settings-hint">${escapeHtml(message)}</p>`;
+  // P18-UI11: plain name, announced, and a way to try again — the
+  // raw view key ("mindmap") with no retry was the whole error state.
+  panel.innerHTML = `<h4>Could not load ${escapeHtml(TEACH_NAMES[view] || view)}</h4>`
+    + `<p class="settings-hint" role="alert">${escapeHtml(message)}</p>`
+    + (retry ? '<button type="button" class="btn-secondary btn-sm" data-kn-teach-retry>Try again</button>' : '');
+  if (retry) {
+    panel.querySelector('[data-kn-teach-retry]')?.addEventListener('click', () => {
+      knowledgeStates.get(bodyEl).teachView = null;
+      retry(bodyEl);
+    });
+  }
 }
 
 async function showDomainView(bodyEl) {
@@ -749,17 +764,19 @@ async function showDomainView(bodyEl) {
   if (state.teachView === 'domain') { setTeachPanel(bodyEl, 'domain', ''); return; }
   const panel = bodyEl.querySelector('#knTeachPanel');
   panel.classList.remove('hidden');
-  panel.innerHTML = '<p class="settings-hint">Loading domain view…</p>';
+  panel.innerHTML = '<p class="settings-hint" role="status">Loading domain view…</p>';
   try {
     const data = await (await apiFetch('/code-graph/domains')).json();
     const cols = (data.view?.columns || []).map((col) => {
       const d = col.domain || {};
-      const nodes = (col.nodes || []).slice(0, 20);
+      const allNodes = col.nodes || [];
+      const nodes = allNodes.slice(0, 20);
       return `<div class="kn-domain-col">
         <h4>${escapeHtml(d.label || d.id || '')}${d.label_source ? ` <small class="settings-hint">(${escapeHtml(d.label_source)} label)</small>` : ''}</h4>
         <p class="settings-hint">${escapeHtml(String(d.node_count ?? nodes.length))} nodes · ${escapeHtml(String(d.edge_count ?? 0))} internal edges · snapshot ${escapeHtml(String(d.snapshot || ''))}</p>
-        <details><summary>Supporting nodes (${escapeHtml(String(nodes.length))})</summary>
+        <details><summary>Supporting nodes (${escapeHtml(String(allNodes.length))})</summary>
           <ul>${nodes.map((n) => `<li><code>${escapeHtml(n)}</code></li>`).join('')}</ul>
+          ${allNodes.length > nodes.length ? `<p class="settings-hint">Showing the first ${nodes.length} of ${allNodes.length}.</p>` : ''}
         </details>
       </div>`;
     }).join('');
@@ -769,7 +786,7 @@ async function showDomainView(bodyEl) {
       <div class="kn-domain-row">${cols || '<p class="settings-hint">No domains yet — build the code graph first.</p>'}</div>
       ${cross ? `<h5>Across domains</h5><ul>${cross}</ul>` : ''}`);
   } catch (err) {
-    teachError(bodyEl, 'domain', err.message);
+    teachError(bodyEl, 'domain', err.message, showDomainView);
   }
 }
 
@@ -778,7 +795,7 @@ async function showMindMap(bodyEl) {
   if (state.teachView === 'mindmap') { setTeachPanel(bodyEl, 'mindmap', ''); return; }
   const panel = bodyEl.querySelector('#knTeachPanel');
   panel.classList.remove('hidden');
-  panel.innerHTML = '<p class="settings-hint">Loading mind map…</p>';
+  panel.innerHTML = '<p class="settings-hint" role="status">Loading mind map…</p>';
   try {
     const data = await (await apiFetch(`/knowledge/graph/mind-map?include_code=${state.includeCode}&max_nodes=200`)).json();
     const byId = new Map((data.nodes || []).map((n) => [n.id, n]));
@@ -796,9 +813,10 @@ async function showMindMap(bodyEl) {
     }).join('');
     setTeachPanel(bodyEl, 'mindmap', `<h4>Mind map — read-only concept graph</h4>
       <p class="settings-hint">${escapeHtml(String(data.stats?.concepts ?? 0))} concepts · ${escapeHtml(String(data.stats?.relationships ?? 0))} relationships. This view never edits the graph.</p>
-      <ul class="kn-mindmap">${items || '<li>No concepts yet — save memories or upload documents.</li>'}</ul>`);
+      <ul class="kn-mindmap">${items || '<li>No concepts yet — save memories or upload documents.</li>'}</ul>
+      ${(data.nodes || []).length > 60 ? `<p class="settings-hint">Showing the first 60 of ${(data.nodes || []).length} concepts.</p>` : ''}`);
   } catch (err) {
-    teachError(bodyEl, 'mindmap', err.message);
+    teachError(bodyEl, 'mindmap', err.message, showMindMap);
   }
 }
 
@@ -806,7 +824,7 @@ async function generateTour(bodyEl) {
   const panel = bodyEl.querySelector('#knTeachPanel');
   panel.classList.remove('hidden');
   knowledgeStates.get(bodyEl).teachView = 'tour';
-  panel.innerHTML = '<p class="settings-hint">Generating guided tour…</p>';
+  panel.innerHTML = '<p class="settings-hint" role="status">Generating guided tour…</p>';
   try {
     const tour = await (await apiFetch('/code-graph/tour', {
       method: 'POST',
@@ -831,7 +849,7 @@ async function generateTour(bodyEl) {
       import('../tabs/tabs.js').then(({ openToolTab }) => openToolTab('library')).catch(() => {});
     });
   } catch (err) {
-    teachError(bodyEl, 'tour', err.message);
+    teachError(bodyEl, 'tour', err.message, generateTour);
   }
 }
 
@@ -839,7 +857,7 @@ async function runGraphReview(bodyEl) {
   const panel = bodyEl.querySelector('#knTeachPanel');
   panel.classList.remove('hidden');
   knowledgeStates.get(bodyEl).teachView = 'review';
-  panel.innerHTML = '<p class="settings-hint">Reviewing graph…</p>';
+  panel.innerHTML = '<p class="settings-hint" role="status">Reviewing graph…</p>';
   try {
     const report = await (await apiFetch('/code-graph/review')).json();
     const findings = (report.findings || []).map((f) => `<li>
@@ -853,7 +871,7 @@ async function runGraphReview(bodyEl) {
       ${findings ? `<ul class="kn-review">${findings}</ul>` : '<p>No findings — the graph is internally consistent.</p>'}
       ${gaps ? `<h5>Gaps (checked, not proven)</h5><ul>${gaps}</ul>` : ''}`;
   } catch (err) {
-    teachError(bodyEl, 'review', err.message);
+    teachError(bodyEl, 'review', err.message, runGraphReview);
   }
 }
 
@@ -866,7 +884,7 @@ async function runArchitectureDiagnosis(bodyEl) {
   const panel = bodyEl.querySelector('#knTeachPanel');
   panel.classList.remove('hidden');
   knowledgeStates.get(bodyEl).teachView = 'diagnosis';
-  panel.innerHTML = '<p class="settings-hint">Diagnosing architecture…</p>';
+  panel.innerHTML = '<p class="settings-hint" role="status">Diagnosing architecture…</p>';
   try {
     const report = await (await apiFetch('/code-graph/diagnosis')).json();
     const sum = report.summary || {};
@@ -892,7 +910,7 @@ async function runArchitectureDiagnosis(bodyEl) {
       <p class="settings-hint">${escapeHtml(String(sum.files ?? 0))} files · ${escapeHtml(String(sum.symbols ?? 0))} symbols · layers ${escapeHtml((report.layer_breaks?.layers || []).join(' > '))} · ${escapeHtml(report.limitations?.note || '')}</p>
       <ul class="kn-review">${cycles}${breaks}${hotspots}${pairs || '<li>No coupling found in the resolved graph.</li>'}</ul>`;
   } catch (err) {
-    teachError(bodyEl, 'diagnosis', err.message);
+    teachError(bodyEl, 'diagnosis', err.message, runArchitectureDiagnosis);
   }
 }
 
@@ -2274,6 +2292,7 @@ function wirePageIngestion(bodyEl) {
           ${warnings}
           ${entries ? `<ul class="kn-extract-outline">${entries}</ul>` : ''}
           ${outline ? `<ul class="kn-extract-outline">${outline}</ul>` : ''}
+          ${(data.headings || []).length > 30 ? `<p class="settings-hint">Outline shows the first 30 of ${(data.headings || []).length} headings. The full text below has everything.</p>` : ''}
           <p class="kn-extract-text"></p>
           <div class="kn-extract-actions">
             <button type="button" class="btn-secondary" id="knExtractSaveBtn">Save to Knowledge</button>

@@ -1655,6 +1655,7 @@ async function loadRunDetails(details, id, signal) {
       <div data-run-quality><p class="settings-hint" role="status">Loading quality score…</p></div>
       ${board ? boardSectionHtml(board, run) : (stageRows ? `<h4>Run lifecycle</h4><ol>${stageRows}</ol>` : '')}
       ${summaries ? `<ol>${summaries}</ol>` : '<p class="settings-hint">No steps were recorded.</p>'}
+      ${steps.length > 100 ? `<p class="settings-hint">Showing the first 100 of ${steps.length} steps.</p>` : ''}
       ${steps.length > 100 ? `<p class="settings-hint">Showing 100 of ${steps.length} steps.</p>` : ''}`;
     // P3-37: wire the manual review / remember actions; after either
     // one the detail reloads so the recorded verdict / stored lesson

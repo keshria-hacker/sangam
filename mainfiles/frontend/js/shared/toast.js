@@ -86,6 +86,22 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
   toast.querySelector('.toast-close').addEventListener('click', remove);
   // Store the dismiss timer on the element so dedup resets can re-arm it.
   toast._dismissTimer = setTimeout(remove, duration);
+  // P18-UI11: a long error must not vanish while it is being read.
+  // Hovering or focusing the toast pauses dismissal; leaving re-arms
+  // a short grace period instead of the full duration.
+  const pause = () => {
+    clearTimeout(toast._dismissTimer);
+    const bar = toast.querySelector('.toast-bar');
+    if (bar) bar.style.animationPlayState = 'paused';
+  };
+  const resume = () => {
+    clearTimeout(toast._dismissTimer);
+    toast._dismissTimer = setTimeout(remove, 2500);
+  };
+  toast.addEventListener('mouseenter', pause);
+  toast.addEventListener('mouseleave', resume);
+  toast.addEventListener('focusin', pause);
+  toast.addEventListener('focusout', resume);
 }
 
 /**

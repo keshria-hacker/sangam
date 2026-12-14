@@ -415,6 +415,9 @@ a{color:var(--accent);}
 .diagrams-editor-actions .provider-key-input{flex:0 1 auto; min-width:9rem;}
 .qp-actions{display:flex; gap:var(--space-4); margin-top:var(--space-4); flex-wrap:wrap;}
 :focus-visible{outline:3px solid var(--focus-ring); outline-offset:3px;}
+/* P18-UI11: text fields suppressed the outline on :focus, which also
+   outranked the global ring — keyboard focus was border-colour only. */
+:root :is(input,select,textarea):focus-visible{outline:3px solid var(--focus-ring); outline-offset:1px;}
 .icon-btn:focus-visible,.model-option:focus-visible,.model-provider-filters button:focus-visible{outline-offset:-2px;}
 .kbd{
   font-family:var(--font-mono); font-size:var(--text-xs); background:var(--bg-elevated-2);
@@ -727,7 +730,8 @@ a{color:var(--accent);}
   padding:var(--space-4); background:linear-gradient(transparent, rgba(0,0,0,.6));
   opacity:0; transition:opacity var(--dur-fast) var(--ease);
 }
-.gallery-item:hover .gallery-item-actions{opacity:1;}
+.gallery-item:hover .gallery-item-actions,.gallery-item:focus-within .gallery-item-actions{opacity:1;}
+@media (hover:none){.gallery-item-actions{opacity:1;}}
 .gallery-item-actions .icon-btn{background:rgba(0,0,0,.5); color:#fff;}
 
 /* ---------- Image generation dialog (uses .modal system) ---------- */
@@ -3719,7 +3723,13 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 /* Buttons that suppress the default outline keep a visible focus indicator
    when system contrast themes strip box-shadows. */
 @media (forced-colors: active){
-  .send-btn:focus-visible, #stopBtn:focus-visible{outline:2px solid CanvasText; outline-offset:2px;}
+  /* P18-UI11: forced colours strip box-shadows and background-only
+     state, so focus and selected/checked/pressed need outlines. */
+  :focus-visible{outline:2px solid CanvasText !important; outline-offset:2px;}
+  [aria-selected="true"],[aria-checked="true"],[aria-pressed="true"],
+  .tab.active,.sp-cat.active,.chat-item.active{outline:2px solid Highlight; outline-offset:-2px;}
+  button:disabled,input:disabled,select:disabled,textarea:disabled{color:GrayText;}
+  .switch-track,.toast-bar,.sp-changed-dot{forced-color-adjust:none;}
 }
 
 /* ---------- Artifacts ---------- */
@@ -5023,6 +5033,8 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 .calendar-panel h4{margin:0;}
 .calendar-editor label{display:flex; flex-direction:column; gap:var(--space-1); font-size:var(--text-sm);}
 .calendar-io{display:flex; gap:var(--space-3); flex-wrap:wrap; align-items:end;}
+.calendar-io :is(input,select){min-width:0; max-width:100%;}
+.calendar-panel textarea{width:100%; box-sizing:border-box;}
 .calendar-io input[type="url"]{flex:1 1 18rem;}
 /* P12-CAPABILITY: clickable month overflow + event search. */
 .calendar-more{align-self:flex-start; background:none; border:none; color:inherit; font:inherit; font-size:var(--text-sm); opacity:.8; cursor:pointer; padding:var(--space-1) var(--space-2); border-radius:var(--radius-sm); min-height:32px;}

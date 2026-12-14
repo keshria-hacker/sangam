@@ -7,6 +7,7 @@
 import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 
 const KINDS = [
   ['reminder', 'Reminder'], ['expense', 'Money out'], ['income', 'Money in'],
@@ -15,7 +16,10 @@ const KINDS = [
 
 async function jsonOrThrow(response) {
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || `Request failed (${response.status})`);
+  if (!response.ok) throw new Error(
+    (typeof data.detail === 'string' && data.detail
+      && data.detail !== 'Request validation failed') ? data.detail
+      : 'Something went wrong. Check it and try again.');
   return data;
 }
 
@@ -83,8 +87,13 @@ export async function renderLifeSection(container) {
       summaryEl.innerHTML = `<p class="settings-hint">
         ${summary.overdue_reminders.length} overdue · ${summary.due_soon_reminders.length} due this week ·
         ${summary.open_shopping.length} shopping items open${money ? `<br>This month: ${money}` : ''}</p>`;
+      // P18-UI11: the list is capped at 100 — say so instead of
+      // silently hiding older entries.
       listEl.innerHTML = data.entries.length
         ? `<ul>${data.entries.map(entryLine).join('')}</ul>`
+          + (data.entries.length >= 100
+            ? '<p class="settings-hint">Showing your 100 newest entries. '
+              + 'Older ones are still saved and in the export below.</p>' : '')
         : '<p class="settings-hint">Nothing here yet. Add a reminder, a shopping item, or money in/out above.</p>';
       syncRovingTabStops(listEl, '[data-life-action]');
       listEl.querySelectorAll('[data-life-done]').forEach((btn) => {
@@ -98,6 +107,13 @@ export async function renderLifeSection(container) {
       });
       listEl.querySelectorAll('[data-life-del]').forEach((btn) => {
         btn.addEventListener('click', async () => {
+          // P18-UI11: one click used to delete for good, no way back.
+          const name = btn.getAttribute('aria-label')?.replace(/^Delete /, '') || 'this entry';
+          if (!await showConfirmDialog({
+            title: 'Delete this entry?',
+            message: `"${name}" will be permanently removed.`,
+            confirmLabel: 'Delete',
+          })) return;
           try {
             await apiDelete(`/life/entries/${btn.dataset.lifeDel}`).then(jsonOrThrow);
             await load();
@@ -244,7 +260,7 @@ export function renderEverydaySection(container) {
           <option value="to_json">CSV → JSON</option>
           <option value="to_csv">JSON → CSV</option>
         </select>
-        <button type="submit" class="btn-secondary btn-sm">Go</button>
+        <button type="submit" class="btn-secondary btn-sm">Tidy / check</button>
         <button type="button" class="btn-secondary btn-sm" data-ev-format-copy>Copy result</button>
         <span data-ev-format-out role="status"></span>
       </div>
@@ -283,8 +299,8 @@ export function renderEverydaySection(container) {
       <button type="button" class="btn-secondary btn-sm" data-ev-qr-download>Download picture</button>
       <span data-ev-qr-out role="status"></span>
     </form>
-    <div class="qr-wrap"><canvas data-ev-qr-canvas width="220" height="220"
-      aria-label="Your QR code"></canvas></div>
+    <div class="qr-wrap"><canvas data-ev-qr-canvas width="220" height="220" role="img"
+      aria-label="No QR code yet. Make one above and it appears here."></canvas></div>
 
     <h5>Split a bill</h5>
     <form data-ev-split>
@@ -305,7 +321,7 @@ export function renderEverydaySection(container) {
         aria-label="New habit" required maxlength="120">
       <button type="submit" class="btn-secondary btn-sm">Add habit</button>
     </form>
-    <div data-ev-habits><p class="settings-hint">Loading…</p></div>
+    <div data-ev-habits><p class="settings-hint" role="status">Loading habits…</p></div>
 
 
     <h5>Loan &amp; money maths</h5>
@@ -402,7 +418,8 @@ export function renderEverydaySection(container) {
         <option value="25" selected>25 minutes focus</option>
         <option value="50">50 minutes</option>
       </select>
-      <strong data-ev-focus-clock aria-live="polite">25:00</strong>
+      <!-- P18-UI11: no aria-live here — it announced every second. -->
+      <strong data-ev-focus-clock role="timer" aria-label="Time left">25:00</strong>
       <button type="button" class="btn-primary btn-sm" data-ev-focus-start>Start</button>
       <button type="button" class="btn-secondary btn-sm" data-ev-focus-reset>Reset</button>
       <span data-ev-focus-out role="status"></span>
@@ -415,7 +432,19 @@ export function renderEverydaySection(container) {
   const $ = (sel) => wrap.querySelector(sel);
 
   // ---- PDF
-  $('[data-ev-pdf]').addEventListener('submit', async (e) => {
+  // P18-UI11: pages/angle only apply to some jobs — grey the rest out
+  // so a beginner does not wonder what to type there.
+  const pdfForm = $('[data-ev-pdf]');
+  const syncPdfFields = () => {
+    const op = pdfForm.elements.operation.value;
+    pdfForm.elements.angle.disabled = op !== 'rotate';
+    pdfForm.elements.pages.disabled = op === 'merge';
+    pdfForm.elements.pages.placeholder = op === 'merge'
+      ? 'All pages are merged' : 'Pages, e.g. 1,3-5 (blank = all)';
+  };
+  pdfForm.elements.operation.addEventListener('change', syncPdfFields);
+  syncPdfFields();
+  pdfForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const out = $('[data-ev-pdf-out]');
     const form = new FormData(e.target);
@@ -453,7 +482,12 @@ export function renderEverydaySection(container) {
   });
   $('[data-ev-format-copy]').addEventListener('click', async () => {
     const value = $('[data-ev-format-result]').value;
-    if (value) await navigator.clipboard.writeText(value).catch(() => {});
+    const out = $('[data-ev-format-out]');
+    if (!value) { out.textContent = 'Nothing to copy yet — tidy or check something first.'; return; }
+    try {
+      await navigator.clipboard.writeText(value);
+      out.textContent = 'Result copied.';
+    } catch { out.textContent = 'Copy did not work here — select the result and copy it.'; }
   });
 
   // ---- Password
@@ -467,13 +501,20 @@ export function renderEverydaySection(container) {
         avoid_ambiguous: form.get('avoid_ambiguous') === 'on',
       }).then(jsonOrThrow);
       $('[data-ev-password-out]').value = data.password;
+      const bits = Math.round(data.entropy_bits);
       $('[data-ev-password-note]').textContent =
-        `Strength about ${Math.round(data.entropy_bits)} bits.`;
+        `${bits >= 80 ? 'Very strong' : bits >= 60 ? 'Strong' : 'Fair'} `
+        + `password (about ${bits} bits of strength).`;
     } catch (err) { fail(err); }
   });
   $('[data-ev-password-copy]').addEventListener('click', async () => {
     const value = $('[data-ev-password-out]').value;
-    if (value) await navigator.clipboard.writeText(value).catch(() => {});
+    const note = $('[data-ev-password-note]');
+    if (!value) { note.textContent = 'Make a password first, then copy it.'; return; }
+    try {
+      await navigator.clipboard.writeText(value);
+      note.textContent = 'Password copied. Paste it into your password manager.';
+    } catch { note.textContent = 'Copy did not work here — select the password and copy it.'; }
   });
 
   // ---- QR (client-side; the text never leaves the device)
@@ -491,6 +532,9 @@ export function renderEverydaySection(container) {
     const ok = await ensureQrLibrary();
     const canvas = $('[data-ev-qr-canvas]');
     if (ok && window.SangamQR?.drawToCanvas(canvas, payload, 4)) {
+      canvas.dataset.evQrReady = '1';
+      canvas.setAttribute('aria-label',
+        `QR code for ${form.get('qr_kind') === 'wifi' ? 'joining Wi-Fi' : payload}`);
       out.textContent = 'Scan it with a phone camera.';
     } else {
       out.textContent = 'That text is too long for a QR code, or the '
@@ -498,7 +542,13 @@ export function renderEverydaySection(container) {
     }
   });
   $('[data-ev-qr-download]').addEventListener('click', () => {
-    $('[data-ev-qr-canvas]').toBlob(
+    const canvas = $('[data-ev-qr-canvas]');
+    // P18-UI11: downloading before making one saved a blank picture.
+    if (!canvas.dataset.evQrReady) {
+      $('[data-ev-qr-out]').textContent = 'Make the QR code first, then download it.';
+      return;
+    }
+    canvas.toBlob(
       (blob) => { if (blob) downloadBlob(blob, 'qr-code.png'); });
   });
 
@@ -509,9 +559,13 @@ export function renderEverydaySection(container) {
     const people = String(form.get('people') || '')
       .split(',').map((s) => s.trim()).filter(Boolean);
     const expenses = [];
+    const skipped = [];
     for (const line of String(form.get('expenses') || '').split('\n')) {
+      if (!line.trim()) continue;
       const match = line.trim().match(/^(.+?)\s+([\d.]+)(?:\s+for\s+(.+))?$/i);
-      if (!match) continue;
+      // P18-UI11: a line that does not parse used to vanish, so the
+      // total was quietly wrong. Name it instead.
+      if (!match) { skipped.push(line.trim()); continue; }
       expenses.push({
         payer: match[1].trim(), amount: Number(match[2]),
         among: match[3]
@@ -523,7 +577,11 @@ export function renderEverydaySection(container) {
     try {
       const data = await apiPost('/everyday/split',
         { people, expenses }).then(jsonOrThrow);
-      out.textContent = `Total ${data.currency} ${data.total}.`;
+      out.textContent = `Total ${data.currency} ${data.total}.`
+        + (skipped.length
+          ? ` ${skipped.length} line(s) could not be read and were left out: `
+            + skipped.map((s) => `"${s}"`).join(', ')
+            + '. Write each as: Name amount.' : '');
       $('[data-ev-split-result]').innerHTML = data.transfers.length
         ? `<ul>${data.transfers.map((t) =>
           `<li>${escapeHtml(t.from)} pays ${escapeHtml(t.to)} `
@@ -546,7 +604,7 @@ export function renderEverydaySection(container) {
               aria-label="Tick ${escapeHtml(habit.title)} for today">
               ${habit.checked_today ? 'Done today ✓' : 'Tick today'}</button>
             ${escapeHtml(habit.title)} · ${habit.streak} day streak
-            · last 7 days ${habit.last7.map((d) => (d ? '●' : '○')).join(' ')}
+            · <span aria-label="Last 7 days: ${habit.last7.filter(Boolean).length} of 7 done">last 7 days <span aria-hidden="true">${habit.last7.map((d) => (d ? '●' : '○')).join(' ')}</span></span>
             <button type="button" class="btn-secondary btn-sm"
               data-ev-habit-del="${escapeHtml(habit.id)}"
               aria-label="Delete habit ${escapeHtml(habit.title)}">Delete</button>
@@ -565,6 +623,12 @@ export function renderEverydaySection(container) {
       });
       habitsEl.querySelectorAll('[data-ev-habit-del]').forEach((btn) => {
         btn.addEventListener('click', async () => {
+          const name = btn.getAttribute('aria-label')?.replace(/^Delete habit /, '') || 'this habit';
+          if (!await showConfirmDialog({
+            title: 'Delete this habit?',
+            message: `"${name}" and its tick history will be permanently removed.`,
+            confirmLabel: 'Delete',
+          })) return;
           try {
             await apiDelete(`/everyday/habits/${btn.dataset.evHabitDel}`)
               .then(jsonOrThrow);
@@ -573,8 +637,11 @@ export function renderEverydaySection(container) {
         });
       });
     } catch (err) {
-      habitsEl.innerHTML = `<p class="settings-hint">Could not load habits: `
-        + `${escapeHtml(err.message)}</p>`;
+      habitsEl.innerHTML = `<p class="settings-hint" role="alert">Could not load habits: `
+        + `${escapeHtml(err.message)}</p>`
+        + '<button type="button" class="btn-secondary btn-sm" data-ev-habits-retry>Try again</button>';
+      habitsEl.querySelector('[data-ev-habits-retry]')
+        ?.addEventListener('click', loadHabits);
     }
   }
   $('[data-ev-habit-add]').addEventListener('submit', async (e) => {

@@ -318,10 +318,10 @@ export async function renderDevicesSection(container) {
               : 'approved — waiting for the phone to finish'} · expires ${escapeHtml(fmtTime(p.expires_at))}</span></span>
         <span>
           ${p.status === 'requested'
-            ? `<button type="button" class="btn-secondary btn-sm" data-approve-pairing="${escapeHtml(p.pairing_id)}">Approve</button>
-               <button type="button" class="btn-secondary btn-sm" data-deny-pairing="${escapeHtml(p.pairing_id)}">Deny</button>`
+            ? `<button type="button" class="btn-secondary btn-sm" data-approve-pairing="${escapeHtml(p.pairing_id)}" aria-label="Approve pairing for ${escapeHtml(p.device_name)}">Approve</button>
+               <button type="button" class="btn-secondary btn-sm" data-deny-pairing="${escapeHtml(p.pairing_id)}" aria-label="Deny pairing for ${escapeHtml(p.device_name)}">Deny</button>`
             : p.status === 'pending'
-              ? `<button type="button" class="btn-secondary btn-sm" data-deny-pairing="${escapeHtml(p.pairing_id)}">Cancel</button>`
+              ? `<button type="button" class="btn-secondary btn-sm" data-deny-pairing="${escapeHtml(p.pairing_id)}" aria-label="Cancel pairing for ${escapeHtml(p.device_name)}">Cancel</button>`
               : ''}
         </span>
       </div>`).join('');
@@ -378,7 +378,7 @@ export async function renderDevicesSection(container) {
         <span><strong>${escapeHtml(d.device_name)}</strong>
           <span class="settings-hint">paired ${escapeHtml(fmtTime(d.created_at))} · expires ${escapeHtml(fmtTime(d.expires_at))}
           · last used ${d.last_used_at ? escapeHtml(fmtTime(d.last_used_at)) : 'never'}${d.revoked ? ' · revoked' : ''}</span></span>
-        ${d.revoked ? '' : `<button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-device="${escapeHtml(d.id)}">Revoke</button>`}
+        ${d.revoked ? '' : `<button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-device="${escapeHtml(d.id)}" aria-label="Revoke device ${escapeHtml(d.device_name)}">Revoke</button>`}
       </div>`).join('')
       + `<p><button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-all>Revoke all devices</button></p>`;
     pairedList.querySelectorAll('[data-revoke-device]').forEach((btn) => {

@@ -1288,7 +1288,7 @@ async function loadAgentKnowledge(container, agentId) {
           <div class="lib-card" data-id="${escapeHtml(s.id)}">
             <div class="lib-card-head"><strong>${escapeHtml(s.kind)}</strong><span class="lib-kind">${escapeHtml(s.ref)}</span></div>
             <div class="lib-card-foot">
-              <button type="button" class="btn-secondary btn-sm hub-danger" data-knowledge-remove>Remove</button>
+              <button type="button" class="btn-secondary btn-sm hub-danger" data-knowledge-remove aria-label="Remove knowledge source ${escapeHtml(s.kind)} ${escapeHtml(s.ref)}">Remove</button>
             </div>
           </div>`).join('');
         list.querySelectorAll('.lib-card').forEach((card) => {
@@ -2065,8 +2065,8 @@ function renderApprovalsView(container) {
         <div class="run-row" data-tray-id="${escapeHtml(t.id)}">
           <div class="run-main"><strong>${escapeHtml(t.tool)}</strong>
             <span class="settings-hint">${escapeHtml(t.args_preview || '')}</span></div>
-          <button class="btn-primary btn-sm" data-tray-decide="approve">Approve</button>
-          <button class="btn-secondary btn-sm" data-tray-decide="deny">Deny</button>
+          <button class="btn-primary btn-sm" data-tray-decide="approve" aria-label="Approve ${escapeHtml(t.tool)}">Approve</button>
+          <button class="btn-secondary btn-sm" data-tray-decide="deny" aria-label="Deny ${escapeHtml(t.tool)}">Deny</button>
         </div>`).join('');
       trayEl.querySelectorAll('[data-tray-id]').forEach((row) => {
         row.querySelectorAll('[data-tray-decide]').forEach((btn) => {
@@ -2129,7 +2129,7 @@ async function loadAlwaysList(container) {
       <div class="run-row" data-always-tool="${escapeHtml(t.tool)}">
         <div class="run-main"><strong>${escapeHtml(t.tool)}</strong>
           <span class="settings-hint">${escapeHtml(t.choice)}</span></div>
-        <button class="btn-secondary btn-sm" data-always-revoke>Revoke</button>
+        <button class="btn-secondary btn-sm" data-always-revoke aria-label="Revoke stored choice for ${escapeHtml(t.tool)}">Revoke</button>
       </div>`).join('');
     el.querySelectorAll('[data-always-revoke]').forEach((btn) => {
       btn.addEventListener('click', async () => {
