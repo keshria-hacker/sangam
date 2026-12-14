@@ -604,6 +604,19 @@ class _Evaluator:
         self.by_name = {s["name"].lower(): i for i, s in enumerate(wb["sheets"])}
         self.cache: dict[tuple[int, str], object] = {}
         self.visiting: set[tuple[int, str]] = set()
+        # P20-PERF: range results, single-range aggregates, and
+        # single-line (one column / one row) prefix aggregates.
+        # Without these, total work is formula-cells x range-size:
+        # 1,000 cells of =SUM(A1:A5000) cost 15.2 s CPU and a
+        # running-total column =SUM(A1:A{r}) is the same quadratic,
+        # both well inside the sheet caps. All three caches live on
+        # the evaluator (one evaluate_workbook call), so no value
+        # can outlive the workbook it was computed from. Cached
+        # range lists are never mutated by callers (flat/scalar/
+        # aggregates only read them).
+        self._range_cache: dict[tuple, list] = {}
+        self._agg_cache: dict[tuple, object] = {}
+        self._prefix_cache: dict[tuple, dict] = {}
 
     def cell_value(self, sheet_idx: int, ref: str):
         row, col = parse_ref(ref)
@@ -655,22 +668,155 @@ class _Evaluator:
             raise _CellError("#REF!")
         return idx
 
-    def node(self, node, sheet_idx: int):
+    def _range_bounds(self, node, sheet_idx: int):
+        idx = self.sheet_index(node[1], sheet_idx)
+        r1, c1 = parse_ref(node[2])
+        r2, c2 = parse_ref(node[3])
+        r1, r2 = sorted((r1, r2))
+        c1, c2 = sorted((c1, c2))
+        if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
+            raise _CellError("#VALUE!")
+        return idx, r1, c1, r2, c2
+
+    def _line_prefix(self, idx: int, fixed: int, start: int,
+                     end: int, is_col: bool) -> tuple[dict, int]:
+        """Prefix aggregates over one column/row from ``start``.
+
+        Built lazily and only extended as far as some query asked,
+        evaluating cells in the same order a plain range walk would
+        (so error/circular semantics and float summation order are
+        identical: prefix[k] is the left-to-right partial result,
+        never a subtraction). The first error cell on the line is
+        recorded; queries covering it re-raise that error, queries
+        ending before it answer from the prefix. A circular error
+        here is a genuine dependency cycle (the querying formula
+        depends on every cell in its range), so replaying it for a
+        later query over the same line is exact.
+        """
+        key = (idx, is_col, fixed, start)
+        state = self._prefix_cache.get(key)
+        if state is None:
+            state = {"built_to": start - 1, "sums": [], "counts": [],
+                     "nonempties": [], "mins": [], "maxs": [],
+                     "error": None}
+            self._prefix_cache[key] = state
+        error = state["error"]
+        if error is not None and end >= error[0]:
+            raise error[1]
+        while state["built_to"] < end and state["error"] is None:
+            pos = state["built_to"] + 1
+            ref = make_ref(pos, fixed) if is_col else make_ref(fixed, pos)
+            try:
+                value = self.cell_value(idx, ref)
+            except _CellError as exc:
+                state["error"] = (pos, exc)
+                break
+            numeric = isinstance(value, (int, float)) \
+                and not isinstance(value, bool)
+            prev_sum = state["sums"][-1] if state["sums"] else 0
+            prev_count = state["counts"][-1] if state["counts"] else 0
+            prev_nonempty = state["nonempties"][-1] \
+                if state["nonempties"] else 0
+            prev_min = state["mins"][-1] if state["mins"] else None
+            prev_max = state["maxs"][-1] if state["maxs"] else None
+            state["sums"].append(prev_sum + value if numeric else prev_sum)
+            state["counts"].append(prev_count + (1 if numeric else 0))
+            state["nonempties"].append(
+                prev_nonempty + (1 if value is not None and value != "" else 0))
+            state["mins"].append(
+                value if numeric and (prev_min is None or value < prev_min)
+                else prev_min)
+            state["maxs"].append(
+                value if numeric and (prev_max is None or value > prev_max)
+                else prev_max)
+            state["built_to"] = pos
+        error = state["error"]
+        if error is not None and end >= error[0]:
+            raise error[1]
+        return state, end - start
+
+    def _range_aggregate(self, name: str, node, sheet_idx: int):  # noqa: PLR0911, PLR0912 — one branch per aggregate
+        """SUM/AVERAGE/MIN/MAX/COUNT/COUNTA/AND/OR/CONCAT over one
+        range argument, with exact plain-walk semantics."""
+        idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
+        if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA") \
+                and (c1 == c2 or r1 == r2):
+            if c1 == c2:
+                state, i = self._line_prefix(idx, c1, r1, r2, True)
+            else:
+                state, i = self._line_prefix(idx, r1, c1, c2, False)
+            if name == "SUM":
+                return _guard(state["sums"][i])
+            if name == "COUNT":
+                return state["counts"][i]
+            if name == "COUNTA":
+                return state["nonempties"][i]
+            if not state["counts"][i]:
+                raise _CellError(
+                    "#DIV/0!" if name == "AVERAGE" else "#VALUE!")
+            if name == "AVERAGE":
+                return _guard(state["sums"][i] / state["counts"][i])
+            return state["mins"][i] if name == "MIN" else state["maxs"][i]
+        key = (name, idx, r1, c1, r2, c2)
+        if key in self._agg_cache:
+            cached = self._agg_cache[key]
+            if isinstance(cached, _CellError):
+                raise cached
+            return cached
+        try:
+            values = self.node(node, sheet_idx)
+            if name == "COUNTA":
+                result = sum(1 for v in values if v is not None and v != "")
+            elif name in ("AND", "OR"):
+                vals = [_to_bool(v) for v in values if v is not None]
+                if not vals:
+                    raise _CellError("#VALUE!")  # noqa: TRY301 — cached below
+                result = all(vals) if name == "AND" else any(vals)
+            elif name == "CONCAT":
+                result = _guard("".join(_to_text(v) for v in values))
+            else:
+                nums = [v for v in values
+                        if isinstance(v, (int, float))
+                        and not isinstance(v, bool)]
+                if name == "SUM":
+                    result = _guard(sum(nums))
+                elif name == "COUNT":
+                    result = len(nums)
+                elif not nums:
+                    raise _CellError(  # noqa: TRY301 — cached below
+                        "#DIV/0!" if name == "AVERAGE" else "#VALUE!")
+                elif name == "AVERAGE":
+                    result = _guard(sum(nums) / len(nums))
+                else:
+                    result = min(nums) if name == "MIN" else max(nums)
+        except _CellError as exc:
+            self._agg_cache[key] = exc
+            raise
+        self._agg_cache[key] = result
+        return result
+
+    def node(self, node, sheet_idx: int):  # noqa: PLR0911 — one return per node kind
         kind = node[0]
         if kind in ("num", "str", "bool"):
             return _guard(node[1])
         if kind == "ref":
             return self.cell_value(self.sheet_index(node[1], sheet_idx), node[2])
         if kind == "range":
-            idx = self.sheet_index(node[1], sheet_idx)
-            r1, c1 = parse_ref(node[2])
-            r2, c2 = parse_ref(node[3])
-            r1, r2 = sorted((r1, r2))
-            c1, c2 = sorted((c1, c2))
-            if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
-                raise _CellError("#VALUE!")
-            return [self.cell_value(idx, make_ref(r, c))
-                    for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
+            idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
+            key = (idx, r1, c1, r2, c2)
+            cached = self._range_cache.get(key)
+            if cached is not None:
+                return cached
+            # Only successes are cached: a range that raised (error
+            # or circular cell inside) re-raises from the per-cell
+            # cache on the next walk, so no context-dependent error
+            # is ever replayed. A success also proves no cell in the
+            # range was mid-evaluation (visiting), so the values are
+            # final for this workbook.
+            values = [self.cell_value(idx, make_ref(r, c))
+                      for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
+            self._range_cache[key] = values
+            return values
         if kind == "unary":
             value = _to_number(self.scalar(node[2], sheet_idx))
             return _guard(-value if node[1] == "-"
@@ -791,6 +937,10 @@ class _Evaluator:
                 return self.scalar(args[0], sheet_idx)
             except _CellError:
                 return self.scalar(args[1], sheet_idx)
+        if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA",
+                    "AND", "OR", "CONCAT") \
+                and len(args) == 1 and args[0][0] == "range":
+            return self._range_aggregate(name, args[0], sheet_idx)
         if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA"):
             if name == "COUNTA":
                 return sum(1 for v in self.flat(args, sheet_idx)

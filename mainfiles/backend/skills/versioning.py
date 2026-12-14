@@ -25,6 +25,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+from backend.json_store import atomic_write_text
+
 HISTORY_DIR_NAME = ".skill-history"
 CHANGELOG_NAME = "changelog.jsonl"
 
@@ -102,5 +104,5 @@ def save_skill_md(skill_dir: Path, new_text: str, note: str = "") -> dict | None
     prior = md.read_text(encoding="utf-8") if md.is_file() else None
     entry = record_save(skill_dir, prior, new_text, note=note)
     if entry is not None or prior is None:
-        md.write_text(new_text, encoding="utf-8")
+        atomic_write_text(md, new_text)
     return entry

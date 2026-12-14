@@ -6661,3 +6661,20 @@ settings, 65 tools, 46/47 steps, 20 artwork/68 variants, 179
 icons, 46 skills, first-load 453,988 B gz. Counts 729/4/0;
 i18n held; flagged untouched; local only, no push. Full
 record: RESUME.md Phase 19 COMPLETE section.
+
+## Phase 20 P20-PERF-STRESS (2026-12-14)
+
+Branch `phase20/perf`, base `2acee703`, not merged. Spreadsheet
+range aggregates were quadratic (1,000x `=SUM(A1:A5000)` 15.2 s
+CPU; running-total column same shape, JS mirror too) — evaluator
+range/aggregate caches + single-line prefix aggregates, exact
+float/error/cycle semantics, after 0.07 s / 0.16 s CPU. Cold
+start: shared-dependency analysis cached in field_adapter_cache
+(1,998 repeat `get_dependant` calls -> 269 definitions; import
+CPU median 4.26 -> 4.11 s interleaved, OpenAPI byte-identical).
+Remaining P19 atomic overwrites wired (instincts, overlays,
+replay, skill audit/verify/package/versioning, learnings/notes);
+wrong-shape instincts store degrades instead of crashing. New
+tests 14 failing-first; neighbours 118 + 152 passed. Counts
+729/4/0; i18n held; flagged untouched; local only, no push.
+Record: `docs/planning/phase20/P20-PERF-STRESS.md`.

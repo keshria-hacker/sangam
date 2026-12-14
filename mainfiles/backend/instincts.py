@@ -14,6 +14,8 @@ import json
 import threading
 from pathlib import Path
 
+from .json_store import atomic_write_text
+
 _PATH = Path(__file__).resolve().parent / "instincts.json"
 _lock = threading.RLock()
 
@@ -35,15 +37,36 @@ _SEED = [
 def _read() -> list[dict]:
     try:
         data = json.loads(_PATH.read_text())
-        if isinstance(data, list):
-            return data
-    except (OSError, ValueError):
-        pass
-    return [dict(s) for s in _SEED]
+    except (OSError, ValueError, RecursionError):
+        data = None
+    if not isinstance(data, list):
+        return [dict(s) for s in _SEED]
+    # P20-STRESS: a wrong-shape store (hand-edited, torn by an older
+    # in-place write, foreign file) must degrade like a corrupt one,
+    # never crash the code-agent prompt path. Entries without a
+    # string pattern are dropped; tags/confidence are sanitised to
+    # the shapes every reader assumes. Valid entries keep their
+    # extra keys untouched.
+    items = []
+    for entry in data:
+        if not isinstance(entry, dict) \
+                or not isinstance(entry.get("pattern"), str):
+            continue
+        item = dict(entry)
+        tags = item.get("tags")
+        item["tags"] = [t for t in tags if isinstance(t, str)] \
+            if isinstance(tags, list) else []
+        confidence = item.get("confidence")
+        if not isinstance(confidence, (int, float)) \
+                or isinstance(confidence, bool):
+            item["confidence"] = 0.5
+        items.append(item)
+    return items
 
 
 def _write(items: list[dict]) -> None:
-    _PATH.write_text(json.dumps(items, indent=2))
+    # Atomic (P20): a crash/disk-full mid-write keeps the old store.
+    atomic_write_text(_PATH, json.dumps(items, indent=2))
 
 
 def get_relevant_instincts(task: str, limit: int = 4) -> list[str]:

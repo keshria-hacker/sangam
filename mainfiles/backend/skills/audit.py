@@ -43,6 +43,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+from backend.json_store import atomic_write_text
+
 from . import packs as _packs
 from .discovery import REPO_ROOT, discover_skills
 from .scan import scan_skill_dir
@@ -118,7 +120,7 @@ def read_audits() -> dict:
 def _write_audits(data: dict) -> None:
     path = _audit_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+    atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True))
 
 
 def record_audit(skill_dir: Path) -> dict:
@@ -192,7 +194,7 @@ def read_manifest() -> dict | None:
 def _write_manifest(manifest: dict) -> None:
     path = _manifest_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    atomic_write_text(path, json.dumps(manifest, indent=2, sort_keys=True))
 
 
 def refresh_manifest(repo_root: Path | None = None) -> dict:

@@ -68,6 +68,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .json_store import atomic_write_text
 from .memory.defense import scan_text
 
 LEARNING_KINDS = ("decision", "gotcha", "ruled-out")
@@ -205,7 +206,7 @@ def save_learning(title: str, body: str, kind: str = "decision",  # noqa: PLR091
         f"reason: {reason.strip()}\n"
         f"supersedes: {supersedes.strip()}\nsource: {source.strip()}\n---\n\n"
     )
-    path.write_text(header + text.strip() + "\n", encoding="utf-8")
+    atomic_write_text(path, header + text.strip() + "\n")
     fields, body_text = _frontmatter(path.read_text(encoding="utf-8"))
     out = _learning_out(path, fields, body_text)
     out["redacted"] = scan["action"] == "redact"
@@ -356,7 +357,7 @@ def record_override(learning_id: str, run_id: str, change_summary: str,
             f"({learning['title']}) for run {run_id.strip()}.\n\n"
             f"Change: {(change_summary or '').strip()}\n\n"
             f"Reason: {reason.strip()}\n")
-    path.write_text(header + body, encoding="utf-8")
+    atomic_write_text(path, header + body)
     fields, body_text = _frontmatter(path.read_text(encoding="utf-8"))
     out = _learning_out(path, fields, body_text)
     out["learning_id"] = fields.get("learning", "")

@@ -52,6 +52,7 @@ from pathlib import Path
 import yaml
 
 from backend.extensions.manifest import SEMVER_RE
+from backend.json_store import atomic_write_text
 from backend.skills.packs import PACKS_ROOT
 
 logger = logging.getLogger(__name__)
@@ -540,8 +541,7 @@ def _write_packages_lock(data: dict,
                          config_root: Path | None = None) -> None:
     path = _packages_lock_file(config_root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, sort_keys=True),
-                    encoding="utf-8")
+    atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True))
 
 
 def _record_package_lock(pkg: SangamPackage, bundle_hash: str,
