@@ -717,21 +717,6 @@ function renderTabStrip() {
     list.appendChild(el);
   }
   const mainTab = $('#mainTab');
-  const closeButton = $('#toolViewClose');
-  if (closeButton) {
-    // REF-10 (D-REF-16-D): the header close button names the visible tab
-    // and says what closing does. It is disabled when there is no closable
-    // tab visible (the pinned Chat tab cannot be closed).
-    const visible = splitTab(visibleToolTabId());
-    closeButton.disabled = !visible || Boolean(visible.pinned);
-    if (visible && visible !== DEFAULT_CHAT) {
-      closeButton.title = `Close ${visible.title} tab — closes this view; reopen it from the + menu or press Ctrl+P`;
-      closeButton.setAttribute('aria-label', `Close ${visible.title} tab`);
-    } else {
-      closeButton.title = 'The pinned Chat tab cannot be closed';
-      closeButton.setAttribute('aria-label', 'Close tab');
-    }
-  }
   if (mainTab) {
     mainTab.setAttribute('aria-controls', 'chatView');
     mainTab.classList.toggle('tab-active', activeTabId === 'main');
@@ -1084,7 +1069,7 @@ async function closeTabs(requested, keep = 'main') {
     if (!approvedClose) return;
   }
   const focused = document.activeElement;
-  const restoreFocus = focused === $('#toolViewClose') || mounts.some((mount) => mount?.contains(focused));
+  const restoreFocus = mounts.some((mount) => mount?.contains(focused));
   for (const job of jobs) stopJob(job.id);
   const closingPrimary = closing.some((tab) => tab.id === activeTabId);
   const remainingPane = besideTabId && !closing.some((tab) => tab.id === besideTabId) ? besideTabId : null;
@@ -1300,17 +1285,9 @@ function renderToolPanes() {
     }
   }
   const visibleTool = splitTab(visibleToolTabId());
+  // P23-UI-COMPACT: sr-only heading (tab strip names the page).
   const title = $('#toolViewTitle');
-  if (title && visibleTool) title.innerHTML = `<i class="fa-solid ${visibleTool.icon}" aria-hidden="true"></i> ${visibleTool.title}`;
-  // P8-UI-2 (audit F5): no destination subtitle under the heading —
-  // the title plus the grouped sub-tabs already say what is here, and
-  // the one-line desc still lives in the picker and palette. The
-  // element stays (hidden) so embeds that query it keep working.
-  const subtitle = $('#toolViewSubtitle');
-  if (subtitle) {
-    subtitle.textContent = '';
-    subtitle.classList.add('hidden');
-  }
+  if (title && visibleTool) title.textContent = visibleTool.title;
   body.toggleAttribute('data-split-documents', Boolean(besideTabId) && !mainPane);
   $('#toolViewSplitClose')?.classList.toggle('hidden', !besideTabId);
   for (const panel of body.querySelectorAll('.tool-tab-body')) {
@@ -1426,9 +1403,6 @@ export function initTabs() {
   });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#tabAdd, #tabPicker')) closeTabPicker();
-  });
-  $('#toolViewClose')?.addEventListener('click', () => {
-    closeTab(visibleToolTabId());
   });
   renderTabStrip();
 }

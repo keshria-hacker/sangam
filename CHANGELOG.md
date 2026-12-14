@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Phase 23 P23-UI-COMPACT — smaller chat box, sidebar toggle, no duplicate title bar (2026-12-14)
+
+- The chat box is noticeably more compact and still grows as
+  you type; your unsent draft is kept exactly as before.
+- The sidebar can be closed and reopened with a clear toggle;
+  Sangam remembers your choice. On phones it stays a drawer.
+- The Sangam logo is a little bigger everywhere.
+- The repeated page-title bar under the tabs (with its own
+  cross) is gone from every page — the tab itself names the
+  page and its cross closes it. "Close split" still appears
+  inside the page when you split the view.
+- The tab bar itself is a little slimmer, with comfortable
+  tap targets kept. Counts 729/4/0, local only.
 ### Phase 23 P23-OFFICE — imported sheets keep what they say (2026-12-14)
 
 - Opening an Excel or OpenDocument sheet now keeps cell links,

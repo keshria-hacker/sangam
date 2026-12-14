@@ -2328,7 +2328,7 @@ def verify_artifact_write_protection(page, url):
         <link rel="stylesheet" href="/css/style.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     page.evaluate('''async () => {
         const tabs = await import('/js/features/tabs/tabs.js');
@@ -2404,7 +2404,7 @@ def verify_artifact_write_protection(page, url):
     assert page.evaluate('artifactWrites[0].body') == {'days': 30}
     expect(remove).to_be_disabled()
     expect(panel).to_have_attribute('data-workspace-pending-action', '')
-    page.locator('#toolViewClose').click()
+    page.locator('.tab-active .tab-close').click()
     dismiss_overlay(['submitted server requests running'])
     days.fill('45')
     page.evaluate("artifactWrites[0].finish({detail:'Fixture prune failure'}, 503)")
@@ -2440,7 +2440,7 @@ def verify_artifact_write_protection(page, url):
     expect(prune).to_be_enabled()
     expect(panel).not_to_have_attribute('data-workspace-pending-action', '')
     assert page.evaluate('artifactReads') == 3
-    page.locator('#toolViewClose').click()
+    page.locator('.tab-active .tab-close').click()
     expect(panel).to_have_count(0)
     print('PASS: Artifacts confirms destructive artifact actions and preserves the open preview on failure')
     print('PASS: Artifact delete returns focus on failure and moves to a neighboring item or the empty results')
@@ -2460,7 +2460,7 @@ def _ref9_open_shell(page, url, populated):
         <link rel="stylesheet" href="/css/style.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>
         <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
     page.evaluate('''async (populated) => {
@@ -2938,7 +2938,7 @@ def verify_project_member_drafts(page, url):
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-          <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+          <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     page.evaluate('''async () => {
       window.$ = selector => document.querySelector(selector);
@@ -2998,7 +2998,7 @@ def verify_project_member_drafts(page, url):
     picker.select_option('other')
     cancel('Discard unsaved project edits')
     expect(picker).to_have_value('first')
-    page.locator('#toolViewClose').click()
+    page.locator('.tab-active .tab-close').click()
     cancel('Discard unsaved workspace changes')
     assert file.evaluate('node => node.files[0].name') == 'local-draft.txt'
 
@@ -3030,7 +3030,7 @@ def verify_project_member_drafts(page, url):
     root.get_by_text('Import project snapshot', exact=True).click()
     snapshot = root.get_by_label('Project snapshot')
     snapshot.set_input_files({'name':'snapshot.json', 'mimeType':'application/json', 'buffer':b'{}'})
-    page.locator('#toolViewClose').click()
+    page.locator('.tab-active .tab-close').click()
     cancel('Discard unsaved workspace changes')
     assert snapshot.evaluate('node => node.files[0].name') == 'snapshot.json'
     print('PASS: Projects preserves file, conversation title and import drafts through refresh, retry and canceled close')
@@ -3053,7 +3053,7 @@ def verify_project_source_option_preserved(page, url):
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-          <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+          <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     page.evaluate('''async () => {
       window.$ = selector => document.querySelector(selector);
@@ -5450,7 +5450,7 @@ def verify_browser_br2_controls(page, url):
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
 
     def route_security(route):
@@ -5716,7 +5716,7 @@ def verify_devices_drafts(page, url):
         <link rel="stylesheet" href="/css/style.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     page.evaluate('''async () => {
         const tabs = await import('/js/features/tabs/tabs.js');
@@ -5750,7 +5750,7 @@ def verify_devices_drafts(page, url):
     section = page.locator('[data-devices-section]')
     name = section.get_by_role('textbox', name='Device name')
     start = section.get_by_role('button', name='Pair a new device')
-    close = page.locator('#toolViewClose')
+    close = page.locator('.tab-active .tab-close')
     name.fill('Draft phone')
     expect(section).to_have_attribute('data-workspace-draft', 'true')
     general.click()
@@ -6073,7 +6073,7 @@ def verify_writing_preview_ordering(page, url):
         <div id="tabStrip" class="tab-strip" role="tablist"><div id="mainTab" class="tab" role="tab" data-tab-id="main">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div><div id="chatView"></div>
         <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
-        <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
+        <div id="toolViewBody"></div></div>''')
     page.evaluate('''async () => {
         window.tabs = await import('/js/features/tabs/tabs.js');
         const {renderQualityPreview} = await import('/js/features/settings/sections.js');
@@ -6130,7 +6130,7 @@ def verify_writing_preview_ordering(page, url):
     # REF-9 (D-REF-20): the workspace-close confirm is the styled
     # overlay now — Cancel keeps the draft.
     overlay = page.locator('[data-test-id="confirm-overlay"]')
-    page.locator('#toolViewClose').press('Enter')
+    page.locator('.tab-active .tab-close').press('Enter')
     expect(overlay).to_be_visible()
     dialogs.append(overlay.inner_text())
     overlay.get_by_role('button', name='Cancel').click()
@@ -7690,7 +7690,7 @@ def verify_chat_comparison_metadata(page, url):
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
         <div id="chatView"><button id="compare">Compare</button></div>
         <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
-        <button id="toolViewClose">Close</button><div id="toolViewBody"></div></div>''')
+        <div id="toolViewBody"></div></div>''')
     page.evaluate('''async () => {
         const {openChatComparison} = await import('/js/features/chat/comparison.js');
         const {initTabs} = await import('/js/features/tabs/tabs.js');
@@ -7799,7 +7799,7 @@ def verify_chat_comparison_citation_excerpts(page, url):
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
         <div id="chatView"><button id="compare">Compare</button></div>
         <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
-        <button id="toolViewClose">Close</button><div id="toolViewBody"></div></div>''')
+        <div id="toolViewBody"></div></div>''')
     page.evaluate('''async () => {
         const {openChatComparison} = await import('/js/features/chat/comparison.js');
         const {initTabs} = await import('/js/features/tabs/tabs.js');
@@ -8400,7 +8400,7 @@ def verify_running_workspace_close(page, url):
         <style>.hidden{display:none}</style>
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>
     ''')
     page.evaluate('''async () => {
@@ -8420,7 +8420,7 @@ def verify_running_workspace_close(page, url):
     page.get_by_role('textbox', name='Coding task').fill('Hold a coding run')
     page.get_by_role('button', name='Run agent').click()
     page.wait_for_function('window.codePending === true')
-    close = page.locator('#toolViewClose')
+    close = page.locator('.tab-active .tab-close')
     # REF-9 (D-REF-20): the running-workspace close confirm is the
     # styled overlay now — Cancel keeps the job running, Close stops it.
     overlay = page.locator('[data-test-id="confirm-overlay"]')
@@ -8443,7 +8443,7 @@ def verify_code_workspace_recovery(page, url):
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-          <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+          <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     page.evaluate('''async () => {
       window.$ = selector => document.querySelector(selector);
@@ -8499,7 +8499,7 @@ def verify_code_workspace_recovery(page, url):
             prompts.append(overlay.inner_text())
             overlay.get_by_role('button', name='Cancel').click()
 
-        page.locator('#toolViewClose').click()
+        page.locator('.tab-active .tab-close').click()
         cancel_close()
         assert 'leave submitted server requests running' in prompts[-1]
         tasks.fill('Normalize labels\nReview updated keyboard order')
@@ -8537,7 +8537,7 @@ def verify_code_workspace_recovery(page, url):
         target.press('Enter')
         assert get_request(3)['target'] == 'outdatedSymbol'
         page.get_by_role('tab', name='Spec Wizard').click()
-        page.locator('#toolViewClose').click()
+        page.locator('.tab-active .tab-close').click()
         cancel_close()
         assert 'leave submitted server requests running' in prompts[-1]
         page.get_by_role('tab', name='Code Agent').click()
@@ -8560,7 +8560,7 @@ def verify_devqa_draft_protection(page, url):
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     lint_requests = []
     service_requests = []
@@ -8680,7 +8680,7 @@ def verify_security_allowlist_draft(page, url):
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     allow_posts = []
     run_posts = []
@@ -8761,7 +8761,7 @@ def verify_media_job_close(page, url):
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     poll_status = ['running']
     poll_count = [0]
@@ -8804,7 +8804,7 @@ def verify_media_job_close(page, url):
         # REF-9 (D-REF-20): closing a workspace confirms through the
         # styled overlay, not a native dialog.
         overlay = page.locator('[data-test-id="confirm-overlay"]')
-        page.locator('#toolViewClose').click()
+        page.locator('.tab-active .tab-close').click()
         expect(overlay).to_be_visible()
         prompts.append(overlay.inner_text())
         overlay.get_by_role('button', name='Cancel').click()
@@ -8818,7 +8818,7 @@ def verify_media_job_close(page, url):
         # No dialog is expected now: nothing is dirty or pending, so
         # do NOT pre-register a dialog handler here — a leftover
         # handler would accept the next check's dialog instead.
-        page.locator('#toolViewClose').click()
+        page.locator('.tab-active .tab-close').click()
         expect(page.locator('#tabbody-tool-create')).to_have_count(0)
         print('PASS: closing a Media tab warns while its job runs, keeps the tab on cancel, and closes once the job finishes')
     finally:
@@ -8830,7 +8830,7 @@ def verify_media_job_completion_announced(page, url):
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>
         <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
     poll_status = ['running']
@@ -8891,7 +8891,7 @@ def verify_media_job_failure_announced(page, url):
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>
         <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
     poll_status = ['running']
@@ -8955,7 +8955,7 @@ def verify_media_job_awaiting_approval_announced(page, url):
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>
         <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
     poll_status = ['running']
@@ -9186,7 +9186,7 @@ def verify_workflow_run_close(page, url):
     page.set_content('''
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     pending_runs = []
     items = [{'id': 'wf-one', 'name': 'First workflow', 'trigger': 'manual'}]
@@ -9236,7 +9236,7 @@ def verify_workflow_run_close(page, url):
             prompts.append(overlay.inner_text())
             overlay.get_by_role('button', name='Cancel').click()
 
-        page.locator('#toolViewClose').click()
+        page.locator('.tab-active .tab-close').click()
         cancel_close()
         assert 'submitted server requests running' in prompts[0]
         expect(page.locator('#tabbody-tool-work')).to_have_count(1)
@@ -9246,7 +9246,7 @@ def verify_workflow_run_close(page, url):
         # No dialog is expected now: nothing is dirty or pending, so
         # do NOT pre-register a dialog handler here — a leftover
         # handler would accept the next check's dialog instead.
-        page.locator('#toolViewClose').click()
+        page.locator('.tab-active .tab-close').click()
         expect(page.locator('#tabbody-tool-work')).to_have_count(0)
         print('PASS: closing a Workflows tab warns while a run is submitted, keeps the tab on cancel, and closes once the run finishes')
     finally:
@@ -11016,7 +11016,7 @@ def verify_saved_attachment_and_revision_tabs(page, url):
             <div id="toolTabList"></div><button id="tabAdd">+</button></div>
             <div id="workspaceViews"><div id="chatView"><textarea aria-label="Chat draft">Keep this draft</textarea></div>
             <div id="toolView"><h2 id="toolViewTitle"></h2>
-            <button id="toolViewClose">Close</button><div id="toolViewBody"></div></div></div>''')
+            <div id="toolViewBody"></div></div></div>''')
         page.evaluate('''async ({user, artifact, revision, audioBytes}) => {
             window.tabs = await import('/js/features/tabs/tabs.js');
             window.requests = [];
@@ -11096,7 +11096,7 @@ def verify_restoration(page, url):
         <div id="toolTabList"></div><button id="tabAdd">+</button></div>
         <p id="tabOrderStatus" role="status"></p>
         <div id="chatView">Chat</div><div id="toolView"><h2 id="toolViewTitle"></h2>
-        <button id="toolViewClose">Close</button><div id="toolViewBody"></div></div>
+        <div id="toolViewBody"></div></div>
         <div id="toastContainer"></div>'''
 
     def boot(user='alice', clear=False):
@@ -11160,7 +11160,7 @@ def verify_restoration(page, url):
     work.click(button='right')
     page.get_by_role('menuitem', name='Pin tab').click()
     expect(work).to_have_attribute('aria-label', 'Work, pinned')
-    expect(page.locator('#toolViewClose')).to_be_disabled()
+    expect(work.locator('.tab-close')).to_have_count(0)  # pinned: no close cross (P23-UI-COMPACT)
     boot()
     expect(page.locator('[data-tab-id="tool-work"]')).to_have_attribute('aria-selected', 'true')
     assert page.locator('#toolTabList [role="tab"]').evaluate_all('(els) => els.map(el => el.dataset.tabId)') == [
@@ -11170,14 +11170,14 @@ def verify_restoration(page, url):
     work.focus()
     page.keyboard.press('Delete')
     expect(work).to_have_count(1)
-    expect(page.locator('#toolViewClose')).to_be_disabled()
+    expect(work.locator('.tab-close')).to_have_count(0)  # pinned: no close cross (P23-UI-COMPACT)
     page.keyboard.press('Shift+F10')
     expect(page.get_by_role('menuitem', name='Unpin tab')).to_be_focused()
     page.keyboard.press('Escape')
     expect(work).to_be_focused()
     page.keyboard.press('Shift+F10')
     page.keyboard.press('Enter')
-    expect(page.locator('#toolViewClose')).to_be_enabled()
+    expect(work.locator('.tab-close')).to_have_count(1)
     print('PASS: pinning restores and protects a tab until it is unpinned by keyboard')
     assert page.evaluate('mounts') == ['work']
     page.evaluate("tabs.switchTab('tool-create'); tabs.openToolTab('library'); tabs.openToolTab('knowledge')")
@@ -11583,7 +11583,7 @@ _TAB_SHELL = '''
         <link rel="stylesheet" href="/css/style.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>'''
 
 
@@ -11638,7 +11638,7 @@ def verify_studio_pipeline_job_close(page, url):
         # REF-9 (D-REF-20): closing a workspace confirms through the
         # styled overlay, not a native dialog.
         overlay = page.locator('[data-test-id="confirm-overlay"]')
-        page.locator('#toolViewClose').click()
+        page.locator('.tab-active .tab-close').click()
         expect(overlay).to_be_visible()
         prompts.append(overlay.inner_text())
         overlay.get_by_role('button', name='Cancel').click()
@@ -11652,7 +11652,7 @@ def verify_studio_pipeline_job_close(page, url):
         # No dialog is expected now: nothing is dirty or pending, so do
         # NOT pre-register a dialog handler here — a leftover handler
         # would accept the next check's dialog instead.
-        page.locator('#toolViewClose').click()
+        page.locator('.tab-active .tab-close').click()
         expect(page.locator('#tabbody-tool-create')).to_have_count(0)
         print('PASS: closing a Studio tab warns while its pipeline job runs, keeps the tab on cancel, and closes once the job finishes')
     finally:
@@ -12114,7 +12114,7 @@ def verify_ref10_one_navigation(page, url):
     assert close_title and 'closes this view' in close_title, close_title
     work_title = page.locator('[data-tab-id="tool-work"]').get_attribute('title')
     assert work_title and 'split the view' in work_title, work_title
-    expect(page.locator('#toolViewClose')).to_have_attribute('aria-label', 'Close Create tab')
+    expect(page.locator('[data-tab-id="tool-create"] .tab-close')).to_have_attribute('aria-label', 'Close Create tab')
     # Closing says what happened and where to reopen.
     page.evaluate("tabs.closeTab('tool-create')")
     expect(page.locator('#toastContainer')).to_contain_text('Closed Create.')
@@ -12138,7 +12138,7 @@ def verify_app_shell_tabs_topbar(page, url):
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
         <div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     page.evaluate('''async () => {
         window.$ = (selector) => document.querySelector(selector);
@@ -12501,7 +12501,7 @@ def verify_ui_polish_typography_reading(page, url):
     page.goto(url)
     page.set_content(f'''
         <link rel="stylesheet" href="/css/style.css">
-        <div class="tool-view-header"><h2>Settings</h2></div>
+        <div class="sp-header"><h2>Settings</h2></div>
         <div class="chat-column"><div class="messages" id="messages">
           <div class="msg user"><div class="msg-body">
             <div class="msg-meta"><span class="msg-author">You</span><span class="msg-time">12:00</span></div>
@@ -12553,7 +12553,7 @@ def verify_ui_polish_typography_reading(page, url):
                 actionsMargin: cs(document.querySelector('.msg-actions'), 'marginTop'),
                 colPadTop: cs(col, 'paddingTop'), colPadRight: cs(col, 'paddingRight'),
                 colPadBottom: cs(col, 'paddingBottom'),
-                headerFont: parseFloat(cs(document.querySelector('.tool-view-header h2'), 'fontSize')),
+                headerFont: parseFloat(cs(document.querySelector('.sp-header h2'), 'fontSize')),
               };
             }''')
             assert m['bodyFont'] == 15, m
@@ -12725,7 +12725,7 @@ def verify_ui_polish_rendering_parity(page, url):
           <div class="composer"><textarea id="messageInput" aria-label="Message" placeholder="Message"></textarea><button id="sendBtn" class="send-btn">Send</button></div>
         </div>
       </div>
-      <div class="tool-view"><div class="tool-view-header"><h2>Settings</h2></div>
+      <div class="tool-view"><div class="sp-header"><h2>Settings</h2></div>
       <div class="tool-view-body"><p class="settings-hint">Hint text for the settings surface.</p></div></div>''')
     for theme in ('light', 'dark'):
         page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
@@ -12747,7 +12747,7 @@ def verify_ui_polish_rendering_parity(page, url):
                     return b.width > 0 && b.left >= 0 && b.right <= window.innerWidth; })(),
                 inputVisible: (() => { const b = document.getElementById('messageInput').getBoundingClientRect();
                     return b.width > 0 && b.left >= 0 && b.right <= window.innerWidth; })(),
-                headerFont: parseFloat(cs(document.querySelector('.tool-view-header h2'), 'fontSize')),
+                headerFont: parseFloat(cs(document.querySelector('.sp-header h2'), 'fontSize')),
               };
             }''')
             assert m['overflow'] <= 0, (theme, width, m)
@@ -13059,7 +13059,7 @@ def verify_ui_polish_lazy_mounts(page, url):
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
         <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
         <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
-        <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
+        <div id="toolViewBody"></div></div>''')
     page.evaluate('''async () => {
         window.tabs = await import('/js/features/tabs/tabs.js');
         tabs.initTabs();
@@ -13221,7 +13221,7 @@ def verify_engineering_advance_close(page, url):
             prompts.append(overlay.inner_text())
             overlay.get_by_role('button', name='Cancel').click()
 
-        page.locator('#toolViewClose').click()
+        page.locator('.tab-active .tab-close').click()
         cancel_close()
         assert 'submitted server requests running' in prompts[0]
         expect(page.locator('#tabbody-tool-work')).to_have_count(1)
@@ -13232,7 +13232,7 @@ def verify_engineering_advance_close(page, url):
         expect(first.locator('[data-eng-advance-status]')).to_have_text('')
         # No dialog is expected now: nothing is dirty or pending, so
         # do NOT pre-register a dialog handler here.
-        page.locator('#toolViewClose').click()
+        page.locator('.tab-active .tab-close').click()
         expect(page.locator('#tabbody-tool-work')).to_have_count(0)
         print('PASS: closing an Engineering tab warns while a stage advance runs, names the stage, and closes once it finishes')
     finally:
@@ -13306,7 +13306,7 @@ def verify_knowledge_crawl_close(page, url):
         prompts.append(overlay.inner_text())
         overlay.get_by_role('button', name='Cancel').click()
 
-    page.locator('#toolViewClose').click()
+    page.locator('.tab-active .tab-close').click()
     cancel_close()
     assert 'submitted server requests running' in prompts[0]
     expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(1)
@@ -13314,7 +13314,7 @@ def verify_knowledge_crawl_close(page, url):
         {job: {id: 'crawl-1', status: 'done'}, pages: [], indexed: 3, errors: [], cancelled: false})))''')
     expect(body.locator('#knCrawlStatus')).to_have_text('Crawled 3 page(s) into Knowledge.')
     expect(form).not_to_have_attribute('data-workspace-pending-action', '')
-    page.locator('#toolViewClose').click()
+    page.locator('.tab-active .tab-close').click()
     expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(0)
     print('PASS: closing a Knowledge tab warns while a crawl runs, requires explicit approval, and reports the indexed pages')
 
@@ -13383,7 +13383,7 @@ def verify_teams_debate_close(page, url):
         prompts.append(overlay.inner_text())
         overlay.get_by_role('button', name='Cancel').click()
 
-    page.locator('#toolViewClose').click()
+    page.locator('.tab-active .tab-close').click()
     cancel_close()
     assert 'submitted server requests running' in prompts[0]
     expect(body).to_have_count(1)
@@ -13394,7 +13394,7 @@ def verify_teams_debate_close(page, url):
     expect(body.locator('[data-debate-result]')).to_contain_text('Warn, but never cancel the run.')
     expect(body.locator('[data-debate-result]')).to_contain_text('A warning saves work.')
     expect(form).not_to_have_attribute('data-workspace-pending-action', '')
-    page.locator('#toolViewClose').click()
+    page.locator('.tab-active .tab-close').click()
     expect(page.locator('#tabbody-tool-work')).to_have_count(0)
     print('PASS: closing a Teams tab warns while a debate runs and renders the synthesis when it finishes')
 
@@ -13410,7 +13410,7 @@ def _open_code_tab(page, url):
         <div id="toastContainer"></div>
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
-            <h2 id="toolViewTitle"></h2><button id="toolViewClose">Close</button><div id="toolViewBody"></div>
+            <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
         </div>''')
     page.evaluate('''async () => {
       window.$ = selector => document.querySelector(selector);
@@ -14881,7 +14881,7 @@ def verify_overview_tab_survives_many_tabs(page, url):
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
         <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
         <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
-        <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
+        <div id="toolViewBody"></div></div>''')
     # The probe's /api route must be unrouted afterwards: main()'s
     # global fixture route feeds the later checks, and a lingering
     # catch-all returning {} breaks the Library extensions load
@@ -16155,7 +16155,7 @@ def main():
                 <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
                 <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
                 <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
-                <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
+                <div id="toolViewBody"></div></div>''')
             page.evaluate('''async () => {
                 window.tabs = await import('/js/features/tabs/tabs.js');
                 tabs.initTabs();
@@ -16260,7 +16260,7 @@ def main():
             # REF-10 (D-REF-16-D): the header close button names the visible
             # tab ("Close Library tab"), not the generic "Close workspace".
             # Locate by id: the strip × for the same tab shares the name.
-            page.locator('#toolViewClose').press('Enter')
+            page.locator('.tab-active .tab-close').press('Enter')
             expect(library_tab).to_have_count(0)
             expect(page.get_by_role('tab', name='Chat', exact=True)).to_be_focused()
             print('PASS: singleton tabs, preserved Chat draft, consecutive arrow keys, Delete and pinned Chat')
