@@ -293,7 +293,12 @@ def research_job_out(row: ResearchJob, ledger: ResearchRunLedger | None = None) 
         "depth_config": depth_mode_or_default(getattr(row, "depth_mode", None)),
         "status": row.status,
         "error": row.error,
-        "plan": loads_or(row.plan_json, []),
+        # P18-PLAN: ``plan`` stays the list of searches that will run
+        # (or ran); ``plan_status``/``plan_steps`` carry the review
+        # state — unreviewed preview, or the user's annotated steps.
+        "plan": plan_queries_out(row),
+        "plan_status": plan_status(row),
+        "plan_steps": plan_steps_out(row),
         "queries": loads_or(row.queries_json, []),
         "sources": loads_or(row.sources_json, []),
         "learnings": loads_or(row.learnings_json, []),
@@ -330,6 +335,107 @@ def plan_queries(question: str, breadth: int) -> list[str]:
         f"{question} recent developments",
     ]
     return variants[:breadth]
+
+
+# ------------------------------------------------- P18-PLAN plan review
+#
+# ``plan_json`` has three honest shapes:
+# * list[str] — the unreviewed preview stored at create time (or the
+#   executed queries of a pre-P18 run);
+# * {"status", "steps", "executed"?} — the user's reviewed plan:
+#   resolved annotation steps (edit/comment/skip) plus, once run,
+#   the searches that actually ran;
+# * [] — a legacy job created before the preview existed; its plan
+#   is the deterministic template plan, derived on read.
+# A reviewed plan is authoritative: ``run_job`` searches exactly the
+# kept steps (note text joins that search) and never lets a planner
+# replace what the user approved. A rejected plan does not run.
+
+_PLAN_REVIEWED_STATUSES = ("approved", "approved_with_changes", "rejected")
+
+
+def reviewed_plan(row: ResearchJob) -> dict | None:
+    """The stored reviewed plan dict, or None when unreviewed."""
+    # loads_or with a None default: plan_json legitimately holds
+    # either shape, so no type-mismatch filtering here.
+    stored = loads_or(getattr(row, "plan_json", "[]"), None)
+    if isinstance(stored, dict) \
+            and stored.get("status") in _PLAN_REVIEWED_STATUSES \
+            and isinstance(stored.get("steps"), list):
+        return stored
+    return None
+
+
+def plan_status(row: ResearchJob) -> str:
+    reviewed = reviewed_plan(row)
+    return reviewed["status"] if reviewed else "unreviewed"
+
+
+def _step_query(step: dict) -> str:
+    """The search a kept step runs: its text plus the user's note."""
+    text = str(step.get("text") or "").strip()
+    comment = str(step.get("comment") or "").strip()
+    return f"{text} {comment}".strip() if comment else text
+
+
+def plan_queries_out(row: ResearchJob) -> list[str]:
+    """Searches that will run (planned) or ran (done), as strings."""
+    reviewed = reviewed_plan(row)
+    if reviewed is not None:
+        executed = reviewed.get("executed")
+        if isinstance(executed, list) and executed:
+            return [str(q) for q in executed]
+        if reviewed["status"] == "rejected":
+            return []
+        return [_step_query(s) for s in reviewed["steps"]
+                if isinstance(s, dict) and not s.get("skipped")]
+    stored = loads_or(getattr(row, "plan_json", "[]"), None)
+    if isinstance(stored, list) and stored:
+        return [str(q) for q in stored if isinstance(q, str)]
+    if row.status == "planned" and (row.question or "").strip():
+        return plan_queries(row.question, row.breadth or 4)
+    return []
+
+
+def plan_steps_for(row: ResearchJob) -> list[dict]:
+    """Annotatable steps read back from the stored plan.
+
+    Never trusted from the client: a reviewed plan re-annotates from
+    its original step texts, an unreviewed job from its preview (or
+    the deterministic template plan for legacy rows).
+    """
+    reviewed = reviewed_plan(row)
+    if reviewed is not None:
+        return [{"id": str(s.get("id") or f"step-{i + 1}"),
+                 "text": str(s.get("original_text") or s.get("text") or "")}
+                for i, s in enumerate(reviewed["steps"])
+                if isinstance(s, dict)]
+    return [{"id": f"step-{i + 1}", "text": q}
+            for i, q in enumerate(plan_queries_out(row))]
+
+
+def plan_steps_out(row: ResearchJob) -> list[dict]:
+    """Steps for display: resolved when reviewed, plain otherwise."""
+    reviewed = reviewed_plan(row)
+    if reviewed is not None:
+        return [s for s in reviewed["steps"] if isinstance(s, dict)]
+    return [{"id": s["id"], "text": s["text"], "original_text": s["text"],
+             "comment": "", "skipped": False, "edited": False}
+            for s in plan_steps_for(row)]
+
+
+def _reviewed_plan_queries(reviewed: dict) -> list[str]:
+    """Searches a reviewed plan runs; raises when it must not run."""
+    if reviewed["status"] == "rejected":
+        raise ValueError(
+            "this research plan was rejected; review the plan "
+            "again or create a new job before running")
+    plan = [_step_query(s) for s in reviewed["steps"]
+            if isinstance(s, dict) and not s.get("skipped")]
+    plan = [q for q in plan if q]
+    if not plan:
+        raise ValueError("the reviewed plan has no searches left to run")
+    return plan
 
 
 def _keywords(text: str, limit: int = 4) -> list[str]:
@@ -1456,22 +1562,39 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
 
     try:
         # --- planner stage -------------------------------------------
+        # P18-PLAN: a user-reviewed plan is authoritative. It is
+        # searched exactly as approved (edited text, note joined,
+        # skipped steps never searched); no planner — template, LLM,
+        # or a run-time depth override's breadth — replaces it. A
+        # rejected plan does not run at all.
+        reviewed = reviewed_plan(job)
         planner_used = "template"
-        plan = plan_queries(job.question, eff_breadth)
-        if planner_fn is not None:
-            try:
-                sub_questions = await planner_fn(job.question, eff_breadth)
-            except Exception:  # noqa: BLE001 — planner failure = template
-                sub_questions = []
-            if sub_questions:
-                plan = [q for q in sub_questions if (q or "").strip()]
-                planner_used = "llm"
+        if reviewed is not None:
+            plan = _reviewed_plan_queries(reviewed)
+            planner_used = "user-reviewed"
+        else:
+            plan = plan_queries(job.question, eff_breadth)
+            if planner_fn is not None:
+                try:
+                    sub_questions = await planner_fn(
+                        job.question, eff_breadth)
+                except Exception:  # noqa: BLE001 — planner failure = template
+                    sub_questions = []
+                if sub_questions:
+                    plan = [q for q in sub_questions if (q or "").strip()]
+                    planner_used = "llm"
         # D-P49-5: the model that actually planned (if any) is the
         # model the cost ledger names; a template-planned run names
-        # no model at all.
-        planner_model = getattr(planner_fn, "model_id", None) or None
+        # no model at all. A user-reviewed plan names no model either.
+        planner_model = (getattr(planner_fn, "model_id", None) or None) \
+            if reviewed is None else None
         cost_model = planner_model or cost_model
-        await _set("searching", plan_json=json.dumps(plan), error=None)
+        if reviewed is not None:
+            stored_plan = {**reviewed, "executed": plan}
+            await _set("searching", plan_json=json.dumps(stored_plan),
+                       error=None)
+        else:
+            await _set("searching", plan_json=json.dumps(plan), error=None)
         queries: list[str] = []
         sources: list[dict] = []
         seen_queries: set[str] = set()

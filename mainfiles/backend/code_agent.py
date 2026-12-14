@@ -58,6 +58,7 @@ from backend.agent_runtime import ponytail
 from .agent_runtime.behaviour_contract import BEHAVIOUR_CONTRACT
 from .agent_runtime.lifecycle import AUDIT_SYSTEM, REUSE_FIRST, REVIEW_SYSTEM
 from .hooks import transition_approval_row
+from .plan_annotation import parse_plan_steps
 from .resource_limits import truncate_tool_result
 from .run_board import (
     EDITED_PREFIX,
@@ -2116,8 +2117,6 @@ async def _run_code_agent_impl(task: str, model_id: str, db: Any,
     # once; no parseable list means no plan step — the written plan
     # above still stands, honestly unannotatable.
     if permission_mode == "plan" and final_answer:
-        from .plan_annotation import parse_plan_steps
-
         plan_steps = parse_plan_steps(final_answer)
         if plan_steps:
             yield AgentStep(
@@ -2223,21 +2222,51 @@ async def _run_test_gate(*, task: str, model_id: str, db: Any,
     outcome["ok"] = False
 
 
+
+def _lifecycle_plan_step(final_answer: str, stage_output: str, *,
+                         task: str, run_id: str | None,
+                         ) -> tuple[list[dict], AgentStep | None]:
+    """P18-PLAN: annotatable steps from the plan stage, if parseable.
+
+    No parseable list means no plan step — the written plan stands,
+    honestly unannotatable. ``surface`` keeps the code-agent tab
+    from reopening its post-run card for a lifecycle plan (it is
+    decided at the build gate instead).
+    """
+    steps = parse_plan_steps(final_answer) or parse_plan_steps(stage_output)
+    if not steps:
+        return [], None
+    return steps, AgentStep(
+        kind="plan",
+        content=(f"Plan ready — {len(steps)} step(s). Gate the "
+                 "build stage to edit, comment on, or skip steps "
+                 "before building."),
+        tool_args={"steps": steps, "task": task,
+                   "run_id": run_id or "", "stage": "plan",
+                   "surface": "lifecycle"},
+        stage="plan", stage_status="completed")
+
 # ------------------------------------------------- Phase 3 P3-4: lifecycle
-async def _open_stage_gate(*, stage_id: str, run_id: str | None,
+async def _open_stage_gate(*, stage_id: str, run_id: str | None,  # noqa: PLR0913 — one gate, all fields named
                            user_id: str | None, db: Any,
-                           previous_output: str | None) -> tuple[str, dict]:
+                           previous_output: str | None,
+                           plan_steps: list[dict] | None = None,
+                           ) -> tuple[str, dict]:
     """Create a stage gate: the live gate + the durable inbox row.
 
     Returns ``(approval_id, gate)``. The row is the P3-3
     ``AgentApproval`` row (tool ``"stage_gate"``) — the board's gate
-    panel and the "Needs you" inbox read the same row.
+    panel and the "Needs you" inbox read the same row. P18-PLAN: the
+    build gate also carries the plan stage's annotatable steps, so
+    the decide endpoint can apply edit/comment/skip against the
+    recorded steps (never client-supplied step text).
     """
     approval_id = f"appr-{uuid.uuid4().hex[:12]}"
     gate = create_approval_gate(approval_id, owner_id=user_id)
     await record_stage_gate_row(
         db, approval_id, run_id=run_id, stage=stage_id,
-        reason=gate_reason(stage_id), previous_output=previous_output)
+        reason=gate_reason(stage_id), previous_output=previous_output,
+        plan_steps=plan_steps)
     return approval_id, gate
 
 
@@ -2422,6 +2451,9 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,  # noqa: PLR091
     approval_tools = sorted(DEFAULT_APPROVAL_TOOLS.union(require_approval or []))
     context: list[str] = []
     plan_graph: TaskGraph | None = None
+    # P18-PLAN: annotatable steps from the plan stage, carried to
+    # the build gate (when gated) for edit/comment/skip.
+    lifecycle_plan_steps: list[dict] = []
     # P3-37: files the build stage wrote, for the fresh-context
     # reviewer (the reviewer's input is this list + the build output,
     # never the build conversation).
@@ -2437,15 +2469,20 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,  # noqa: PLR091
         # same endpoint.
         edit_note = ""
         if stage_id in gates:
+            gate_plan_steps = lifecycle_plan_steps \
+                if stage_id == "build" and lifecycle_plan_steps else None
             approval_id, gate = await _open_stage_gate(
                 stage_id=stage_id, run_id=run_id, user_id=user_id,
-                db=db, previous_output=context[-1][1] if context else None)
+                db=db, previous_output=context[-1][1] if context else None,
+                plan_steps=gate_plan_steps)
             yield AgentStep(
                 kind="approval_needed",
                 content=f"Approval gate before the {stage_id} stage: "
                         f"{gate_reason(stage_id)}",
                 tool_name="stage_gate",
-                tool_args={"stage": stage_id},
+                tool_args={"stage": stage_id,
+                           **({"plan_steps": gate_plan_steps}
+                              if gate_plan_steps else {})},
                 approval_id=approval_id,
                 stage=stage_id, stage_status="waiting")
             outcome = await _await_stage_gate_decision(
@@ -2515,6 +2552,17 @@ async def run_lifecycle_agent(task: str, model_id: str, db: Any,  # noqa: PLR091
                 {"id": f"task-{i + 1}", "title": t}
                 for i, t in enumerate(
                     _plan_tasks_from_output(completed.output))])
+            # P18-PLAN: parse the plan into annotatable steps (the
+            # same parser as code-agent plan mode). The `plan` step
+            # records them on the run; the build gate carries them
+            # for edit/comment/skip. No parseable list means no plan
+            # step — the written plan stands, honestly unannotatable.
+            # ``surface`` keeps the code-agent tab from reopening its
+            # post-run card for a lifecycle plan (decided at the gate).
+            lifecycle_plan_steps, plan_step = _lifecycle_plan_step(
+                final_answer, completed.output, task=task, run_id=run_id)
+            if plan_step is not None:
+                yield plan_step
         yield AgentStep(kind="stage",
                         content=f"Stage completed: {stage_id} — {completed.output[:500]}",
                         stage=stage_id, stage_status="completed")

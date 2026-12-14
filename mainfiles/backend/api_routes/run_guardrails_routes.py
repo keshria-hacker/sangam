@@ -20,6 +20,7 @@ from contextlib import suppress
 import uuid
 from datetime import datetime, UTC
 
+from backend.plan_annotation import apply_annotations
 from backend.run_board import EDITED_PREFIX
 from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException, Request
@@ -364,6 +365,13 @@ async def list_pending_approvals(db: AsyncSession = Depends(get_db),
     ]}
 
 
+class PlanAnnotationIn(BaseModel):
+    step_id: str
+    text: str | None = Field(default=None, max_length=500)
+    comment: str = Field(default="", max_length=500)
+    skipped: bool = False
+
+
 class DecideIn(BaseModel):
     approved: bool
     reason: str = ""
@@ -371,6 +379,58 @@ class DecideIn(BaseModel):
     # (edit-and-continue). Only honoured on approval and only
     # consumed by a waiting stage gate; a denial wins over any edit.
     edited_instruction: str = ""
+    # P18-PLAN: per-step plan annotations for a build-stage gate
+    # that carries plan steps. Applied against the recorded steps;
+    # the annotated plan becomes the reviewer direction.
+    plan_annotations: list[PlanAnnotationIn] = Field(
+        default_factory=list, max_length=30)
+
+
+def _gate_plan_direction(row, run, payload: DecideIn,
+                         edited: str) -> tuple[str, str]:
+    """P18-PLAN: annotated plan -> (reviewer direction, plan status).
+
+    The steps are read back from the gate row (recorded by the run),
+    never trusted from the client. Annotations need an approval and
+    cannot ride alongside a separate free-text edit (two directions,
+    one would be dropped). Raises HTTPException(422) honestly.
+    """
+    if not payload.approved:
+        raise HTTPException(
+            status_code=422,
+            detail="Plan annotations only apply when approving; "
+                   "rejecting the gate stops the run as it is.")
+    if edited:
+        raise HTTPException(
+            status_code=422,
+            detail="Send either plan annotations or a free-text "
+                   "edit, not both — one direction would be lost.")
+    try:
+        summary = json.loads(row.args_json or "{}")
+    except (TypeError, ValueError):
+        summary = {}
+    plan_steps = summary.get("plan_steps") \
+        if isinstance(summary, dict) else None
+    if row.tool != "stage_gate" or not plan_steps:
+        raise HTTPException(
+            status_code=422,
+            detail="This gate has no plan steps to annotate. "
+                   "Approve it as it is, or add a free-text edit.")
+    try:
+        result = apply_annotations(
+            task=(run.title if run else "") or "",
+            steps=plan_steps, decision="approve",
+            annotations=[a.model_dump()
+                         for a in payload.plan_annotations])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    direction = result["execution_task"] or ""
+    if len(direction) > 12000:
+        raise HTTPException(
+            status_code=422,
+            detail="The annotated plan is too long to pass to "
+                   "the build stage; shorten the steps or notes.")
+    return direction, result["status"]
 
 
 @router.post("/approvals/{approval_id}/decide")
@@ -389,6 +449,7 @@ async def decide_approval(approval_id: str, payload: DecideIn,
     row = await db.get(AgentApproval, approval_id)
     if not row:
         raise HTTPException(status_code=404, detail="Approval not found")
+    run = None
     if row.run_id:
         run = await db.get(AgentRun, row.run_id)
         if not run or run.user_id != user.id:
@@ -400,21 +461,32 @@ async def decide_approval(approval_id: str, payload: DecideIn,
     # row reason under the shared prefix, so a gate wait that only
     # sees the durable row (out-of-band decision) can recover it.
     edited = (payload.edited_instruction or "").strip()
+    plan_status = None
+    if payload.plan_annotations:
+        edited, plan_status = _gate_plan_direction(
+            row, run, payload, edited)
     live = resolve_approval(approval_id, payload.approved,
                             reason=payload.reason or None, owner_id=user.id,
                             edited_instruction=edited or None)
     row_reason = payload.reason or None
     if payload.approved and edited:
-        row_reason = f"{EDITED_PREFIX}{edited[:500]}"
+        # A free-text edit keeps its 500-char record cap; an annotated
+        # plan is recorded in full (bounded above), or the build
+        # stage would silently follow half a plan after a restart.
+        cap = 12000 if plan_status else 500
+        row_reason = f"{EDITED_PREFIX}{edited[:cap]}"
     await transition_approval_row(
         db, approval_id,
         "approved" if payload.approved else "denied",
         row_reason)
     with suppress(Exception):  # fan-out never breaks a decision
         publish_run_event(user.id, "approvals_changed", approval_id=approval_id)
-    return {"ok": True, "id": approval_id,
-            "status": "approved" if payload.approved else "denied",
-            "live_run_woken": live}
+    out = {"ok": True, "id": approval_id,
+           "status": "approved" if payload.approved else "denied",
+           "live_run_woken": live}
+    if plan_status:
+        out["plan_status"] = plan_status
+    return out
 
 
 # ------------------------------------------------------- tool-call journal

@@ -7255,3 +7255,85 @@ Milestone verification (reconciled, no single green full run claimed): collect-o
 Shape: 1,317 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 JS, 455 test files, 29 tabs, Settings 12×33/135 settings, 65 agent tools, 46 step types/47 catalogue, 20 artwork/68 variants, 179 icons, 46 skills, first-load 452,367 B gz (<455,000 budget). Counts verified from FEATURE_TRACEABILITY.json: 729 Implemented / 4 Partially / 0 Not.
 
 Honest leftovers: 4 Partials stay Partial (SG-0095 re-decision, SG-0184/SG-0189 live-provider, SG-0676 live voice); live legs unexercised (real providers/phone QR/mailbox/engines/OAuth — no keys/device); language held; flagged untouched (voice cloning incl. Chatterbox record-only, FaceSwap, own-app analytics, OS tweaking); plan annotation code-agent only; extraction no JS rendering; Instagram remaining teams unverified (needs post link/screenshots); local media editing needs system ffmpeg; deny_always wait/ask bypass + huge tool args uncapped carried. Gates: no push, no packaging, white-box/black-box not started. Phase 18 dispatches automatically under non-stop mode.
+
+## Phase 18 P18-PLAN — plan annotation beyond code-agent (2026-12-14; branch `phase18/plan`, base `a9fcd035`)
+
+Extended P17-PLAN where it genuinely fits, reusing
+`backend/plan_annotation.py` (credit A128 stands; no new credit,
+no branding in UI):
+
+* **Research plans.** A job is created `planned` and run
+  separately, so the plan is now visible before anything runs:
+  create stores the deterministic template plan as a preview
+  (`plan`/`plan_status`/`plan_steps` in the job output; legacy
+  planned jobs derive it on read). New
+  `POST /api/research/jobs/{id}/plan/decide` (routes 1,317 ->
+  1,318, §13.2 row + pin updated) reads steps back from the
+  owner's stored plan (other account = uniform 404), applies
+  edit/note/skip (the note joins that search, e.g. "only India";
+  skipped searches are never searched), and records the reviewed
+  plan in `plan_json` (no new table/column). Approving makes the
+  reviewed plan authoritative: `run_job` searches exactly it —
+  template/LLM planner and run-time depth breadth cannot replace
+  it, ledger planner reads `user-reviewed`. Rejecting blocks the
+  run (route 409, runner refuses too) until re-reviewed; nothing
+  has run, so re-annotating a planned/failed job is allowed,
+  already-ran = 409, unknown step / approve-all-skipped = 422.
+  Research UI: "Review the plan first" beside Run research, the
+  same review card (Approve and run / Approve with changes and
+  run / Reject plan), planned/failed jobs from history show the
+  card too, and the job display states the plan review status.
+* **Lifecycle plan stage.** The plan stage prompt asks for the
+  `## Plan` numbered list; the stage emits a recorded `plan`
+  step (`surface: "lifecycle"`, so the Code Agent tab does not
+  reopen its post-run card and the code-agent decide endpoint
+  refuses it 409 — it is decided at the gate). The existing
+  build-stage approval gate carries the steps (gate row summary +
+  board `waiting.plan_steps`); the Runs board gate panel renders
+  per-step edit/note/skip instead of the free-text edit, and
+  `POST /approvals/{id}/decide` accepts `plan_annotations`,
+  verified against the recorded steps, becoming the build
+  stage's reviewer direction (edited steps + guidance + skipped
+  as do-not-do). Recorded in full (12,000-char bound, 422 past
+  it) — never cut at the 500-char free-text cap. Annotations
+  with a rejection, with a free-text edit, or on a gate with no
+  plan steps are honest 422s; approving unchanged / from the
+  inbox still works as before.
+
+Recorded as **not fitting**: AI-drafted automations already land
+on the editable canvas and are never saved/activated (P9-AUTO
+ai-assist draft/edit), so an annotation layer would duplicate
+direct node editing, and a skipped node is graph surgery
+(edges), not a list mark. Chat Agent mode has no plan mode;
+inventing one changes the chat flow (new toggle + card in chat)
+and its writes already ask per-tool — deferred honestly, not
+faked. Counts 729/4/0; i18n held; flagged untouched; local only,
+no push, coordinator merges.
+
+Verification: failing-first `tests/test_p18_plan.py` (8 tests:
+research preview/annotate/run-honoured incl. rogue-planner
+override refusal, owner-scope + honest errors, reject blocks
+run + re-annotate, already-ran 409, lifecycle plan step + gate
+carries steps + build receives direction, gate decide records
+full direction, gate honest errors, frontend labels); 8 passed.
+Neighbours `test_p17_plan.py` + `test_docs_routes_drift.py` +
+`test_batch9_memory_research.py` + `test_p3_8_research_pipeline.py`
++ `test_p3_40_research_depth_widgets.py` +
+`test_p3_11_run_board.py` + `test_p3_4_agent_lifecycle.py`
+133 passed; post-refactor re-run (p18+p17+drift+p3_11) 42
+passed. Frontend 155/155 parse+link; `node --check` clean on
+touched JS; design-slop 0 FAIL / 1 WARN (known deliberate);
+ruff: no new errors (305 vs 306 base on touched files, new test
+file clean); `--check-arch` exit 0; first-load unchanged
+452,367 B gz (surfaces are lazy-loaded). Shape: routes 1,318,
+test files 456; tables 182, Alembic 64, tools/settings/JS
+unchanged.
+
+Honest leftovers: deep-mode follow-up queries are still derived
+from learnings during a reviewed run (the reviewed searches are
+exact; recursion is depth exploration, not plan replacement);
+annotation at the lifecycle gate needs the build gate enabled
+(ungated lifecycle runs proceed as before, plan step recorded);
+approvals inbox approve/deny does not annotate (board does);
+chat Agent plan mode deferred as above; no live-model/browser
+probe in this batch (mock/fixture evidence only).

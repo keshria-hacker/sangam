@@ -23,8 +23,9 @@ envelope as the rest of the API; single-user, no new destination.
     POST   /memory/notes                   write dated typed note
     POST   /memory/notes/normalize         merge duplicates, report what merged
   Research jobs (deep-research-inspired state machine):
-    POST   /research/jobs                  create (planned)
+    POST   /research/jobs                  create (planned, plan preview)
     GET    /research/jobs/{id}
+    POST   /research/jobs/{id}/plan/decide annotate the plan before it runs
     POST   /research/jobs/{id}/run         execute; mirrored to Runs on done
     POST   /research/jobs/{id}/report      cited report; 422 on uncited claims
     GET    /research/jobs/{id}/source-graph  own-sources-only sketch
@@ -56,6 +57,12 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from backend.plan_annotation import apply_annotations
+from backend.research.deep_research import (
+    plan_queries,
+    plan_status,
+    plan_steps_for,
+)
 from backend.research.deep_research import load_ledger, upsert_ledger
 from backend.research.pipeline_upgrade import (
     build_llm_planner,
@@ -119,7 +126,8 @@ __all__ = [
     "refine_observation_endpoint", "supersede_observation_endpoint",
     "observation_context_endpoint", "preview_memory_ops", "apply_memory_ops",
     "list_note_rows", "get_note_row", "create_note_row", "normalize_note_rows",
-    "create_research_job", "get_research_job", "run_research_job",
+    "create_research_job", "get_research_job", "decide_research_plan",
+    "run_research_job",
     "report_research_job", "research_source_graph", "research_slides",
     "research_source_plugins",
     "notebook_deep_research", "notebook_timeline", "create_pack",
@@ -424,6 +432,11 @@ async def create_research_job(payload: ResearchJobIn,
         word_budget=word_budget,
         depth_mode=depth_mode,
         domains_json=json.dumps(domains),
+        # P18-PLAN: the search plan is visible (and annotatable)
+        # before anything runs — the same deterministic template
+        # plan the run would use unreviewed.
+        plan_json=json.dumps(plan_queries(
+            payload.question.strip(), breadth)),
     )
     db.add(job)
     await db.commit()
@@ -494,6 +507,58 @@ async def get_research_job(job_id: str,
                            user=Depends(get_current_user)):
     job = await _get_job(db, _uid(user), job_id)
     return research_job_out(job, await load_ledger(db, job.id))
+
+
+class ResearchPlanAnnotationIn(BaseModel):
+    step_id: str
+    text: str | None = Field(default=None, max_length=500)
+    comment: str = Field(default="", max_length=500)
+    skipped: bool = False
+
+
+class ResearchPlanDecideIn(BaseModel):
+    decision: str  # approve | reject
+    annotations: list[ResearchPlanAnnotationIn] = Field(
+        default_factory=list, max_length=30)
+
+
+@router.post("/research/jobs/{job_id}/plan/decide")
+async def decide_research_plan(job_id: str,
+                               payload: ResearchPlanDecideIn,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Annotate a research plan before it runs (Phase 18 P18-PLAN).
+
+    The steps are read back from the owner's stored plan — never
+    trusted from the client — so another account's job is a uniform
+    404. Edit replaces a search, a note joins that search, skip
+    removes it; approving makes the reviewed plan authoritative at
+    run time (no planner replaces it), rejecting blocks the run.
+    Nothing has run yet, so re-annotating a planned (or failed) job
+    is allowed; a job that already ran cannot be re-planned (409).
+    This endpoint itself searches nothing.
+    """
+    job = await _get_job(db, _uid(user), job_id)
+    if job.status not in ("planned", "failed"):
+        raise HTTPException(
+            status_code=409,
+            detail="This research already ran, so its plan can no "
+                   "longer be changed. Create a new job to research "
+                   "with a different plan.")
+    try:
+        result = apply_annotations(
+            task=job.question, steps=plan_steps_for(job),
+            decision=payload.decision,
+            annotations=[a.model_dump() for a in payload.annotations])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    job.plan_json = json.dumps(
+        {"status": result["status"], "steps": result["steps"]})
+    job.updated_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(job)
+    out = research_job_out(job, await load_ledger(db, job.id))
+    return out
 
 
 @router.get("/research/source-plugins")
@@ -582,6 +647,13 @@ async def run_research_job(
     job = await _get_job(db, _uid(user), job_id)
     if job.status == "done":
         return research_job_out(job, await load_ledger(db, job.id))
+    # P18-PLAN: a rejected plan never runs — the user reviews it
+    # again (or creates a new job) first.
+    if plan_status(job) == "rejected":
+        raise HTTPException(
+            status_code=409,
+            detail="This research plan was rejected, so it will not "
+                   "run. Review the plan again or create a new job.")
     if not await account_allows_web_search(db, _uid(user)):
         raise HTTPException(403, "Web search is off in Research settings.")
     # P3-40: the run mode comes from the payload when given, else
@@ -834,6 +906,11 @@ async def notebook_deep_research(notebook_id: str, payload: ResearchJobIn,
         word_budget=word_budget,
         depth_mode=depth_mode,
         domains_json=json.dumps(domains),
+        # P18-PLAN: the search plan is visible (and annotatable)
+        # before anything runs — the same deterministic template
+        # plan the run would use unreviewed.
+        plan_json=json.dumps(plan_queries(
+            payload.question.strip(), breadth)),
     )
     db.add(job)
     await db.commit()

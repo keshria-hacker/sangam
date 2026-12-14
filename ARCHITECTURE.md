@@ -1358,7 +1358,7 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (455 test files: unit,
+The test suite is a single unified tree at `tests/` (456 test files: unit,
 `integration/`, `e2e/`, `manual/`; the 2 non-collectable files are the
 code-graph fixture and the manual tree). Latest milestone (Phase 17 close,
 2026-12-14): **6,728 passed-equivalent / 0 genuine
@@ -2477,6 +2477,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account (`q=` searches question, report, learnings and sources, P13/P14-CAPABILITY; `limit`/`offset` + `total`/`has_more` page older jobs, P15-CAPABILITY) |
 | GET | `/api/research/jobs/{id}` | Yes | Research job state (Batch 9) |
 | DELETE | `/api/research/jobs/{id}` | Yes | Delete own research job + ledger row (P13-CAPABILITY) |
+| POST | `/api/research/jobs/{id}/plan/decide` | Yes | Annotate a research plan before it runs (Phase 18 P18-PLAN): steps read back from the owner's stored plan (other account = 404), per-search edit/note/skip applied; approve makes the reviewed plan authoritative at run time (no planner replaces it, note joins that search, skipped never searched), reject blocks the run (409) until re-reviewed; already-ran job = 409 |
 | POST | `/api/research/jobs/{id}/run` | Yes | Run a research job (Batch 9) |
 | POST | `/api/research/jobs/{id}/report` | Yes | Cited report (422 on uncited claims) (Batch 9) |
 | POST | `/api/research/pixel-read` | Yes | Render a page to screenshot tiles and read them with the configured vision model; honest statuses when no model / render fails; requires `pixelRagEnabled` (Phase 3 P3-27) |
@@ -3392,7 +3393,7 @@ mobile; Phase 15 close was suite 6,601 passed-equivalent of 6,713,
 Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1317 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1318 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
@@ -3401,10 +3402,11 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P16-CAPABILITY +1: local media-edit capabilities) → 1308
 (P17-PLAN +1: inline plan annotation decide) → 1309
 (P17-EXTRACT +1: structured web page read) → 1317
-(P17-CAPABILITY +8: everyday PDF/format/password/split/habits), 0 stale;
+(P17-CAPABILITY +8: everyday PDF/format/password/split/habits) → 1318
+(P18-PLAN +1: research plan annotation decide), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **182 tables**, **64 Alembic revisions** (single head
-`p17cap1a2b3c`), **455 test files** (453 collectable), **155 frontend JS
+`p17cap1a2b3c`), **456 test files** (454 collectable), **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +

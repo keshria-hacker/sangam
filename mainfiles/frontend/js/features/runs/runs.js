@@ -1354,16 +1354,30 @@ function gatePanelHtml(waiting) {
     <p><strong>Typed decision</strong>${decision.id ? ` ${escapeHtml(String(decision.id))}` : ''}: ${escapeHtml(String(decision.question || '').slice(0, 500))}</p>
     ${probLine ? `<p class="settings-hint">${escapeHtml(probLine)}; confidence ${Number(decision.confidence || 0).toFixed(2)} vs threshold ${Number(decision.threshold_applied || 0).toFixed(2)} → ${escapeHtml(String(decision.outcome || ''))}${decision.abstained ? ' — abstained' : ''}${decision.engine ? ` (engine: ${escapeHtml(String(decision.engine))})` : ''}</p>` : ''}
   </div>` : '';
+  // P18-PLAN: a build-stage gate carrying plan steps gets inline
+  // annotation (edit / note / skip per step) instead of the
+  // free-text edit — the annotated plan is the direction.
+  const planSteps = Array.isArray(waiting.plan_steps) ? waiting.plan_steps : [];
+  const planHtml = planSteps.length ? `<div data-gate-plan>
+    <p><strong>Review the plan</strong></p>
+    <p class="settings-hint">Edit any step, add a note for the agent, or skip a step. Approving builds exactly this version — skipped steps are not done.</p>
+    <ol class="ca-plan-steps">${planSteps.map((step, i) => `<li class="ca-plan-step" data-plan-step="${escapeHtml(String(step.id || ''))}" data-plan-original="${escapeHtml(String(step.text || ''))}">
+      <label>Step ${i + 1}<textarea data-plan-text rows="2" aria-label="Step ${i + 1} text">${escapeHtml(String(step.text || ''))}</textarea></label>
+      <input type="text" data-plan-comment placeholder="Note for the agent (optional)" aria-label="Comment on step ${i + 1}">
+      <label class="ca-plan-skip"><input type="checkbox" data-plan-skip> Skip this step</label>
+    </li>`).join('')}</ol>
+  </div>` : '';
   return `<div data-board-gate>
     <p><strong>Waiting for approval</strong>${waiting.stage ? ` before the ${escapeHtml(waiting.stage)} stage` : ''}${waiting.reason ? `: ${escapeHtml(String(waiting.reason).slice(0, 500))}` : ''}</p>
-    ${waiting.detail ? `<p class="settings-hint">Previous stage: ${escapeHtml(String(waiting.detail).slice(0, 300))}</p>` : ''}
+    ${waiting.detail && !planSteps.length ? `<p class="settings-hint">Previous stage: ${escapeHtml(String(waiting.detail).slice(0, 300))}</p>` : ''}
     ${decisionLine}
-    <label>Edit before continuing
+    ${planHtml}
+    ${planSteps.length ? '' : `<label>Edit before continuing
       <textarea data-gate-edit rows="2" class="provider-key-input" placeholder="Optional direction for the next stage…"></textarea>
-    </label>
-    <button type="button" class="btn-primary btn-sm" data-gate-decide="approve">Approve</button>
-    <button type="button" class="btn-secondary btn-sm" data-gate-decide="approve-edits">Approve with edits</button>
-    <button type="button" class="btn-secondary btn-sm" data-gate-decide="reject">Reject</button>
+    </label>`}
+    <button type="button" class="btn-primary btn-sm" data-gate-decide="approve">${planSteps.length ? 'Approve and build' : 'Approve'}</button>
+    ${planSteps.length ? '' : '<button type="button" class="btn-secondary btn-sm" data-gate-decide="approve-edits">Approve with edits</button>'}
+    <button type="button" class="btn-secondary btn-sm" data-gate-decide="reject">${planSteps.length ? 'Reject plan' : 'Reject'}</button>
   </div>`;
 }
 
@@ -1391,6 +1405,21 @@ function boardSectionHtml(board, run) {
 function attachBoardControls(boardEl, { id, run, board, steps, signal, reload }) {
   const refresh = boardEl.querySelector('[data-board-refresh]');
   refresh?.addEventListener('click', () => void reload());
+  // P18-PLAN: the primary action names what will happen.
+  const planApprove = boardEl.querySelector('[data-gate-decide="approve"]');
+  if (planApprove && boardEl.querySelector('[data-plan-step]')) {
+    const syncPlanLabel = () => {
+      const changed = [...boardEl.querySelectorAll('[data-plan-step]')]
+        .some((row) => row.querySelector('[data-plan-skip]')?.checked
+          || (row.querySelector('[data-plan-text]')?.value || '').trim()
+            !== (row.dataset.planOriginal || '')
+          || (row.querySelector('[data-plan-comment]')?.value || '').trim());
+      planApprove.textContent = changed
+        ? 'Approve with changes and build' : 'Approve and build';
+    };
+    boardEl.addEventListener('input', syncPlanLabel);
+    boardEl.addEventListener('change', syncPlanLabel);
+  }
   for (const button of boardEl.querySelectorAll('[data-gate-decide]')) {
     button.addEventListener('click', async () => {
       const mode = button.dataset.gateDecide;
@@ -1403,13 +1432,27 @@ function attachBoardControls(boardEl, { id, run, board, steps, signal, reload })
         editEl?.focus();
         return;
       }
+      // P18-PLAN: changed plan steps ride as annotations; an
+      // unchanged plan approves as written.
+      const planAnnotations = [...boardEl.querySelectorAll('[data-plan-step]')]
+        .map((row) => ({
+          step_id: row.dataset.planStep,
+          text: row.querySelector('[data-plan-text]')?.value || '',
+          comment: row.querySelector('[data-plan-comment]')?.value || '',
+          skipped: Boolean(row.querySelector('[data-plan-skip]')?.checked),
+          original: row.dataset.planOriginal || '',
+        }))
+        .filter((a) => a.skipped || a.text.trim() !== a.original || a.comment.trim())
+        .map(({ original, ...a }) => a);
       button.disabled = true;
       try {
         const body = mode === 'reject'
           ? { approved: false }
           : mode === 'approve-edits'
             ? { approved: true, edited_instruction: edited }
-            : { approved: true };
+            : { approved: true,
+                ...(planAnnotations.length
+                  ? { plan_annotations: planAnnotations } : {}) };
         const res = await apiPost(`/approvals/${encodeURIComponent(waiting.approval_id)}/decide`, body);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);

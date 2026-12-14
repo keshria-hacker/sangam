@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Phase 18 P18-PLAN — plan annotation beyond code-agent (2026-12-14)
+
+- Research plans can be reviewed before anything runs: "Review
+  the plan first" shows the planned searches; edit any search,
+  add a note (it joins that search), or skip it, then approve
+  and run exactly that plan — or reject it and nothing is
+  searched. A reviewed plan is never silently replaced by a
+  planner.
+- Guided lifecycle runs: the plan stage's steps can be edited,
+  noted, or skipped at the build-stage approval gate on the run
+  board; the build stage follows the version you approved,
+  skipped steps included as do-not-do.
+
 ### Phase 17 complete (2026-12-14)
 
 - Daily-driver deepening, no-AI first: inline plan annotation

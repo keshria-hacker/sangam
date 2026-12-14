@@ -225,12 +225,16 @@ def _waiting_from_steps(steps: list[dict], run_status: str) -> dict | None:
     last = steps[-1]
     if last.get("kind") != "approval_needed":
         return None
+    tool_args = last.get("tool_args") if isinstance(
+        last.get("tool_args"), dict) else {}
     return {
         "approval_id": last.get("approval_id") or None,
         "stage": last.get("stage") or None,
         "tool": last.get("tool") or None,
         "reason": str(last.get("content") or "")[:_OUTPUT_CAP],
         "detail": None,
+        # P18-PLAN: annotatable plan steps, when this gate has them.
+        "plan_steps": tool_args.get("plan_steps") or None,
     }
 
 
@@ -252,6 +256,8 @@ def _waiting_from_pending(pending: list[dict]) -> dict | None:
         "tool": gate.get("tool"),
         "reason": summary.get("reason") or gate.get("reason") or "",
         "detail": summary.get("previous_output") or None,
+        # P18-PLAN: annotatable plan steps, when this gate has them.
+        "plan_steps": summary.get("plan_steps") or None,
     }
 
 
@@ -340,7 +346,8 @@ def derive_run_board(steps: list[dict] | None, *,  # noqa: PLR0913 — the board
 
 async def record_stage_gate_row(db: Any, approval_id: str, *,  # noqa: PLR0913 — one row, all fields named
                                 run_id: str, stage: str, reason: str,
-                                previous_output: str | None = None) -> bool:
+                                previous_output: str | None = None,
+                                plan_steps: list[dict] | None = None) -> bool:
     """Record a stage gate as a durable ``AgentApproval`` row.
 
     Same table, same inbox, same decide endpoint as the tool-call
@@ -358,6 +365,11 @@ async def record_stage_gate_row(db: Any, approval_id: str, *,  # noqa: PLR0913 �
         "reason": reason,
         "previous_output": (previous_output or "")[:_OUTPUT_CAP],
     }
+    # P18-PLAN: the build gate carries the plan steps it is gating,
+    # so the board can render annotation controls and the decide
+    # endpoint can verify annotations against the recorded steps.
+    if plan_steps:
+        summary["plan_steps"] = plan_steps
     try:
         db.add(AgentApproval(
             id=approval_id, run_id=run_id, tool=_STAGE_GATE_TOOL,

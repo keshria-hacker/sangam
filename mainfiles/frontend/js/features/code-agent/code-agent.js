@@ -625,7 +625,10 @@ async function renderCodeAgentView(bodyEl) {
           break;
         }
         if (step.kind === 'done') completed = true;
-        if (step.kind === 'plan') planStep = step;
+        // P18-PLAN: a lifecycle plan is decided at its build-stage
+        // gate (Runs board), not by this post-run card.
+        if (step.kind === 'plan'
+            && step.tool_args?.surface !== 'lifecycle') planStep = step;
         if (step.kind === 'error') lastError = step.content || '';
         stepCount += 1;
         if (step.kind === 'tool_call') {

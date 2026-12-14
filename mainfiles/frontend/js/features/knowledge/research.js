@@ -82,6 +82,8 @@ export async function renderResearchWorkspace(body) {
         <label><input type="checkbox" data-pixel-read> Read thin pages as screenshots <span class="settings-hint">When a source's extracted text is thin, render the page in the headless browser and let the vision model read the table or layout from the screenshot. Requires Pixel RAG in Research settings.</span></label>
         ${RESEARCH_RECIPIENT_DISCLOSURE}
         <button type="submit" class="btn-primary" disabled>Run research</button>
+        <button type="button" class="btn-secondary" data-review-plan>Review the plan first</button>
+        <span class="settings-hint">See the searches first — edit, note, or skip any of them before anything runs.</span>
       </form>
       <label>Search past research <input type="search" class="provider-key-input" data-jobs-search maxlength="200" placeholder="Search question, report, or source…"></label>
       <label>Recent research <select class="provider-key-input" data-jobs><option value="">Choose a job</option></select></label>
@@ -205,6 +207,15 @@ export async function renderResearchWorkspace(body) {
       ? `Search limited to: ${job.domains.join(', ')}.`
       : 'Search scope: All web.';
     results.append(scopeLine);
+    // P18-PLAN: say plainly whether the user reviewed this plan.
+    if (job.plan_status && job.plan_status !== 'unreviewed') {
+      const planLine = document.createElement('p');
+      planLine.setAttribute('data-research-plan-status', '');
+      planLine.textContent = job.plan_status === 'rejected'
+        ? 'Plan: rejected by you — this research will not run until you review the plan again.'
+        : `Plan: reviewed by you (${job.plan_status.replaceAll('_', ' ')}).`;
+      results.append(planLine);
+    }
     if (job.adaptive_stop) {
       const line = document.createElement('p');
       line.setAttribute('data-adaptive-stop', '');
@@ -295,6 +306,11 @@ export async function renderResearchWorkspace(body) {
       report.setAttribute('aria-label', 'Scrollable cited report');
       section('Cited report', report);
     }
+    // P18-PLAN: a job that has not run yet can still be reviewed.
+    if ((job.status === 'planned' || job.status === 'failed')
+        && job.plan_steps?.length) {
+      renderPlanCard(job);
+    }
   }
 
   // P15-CAPABILITY: history pages past the first 50 (offset), with
@@ -378,6 +394,217 @@ export async function renderResearchWorkspace(body) {
     }
   });
 
+  // P18-PLAN: run a created job (shared by Run research and by
+  // approving a reviewed plan), then write + show the cited report.
+  async function runCreatedJob(job, { expectedProvider, pixelRead, request }) {
+    // P3-40/P8-RESEARCH-1: the run body stays exactly
+    // {expected_search_provider, focus} (+ pixel_read when on) —
+    // the job already carries the depth dial and the domain scope,
+    // and the run resolves its mode from the dial. No mode key.
+    const completed = await (await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
+      expected_search_provider: expectedProvider,
+      ...(pixelRead ? { pixel_read: true } : {}),
+      focus: selectedFocus(),
+    })).json();
+    if (!body.isConnected || revision !== request) return;
+    if (completed.status !== 'failed') retryJob = undefined;
+    // P3-8: write the cited report right after the run, so the
+    // report — per-question sections, cost line, claim confidence —
+    // renders here. Claims are derived from the run's own
+    // learnings, each citing its own source, so the uncited-claim
+    // rule still holds; a report failure never hides the run.
+    let shown = completed;
+    if (completed.status === 'done' && completed.learnings?.length) {
+      try {
+        const claims = completed.learnings.slice(0, 8).map((item) => ({
+          text: (item.text || '').split(/(?<=[.!?])\s/)[0].slice(0, 200) || item.title || item.source_id,
+          citations: [item.source_id],
+        }));
+        await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/report`, { claims });
+        shown = await (await apiGet(`/research/jobs/${encodeURIComponent(job.id)}`)).json();
+      } catch {
+        shown = completed;
+      }
+    }
+    display(shown);
+    await loadJobs(job.id, request);
+  }
+
+  function setBusy(busy) {
+    recipient.setPending(busy);
+    jobs.disabled = busy;
+    form.querySelector('[data-review-plan]').disabled = busy;
+    if (busy) {
+      form.setAttribute('aria-busy', 'true');
+      form.setAttribute('data-workspace-pending-action', '');
+    } else {
+      form.removeAttribute('aria-busy');
+      form.removeAttribute('data-workspace-pending-action');
+    }
+  }
+
+  // P18-PLAN: inline plan annotation for research. Each planned
+  // search can be edited, noted (the note joins that search), or
+  // skipped before anything runs. One primary action; native
+  // labelled controls throughout.
+  function renderPlanCard(job) {
+    const steps = Array.isArray(job.plan_steps) ? job.plan_steps : [];
+    if (!steps.length || !job.id) return;
+    const card = document.createElement('section');
+    card.className = 'ca-plan-card';
+    card.setAttribute('aria-label', 'Review the research plan');
+    const heading = document.createElement('h4');
+    heading.textContent = 'Review the plan';
+    const hint = document.createElement('p');
+    hint.className = 'settings-hint';
+    hint.textContent = 'Edit any search, add a note (it joins that search, e.g. “only India”), or skip a search. Approving runs exactly this plan — skipped searches are not searched.';
+    const list = document.createElement('ol');
+    list.className = 'ca-plan-steps';
+    const rows = steps.map((step, i) => {
+      const original = step.original_text || step.text || '';
+      const li = document.createElement('li');
+      li.className = 'ca-plan-step';
+      const textLabel = document.createElement('label');
+      textLabel.textContent = `Search ${i + 1}`;
+      const text = document.createElement('textarea');
+      text.rows = 2;
+      text.value = step.text || original;
+      text.setAttribute('aria-label', `Search ${i + 1} text`);
+      textLabel.append(text);
+      const comment = document.createElement('input');
+      comment.type = 'text';
+      comment.value = step.comment || '';
+      comment.placeholder = 'Note added to this search (optional)';
+      comment.setAttribute('aria-label', `Comment on search ${i + 1}`);
+      const skipLabel = document.createElement('label');
+      skipLabel.className = 'ca-plan-skip';
+      const skip = document.createElement('input');
+      skip.type = 'checkbox';
+      skip.checked = Boolean(step.skipped);
+      skipLabel.append(skip, document.createTextNode(' Skip this search'));
+      li.append(textLabel, comment, skipLabel);
+      list.append(li);
+      return { step, original, text, comment, skip };
+    });
+    const cardStatus = document.createElement('p');
+    cardStatus.className = 'settings-hint';
+    cardStatus.setAttribute('role', 'status');
+    const actions = document.createElement('div');
+    actions.className = 'ca-plan-actions';
+    const approveBtn = document.createElement('button');
+    approveBtn.type = 'button';
+    approveBtn.className = 'btn-primary';
+    approveBtn.textContent = 'Approve and run';
+    const rejectBtn = document.createElement('button');
+    rejectBtn.type = 'button';
+    rejectBtn.className = 'btn-secondary';
+    rejectBtn.textContent = 'Reject plan';
+    actions.append(approveBtn, rejectBtn);
+    const isChanged = () => rows.some(({ original, text, comment, skip }) => skip.checked
+      || text.value.trim() !== original || comment.value.trim());
+    const syncLabel = () => {
+      approveBtn.textContent = isChanged()
+        ? 'Approve with changes and run' : 'Approve and run';
+    };
+    card.addEventListener('input', syncLabel);
+    card.addEventListener('change', syncLabel);
+    syncLabel();
+    const decide = async (decision) => {
+      const expectedProvider = recipient.read();
+      if (decision === 'approve' && !expectedProvider) {
+        cardStatus.textContent = 'Web search is not ready yet — check the search setup above, then approve.';
+        return;
+      }
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      cardStatus.textContent = decision === 'approve' ? 'Approving…' : 'Rejecting…';
+      const request = ++revision;
+      try {
+        const annotations = rows
+          .filter(({ original, text, comment, skip }) => skip.checked
+            || text.value.trim() !== original || comment.value.trim())
+          .map(({ step, text, comment, skip }) => ({
+            step_id: step.id, text: text.value, comment: comment.value,
+            skipped: skip.checked,
+          }));
+        const decided = await (await apiPost(
+          `/research/jobs/${encodeURIComponent(job.id)}/plan/decide`,
+          { decision, annotations })).json();
+        if (!body.isConnected || revision !== request) return;
+        if (decided.plan_status === 'rejected') {
+          cardStatus.textContent = 'Plan rejected. Nothing was searched. You can review it again or change the question.';
+          status.textContent = 'Research plan rejected — nothing was searched.';
+          approveBtn.disabled = false;
+          rejectBtn.disabled = false;
+          return;
+        }
+        cardStatus.textContent = 'Approved — running the plan you reviewed.';
+        setBusy(true);
+        results.replaceChildren();
+        status.textContent = 'Searching and reading sources…';
+        try {
+          await runCreatedJob(decided, {
+            expectedProvider,
+            pixelRead: form.querySelector('[data-pixel-read]')?.checked ?? false,
+            request,
+          });
+        } finally {
+          setBusy(false);
+        }
+      } catch (error) {
+        if (body.isConnected && revision === request) {
+          cardStatus.textContent = `Could not decide: ${error.message || String(error)} You can fix it and try again.`;
+          approveBtn.disabled = false;
+          rejectBtn.disabled = false;
+        }
+      }
+    };
+    approveBtn.addEventListener('click', () => decide('approve'));
+    rejectBtn.addEventListener('click', () => decide('reject'));
+    card.append(heading, hint, list, actions, cardStatus);
+    results.append(card);
+    heading.setAttribute('tabindex', '-1');
+    heading.focus();
+  }
+
+  form.querySelector('[data-review-plan]').addEventListener('click', async () => {
+    const text = question.value.trim();
+    if (!text) {
+      status.textContent = 'Write the research question first, then review the plan.';
+      question.focus();
+      return;
+    }
+    const submitted = signature();
+    const request = ++revision;
+    setBusy(true);
+    results.replaceChildren();
+    status.textContent = 'Preparing the plan…';
+    try {
+      const job = retryJob?.signature === submitted
+          && retryJob.job.status !== 'done'
+        ? retryJob.job
+        : await (await apiPost('/research/jobs', {
+          question: text, depth_mode: selectedDepth(), domains: readDomains(),
+        })).json();
+      if (!body.isConnected || revision !== request) return;
+      retryJob = { job, signature: submitted };
+      lastSaved = submitted;
+      syncDraft();
+      status.textContent = 'Review the plan — nothing has been searched yet.';
+      const title = document.createElement('h3');
+      title.textContent = job.question;
+      results.append(title);
+      renderPlanCard(job);
+      await loadJobs(job.id, request);
+    } catch (error) {
+      if (body.isConnected && revision === request) {
+        status.textContent = `Could not prepare the plan: ${error.message || String(error)}`;
+      }
+    } finally {
+      setBusy(false);
+    }
+  });
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const text = question.value.trim();
@@ -388,10 +615,7 @@ export async function renderResearchWorkspace(body) {
     const domains = readDomains();
     const pixelRead = form.querySelector('[data-pixel-read]')?.checked ?? false;
     const request = ++revision;
-    recipient.setPending(true);
-    jobs.disabled = true;
-    form.setAttribute('aria-busy', 'true');
-    form.setAttribute('data-workspace-pending-action', '');
+    setBusy(true);
     results.replaceChildren();
     status.textContent = 'Searching and reading sources…';
     try {
@@ -401,48 +625,14 @@ export async function renderResearchWorkspace(body) {
       retryJob = { job, signature: submitted };
       lastSaved = submitted;
       syncDraft();
-      // P3-40/P8-RESEARCH-1: the run body stays exactly
-      // {expected_search_provider, focus} (+ pixel_read when on) —
-      // the job already carries the depth
-      // dial and the domain scope, and the run resolves its mode
-      // from the dial. No mode key is sent.
-      const completed = await (await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
-        expected_search_provider: expectedProvider,
-        ...(pixelRead ? { pixel_read: true } : {}),
-        focus: selectedFocus(),
-      })).json();
-      if (!body.isConnected || revision !== request) return;
-      if (completed.status !== 'failed') retryJob = undefined;
-      // P3-8: write the cited report right after the run, so the
-      // report — per-question sections, cost line, claim confidence —
-      // renders here. Claims are derived from the run's own
-      // learnings, each citing its own source, so the uncited-claim
-      // rule still holds; a report failure never hides the run.
-      let shown = completed;
-      if (completed.status === 'done' && completed.learnings?.length) {
-        try {
-          const claims = completed.learnings.slice(0, 8).map((item) => ({
-            text: (item.text || '').split(/(?<=[.!?])\s/)[0].slice(0, 200) || item.title || item.source_id,
-            citations: [item.source_id],
-          }));
-          await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/report`, { claims });
-          shown = await (await apiGet(`/research/jobs/${encodeURIComponent(job.id)}`)).json();
-        } catch {
-          shown = completed;
-        }
-      }
-      display(shown);
-      await loadJobs(job.id, request);
+      await runCreatedJob(job, { expectedProvider, pixelRead, request });
     } catch (error) {
       if (body.isConnected && revision === request) {
         status.textContent = `Research could not complete: ${error.message || String(error)}`;
         if (error.status === 409 || error.status === 403) await recipient.refresh();
       }
     } finally {
-      form.removeAttribute('aria-busy');
-      form.removeAttribute('data-workspace-pending-action');
-      recipient.setPending(false);
-      jobs.disabled = false;
+      setBusy(false);
     }
   });
   await Promise.all([loadJobs(), recipient.refresh()]);

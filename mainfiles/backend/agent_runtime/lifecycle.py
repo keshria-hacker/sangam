@@ -63,8 +63,14 @@ _STAGE_GUIDANCE = {
     "plan": (
         "Stage: Plan. Break the design into bite-sized tasks (each about "
         "2-5 minutes of work). Every task names the exact file paths it "
-        "touches and the verification step that proves it done. End your "
-        "reply with a 'Stage output:' list of the tasks."
+        "touches and the verification step that proves it done. "
+        # P18-PLAN: the plan is parsed into annotatable steps for the
+        # build-stage gate, so ask for the exact shape the parser
+        # prefers (same contract as code-agent plan mode, P17-PLAN).
+        "End your reply with a '## Plan' heading followed by the tasks "
+        "as a numbered list, one task per line. The user may review, "
+        "edit, comment on, or skip individual tasks at the gate before "
+        "the build stage. Then a short 'Stage output:' summary."
     ),
     "build": (
         "Stage: Build. Implement the plan task by task with the code tools, "

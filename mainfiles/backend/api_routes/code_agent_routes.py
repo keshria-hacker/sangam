@@ -469,6 +469,14 @@ async def code_agent_plan_decide(payload: PlanDecideIn,
         (s for s in reversed(recorded)
          if isinstance(s, dict) and s.get("kind") == "plan"), None)
     plan_args = (plan_step or {}).get("tool_args") or {}
+    # P18-PLAN: a lifecycle plan is decided at its build-stage gate
+    # while the run waits — not after the fact through this endpoint.
+    if isinstance(plan_args, dict) \
+            and plan_args.get("surface") == "lifecycle":
+        raise HTTPException(
+            status_code=409,
+            detail="That plan belongs to a guided lifecycle run; it "
+                   "is decided at the build-stage gate, not here.")
     steps = plan_args.get("steps") if isinstance(plan_args, dict) else None
     if not steps:
         raise HTTPException(
