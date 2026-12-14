@@ -179,12 +179,21 @@ CERT_FILE = ROOT / "mainfiles" / "config" / "lan-cert" / "cert.pem"
 KEY_FILE = ROOT / "mainfiles" / "config" / "lan-cert" / "key.pem"
 
 
+LAN_MARKER_FILE = ROOT / "mainfiles" / "config" / "lan-enabled"
+
+
 def lan_requested(argv=None) -> bool:
-    """P7-2b: LAN binding is explicit — --lan or SANGAM_LAN=1. Default
-    stays loopback-only; LAN exposure needs this flag AND the
-    Settings LAN toggle (LanGateMiddleware enforces the toggle)."""
+    """LAN binding: --lan, SANGAM_LAN=1, or LAN mode turned on in
+    Settings (the backend writes LAN_MARKER_FILE; P23-LINK-DEVICE —
+    a phone user starting via start.bat should not need a CLI flag).
+    --no-lan forces loopback. The Settings toggle is still enforced
+    per-request by LanGateMiddleware, so binding alone exposes
+    nothing while LAN mode is off."""
     argv = sys.argv[1:] if argv is None else argv
-    return "--lan" in argv or os.environ.get("SANGAM_LAN") == "1"
+    if "--no-lan" in argv:
+        return False
+    return ("--lan" in argv or os.environ.get("SANGAM_LAN") == "1"
+            or LAN_MARKER_FILE.exists())
 
 
 def tls_requested(argv=None, lan: bool = False) -> bool:
@@ -249,6 +258,10 @@ def main() -> None:
         if not tls:
             print("-> LAN traffic is NOT encrypted (HTTP). Generate a certificate in "
                   "Settings -> Devices and restart to serve TLS automatically.")
+    else:
+        print("-> Phone linking is off (this laptop only). To link a phone: turn on "
+              "Settings -> Devices -> LAN mode, then restart Sangam the usual way "
+              "and scan the QR (phone and laptop on the same Wi-Fi).")
     print("-> Provider keys can be added from Settings -> Provider API Keys")
 
     # Start frontend FIRST to avoid inheriting backend's stdout pipe handle on Windows.

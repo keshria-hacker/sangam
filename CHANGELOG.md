@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 23 P23-LINK-DEVICE — link a phone that actually opens (2026-12-15)
+
+- Fixed "phone scans the QR but the page doesn't open": Sangam
+  started the usual way only listened on the laptop itself, yet
+  still showed a pairing QR. Now turning on LAN mode makes the
+  next normal start listen on your Wi-Fi too (no special command),
+  and pairing is paused with plain steps until a phone can really
+  connect — including allowing Python through the Windows
+  firewall on Private networks.
+- The QR now carries your real Wi-Fi address, not a virtual
+  adapter (VirtualBox/VMware/WSL/VPN) address your phone cannot
+  reach, and never a laptop-only address. The exact address is
+  shown under the QR for typing by hand, with a short
+  "Phone page not opening?" checklist (same Wi-Fi, not guest
+  Wi-Fi or mobile data).
+- Counts 729/4/0, local only.
 ### Phase 23 P23-OFFICE — imported sheets keep what they say (2026-12-14)
 
 - Opening an Excel or OpenDocument sheet now keeps cell links,
