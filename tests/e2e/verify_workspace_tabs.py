@@ -16525,7 +16525,7 @@ def main():
             # REF-9 (D-REF-17): the hub's Documents view has no grid
             # any more — the editor opens by creating a blank document.
             create.get_by_role('button', name='New blank').click()
-            create.get_by_role('button', name='Document', exact=True).click()
+            create.get_by_role('menuitem', name='Document', exact=True).click()
             expect(create.locator('#ceContent')).to_be_visible()
             create.locator('#ceContent').fill('Keep when switching sections')
             documents_section = create.get_by_role('tab', name='Documents', exact=True)
@@ -16571,7 +16571,7 @@ def main():
             create.locator('[data-createsub="documents"]').click()
             # REF-9 (D-REF-17): no grid — a blank document opens the editor.
             create.get_by_role('button', name='New blank').click()
-            create.get_by_role('button', name='Document', exact=True).click()
+            create.get_by_role('menuitem', name='Document', exact=True).click()
             expect(create.locator('#ceContent')).to_be_visible()
             create.locator('#ceContent').fill('Draft after quick section switch')
             page.evaluate('finishImageRender()')

@@ -946,7 +946,7 @@ class FileUploadTestsCoverage(unittest.TestCase):
                 result = asyncio.run(upload_file(mock_request, mock_file, mock_db, user=MagicMock(id="file-owner")))
             self.assertEqual(result.preview, "extracted")
             self.assertTrue(result.original_download_available)
-            indexer.assert_called_once_with(result.file_id, "extracted", "test.txt", 500, 100)  # P7-11b chunk tuning defaults
+            indexer.assert_called_once_with(result.file_id, "extracted", "test.txt", chunk_size=500, overlap=100)  # P7-11b chunk tuning defaults
 
 
 class RefreshModelsTestsCoverage(unittest.TestCase):

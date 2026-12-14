@@ -1678,7 +1678,7 @@ async def test_claude_chart_continuation_stays_private(auth_client, monkeypatch,
     original_execute = providers.executor.execute_multiple
     executed = []
 
-    async def execute(calls):
+    async def execute(calls, **_kw):
         assert all(call.name == chart_tool for call in calls)
         executed.extend(calls)
         return await original_execute(calls)
@@ -2661,7 +2661,7 @@ async def test_project_upload_stores_original_and_links_searchable_text(auth_cli
 
     upload_dir = tmp_path / "uploads"
     monkeypatch.setattr(files_routes.settings, "UPLOAD_DIR", upload_dir)
-    monkeypatch.setattr(files_routes, "index_document", lambda *_args: None)
+    monkeypatch.setattr(files_routes, "index_document", lambda *_args, **_kw: None)
     file_bytes = b"Project upload reference"
     payload = {"file": ("original.txt", file_bytes, "text/plain")}
 
@@ -3542,7 +3542,7 @@ async def test_original_upload_download_and_retrieval_are_scoped(auth_client, mo
     from docx import Document
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
-    monkeypatch.setattr(files_routes, "index_document", lambda *_: 0)
+    monkeypatch.setattr(files_routes, "index_document", lambda *_, **_kw: 0)
     text = "This document is visible to the uploader."
     document = Document()
     document.add_paragraph(text)
@@ -3629,7 +3629,7 @@ async def test_owned_upload_deletion_hides_data_until_cleanup_succeeds(auth_clie
     from backend.models import UploadedFile
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
-    monkeypatch.setattr(files_routes, "index_document", lambda *_: 1)
+    monkeypatch.setattr(files_routes, "index_document", lambda *_, **_kw: 1)
     cleanups = []
 
     def delete_index(file_id):

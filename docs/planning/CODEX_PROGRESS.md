@@ -7110,3 +7110,24 @@ degrades, re-create never truncates memory/identity/cursor. New
 tests 10 (8 failing-first); neighbours 172 passed. Counts
 729/4/0; i18n held; flagged untouched; local only, no push.
 Record: `docs/planning/phase22/P22-PERF-STRESS.md`.
+
+## Phase 22 COMPLETE (2026-12-14)
+
+Base `807fb3b5` → merge head `7627c5ad` + milestone fixes,
+local only, counts 729/4/0. Seven batches: OFFICE `790b363a`
+(ODS charts/filters/print areas, ODP crop, ODS import whole),
+RAG-EXTRACT `08aa60ce` (safe resumable reindex, outdated
+visibility, accent depth), AUTO-AGENT `99141e62`
+(multi-process lease Alembic 66, approval race, retry/dedupe),
+UI15 `193fa22b` (slide canvas + Create menus keyboard),
+CREATIVE-EVERYDAY `6e00ef22` (colour-vision, .srt, pattern
+tester, photo details, watermark), PERF-STRESS `99087ec9`
+(adapter sharing, quadratics, atomic writes), DOCS `25a3fb9d`.
+Milestone: 7,139 collected, raw 7,014/13/112 reconciled in
+24 sequential sections + integration 42/42; 6 artifacts
+standalone, 7 genuine pin/seam fixed + delta-verified;
+**effective 7,027 passed-equivalent / 0 genuine / 112
+skipped**; tabs 406 PASS, smoke 155 PASS, slop 0 FAIL/1 WARN,
+arch exit 0. Shape 1,327 routes/111 modules/182 tables/
+Alembic 66/155 JS/485 test files/65 tools. Leftovers and
+gates as in RESUME Phase 22 section. Phase 23 next, non-stop.

@@ -8065,3 +8065,53 @@ Partial (SG-0095, SG-0184, SG-0189, SG-0676). Next phase
 dispatches automatically under non-stop mode; gates stand
 (no push/packaging/white-box, flagged untouched, language
 held).
+
+## Phase 22 COMPLETE (2026-12-14)
+
+Non-stop phase on base `807fb3b5`; seven batches merged
+(P22-OFFICE `790b363a`, P22-RAG-EXTRACT `08aa60ce`,
+P22-AUTO-AGENT `99141e62`, P22-UI15 `193fa22b`,
+P22-CREATIVE-EVERYDAY `6e00ef22`, P22-PERF-STRESS `99087ec9`,
+P22-DOCS `25a3fb9d`; merge head `7627c5ad`). ODS export now
+carries real chart objects, database-range filters and print
+areas, ODP picture crop via native clip, and ODS import reads
+charts/filters/print areas/widths/frozen panes back whole;
+RAG reindex is safe (failed reindex no longer deletes chunks),
+resumable with cursor, outdated-chunk visibility + Files
+"Search index" panel, accent search depth; automation
+multi-process lease (Alembic 66), approval timeout-vs-claim
+race closed, retry/dedupe/repair honesty; UI round 15 slide
+canvas + Create menus keyboard journeys; colour-vision check,
+.srt subtitles, pattern tester, photo-details presence check,
+text watermark; cold-start adapter sharing (import CPU median
+3.98 -> 3.91 s, OpenAPI byte-identical), quadratics and
+atomic writes; docs accuracy vs Phase 21 tree.
+
+**Milestone verification:** full isolated suite reconciled in
+24 sequential sections (479 top-level files once; sections
+17/18 timed out and were completed in 5-file chunks) +
+integration 42/42 — raw 7,014 passed / 13 failed / 112
+skipped = 7,139 collected; 6 failures proven split-run
+artifacts standalone, 7 genuine pin/seam failures fixed
+(chunk-params kwargs stubs/pin, duplication audit regen,
+execute_multiple stub signature) and delta-verified —
+**7,027 passed-equivalent / 0 genuine / 112 skipped**; no
+single green full run claimed. **Browser release passed:
+workspace tabs 406 PASS + app smoke 155 PASS (561 total)**
+after one harness locator update for the UI15 menuitem role.
+Design-slop 0 FAIL / 1 deliberate WARN; arch check exit 0.
+Shape at close: **1,327 `/api` routes, 111 route modules, 182
+tables, Alembic 66 (`p22auto1a2b3`), 155 frontend JS, 485
+test files, 29 feature tabs, Settings 12x33/135, 65 agent
+tools, 46 automation step types / 47-entry catalogue, 20
+artwork images / 68 variants, 179 icons, 46 skills.**
+
+**Honest leftovers:** live legs unexercised (real providers,
+phone QR/TLS, mailbox, local engines, OAuth, video/music,
+physical screen reader); extraction has no JS rendering;
+cold start still breadth-bound ~3.9 s CPU; two-accent RAG
+keyword misses remain; Instagram remaining teams still
+UNVERIFIED (no names invented); 4 Partials stay Partial
+(SG-0095, SG-0184, SG-0189, SG-0676). Next phase dispatches
+automatically under non-stop mode; gates stand (no
+push/packaging/white-box, flagged untouched, language held).
