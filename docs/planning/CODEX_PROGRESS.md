@@ -6518,3 +6518,17 @@ new credit. Record `docs/planning/phase18/P18-DOCS.md`.
 Evidence: isolated doc pins 33 passed/1 skipped, first-load +
 settings 115 passed, checkers exit 0. Counts 729/4/0; i18n held;
 flagged untouched; local only, no push.
+
+## Phase 18 COMPLETE (2026-12-14)
+
+7 batches merged (PLAN `816d7144`, EXTRACT `122776ee`, EVERYDAY
+`7375b6ce`, AUTO-AGENT `456e9bce`, UI11 `0a06cf6d`, PERF-STRESS
+`88c975f3`, DOCS `7bedfe3d`), seam `684a60c9`, milestone fixes
+`3bbeed9f`. Shape: 1,323 routes, 461 test files, first-load
+453,332 B gz. Verification: 6,906 collected, reconciled raw
+6,785/9/112; 5 genuine fixed (fin4 re-base ×3, empty-chat tests
+×2), 4 artifacts proven standalone; effective 6,794
+passed-equivalent / 0 genuine / 112 skipped. Smoke 155, tabs 406,
+arch/slop/modules/icons/skills gates clean. Counts 729/4/0;
+i18n held; flagged untouched; local only, no push. Full record:
+RESUME.md Phase 18 section.

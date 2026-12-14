@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-14, Asia/Calcutta (Phase 17 COMPLETE: 6,728 passed-equivalent / 0 genuine / 112 skipped of 6,840 collected, reconciled in sections, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,317 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 frontend JS, 455 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 452,367 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. The dated sections below are the historical record; the latest state is the Phase 17 section at the end of this file.)
+Updated 2026-12-14, Asia/Calcutta (Phase 18 COMPLETE: 6,794 passed-equivalent / 0 genuine / 112 skipped of 6,906 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,323 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 frontend JS, 461 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 453,332 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. The dated sections below are the historical record; the latest state is the Phase 18 section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P18-DOCS): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 17 COMPLETE section at the end (shape 1,317 routes / 111 modules / 182 tables / Alembic 64 / 155 JS / 455 test files / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 452,367 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P18-DOCS): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 18 COMPLETE section at the end (shape 1,323 routes / 111 modules / 182 tables / Alembic 64 / 155 JS / 461 test files / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 452,367 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -7589,3 +7589,77 @@ Evidence: isolated runner doc pins 33 passed / 1 skipped +
 first-load/settings 115 passed; count/icons/skills/inventory
 checkers exit 0. Counts 729/4/0; i18n held; flagged untouched;
 local only, no push.
+
+## Phase 18 COMPLETE (2026-12-14)
+
+Seven parallel worktree batches off base `a9fcd035`, merged into
+`integration/full-program`, seam commit `684a60c9`, milestone fixes
+`3bbeed9f`. Counts **729/4/0**, local only, nothing pushed, no
+packaging, white-box/black-box not started, flagged untouched,
+language held.
+
+- **P18-PLAN** `816d7144`: plan annotation beyond code-agent —
+  research plans reviewable before run
+  (`POST /api/research/jobs/{id}/plan/decide`, routes 1317→1318;
+  approved plan authoritative, reject blocks run, owner-scoped 404)
+  + lifecycle plan stage annotation at build gate. AI-drafted
+  automations and chat Agent plan mode recorded not-fitting/deferred.
+  Credit A128 stands.
+- **P18-EXTRACT** `122776ee`: structured extraction depth —
+  spreadsheet-ready tables, OpenGraph/Twitter/JSON-LD metadata,
+  feeds, nested/task/definition lists, classified links,
+  srcset/lazy images, heading anchors, code blocks; document URLs
+  handled (RSS/Atom/JSON Feed, PDF per-page, CSV/TSV, JSON); XXE
+  refused; SSRF pinning untouched. Credit A129 extended.
+- **P18-EVERYDAY** `7375b6ce`: everyday tools depth, stateless/no-AI
+  — loan/EMI/GST/discount/currency at user-entered rate, dates &
+  age, text tools, colour/WCAG checker, photo shrinker (EXIF
+  orientation applied, metadata incl. location stripped, honest KB
+  flag), wider units. Routes +5. `everyday_tool` read-only
+  money/dates/text/colour, still 65 tools.
+- **P18-AUTO-AGENT** `456e9bce`: reliability hunt — empty chat
+  automation no longer recorded completed, truncated/filtered final
+  answers no longer fake success, stored deny/ask honoured, huge/
+  deep tool arguments bounded (1 MiB / 64 levels), journal call-id
+  reuse fixed, approval gates owned by run user, notify-on-change
+  quiet on success, undo not offered for ok=False. Email still has
+  NO send tool.
+- **P18-UI11** `0a06cf6d`: UI round 11 — focus ring restored,
+  forced-colours outlines, gallery keyboard/touch actions, timer
+  aria-live fixed, inline supersede form, honest "showing first N
+  of M", plain server-error wording, toasts pause on hover/focus,
+  delete confirmations, per-item button names. First-load
+  453,332 B gz (<455,000 budget).
+- **P18-PERF-STRESS** `88c975f3`: document-compare hang fixed
+  (exact ≤16k chars, word-3-gram Dice above, method stated;
+  205KB pair 0.092s), entity-extraction quadratic fixed, MCP stdio
+  pump robust (8 MiB line cap), atomic overwrite helper wired in,
+  code-graph cache LRU 8. Cold import ~4.0–4.7s breadth-bound,
+  measured-not-landed optimisation reverted.
+- **P18-DOCS** `7bedfe3d`: ~30 stale current-state claims fixed
+  across 15 files; credits completed (A1–A129, 95 inventoried
+  names, none present in Sangam); Instagram remaining teams still
+  UNVERIFIED, no names invented.
+
+Milestone verification: collect-only 6,906; reconciled raw
+6,785 passed / 9 failed / 112 skipped. Of the 9: 5 genuine, fixed
+in `3bbeed9f` (fin4 waiver re-base ×3 — same literals, shifted
+lines, hex 138/rgba 95 unchanged; two old empty-chat-automation
+tests now give a real message, empty message is a recorded failure
+per P18-AUTO) and 4 proven split-run artifacts standalone
+(mock-provider registry family ×3 + nonstring-model ×1; delta run
+75 passed). Effective **6,794 passed-equivalent / 0 genuine / 112
+skipped**. Smoke **155 PASS** (one focus flake on first attempt,
+green on rerun; gallery img role=button seam fixed to a real
+wrapping button in `3bbeed9f`), tabs **406 PASS** (Revoke
+accessible-name probe updated). Gates: `--check-arch` exit 0,
+design-slop 0 FAIL / 1 deliberate WARN, frontend modules 155/155
+parse+link, icons clean, skill index OK (46). Smoke boots an
+isolated fresh-DB real app; tabs cover desktop+mobile.
+
+Honest leftovers: 4 Partials stay Partial; live legs unexercised
+(real phone/providers/mailbox/engines); extraction no JS rendering,
+PDF tables not reconstructed; plan annotation chat-Agent deferred;
+cold start breadth-bound ~4s; compare route on event loop
+(bounded); MCP 8 MiB single-line cap. Next: Phase 19 dispatches
+automatically under non-stop mode.
