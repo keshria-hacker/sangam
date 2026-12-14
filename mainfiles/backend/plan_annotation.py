@@ -135,7 +135,7 @@ def apply_annotations(*, task: str, steps: list[dict], decision: str,
     kept = [s for s in resolved if not s["skipped"]]
     if not kept:
         raise ValueError(
-            "every step is skipped, so there is nothing to build; "
+            "every step is skipped, so there is nothing to do; "
             "reject the plan instead, or keep at least one step")
     status = "approved_with_changes" if changed else "approved"
     return {"status": status, "steps": resolved,

@@ -85,7 +85,12 @@ export function appendStep(logEl, step, { signal } = {}) {
     div.innerHTML = `<div class="rl-conflict"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   } else if (step.kind === 'plan') {
     // P17-PLAN: the annotatable plan — the review card itself is
-    // rendered by the Code Agent tab; the log keeps the plain line.
+    // rendered by the Code Agent tab (and, P19-PLAN, by chat Agent
+    // mode); the log keeps the plain line.
+    div.innerHTML = `<div class="rl-plan"><i class="fa-solid fa-list-check" aria-hidden="true"></i> ${escapeHtml(text)}</div>`;
+  } else if (step.kind === 'plan_decision') {
+    // P19-PLAN: the recorded plan decision — status as text, never
+    // colour-only.
     div.innerHTML = `<div class="rl-plan"><i class="fa-solid fa-list-check" aria-hidden="true"></i> ${escapeHtml(text)}</div>`;
   } else if (step.kind === 'done' || step.kind === 'answer') {
     div.innerHTML = `<div class="rl-done"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
