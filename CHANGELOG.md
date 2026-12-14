@@ -90,6 +90,27 @@
   merging memory notes are now crash/disk-full safe (the current
   file is never truncated by a failed write); the code-map cache is
   bounded so memory stays flat on a weak laptop.
+### Phase 18 P18-DOCS — docs accuracy + reference honesty (2026-12-14; base `a9fcd035`)
+
+- Docs-only sweep against the measured Phase 17 tree (1,317
+  routes, 111 modules, 182 tables, Alembic 64, 155 JS, 455 test
+  files, 29 tabs, 65 tools, 46 step types / 47 catalogue, 135
+  settings, 20 artwork / 68 variants, 179 icons, 46 skills,
+  first-load 452,367 B gz): corrected stale current-state claims
+  in README (65 tools, 47 palette steps), ARCHITECTURE (§15 span,
+  111 modules / 4 helpers, 182-table intro, Phase 17 shape
+  intro, 65 result schemas), ALL_IN_ONE snapshot, operator
+  runbook schema counts, TEST_EVIDENCE latest milestone, UI
+  refresh lines, docs/DESIGN OLED line ref, THIRD_PARTY_NOTICES
+  (179 icons, A1–A129 range, Phase 17 native-work row),
+  THIRD_PARTY_CREDITS skill count (46/47), adapted-code register
+  head + 95 inventoried names, CODEX head pointer, RESUME
+  superseded-table pointer. History sections untouched. The
+  @leadgenman post's remaining teams were re-checked and stay
+  UNVERIFIED — no transcription found, other "30 skills" lists
+  not imported, no names invented (record:
+  `docs/planning/phase18/P18-DOCS.md`). Counts 729/4/0; i18n
+  held; flagged untouched; local only, no push.
 
 ### Phase 17 complete (2026-12-14)
 
@@ -103,7 +124,11 @@
   measured performance wins (calendar, knowledge counts).
   Verification: 6,728 passed-equivalent / 0 genuine / 112 skipped
   of 6,840 collected (reconciled in sections), smoke 155 PASS,
-  tabs 406 PASS. Counts 729/4/0, local only.
+  tabs 406 PASS. Shape: 1,317 `/api` routes, 111 route modules,
+  182 tables, Alembic 64, 155 frontend JS, 455 test files, 29 tabs,
+  65 agent tools, 46 step types / 47-entry catalogue, 135 settings,
+  20 artwork / 68 variants, 179 icons, 46 skills, first-load
+  452,367 B gz. Counts 729/4/0, local only.
 
 ### Phase 17 P17-UI10 — UI round 10 (2026-12-14)
 

@@ -27,9 +27,9 @@ modified from its CDN bytes — every hash is pinned in
 `scripts/vendor_frontend_libs.py --check` / `tests/test_stab8_vendor_libs.py`.
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
-(copied code paths: the vendored files below; adapted ideas: five paths from
-three named sources, reimplemented natively, with source, license and notice
-location — see §5 and `docs/planning/ADAPTED_CODE_REGISTER.md` rows A1–A5).
+(copied code paths: the vendored files below; adapted ideas: rows A1–A129
+through Phase 17, reimplemented natively, with source, licence and notice
+location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
 | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ location — see §5 and `docs/planning/ADAPTED_CODE_REGISTER.md` rows A1–A5).
 | KaTeX_Main (poster serif) | with KaTeX 0.16.9 | `js/vendor/katex/fonts/KaTeX_Main-*.ttf`, also aliased as the editor's 'Sangam Serif' | MIT (KaTeX, above) |
 | Noto Sans Devanagari, Noto Serif Devanagari | Google Noto (Copyright 2015, 2019 Google Inc.) | `assets/fonts/NotoSansDevanagari-{Regular,Bold}.{ttf,woff2}`, `assets/fonts/NotoSerifDevanagari-{Regular,Bold}.{ttf,woff2}` — subsets (Devanagari block, Vedic extensions, ₹, digits/punctuation; hinting removed, no glyph outlines changed) made by `scripts/convert_poster_fonts.py --devanagari` from the Noto fonts (https://github.com/googlei18n/noto-fonts) so Hindi poster words render in editor/SVG/PNG/JPG with no system font; aliased 'Sangam Devanagari' / 'Sangam Serif Devanagari' in `assets/fonts/fonts.css` | SIL Open Font License 1.1 — full licence text in `assets/fonts/OFL-Noto-Devanagari.txt` |
 | SangamQR (original Sangam code, not a copied library) | — | `js/vendor/qrcode.min.js` — original byte-mode QR encoder (ISO/IEC 18004); the error-correction/block-count tables match the values published in Nayuki's QR Code generator library, consulted as a reference for those tables only | MIT (Nayuki QR Code generator, for the reference tables); Sangam code under the project MIT LICENSE; QR Code is a registered trademark of DENSO WAVE INCORPORATED |
-| Font Awesome Free | 6.5.1 | `assets/fontawesome/css-all.min.css` + `assets/fontawesome/webfonts/*.woff2` (verbatim, banner in file); `assets/fontawesome/css-subset.min.css` is generated from it by `scripts/subset_fontawesome.py` (182 used icons on first load, full sheet lazy-loaded for message HTML) | Icons CC BY 4.0, Fonts SIL OFL 1.1, Code MIT (Copyright 2023 Fonticons, Inc.) |
+| Font Awesome Free | 6.5.1 | `assets/fontawesome/css-all.min.css` + `assets/fontawesome/webfonts/*.woff2` (verbatim, banner in file); `assets/fontawesome/css-subset.min.css` is generated from it by `scripts/subset_fontawesome.py` (179 used icons on first load, full sheet lazy-loaded for message HTML) | Icons CC BY 4.0, Fonts SIL OFL 1.1, Code MIT (Copyright 2023 Fonticons, Inc.) |
 
 No other third-party source code, asset or template is copied into Sangam.
 
@@ -455,4 +455,6 @@ within third-party archives.
 
 | Phase 17 P17-PLAN inline plan annotation (credit A128) | Mechanism adapted idea-level, no code copied: comment on / edit / skip individual plan steps inline and send the annotated plan back into execution (backnotprop/plannotator, Apache-2.0 — deferred in P16-REF, built in P17-PLAN). Sangam's own parser, run-record storage and UI; no names/branding in product. | Ideas only. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md`.
+| Phase 17 remaining batches (P17-CAPABILITY everyday tools, P17-UI10, P17-AUTO-AGENT, P17-PERF-STRESS) | Sangam-original work, no new upstream source: everyday PDF/format/password/QR/split/habits/focus tools built on already-credited dependencies and assets (pypdf §2, SangamQR/Nayuki reference tables §1/§5, stdlib `secrets`); UI keyboard/plain-language pass and automation/agent reliability + measured perf fixes are native refinement of existing surfaces. No code, asset, name or branding taken. Record: `docs/planning/phase17/P17-CAPABILITY.md`. | No new licence obligation. |
+
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A129 through Phase 17).
