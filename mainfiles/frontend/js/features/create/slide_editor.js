@@ -610,9 +610,11 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
 
   function present() {
     let index = current;
+    const restoreFocus = document.activeElement;
     const overlay = document.createElement('div');
     overlay.className = 'slide-present';
     overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
     overlay.setAttribute('aria-label', 'Presenting. Arrow keys move between slides, Escape stops.');
     overlay.tabIndex = 0;
     const stage = document.createElement('div');
@@ -638,9 +640,23 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       current = index;
       if (!destroyed) render();
+      // Focus returns to Present instead of dropping to the page top.
+      const back = restoreFocus?.isConnected ? restoreFocus
+        : container.querySelector('[data-act="present"]');
+      back?.focus?.();
     };
     const onKey = (e) => {
-      if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(index + 1); }
+      if (e.key === 'Tab') {
+        // Modal: Tab cycles the overlay and its bar, never the page behind.
+        const stops = [overlay, ...bar.querySelectorAll('button')];
+        const at = stops.indexOf(document.activeElement);
+        e.preventDefault();
+        const next = e.shiftKey
+          ? stops[(at <= 0 ? stops.length : at) - 1]
+          : stops[(at + 1) % stops.length];
+        next.focus();
+      }
+      else if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(index + 1); }
       else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); go(index - 1); }
       else if (e.key === 'Home') go(0);
       else if (e.key === 'End') go(deck.slides.length - 1);

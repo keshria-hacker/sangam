@@ -51,7 +51,12 @@ function openInlinePreview(html) {
     <style>html,body,iframe{height:100%;width:100%;margin:0;border:0}</style>
     <iframe title="Design preview" sandbox="allow-scripts" srcdoc="${escapeHtml(html)}"></iframe>`;
   const url = URL.createObjectURL(new Blob([viewer], { type: 'text/html' }));
-  window.open(url, '_blank', 'noopener,noreferrer');
+  const win = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!win) {
+    URL.revokeObjectURL(url);
+    showToast({ type: 'error', title: 'Preview window blocked', message: 'Allow pop-ups for Sangam to open the preview in a new tab.' });
+    return;
+  }
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
@@ -359,7 +364,9 @@ export function renderDesignTab(bodyEl) {
   refreshBtn.addEventListener('click', refreshPreview);
   openBtn.addEventListener('click', () => {
     if (inlinePreview) openInlinePreview(inlinePreview);
-    else window.open(frame.src, '_blank', 'noopener,noreferrer');
+    else if (!window.open(frame.src, '_blank', 'noopener,noreferrer')) {
+      showToast({ type: 'error', title: 'Preview window blocked', message: 'Allow pop-ups for Sangam to open the preview in a new tab.' });
+    }
   });
   downloadBtn.addEventListener('click', async () => {
     if (downloadRequest || lifetime.signal.aborted) return;

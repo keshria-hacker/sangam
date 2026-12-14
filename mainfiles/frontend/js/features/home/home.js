@@ -102,7 +102,10 @@ export async function renderHome(bodyEl) {
   // P8-GAP-2: quick notes / activity / sync & export.
   import('./everyday.js').then((m) =>
     m.renderEverydaySection(bodyEl.querySelector('#homeEveryday')))
-    .catch(() => {});
+    .catch(() => {
+      const host = bodyEl.querySelector('#homeEveryday');
+      if (host?.isConnected) host.innerHTML = '<p class="settings-hint" role="alert">Notes and activity could not load. Reload Sangam to try again.</p>';
+    });
   // --- Suggested starts (feature-gated) ---
   // OPT-8: shared getter — one /features request for the whole startup.
   const features = await getFeatures();
@@ -312,7 +315,11 @@ function pill(status) {
 }
 
 function copyText(text, label) {
-  navigator.clipboard?.writeText(text)
+  if (!navigator.clipboard) {
+    showToast({ type: 'warning', message: 'Copy failed — select the text manually.' });
+    return;
+  }
+  navigator.clipboard.writeText(text)
     .then(() => showToast({ type: 'success', message: `${label} copied to clipboard.` }))
     .catch(() => showToast({ type: 'warning', message: 'Copy failed — select the text manually.' }));
 }

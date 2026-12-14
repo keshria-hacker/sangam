@@ -12,7 +12,7 @@ const VISIBLE_TOASTS = new Map(); // dedupKey -> toast element
 /**
  * Show a toast notification.
  * @param {Object} options
- * @param {string} options.type - 'success' | 'error' | 'info'
+ * @param {string} options.type - 'success' | 'error' | 'info' | 'warning'
  * @param {string} [options.title] - Toast title (bold)
  * @param {string} [options.message] - Toast message
  * @param {number} [options.duration=4200] - Auto-dismiss duration in ms
@@ -40,7 +40,7 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
     dataset: { dedup: dedupKey, testId: 'toast' },
     // D-A11Y-6: error toasts announce assertively; info/success stay
     // polite via the container's role="status".
-    ...(type === 'error' ? { role: 'alert' } : {}),
+    ...(type === 'error' || type === 'warning' ? { role: 'alert' } : {}),
   }, `
     <span class="toast-icon" aria-hidden="true"><i class="fa-solid ${TOAST_ICONS[type] || TOAST_ICONS.info}" aria-hidden="true"></i></span>
     <div class="toast-text">

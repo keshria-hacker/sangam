@@ -53,20 +53,22 @@ const CITATION_TYPES = [
 ];
 
 async function copyText(text, button) {
+  let copied = false;
   try {
     await navigator.clipboard.writeText(text);
+    copied = true;
   } catch {
     const ta = document.createElement('textarea');
     ta.value = text;
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand('copy');
+    copied = document.execCommand('copy');
     ta.remove();
   }
   if (button) {
     const label = button.textContent;
-    button.textContent = 'Copied';
-    setTimeout(() => { button.textContent = label; }, 1500);
+    button.textContent = copied ? 'Copied' : 'Copy failed — select the text';
+    setTimeout(() => { button.textContent = label; }, 2000);
   }
 }
 

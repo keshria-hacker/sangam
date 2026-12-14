@@ -483,7 +483,16 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       cells.push(line);
     }
     internalClip = { text: selectionText(), cells, fromRow: r1, fromCol: c1 };
-    navigator.clipboard?.writeText(internalClip.text).catch(() => {});
+    // Internal paste always works; say so when the system clipboard
+    // is unavailable (plain-HTTP LAN) or refuses, instead of leaving
+    // the user to paste stale text into another app.
+    if (!navigator.clipboard) {
+      statusEl.textContent = 'Copied inside Sangam — this browser cannot reach the system clipboard here, but paste inside Sangam still works.';
+    } else {
+      navigator.clipboard.writeText(internalClip.text).catch(() => {
+        statusEl.textContent = 'Copied inside Sangam — the system clipboard refused, but paste inside Sangam still works.';
+      });
+    }
   }
 
   grid.addEventListener('paste', (event) => {

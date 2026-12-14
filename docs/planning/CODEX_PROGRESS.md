@@ -6661,3 +6661,20 @@ settings, 65 tools, 46/47 steps, 20 artwork/68 variants, 179
 icons, 46 skills, first-load 453,988 B gz. Counts 729/4/0;
 i18n held; flagged untouched; local only, no push. Full
 record: RESUME.md Phase 19 COMPLETE section.
+
+## Phase 20 P20-UI13 (2026-12-14)
+
+Branch `phase20/ui13`, base `2acee703`, not merged. UI round 13
+unseen-states audit beyond P18/P19: last silent/fake copy paths
+(keyboard/palette copy-last, citation paragraph, writing-studio
+fallback, home copy on clipboard-less LAN, spreadsheet system
+clipboard, auth token select), warning toasts first-class
+(icon/colour/alert), blocked window.open + one-shot install prompt
+say so, lazy sections + startup modules fail honestly not blank,
+workflow external disconnect reports failure, slide Present traps
+Tab and restores focus, 100dvh shell/modal, 40px coarse targets.
+New tests 6 failing-first; neighbours 74 passed; modules 155/155,
+slop 0 FAIL/1 WARN, icons clean, check-arch 0, first-load
+454,476 B gz (+488); Chromium probe 10/10 (internal screenshots
+only). Counts 729/4/0; i18n held; flagged untouched; local only,
+no push. Record: `docs/planning/phase20/P20-UI13.md`.

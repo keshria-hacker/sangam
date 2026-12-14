@@ -1394,7 +1394,9 @@ function renderExtensions(wrap, state) {
   wrap.append(toolsHost);
   import('./tools.js').then((m) => {
     if (toolsHost.isConnected) m.renderToolsPanel(toolsHost);
-  }).catch(() => {});
+  }).catch(() => {
+    if (toolsHost.isConnected) toolsHost.innerHTML = '<p class="settings-hint" role="alert">Tool servers could not load. Reload Sangam to try again.</p>';
+  });
 }
 
 // --- Templates ---

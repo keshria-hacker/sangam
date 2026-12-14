@@ -863,8 +863,13 @@ function openCitationParagraphs(citation, trigger) {
     copy.className = 'btn-secondary btn-sm';
     copy.textContent = `Copy paragraph ${i + 1}`;
     copy.addEventListener('click', () => {
+      if (!navigator.clipboard) {
+        showToast({ type: 'error', title: `Paragraph ${i + 1} could not be copied`, message: 'Select it and copy it manually.' });
+        return;
+      }
       navigator.clipboard.writeText(paragraph).then(() =>
-        showToast({ type: 'success', title: `Paragraph ${i + 1} copied` }));
+        showToast({ type: 'success', title: `Paragraph ${i + 1} copied` }))
+        .catch(() => showToast({ type: 'error', title: `Paragraph ${i + 1} could not be copied`, message: 'Select it and copy it manually.' }));
     });
     row.append(text, copy);
     dialog.appendChild(row);

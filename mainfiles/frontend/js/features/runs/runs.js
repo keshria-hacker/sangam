@@ -2268,7 +2268,9 @@ async function loadArtifacts(bodyEl, { offset = 0, paging = false, filters = {} 
     wrap.querySelectorAll('[data-art-download]').forEach((b) => b.addEventListener('click', async () => {
       try {
         const data2 = await (await apiPost(`/artifacts/${b.dataset.artDownload}/signed-url`, {})).json();
-        window.open(signedDownloadUrl(data2.url), '_blank', 'noopener');
+        if (!window.open(signedDownloadUrl(data2.url), '_blank', 'noopener')) {
+          showToast({ type: 'error', title: 'Download window blocked', message: 'Allow pop-ups for Sangam, then try the download again.' });
+        }
       } catch (err) {
         showToast({ type: 'error', title: 'Download failed', message: err?.message || String(err) });
       }

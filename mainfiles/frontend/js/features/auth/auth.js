@@ -765,6 +765,9 @@ export function initAuth() {
       const sel = window.getSelection();
       sel?.removeAllRanges();
       sel?.addRange(range);
+      const original = elements.authCopyToken.innerHTML;
+      elements.authCopyToken.innerHTML = 'Selected — press Ctrl+C';
+      setTimeout(() => { elements.authCopyToken.innerHTML = original; }, 2500);
     }
   });
 

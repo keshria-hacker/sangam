@@ -545,7 +545,10 @@ export async function renderAgentHub(bodyEl) {
   import('../polish/polish.js').then((m) => {
     const host = bodyEl.querySelector('#hubGroupChat');
     if (host && bodyEl.isConnected) return m.renderGroupChatSection(host);
-  }).catch(() => {});
+  }).catch(() => {
+    const host = bodyEl.querySelector('#hubGroupChat');
+    if (host?.isConnected) host.innerHTML = '<p class="settings-hint" role="alert">Group chat could not load. Reload Sangam to try again.</p>';
+  });
   bodyEl.querySelector('#hubNew')?.addEventListener('click', () => openForm(bodyEl, null));
   bodyEl.querySelector('#hubBuild4')?.addEventListener('click', () => openBuilder4(bodyEl));
   // P3-45: the applied setup preset name is shown where agent defaults
