@@ -820,24 +820,37 @@ def _extract(text: str, mode: str) -> dict:  # noqa: PLR0912 — kind table
     found: dict[str, list[str]] = {"emails": [], "links": [],
                                    "phones": []}
     seen: dict[str, set[str]] = {k: set() for k in found}
-    rest = text
+    # P22-PERF: collection stops one past the cap per kind — the
+    # output shows the first _EXTRACT_CAP and only needs to know a
+    # 501st distinct item exists to say so honestly. Scanning on
+    # (with a suffix scan over every phone seen) was quadratic:
+    # 4,000 distinct numbers cost 1.74 s CPU in a 72 KB paste.
+    limit = _EXTRACT_CAP + 1
     if "emails" in want:
-        for match in _EMAIL_RE.findall(text):
-            key = match.lower()
+        for found_match in _EMAIL_RE.finditer(text):
+            key = found_match.group().lower()
             if key not in seen["emails"]:
                 seen["emails"].add(key)
                 found["emails"].append(key)
+                if len(found["emails"]) >= limit:
+                    break
     if "links" in want:
-        for match in _LINK_RE.findall(text):
-            link = match.rstrip(".,;:!?)]}")
+        for found_match in _LINK_RE.finditer(text):
+            link = found_match.group().rstrip(".,;:!?)]}")
             if link.lower() not in seen["links"]:
                 seen["links"].add(link.lower())
                 found["links"].append(link)
+                if len(found["links"]) >= limit:
+                    break
     if "phones" in want:
         # Scan what is left after emails/links, so digits inside a
         # link are never mistaken for a phone number.
         rest = _LINK_RE.sub(" ", _EMAIL_RE.sub(" ", text))
-        for match in _PHONE_RE.findall(rest):
+        # Suffix index: every >=10-digit suffix of a kept number, so
+        # "+91 …" vs bare "…" dedupe is a set lookup, not a scan.
+        suffixes: set[str] = set()
+        for found_match in _PHONE_RE.finditer(rest):
+            match = found_match.group()
             digits = re.sub(r"\D", "", match)
             # A phone number, not an order number or a year range:
             # 10 digits, or 11-15 with a leading + country code.
@@ -845,13 +858,18 @@ def _extract(text: str, mode: str) -> dict:  # noqa: PLR0912 — kind table
                     or (match.strip().startswith("+")
                         and 11 <= len(digits) <= 15)):
                 continue
+            if digits in suffixes or any(
+                    digits[i:] in seen["phones"]
+                    for i in range(len(digits) - 9)):
+                continue
             number = ("+" if match.strip().startswith("+") else "") \
                 + digits
-            if digits not in seen["phones"] and \
-                    not any(digits.endswith(s) or s.endswith(digits)
-                            for s in seen["phones"]):
-                seen["phones"].add(digits)
-                found["phones"].append(number)
+            seen["phones"].add(digits)
+            suffixes.update(
+                digits[i:] for i in range(len(digits) - 9))
+            found["phones"].append(number)
+            if len(found["phones"]) >= limit:
+                break
     truncated = any(len(v) > _EXTRACT_CAP for v in found.values())
     for key in found:
         found[key] = found[key][:_EXTRACT_CAP]

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.http_client import async_client
+from backend.json_store import atomic_write_text
 from backend.api_routes.common import _background_tasks
 from backend.api_routes.media_jobs_routes import _execute_media_job
 from backend.auth import tool_owner_id
@@ -508,8 +509,9 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
     except (OSError, UnicodeDecodeError):
         previous = ""
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        # P22-PERF: atomic overwrite — truncate-first write_text
+        # destroys the user's file if the disk fills mid-write.
+        atomic_write_text(target, content, encoding="utf-8")
         return {"ok": True, "path": str(target), "size": len(content),
                 "diff": _unified_diff(previous, content, path)}
     except OSError as exc:
@@ -556,7 +558,10 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
         return {"error": "old_text not found in file (exact match required)"}
     count = content.count(old_text)
     new_content = content.replace(old_text, new_text, 1)
-    target.write_text(new_content, encoding="utf-8")
+    try:
+        atomic_write_text(target, new_content, encoding="utf-8")
+    except OSError as exc:
+        return {"error": f"Write failed: {exc}"}
     # SG-0088 (D-WS2-3): the replaced hunk as a unified diff, so the
     # Code workspace can show what the edit changed.
     return {"ok": True, "path": str(target), "replacements": 1, "other_matches": count - 1,

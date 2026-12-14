@@ -7091,3 +7091,22 @@ neighbours P21+P20+P18+P16-media+schemas+voice+perf-cluster 78
 passed; slop 0/1; check-arch 0; ruff at base +1 TID252 import name.
 Counts 729/4/0, i18n held, flagged untouched (voice cloning not
 built), local only, no push, coordinator merges.
+## Phase 22 P22-PERF-STRESS (2026-12-14)
+
+Branch `phase22/perf`, base `807fb3b5`, not merged. Cold start:
+adapter cache key stripped of alias attributes pydantic drops for
+standalone fields (849 -> 649 adapters at import) + path-param
+names cached by path (kill switches
+`SANGAM_ADAPTER_ALIAS_CACHE=0` / `SANGAM_PATH_PARAM_CACHE=0`);
+import CPU median 3.98 -> 3.91 s interleaved 7 pairs, OpenAPI
+byte-identical (`cb6cdbc5349d`, 2,330 paths). Stress: everyday
+extract phone suffix-dedupe quadratic + past-cap collection
+(4,000 numbers 1.74 s CPU -> cap-aware suffix index, 6,000 in
+0.004 s); repetition check `list.count` quadratic + double
+normalise (8,000 sentences 1.0 -> 0.065 s); agent
+write_file/edit_file + artifact save atomic (edit failure plain
+`{error}`, original kept); hive corrupt registry/message JSON
+degrades, re-create never truncates memory/identity/cursor. New
+tests 10 (8 failing-first); neighbours 172 passed. Counts
+729/4/0; i18n held; flagged untouched; local only, no push.
+Record: `docs/planning/phase22/P22-PERF-STRESS.md`.

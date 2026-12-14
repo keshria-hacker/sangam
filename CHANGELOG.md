@@ -73,6 +73,22 @@
   shown), plus "Add text to photo" for a name/date watermark.
 - All local, no AI, no new route/tool/table; counts 729/4/0,
   language held, flagged untouched, local only.
+### Phase 22 P22-PERF-STRESS — faster start, stress hardening (2026-12-14)
+
+- Cold start builds 200 fewer field adapters (849 → 649; fields
+  differing only by alias now share one) and caches path-parameter
+  names; import CPU median 3.98 s → 3.91 s interleaved, OpenAPI
+  byte-identical.
+- Pulling phone numbers out of a huge paste no longer hangs
+  (quadratic suffix scan removed, collection stops at the cap);
+  the repetition checker is linear now too.
+- Agent file writes and artifact saves are atomic — a disk-full
+  mid-write keeps the original file — and edit failures say so
+  plainly instead of crashing.
+- A corrupt hive registry/message file degrades instead of
+  crashing, and re-creating an agent never wipes its memory.
+- Verified: 10 new failing-first tests; neighbours 172 passed.
+  Counts 729/4/0, local only.
 
 ### Phase 21 complete — OpenDocument both ways, knowledge whole, calm loading (2026-12-14)
 
