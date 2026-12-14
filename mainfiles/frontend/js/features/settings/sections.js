@@ -27,7 +27,7 @@ export const PROVIDER_KEY_LABELS = {
   anthropic: 'Anthropic', openai: 'OpenAI', nvidia: 'NVIDIA NIM',
   together: 'Together AI', groq: 'Groq', openrouter: 'OpenRouter',
   deepseek: 'DeepSeek', mistral: 'Mistral', gemini: 'Gemini',
-  gateway: 'Smart gateway',
+  gateway: 'Smart gateway', azure: 'Azure OpenAI',
 };
 
 function providerLabel(pid) {
@@ -37,7 +37,7 @@ function providerLabel(pid) {
 export async function renderProviderKeysSection(container, drafts = new Map()) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-key"></i> Provider API keys</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-key" aria-hidden="true"></i> Provider API keys</h3>
     <div class="sp-section-body" data-pk-list><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   if (drafts.size) setWorkspaceDraftStatus(wrap, true);
@@ -66,6 +66,30 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     // the provider. Refresh is hidden: there is no key to refresh with.
     const legacy = Boolean(k.legacy);
     const state = legacy ? 'Legacy key — re-enter to use' : (linked ? (k.masked_key || 'Linked') : 'Not linked');
+    // P7-5: the key pool — every key with its honest state. A 429
+    // benches one key (cooldown), a bad/exhausted key goes terminal
+    // until re-enabled or replaced; siblings keep serving.
+    const pool = Array.isArray(k.keys) ? k.keys : [];
+    const poolRows = pool.map((entry) => {
+      const locks = Array.isArray(entry.model_lockouts) ? entry.model_lockouts : [];
+      let entryState = entry.state || 'healthy';
+      if (entryState === 'cooldown' && entry.cooldown_seconds_remaining != null) {
+        entryState = `cooldown (${Math.ceil(entry.cooldown_seconds_remaining / 60)}m left)`;
+      } else if (entryState === 'terminal') {
+        entryState = `terminal: ${entry.terminal_reason || 'unusable'} — re-enable or replace`;
+      }
+      const lockText = locks.length
+        ? ` · locked: ${locks.map((l) => `${l.model_id} (${l.reason})`).join(', ')}` : '';
+      const name = entry.label ? `${entry.label} · ${entry.masked_key}` : entry.masked_key;
+      return `
+      <div class="provider-status-row provider-pool-row" data-pool-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">
+        <span class="provider-label">${escapeHtml(name)}</span>
+        <span class="provider-state ${entry.state === 'healthy' ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(entryState + lockText)}</span>
+        ${(entry.state !== 'healthy' || locks.length) ? `<button class="btn-secondary btn-sm reenable-key-btn" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Re-enable</button>` : ''}
+        <button class="btn-secondary btn-sm replace-pool-key-btn" title="Replace this key with the pasted key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Replace</button>
+        <button class="icon-btn remove-pool-key-btn" title="Remove this key" aria-label="Remove this key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+      </div>`;
+    }).join('');
     return `
       <div class="provider-status-row" data-provider="${escapeHtml(pid)}">
         <span class="provider-dot" style="--dot-color:${color}"></span>
@@ -73,12 +97,12 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         <span class="provider-state ${linked ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
         <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key…'}"
                data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
-        <button class="icon-btn save-key-btn" title="${linked ? 'Replace key' : 'Save key'}" aria-label="${linked ? 'Replace key' : 'Save key'}" data-provider="${escapeHtml(pid)}">
-          <i class="fa-solid ${linked ? 'fa-pen' : 'fa-check'}"></i>
-        </button>
-        ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash"></i></button>` : ''}
-        ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate"></i></button>` : ''}
-      </div>`;
+        <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? 'Replace primary key' : 'Save key'}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
+        ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Add the pasted key to this provider's pool — keys rotate when one is rate-limited" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
+        ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>` : ''}
+        ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>` : ''}
+        ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Auto-assign defaults — test the key, then set the language and embedding models" aria-label="Auto-assign defaults" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>` : ''}
+      </div>${poolRows}`;
   }).join('');
   for (const input of list.querySelectorAll('input[data-provider]')) {
     if (drafts.has(input.dataset.provider)) input.value = drafts.get(input.dataset.provider);
@@ -109,7 +133,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       const input = btn.closest('.provider-status-row').querySelector('input[data-provider]');
       const value = input.value.trim();
       if (!value) { showToast({ type: 'info', message: 'Paste a key first.' }); return; }
-      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+      btn.innerHTML = '<span class="sg-inline-loader" aria-hidden="true"></span>';
       setPending(true);
       try {
         await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/key`, {
@@ -123,7 +147,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         await refreshRows();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not save key', message: err?.message || String(err) });
-        btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+        btn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
       } finally {
         setPending(false);
       }
@@ -155,10 +179,75 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     });
   });
 
+
+  // P7-5 pool actions: add / replace-one / re-enable / remove-one.
+  const poolAction = async (btn, run, doneMessage) => {
+    if (btn.disabled) return;
+    setPending(true);
+    try {
+      await run();
+      showToast({ type: 'success', message: doneMessage });
+      await refreshRows();
+    } catch (err) {
+      showToast({ type: 'error', title: 'Key pool', message: err?.message || String(err) });
+    } finally {
+      setPending(false);
+    }
+  };
+  list.querySelectorAll('.add-key-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pid = btn.dataset.provider;
+      const input = list.querySelector(`input[data-provider="${CSS.escape(pid)}"]`);
+      const value = input?.value.trim();
+      if (!value) { showToast({ type: 'info', message: 'Paste a key first.' }); return; }
+      await poolAction(btn, async () => {
+        await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/keys`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: value }),
+        });
+        if (input.value.trim() === value) input.value = '';
+      }, `${providerLabel(pid)} key added to the pool.`);
+    });
+  });
+  list.querySelectorAll('.reenable-key-btn').forEach((btn) => {
+    btn.addEventListener('click', () => poolAction(btn, () => apiFetch(
+      `/settings/providers/${encodeURIComponent(btn.dataset.provider)}/keys/${encodeURIComponent(btn.dataset.keyId)}/reenable`,
+      { method: 'POST' }), 'Key re-enabled.'));
+  });
+  list.querySelectorAll('.replace-pool-key-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pid = btn.dataset.provider;
+      const input = list.querySelector(`input[data-provider="${CSS.escape(pid)}"]`);
+      const value = input?.value.trim();
+      if (!value) { showToast({ type: 'info', message: 'Paste the replacement key first.' }); return; }
+      await poolAction(btn, async () => {
+        await apiFetch(
+          `/settings/providers/${encodeURIComponent(pid)}/keys/${encodeURIComponent(btn.dataset.keyId)}`,
+          { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ api_key: value }) });
+        if (input.value.trim() === value) input.value = '';
+      }, 'Key replaced and re-enabled.');
+    });
+  });
+  list.querySelectorAll('.remove-pool-key-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const approvedRemove = await showConfirmDialog({
+        title: `Remove this ${providerLabel(btn.dataset.provider)} key?`,
+        message: 'This pool key will be permanently removed. Other keys keep serving.',
+        confirmLabel: 'Remove key',
+      });
+      if (!approvedRemove) return;
+      await poolAction(btn, () => apiFetch(
+        `/settings/providers/${encodeURIComponent(btn.dataset.provider)}/keys/${encodeURIComponent(btn.dataset.keyId)}`,
+        { method: 'DELETE' }), 'Pool key removed.');
+    });
+  });
+
   list.querySelectorAll('.refresh-models-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const pid = btn.dataset.provider;
-      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+      btn.innerHTML = '<span class="sg-inline-loader" aria-hidden="true"></span>';
       try {
         const data = await (await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/models/refresh`)).json();
         const count = data.count ?? 0;
@@ -167,7 +256,34 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         await loadProvidersAndModels();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not refresh models', message: err?.message || String(err) });
-        btn.innerHTML = '<i class="fa-solid fa-rotate"></i>';
+        btn.innerHTML = '<i class="fa-solid fa-rotate" aria-hidden="true"></i>';
+      }
+    });
+  });
+
+  // P3-28 (#31 open-notebook, ADAPT): auto-assign defaults — test the
+  // linked key, then record the language/embedding role models.
+  list.querySelectorAll('.auto-assign-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pid = btn.dataset.provider;
+      btn.innerHTML = '<span class="sg-inline-loader" aria-hidden="true"></span>';
+      try {
+        const data = await (await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/auto-assign`, { method: 'POST' })).json();
+        if (!data.success) {
+          showToast({ type: 'error', title: `Could not auto-assign ${providerLabel(pid)}`,
+            message: data.key_invalid ? 'The linked key was rejected — re-enter it and try again.' : 'The provider test failed, so nothing was assigned.' });
+        } else {
+          const assigned = data.assigned || {};
+          const language = assigned.language_model || 'none';
+          const embedding = assigned.embedding_source === 'provider' ? assigned.embedding_model : 'local embedding';
+          showToast({ type: 'success', title: `Defaults assigned for ${providerLabel(pid)}`,
+            message: `Language: ${language}; embedding: ${embedding}.` });
+        }
+        await loadProvidersAndModels();
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not auto-assign defaults', message: err?.message || String(err) });
+      } finally {
+        btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>';
       }
     });
   });
@@ -211,6 +327,12 @@ export async function renderConnectorsSection(container) {
              role="group" aria-label="${escapeHtml(c.label)}">
           <span class="provider-label">${escapeHtml(c.label)}</span>
           <span class="provider-state ${c.connected ? 'online' : 'offline'}">${c.connected ? 'Connected' : (c.configured ? 'Ready to connect' : 'Needs client credentials')}</span>
+          ${!c.configured && c.setup_hint ? `<span class="settings-hint">${escapeHtml(c.setup_hint)}</span>` : ''}
+          ${c.connected ? `<span class="conn-search"><input class="provider-key-input" type="search"
+              data-conn-q="${escapeHtml(c.name)}" placeholder="Search ${escapeHtml(c.label)}…"
+              aria-label="Search ${escapeHtml(c.label)}">
+            <button type="button" class="btn-secondary conn-search-btn" data-name="${escapeHtml(c.name)}">Search</button></span>
+            <span data-conn-results="${escapeHtml(c.name)}"></span>` : ''}
           ${c.connected
             ? `<button type="button" class="btn-secondary conn-disconnect" data-name="${escapeHtml(c.name)}"
                        aria-label="Disconnect ${escapeHtml(c.label)}">Disconnect</button>`
@@ -236,6 +358,41 @@ export async function renderConnectorsSection(container) {
     if (retry.hidden && status.textContent === 'Loading connected services…') status.textContent = 'Connected services loaded.';
   });
   list.addEventListener('click', async (event) => {
+    const importBtn = event.target.closest('button[data-conn-import]');
+    if (importBtn) {
+      importBtn.disabled = true;
+      try {
+        const data = await (await apiPost(
+          `/connectors/${encodeURIComponent(importBtn.dataset.connImport)}/import`,
+          { item_id: importBtn.dataset.itemId })).json();
+        status.textContent = `Imported ${data.filename} into Knowledge.`;
+      } catch (err) {
+        status.textContent = `Import failed. ${err?.message || String(err)}`;
+        importBtn.disabled = false;
+      }
+      return;
+    }
+    const searchBtn = event.target.closest('button.conn-search-btn');
+    if (searchBtn) {
+      const name = searchBtn.dataset.name;
+      const q = list.querySelector(`[data-conn-q="${CSS.escape(name)}"]`)?.value || '';
+      const box = list.querySelector(`[data-conn-results="${CSS.escape(name)}"]`);
+      searchBtn.disabled = true;
+      try {
+        const data = await (await apiFetch(
+          `/connectors/${encodeURIComponent(name)}/search?q=${encodeURIComponent(q)}`)).json();
+        box.innerHTML = (data.results || []).length
+          ? data.results.map((r) => `<span class="settings-hint">${escapeHtml(r.title)}
+              <button type="button" class="btn-secondary btn-sm" data-conn-import="${escapeHtml(name)}"
+                data-item-id="${escapeHtml(r.id)}">Import</button></span>`).join('')
+          : '<span class="settings-hint">No results.</span>';
+      } catch (err) {
+        box.innerHTML = `<span class="settings-hint">Search failed. ${escapeHtml(err?.message || String(err))}</span>`;
+      } finally {
+        searchBtn.disabled = false;
+      }
+      return;
+    }
     const button = event.target.closest('button[data-name]');
     const name = button?.dataset.name;
     if (!name || pending.has(name)) return;
@@ -278,7 +435,7 @@ export function renderWebSearchSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-globe"></i> Test web search</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-globe" aria-hidden="true"></i> Test web search</h3>
     <div class="sp-section-body">
       <p class="settings-hint">Try the live search connection without leaving Settings. Results are not saved.</p>
       <form data-search-form>
@@ -368,7 +525,7 @@ export function renderGatewaySection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-cloud"></i> Smart model gateway (optional)</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-cloud" aria-hidden="true"></i> Smart model gateway (optional)</h3>
     <div class="sp-section-body">
       <p class="settings-hint">One gateway account that reaches many providers' models — Sangam auto-discovers them.</p>
       <div class="gateway-presets">
@@ -487,7 +644,7 @@ export const FEATURE_TOGGLES = [
 export async function renderFeatureTogglesSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-puzzle-piece"></i> Features</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-puzzle-piece" aria-hidden="true"></i> Features</h3>
     <div class="sp-section-body" data-ft-list><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   const list = wrap.querySelector('[data-ft-list]');
@@ -538,6 +695,9 @@ export async function renderFeatureTogglesSection(container) {
         if (modPath) import(modPath).then((m) => m[fn]?.()).catch(() => {});
         showToast({ type: 'success', title: `Feature ${want ? 'enabled' : 'disabled'}` });
       } catch (err) {
+        // P9-FUNC: put the switch back — leaving it flipped would show
+        // a state the backend never accepted.
+        btn.checked = !want;
         showToast({ type: 'error', title: 'Could not toggle feature', message: err?.message || String(err) });
       } finally {
         btn.disabled = false;
@@ -557,7 +717,7 @@ export function renderMemorySection(container) {
   // memory browser; this Settings copy is a link there plus a collapsed
   // "Browse here" for anyone who wants it without leaving Settings.
   // The underlying browser (memory-ui.js) is unchanged, just collapsed.
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-brain"></i> Memory</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-brain" aria-hidden="true"></i> Memory</h3>
     <div class="sp-section-body">
       <p class="settings-hint">Your saved memories live in Knowledge → Memories.</p>
       <button class="btn-secondary btn-sm" type="button" data-mem-open>Open Memories in Knowledge</button>
@@ -593,7 +753,7 @@ export function renderMemorySection(container) {
 export function renderVoiceSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-microphone"></i> Voice</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-microphone" aria-hidden="true"></i> Voice</h3>
     <div class="sp-section-body" data-voice-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   return import('../voice/voice.js').then((m) => {
@@ -617,7 +777,7 @@ export function renderVoiceSection(container) {
 export function renderRoutesSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-route"></i> Routing rules</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-route" aria-hidden="true"></i> Routing rules</h3>
     <div class="sp-section-body" data-routes-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   return import('../routing/routes.js').then((m) => {
@@ -635,7 +795,7 @@ export function renderRoutesSection(container) {
 export function renderDoctorSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-stethoscope"></i> Doctor</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-stethoscope" aria-hidden="true"></i> Doctor</h3>
     <p class="settings-hint">Checks your setup and shows fixes.</p>
     <div class="sp-section-body" data-doctor-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
@@ -651,21 +811,6 @@ export function renderDoctorSection(container) {
 }
 
 /** Learn mode as a Settings sub-page. */
-export function renderLearnSection(container) {
-  const wrap = document.createElement('div');
-  wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<div class="sp-section-body" data-learn-body><p class="settings-hint">Loading…</p></div>`;
-  container.appendChild(wrap);
-  import('../learn/learn.js').then((m) => {
-    const body = wrap.querySelector('[data-learn-body]');
-    body.innerHTML = '';
-    if (m.renderLearnTab) m.renderLearnTab(body);
-    else body.innerHTML = '<p class="settings-hint">Learn unavailable.</p>';
-  }).catch(() => {
-    wrap.querySelector('[data-learn-body]').innerHTML =
-      '<p class="settings-hint">Learn unavailable.</p>';
-  });
-}
 
 /** Analytics as a Settings sub-page. */
 /**
@@ -697,11 +842,11 @@ export function renderAboutSection(container) {
         <details class="about-changelog-entry">
           <summary>${escapeHtml(entry.title || 'Untitled')}</summary>
           <p class="settings-hint" style="white-space:pre-wrap">${escapeHtml(entry.body || '')}</p>
-        </details>`).join('') : `<p class="settings-hint">${data?.changelog_available === false ? 'Changelog not available — CHANGELOG.md was not found on this server.' : 'No changelog entries available.'}</p>`}</div>
+        </details>`).join('') : `<p class="settings-hint">${data?.changelog_available === false ? 'No changelog is included in this copy of Sangam.' : 'No changelog entries available.'}</p>`}</div>
       <h4>Documentation</h4>
       <ul data-about-docs>${docs.map((doc) => `
         <li><button type="button" class="btn-secondary btn-sm" data-about-doc="${escapeHtml(doc.id)}">${escapeHtml(doc.title || doc.id)}</button>
-        <span class="settings-hint">${escapeHtml(doc.path || '')}</span></li>`).join('')}</ul>
+        </li>`).join('')}</ul>
       <details class="about-doc-view" data-about-doc-view hidden>
         <summary data-about-doc-title>Document</summary>
         <pre data-about-doc-text style="white-space:pre-wrap"></pre>
@@ -892,7 +1037,7 @@ export function renderPresetsSection(container) {
     body.innerHTML = `<div class="lib-grid">${Object.entries(m.PRESETS).map(([id, p]) => `
       <div class="lib-card">
         <div class="lib-card-head">
-          <i class="fa-solid ${escapeHtml(p.icon)}"></i>
+          <i class="fa-solid ${escapeHtml(p.icon)}" aria-hidden="true"></i>
           <strong>${escapeHtml(p.label)}</strong>
           <span class="sp-cat-badge" data-current-preset="${id}" ${id === lastApplied ? '' : 'hidden'}>${id === lastApplied ? 'Last applied' : ''}</span>
         </div>
@@ -937,4 +1082,426 @@ export function renderPresetsSection(container) {
     wrap.querySelector('[data-presets-body]').innerHTML =
       '<p class="settings-hint">Presets unavailable.</p>';
   });
+}
+
+/**
+ * P3-45: setup presets (features/setup-presets/setup_presets.js).
+ * Server-side declarative presets (Researcher / Coder / Writer) with a
+ * real Preview diff, Apply, and Undo. Separate from the Workspace
+ * presets above, which only flip local settings.
+ * One-click configurations, wired into Settings → General.
+ */
+export function renderSetupPresetsSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Setup presets</h3>
+    <p class="settings-hint">Apply a whole working setup at once — tools, default prompt, agent defaults and settings — as one reversible action. Preview shows exactly what would change; Undo restores the previous state.</p>
+    <p role="status" data-setup-preset-status></p>
+    <div class="sp-section-body" data-setup-presets-body><p class="settings-hint">Loading…</p></div>`;
+  container.appendChild(wrap);
+  return import('../setup-presets/setup_presets.js').then((m) => {
+    const body = wrap.querySelector('[data-setup-presets-body]');
+    const status = wrap.querySelector('[data-setup-preset-status]');
+    return m.renderSetupPresets(body).then(() => {
+      // The applied preset name is shown on its card; also surface it
+      // here so a screen reader user hears it without opening the card.
+      if (!wrap.isConnected) return;
+      const applied = body.querySelector('[data-applied-badge]:not([hidden])');
+      status.textContent = applied
+        ? `Applied setup preset: ${applied.closest('[data-setup-preset]').querySelector('strong').textContent}.`
+        : '';
+    });
+  }).catch(() => {
+    wrap.querySelector('[data-setup-presets-body]').innerHTML =
+      '<p class="settings-hint">Setup presets unavailable.</p>';
+  });
+}
+
+/**
+ * P3-66: Gotify push notifications — opt-in channel to the user's own
+ * Gotify server (Settings → General). Server URL + application token +
+ * per-event toggles; the token is never shown in full (the API returns
+ * only a masked fragment) and a pasted token replaces the stored one.
+ * Test sends a real test message and reports the honest outcome;
+ * recent delivery attempts show status + HTTP status + error, never a
+ * token. No Gotify branding in Sangam — this is the push pattern, not
+ * the product.
+ */
+export const GOTIFY_EVENT_LABELS = {
+  run_finished: 'Run finished',
+  run_failed: 'Run failed',
+  agent_needs_input: 'Agent needs input',
+  backup_succeeded: 'Backup succeeded',
+  backup_failed: 'Backup failed',
+  scheduled_task_done: 'Scheduled task done',
+  system_alert: 'System alert',
+  calendar_reminder: 'Calendar reminder',
+};
+
+export async function renderGotifySection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-bell" aria-hidden="true"></i> Push notifications</h3>
+    <p class="settings-hint">Send run alerts to your phone via your own Gotify server. Opt-in — nothing is sent until you save a server and token and switch an event on. In-app notifications keep working either way.</p>
+    <div class="sp-section-body" data-gotify-body><p class="settings-hint">Loading…</p></div>
+    <p role="status" data-gotify-status></p>`;
+  container.appendChild(wrap);
+  const body = wrap.querySelector('[data-gotify-body]');
+  const status = wrap.querySelector('[data-gotify-status]');
+
+  let settings = null;
+  try {
+    settings = await (await apiFetch('/notifications/gotify')).json();
+  } catch {
+    settings = null;
+  }
+  if (!wrap.isConnected) return;
+  if (!settings || typeof settings !== 'object') {
+    body.innerHTML = '<p class="settings-hint">Could not load push notification settings.</p>';
+    return;
+  }
+
+  const events = settings.events && typeof settings.events === 'object' ? settings.events : {};
+  body.innerHTML = `
+    <div class="provider-status-row" data-gotify-row>
+      <label for="gotify-server">Server URL</label>
+      <input type="url" id="gotify-server" class="provider-key-input" data-gotify-server
+             placeholder="https://gotify.example.com" autocomplete="off"
+             value="${escapeHtml(settings.server_url || '')}" aria-label="Gotify server URL">
+    </div>
+    <div class="provider-status-row" data-gotify-row>
+      <label for="gotify-token">Application token</label>
+      <input type="password" id="gotify-token" class="provider-key-input" data-gotify-token
+             placeholder="${settings.token_set ? 'Paste a new token to replace it…' : 'Paste application token…'}"
+             autocomplete="off" aria-label="Gotify application token">
+      <span class="provider-state ${settings.token_set ? 'online' : 'offline'}" data-gotify-token-state style="font-family:var(--font-mono);">${escapeHtml(settings.token_set ? (settings.token_masked || 'Token saved') : 'No token saved')}</span>
+    </div>
+    ${settings.auto_disabled ? `<p class="settings-hint" data-gotify-disabled role="alert">${escapeHtml(settings.disabled_reason || 'This channel was auto-disabled after repeated failed deliveries. Save settings or send a successful test to re-enable it.')}</p>` : ''}
+    <fieldset data-gotify-events>
+      <legend class="settings-hint">Send a push when…</legend>
+      ${Object.entries(GOTIFY_EVENT_LABELS).map(([event, label]) => `
+        <label><input type="checkbox" data-gotify-event="${escapeHtml(event)}" ${events[event] ? 'checked' : ''}> ${escapeHtml(label)}</label>`).join('')}
+    </fieldset>
+    <div class="qp-actions">
+      <button class="btn-primary btn-sm" type="button" data-gotify-save>Save</button>
+      <button class="btn-secondary btn-sm" type="button" data-gotify-test ${settings.configured ? '' : 'disabled'}>Send test</button>
+      ${settings.configured ? '<button class="btn-secondary btn-sm" type="button" data-gotify-remove>Remove channel</button>' : ''}
+    </div>
+    <h4>Recent deliveries</h4>
+    <div data-gotify-deliveries><p class="settings-hint">Loading…</p></div>`;
+  const serverInput = body.querySelector('[data-gotify-server]');
+  const tokenInput = body.querySelector('[data-gotify-token]');
+
+  const loadDeliveries = async () => {
+    const list = body.querySelector('[data-gotify-deliveries]');
+    if (!list) return;
+    try {
+      const data = await (await apiFetch('/notifications/gotify/deliveries?limit=10')).json();
+      const rows = Array.isArray(data.deliveries) ? data.deliveries : [];
+      if (!list.isConnected) return;
+      list.innerHTML = rows.length ? `<ul>${rows.map((row) => `
+        <li><strong>${escapeHtml(row.status === 'sent' ? 'Sent' : 'Failed')}</strong>
+        — ${escapeHtml((data.event_labels && data.event_labels[row.event_type]) || row.event_type || 'event')}
+        ${row.http_status != null ? `(HTTP ${escapeHtml(String(row.http_status))})` : ''}
+        ${row.error_summary ? `— ${escapeHtml(row.error_summary)}` : ''}
+        <span class="settings-hint">${escapeHtml(row.attempted_at || '')}</span></li>`).join('')}</ul>`
+        : '<p class="settings-hint">No delivery attempts yet.</p>';
+    } catch {
+      if (list.isConnected) list.innerHTML = '<p class="settings-hint">Could not load delivery attempts.</p>';
+    }
+  };
+  void loadDeliveries();
+
+  const setPending = (pending) => {
+    wrap.toggleAttribute('data-workspace-pending-action', pending);
+    for (const button of body.querySelectorAll('[data-gotify-save], [data-gotify-test], [data-gotify-remove]')) button.disabled = pending;
+  };
+
+  body.querySelector('[data-gotify-save]')?.addEventListener('click', async () => {
+    const serverUrl = serverInput.value.trim();
+    const token = tokenInput.value.trim();
+    if (!serverUrl) { status.textContent = 'Enter the Gotify server URL first.'; serverInput.focus(); return; }
+    if (!settings.configured && !token) { status.textContent = 'Paste the application token first.'; tokenInput.focus(); return; }
+    const payloadEvents = {};
+    for (const box of body.querySelectorAll('[data-gotify-event]')) payloadEvents[box.dataset.gotifyEvent] = box.checked;
+    setPending(true);
+    status.textContent = 'Saving…';
+    try {
+      const response = await apiFetch('/notifications/gotify', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ server_url: serverUrl, token: token || null, events: payloadEvents }),
+      }, false);
+      const data = await response.json().catch(() => ({}));
+      if (!wrap.isConnected) return;
+      if (!response.ok) {
+        status.textContent = `Could not save. ${data.detail || 'Check the server URL and token.'}`;
+        return;
+      }
+      settings = data;
+      tokenInput.value = '';
+      // Phase 3 P3-65-F1: the save response carries token_set /
+      // token_masked, so update the token-state span in place — the
+      // same text a re-render would show — instead of leaving it on
+      // "No token saved" until the section reloads.
+      const tokenState = body.querySelector('[data-gotify-token-state]');
+      if (tokenState) {
+        tokenState.textContent = data.token_set ? (data.token_masked || 'Token saved') : 'No token saved';
+        tokenState.classList.toggle('online', Boolean(data.token_set));
+        tokenState.classList.toggle('offline', !data.token_set);
+      }
+      status.textContent = 'Push notification settings saved. Nothing is sent until an event above is switched on.';
+      showToast({ type: 'success', title: 'Push notifications', message: 'Settings saved.' });
+      const testButton = body.querySelector('[data-gotify-test]');
+      if (testButton) testButton.disabled = false;
+      void loadDeliveries();
+    } catch (error) {
+      if (wrap.isConnected) status.textContent = `Could not save. ${error.message}`;
+    } finally {
+      setPending(false);
+    }
+  });
+
+  body.querySelector('[data-gotify-test]')?.addEventListener('click', async () => {
+    setPending(true);
+    status.textContent = 'Sending test notification…';
+    try {
+      const data = await (await apiPost('/notifications/gotify/test', {})).json();
+      if (!wrap.isConnected) return;
+      status.textContent = data.ok
+        ? `Test notification sent (HTTP ${data.http_status}). Check your phone.`
+        : `Test failed: ${data.error || 'unknown error'}`;
+      void loadDeliveries();
+    } catch (error) {
+      if (wrap.isConnected) status.textContent = `Test failed: ${error.message}`;
+    } finally {
+      setPending(false);
+    }
+  });
+
+  body.querySelector('[data-gotify-remove]')?.addEventListener('click', async () => {
+    const confirmed = await showConfirmDialog({
+      title: 'Remove push channel?',
+      message: 'This deletes the saved Gotify server and token. Delivery history is kept.',
+      confirmLabel: 'Remove',
+    });
+    if (!confirmed) return;
+    setPending(true);
+    try {
+      await apiFetch('/notifications/gotify', { method: 'DELETE' });
+      if (!wrap.isConnected) return;
+      wrap.remove();
+      await renderGotifySection(container);
+    } catch (error) {
+      if (wrap.isConnected) status.textContent = `Could not remove. ${error.message}`;
+    } finally {
+      setPending(false);
+    }
+  });
+}
+
+/**
+ * P3-74 (#55): Telegram / Discord / Slack / email channels + backups.
+ * Each channel: encrypted secret (masked only), per-event toggles grouped
+ * by area (runs / backups / scheduled tasks / system), send-test,
+ * delivery log, auto-disable banner after repeated failures. Opt-in —
+ * nothing is sent until a channel is saved and an event switched on.
+ */
+const CHANNEL_FIELDS = {
+  telegram: [
+    { key: 'target', label: 'Chat id', type: 'text', placeholder: '123456789 or @channel' },
+    { key: 'secret', label: 'Bot token', type: 'password', placeholder: 'Paste bot token…' },
+  ],
+  discord: [{ key: 'secret', label: 'Webhook URL', type: 'password', placeholder: 'Paste webhook URL…' }],
+  slack: [{ key: 'secret', label: 'Webhook URL', type: 'password', placeholder: 'Paste webhook URL…' }],
+  ntfy: [
+    { key: 'config.server_url', label: 'Your server URL', type: 'url', placeholder: 'https://push.example.com' },
+    { key: 'target', label: 'Topic', type: 'text', placeholder: 'sangam-alerts' },
+    { key: 'secret', label: 'Access token (optional)', type: 'password', placeholder: 'Paste access token if your server needs one…' },
+  ],
+  webhook: [
+    { key: 'target', label: 'Webhook address', type: 'url', placeholder: 'https://example.com/sangam-events' },
+    { key: 'secret', label: 'Signing secret (optional)', type: 'password', placeholder: 'Shared secret for the X-Sangam-Signature header…' },
+  ],
+  email: [
+    { key: 'target', label: 'Recipient', type: 'email', placeholder: 'you@example.com' },
+    { key: 'config.host', label: 'SMTP host', type: 'text', placeholder: 'smtp.example.com' },
+    { key: 'config.port', label: 'SMTP port', type: 'number', placeholder: '587' },
+    { key: 'config.from', label: 'From', type: 'email', placeholder: 'sangam@example.com' },
+    { key: 'secret', label: 'SMTP password', type: 'password', placeholder: 'Paste SMTP password…' },
+  ],
+};
+const EVENT_GROUP_LABELS = { runs: 'Runs', backups: 'Backups', scheduled_tasks: 'Scheduled tasks', system: 'System' };
+
+export async function renderNotifyChannelsSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Notification channels</h3>
+    <p class="settings-hint">Send alerts to Telegram, Discord, Slack, email, your own topic-push server, or any webhook address you control (Sangam POSTs signed JSON events there). Each channel picks its own events; nothing is sent until you save a channel and switch an event on. A channel that fails 3 deliveries in a row is switched off automatically.</p>
+    <div class="sp-section-body" data-channels-body><p class="settings-hint">Loading…</p></div>
+    <p role="status" data-channels-status></p>`;
+  container.appendChild(wrap);
+  const body = wrap.querySelector('[data-channels-body]');
+  const status = wrap.querySelector('[data-channels-status]');
+  let data = null;
+  try { data = await (await apiFetch('/notifications/channels')).json(); } catch { data = null; }
+  if (!wrap.isConnected) return;
+  const channels = Array.isArray(data?.channels) ? data.channels : null;
+  if (!channels) { body.innerHTML = '<p class="settings-hint">Could not load notification channels.</p>'; return; }
+
+  body.innerHTML = channels.map((ch) => `
+    <section data-channel="${escapeHtml(ch.channel)}" aria-label="${escapeHtml(ch.label)} channel">
+      <h4>${escapeHtml(ch.label)}${ch.configured ? '' : ' <span class="settings-hint">(not configured)</span>'}</h4>
+      ${ch.auto_disabled ? `<p class="settings-hint" role="alert" data-channel-disabled>${escapeHtml(ch.disabled_reason || 'Auto-disabled after repeated failed deliveries.')}</p>` : ''}
+      ${(CHANNEL_FIELDS[ch.channel] || []).map((f) => {
+        const value = f.key === 'target' ? (ch.target || '')
+          : f.key.startsWith('config.') ? (ch.config?.[f.key.slice(7)] ?? '') : '';
+        const secretState = f.key === 'secret'
+          ? ` <span class="provider-state ${ch.secret_set ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(ch.secret_set ? (ch.secret_masked || 'Saved') : 'Not saved')}</span>` : '';
+        return `<div class="provider-status-row"><label>${escapeHtml(f.label)}
+          <input type="${f.type}" class="provider-key-input" data-field="${escapeHtml(f.key)}"
+                 placeholder="${escapeHtml(f.placeholder)}" autocomplete="off"
+                 value="${escapeHtml(String(value))}" aria-label="${escapeHtml(ch.label)} ${escapeHtml(f.label)}"></label>${secretState}</div>`;
+      }).join('')}
+      ${Object.entries(ch.event_groups || {}).map(([group, events]) => `
+        <fieldset><legend class="settings-hint">${escapeHtml(EVENT_GROUP_LABELS[group] || group)}</legend>
+        ${events.map((event) => `<label><input type="checkbox" data-channel-event="${escapeHtml(event)}" ${ch.events?.[event] ? 'checked' : ''}> ${escapeHtml(ch.event_labels?.[event] || event)}</label>`).join('')}
+        </fieldset>`).join('')}
+      <div class="qp-actions">
+        <button class="btn-primary btn-sm" type="button" data-channel-save>Save</button>
+        <button class="btn-secondary btn-sm" type="button" data-channel-test ${ch.configured ? '' : 'disabled'}>Send test</button>
+        ${ch.configured ? '<button class="btn-secondary btn-sm" type="button" data-channel-remove>Remove channel</button>' : ''}
+      </div>
+      <div data-channel-deliveries><p class="settings-hint">Loading deliveries…</p></div>
+    </section>`).join('');
+
+  for (const section of body.querySelectorAll('[data-channel]')) {
+    const channel = section.dataset.channel;
+    const loadDeliveries = async () => {
+      const list = section.querySelector('[data-channel-deliveries]');
+      try {
+        const d = await (await apiFetch(`/notifications/channels/${channel}/deliveries?limit=5`)).json();
+        const rows = Array.isArray(d.deliveries) ? d.deliveries : [];
+        if (!list.isConnected) return;
+        list.innerHTML = rows.length ? `<ul>${rows.map((r) => `<li><strong>${escapeHtml(r.status === 'sent' ? 'Sent' : 'Failed')}</strong> — ${escapeHtml(r.event_type || 'event')}${r.http_status != null ? ` (HTTP ${escapeHtml(String(r.http_status))})` : ''}${r.error_summary ? ` — ${escapeHtml(r.error_summary)}` : ''} <span class="settings-hint">${escapeHtml(r.attempted_at || '')}</span></li>`).join('')}</ul>`
+          : '<p class="settings-hint">No delivery attempts yet.</p>';
+      } catch { if (list.isConnected) list.innerHTML = '<p class="settings-hint">Could not load deliveries.</p>'; }
+    };
+    void loadDeliveries();
+    section.querySelector('[data-channel-save]')?.addEventListener('click', async () => {
+      const payload = { target: '', config: {}, events: {} };
+      for (const input of section.querySelectorAll('[data-field]')) {
+        const value = input.value.trim();
+        if (input.dataset.field === 'target') payload.target = value;
+        else if (input.dataset.field === 'secret') { if (value) payload.secret = value; }
+        else if (input.dataset.field.startsWith('config.')) {
+          const key = input.dataset.field.slice(7);
+          payload.config[key] = key === 'port' ? Number(value || 587) : value;
+        }
+      }
+      for (const box of section.querySelectorAll('[data-channel-event]')) payload.events[box.dataset.channelEvent] = box.checked;
+      status.textContent = `Saving ${channel}…`;
+      try {
+        const response = await apiFetch(`/notifications/channels/${channel}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        });
+        const saved = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(saved.detail || `HTTP ${response.status}`);
+        showToast({ type: 'success', title: 'Notification channels', message: `${channel} settings saved.` });
+        wrap.remove();
+        await renderNotifyChannelsSection(container);
+        const freshStatus = container.querySelector('[data-channels-status]');
+        if (freshStatus) freshStatus.textContent = `${channel} saved. Nothing is sent until an event above is switched on.`;
+      } catch (error) { if (wrap.isConnected) status.textContent = `Could not save ${channel}. ${error.message}`; }
+    });
+    section.querySelector('[data-channel-test]')?.addEventListener('click', async () => {
+      status.textContent = `Sending ${channel} test…`;
+      try {
+        const d = await (await apiPost(`/notifications/channels/${channel}/test`, {})).json();
+        if (!wrap.isConnected) return;
+        status.textContent = d.ok ? `${channel} test sent${d.http_status != null ? ` (HTTP ${d.http_status})` : ''}.`
+          : `${channel} test failed: ${d.error || 'unknown error'}`;
+        void loadDeliveries();
+      } catch (error) { if (wrap.isConnected) status.textContent = `${channel} test failed: ${error.message}`; }
+    });
+    section.querySelector('[data-channel-remove]')?.addEventListener('click', async () => {
+      const confirmed = await showConfirmDialog({
+        title: `Remove ${channel} channel?`,
+        message: 'This deletes the saved secret and settings. Delivery history is kept.',
+        confirmLabel: 'Remove',
+      });
+      if (!confirmed) return;
+      await apiFetch(`/notifications/channels/${channel}`, { method: 'DELETE' });
+      if (!wrap.isConnected) return;
+      wrap.remove();
+      await renderNotifyChannelsSection(container);
+    });
+  }
+}
+
+export async function renderBackupsSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Backups</h3>
+    <p class="settings-hint">Snapshot the database and vector index into a folder, then prove it restores. Schedule it with a Backup automation; run one now here. Old backups beyond the retention count are pruned (only Sangam backup folders).</p>
+    <div class="sp-section-body" data-backups-body><p class="settings-hint">Loading…</p></div>
+    <p role="status" data-backups-status></p>`;
+  container.appendChild(wrap);
+  const body = wrap.querySelector('[data-backups-body]');
+  const status = wrap.querySelector('[data-backups-status]');
+  let data = null;
+  try { data = await (await apiFetch('/backups?limit=10')).json(); } catch { data = null; }
+  if (!wrap.isConnected) return;
+  if (!data || !Array.isArray(data.backups)) { body.innerHTML = '<p class="settings-hint">Could not load backups.</p>'; return; }
+  const fmtSize = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+  body.innerHTML = `
+    <div class="provider-status-row"><label>Destination folder
+      <input type="text" class="provider-key-input" data-backup-destination autocomplete="off"
+             placeholder="${escapeHtml(data.default_destination || '')}" aria-label="Backup destination folder"></label></div>
+    <div class="provider-status-row"><label>Keep newest
+      <input type="number" class="provider-key-input" data-backup-retention min="1" max="100" value="7" aria-label="Backup retention count"></label></div>
+    <div class="qp-actions"><button class="btn-primary btn-sm" type="button" data-backup-run>Back up now</button></div>
+    <h4>Recent backups</h4>
+    ${data.backups.length ? `<ul>${data.backups.map((b) => `<li>
+      <strong>${escapeHtml(b.status)}</strong>${b.verified ? ' · restore verified' : ' · not verified'}
+      · ${escapeHtml(fmtSize(b.size_bytes || 0))} · <span class="settings-hint">${escapeHtml(b.created_at || '')}</span>
+      ${b.path ? `<br><span style="font-family:var(--font-mono);">${escapeHtml(b.path)}</span>` : ''}
+      ${b.error ? `<br>${escapeHtml(b.error)}` : ''}
+      ${b.path ? ` <button class="btn-secondary btn-sm" type="button" data-backup-verify="${escapeHtml(b.id)}">Verify restore</button>` : ''}
+    </li>`).join('')}</ul>` : '<p class="settings-hint">No backups yet.</p>'}`;
+  body.querySelector('[data-backup-run]')?.addEventListener('click', async (event) => {
+    event.currentTarget.disabled = true;
+    status.textContent = 'Backing up and verifying the restore…';
+    try {
+      const response = await apiFetch('/backups/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          destination: body.querySelector('[data-backup-destination]').value.trim(),
+          retention: Number(body.querySelector('[data-backup-retention]').value || 7),
+          verify: true,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+      const message = result.ok
+        ? `Backup complete${result.verified ? ' and restore verified' : ''}: ${result.path}`
+        : `Backup failed: ${result.error || 'unknown error'}`;
+      wrap.remove();
+      await renderBackupsSection(container);
+      const freshStatus = container.querySelector('[data-backups-status]');
+      if (freshStatus) freshStatus.textContent = message;
+    } catch (error) { if (wrap.isConnected) status.textContent = `Backup failed: ${error.message}`; }
+  });
+  for (const button of body.querySelectorAll('[data-backup-verify]')) {
+    button.addEventListener('click', async () => {
+      status.textContent = 'Verifying restore into a scratch folder…';
+      try {
+        const d = await (await apiPost(`/backups/${encodeURIComponent(button.dataset.backupVerify)}/verify`, {})).json();
+        if (wrap.isConnected) status.textContent = d.ok ? `Restore verified. ${d.detail}` : `Verification failed: ${d.detail}`;
+      } catch (error) { if (wrap.isConnected) status.textContent = `Verification failed: ${error.message}`; }
+    });
+  }
 }

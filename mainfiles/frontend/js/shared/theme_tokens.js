@@ -175,20 +175,6 @@ export function parseStoredThemeTokens(stored) {
 }
 
 /** `[r, g, b]` for a #rgb / #rrggbb hex color, or null. */
-export function hexToRgb(value) {
-  if (typeof value !== 'string') return null;
-  const v = value.trim();
-  let m = /^#([0-9a-fA-F]{3})$/.exec(v);
-  if (m) {
-    const [r, g, b] = m[1].split('').map((c) => parseInt(c + c, 16));
-    return [r, g, b];
-  }
-  m = /^#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$/.exec(v);
-  if (m) {
-    return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)];
-  }
-  return null;
-}
 
 // ------------------------------------------------------- colour math (FIN-1)
 // Used by the accent auto-derivation below. All functions are pure.

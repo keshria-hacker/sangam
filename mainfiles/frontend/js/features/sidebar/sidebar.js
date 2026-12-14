@@ -184,6 +184,7 @@ export async function loadChatList() {
   try {
     const res = await apiFetch('/chats', { signal });
     const chats = await res.json();
+    if (!Array.isArray(chats)) throw new Error('Invalid chat list response');
     if (signal.aborted) return;
     historyListStatus = 'ready';
     historyListCursor = res.headers.get('X-Sangam-History-Cursor');
@@ -304,13 +305,13 @@ function showContextMenu(chatId, x, y, trigger) {
   const archive = !archivedView;
   _contextMenuEl.innerHTML = [
     '<button data-action="open-tab"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i> Open in new Chat tab</button>',
-    '<button data-action="rename"><i class="fa-solid fa-pen"></i> Rename</button>',
+    '<button data-action="rename"><i class="fa-solid fa-pen" aria-hidden="true"></i> Rename</button>',
     '<button data-action="group"><i class="fa-solid fa-folder" aria-hidden="true"></i> Move to group</button>',
     '<button data-action="share"><i class="fa-solid fa-share-from-square" aria-hidden="true"></i> Share or export</button>',
     `<button data-action="archive"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> ${archive ? 'Archive' : 'Restore from archive'}</button>`,
-    '<button data-action="pin"><i class="fa-solid fa-thumbtack"></i> ' + (isPinned ? 'Unpin' : 'Pin') + '</button>',
+    '<button data-action="pin"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i> ' + (isPinned ? 'Unpin' : 'Pin') + '</button>',
     '<div class="ctx-menu-divider"></div>',
-    '<button data-action="delete" class="ctx-menu-danger"><i class="fa-solid fa-trash"></i> Delete</button>'
+    '<button data-action="delete" class="ctx-menu-danger"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>'
   ].join('');
   _contextMenuEl.classList.add('show');
   _contextMenuEl.style.left = Math.max(8, Math.min(x, window.innerWidth - _contextMenuEl.offsetWidth - 8)) + 'px';
@@ -507,15 +508,33 @@ export function renderChatHistory(filter) {
   if (pinnedChats.length) {
     var pinLabel = document.createElement('div');
     pinLabel.className = 'chat-history-label';
-    pinLabel.innerHTML = '<i class="fa-solid fa-thumbtack" style="font-size:var(--text-micro);margin-right:var(--space-2)"></i> Pinned';
+    pinLabel.innerHTML = '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i> Pinned';
     container.appendChild(pinLabel);
     pinnedChats.forEach(function(chat) { container.appendChild(buildChatItem(chat, true)); });
   }
 
   for (const [group, chats] of [...groups].sort(([left], [right]) => left.localeCompare(right))) {
     const label = document.createElement('div');
-    label.className = 'chat-history-label';
-    label.textContent = group;
+    label.className = 'chat-history-label chat-group-label';
+    const groupName = document.createElement('span');
+    groupName.textContent = group;
+    const exportBtn = document.createElement('button');
+    exportBtn.type = 'button';
+    exportBtn.className = 'chat-group-export-btn';
+    exportBtn.dataset.testId = 'folder-export-btn';
+    exportBtn.title = `Export every chat in “${group}” as a zip`;
+    exportBtn.setAttribute('aria-label', `Export folder ${group}`);
+    exportBtn.innerHTML = '<i class="fa-solid fa-download" aria-hidden="true"></i>';
+    exportBtn.addEventListener('click', async () => {
+      try {
+        const { downloadFolderExport } = await import('../../shared/downloads.js');
+        await downloadFolderExport(group, { signal: getSettingsAccount()?.signal });
+        showToast({ type: 'success', title: 'Folder exported' });
+      } catch (error) {
+        showToast({ type: 'error', title: 'Export failed', message: error.message });
+      }
+    });
+    label.append(groupName, exportBtn);
     container.appendChild(label);
     for (const chat of chats) container.appendChild(buildChatItem(chat, false));
   }
@@ -578,6 +597,7 @@ export function renderChatHistory(filter) {
   }
   const cursor = useSearchResults ? historySearch.cursor : historyListCursor;
   if (status === 'ready' && cursor) appendHistoryPageControl(container, useSearchResults, cursor);
+  syncHistoryTabStops(container, focusedChat ? focusedChat.dataset.chatId : undefined);
   if (focusedChat && (focused === focusedChat || focused.matches('.chat-item-menu-btn'))) {
     const replacement = container.querySelector(`[data-chat-id="${CSS.escape(focusedChat.dataset.chatId)}"]`);
     const button = focused === focusedChat ? replacement : replacement?.querySelector('.chat-item-menu-btn');
@@ -782,10 +802,41 @@ function openHistoryFilters(trigger) {
   loadProjects();
 }
 
+// P12-UI5: a long history is ONE Tab stop, not two per row (100 rows
+// meant ~200 Tabs to cross the sidebar). Arrow keys move between rows,
+// ArrowRight reaches the row's menu button, ArrowLeft comes back.
+function syncHistoryTabStops(container, preferredChatId) {
+  const items = [...container.querySelectorAll('.chat-item')];
+  if (!items.length) return;
+  let activeIndex = items.findIndex((item) => item.dataset.chatId === preferredChatId);
+  if (activeIndex < 0) activeIndex = items.findIndex((item) => item.classList.contains('active'));
+  if (activeIndex < 0) activeIndex = 0;
+  items.forEach((item, index) => {
+    item.tabIndex = index === activeIndex ? 0 : -1;
+  });
+}
+
+function moveHistoryFocus(item, key) {
+  const container = elements.chatHistory;
+  const items = [...container.querySelectorAll('.chat-item')];
+  const index = items.indexOf(item);
+  if (index < 0) return;
+  const target = key === 'ArrowDown' ? items[index + 1]
+    : key === 'ArrowUp' ? items[index - 1]
+    : key === 'Home' ? items[0]
+    : key === 'End' ? items.at(-1)
+    : null;
+  if (!target) return;
+  items.forEach((entry) => { entry.tabIndex = entry === target ? 0 : -1; });
+  target.focus();
+}
+
 function buildChatItem(chat, isPinned) {
   var item = document.createElement('div');
   item.className = 'chat-item' + (chat.id === getActiveChatId() ? ' active' : '') + (isPinned ? ' pinned' : '');
   item.dataset.chatId = chat.id;
+  // P3-47 (D-P47-3): stable test hook for the sidebar history list.
+  item.dataset.testId = 'chat-item';
   item.setAttribute('role', 'button');
   item.setAttribute('tabindex', '0');
   item.setAttribute('title', chat.title);
@@ -797,14 +848,32 @@ function buildChatItem(chat, isPinned) {
     ? '<span class="chat-item-summary">' + escapeHtml(chat.summary.slice(0, 80)) + (chat.summary.length > 80 ? '…' : '') + '</span>'
     : '';
   item.innerHTML = [
-    '<i class="' + iconClass + ' chat-icon"></i>',
+    '<i class="' + iconClass + ' chat-icon" aria-hidden="true"></i>',
     '<span>' + escapeHtml(chat.title) + '</span>',
     summaryHtml,
-    '<span class="chat-item-pin"><i class="fa-solid fa-thumbtack"></i></span>',
-    '<button type="button" class="chat-item-menu-btn" title="More actions" aria-label="More actions"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
+    '<span class="chat-item-pin"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></span>',
+    '<button type="button" class="chat-item-menu-btn" tabindex="-1" title="More actions" aria-label="More actions"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
   ].join('');
 
   var openHandler = function(e) {
+    if (e.type === 'keydown' && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
+        && !e.target.closest('.chat-item-menu-btn')) {
+      e.preventDefault();
+      moveHistoryFocus(item, e.key);
+      return;
+    }
+    if (e.type === 'keydown' && e.key === 'ArrowRight'
+        && !e.target.closest('.chat-item-menu-btn')) {
+      e.preventDefault();
+      item.querySelector('.chat-item-menu-btn')?.focus();
+      return;
+    }
+    if (e.type === 'keydown' && e.key === 'ArrowLeft'
+        && e.target.closest('.chat-item-menu-btn')) {
+      e.preventDefault();
+      item.focus();
+      return;
+    }
     if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
     if (e.target.closest('.chat-item-menu-btn')) {
       e.stopPropagation();
@@ -911,10 +980,3 @@ export function initSidebar() {
   });
 }
 
-export function updateBodyScrollLock() {
-  // Phase 8 B2: settingsOverlay and skillsOverlay are deleted.
-  // REF-9: the #confirmOverlay singleton is deleted too — the shared
-  // confirm overlay (shared/confirm.js) holds its own scroll lock.
-  var anyOpen = document.getElementById('profilePopup')?.classList.contains('show');
-  document.body.style.overflow = anyOpen ? 'hidden' : '';
-}

@@ -36,7 +36,6 @@ export function onVoiceState(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
-export function getSpeechState() { return speechState; }
 export function isSpeaking() { return speechState === 'speaking' || speechState === 'fetching'; }
 export function getSpeakingNode() { return speakingNode; }
 
@@ -128,8 +127,38 @@ let recordChunks = [];
 let recordTimer = null;
 let recordStart = 0;
 let lastBlob = null; // kept on STT failure for retry
+let dictTarget = null; // P16-REF2: field dictation lands in
 
-export function getDictState() { return dictState; }
+/** P16-REF2: dictate into the field you are in (inside Sangam only —
+ * a web app has no system-wide hotkey, and the UI says so). */
+export function dictateIntoFocused() {
+  const el = document.activeElement;
+  const ok = el && (el.tagName === 'TEXTAREA' || el.isContentEditable
+    || (el.tagName === 'INPUT' && ['text', 'search', ''].includes(el.type || '')));
+  dictTarget = ok ? el : document.getElementById('messageInput');
+  toggleRecording();
+}
+
+function insertDictated(el, text) {
+  if (!el || !text) return false;
+  if (el.isContentEditable) {
+    el.focus();
+    if (!document.execCommand('insertText', false, text)) {
+      el.textContent = `${el.textContent || ''} ${text}`.trim();
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+  if ('value' in el) {
+    const needsSpace = el.value && !el.value.endsWith(' ') && !el.value.endsWith('\n');
+    el.value = el.value + (needsSpace ? ' ' : '') + text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.focus();
+    return true;
+  }
+  return false;
+}
+
 
 function setDictState(s) {
   dictState = s;
@@ -205,18 +234,27 @@ async function sendForTranscription() {
   try {
     const form = new FormData();
     form.append('file', blob, 'dictation.webm');
-    const res = await fetch('/api/voice/stt', { method: 'POST', body: form, credentials: 'include' });
+    // P16-REF2: cleanup + your words (kept on this device only).
+    form.append('cleanup', 'true');
+    try {
+      const words = localStorage.getItem('sangam.dictation.words');
+      if (words) form.append('custom_words', words);
+    } catch { /* words are optional */ }
+    const res = await apiFetch('/voice/stt', { method: 'POST', body: form }, false);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || `Transcription failed (${res.status})`);
     }
     const { text } = await res.json();
-    lastBlob = null; // success — drop the blob
-    if (input && text) {
-      const needsSpace = input.value && !input.value.endsWith(' ') && !input.value.endsWith('\n');
-      input.value = input.value + (needsSpace ? ' ' : '') + text;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.focus();
+    lastBlob = null; // success — drop the blob (delete-after-transcribe)
+    recordDictationStats(text, (Date.now() - recordStart) / 1000);
+    const target = (dictTarget && dictTarget.isConnected) ? dictTarget : input;
+    dictTarget = null;
+    if (target && text && insertDictated(target, text)) {
+      // P7-11b: auto-send after transcription (opt-in).
+      if (getSetting('voiceAutoSend') === true) {
+        document.querySelector('[data-chat-field="sendBtn"], #sendBtn')?.click();
+      }
     }
   } catch (err) {
     showToast({
@@ -230,36 +268,65 @@ async function sendForTranscription() {
 }
 
 /** Retry the last failed transcription. */
-export async function retryTranscription() {
-  if (!lastBlob || dictState !== 'idle') return;
-  recordChunks = [];
-  // Reuse sendForTranscription via a synthetic path
-  const blob = lastBlob;
-  setDictState('transcribing');
-  const input = document.getElementById('messageInput');
-  if (input) input.placeholder = 'Retrying transcription…';
-  try {
-    const form = new FormData();
-    form.append('file', blob, 'dictation.webm');
-    const res = await fetch('/api/voice/stt', { method: 'POST', body: form, credentials: 'include' });
-    if (!res.ok) throw new Error(`Transcription failed (${res.status})`);
-    const { text } = await res.json();
-    lastBlob = null;
-    if (input && text) {
-      input.value = (input.value ? input.value + ' ' : '') + text;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.focus();
-    }
-  } catch (err) {
-    showToast({ type: 'error', title: 'Retry failed', message: err?.message || String(err) });
-  } finally {
-    if (input) input.placeholder = '';
-    setDictState('idle');
-  }
-}
 
 /** Stop everything voice-related. Call on: Escape, new send, chat switch. */
 export function stopAllVoice() {
   stopSpeaking();
   if (dictState === 'recording') stopRecording(true);
+}
+
+
+// --- Push-to-talk + dictation stats (P3-72, C13) ---
+// A web app has no OS-global hotkey: push-to-talk works inside the
+// composer. Hold the mic button to talk, release to transcribe; a
+// short click keeps the toggle behaviour (keyboard path unchanged).
+
+const STATS_KEY = 'sangam.dictation.sessions';
+
+export function getDictationSessions() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(STATS_KEY) || '[]');
+    return Array.isArray(rows) ? rows : [];
+  } catch { return []; }
+}
+
+function recordDictationStats(text, seconds) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+  if (!words) return;
+  try {
+    const rows = getDictationSessions();
+    rows.push({ date: new Date().toISOString().slice(0, 10),
+                words, seconds: Math.max(0, Math.round(seconds * 10) / 10) });
+    localStorage.setItem(STATS_KEY, JSON.stringify(rows.slice(-1000)));
+  } catch { /* counters are best-effort, on-device only */ }
+}
+
+export function wirePushToTalk(micBtn) {
+  if (!micBtn || micBtn.dataset.pttWired) return;
+  micBtn.dataset.pttWired = '1';
+  micBtn.title = 'Dictate: click to toggle, or hold to talk and release to transcribe (inside Sangam only — a web app has no system-wide hotkey)';
+  let holdTimer = null;
+  let pushToTalk = false;
+  let suppressClick = false;
+  micBtn.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    holdTimer = window.setTimeout(() => {
+      pushToTalk = true;
+      if (dictState === 'idle') void toggleRecording();
+    }, 350);
+  });
+  const release = () => {
+    if (holdTimer) { window.clearTimeout(holdTimer); holdTimer = null; }
+    if (pushToTalk) {
+      pushToTalk = false;
+      suppressClick = true;
+      if (dictState === 'recording') stopRecording(false);
+    }
+  };
+  micBtn.addEventListener('pointerup', release);
+  micBtn.addEventListener('pointerleave', release);
+  micBtn.addEventListener('click', (e) => {
+    if (suppressClick) { suppressClick = false; e.preventDefault(); return; }
+    void toggleRecording();
+  });
 }

@@ -35,24 +35,29 @@ export const OUTPUT_STYLE_OPTIONS = [
   { v: 'verbose', l: 'Detailed' },
   { v: 'formal', l: 'Formal' },
   { v: 'teacher', l: 'Educational' },
-  { v: 'adhd', l: 'ADHD-friendly' },
+  // P3-58: the wire value stays 'adhd' (persisted user settings +
+  // per-request payloads) but the UI never shows that framing —
+  // the pack is just "Concise replies".
+  { v: 'adhd', l: 'Concise replies' },
   { v: 'no-slop', l: 'No-slop' },
 ];
 
 export const SETTINGS_SCHEMA = [
   // ---- General ----
-  { key: 'language', label: 'Language', description: 'Interface language.', type: 'select',
-    options: [{ v: 'en', l: 'English' }, { v: 'hi', l: 'Hindi' }], default: 'en', category: 'general' },
+  { key: 'language', label: 'Language', description: 'Interface language — all 22 scheduled languages of India. Twelve translate the full core interface; the rest translate greeting, welcome and navigation, with the remainder in English (the picker shows exact coverage). Urdu, Sindhi, Kashmiri and Arabic switch the layout right-to-left.', type: 'select',
+    options: [{ v: 'en', l: 'English' }, { v: 'hi', l: 'हिन्दी · Hindi' }, { v: 'bn', l: 'বাংলা · Bengali' }, { v: 'ta', l: 'தமிழ் · Tamil' }, { v: 'te', l: 'తెలుగు · Telugu' }, { v: 'mr', l: 'मराठी · Marathi' }, { v: 'gu', l: 'ગુજરાતી · Gujarati' }, { v: 'kn', l: 'ಕನ್ನಡ · Kannada' }, { v: 'ml', l: 'മലയാളം · Malayalam' }, { v: 'pa', l: 'ਪੰਜਾਬੀ · Punjabi' }, { v: 'or', l: 'ଓଡ଼ିଆ · Odia' }, { v: 'as', l: 'অসমীয়া · Assamese' }, { v: 'ur', l: 'اردو · Urdu' }, { v: 'sa', l: 'संस्कृतम् · Sanskrit' }, { v: 'ne', l: 'नेपाली · Nepali' }, { v: 'sd', l: 'سنڌي · Sindhi' }, { v: 'kok', l: 'कोंकणी · Konkani' }, { v: 'mai', l: 'मैथिली · Maithili' }, { v: 'doi', l: 'डोगरी · Dogri' }, { v: 'sat', l: 'ᱥᱟᱱᱛᱟᱲᱤ · Santali' }, { v: 'ks', l: 'کٔشیر · Kashmiri' }, { v: 'mni', l: 'ꯃꯩꯇꯩꯂꯣꯟ · Manipuri' }, { v: 'brx', l: 'बड़ो · Bodo' }, { v: 'ar', l: 'العربية · Arabic' }, { v: 'es', l: 'Español · Spanish' }], default: 'en', category: 'general' },
+  { key: 'replyLanguage', label: 'Reply language', description: 'Language Sangam replies in. Follow tracks your interface language; Automatic matches the language and script you write in.', type: 'select',
+    options: [{ v: 'auto', l: 'Automatic (match me)' }, { v: 'follow', l: 'Follow my interface language' }, { v: 'en', l: 'English' }, { v: 'hi', l: 'हिन्दी · Hindi' }, { v: 'bn', l: 'বাংলা · Bengali' }, { v: 'ta', l: 'தமிழ் · Tamil' }, { v: 'te', l: 'తెలుగు · Telugu' }, { v: 'mr', l: 'मराठी · Marathi' }, { v: 'gu', l: 'ગુજરાતી · Gujarati' }, { v: 'kn', l: 'ಕನ್ನಡ · Kannada' }, { v: 'ml', l: 'മലയാളം · Malayalam' }, { v: 'pa', l: 'ਪੰਜਾਬੀ · Punjabi' }, { v: 'or', l: 'ଓଡ଼ିଆ · Odia' }, { v: 'as', l: 'অসমীয়া · Assamese' }, { v: 'ur', l: 'اردو · Urdu' }, { v: 'sa', l: 'संस्कृतम् · Sanskrit' }, { v: 'ne', l: 'नेपाली · Nepali' }, { v: 'sd', l: 'سنڌي · Sindhi' }, { v: 'kok', l: 'कोंकणी · Konkani' }, { v: 'mai', l: 'मैथिली · Maithili' }, { v: 'doi', l: 'डोगरी · Dogri' }, { v: 'sat', l: 'ᱥᱟᱱᱛᱟᱲᱤ · Santali' }, { v: 'ks', l: 'کٔشیر · Kashmiri' }, { v: 'mni', l: 'ꯃꯩꯇꯩꯂꯣꯟ · Manipuri' }, { v: 'brx', l: 'बड़ो · Bodo' }, { v: 'ar', l: 'العربية · Arabic' }, { v: 'es', l: 'Español · Spanish' }], default: 'auto', category: 'chat' },
   { key: 'customShortcuts', label: 'Custom shortcuts', description: 'Keyboard shortcut overrides as JSON (action id → binding, e.g. {"toggle-theme": "ctrl+shift+y"}). The Shortcuts section below is the easier way to edit these.', type: 'string',
     default: '{}', category: 'general' },
 
   // ---- Appearance ----
-  { key: 'theme', label: 'Theme', description: 'Color theme.', type: 'select',
-    options: [{ v: 'dark', l: 'Dark' }, { v: 'light', l: 'Light' }, { v: 'system', l: 'System' },
-              { v: 'contrast', l: 'High contrast' }],
-    default: 'dark', category: 'appearance' },
+  { key: 'theme', label: 'Theme', description: 'Colour theme. Paper (light) matches the hand-drawn chalk artwork and is the default; Ink (dark) is deep charcoal paper.', type: 'select',
+    options: [{ v: 'light', l: 'Paper (light)' }, { v: 'dark', l: 'Ink (dark)' }, { v: 'system', l: 'System' },
+              { v: 'contrast', l: 'High contrast' }, { v: 'oled', l: 'OLED black' }],
+    default: 'light', category: 'appearance' },
   { key: 'density', label: 'Density', description: 'UI spacing density.', type: 'select',
-    options: [{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }],
+    options: [{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }, { v: 'roomy', l: 'Roomy' }],
     default: 'comfortable', category: 'appearance' },
   { key: 'accentColor', label: 'Accent color', description: 'Choose the accent used for controls and links.', type: 'select',
     options: [{ v: 'amber', l: 'Amber' }, { v: 'blue', l: 'Blue' }, { v: 'teal', l: 'Teal' }],
@@ -65,12 +70,24 @@ export const SETTINGS_SCHEMA = [
   { key: 'codeTheme', label: 'Code theme', description: 'Color scheme for syntax highlighting.', type: 'select',
     options: [{ v: 'auto', l: 'Follow app theme' }, { v: 'github', l: 'GitHub light' }, { v: 'github-dark', l: 'GitHub dark' }],
     default: 'auto', category: 'appearance' },
-  { key: 'customThemeTokens', label: 'Custom theme tokens', description: 'Theme token overrides as JSON (token → value, e.g. {"--accent": "#2F6FB3"}). The Theme Studio below is the easier way to edit these.', type: 'string',
+  { key: 'customThemeTokens', label: 'Custom theme tokens', description: 'Theme token overrides as JSON (token → value, e.g. {"--accent": "#2F6FB3"}). The Appearance section below is the easier way to edit these.', type: 'string',
     default: '{}', category: 'appearance' },
-  { key: 'savedThemes', label: 'Saved themes', description: 'Named saved themes as JSON ({"version": 1, "themes": [...]}). The Theme Studio below is the easier way to edit these.', type: 'string',
+  { key: 'savedThemes', label: 'Saved themes', description: 'Named saved themes as JSON ({"version": 1, "themes": [...]}). The Appearance section below is the easier way to edit these.', type: 'string',
     default: '{"version":1,"themes":[]}', category: 'appearance' },
+  // P3-46: saved per-surface tweak values as JSON
+  // ({"diagram": {...}, "artifact": {...}}). The Tweaks panels are the
+  // easier way to edit these; content-validated by
+  // shared/tweaks.js (validateTweakManifest / normalizeTweakValues) and
+  // by backend/schema_migration.py::validate_surface_tweaks.
+  { key: 'surfaceTweaks', label: 'Surface tweaks', description: 'Saved Tweaks-panel values per surface as JSON ({"diagram": {...}, "artifact": {...}}). The Tweaks panels beside the diagram viewer and artifact preview are the easier way to edit these.', type: 'string',
+    default: '{}', category: 'appearance' },
   { key: 'reduceMotion', label: 'Reduce motion', description: 'Minimize animations.', type: 'boolean',
     default: false, category: 'appearance' },
+  { key: 'welcomeGreeting', label: 'Welcome greeting', description: 'Show the Namaste greeting, artwork and daily shloka on the welcome screen. Turn off for a plain sign-in.', type: 'boolean',
+    default: true, category: 'appearance' },
+  { key: 'welcomeArt', label: 'Welcome artwork', description: 'Artwork in the welcome frame: Sri Krishna teaching the Bhagavad Gita, hand-drawn in dry chalk or oil, or a simple diya motif.', type: 'select',
+    options: [{ v: 'chalk', l: 'Krishna & the Gita — dry chalk' }, { v: 'oil', l: 'Krishna & the Gita — oil' }, { v: 'motif', l: 'Diya motif (simple)' }],
+    default: 'chalk', category: 'appearance' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',
@@ -94,8 +111,22 @@ export const SETTINGS_SCHEMA = [
     default: '[]', category: 'models' },
   { key: 'modelCombos', label: 'Model combos', description: 'Named model chains (JSON array). The Combos section below is the easier way to edit these.', type: 'string',
     default: '[]', category: 'models' },
+  { key: 'modelAliases', label: 'Model aliases', description: 'Short names for models (JSON object, alias → model/auto/combo). The Model aliases section in Routes is the easier way to edit these.', type: 'string',
+    default: '{}', category: 'models' },
+  { key: 'gatewayAliases', label: 'Gateway model aliases', description: 'Short names for models on your Sangam key (JSON object). The Your Sangam key section in Security is the easier way to edit these.', type: 'string',
+    default: '{}', category: 'models' },
   { key: 'routingCostCapUsd', label: 'Per-run cost cap', description: 'Max estimated USD per run for routing selection. The cap excludes models whose estimated run cost exceeds it from preset selection; 0 = no limit.', type: 'number',
     default: 0, min: 0, max: 100, category: 'models' },
+  { key: 'contextCompression', label: 'Lossless context compression', description: 'Shrink large tool output and repeated blocks before sending (dedup, tabular JSON, command-aware truncation with a raw-retrieve marker). Exactly reversible; off by default. Savings show in Routes.', type: 'boolean',
+    default: false, category: 'models' },
+  { key: 'responseCache', label: 'Exact-match response cache', description: 'Reuse the stored reply for an identical deterministic request (temperature 0, no tools) instead of calling the provider again. Off by default.', type: 'boolean',
+    default: false, category: 'models' },
+  { key: 'responseCacheTtlMinutes', label: 'Response cache lifetime (minutes)', description: 'How long an exact-match cached reply stays usable.', type: 'number',
+    default: 60, min: 1, max: 10080, category: 'models' },
+  { key: 'promptCacheAffinity', label: 'Prompt-cache affinity', description: 'Send a stable prompt-cache key / cache breakpoint where the provider supports it, and prefer the model that already warmed this conversation prefix on fallback.', type: 'boolean',
+    default: true, category: 'models' },
+  { key: 'contextRelay', label: 'Context relay on fallback', description: 'When a reply switches model mid-conversation, hand the new model a compact summary of the conversation so far.', type: 'boolean',
+    default: true, category: 'models' },
   // REF-4 (D-REF-12): the Thinking block control is a 3-way select that
   // shares the Tune popover's store (localStorage 'sangam:thinking-display'
   // via setThinkingDisplayPref in core/state.js) — the settings store
@@ -115,18 +146,31 @@ export const SETTINGS_SCHEMA = [
     options: [{ v: 'write_file', l: 'Write files' }, { v: 'run_bash', l: 'Run commands' }, { v: 'read_file', l: 'Read local files' },
               { v: 'mcp_write', l: 'MCP write tools' }],
     default: ['write_file', 'run_bash'], category: 'agents' },
+  // P3-68: typed decisions — how sure the agent must be before it acts
+  // without asking. At or above the threshold it acts; below it, or when
+  // the decision abstains, it routes to you with the probabilities shown.
+  { key: 'decisionConfidenceThreshold', label: 'Decision confidence threshold', description: 'How sure a typed decision must be before the agent acts without asking (0.50–0.99). At or above the threshold it acts; below it, or when the decision abstains, it routes to you with the probabilities shown.', type: 'number',
+    default: 0.9, min: 0.5, max: 0.99, step: 0.01, category: 'agents' },
   { key: 'notifyOnDone', label: 'Notify on completion', description: 'Browser notification when a run finishes.', type: 'boolean',
     default: true, category: 'agents' },
 
   // ---- Knowledge & Memory ----
   { key: 'memoryAutoExtract', label: 'Auto-extract memories', description: 'Save important facts from conversations.', type: 'boolean',
     default: true, category: 'knowledge' },
+  { key: 'memoryReviewBeforeUse', label: 'Review new memories before use', description: 'Auto-saved memories wait for your approval before Sangam uses them. Memories you save yourself are used right away.', type: 'boolean',
+    default: false, category: 'knowledge' },
+  { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
+    description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',
+    type: 'boolean', default: true, category: 'knowledge' },
 
   // ---- Research ----
   { key: 'webSearchEnabled', label: 'Web search', description: 'Allow current web results to be added to research and chat responses.', type: 'boolean',
     default: true, category: 'research' },
   { key: 'webSearchMaxResults', label: 'Results per search', description: 'Maximum number of sources to use for a web search.', type: 'number',
     default: 5, min: 1, max: 10, category: 'research' },
+  // P3-27: pixel RAG — read thin pages as screenshot tiles (off by default).
+  { key: 'pixelRagEnabled', label: 'Pixel RAG (screenshot reading)', description: 'When a research source\'s extracted text is thin, render the page in the headless browser and let the vision model read the table or layout from the screenshot.', type: 'boolean',
+    default: false, category: 'research' },
 
   // ---- Voice ----
   { key: 'voiceAutoSpeak', label: 'Auto-speak responses', type: 'boolean',
@@ -136,14 +180,31 @@ export const SETTINGS_SCHEMA = [
   { key: 'voiceSpeed', label: 'Speech speed', type: 'number',
     default: 1.0, min: 0.5, max: 2.0, step: 0.1, category: 'voice_output',
     description: 'Playback speed multiplier.' },
+  // P3-9: base URL of a separately-run local speech engine (VoiceStudio
+  // local-API shape). Empty = no local engine; TTS/STT then use the
+  // installed engines or report honestly unavailable.
+  { key: 'voiceEngineBaseUrl', label: 'Local speech engine URL', type: 'string',
+    default: '', category: 'voice_output', placeholder: 'http://127.0.0.1:8000',
+    description: 'Base URL of a local speech engine (TTS + STT) running on this machine or your private network. Only local addresses are used.' },
+  // P7-15: base URL of a graph server the user runs themselves.
+  // Empty = lane honestly unconfigured; Sangam bundles no engine.
+  { key: 'graphServerBaseUrl', label: 'Your graph server URL', type: 'string',
+    default: '', category: 'agents', placeholder: 'http://127.0.0.1:8188',
+    description: 'Base URL of a node-graph server you run yourself, for the Workflows canvas external lane. Only local addresses are used.' },
 
   // ---- Writing (REF-5, D-REF-5-A5) ----
   { key: 'outputStyle', label: 'Output style', description: 'Default response style.', type: 'select',
     options: OUTPUT_STYLE_OPTIONS,
     default: 'normal', category: 'writing' },
-  { key: 'noSlop', label: 'No-slop cleanup', description: 'Removes named AI clichés (delve into, tapestry, crucial, furthermore…) from responses at save time. Edit only — use the Clean up AI clichés preview Detect mode to audit without rewriting.', type: 'boolean',
+  { key: 'noSlop', label: 'No-slop cleanup', description: 'Removes named AI clichés (delve into, tapestry, crucial, furthermore…) from responses at save time; Detect mode in the preview audits without rewriting.', type: 'boolean',
     default: false, category: 'writing' },
-  { key: 'adhdFriendly', label: 'ADHD-friendly formatting', description: 'Short sections, short lists (caps lists at 5), no throat-clearing openers.', type: 'boolean',
+  // P3-58 "Concise replies" style pack (10-rule action-first output
+  // discipline): lead with the next action, numbered steps, one next
+  // step, lists capped at 5, no preamble or closers, plus a one-line
+  // state strip above each reply. The storage key stays
+  // 'adhdFriendly' so existing saved settings keep working; the UI
+  // never shows the skill's name or framing.
+  { key: 'adhdFriendly', label: 'Concise replies', description: 'Action-first replies: lead with the next action, numbered steps, one concrete next step, lists capped at 5, no preamble or closers. Adds a one-line state strip (project, next task, last decision) above each reply.', type: 'boolean',
     default: false, category: 'writing' },
   { key: 'formality', label: 'Formality', description: 'How formal replies should read.', type: 'select',
     options: [{ v: 'casual', l: 'Casual' }, { v: 'neutral', l: 'Neutral' }, { v: 'formal', l: 'Formal' }],
@@ -153,18 +214,112 @@ export const SETTINGS_SCHEMA = [
     default: 'general', category: 'writing' },
 
   // ---- Privacy ----
-  { key: 'newChatUsesSavedMemory', label: 'Use saved memory in new chats',
-    description: 'Set the starting preference for new Chat conversations, including in projects. Change an existing conversation in Chat instructions.',
-    type: 'boolean', default: true, category: 'privacy' },
+  // D-P4-A3-2 (F-P2-07): "Use saved memory in new chats" lives in
+  // Knowledge & Memory now — it is a memory preference, not a privacy
+  // control; the key and stored value are unchanged, only the grouping.
   { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts and estimated cost, plus bounded Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys.', type: 'boolean',
     default: false, category: 'privacy' },
+  // P16-LEFTOVERS: files/email fast search was env-only (P15-PERF
+  // measured always-on disk cost too high for a weak laptop). These
+  // toggles build/drop the same derived index on save; results are
+  // identical either way, only speed on a large library changes.
+  { key: 'filesFastSearch', label: 'Faster file search', description: 'Builds a search index of your files’ names and text on this computer, so searching a large library is near-instant. It uses extra disk — measured about 16 MB for 500 files, roughly as much again as the text it indexes — so it is off by default. Turning it on indexes once (a few seconds on a large library); turning it off removes the index. Search results are the same either way. Advanced: the SANGAM_FILES_FTS environment setting does the same thing and wins when set.', type: 'boolean',
+    default: false, category: 'privacy' },
+  { key: 'emailFastSearch', label: 'Faster email search', description: 'Builds a search index of your email subjects, senders and message text on this computer, so searching a large mailbox is near-instant. It uses extra disk — measured about 36 MB for 5,000 emails, roughly as much again as the text it indexes — so it is off by default. Turning it on indexes once (a few seconds on a large mailbox); turning it off removes the index. Search results are the same either way. Advanced: the SANGAM_EMAIL_FTS environment setting does the same thing and wins when set.', type: 'boolean',
+    default: false, category: 'privacy' },
+
+  // ---- P7-11b preferences completeness (64 keys) ----
+  { key: 'uiScale', label: "UI scale", description: "Scale the whole interface (spacing and icons too), 0.9\u20131.5\u00d7.", type: 'number', default: 1, min: 0.9, max: 1.5, step: 0.05, category: 'appearance' },
+  { key: 'customFontFamily', label: "Custom font family", description: "Any installed font name, e.g. Georgia or JetBrains Mono. Empty uses the preset above.", type: 'string', default: '', category: 'appearance' },
+  { key: 'monoFontFamily', label: "Code font family", description: "Any installed monospace font name for code. Empty uses the default.", type: 'string', default: '', category: 'appearance' },
+  { key: 'chatBackground', label: "Chat background", description: "Hand-drawn chalk artwork behind the conversation. Scenes are the main theme (lotus dawn by default); devotional images are there if you want them. Pick with pictures in Background artwork below.", type: 'select', options: [{ v: 'none', l: "None" }, { v: 'scene-lotus-dawn', l: "Lotus at dawn — chalk" }, { v: 'scene-diya', l: "Diya — chalk" }, { v: 'scene-peacock-feather', l: "Peacock feather — chalk" }, { v: 'scene-temple-himalaya', l: "Temple & Himalaya — chalk" }, { v: 'scene-ganga-ghat', l: "Ganga ghat — chalk" }, { v: 'scene-banyan', l: "Banyan tree — chalk" }, { v: 'scene-marigold-bells', l: "Marigold & bells — chalk" }, { v: 'scene-yamuna-flute', l: "Yamuna & flute — chalk" }, { v: 'scene-tulsi-sandhya', l: "Tulsi at sandhya — chalk" }, { v: 'god-hanuman', l: "Sri Hanuman — chalk" }, { v: 'god-kali', l: "Maa Kali — chalk" }, { v: 'god-saraswati', l: "Maa Saraswati — chalk" }, { v: 'god-shri-ram', l: "Sri Ram — chalk" }, { v: 'god-vishnu', l: "Vishnu Bhagawan — chalk" }, { v: 'god-shiv', l: "Shiv ji — chalk" }, { v: 'god-ganesh', l: "Ganesh ji — chalk" }, { v: 'god-durga', l: "Maa Durga — chalk" }, { v: 'god-lakshmi', l: "Maa Lakshmi — chalk" }, { v: 'gradient', l: "Gradient" }, { v: 'dots', l: "Dots" }, { v: 'grid', l: "Grid" }, { v: 'image', l: "Image" }], default: 'scene-lotus-dawn', category: 'appearance' },
+  { key: 'chatBackgroundImage', label: "Chat background image", description: "Image URL used when Chat background is Image.", type: 'string', default: '', category: 'appearance' },
+  { key: 'chatBackgroundOpacity', label: "Chat background opacity", description: "How strongly the chat background shows (0\u20131).", type: 'number', default: 0.35, min: 0, max: 1, step: 0.05, category: 'appearance' },
+  { key: 'chatBackgroundBlur', label: "Chat background blur", description: "Blur for the chat background image, in pixels.", type: 'number', default: 0, min: 0, max: 24, step: 1, category: 'appearance' },
+  { key: 'announcementBanner', label: "Announcement banner", description: "Markdown-free plain-text banner shown at the top of Sangam. Empty hides it.", type: 'string', default: '', category: 'appearance' },
+  { key: 'announcementBannerType', label: "Announcement banner style", description: "Colour of the announcement banner.", type: 'select', options: [{ v: 'info', l: "Info" }, { v: 'success', l: "Success" }, { v: 'warning', l: "Warning" }], default: 'info', category: 'appearance' },
+  { key: 'accessibilityMode', label: "Accessibility mode", description: "Stronger switch/checkbox contrast and larger hit areas.", type: 'boolean', default: false, category: 'appearance' },
+  { key: 'hapticFeedback', label: "Haptic feedback", description: "Vibrate on send/complete/error on devices that support it.", type: 'boolean', default: false, category: 'appearance' },
+  { key: 'copyFormattedText', label: "Copy formatted text", description: "Copy replies as rich text plus plain text, so pasting keeps formatting.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'whatsNewOnLogin', label: "Show what's new", description: "Show the changelog once after Sangam updates.", type: 'boolean', default: true, category: 'general' },
+  { key: 'updateToasts', label: "Update notifications", description: "Toast when a newer Sangam version is seen.", type: 'boolean', default: true, category: 'general' },
+  { key: 'displayName', label: "Display name", description: "Shown instead of 'You' when Display username is on, and in your profile.", type: 'string', default: '', category: 'general' },
+  { key: 'profileBio', label: "Profile bio", description: "A short line about you; feeds personalisation.", type: 'string', default: '', category: 'general' },
+  { key: 'profileAvatar', label: "Profile avatar", description: "An emoji or initials shown as your avatar.", type: 'string', default: '', category: 'general' },
+  { key: 'accountSystemPrompt', label: "Account system prompt", description: "Applies to every chat. Precedence: chat instructions override this; this overrides model defaults.", type: 'string', default: '', category: 'chat' },
+  { key: 'defaultModel', label: "Default model", description: "Model selected for new chats. Empty uses the last used model.", type: 'string', default: '', category: 'models' },
+  { key: 'pinnedModels', label: "Pinned models", description: "Pinned model ids as a JSON array; pinned models sort first in the picker.", type: 'string', default: '[]', category: 'models' },
+  { key: 'landingMode', label: "Landing page mode", description: "What Sangam opens on: overview, a fresh chat, or search.", type: 'select', options: [{ v: 'overview', l: "Overview" }, { v: 'chat', l: "Chat" }, { v: 'search', l: "Search" }], default: 'overview', category: 'general' },
+  { key: 'chatBubble', label: "Chat bubble UI", description: "Show messages as bubbles instead of the flat layout.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'assistantBubble', label: "Assistant bubble", description: "Give assistant replies a bubble too (with Chat bubble UI).", type: 'boolean', default: true, category: 'chat' },
+  { key: 'widescreenMode', label: "Widescreen mode", description: "Conversation column width.", type: 'select', options: [{ v: 'narrow', l: "Narrow" }, { v: 'default', l: "Default" }, { v: 'wide', l: "Wide" }, { v: 'full', l: "Full width" }], default: 'default', category: 'chat' },
+  { key: 'fadeStreamingText', label: "Fade streaming text", description: "Fade in streamed reply text as it arrives.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'chatHoverPreviews', label: "Chat hover previews", description: "Preview the last messages when hovering a chat in lists.", type: 'boolean', default: true, category: 'chat' },
+  { key: 'collapseCodeBlocks', label: "Always collapse code blocks", description: "Long code blocks start collapsed; expand per block.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'autoCopyResponse', label: "Auto-copy response", description: "Copy each finished reply to the clipboard.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'displayChatTitleInTab', label: "Chat title in tab", description: "Show the current chat title in the browser tab.", type: 'boolean', default: true, category: 'chat' },
+  { key: 'displayUsername', label: "Display username instead of You", description: "Use your display name on your messages.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'renderUserMarkdown', label: "Render markdown in your messages", description: "Format your own messages as markdown.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'renderAssistantMarkdown', label: "Render markdown in replies", description: "Turn off to see raw reply text (debugging).", type: 'boolean', default: true, category: 'chat' },
+  { key: 'autoScrollResponses', label: "Auto-scroll responses", description: "Keep the view pinned to the newest reply text.", type: 'boolean', default: true, category: 'chat' },
+  { key: 'keepFollowUpPrompts', label: "Keep follow-up prompts", description: "Keep follow-up chips under every reply, not just the last.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'insertFollowUpToInput', label: "Insert follow-up into input", description: "Clicking a follow-up chip inserts it for editing instead of sending.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'temporaryChatByDefault', label: "Temporary chat by default", description: "New chats start as temporary (no-save).", type: 'boolean', default: false, category: 'chat' },
+  { key: 'chatDirection', label: "Chat direction", description: "Text direction for messages.", type: 'select', options: [{ v: 'auto', l: "Automatic" }, { v: 'ltr', l: "Left to right" }, { v: 'rtl', l: "Right to left" }], default: 'auto', category: 'chat' },
+  { key: 'titleAutoGeneration', label: "Title auto-generation", description: "Name new chats with the system model.", type: 'boolean', default: true, category: 'chat' },
+  { key: 'tagsAutoGeneration', label: "Tags auto-generation", description: "Tag new chats with the system model.", type: 'boolean', default: true, category: 'chat' },
+  { key: 'followUpAutoGeneration', label: "Follow-up auto-generation", description: "Suggest follow-up chips after each reply.", type: 'boolean', default: true, category: 'chat' },
+  { key: 'promptAutocomplete', label: "Prompt autocomplete (ghost text)", description: "Ghost-text completion while typing; Tab accepts. Uses the system model.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'systemModel', label: "System model", description: "Small/fast model for titles, tags, follow-ups and autocomplete. Empty uses the chat model.", type: 'string', default: '', category: 'models' },
+  { key: 'titleTagsPrompt', label: "Title/tags prompt", description: "Custom instruction for title and tag generation. Empty uses the default.", type: 'string', default: '', category: 'models' },
+  { key: 'pasteLargeTextAsFile', label: "Paste large text as file", description: "Pasting very large text attaches it as a file instead (Ctrl+Shift+V bypasses).", type: 'boolean', default: true, category: 'chat' },
+  { key: 'pasteLargeTextThreshold', label: "Large-paste threshold (characters)", description: "Paste length that becomes a file attachment.", type: 'number', default: 8000, min: 1000, max: 100000, step: 500, category: 'chat' },
+  { key: 'floatingQuickActions', label: "Floating quick actions", description: "Selection toolbar (Ask / Explain / custom) over reply text.", type: 'boolean', default: true, category: 'chat' },
+  { key: 'customQuickActions', label: "Custom quick actions", description: "JSON array of {id,label,prompt}; {{CONTENT}} is replaced by the selection.", type: 'string', default: '[]', category: 'chat' },
+  { key: 'defaultUploadMode', label: "Default upload mode", description: "Relevant passages (retrieval) or full text for attached documents.", type: 'select', options: [{ v: 'relevant', l: "Relevant passages" }, { v: 'full', l: "Full text" }], default: 'relevant', category: 'knowledge' },
+  { key: 'imageCompression', label: "Compress images on attach", description: "Resize large images before upload.", type: 'boolean', default: false, category: 'chat' },
+  { key: 'imageMaxWidth', label: "Image max width", description: "Width cap when compressing attached images.", type: 'number', default: 1600, min: 320, max: 4096, step: 80, category: 'chat' },
+  { key: 'defaultTopP', label: "Default top-p", description: "Personal sampling default (nucleus sampling).", type: 'number', default: 1, min: 0, max: 1, step: 0.05, category: 'chat' },
+  { key: 'defaultFrequencyPenalty', label: "Default frequency penalty", description: "Personal sampling default; discourages repetition.", type: 'number', default: 0, min: -2, max: 2, step: 0.1, category: 'chat' },
+  { key: 'retrievalTopK', label: "Retrieval TopK", description: "Chunks fetched per knowledge query.", type: 'number', default: 5, min: 1, max: 50, step: 1, category: 'knowledge' },
+  { key: 'retrievalRerankerTopK', label: "Reranker TopK", description: "Chunks kept after reranking.", type: 'number', default: 3, min: 1, max: 50, step: 1, category: 'knowledge' },
+  { key: 'retrievalRelevanceThreshold', label: "Relevance threshold", description: "Drop retrieved chunks scoring below this (0\u20131).", type: 'number', default: 0, min: 0, max: 1, step: 0.05, category: 'knowledge' },
+  { key: 'retrievalBm25Weight', label: "Keyword (BM25) weight", description: "Blend of keyword vs vector retrieval (0\u20131).", type: 'number', default: 0.5, min: 0, max: 1, step: 0.05, category: 'knowledge' },
+  { key: 'retrievalFullTextThreshold', label: "Full-text threshold (characters)", description: "Documents at or under this size are sent whole instead of chunked.", type: 'number', default: 2000, min: 0, max: 100000, step: 500, category: 'knowledge' },
+  { key: 'retrievalHybrid', label: "Hybrid retrieval", description: "Blend keyword and vector retrieval.", type: 'boolean', default: true, category: 'knowledge' },
+  { key: 'ragTemplate', label: "Retrieval prompt template", description: "Template wrapping retrieved context; {{CONTEXT}} and {{QUERY}} are substituted.", type: 'string', default: '', category: 'knowledge' },
+  { key: 'chunkSize', label: "Chunk size (characters)", description: "Document chunk size for indexing; applies to new indexing.", type: 'number', default: 1200, min: 200, max: 8000, step: 100, category: 'knowledge' },
+  { key: 'chunkOverlap', label: "Chunk overlap (characters)", description: "Overlap between neighbouring chunks.", type: 'number', default: 200, min: 0, max: 2000, step: 50, category: 'knowledge' },
+  { key: 'chunkMode', label: "How documents are split", description: "Paragraphs (default), sentences, headings as topics, or a separator pattern. Applies to new indexing and reindexing.", type: 'select', options: [{ v: 'paragraph', l: "Paragraphs" }, { v: 'sentence', l: "Sentences" }, { v: 'heading', l: "Headings / topics" }, { v: 'separator', l: "Separator pattern" }], default: 'paragraph', category: 'knowledge' },
+  { key: 'chunkSeparator', label: "Separator pattern", description: "Pattern that starts a new chunk when splitting by separator (for example a line of dashes).", type: 'string', default: '', category: 'knowledge' },
+  { key: 'showInputSelections', label: "Show input selections", description: "Show the selected-tools picker in the composer.", type: 'boolean', default: true, category: 'chat' },
+  { key: 'voiceAutoSend', label: "Auto-send after voice transcription", description: "Send dictated text immediately.", type: 'boolean', default: false, category: 'voice_output' },
+  { key: 'notificationSound', label: "Notification sound", description: "Play a sound when a reply finishes while you are away.", type: 'boolean', default: false, category: 'voice_output' },
+
+  // P8-PREF-1 personalization — edited on the Personalization page.
+  { key: 'userVariables', label: "Your variables", description: "Reusable {{name}} values for your prompts, as JSON. Edit them on the Personalization page.", type: 'string', default: '{}', category: 'general' },
+  { key: 'labelOverrides', label: "Your words for buttons", description: "Rename core buttons (New chat, Search…) as JSON. Edit them on the Personalization page.", type: 'string', default: '{}', category: 'general' },
+  { key: 'folderDefaults', label: "Folder defaults", description: "Default model and instructions per chat folder, as JSON. Edit them on the Personalization page.", type: 'string', default: '{}', category: 'chat' },
+  { key: 'customCss', label: "Your own styling (CSS)", description: "Optional styling for your screen only. Anything that loads or sends data is removed. Edit it on the Personalization page.", type: 'string', default: '', category: 'appearance' },
+  { key: 'customCssEnabled', label: "Use my own styling", description: "Apply your CSS above. Off by default; turn off any time to return to normal.", type: 'boolean', default: false, category: 'appearance' },
+  { key: 'followUpPrompt', label: "Follow-up suggestions wording", description: "Custom instruction for follow-up chips. Empty uses the default.", type: 'string', default: '', category: 'chat' },
+  { key: 'autocompletePrompt', label: "Autocomplete wording", description: "Custom instruction for ghost-text completion; {{DRAFT}} is what you typed. Empty uses the default.", type: 'string', default: '', category: 'chat' },
+  { key: 'webSearchProvider', label: "Web search provider", description: "Which service answers web searches. Automatic uses the configured provider, else DuckDuckGo (no key needed).", type: 'select', options: [{ v: 'auto', l: "Automatic" }, { v: 'duckduckgo', l: "DuckDuckGo (no key)" }, { v: 'tavily', l: "Tavily" }, { v: 'brave', l: "Brave" }, { v: 'searxng', l: "SearXNG (self-hosted)" }], default: 'auto', category: 'research' },
+  { key: 'browserVoiceInput', label: "Browser voice typing", description: "Let the browser turn speech into text where it supports it. This is not live voice conversation.", type: 'boolean', default: false, category: 'voice_output' },
+  { key: 'browserVoiceOutput', label: "Browser read-aloud", description: "Let the browser read replies aloud where it supports it.", type: 'boolean', default: false, category: 'voice_output' },
+  { key: 'geolocationEnabled', label: "Use my location", description: "Only when you press the button on the Personalization page; stored coarse, feeds {{location}}.", type: 'boolean', default: false, category: 'privacy' },
+  { key: 'homeLocation', label: "My location (text)", description: "Place text used for {{location}}, e.g. a city. You can type it instead of sharing device location.", type: 'string', default: '', category: 'privacy' },
+  { key: 'defaultImageModel', label: "Default image model", description: "Preferred model for making images. Empty uses the image studio default.", type: 'string', default: '', category: 'models' },
 
   // ---- Devices & LAN (Batch 6) ----
   { key: 'LAN_ENABLED', label: 'Allow devices on my Wi-Fi (LAN mode)',
     description: 'Opt-in, off by default. Lets a phone on the same Wi-Fi pair with this laptop and use the same Sangam. Pairing still needs your approval on this laptop.',
     type: 'boolean', default: false, category: 'devices' },
-  { key: 'LAN_ALLOW_HTTP', label: 'Allow unencrypted LAN (HTTP fallback)',
-    description: 'Off by default. Only turn on if a phone browser rejects the self-signed certificate. While on, anyone on this Wi-Fi can read your traffic.',
+  { key: 'LAN_ALLOW_HTTP', label: 'Allow plain HTTP on LAN',
+    description: 'Legacy LAN HTTP allowance flag (kept in sync with the backend settings table).',
+    type: 'boolean', default: false, category: 'devices' },
+  { key: 'LAN_REQUIRE_TLS', label: 'Require encrypted LAN (TLS)',
+    description: 'Off by default: phones pair over plain HTTP on your Wi-Fi (anyone on it can read traffic). Turn on to reject unencrypted LAN connections — generate a certificate in Devices below and restart with python start.py --lan first.',
     type: 'boolean', default: false, category: 'devices' },
 ];
 
@@ -178,6 +333,7 @@ export const SETTINGS_SCHEMA = [
  */
 export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
   'customShortcuts', 'customThemeTokens', 'savedThemes', 'routingCostCapUsd',
+  'surfaceTweaks', 'userVariables', 'labelOverrides', 'folderDefaults', 'customCss',
 ]);
 
 /** Get the default value for a key. */

@@ -6,14 +6,14 @@
  * stopSpeaking, maybeAutoSpeak, refreshVoiceSettings) so callers
  * don't change.
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, apiPost } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import {
   speak, stopSpeaking as controllerStop, stopAllVoice,
-  toggleRecording, onVoiceState, getSpeakingNode,
+  toggleRecording, onVoiceState, getSpeakingNode, wirePushToTalk, dictateIntoFocused,
 } from './controller.js';
 
 console.log('[Module] voice.js loaded');
@@ -22,25 +22,32 @@ let voiceEnabled = false;
 let voiceStatus = null;
 
 export function isVoiceEnabled() { return voiceEnabled; }
-export function getVoiceStatus() { return voiceStatus; }
 
 /** Called once at app startup. Returns true when voice UI should show. */
 export async function initVoice() {
   const micBtn = document.getElementById('micBtn');
   if (micBtn && !micBtn.dataset.wired) {
     micBtn.dataset.wired = '1';
-    micBtn.addEventListener('click', toggleRecording);
+    wirePushToTalk(micBtn); // click toggles; hold = push-to-talk
   }
   // OPT-8: shared getter — one /features request for the whole startup.
   voiceEnabled = !!(await getFeatures()).voice;
   if (!voiceEnabled) return false;
-  window.__sangamVoice = true;
   try {
     voiceStatus = await (await apiFetch('/voice/status')).json();
   } catch {
     voiceStatus = null;
   }
-  micBtn?.classList.remove('hidden');
+  // P8-GAP-2: browser-voice toggles gate the composer mic and
+  // read-aloud. A real server engine also enables each lane, so
+  // turning the browser toggle off never hides a working server lane.
+  const browserIn = !!getSetting('browserVoiceInput');
+  const browserOut = !!getSetting('browserVoiceOutput');
+  const serverIn = !!(voiceStatus && voiceStatus.stt_engine);
+  const serverOut = !!(voiceStatus && voiceStatus.tts_engine);
+  window.__sangamVoice = browserOut || serverOut;
+  if (browserIn || serverIn) micBtn?.classList.remove('hidden');
+  else micBtn?.classList.add('hidden');
 
   // Cancel button discards the recording
   const cancelBtn = document.getElementById('dictCancelBtn');
@@ -66,6 +73,11 @@ function wireGlobalStops() {
   window.__sangamVoiceStops = true;
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') stopAllVoice();
+    // P16-REF2: dictate into the field you are in (Sangam only).
+    if (e.ctrlKey && e.shiftKey && e.code === 'Space') {
+      e.preventDefault();
+      dictateIntoFocused();
+    }
   });
   document.addEventListener('sangam:before-send', () => stopAllVoice());
   document.addEventListener('sangam:chat-switched', () => stopAllVoice());
@@ -107,11 +119,10 @@ export async function renderVoiceSettings(host) {
   const ttsEngine = status.tts_engine;
   const sttEngine = status.stt_engine;
 
-  // D-POL-10 (R-38): an empty voice list must say so — a bare
-  // "default voice" chip reads as a blank control. The install hint
-  // for the engines=none case already sits below this block.
-  let voicesHtml = '<span class="memory-stat">default voice</span>'
-    + '<span class="settings-hint">No other voices installed.</span>';
+  // D-P4-A3 (F-P2-06): the engine status is a short list with full
+  // labels and punctuation, not run-on fragments ("TTS unavailable
+  // STT unavailable"); the no-voices line is a sentence.
+  let voicesHtml = '<p class="settings-hint">Using the default voice — no other voices installed.</p>';
   try {
     const voices = await (await apiFetch('/voice/voices')).json();
     if (Array.isArray(voices) && voices.length) {
@@ -122,20 +133,94 @@ export async function renderVoiceSettings(host) {
     }
   } catch { /* keep the explanatory default */ }
 
+  // P3-9: Engine section — local speech engine (VoiceStudio local-API
+  // shape). The engine itself is a separate local service; Sangam only
+  // stores its base URL (voiceEngineBaseUrl setting) and probes it.
+  const engineUrl = getSetting('voiceEngineBaseUrl') || '';
   host.innerHTML = `
-    <div class="memory-stats">
-      <span class="memory-stat"><strong>TTS</strong>${escapeHtml(ttsEngine || 'unavailable')}</span>
-      <span class="memory-stat"><strong>STT</strong>${escapeHtml(sttEngine || 'unavailable')}</span>
-    </div>
+    <ul class="voice-status-list">
+      <li><strong>Text-to-speech:</strong> ${escapeHtml(ttsEngine || 'unavailable')}</li>
+      <li><strong>Speech-to-text:</strong> ${escapeHtml(sttEngine || 'unavailable')}</li>
+    </ul>
     <div class="memory-controls">${voicesHtml}</div>
     <div class="voice-settings-row">
       <span class="switch-label">Read responses aloud automatically</span>
       <label class="switch">
-        <input type="checkbox" data-voice-autospeak${getSetting('voiceAutoSpeak') ? ' checked' : ''}>
+        <input type="checkbox" data-voice-autospeak aria-label="Read responses aloud automatically"${getSetting('voiceAutoSpeak') ? ' checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span>
       </label>
     </div>
-    ${!ttsEngine && !sttEngine ? '<p class="settings-hint">No voice engine installed. Install <code>kokoro</code> + <code>faster-whisper</code>, or point VOICE_OPENAI_BASE_URL at an OpenAI-compatible voice server.</p>' : ''}`;
+    <h4 class="sp-section-subtitle">Engine</h4>
+    <p class="settings-hint">Local speech engine (TTS + STT) running on this machine or your private network. Only local addresses are used — the engine itself is a separate service, not part of Sangam.</p>
+    <div class="memory-controls">
+      <input type="url" data-voice-engine-url class="provider-key-input" placeholder="http://127.0.0.1:8000" value="${escapeHtml(engineUrl)}" aria-label="Local speech engine base URL">
+      <button type="button" class="btn-secondary btn-sm" data-voice-engine-test>Test connection</button>
+    </div>
+    <p class="settings-hint" data-voice-engine-status>Checking engine…</p>
+    ${!ttsEngine && !sttEngine ? '<p class="settings-hint">No voice engine installed. Install <code>kokoro</code> + <code>faster-whisper</code>, or point VOICE_OPENAI_BASE_URL at an OpenAI-compatible voice server, or run a local speech engine and set its URL above.</p>' : ''}`;
+
+  const statusEl = host.querySelector('[data-voice-engine-status]');
+  // P3-9 race guard (found by the P3-9 probe): the Test button and the
+  // URL change handler both refresh the status line asynchronously.
+  // Each refresh takes a sequence number; a stale response never
+  // overwrites a newer result.
+  let engineStatusSeq = 0;
+  const renderEngineStatus = (result, seq) => {
+    if (!statusEl || (seq !== undefined && seq !== engineStatusSeq)) return;
+    if (!result || !result.configured) {
+      statusEl.textContent = 'No local engine configured.';
+      return;
+    }
+    if (result.reachable) {
+      const version = result.version ? ` ${result.version}` : '';
+      statusEl.textContent = `Engine reachable — ${result.name || 'local speech engine'}${version}.`;
+    } else {
+      statusEl.textContent = `Engine unreachable — ${result.detail || 'the engine did not answer.'}`;
+    }
+  };
+  const refreshEngineStatus = async (delayMs = 0) => {
+    const seq = ++engineStatusSeq;
+    if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    if (seq !== engineStatusSeq) return;
+    try {
+      renderEngineStatus(await (await apiFetch('/voice/engine')).json(), seq);
+    } catch {
+      if (seq === engineStatusSeq && statusEl) statusEl.textContent = 'Engine status unavailable — reopen Settings to try again.';
+    }
+  };
+  void refreshEngineStatus();
+
+  host.querySelector('[data-voice-engine-url]')?.addEventListener('change', (e) => {
+    setSetting('voiceEngineBaseUrl', e.target.value.trim());
+    if (statusEl) statusEl.textContent = 'Saved — checking engine…';
+    // The settings save is debounced (~800 ms), so the status read
+    // waits until the save has landed before probing the saved URL.
+    void refreshEngineStatus(1500);
+  });
+  host.querySelector('[data-voice-engine-test]')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const url = host.querySelector('[data-voice-engine-url]')?.value.trim() || '';
+    if (!url) {
+      if (statusEl) statusEl.textContent = 'Enter a local engine URL first.';
+      return;
+    }
+    btn.disabled = true;
+    if (statusEl) statusEl.textContent = 'Testing connection…';
+    try {
+      const res = await apiPost('/voice/engine/test', { base_url: url }, false);
+      const data = await res.json().catch(() => ({}));
+      const seq = ++engineStatusSeq;
+      if (!res.ok) {
+        if (statusEl) statusEl.textContent = `Could not test — ${data.detail || res.status}.`;
+      } else {
+        renderEngineStatus(data, seq);
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `Could not test — ${err?.message || String(err)}.`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   host.querySelector('[data-voice-autospeak]')?.addEventListener('change', (e) => {
     setSetting('voiceAutoSpeak', e.target.checked);

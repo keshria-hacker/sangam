@@ -1,0 +1,380 @@
+/**
+ * Inside-tab surface composition (P8-UI-2): one shared layer for
+ * plain explanations, one primary per panel, no duplicate title,
+ * designed empty/loading states, raw JSON behind a disclosure.
+ * Nothing is removed; chat/composer/dialog internals untouched.
+ */
+
+import { prefersReducedMotion } from './utils.js';
+
+const PANEL_SELECTOR = [
+  '.sg-panel', '.lib-section', '.kn-section', '.sp-custom-section',
+  '.routes-section', '.writing-panel', '.diagrams-section',
+  '.motion-section', '.email-panel', '.calendar-panel',
+].join(',');
+const EMPTY_SELECTOR = [
+  '.sg-empty', '.analytics-empty', '.memory-empty', '.hub-empty',
+  '.ds-preview-empty', '.kn-search-empty',
+].join(',');
+const PROSE_SELECTOR = '.settings-hint, .sp-setting-desc';
+// P14-UI7: creation verbs only. Utility verbs (search/check/record/
+// scan/watch) promoted the wrong button — Security's "Check scope"
+// over step-1 "Add target", Activity's "Search runs" on a view-first
+// screen, Engineering's "Record idea" — so they never lead a screen.
+const MAIN_VERB = /^(create|add|new|start|run|generate|save|import|upload|connect|install|build|make|write|send|pin|apply)\b/i;
+// Plain .btn is the secondary look (D-POL-1), so a main action
+// authored with it is a candidate too, not only .btn-secondary.
+const CANDIDATE_SELECTOR = 'button.btn-secondary, button.btn:not(.btn-primary)';
+const NEVER_MAIN = /^(delete|remove|clear|reset|cancel|close|back|more|show|hide|edit|view|open|export|download|copy|refresh|retry|stop|pause)\b/i;
+const PROSE_LIMIT = 180;
+let nextId = 0;
+
+function isHidden(el) {
+  if (!el || el.closest('[hidden]')) return true;
+  const details = el.closest('details');
+  return Boolean(details && !details.open && !el.closest('summary'));
+}
+
+function buttonLabel(btn) {
+  return (btn.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+function isMainCandidate(btn) {
+  if (isHidden(btn) || btn.disabled) return false;
+  if (btn.getAttribute('role') === 'tab' || btn.closest('[role="tablist"], .library-tabs, dialog')) return false;
+  if (btn.hasAttribute('aria-haspopup') || btn.dataset.sgEmptyAction) return false;
+  // P9-UI: a page-header action bar (Export / Import / Reset all
+  // settings) is chrome, not the surface's main task — promoting
+  // "Import" there made a data-transfer action shout beside Reset.
+  if (btn.closest('.sp-actions, .tool-view-actions, .sp-header')) return false;
+  const label = buttonLabel(btn);
+  return MAIN_VERB.test(label) && !NEVER_MAIN.test(label);
+}
+
+/**
+ * Every control has a name (P9-UI): derive it from title, then
+ * placeholder, then the card/panel heading. Named controls and
+ * visuals are never touched.
+ */
+function fixLabels(root) {
+  for (const btn of root.querySelectorAll('button')) {
+    if (btn.getAttribute('aria-label') || btn.getAttribute('aria-labelledby')) continue;
+    if (buttonLabel(btn)) continue;
+    const title = (btn.getAttribute('title') || '').trim();
+    if (title) btn.setAttribute('aria-label', title);
+  }
+  for (const field of root.querySelectorAll('input, select, textarea')) {
+    if (field.getAttribute('aria-label') || field.getAttribute('aria-labelledby')) continue;
+    if (field.id && root.ownerDocument.querySelector(`label[for="${CSS.escape(field.id)}"]`)) continue;
+    const wrapping = field.closest('label');
+    const labelText = wrapping ? buttonLabel(wrapping) : '';
+    if (labelText) continue; // the wrapping label already names it
+    const placeholder = (field.getAttribute('placeholder') || '').replace(/[….\s]+$/, '').trim();
+    if (placeholder) { field.setAttribute('aria-label', placeholder); continue; }
+    const title = (wrapping?.getAttribute('title') || field.getAttribute('title') || '').trim();
+    // A switch title says Enable/Disable; add what it switches. With
+    // no title at all, the nearest card/panel heading still beats an
+    // unnamed field ("Instructions text" over silence).
+    const heading = field.closest('.lib-card, .sg-card, .hub-card, li, tr')
+      ?.querySelector('strong, h3, h4, h5')
+      || field.closest('.sg-panel, .lib-section, .kn-section, .sp-custom-section, section')
+        ?.querySelector('h2, h3, h4, .sg-panel-title, .sp-section-title');
+    const name = heading ? buttonLabel(heading) : '';
+    if (title) {
+      field.setAttribute('aria-label', name && !title.includes(name) ? `${title} ${name}` : title);
+    } else if (name && (field.tagName !== 'INPUT'
+      || ['text', 'search', 'url', 'email', 'number', ''].includes(field.type))) {
+      field.setAttribute('aria-label', field.tagName === 'SELECT' ? name : `${name} text`);
+    }
+  }
+}
+
+function promote(btn) {
+  btn.classList.remove('btn-secondary', 'btn');
+  btn.classList.add('btn-primary');
+  btn.dataset.sgPrimary = 'promoted';
+}
+
+function demote(btn) {
+  btn.classList.remove('btn-primary');
+  btn.classList.add('btn-secondary');
+  btn.dataset.sgPrimary = 'demoted';
+}
+
+/** One primary per panel; repeated row/card actions stay secondary. */
+function fixHierarchy(root) {
+  // P13-UI6: promotion is only for a screen with no main action at
+  // all. Promoting per panel undid authored hierarchy — Automations
+  // showed three primaries again (New trigger / New integration were
+  // deliberately demoted in P11-UI4) and Media's empty-state CTA was
+  // promoted beside the identical "Create job". If any authored
+  // primary is visible on the surface, secondaries stay quiet; a
+  // button promoted before that primary mounted goes back to quiet.
+  const rootHasPrimary = [...root.querySelectorAll('button.btn-primary')]
+    .some((b) => !isHidden(b) && !b.dataset.sgEmptyAction
+      && b.dataset.sgPrimary !== 'promoted');
+  if (rootHasPrimary) {
+    root.querySelectorAll('button[data-sg-primary="promoted"]').forEach(demote);
+  }
+  const panels = [...root.querySelectorAll(PANEL_SELECTOR)]
+    .filter((p) => !p.parentElement?.closest(PANEL_SELECTOR));
+  for (const panel of panels) {
+    const primaries = [...panel.querySelectorAll('button.btn-primary')]
+      .filter((b) => !isHidden(b) && !b.dataset.sgEmptyAction);
+    // Primaries in distinct cards/rows are each card's own action.
+    const inOwnCard = (b) => b.closest('.lib-card,.hub-card,.sg-card,li,tr');
+    const loose = primaries.filter((b) => !inOwnCard(b));
+    if (loose.length > 1) loose.slice(1).forEach(demote);
+    if (primaries.length === 0 && !rootHasPrimary) {
+      const candidates = [...panel.querySelectorAll(CANDIDATE_SELECTOR)].filter(isMainCandidate);
+      if (candidates.length === 1) promote(candidates[0]);
+    }
+  }
+  const primaries = [...root.querySelectorAll('button.btn-primary')]
+    .filter((b) => !isHidden(b) && !b.dataset.sgEmptyAction);
+  // Same-label primaries repeated down a list (Connect ×8) are row
+  // actions, not eight main actions: keep the first, quiet the rest.
+  const byLabel = new Map();
+  for (const btn of primaries) {
+    const label = buttonLabel(btn).toLowerCase();
+    byLabel.set(label, [...(byLabel.get(label) || []), btn]);
+  }
+  for (const group of byLabel.values()) {
+    if (group.length > 2) group.slice(1).forEach(demote);
+  }
+  // Catalogue cards each shouting primary ("Add X" ×9) is a wall, not
+  // hierarchy: card actions go quiet, the surface's own action leads.
+  const cardPrimaries = primaries.filter((b) => b.closest('.lib-card,.hub-card,.sg-card'));
+  if (cardPrimaries.length > 2) cardPrimaries.forEach(demote);
+  if (primaries.length === 0) {
+    // P14-UI7: the rescue promotes one clear main action, never a
+    // repeated row/card action (Skills' "Run checks" x5 was promoted
+    // on the first card) and never a card's own button.
+    const candidates = [...root.querySelectorAll(CANDIDATE_SELECTOR)]
+      .filter(isMainCandidate)
+      .filter((b) => !b.closest('.lib-card,.hub-card,.sg-card,li,tr'));
+    const labels = candidates.map((b) => buttonLabel(b).toLowerCase());
+    const uniqueCandidate = candidates.find(
+      (b, i) => labels.indexOf(labels[i]) === labels.lastIndexOf(labels[i]));
+    if (uniqueCandidate) promote(uniqueCandidate);
+  }
+}
+
+/** Long explanation → first sentence + Show details (full text kept). */
+function fixProse(root) {
+  for (const el of root.querySelectorAll(PROSE_SELECTOR)) {
+    if (el.dataset.sgProse || el.id || el.hasAttribute('aria-live')) continue;
+    if (el.closest('details, dialog, label, .lib-card, .hub-card, .sg-card')) continue;
+    if (el.querySelector('a, button, input, select, textarea')) continue;
+    if ([...el.children].some((c) => !['BR', 'STRONG', 'EM', 'CODE', 'I', 'SPAN'].includes(c.tagName))) continue;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length <= PROSE_LIMIT) continue;
+    if (LOADING_RE.test(text)) continue;
+    const sentence = text.match(/^(.{40,160}?[.!?])\s+(.+)$/);
+    let lead; let rest;
+    if (sentence) {
+      [, lead, rest] = sentence;
+    } else {
+      const cut = text.lastIndexOf(' ', 140);
+      if (cut < 60) continue;
+      lead = `${text.slice(0, cut)}…`;
+      rest = text.slice(cut + 1);
+    }
+    if (!rest || rest.length < 30) continue;
+    const id = `sg-prose-${++nextId}`;
+    const leadSpan = document.createElement('span');
+    leadSpan.textContent = lead;
+    const restSpan = document.createElement('span');
+    restSpan.id = id;
+    restSpan.hidden = true;
+    restSpan.textContent = ` ${rest}`;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'sg-prose-toggle';
+    toggle.textContent = 'Show details';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-controls', id);
+    toggle.addEventListener('click', () => {
+      const open = restSpan.hidden;
+      restSpan.hidden = !open;
+      toggle.textContent = open ? 'Hide details' : 'Show details';
+      toggle.setAttribute('aria-expanded', String(open));
+    });
+    el.replaceChildren(leadSpan, document.createTextNode(' '), toggle, restSpan);
+    el.dataset.sgProse = '1';
+  }
+}
+
+/** Heading that only repeats the active tab / destination title. */
+function fixDuplicateTitle(root) {
+  const labels = new Set();
+  // P10-UI: the active SUB-tab counts too — "Automations" / "Email"
+  // headings repeat the sub-tab the user just tapped, not the
+  // destination title, so they survived the old check.
+  for (const tab of root.querySelectorAll('[aria-selected="true"], .library-tab.active')) {
+    const label = buttonLabel(tab).toLowerCase();
+    if (label) labels.add(label);
+  }
+  const title = document.querySelector('#toolViewTitle');
+  if (title) labels.add(buttonLabel(title).toLowerCase());
+  if (!labels.size) return;
+  for (const heading of root.querySelectorAll('h2, h3, h4, .sp-section-title, .sg-panel-title, .lib-subhead')) {
+    if (heading.dataset.sgDupChecked || isHidden(heading) || !heading.offsetParent) continue;
+    heading.dataset.sgDupChecked = '1';
+    if (heading.querySelector('button, input, select, a')) continue;
+    // Icon + words: compare on the words alone.
+    const words = buttonLabel(heading).toLowerCase();
+    if (labels.has(words)) heading.classList.add('sg-dup-title');
+  }
+}
+
+/** Designed empty states, each with the filling action in place. */
+function fixEmptyStates(root) {
+  for (const el of root.querySelectorAll(EMPTY_SELECTOR)) {
+    if (el.dataset.sgEmptyDone) continue;
+    const text = (el.textContent || '').trim();
+    if (LOADING_RE.test(text)) continue;
+    el.dataset.sgEmptyDone = '1';
+    el.classList.add('sg-empty-designed');
+    if (!el.hasAttribute('role')) el.setAttribute('role', 'status');
+    if (el.querySelector('button, a')) continue;
+    const scope = el.closest(PANEL_SELECTOR) || root;
+    const target = [...scope.querySelectorAll('button.btn-primary, button.btn-secondary')]
+      .find((b) => isMainCandidate(b) && !el.contains(b));
+    if (!target) continue;
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'btn-secondary btn-sm sg-empty-action';
+    action.dataset.sgEmptyAction = '1';
+    action.textContent = buttonLabel(target);
+    action.addEventListener('click', () => {
+      target.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+      target.focus({ preventScroll: true });
+      target.click();
+    });
+    const row = document.createElement('div');
+    row.className = 'sg-empty-actions';
+    row.append(action);
+    el.append(row);
+  }
+}
+
+// Loading semantics (P21-UI14, rationale in batch record): skeleton
+// aria-hidden, placeholder not live, region aria-busy, one delayed
+// coalesced summary; dedicated status lines keep role=status.
+const LOADING_ANNOUNCE_MS = 700;
+const LOADING_RE = /^loading\b/i;
+const loadingState = new WeakMap();
+const labelsOf = (root) => [...root.querySelectorAll('[data-sg-loading="1"] .sr-only')]
+  .map((sr) => sr.textContent.trim()).filter(Boolean);
+function reconcileLoading(root) {
+  for (const region of root.querySelectorAll('[data-sg-busy]')) {
+    if (!region.querySelector('[data-sg-loading] .sg-skeleton-line')) {
+      region.removeAttribute('aria-busy');
+      delete region.dataset.sgBusy;
+    }
+  }
+  let summary = root.querySelector(':scope > [data-sg-load-sum]');
+  if (!labelsOf(root).length) {
+    clearTimeout(loadingState.get(root));
+    loadingState.delete(root);
+    if (summary) { summary.textContent = ''; delete summary.dataset.announced; }
+    return;
+  }
+  if (!summary) {
+    summary = document.createElement('p');
+    summary.className = 'sr-only';
+    summary.dataset.sgLoadSum = '1';
+    summary.setAttribute('role', 'status');
+    root.append(summary);
+  }
+  if (summary.dataset.announced || loadingState.has(root)) return;
+  loadingState.set(root, setTimeout(() => {
+    loadingState.delete(root);
+    const distinct = [...new Set(labelsOf(root))];
+    if (!distinct.length || !summary.isConnected) return;
+    summary.dataset.announced = '1';
+    summary.textContent = distinct.length === 1 ? distinct[0] : 'Loading…';
+  }, LOADING_ANNOUNCE_MS));
+}
+/** "Loading…" text → skeleton lines, one summary per surface. */
+function fixLoading(root) {
+  for (const el of root.querySelectorAll(
+    '.settings-hint, .loading, .cmp-muted, .memory-empty, .kn-search-empty')) {
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (el.dataset.sgLoading) {
+      if (!el.querySelector('.sg-skeleton-line') && !LOADING_RE.test(text)) {
+        el.classList.remove('sg-loading');
+        delete el.dataset.sgLoading;
+      }
+      continue;
+    }
+    if (!LOADING_RE.test(text) || text.length > 60) continue;
+    if (el.querySelector('button, a, input')) continue;
+    if (el.getAttribute('role') === 'alert') continue;
+    const dedicated = el.role === 'status' && (el.id
+      || [...el.attributes].some((a) => a.name.startsWith('data-')));
+    el.dataset.sgLoading = dedicated ? 'dedicated' : '1';
+    el.classList.add('sg-loading');
+    if (!dedicated) el.removeAttribute('role');
+    el.innerHTML = '<span class="sr-only"></span>'
+      + '<span class="sg-skeleton sg-skeleton-inline" aria-hidden="true">'
+      + '<span class="sg-skeleton-line"></span>'.repeat(3) + '</span>';
+    el.querySelector('.sr-only').textContent = text;
+    const region = el.closest(PANEL_SELECTOR) || el.closest('[role="region"]')
+      || el.parentElement;
+    if (region && !region.hasAttribute('aria-busy')) {
+      region.dataset.sgBusy = '1';
+      region.setAttribute('aria-busy', 'true');
+    }
+  }
+  reconcileLoading(root);
+}
+/** Bare raw-JSON dumps → Show details disclosure. */
+function fixRawJson(root) {
+  for (const pre of root.querySelectorAll('pre')) {
+    if (pre.dataset.sgJson || pre.closest('details, dialog')) continue;
+    const text = (pre.textContent || '').trim();
+    if (text.length < 400 || !/^[[{]/.test(text)) continue;
+    pre.dataset.sgJson = '1';
+    const details = document.createElement('details');
+    details.className = 'sg-disclosure';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Show details: raw result';
+    pre.before(details);
+    details.append(summary, pre);
+  }
+}
+
+export function enhanceSurface(root) {
+  if (!root || !root.querySelectorAll) return;
+  fixLabels(root);
+  fixLoading(root);
+  fixProse(root);
+  fixDuplicateTitle(root);
+  fixEmptyStates(root);
+  fixRawJson(root);
+  fixHierarchy(root);
+}
+
+const observed = new WeakSet();
+
+/** Observe a tool container and keep its surface composed as it renders. */
+export function observeSurface(container) {
+  if (!container || observed.has(container)) return;
+  observed.add(container);
+  let timer = 0;
+  let enhancing = false;
+  const run = () => {
+    if (enhancing) return;
+    enhancing = true;
+    try { enhanceSurface(container); } finally { enhancing = false; }
+  };
+  const observer = new MutationObserver(() => {
+    if (enhancing) return;
+    clearTimeout(timer);
+    timer = setTimeout(run, 60);
+  });
+  observer.observe(container, { childList: true, subtree: true });
+  run();
+}

@@ -14,12 +14,23 @@ export function downloadText(text, filename, type = 'text/plain') {
 }
 
 export async function downloadConversationExport(chatId, format, { signal } = {}) {
-  const isJson = format === 'json';
-  const path = `/chats/${encodeURIComponent(chatId)}/export${isJson ? '?format=json' : ''}`;
+  const known = { markdown: 'md', md: 'md', json: 'json', txt: 'txt', pdf: 'pdf' };
+  const extension = known[format] || 'md';
+  const path = `/chats/${encodeURIComponent(chatId)}/export?format=${extension === 'md' ? 'markdown' : extension}`;
   const response = await apiFetch(path, { signal, cache: 'no-store', redirect: 'error' });
   const blob = await response.blob();
   if (signal?.aborted) return false;
-  downloadBlob(blob, `sangam-chat-${chatId}.${isJson ? 'json' : 'md'}`);
+  downloadBlob(blob, `sangam-chat-${chatId}.${extension}`);
+  return true;
+}
+
+/** P8-CHAT-1: export a whole folder (group) of chats as one zip. */
+export async function downloadFolderExport(groupName, { signal } = {}) {
+  const path = `/chat/export-folder?group_name=${encodeURIComponent(groupName)}`;
+  const response = await apiFetch(path, { signal, cache: 'no-store', redirect: 'error' });
+  const blob = await response.blob();
+  if (signal?.aborted) return false;
+  downloadBlob(blob, `sangam-folder-${groupName}.zip`);
   return true;
 }
 

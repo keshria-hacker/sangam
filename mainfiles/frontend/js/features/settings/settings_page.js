@@ -22,8 +22,9 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml } from '../../shared/utils.js';
 import {
   renderAboutSection, renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
-  renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection,
-  renderPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
+  renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection, renderGotifySection,
+  renderNotifyChannelsSection, renderBackupsSection,
+  renderPresetsSection, renderSetupPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
   FEATURE_TOGGLES, PROVIDER_KEY_LABELS, readConnectorStatuses,
 } from './sections.js';
 // REF-5 (D-REF-5-A4): eval tasks live in their own Settings section now;
@@ -32,9 +33,18 @@ import { renderEvalTasksSection } from '../routing/routes.js';
 // Batch 7: Model Fit section (Settings > Providers & routing).
 import { renderModelFitSection } from '../create/fit.js';
 import { renderDevicesSection } from './devices.js';
+import { renderSecuritySection } from './security.js';
+import { renderDistributionSection } from './distribution.js';
+import { renderActionsFiltersSection } from './actions_filters.js';
+import { renderBudgetsSection } from './budgets.js';
 import { renderPrivacySection } from './privacy.js';
+import { renderProfileSection, renderRetrievalTuningSection } from './preferences_section.js';
+import { renderPersonalizationSection } from './personalization_section.js';
+import { renderLanguageSection } from './language_section.js';
+import { t } from '../../shared/i18n.js';
 import { renderShortcutsSection } from './shortcuts.js';
 import { renderThemeTokensSection } from './theme_tokens.js';
+import { renderArtworkSection } from './artwork_section.js';
 import { wireSettingsPortability } from './settings_portability.js';
 import { PRESETS } from '../presets/presets.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
@@ -43,33 +53,71 @@ import { getFeatures } from '../../shared/features.js';
 
 console.log('[Module] settings_page.js loaded');
 
+// D-P4-A2-2: the Models feature's own renderer is the model catalog, not
+// a Settings section — under the grouped tab model it needs a section
+// home here, or the palette "Models" destination would land on provider
+// keys and the catalog would have no home at all.
+async function renderModelCatalogSection(host) {
+  const { renderModelsWorkspace } = await import('../models/catalog.js');
+  await renderModelsWorkspace(host);
+}
+
 const CUSTOM_SECTIONS = [
+  { id: 'profile', category: 'general', label: 'Profile & password', render: renderProfileSection,
+    description: 'Display name, avatar, bio, change password, default and pinned models.',
+    terms: 'profile display name avatar bio password change default model pinned models account' },
+  { id: 'language', category: 'general', label: 'Language', render: renderLanguageSection,
+    description: 'Choose your language — all 22 scheduled languages of India, with honest translation coverage.',
+    terms: 'language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction' },
+  { id: 'personalization', category: 'general', label: 'Personalization', render: renderPersonalizationSection,
+    description: 'Your variables, button words, folder defaults, task wording, search provider, browser voice, location, styling and your data.',
+    terms: 'personalization variables labels rename folder defaults custom css rtl urdu language direction location geolocation browser voice stt tts search provider export import my data download' },
+  { id: 'retrieval-tuning', category: 'knowledge', label: 'Search tuning', render: renderRetrievalTuningSection,
+    description: 'How Sangam finds passages in your files, with a live preview.',
+    terms: 'retrieval tuning topk reranker bm25 threshold chunk overlap rag template preview search' },
   { id: 'about', category: 'general', label: 'About Sangam', render: renderAboutSection,
     description: 'Version, changelog, documentation, credits and support links.',
     terms: 'about version changelog credits documentation support notices' },
   { id: 'shortcuts', category: 'general', label: 'Shortcuts', render: renderShortcutsSection,
     description: 'Rebind the keyboard shortcuts.',
     terms: 'shortcuts keyboard keys rebind hotkeys' },
-  { id: 'theme-tokens', category: 'appearance', label: 'Theme Studio', render: renderThemeTokensSection,
-    description: 'Design your theme: colours, radii, preview, saved themes, import and export.',
+  // P3-66: opt-in Gotify push channel — server + token + per-event toggles + delivery log.
+  { id: 'gotify', category: 'general', label: 'Push notifications', render: renderGotifySection,
+    description: 'Send run alerts to your phone via your own Gotify server (opt-in).',
+    terms: 'gotify push notifications phone alerts server token run finished failed' },
+  // P3-74 (#55): Telegram/Discord/Slack/email channels + scheduled backups.
+  { id: 'notify-channels', category: 'general', label: 'Notification channels', render: renderNotifyChannelsSection,
+    description: 'Send alerts to Telegram, Discord, Slack or email, each with its own events.',
+    terms: 'telegram discord slack email ntfy topic push notifications channels alerts webhook bot smtp' },
+  { id: 'backups', category: 'general', label: 'Backups', render: renderBackupsSection,
+    description: 'Snapshot the database and vector index to a folder and verify the restore.',
+    terms: 'backup restore snapshot retention schedule database chroma folder' },
+  { id: 'theme-tokens', category: 'appearance', label: 'Appearance', render: renderThemeTokensSection,
+    description: 'Colours, corner roundness, preview, saved looks, import and export.',
     terms: 'theme tokens colors accent background radius custom studio preview saved import export' },
+  { id: 'background-artwork', category: 'appearance', label: 'Background artwork', render: renderArtworkSection,
+    description: 'Hand-drawn chalk scenes (the main theme) and devotional images for the chat background.',
+    terms: 'background artwork chalk scene lotus diya temple tulsi sandhya devotional hanuman kali saraswati ram krishna vishnu shiv ganesh durga lakshmi wallpaper theme' },
+  { id: 'model-catalog', category: 'models', label: 'Model catalogue', render: renderModelCatalogSection,
+    description: 'Browse connected providers and model capabilities.',
+    terms: 'models catalog browse capabilities search available providers' },
   { id: 'provider-keys', category: 'models', label: 'Provider API keys', render: renderProviderKeysSection,
     description: 'Connect a model provider, test its key or remove it.',
     terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials' },
   { id: 'connectors', category: 'models', label: 'Connected services', render: renderConnectorsSection,
     description: 'Connect or disconnect accounts that Sangam can use.', terms: 'connectors OAuth authorization' },
-  { id: 'gateway', category: 'models', label: 'Model gateway', render: renderGatewaySection,
+  { id: 'gateway', category: 'models', label: 'One key for models', render: renderGatewaySection,
     description: 'Set the address and key for a gateway that provides models.', terms: 'Smart gateway endpoint sync models' },
-  { id: 'routes', category: 'models', label: 'Routing rules and model combinations', render: renderRoutesSection,
+  { id: 'routes', category: 'models', label: 'Automatic model choice', render: renderRoutesSection,
     description: 'Choose models automatically based on the message.', terms: 'combos fallback providers rules' },
   // REF-5 (D-REF-5-A4): eval approvals used to live inside Routing rules;
   // they have their own home now (linked from the Home suggestion).
-  { id: 'eval-tasks', category: 'models', label: 'Evaluation tasks', render: renderEvalTasksSection,
-    description: 'Approve tasks that score models on the same prompt, and see the scores.',
+  { id: 'eval-tasks', category: 'models', label: 'Model score checks', render: renderEvalTasksSection,
+    description: 'Approve checks that score models on the same prompt, and see the scores.',
     terms: 'eval evaluation approve approval score benchmark test models' },
   { id: 'doctor', category: 'models', label: 'Connection diagnostics', render: renderDoctorSection,
     description: 'Check which model providers can connect.', terms: 'doctor health troubleshoot' },
-  { id: 'model-fit', category: 'models', label: 'Model Fit', render: renderModelFitSection,
+  { id: 'model-fit', category: 'models', label: 'Models for this computer', render: renderModelFitSection,
     description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU VRAM benchmark Ollama pull delete' },
   { id: 'memory', category: 'knowledge', label: 'Memories', render: renderMemorySection,
     description: 'Browse memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
@@ -77,21 +125,66 @@ const CUSTOM_SECTIONS = [
     description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'microphone transcribe speech playback TTS STT engine' },
   { id: 'quality-preview', category: 'writing', label: 'Writing cleanup preview', render: renderQualityPreview,
     description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
+  { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
+    description: 'Your own reply buttons and privacy filters that hide text before it reaches a model.',
+    terms: 'actions filters buttons redact privacy hide pattern regex prompt template valves custom' },
   { id: 'features', category: 'agents', label: 'Features', render: renderFeatureTogglesSection,
     description: 'Enable or disable optional capabilities.', terms: 'feature flags analytics voice gateway safety' },
   // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.
   { id: 'usage', category: 'usage', label: 'Usage', render: renderInsightsSection,
     description: 'See completed Chat requests, tokens, reply time and estimated cost.', terms: 'analytics cost requests tokens spend provider latency', flag: 'analytics' },
+  // P7-3: budgets + all-modality ledger. No analytics flag — budgets
+  // are enforcement and must work with telemetry off.
+  { id: 'budgets', category: 'usage', label: 'Budgets', render: renderBudgetsSection,
+    description: 'Set daily and monthly spend caps and see the full usage ledger.',
+    terms: 'budget cap spend limit cost daily monthly hard soft ledger p95 cache csv' },
   { id: 'web-test', category: 'research', label: 'Test web search', render: renderWebSearchSection,
     description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity' },
   { id: 'presets', category: 'general', label: 'Settings presets', render: renderPresetsSection,
     description: 'Apply a group of settings for a particular way of working.', terms: 'profile bundle defaults' },
+  { id: 'setup-presets', category: 'general', label: 'Setup presets', render: renderSetupPresetsSection,
+    description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
+    terms: 'setup preset researcher coder writer reversible undo apply' },
   { id: 'devices', category: 'devices', label: 'Device pairing', render: renderDevicesSection,
     description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS pairing revoke' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
     terms: 'privacy data overview storage browser draft recovery artifact retention' },
+  // P7-2: personal API tokens + TOTP two-factor authentication.
+  { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
+    description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
+    terms: 'security your sangam key gateway base url openai api tokens personal access token pat totp two factor 2fa authenticator recovery codes aliases' },
+  // P7-14: personal distribution — publish/embed/packages/annotation evals.
+  { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
+    description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
+    terms: 'share publish page public link embed widget website agent prompt package export import annotation eval dataset thumbs correction' },
 ];
+
+// P7-UI-2 settings decomposition: the two worst categories split into
+// named sub-sections behind a sub-nav instead of one concatenated
+// scroll (Providers & routing was 125 buttons / 18 headings). Landing
+// shows one group; deep links, quick links and search land on the
+// group that owns their section (search still spans everything).
+const CATEGORY_GROUPS = {
+  models: [
+    { id: 'keys', label: 'Keys', sections: ['provider-keys', 'connectors'] },
+    { id: 'gateway', label: 'One key', sections: ['gateway'],
+      schemaKeys: ['gatewayAliases'] },
+    { id: 'routing', label: 'Automatic choice', sections: ['routes', 'eval-tasks'],
+      schemaKeys: ['routingRules', 'modelCombos', 'modelAliases', 'routingCostCapUsd'] },
+    { id: 'catalog', label: 'All models', sections: ['model-catalog'] },
+    { id: 'local', label: 'Local models', sections: ['model-fit'] },
+    { id: 'diagnostics', label: 'Connection check', sections: ['doctor'] },
+  ],
+  general: [
+    { id: 'basics', label: 'Basics', sections: ['about', 'shortcuts'],
+      schemaKeys: ['customShortcuts'] },
+    { id: 'personalization', label: 'Personalization', sections: ['language', 'personalization', 'profile'] },
+    { id: 'notifications', label: 'Notifications', sections: ['gotify', 'notify-channels'] },
+    { id: 'presets', label: 'Presets', sections: ['presets', 'setup-presets'] },
+    { id: 'backups', label: 'Backups', sections: ['backups'] },
+  ],
+};
 
 // REF-5 (D-REF-5-A1): the most-used custom sections as first-class
 // sidebar entries. Each jumps straight to its section (same path as a
@@ -99,11 +192,11 @@ const CUSTOM_SECTIONS = [
 // search, deep links and the category list keep working unchanged.
 const QUICK_LINKS = [
   { section: 'provider-keys', label: 'Provider API keys', icon: 'fa-key' },
-  { section: 'doctor', label: 'Doctor', icon: 'fa-stethoscope' },
+  { section: 'doctor', label: 'Connection check', icon: 'fa-stethoscope' },
   { section: 'usage', label: 'Usage', icon: 'fa-chart-line' },
-  { section: 'model-fit', label: 'Model Fit', icon: 'fa-microchip' },
+  { section: 'model-fit', label: 'Models for this computer', icon: 'fa-microchip' },
   { section: 'shortcuts', label: 'Shortcuts', icon: 'fa-keyboard' },
-  { section: 'eval-tasks', label: 'Evaluation tasks', icon: 'fa-clipboard-check' },
+  { section: 'eval-tasks', label: 'Model score checks', icon: 'fa-clipboard-check' },
   { section: 'quality-preview', label: 'Writing cleanup', icon: 'fa-wand-magic-sparkles' },
 ];
 
@@ -125,7 +218,7 @@ const CUSTOM_CONTROLS = {
   ],
   routes: [
     ['Add routing rule', 'Choose a model for messages containing specific words.', '#routeAdd', 'match keyword'],
-    ['Add model combo', 'Save an ordered list of models for later reference.', '#comboAdd', 'combination sequence'],
+    ['Add model combo', 'Save an ordered list of models; a failed first model falls back to the next in the combo.', '#comboAdd', 'combination sequence'],
     ['Per-run cost cap', 'The cap excludes models whose estimated run cost exceeds it from preset selection. 0 = no limit.', '#routeCostCap', 'cost cap usd preset selection'],
   ],
   doctor: [
@@ -155,6 +248,11 @@ const CUSTOM_CONTROLS = {
   usage: [
     ['Usage date range', 'Choose how many days of requests, tokens and cost to show.', '#analyticsDays', 'period history'],
   ],
+  budgets: [
+    ['Daily hard cap', 'Refuse or ask before a call that would cross this daily USD cap.', '#budgetDailyHard', 'budget cap spend limit'],
+    ['Monthly hard cap', 'Refuse or ask before a call that would cross this monthly USD cap.', '#budgetMonthlyHard', 'budget cap spend limit'],
+    ['Save budgets', 'Save the budget caps and policies.', '#budgetSave', 'budget save'],
+  ],
   presets: Object.entries(PRESETS).map(([id, { label, desc }]) => [
     `${label} preset`, desc, `[data-preset="${id}"]`, 'workspace defaults configuration',
   ]),
@@ -175,7 +273,7 @@ function isChanged(def) {
 
 function catLabel(id) {
   const c = SETTING_CATEGORIES.find((x) => x.id === id);
-  return c ? c.label : id;
+  return c ? t(`cat_${c.id}`) === `cat_${c.id}` ? c.label : t(`cat_${c.id}`) : id;
 }
 
 /** Build the control element for one setting definition. */
@@ -315,11 +413,15 @@ function settingRow(def, opts = {}) {
   };
   right.appendChild(describedControl(def, refreshDot));
   const resetBtn = document.createElement('button');
-  resetBtn.className = 'icon-btn sp-reset-btn';
+  // D-P4-A3 (F-P2-14): the reset control carries a visible "Reset" label,
+  // not just an icon + title tooltip — an icon alone does not say what it
+  // does. The D-POL-2 show-when-meaningful rule (hover/focus/changed) is
+  // unchanged, so the label only appears where a reset is meaningful.
+  resetBtn.className = 'btn-secondary btn-sm sp-reset-btn';
   resetBtn.type = 'button';
   resetBtn.title = `Reset "${def.label}" to default`;
   resetBtn.setAttribute('aria-label', resetBtn.title);
-  resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left"></i>';
+  resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset';
   resetBtn.addEventListener('click', () => {
     resetSetting(def.key);
     refreshRowControl(row, def);
@@ -363,6 +465,14 @@ function renderSaveStatus() {
   const status = document.getElementById('spSaveStatus');
   if (!status) return;
   const state = getSettingsSaveState();
+  // P14-UI7: a save that finished before Settings opened (login sync)
+  // is not news — "Settings saved." showed before any change. Only a
+  // save the user watches happen earns the line; saving/failed on
+  // open still show, they need attention.
+  if (!status.dataset.spSaveArmed) {
+    status.dataset.spSaveArmed = '1';
+    if (state === 'saved') { status.textContent = ''; return; }
+  }
   status.textContent = SAVE_STATUS[state] || '';
   document.getElementById('spRetrySave').hidden = state !== 'failed';
 }
@@ -373,6 +483,7 @@ document.addEventListener('sangam:settings-save-state', renderSaveStatus);
 export function renderSettingsPage(bodyEl) {
   let activeCategory = 'general';
   let activeSection = null;
+  const activeGroup = {}; // category -> group id (P7-UI-2 sub-nav)
   let query = '';
   let connectorSearch;
   const sectionReady = new WeakMap();
@@ -382,7 +493,7 @@ export function renderSettingsPage(bodyEl) {
     <div class="sp-page">
       <aside class="sp-sidebar">
         <div class="sp-search">
-          <i class="fa-solid fa-magnifying-glass"></i>
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
           <input type="search" id="spSearchInput" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings" aria-controls="spList">
         </div>
         <nav class="sp-cats" id="spCats" aria-label="Settings categories"></nav>
@@ -391,10 +502,10 @@ export function renderSettingsPage(bodyEl) {
         <div class="sp-header">
           <h2 id="spTitle">General</h2>
           <div class="sp-actions">
-            <button class="btn-secondary btn-sm" id="spExport" type="button" title="Download settings as JSON"><i class="fa-solid fa-download"></i> Export</button>
-            <button class="btn-secondary btn-sm" id="spImportBtn" type="button" title="Import settings from JSON"><i class="fa-solid fa-upload"></i> Import</button>
+            <button class="btn-secondary btn-sm" id="spExport" type="button" title="Download settings as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export</button>
+            <button class="btn-secondary btn-sm" id="spImportBtn" type="button" title="Import settings from JSON"><i class="fa-solid fa-upload" aria-hidden="true"></i> Import</button>
             <input type="file" id="spImportFile" accept="application/json" hidden>
-            <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to their defaults"><i class="fa-solid fa-rotate-left"></i> Reset all settings</button>
+            <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to their defaults"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset all settings</button>
           </div>
         </div>
         <div class="sp-save-row">
@@ -424,6 +535,16 @@ export function renderSettingsPage(bodyEl) {
     return SETTINGS_SCHEMA.filter((s) => s.category === catId && isChanged(s)).length;
   }
 
+  // D-P4-A3 (F-P2-15): scroll-state fade for the category list, same
+  // pattern as the tab strip (syncTabStripOverflow). The flags are
+  // re-synced after every renderCats, which rebuilds the list.
+  function syncCatsOverflow() {
+    catsEl.dataset.overflowTop = catsEl.scrollTop > 0 ? '1' : '0';
+    catsEl.dataset.overflowBottom =
+      catsEl.scrollTop + catsEl.clientHeight < catsEl.scrollHeight - 1 ? '1' : '0';
+  }
+  catsEl.addEventListener('scroll', syncCatsOverflow, { passive: true });
+
   function renderCats() {
     const focused = catsEl.contains(document.activeElement) ? document.activeElement : null;
     const focusedCategory = focused?.dataset.cat;
@@ -442,8 +563,11 @@ export function renderSettingsPage(bodyEl) {
         b.type = 'button';
         b.className = 'sp-cat sp-quick-link' + (link.section === activeSection ? ' active' : '');
         b.dataset.quick = link.section;
+        // P13-UI6: "Usage" also appears under All settings — the
+        // shortcut names itself so the nav never reads as a duplicate.
+        b.setAttribute('aria-label', `${link.label} (most used)`);
         if (link.section === activeSection) b.setAttribute('aria-current', 'page');
-        b.innerHTML = `<i class="fa-solid ${escapeHtml(link.icon)}"></i><span>${escapeHtml(link.label)}</span>`;
+        b.innerHTML = `<i class="fa-solid ${escapeHtml(link.icon)}" aria-hidden="true"></i><span>${escapeHtml(link.label)}</span>`;
         b.addEventListener('click', () => showCategory(target.category, target.id));
         catsEl.appendChild(b);
         if (focusedQuick === link.section) b.focus({ preventScroll: true });
@@ -469,17 +593,58 @@ export function renderSettingsPage(bodyEl) {
       b.dataset.cat = c.id;
       if (c.id === activeCategory && !query) b.setAttribute('aria-current', 'page');
       const n = countChanged(c.id);
-      b.innerHTML = `<i class="fa-solid ${escapeHtml(c.icon)}"></i><span>${escapeHtml(c.label)}</span>`
-        + (n ? `<span class="sp-cat-count" title="${n} changed">${n}</span>` : '');
+      // D-P4-A3 (F-P2-05): the count is settings changed from their
+      // defaults in this category (e.g. 1 after switching theme) — say
+      // so in the tooltip and the button's accessible name, not just "1".
+      b.innerHTML = `<i class="fa-solid ${escapeHtml(c.icon)}" aria-hidden="true"></i><span>${escapeHtml(catLabel(c.id))}</span>`
+        + (n ? `<span class="sp-cat-count" title="${n} setting${n === 1 ? '' : 's'} changed from default">${n}</span>` : '');
+      if (n) b.setAttribute('aria-label', `${c.label} — ${n} setting${n === 1 ? '' : 's'} changed from default`);
       b.addEventListener('click', () => showCategory(c.id));
       catsEl.appendChild(b);
       if (focusedCategory === c.id) b.focus({ preventScroll: true });
     }
+    syncCatsOverflow();
+    syncCatsTabStops();
   }
+
+  // P13-UI6: the settings nav is ONE Tab stop, not 19 on every
+  // Settings page. Arrow keys move through Most used + All settings,
+  // Home/End jump; the active entry is where Tab lands.
+  function syncCatsTabStops(preferred) {
+    const items = [...catsEl.querySelectorAll('button.sp-cat')];
+    if (!items.length) return;
+    const active = preferred && items.includes(preferred) ? preferred
+      : items.find((b) => b.classList.contains('active')) || items[0];
+    items.forEach((b) => { b.tabIndex = b === active ? 0 : -1; });
+  }
+
+  catsEl.addEventListener('keydown', (e) => {
+    const current = e.target.closest?.('button.sp-cat');
+    if (!current) return;
+    const items = [...catsEl.querySelectorAll('button.sp-cat')];
+    const index = items.indexOf(current);
+    const target = e.key === 'ArrowDown' ? items[index + 1]
+      : e.key === 'ArrowUp' ? items[index - 1]
+      : e.key === 'Home' ? items[0]
+      : e.key === 'End' ? items.at(-1)
+      : null;
+    if (!target) return;
+    e.preventDefault();
+    syncCatsTabStops(target);
+    target.focus();
+  });
+  catsEl.addEventListener('focusin', (e) => {
+    const current = e.target.closest?.('button.sp-cat');
+    if (current) syncCatsTabStops(current);
+  });
 
   function showCategory(category, sectionId, selector) {
     activeCategory = category;
     activeSection = sectionId || null;
+    if (sectionId && CATEGORY_GROUPS[category]) {
+      const owner = CATEGORY_GROUPS[category].find((g) => g.sections.includes(sectionId));
+      if (owner) activeGroup[category] = owner.id;
+    }
     query = '';
     searchInput.value = '';
     renderCats();
@@ -534,10 +699,14 @@ export function renderSettingsPage(bodyEl) {
 
   function renderList(targetSectionId) {
     listRevision++;
+    listEl.dataset.category = query ? 'search' : activeCategory;
     rowsEl.replaceChildren();
     for (const host of [...customEl.children]) {
       if (host.querySelector('[data-workspace-draft="true"], [data-workspace-pending-action], [data-settings-retain]')) {
-        host.hidden = Boolean(query) || host.dataset.category !== activeCategory;
+        const grp = CATEGORY_GROUPS[activeCategory];
+        const inGroup = !grp || grp.find((g) => g.id === activeGroup[activeCategory])
+          ?.sections.includes(host.dataset.settingsSection);
+        host.hidden = Boolean(query) || host.dataset.category !== activeCategory || !inGroup;
       } else host.remove();
     }
     searchStatus.textContent = '';
@@ -587,6 +756,33 @@ export function renderSettingsPage(bodyEl) {
       // REF-4 (D-REF-15): friendly-editor-only keys have no schema row.
       defs = SETTINGS_SCHEMA.filter((s) => s.category === activeCategory && !FRIENDLY_EDITOR_ONLY_KEYS.has(s.key));
       titleEl.textContent = catLabel(activeCategory);
+      const groups = CATEGORY_GROUPS[activeCategory];
+      if (groups) {
+        if (!groups.some((g) => g.id === activeGroup[activeCategory])) {
+          activeGroup[activeCategory] = groups[0].id;
+        }
+        const group = groups.find((g) => g.id === activeGroup[activeCategory]);
+        defs = defs.filter((def) => (group.schemaKeys || []).includes(def.key));
+        const nav = document.createElement('nav');
+        nav.className = 'sp-subnav';
+        nav.setAttribute('aria-label', `${catLabel(activeCategory)} sections`);
+        for (const g of groups) {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'sp-subnav-chip' + (g.id === group.id ? ' active' : '');
+          chip.dataset.settingsGroup = g.id;
+          chip.textContent = g.label;
+          if (g.id === group.id) chip.setAttribute('aria-current', 'page');
+          chip.addEventListener('click', () => {
+            activeGroup[activeCategory] = g.id;
+            activeSection = null;
+            renderList();
+            listEl.querySelector(`[data-settings-group="${g.id}"]`)?.focus({ preventScroll: true });
+          });
+          nav.append(chip);
+        }
+        rowsEl.append(nav);
+      }
     }
     for (const def of defs) {
       rowsEl.appendChild(settingRow(def));
@@ -596,7 +792,7 @@ export function renderSettingsPage(bodyEl) {
     // human version. Collapse them behind a labelled toggle in rendering
     // only; the schema keys, values and search results are unchanged.
     if (activeCategory === 'models') {
-      const jsonKeys = new Set(['routingRules', 'modelCombos']);
+      const jsonKeys = new Set(['routingRules', 'modelCombos', 'modelAliases']);
       const jsonRows = [...rowsEl.querySelectorAll('.sp-setting-row')]
         .filter((row) => jsonKeys.has(row.dataset.key));
       if (jsonRows.length) {
@@ -614,7 +810,11 @@ export function renderSettingsPage(bodyEl) {
       }
     }
     // Phase 8 B2: custom sections migrated from the legacy modal.
-    renderCustomSections(customEl, activeCategory, targetSectionId);
+    const groups = CATEGORY_GROUPS[activeCategory];
+    const allowed = groups
+      ? new Set(groups.find((g) => g.id === activeGroup[activeCategory])?.sections || [])
+      : null;
+    renderCustomSections(customEl, activeCategory, targetSectionId, allowed);
     // D-STAB14-13: no version line here — the About section
     // (renderAboutSection, SG-0173) is the single home for version
     // info. Rendering it here too duplicated the exact text whenever
@@ -642,8 +842,9 @@ export function renderSettingsPage(bodyEl) {
     }
   }
 
-  function renderCustomSections(list, category, targetSectionId) {
-    for (const entry of CUSTOM_SECTIONS.filter((section) => section.category === category)) {
+  function renderCustomSections(list, category, targetSectionId, allowed = null) {
+    for (const entry of CUSTOM_SECTIONS.filter((section) => section.category === category
+      && (!allowed || allowed.has(section.id)))) {
       const retained = list.querySelector(`[data-settings-section="${CSS.escape(entry.id)}"]`);
       if (retained) {
         retained.hidden = false;
@@ -716,6 +917,12 @@ export function renderSettingsPage(bodyEl) {
     document.addEventListener('sangam:settings-changed', () => {
       if (bodyEl.isConnected) renderCats();
     });
+    // P9-I18N: category names + page title follow the interface language.
+    document.addEventListener('sangam:language-changed', () => {
+      if (!bodyEl.isConnected) return;
+      renderCats();
+      if (!query) titleEl.textContent = catLabel(activeCategory);
+    });
   }
 
   searchInput.addEventListener('input', () => {
@@ -754,12 +961,13 @@ export function renderSettingsPage(bodyEl) {
   });
 
   // Batch 1: section activator for palette/alias deep-links. 'models' opens
-  // the Providers & routing category (provider keys) — the first-run target.
-  // Every other section resolves through CUSTOM_SECTIONS, so a moved
-  // section (REF-5: Usage, Evaluation tasks, Writing cleanup) lands on its
-  // new home without a special case here.
+  // the Model catalog — the feature's own renderer (features.js) — with
+  // provider keys one section down in the same category. Every other
+  // section resolves through CUSTOM_SECTIONS, so a moved section (REF-5:
+  // Usage, Evaluation tasks, Writing cleanup) lands on its new home
+  // without a special case here.
   registerSectionActivator('settings', bodyEl, (section) => {
-    if (section === 'models') showCategory('models', 'provider-keys');
+    if (section === 'models') showCategory('models', 'model-catalog');
     else {
       const target = CUSTOM_SECTIONS.find(({ id }) => id === section);
       if (target) showCategory(target.category, target.id);

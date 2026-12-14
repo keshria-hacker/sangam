@@ -12,7 +12,7 @@ const VISIBLE_TOASTS = new Map(); // dedupKey -> toast element
 /**
  * Show a toast notification.
  * @param {Object} options
- * @param {string} options.type - 'success' | 'error' | 'info'
+ * @param {string} options.type - 'success' | 'error' | 'info' | 'warning'
  * @param {string} [options.title] - Toast title (bold)
  * @param {string} [options.message] - Toast message
  * @param {number} [options.duration=4200] - Auto-dismiss duration in ms
@@ -35,17 +35,19 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
 
   const toast = createEl('div', {
     class: `toast ${type}`,
-    dataset: { dedup: dedupKey },
+    // P3-47 (D-P47-3): stable test hook — probes select by
+    // [data-test-id="toast"], never by the styling class.
+    dataset: { dedup: dedupKey, testId: 'toast' },
     // D-A11Y-6: error toasts announce assertively; info/success stay
     // polite via the container's role="status".
-    ...(type === 'error' ? { role: 'alert' } : {}),
+    ...(type === 'error' || type === 'warning' ? { role: 'alert' } : {}),
   }, `
-    <span class="toast-icon" aria-hidden="true"><i class="fa-solid ${TOAST_ICONS[type] || TOAST_ICONS.info}"></i></span>
+    <span class="toast-icon" aria-hidden="true"><i class="fa-solid ${TOAST_ICONS[type] || TOAST_ICONS.info}" aria-hidden="true"></i></span>
     <div class="toast-text">
       ${title ? `<strong>${escapeHtml(title)}</strong>` : ''}
       ${message ? `<span>${escapeHtml(message)}</span>` : ''}
     </div>
-    <button class="toast-close" type="button" aria-label="Dismiss notification"><i class="fa-solid fa-xmark"></i></button>
+    <button class="toast-close" type="button" aria-label="Dismiss notification"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     <div class="toast-bar"></div>
   `);
 
@@ -84,6 +86,22 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
   toast.querySelector('.toast-close').addEventListener('click', remove);
   // Store the dismiss timer on the element so dedup resets can re-arm it.
   toast._dismissTimer = setTimeout(remove, duration);
+  // P18-UI11: a long error must not vanish while it is being read.
+  // Hovering or focusing the toast pauses dismissal; leaving re-arms
+  // a short grace period instead of the full duration.
+  const pause = () => {
+    clearTimeout(toast._dismissTimer);
+    const bar = toast.querySelector('.toast-bar');
+    if (bar) bar.style.animationPlayState = 'paused';
+  };
+  const resume = () => {
+    clearTimeout(toast._dismissTimer);
+    toast._dismissTimer = setTimeout(remove, 2500);
+  };
+  toast.addEventListener('mouseenter', pause);
+  toast.addEventListener('mouseleave', resume);
+  toast.addEventListener('focusin', pause);
+  toast.addEventListener('focusout', resume);
 }
 
 /**
@@ -106,12 +124,6 @@ function resetToastTimer(toast, duration) {
   }, duration);
 }
 
-/**
- * Show success toast (convenience).
- */
-export function showSuccess(message, title = '', duration) {
-  showToast({ type: TOAST_TYPES.SUCCESS, title, message, duration });
-}
 
 /**
  * Show error toast (convenience).
@@ -127,15 +139,6 @@ export function showInfo(message, title = '', duration) {
   showToast({ type: TOAST_TYPES.INFO, title, message, duration });
 }
 
-/**
- * Clear all toasts.
- */
-export function clearToasts() {
-  const container = $(`#${TOAST_CONTAINER_ID}`);
-  if (!container) return;
-  VISIBLE_TOASTS.forEach((toast) => toast.remove());
-  VISIBLE_TOASTS.clear();
-}
 
 /**
  * Initialize toast system (called on app bootstrap).

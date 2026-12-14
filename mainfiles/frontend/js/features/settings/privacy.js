@@ -232,9 +232,27 @@ export function renderPrivacySection(container) {
         <p class="settings-hint">Use the “Usage analytics” setting in Privacy &amp; Data to opt in or out. Your recorded events can be inspected in the Usage section.</p>
         <button type="button" class="btn-secondary" data-privacy-open="usage">Open Usage</button>
       </section>
+      <section aria-label="What leaves this machine">
+        <h4>What leaves this machine</h4>
+        <p class="settings-hint">Every network use in Sangam, what leaves, to whom, and the control that stops it. Per-turn egress is recorded as metadata only — categories, counts and byte estimates, never prompt or memory text.</p>
+        <div data-egress-summary role="status"></div>
+        <details class="privacy-archive-review">
+          <summary>All network uses</summary>
+          <ul data-egress-catalogue></ul>
+        </details>
+        <details class="privacy-archive-review">
+          <summary>Recent data egress</summary>
+          <ul data-egress-events></ul>
+        </details>
+      </section>
+      <section aria-label="Calibrated abstention">
+        <h4>When Sangam decides not to act</h4>
+        <p class="settings-hint">Document-grounding and memory-write decisions are recorded with their confidence. Calibration is measured from your verdicts on those decisions — never claimed from stated confidence alone.</p>
+        <div data-calibration role="status"></div>
+      </section>
       <section aria-label="Data retention">
         <h4>Data retention</h4>
-        <p class="settings-hint">Draft recovery stores text in this browser tab for the signed-in account. Extra Chat tabs also need workspace memory.</p>
+        <p class="settings-hint">Chat draft recovery is on by default and stores text in this browser for the signed-in account, so a failed reply or reload does not lose your prompt. Extra Chat tabs also need workspace memory for their unsent drafts.</p>
         <label><input type="checkbox" data-privacy-draft="chat"> Recover Chat drafts on reload</label>
         <label><input type="checkbox" data-privacy-draft="documents"> Recover Documents drafts on reload</label>
         <label><input type="checkbox" data-privacy-workspace-memory> Remember open workspaces</label>
@@ -242,7 +260,7 @@ export function renderPrivacySection(container) {
         <p class="settings-hint" data-privacy-storage role="status"></p>
         <p class="settings-hint">Artifact pruning runs when you request it from Runs.</p>
         <button type="button" class="btn-secondary" data-privacy-open="activity">Review artifact retention</button>
-        <details class="privacy-archive-review">
+        <details class="privacy-archive-review" data-archive-review>
           <summary>Review archived conversations</summary>
           <p class="settings-hint">Open a conversation to review its history. Delete it from Chat history when you choose.</p>
           <button type="button" class="btn-secondary" data-refresh-archive-review>Refresh archive review</button>
@@ -273,7 +291,7 @@ export function renderPrivacySection(container) {
   }
   syncTelemetry();
   wrap.addEventListener('focusin', syncTelemetry);
-  wireArchiveReview(wrap.querySelector('.privacy-archive-review'));
+  wireArchiveReview(wrap.querySelector('[data-archive-review]'));
   wireChatShareReview(wrap.querySelector('[data-chat-shares]'));
 
   const drafts = [
@@ -343,7 +361,49 @@ export function renderPrivacySection(container) {
         listNames(target, data.projects.map(({ name }) => name).filter(Boolean));
       },
     );
+    const ledgers = (async () => {
+      try {
+        const [catalogue, summary, events, calibration] = await Promise.all([
+          readJson('/ledgers/egress/catalogue', signal),
+          readJson('/ledgers/egress/summary', signal),
+          readJson('/ledgers/egress/events?limit=10', signal),
+          readJson('/ledgers/abstention/calibration', signal),
+        ]);
+        if (signal.aborted || !wrap.isConnected) return;
+        const summaryEl = wrap.querySelector('[data-egress-summary]');
+        summaryEl.textContent = summary.events
+          ? `${summary.leaving_machine_events} of ${summary.events} recorded turns sent data off this machine (~${Number(summary.bytes_approx_total || 0).toLocaleString()} bytes estimated).`
+          : 'No egress recorded yet — it is itemised per turn as you chat.';
+        const list = wrap.querySelector('[data-egress-catalogue]');
+        list.replaceChildren(...(catalogue.network_uses || []).map((use) => {
+          const item = document.createElement('li');
+          const title = document.createElement('strong');
+          title.textContent = use.label;
+          const note = document.createElement('small');
+          note.textContent = `${use.when}. Leaves: ${use.what_leaves} To: ${use.destination} (${use.locality}). Control: ${use.control}.`;
+          item.append(title, document.createElement('br'), note);
+          return item;
+        }));
+        const eventList = wrap.querySelector('[data-egress-events]');
+        eventList.replaceChildren(...(events.events || []).map((event) => {
+          const item = document.createElement('li');
+          item.textContent = `${new Date(event.created_at).toLocaleString()} · ${event.destination_label} (${event.locality}) · ${Object.keys(event.categories || {}).join(', ')} · ~${Number(event.bytes_approx || 0).toLocaleString()} bytes`;
+          return item;
+        }));
+        const calEl = wrap.querySelector('[data-calibration]');
+        const overall = calibration.overall || {};
+        calEl.textContent = calibration.measured
+          ? `${overall.judged} judged decisions · Brier ${overall.brier} · calibration error ${overall.ece} · accuracy when acted ${overall.accuracy_when_acted ?? '—'} · abstention rate ${overall.abstention_rate ?? '—'}.`
+          : (calibration.note || 'No verdicts yet.');
+      } catch {
+        const summaryEl = wrap.querySelector('[data-egress-summary]');
+        if (summaryEl && !signal.aborted && wrap.isConnected) {
+          summaryEl.textContent = 'Could not load the egress ledger.';
+        }
+      }
+    })();
     await Promise.all([
+      ledgers,
       read('[data-privacy-memories]', 'memory summary', () => readJson('/memory/stats', signal), (target, data) => {
         if (!Number.isSafeInteger(data.total) || data.total < 0) throw new Error('Invalid memory summary');
         target.textContent = `${data.total.toLocaleString()} saved memories on this installation`;

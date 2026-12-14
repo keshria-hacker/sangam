@@ -37,21 +37,27 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
   }
 
   tabList.addEventListener('keydown', (event) => {
-    const index = tabs.indexOf(event.target);
+    // P7-UI-2 grouped strips: secondary tabs live behind a "More"
+    // toggle and are display:none while grouped away. Arrow keys cycle
+    // only the visible tabs; a grouped-away tab is still reachable by
+    // expanding the group, deep link, or palette (select() is not
+    // visibility-gated).
+    const visible = tabs.filter((tab) => tab.checkVisibility?.() ?? true);
+    const index = visible.indexOf(event.target);
     if (index < 0) return;
     let next;
     if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = tabs.length - 1;
+    else if (event.key === 'End') next = visible.length - 1;
     else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       const direction = getComputedStyle(tabList).direction === 'rtl' ? -1 : 1;
       const step = event.key === 'ArrowRight' ? direction : -direction;
-      next = (index + step + tabs.length) % tabs.length;
+      next = (index + step + visible.length) % visible.length;
     } else return;
     event.preventDefault();
     event.stopPropagation();
-    setTabStop(tabs[next]);
-    tabs[next].focus();
-    if (automatic) activate(tabs[next].dataset[key]);
+    setTabStop(visible[next]);
+    visible[next].focus();
+    if (automatic) activate(visible[next].dataset[key]);
   });
 
   tabList.addEventListener('focusout', (event) => {
@@ -78,6 +84,45 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
       }
       setTabStop(selected);
       if (moveFocus) selected.focus();
+    },
+  };
+}
+
+/** P7-UI-2 de-nest: grouped tab strip. Primary tabs stay visible on one
+ *  row; secondary tabs (data-tab-group="more") hide behind a More toggle
+ *  in the same strip instead of wrapping to a second/third row. Every
+ *  tab stays in the DOM with its data-* id, so deep links, palette
+ *  actions and section activators keep clicking/selecting them exactly
+ *  as before; when a grouped tab is active the toggle names it
+ *  ("More · Crawl") so the current section is never invisible.
+ *  Returns sync(activeId), called by the owner's show(). */
+export function wireMoreGroup(tabList, moreBtn, getId) {
+  const secondary = [...tabList.querySelectorAll('[data-tab-group="more"]')];
+  const label = moreBtn.querySelector('[data-more-label]') || moreBtn;
+  const setExpanded = (open) => {
+    tabList.dataset.expanded = String(open);
+    moreBtn.setAttribute('aria-expanded', String(open));
+  };
+  setExpanded(false);
+  moreBtn.addEventListener('click', () => {
+    setExpanded(tabList.dataset.expanded !== 'true');
+  });
+  tabList.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && tabList.dataset.expanded === 'true') {
+      event.preventDefault();
+      setExpanded(false);
+      moreBtn.focus();
+    }
+  });
+  for (const tab of secondary) {
+    tab.addEventListener('click', () => setExpanded(false));
+  }
+  return {
+    sync(activeId) {
+      setExpanded(false);
+      const active = secondary.find((tab) => getId(tab) === activeId);
+      moreBtn.classList.toggle('active', Boolean(active));
+      label.textContent = active ? `More · ${active.textContent.trim()}` : 'More';
     },
   };
 }

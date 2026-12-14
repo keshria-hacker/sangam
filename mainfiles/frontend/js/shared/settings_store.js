@@ -345,15 +345,15 @@ async function migrateLegacyBlob(signal, loadRevision) {
   if (typeof legacy.voiceAutoSpeak === 'boolean') mapped.voiceAutoSpeak = legacy.voiceAutoSpeak;
   if (typeof legacy.voiceId === 'string') mapped.voiceId = legacy.voiceId;
 
-  // Opportunistic: pull formality/expertise from the dying /user/preferences
-  // endpoint before it is removed (B3 deletes it).
-  try {
-    const pref = await (await apiFetch('/user/preferences', { signal })).json();
-    if (pref) {
-      if (validate('formality', pref.formality)) mapped.formality = pref.formality;
-      if (validate('expertise', pref.expertise_level)) mapped.expertise = pref.expertise_level;
-    }
-  } catch { /* endpoint gone or offline — skip */ }
+  // P9-FUNC: formality/expertise used to be pulled from the old
+  // preferences endpoint here, but Phase 8 B3 removed that endpoint —
+  // the call only ever 404'd (silently caught) and migrated nothing.
+  // Those values now live in the typed settings schema itself, so a
+  // legacy blob has nothing left to pull. Map them from the blob if a
+  // very old one happens to carry them.
+  if (validate('formality', legacy.formality)) mapped.formality = legacy.formality;
+  if (validate('expertise', legacy.expertise)) mapped.expertise = legacy.expertise;
+  else if (validate('expertise', legacy.expertise_level)) mapped.expertise = legacy.expertise_level;
 
   if (signal.aborted || revision !== loadRevision) return;
   for (const [k, v] of Object.entries(mapped)) settings[k] = v;
@@ -366,4 +366,3 @@ async function migrateLegacyBlob(signal, loadRevision) {
   }
 }
 
-export function isSettingsLoaded() { return loaded; }

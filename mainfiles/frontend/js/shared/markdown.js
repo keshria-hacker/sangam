@@ -28,6 +28,8 @@ const KATEX_CSS_INTEGRITY = 'sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+Wdt
 
 let mermaidPromise = null;
 let katexPromise = null;
+let highlightPromise = null;
+let fontAwesomePromise = null;
 
 function loadScript(src, { integrity } = {}) {
   return new Promise((resolve, reject) => {
@@ -90,6 +92,47 @@ export function ensureKaTeX() {
       .catch((err) => { katexPromise = null; throw err; });
   }
   return katexPromise;
+}
+
+/** Load vendored highlight.js on first use; resolves once `window.hljs` exists.
+ * P11-PERF: it was the last eager vendor script in index.html (127 KB raw /
+ * 43 KB gzipped on every first load) although most first paints contain no
+ * code block. Code stays plain until the load lands, and stays plain if it
+ * fails — the same degradation highlightElement always had without hljs. */
+export function ensureHighlight() {
+  if (window.hljs?.highlightElement) return Promise.resolve();
+  if (!highlightPromise) {
+    highlightPromise = loadScript(vendorUrl('js/vendor/highlight.min.js'))
+      .then(() => {
+        if (!window.hljs?.highlightElement) throw new Error('highlight.js did not initialise.');
+      })
+      .catch((err) => { highlightPromise = null; throw err; });
+  }
+  return highlightPromise;
+}
+
+/** P12-PERF: first load ships a generated Font Awesome subset with
+ * every icon Sangam's own UI names (css-subset.min.css, 4.2 KB gzipped
+ * vs 21.9 KB for the full 2,465-icon sheet). P14-PERF subsets the
+ * font files the same way (fa-solid 156 KB -> 16 KB on first paint);
+ * the subset faces carry a unicode-range of exactly the kept
+ * codepoints, so any other icon never matches them. Model/user raw
+ * HTML in a message may still use any fa-* class, so the first
+ * rendered message HTML that names one lazy-loads the full sheet
+ * once — its full faces then cover every icon exactly as they did
+ * when the full sheet was eager. Custom CSS naming Font Awesome
+ * takes the same path (appearance.js). A failed load only leaves
+ * those content icons blank; the subset UI is unaffected. */
+export function ensureFullFontAwesomeSheet() {
+  if (fontAwesomePromise) return;
+  fontAwesomePromise = loadStylesheet(
+    vendorUrl('assets/fontawesome/css-all.min.css'))
+    .catch(() => { fontAwesomePromise = null; });
+}
+
+export function ensureFullFontAwesome(html) {
+  if (!/class="[^"]*\bfa-/.test(html || '')) return;
+  ensureFullFontAwesomeSheet();
 }
 
 let footnoteRenderId = 0;
@@ -329,10 +372,12 @@ export function parseMarkdown(markdown) {
   // (auto-load, click-to-load, or text marker — see gateMarkdownImages),
   // then link known workspace file paths (SG-0249), then retarget
   // third-party links to a new tab (SG-0094, D-OWN2-2).
-  return openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
+  const rendered = openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
     ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
     ADD_ATTR: ['class'],
   }))));
+  ensureFullFontAwesome(rendered);
+  return rendered;
 }
 
 /**
@@ -355,11 +400,13 @@ export function renderMarkdownStream(markdown) {
   // link known workspace file paths (SG-0249), then retarget third-party
   // links to a new tab (SG-0094, D-OWN2-2) — the same chain, so the
   // streaming renderer cannot drift from the final renderer.
-  return openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
+  const rendered = openExternalMarkdownLinks(linkFilePaths(gateMarkdownImages(DOMPurify.sanitize(html, {
     ADD_TAGS: ['math-display', 'math-inline', 'mermaid-diagram'],
     ADD_ATTR: ['class'],
     KEEP_CONTENT: true,
   }))));
+  ensureFullFontAwesome(rendered);
+  return rendered;
 }
 
 // ---------------------------------------------------------------------------
@@ -687,9 +734,6 @@ export function setKnownWorkspaceFiles(paths) {
   }
 }
 
-export function getKnownWorkspaceFiles() {
-  return new Set(knownWorkspaceFiles);
-}
 
 export function ensureKnownWorkspaceFiles() {
   if (knownWorkspaceFilesPromise) return knownWorkspaceFilesPromise;
@@ -918,9 +962,10 @@ function numberedCodeLines(block) {
  * Should be called after markdown rendering is complete.
  */
 export function enhanceCodeBlocks(container) {
+  const pendingHighlight = [];
   // Process all pre code blocks
   container.querySelectorAll('pre code').forEach((block) => {
-    highlightElement(block);
+    if (highlightElement(block) === 'pending') pendingHighlight.push(block);
 
     const pre = block.parentElement;
     if (!pre) return;
@@ -943,25 +988,25 @@ export function enhanceCodeBlocks(container) {
       const copyBtn = document.createElement('button');
       copyBtn.type = 'button';
       copyBtn.className = 'copy-code-btn';
-      copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i>';
+      copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
       copyBtn.setAttribute('aria-label', 'Copy code');
 
       copyBtn.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(source);
-          copyBtn.innerHTML = '<i class="fa-solid fa-check"></i>';
+          copyBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
           copyBtn.setAttribute('aria-label', 'Copied!');
 
           setTimeout(() => {
-            copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i>';
+            copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
             copyBtn.setAttribute('aria-label', 'Copy code');
           }, 1600);
         } catch (err) {
-          copyBtn.innerHTML = '<i class="fa-solid fa-times"></i>';
+          copyBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
           copyBtn.setAttribute('aria-label', 'Copy failed');
 
           setTimeout(() => {
-            copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i>';
+            copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
             copyBtn.setAttribute('aria-label', 'Copy code');
           }, 1600);
         }
@@ -1006,6 +1051,19 @@ export function enhanceCodeBlocks(container) {
       codeBlock.prepend(controls);
     }
   });
+  if (pendingHighlight.length) {
+    // highlight.js loads on first code block (P11-PERF): upgrade in place
+    // once it lands. A failed load leaves plain code — the old fallback.
+    // A block the reader already switched to line numbers is left alone:
+    // highlighting would flatten the numbered lines they asked for.
+    ensureHighlight().then(() => {
+      for (const block of pendingHighlight) {
+        if (block.isConnected && !block.querySelector('.code-line')) {
+          highlightElement(block);
+        }
+      }
+    }).catch(() => {});
+  }
 }
 
 function makeButton(text, onClick) {
@@ -2286,7 +2344,7 @@ export function mermaidDiagramText(source) {
   return mermaidTextView(parsed.title || '', parsed.sections, description);
 }
 
-export async function renderMermaidSvg(source) {
+export async function renderMermaidSvg(source, { flowchart = null } = {}) {
   if (typeof DOMPurify === 'undefined') {
     throw new Error('Diagram preview is unavailable.');
   }
@@ -2316,7 +2374,12 @@ export async function renderMermaidSvg(source) {
   if (rendered.length > 20_000 || /%%\s*\{(?!\s*init\b)|^\s*---/m.test(rendered)) {
     throw new Error('Diagram source is too long or contains configuration overrides.');
   }
-  window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', flowchart: { htmlLabels: false } });
+  // P3-46: `flowchart` carries Mermaid flowchart overrides (nodeSpacing,
+  // rankSpacing, curve) from the diagram tweaks panel. Only the keys the
+  // caller passes are set — an absent key keeps Mermaid's own default,
+  // so a call without overrides renders exactly as before.
+  const flowchartOverrides = flowchart && typeof flowchart === 'object' ? flowchart : {};
+  window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', flowchart: { htmlLabels: false, ...flowchartOverrides } });
   const { svg } = await window.mermaid.render(`sangam-diagram-${++diagramId}`, rendered);
   return DOMPurify.sanitize(svg, {
     USE_PROFILES: { svg: true, svgFilters: true },
@@ -2404,25 +2467,30 @@ function enhanceDiagrams(container) {
  * Apply syntax highlighting to a single code block element.
  */
 export function highlightElement(element) {
+  // Returns 'pending' when the block is highlightable but highlight.js
+  // has not loaded yet (P11-PERF lazy load); undefined otherwise.
   // Get the language class from the parent <pre> element
   const pre = element.parentElement;
-  if (!pre) return;
+  if (!pre) return undefined;
 
   // Extract language from class (e.g., "language-javascript" -> "javascript")
   const languageMatch = (element.className + ' ' + pre.className).match(/language-(\w+)/);
-  if (!languageMatch) return;
+  if (!languageMatch) return undefined;
 
   const language = languageMatch[1];
   const normalizedLanguage = LANGUAGE_ALIASES[language] || language;
 
   // Only highlight if the language is supported by highlight.js
-  if (SUPPORTED_LANGUAGES.has(normalizedLanguage)) {
-    // Use highlight.js to highlight the code block
-    if (typeof window !== 'undefined' && window.hljs && !element.dataset.highlighted) {
+  if (SUPPORTED_LANGUAGES.has(normalizedLanguage)
+      && !element.dataset.highlighted) {
+    if (typeof window !== 'undefined' && window.hljs) {
       element.classList.add(`language-${normalizedLanguage}`);
       window.hljs.highlightElement(element);
+    } else {
+      return 'pending';
     }
   }
+  return undefined;
 }
 
 /**
@@ -2435,6 +2503,19 @@ export function finalizeMarkdownRender(container) {
   enhanceTables(container);
   enhanceMath(container);
   enhanceDiagrams(container);
+  enhanceFigures(container);
+}
+
+// P3-23 (#89 anatomy, SVG-only): fenced ```figure blocks become
+// interactive isometric figures inline. Fire-and-forget dynamic import
+// (the renderer is only needed when a figure block exists); blocks
+// that do not parse yet — e.g. mid-stream — stay as source and are
+// retried on the next finalize pass.
+function enhanceFigures(container) {
+  if (!container.querySelector('pre > code[class*="language-figure"]')) return;
+  import('./figure_artifact.js').then((mod) => {
+    if (container.isConnected) mod.enhanceFigureBlocks(container);
+  }).catch(() => {});
 }
 
 export function renderRichMarkdown(container, markdown) {
@@ -2473,18 +2554,6 @@ export function clearStreamCache() {
   // No cache to clear for now, but keeping the function for compatibility
 }
 
-/**
- * Apply the code theme by swapping the highlight.js stylesheet.
- * @param {string} theme - 'dark' | 'light'
- */
-export function setCodeTheme(theme) {
-  const link = document.getElementById('hljs-theme');
-  if (!link) return;
-  // Vendored highlight.js themes (stabilisation batch 8) — same versions
-  // the app used from CDN: github-dark/github at 11.11.0.
-  const base = 'js/vendor/highlight/';
-  link.href = theme === 'light' ? `${base}github.min.css` : `${base}github-dark.min.css`;
-}
 
 /**
  * True when marked + DOMPurify are available on the page.

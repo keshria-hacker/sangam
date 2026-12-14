@@ -38,6 +38,32 @@ export const SHORTCUT_ACTIONS = [
   { id: 'toggle-web-search', label: 'Toggle web search', defaultBinding: 'alt+w', description: 'Toggle web search for the next reply.' },
   { id: 'shortcuts-help', label: 'Show keyboard shortcuts', defaultBinding: 'ctrl+/', description: 'Open the shortcuts help dialog.' },
   { id: 'focus-composer', label: 'Focus message input', defaultBinding: '/', description: 'Move focus to the message input.' },
+  { id: 'toggle-format-bar', label: 'Toggle formatting bar', defaultBinding: 'alt+f', description: 'Show or hide the composer formatting bar.' },
+  { id: 'edit-last-prompt', label: 'Edit last prompt', defaultBinding: 'alt+e', description: 'Edit your last message.' },
+  { id: 'export-chat', label: 'Export chat', defaultBinding: 'ctrl+shift+e', description: 'Download the current chat as Markdown.' },
+  { id: 'side-chat', label: 'Side chat', defaultBinding: 'alt+s', description: 'Ask a side question about the last reply.' },
+  // P8-AGENT-2 breadth: tab shortcuts + destinations + composer actions
+  // (35 rebindable actions in total).
+  { id: 'tab-1', label: 'Go to tab 1', defaultBinding: 'alt+1', description: 'Switch to the first open tab (Chat).' },
+  { id: 'tab-2', label: 'Go to tab 2', defaultBinding: 'alt+2', description: 'Switch to the second open tab.' },
+  { id: 'tab-3', label: 'Go to tab 3', defaultBinding: 'alt+3', description: 'Switch to the third open tab.' },
+  { id: 'tab-4', label: 'Go to tab 4', defaultBinding: 'alt+4', description: 'Switch to the fourth open tab.' },
+  { id: 'tab-5', label: 'Go to tab 5', defaultBinding: 'alt+5', description: 'Switch to the fifth open tab.' },
+  { id: 'next-tab', label: 'Next tab', defaultBinding: 'alt+]', description: 'Switch to the next open tab.' },
+  { id: 'prev-tab', label: 'Previous tab', defaultBinding: 'alt+[', description: 'Switch to the previous open tab.' },
+  { id: 'close-tab', label: 'Close tab', defaultBinding: 'alt+x', description: 'Close the current tab (Chat stays).' },
+  { id: 'open-agents', label: 'Open Agents', defaultBinding: 'alt+a', description: 'Open the Agent Hub.' },
+  { id: 'open-skills', label: 'Open Skills', defaultBinding: 'alt+k', description: 'Open the Skills library.' },
+  { id: 'open-library', label: 'Open Library', defaultBinding: 'alt+l', description: 'Open the Library.' },
+  { id: 'open-knowledge', label: 'Open Knowledge', defaultBinding: 'alt+o', description: 'Open Knowledge (files and projects).' },
+  { id: 'open-code', label: 'Open Code', defaultBinding: 'alt+c', description: 'Open the Code workspace.' },
+  { id: 'open-home', label: 'Open Home', defaultBinding: 'alt+h', description: 'Open Home.' },
+  { id: 'focus-search', label: 'Search chats', defaultBinding: 'ctrl+shift+k', description: 'Focus the chat search box.' },
+  { id: 'stop-generation', label: 'Stop generating', defaultBinding: 'alt+.', description: 'Stop the current reply.' },
+  { id: 'attach-file', label: 'Attach a file', defaultBinding: 'alt+shift+a', description: 'Open the file picker for the composer.' },
+  { id: 'voice-input', label: 'Dictate', defaultBinding: 'alt+v', description: 'Start or stop dictation.' },
+  { id: 'scroll-top', label: 'Scroll to top', defaultBinding: 'alt+shift+t', description: 'Scroll the conversation to the top.' },
+  { id: 'scroll-bottom', label: 'Scroll to bottom', defaultBinding: 'alt+shift+b', description: 'Scroll the conversation to the latest message.' },
 ];
 
 export const SHORTCUT_ACTION_IDS = new Set(SHORTCUT_ACTIONS.map((a) => a.id));
@@ -80,10 +106,6 @@ export function normalizeBinding(value) {
 }
 
 /** True when the binding string is valid and not browser-reserved. */
-export function isValidBinding(value) {
-  const normalized = normalizeBinding(value);
-  return normalized !== null && !RESERVED_BINDINGS.has(normalized);
-}
 
 /**
  * Validate a custom-shortcuts map: { actionId: binding }.

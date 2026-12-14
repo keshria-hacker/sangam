@@ -15,17 +15,19 @@ let _apiBase = null;
  */
 export function getApiBaseUrl() {
   if (_apiBase) return _apiBase;
-  _apiBase = localStorage.getItem(STORAGE_KEYS.API_BASE) || 'http://127.0.0.1:8001/api';
+  const override = localStorage.getItem(STORAGE_KEYS.API_BASE);
+  if (override) { _apiBase = override; return _apiBase; }
+  // P7-2b D1: when the backend serves the frontend same-origin
+  // (phone on LAN, or desktop via :8001), the API is same-origin —
+  // no CORS, and 127.0.0.1 would point at the phone itself.
+  const { hostname, port } = window.location;
+  const loopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  // :5500 is the standalone frontend server; any other port means
+  // the backend itself served this page (8001, TLS, custom ports).
+  _apiBase = (port !== '5500' || !loopback) ? '/api' : 'http://127.0.0.1:8001/api';
   return _apiBase;
 }
 
-/**
- * Update the API base URL.
- */
-export function setApiBaseUrl(url) {
-  _apiBase = url.replace(/\/+$/, '');
-  localStorage.setItem(STORAGE_KEYS.API_BASE, _apiBase);
-}
 
 /**
  * Get the current auth token from localStorage.
@@ -93,7 +95,34 @@ async function handleResponse(response, authorization, signal) {
         && authorization === `Bearer ${activeToken}`) {
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     }
-    const message = typeof detail?.message === 'string' ? detail.message : detail;
+    // P18-UI11: generic server wording reaches beginners verbatim
+    // ("Request validation failed", "Internal Server Error", a bare
+    // status text). Say it plainly; a specific detail from the route
+    // still wins. The status stays on the error for developer depth.
+    const GENERIC = {
+      400: 'That request could not be understood. Check it and try again.',
+      403: 'You do not have permission to do that.',
+      404: 'That could not be found. It may have been deleted.',
+      409: 'That changed while you were working. Reload and try again.',
+      413: 'That is too large to send.',
+      422: 'Some of that could not be accepted. Check the fields and try again.',
+      429: 'Too many requests just now. Wait a moment and try again.',
+      500: 'Something went wrong in Sangam. Try again.',
+      502: 'Sangam could not reach a service it needs. Try again.',
+      503: 'Sangam is not ready for that yet. Try again in a moment.',
+    };
+    const raw = typeof detail?.message === 'string' ? detail.message : detail;
+    const generic = typeof raw !== 'string' || !raw.trim()
+      || ['Request validation failed', 'Internal Server Error',
+        'Internal server error', 'Not found', 'Not Found',
+        'Method Not Allowed', response.statusText].includes(raw.trim());
+    const message = generic
+      ? (GENERIC[response.status]
+        || `Something went wrong (error ${response.status}). Try again.`)
+      : raw;
+    if (response.status === 401 && ['device_revoked', 'device_expired', 'lan_disabled'].includes(detail)) {
+      window.dispatchEvent(new CustomEvent('sangam:device-auth', { detail }));
+    }
     throw new ApiError(message, response.status, detail);
   }
   return response;
@@ -114,7 +143,7 @@ export async function apiFetch(path, options = {}, throwOnError = true) {
   };
 
   try {
-    const response = await fetch(url, { ...options, headers });
+    const response = await fetch(url, { credentials: 'include', ...options, headers });
     if (throwOnError) {
       return handleResponse(response, headers.Authorization, options.signal);
     }
@@ -122,7 +151,7 @@ export async function apiFetch(path, options = {}, throwOnError = true) {
   } catch (error) {
     if (error instanceof ApiError) throw error;
     // Network error
-    throw new ApiError(`Can't reach the backend at ${getApiBaseUrl()}. Is it running? (${error.message})`, 0);
+    throw new ApiError(`Can't reach Sangam. Is it still running? (${error.message})`, 0);
   }
 }
 

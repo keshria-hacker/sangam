@@ -28,6 +28,9 @@ export const FILE_ICON_MAP = {
   csv:  { icon: 'fa-file-csv',     color: '#4ADE80' },
   xlsx: { icon: 'fa-file-excel',   color: '#4ADE80' },
   pptx: { icon: 'fa-file-powerpoint', color: '#F5A623' },
+  odt:  { icon: 'fa-file-word',    color: '#2F80ED' },
+  ods:  { icon: 'fa-file-excel',   color: '#4ADE80' },
+  odp:  { icon: 'fa-file-powerpoint', color: '#F5A623' },
   json: { icon: 'fa-file-code',    color: '#F5A623' },
   html: { icon: 'fa-file-code',    color: '#F55036' },
   xml:  { icon: 'fa-file-code',    color: '#F55036' },
@@ -64,6 +67,7 @@ export const TOAST_TYPES = {
   SUCCESS: 'success',
   ERROR: 'error',
   INFO: 'info',
+  WARNING: 'warning',
 };
 
 // Toast icons
@@ -71,6 +75,7 @@ export const TOAST_ICONS = {
   success: 'fa-circle-check',
   error: 'fa-circle-exclamation',
   info: 'fa-circle-info',
+  warning: 'fa-triangle-exclamation',
 };
 
 // Phase 8 B3: legacy DEFAULT_SETTINGS removed — defaults now come from
@@ -93,10 +98,3 @@ export const STORAGE_KEYS = {
 };
 
 // Auth settings
-export const AUTH = {
-  MIN_PASSWORD_LENGTH: 10,
-  MAX_AUTH_RETRIES: 3,
-  INITIAL_TIMEOUT: 4000,
-  FINAL_TIMEOUT: 6000,
-  RETRY_DELAY_BASE: 1000,
-};

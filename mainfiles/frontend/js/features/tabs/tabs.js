@@ -31,6 +31,8 @@ import {
   discardWorkspaceDocumentDrafts, hasWorkspaceDocumentDrafts,
 } from '../create/document_drafts.js';
 import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } from './features.js';
+import { observeSurface } from '../../shared/surface.js';
+import { t as tr } from '../../shared/i18n.js';
 
 /**
  * Destination pages (rail navigation + whole-page tabs). Chat is the pinned
@@ -41,12 +43,12 @@ import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } fro
  * the wizard's "Look around first" landing target.
  */
 const TOOL_DEFS = {
-  home:      { title: 'Overview',  icon: 'fa-house', desc: 'Continue where you left off, and see what is ready.' },
-  work:      { title: 'Work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did (Runs).' },
-  create:    { title: 'Create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio, web pages, media jobs.' },
-  knowledge: { title: 'Knowledge', icon: 'fa-brain',               desc: 'Your own material — memories, files, research, projects, notebooks.' },
-  library:   { title: 'Library',   icon: 'fa-book',               desc: 'Reusable tools — skills, MCP servers, extensions, prompts, reference catalogue.' },
-  settings:  { title: 'Settings',  icon: 'fa-gear',               desc: 'Configure the app, providers, features, and devices.' },
+  home:      { title: 'Overview', i18nKey: 'overview',  icon: 'fa-house', desc: 'Continue where you left off, and see what is ready.' },
+  work:      { title: 'Work', i18nKey: 'work',      icon: 'fa-briefcase',            desc: 'Agents, code, workflows, and everything they did.' },
+  create:    { title: 'Create', i18nKey: 'create',    icon: 'fa-wand-magic-sparkles', desc: 'Make things: documents, images, audio and web pages.' },
+  knowledge: { title: 'Knowledge', i18nKey: 'knowledge', icon: 'fa-brain',               desc: 'Your own material — memories, files, research, projects, notebooks.' },
+  library:   { title: 'Library', i18nKey: 'library',   icon: 'fa-book',               desc: 'Reusable tools — skills, tool servers, extensions and prompts.' },
+  settings:  { title: 'Settings', i18nKey: 'settings',  icon: 'fa-gear',               desc: 'How Sangam looks and works, your models and devices.' },
 };
 
 /** Old tab ids that are NOT feature ids: destination + section deep links. */
@@ -121,6 +123,10 @@ const splitViews = new Set([
   DOCUMENTS_FEATURE, 'library.templates', 'library.skills', CHAT_WORKSPACE, CHAT_ATTACHMENT_WORKSPACE,
   'knowledge', 'work', 'knowledge.projects', 'knowledge.files', 'knowledge.research',
   'settings.models', 'work.artifacts',
+  // D-P4-A2-2: split works at destination granularity — a destination tab
+  // carries tool=<dest> and no featId, so every destination needs its
+  // own entry here ('work'/'knowledge' were already present).
+  'library', 'create', 'settings',
 ]);
 const wideWorkspace = matchMedia('(min-width: 1120px)');
 let besideTabId = null;
@@ -245,9 +251,21 @@ export function restoreWorkspaceSession(username) {
       for (const tab of openTabs) tab.pinned = saved.pinned.includes(tab.id);
     }
   } finally { restoring = false; }
-  switchTab(saved.active === 'main' || openTabs.some((tab) => tab.id === saved.active) ? saved.active : 'main');
+  // D-P4-A2-2: a saved feature tab restores as its destination tab — map a
+  // saved feat- tab id to the destination tab that now hosts that section.
+  // Tabs that were actually restored (per-document tabs, chat workspaces)
+  // keep their own id; only the missing ones are mapped.
+  const savedTabId = (id) => {
+    if (typeof id !== 'string') return id;
+    if (id === 'main' || openTabs.some((tab) => tab.id === id)) return id;
+    const match = /^feat-([a-z0-9.]+?)(?:--[0-9]+)?$/.exec(id);
+    const feat = match ? resolveFeature(match[1]) : null;
+    return feat ? `tool-${feat.dest}` : id;
+  };
+  const activeId = savedTabId(saved.active);
+  switchTab(activeId === 'main' || openTabs.some((tab) => tab.id === activeId) ? activeId : 'main');
   const primary = splitTab(activeTabId);
-  const beside = splitTab(saved.beside);
+  const beside = splitTab(savedTabId(saved.beside));
   if (wideWorkspace.matches && supportsSplit(primary) && supportsSplit(beside)
       && primary !== beside) showTabBeside(beside, false);
 }
@@ -339,30 +357,57 @@ function openTabPicker(fromEnd = false) {
   const picker = document.createElement('div');
   picker.id = 'tabPicker';
   picker.className = 'tool-picker-menu tab-picker-menu';
-  picker.setAttribute('role', 'menu');
+  picker.setAttribute('role', 'dialog');
   picker.setAttribute('aria-label', 'Open a new tab');
 
-  // REF-10 (D-REF-16-G): new-chat, then pages, then features — pages are
-  // the coarse map, features the fine one. Workspace toggles already moved
-  // out in REF-4 and stay out.
+  // P8-UI-1 grouped navigation: the current workspace's features first,
+  // Pages as the coarse map, and every other workspace behind one quiet
+  // "All features" expander. The search box filters ALL pages/features
+  // (plain label, one-line desc and old-term keywords), and Ctrl+P stays
+  // the all-features palette. No destination is removed.
   const groups = featuresByGroup();
-  let html = `<div class="tab-picker-group" role="presentation">Chat</div>
-    <button type="button" role="menuitem" data-new-chat-workspace>
-      <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
-    </button>`;
-  html += `<div class="tab-picker-group" role="presentation">Pages</div>`;
-  html += Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
-    <button type="button" role="menuitem" data-tab-page="${tool}" title="${def.desc}">
-      <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${def.title}</span>
-    </button>`).join('');
-  for (const { dest, feats } of groups) {
-    html += `<div class="tab-picker-group" role="presentation">${GROUP_LABELS[dest] || dest}</div>`;
-    html += feats.map((f) => `
-      <button type="button" role="menuitem" data-tab-tool="${f.id}" title="${f.desc}">
-        <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${f.title}</span>
-      </button>`).join('');
-  }
-  picker.innerHTML = html;
+  const active = openTabs.find((tab) => tab.id === activeTabId);
+  const currentDest = active && Object.hasOwn(TOOL_DEFS, active.tool || '')
+    ? active.tool
+    : (active?.featId ? resolveFeature(active.featId)?.dest : null);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const featureBtn = (f) => `
+      <button type="button" data-tab-tool="${f.id}" title="${esc(f.desc)}"
+        data-picker-search="${esc(`${f.title} ${f.desc} ${f.keywords || ''} ${GROUP_LABELS[f.dest] || ''}`.toLowerCase())}">
+        <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${esc(f.title)}</span>
+      </button>`;
+  const groupHtml = ({ dest, feats }, heading) => `
+    <div class="tab-picker-group" role="presentation" data-picker-group="${dest}">${esc(heading)}</div>
+    ${feats.map(featureBtn).join('')}`;
+  const current = groups.find((g) => g.dest === currentDest);
+  const others = groups.filter((g) => g.dest !== currentDest);
+  picker.innerHTML = `
+    <div class="tab-picker-search">
+      <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      <input type="search" data-picker-search-input placeholder="Search all features…"
+        aria-label="Search all features" autocomplete="off">
+    </div>
+    <div class="tab-picker-list" data-picker-list>
+      <div class="tab-picker-group" role="presentation">Chat</div>
+      <button type="button" data-new-chat-workspace data-picker-search="new chat tab conversation">
+        <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
+      </button>
+      <div class="tab-picker-group" role="presentation">Pages</div>
+      ${Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
+        <button type="button" data-tab-page="${tool}" title="${esc(def.desc)}"
+          data-picker-search="${esc(`${def.title} ${def.desc}`.toLowerCase())}">
+          <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${esc(def.i18nKey ? tr(def.i18nKey) : def.title)}</span>
+        </button>`).join('')}
+      ${current ? groupHtml(current, `In ${GROUP_LABELS[current.dest] || current.dest}`) : ''}
+      <button type="button" class="tab-picker-all" data-picker-all aria-expanded="false">
+        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i><span>All features</span>
+      </button>
+      <div data-picker-others hidden>
+        ${others.map((g) => groupHtml(g, GROUP_LABELS[g.dest] || g.dest)).join('')}
+      </div>
+      <p class="tab-picker-empty" data-picker-empty role="status" hidden>No feature matches. Try another word, or press Ctrl+P.</p>
+    </div>`;
 
   document.body.appendChild(picker);
   const buttonRect = addButton.getBoundingClientRect();
@@ -371,11 +416,65 @@ function openTabPicker(fromEnd = false) {
   picker.style.left = `${Math.max(8, Math.min(buttonRect.right - picker.offsetWidth, innerWidth - picker.offsetWidth - 8))}px`;
   addButton.setAttribute('aria-expanded', 'true');
   addButton.setAttribute('aria-controls', picker.id);
-  const buttons = [...picker.querySelectorAll('button:not(:disabled)')];
-  buttons.forEach((button) => { button.tabIndex = -1; });
+
+  const searchInput = picker.querySelector('[data-picker-search-input]');
+  const othersEl = picker.querySelector('[data-picker-others]');
+  const allBtn = picker.querySelector('[data-picker-all]');
+  const visibleButtons = () => [...picker.querySelectorAll(
+    '.tab-picker-list button:not(:disabled)')].filter((b) => b.checkVisibility?.() ?? true);
+  allBtn.addEventListener('click', () => {
+    const open = othersEl.hidden;
+    othersEl.hidden = !open;
+    allBtn.setAttribute('aria-expanded', String(open));
+    allBtn.querySelector('span').textContent = open ? 'Hide other features' : 'All features';
+  });
+  searchInput.addEventListener('input', () => {
+    const q = searchInput.value.trim().toLowerCase();
+    // Searching is the all-features path: reveal every group, then filter.
+    if (q && othersEl.hidden) allBtn.click();
+    let any = false;
+    for (const btn of picker.querySelectorAll('[data-picker-search]')) {
+      const match = !q || btn.dataset.pickerSearch.includes(q);
+      btn.hidden = !match;
+      any = any || match;
+    }
+    for (const head of picker.querySelectorAll('.tab-picker-group')) {
+      let el = head.nextElementSibling;
+      let shown = false;
+      while (el && !el.classList.contains('tab-picker-group')
+          && !el.hasAttribute('data-picker-all')) {
+        if (el.matches('button') && !el.hidden) shown = true;
+        el = el.nextElementSibling;
+      }
+      head.hidden = !shown;
+    }
+    picker.querySelector('[data-picker-empty]').hidden = any;
+  });
   picker.addEventListener('keydown', (event) => {
-    if (event.key === 'Tab') closeTabPicker(true);
-    else moveMenuFocus(event, buttons, closeTabPicker);
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeTabPicker(true);
+    } else if (event.target === searchInput) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        visibleButtons()[0]?.focus();
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        visibleButtons().find((b) => b !== allBtn)?.click();
+      }
+    } else if (event.key === 'Tab') {
+      // Keep Tab inside the picker: search first, then the rows.
+      const focusable = [searchInput, ...visibleButtons()];
+      const idx = focusable.indexOf(document.activeElement);
+      event.preventDefault();
+      const next = event.shiftKey
+        ? focusable[(idx - 1 + focusable.length) % focusable.length]
+        : focusable[(idx + 1) % focusable.length];
+      next?.focus();
+    } else {
+      moveMenuFocus(event, visibleButtons(), closeTabPicker);
+    }
   });
   const choose = (event, open) => {
     closeTabPicker();
@@ -396,7 +495,8 @@ function openTabPicker(fromEnd = false) {
       showTool(button.dataset.tabPage);
     });
   });
-  (fromEnd ? buttons.at(-1) : buttons[0])?.focus();
+  if (fromEnd) visibleButtons().at(-1)?.focus();
+  else searchInput.focus();
 }
 
 // OPT-8: the feature-flag cache lives in shared/features.js now — the old
@@ -576,7 +676,7 @@ function renderTabStrip() {
     el.draggable = true;
     el.innerHTML = `<i class="fa-solid ${t.icon}" aria-hidden="true"></i><span>${t.title}</span>
       ${t.pinned ? '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i>'
-        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1" title="Close ${t.title} tab — closes this view; reopen it from the rail, the + menu, or the palette"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
+        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1" title="Close ${t.title} tab — closes this view; reopen it from the + menu or press Ctrl+P"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
     el.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       openTabActions(t, el, event.clientX, event.clientY);
@@ -625,7 +725,7 @@ function renderTabStrip() {
     const visible = splitTab(visibleToolTabId());
     closeButton.disabled = !visible || Boolean(visible.pinned);
     if (visible && visible !== DEFAULT_CHAT) {
-      closeButton.title = `Close ${visible.title} tab — closes this view; reopen it from the rail, the + menu, or the palette`;
+      closeButton.title = `Close ${visible.title} tab — closes this view; reopen it from the + menu or press Ctrl+P`;
       closeButton.setAttribute('aria-label', `Close ${visible.title} tab`);
     } else {
       closeButton.title = 'The pinned Chat tab cannot be closed';
@@ -652,6 +752,27 @@ function renderTabStrip() {
   const activeTabEl = activeTabId === 'main'
     ? mainTab : document.getElementById(`tab-${activeTabId}`);
   activeTabEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  wireTabStripOverflow();
+  syncTabStripOverflow();
+}
+
+// D-P4-A1-2: the overflow fade lives on #toolTabList (the element that
+// scrolls), not #tabStrip (which never scrolls). Edge flags drive the
+// CSS mask; refreshed on scroll, resize, and after every strip render.
+function syncTabStripOverflow() {
+  const list = $('#toolTabList');
+  if (!list) return;
+  const overflowing = list.scrollWidth > list.clientWidth + 1;
+  list.dataset.overflowLeft = overflowing && list.scrollLeft > 1 ? '1' : '0';
+  list.dataset.overflowRight = overflowing && list.scrollLeft + list.clientWidth < list.scrollWidth - 1 ? '1' : '0';
+}
+
+function wireTabStripOverflow() {
+  const list = $('#toolTabList');
+  if (!list || list.dataset.overflowWired) return;
+  list.dataset.overflowWired = '1';
+  list.addEventListener('scroll', syncTabStripOverflow, { passive: true });
+  window.addEventListener('resize', syncTabStripOverflow);
 }
 
 /** Arrow-key navigation for the tab strip (WAI-ARIA tabs pattern). */
@@ -773,6 +894,46 @@ export function openArtifactWorkspace(artifactId, { revisionId = null } = {}) {
   return openFeatureTab(resolveFeature(DOCUMENTS_FEATURE), instance, artifactId, revisionId);
 }
 
+/** P8-BIG-1 canvas: open a document beside the chat instead of
+ *  replacing it — chat stays on the left, the editable document
+ *  (with version history) on the right. On narrow screens there is
+ *  no room for two panes, so it opens as a normal tab and says so
+ *  via the return value. */
+export function openArtifactBesideChat(artifactId, { revisionId = null } = {}) {
+  if (!validArtifactId(artifactId) || (revisionId !== null && !validArtifactRevisionId(revisionId))) return null;
+  if (!wideWorkspace.matches) {
+    const tabId = openArtifactWorkspace(artifactId, { revisionId });
+    return tabId ? { tabId, beside: false } : null;
+  }
+  let tab = openTabs.find((t) => t.featId === DOCUMENTS_FEATURE
+    && t.artifactId === artifactId && t.revisionId === revisionId);
+  if (!tab) {
+    let instance = revisionId ? 1 : 0;
+    while (instance < MAX_SAVED_TABS
+        && openTabs.some((t) => t.featId === DOCUMENTS_FEATURE && t.instance === instance)) instance += 1;
+    if (instance === MAX_SAVED_TABS) {
+      showToast({ type: 'info', title: 'Close a Documents tab before opening another' });
+      return null;
+    }
+    const feat = resolveFeature(DOCUMENTS_FEATURE);
+    const label = revisionId ? 'Document revision' : feat.title;
+    tab = {
+      id: `feat-${feat.id}${instance ? `--${instance}` : ''}`,
+      featId: feat.id, title: instance ? `${label} (${instance + 1})` : label,
+      icon: feat.icon, mounted: false, isFeature: true, instance, artifactId, revisionId,
+    };
+    openTabs.push(tab);
+  }
+  activeTabId = 'main';
+  besideTabId = tab.id;
+  mountTab(tab);
+  renderToolPanes();
+  renderTabStrip();
+  saveWorkspaceSession();
+  panelFor(tab.id)?.focus();
+  return { tabId: tab.id, beside: true };
+}
+
 export function openChatAttachmentWorkspace(selection) {
   const attachment = validatedAttachment(selection);
   if (!attachment) return null;
@@ -784,7 +945,7 @@ export function openChatAttachmentWorkspace(selection) {
       return null;
     }
     const title = kind === 'image' ? 'Image attachment' : kind === 'audio' ? 'Audio attachment' : 'File attachment';
-    openTabs.push({ id, tool: CHAT_ATTACHMENT_WORKSPACE, attachment, title, icon: 'fa-paperclip', mounted: false });
+    openTabs.push({ id, tool: CHAT_ATTACHMENT_WORKSPACE, attachment, title, icon: 'fa-file-arrow-up', mounted: false });
   }
   switchTab(id);
   return id;
@@ -807,37 +968,37 @@ export function getChatWorkspaceActions(target) {
 }
 
 /** Open (or focus) a tool tab. Feature ids (and legacy versions of them)
- *  open independent feature tabs; destination ids open whole-page tabs;
- *  remaining old ids resolve through ALIASES to their destination + section.
+ *  open their section inside the destination tab; destination ids open
+ *  whole-page tabs; remaining old ids resolve through ALIASES to their
+ *  destination + section.
  *
- *  REF-10 (D-REF-16-C) — one tab model: focus, never duplicate. A feature
- *  whose tab is already open is focused. A feature whose *destination* tab
- *  is already open is focused there, at its section, instead of opening a
- *  second tab or mounting a second copy of the renderer. Only when neither
- *  is open does a new feature tab appear. Session restore bypasses the
- *  rule so a saved feature tab is restored exactly as it was saved.
- *  Returns the tab id. */
+ *  D-P4-A2-2 (F-P1-17) — ONE tab model: grouped sections. A feature is a
+ *  section of its destination, never its own tab: opening it focuses the
+ *  destination tab (creating it if needed) and activates the section. The
+ *  old order-dependent rule (destination tab when one happened to be open,
+ *  a new feature tab otherwise) is gone — the same action now has the same
+ *  outcome regardless of history. Per-item tabs are unaffected: a document
+ *  opened by artifact still gets its own tab via openFeatureTab /
+ *  openArtifactWorkspace, as do chat workspaces and attachments.
+ *  Session restore uses the same path, so a saved feature tab restores as
+ *  its destination tab at that section. Returns the tab id. */
 export function openToolTab(tool) {
   const feat = resolveFeature(tool);
   if (feat) {
-    if (!restoring) {
-      const existing = openTabs.find((t) => t.id === `feat-${feat.id}`);
-      if (existing) {
-        switchTab(existing.id);
-        return existing.id;
-      }
-      const destTab = openTabs.find((t) => t.tool === feat.dest);
-      if (destTab) {
-        switchTab(destTab.id);
-        // The section id is the part after the destination prefix, and it
-        // already matches the destination's own section ids in every case
-        // (work.agents -> agents, create.data -> data, knowledge.files ->
-        // files, library.templates -> templates, settings.models -> models).
-        activateSection(destTab.id, feat.dest, feat.id.slice(feat.dest.length + 1));
-        return destTab.id;
-      }
+    // The section id is the part after the destination prefix, and it
+    // already matches the destination's own section ids in every case
+    // (work.agents -> agents, create.data -> data, knowledge.files ->
+    // files, library.templates -> templates, settings.models -> models).
+    const section = feat.id.slice(feat.dest.length + 1);
+    const destTab = openTabs.find((t) => t.tool === feat.dest);
+    if (destTab) {
+      switchTab(destTab.id);
+      activateSection(destTab.id, feat.dest, section);
+      return destTab.id;
     }
-    return openFeatureTab(feat);
+    const tabId = openToolTab(feat.dest);
+    if (tabId) activateSection(tabId, feat.dest, section);
+    return tabId;
   }
   const resolved = resolveTool(tool);
   if (!resolved) return null;
@@ -846,7 +1007,7 @@ export function openToolTab(tool) {
   // Destination renderers own singleton state, just like feature renderers.
   let tab = openTabs.find((t) => t.tool === dest);
   if (!tab) {
-    tab = { id: `tool-${dest}`, tool: dest, title: def.title, icon: def.icon, mounted: false };
+    tab = { id: `tool-${dest}`, tool: dest, title: def.i18nKey ? tr(def.i18nKey) : def.title, icon: def.icon, mounted: false };
     openTabs.push(tab);
   }
   switchTab(tab.id);
@@ -955,7 +1116,7 @@ async function closeTabs(requested, keep = 'main') {
     title: closedNames.length === 1
       ? `Closed ${closedNames[0]}.`
       : `Closed ${closedNames.length} tabs.`,
-    message: 'Reopen from the rail, the + menu, or the command palette.',
+    message: 'Reopen it from the + menu or press Ctrl+P.',
   });
   saveWorkspaceSession();
 }
@@ -994,6 +1155,12 @@ async function mountTab(tab) {
   };
   container.addEventListener('sangam:document-selection-changed', rememberSelectedArtifact);
   body.appendChild(container);
+  // P8-UI-2: inside-tab surfaces (Work/Create/Knowledge/Library/
+  // Settings and feature tabs) get the shared composition layer —
+  // one-line explanations + Show details, one primary per panel,
+  // designed empty/loading states. Chat and attachment views keep
+  // their own internals untouched.
+  if (tab.tool !== CHAT_WORKSPACE && !tab.attachment) observeSurface(container);
   if (tab.tool === CHAT_WORKSPACE) {
     try {
       const { mountChatWorkspace } = await import('../chat/chat.js');
@@ -1134,21 +1301,15 @@ function renderToolPanes() {
   }
   const visibleTool = splitTab(visibleToolTabId());
   const title = $('#toolViewTitle');
-  if (title && visibleTool) title.innerHTML = `<i class="fa-solid ${visibleTool.icon}"></i> ${visibleTool.title}`;
-  // D-REF-10: Knowledge and Library state in one line what they hold,
-  // under the heading, whichever of their tabs is open.
-  // D-TAB-4 (follow-up fix): the subtitle is read from TOOL_DEFS, not
-  // hardcoded a second time — the hardcoded copy went stale the moment
-  // the Library desc gained "reference catalogue", so the Library tab
-  // showed the old line while the registry said the new one.
+  if (title && visibleTool) title.innerHTML = `<i class="fa-solid ${visibleTool.icon}" aria-hidden="true"></i> ${visibleTool.title}`;
+  // P8-UI-2 (audit F5): no destination subtitle under the heading —
+  // the title plus the grouped sub-tabs already say what is here, and
+  // the one-line desc still lives in the picker and palette. The
+  // element stays (hidden) so embeds that query it keep working.
   const subtitle = $('#toolViewSubtitle');
   if (subtitle) {
-    const dest = visibleTool?.tool || (visibleTool?.featId ? resolveFeature(visibleTool.featId)?.dest : null);
-    const subtitleText = (dest === 'knowledge' || dest === 'library')
-      ? (TOOL_DEFS[dest]?.desc || '')
-      : '';
-    subtitle.textContent = subtitleText;
-    subtitle.classList.toggle('hidden', !subtitleText);
+    subtitle.textContent = '';
+    subtitle.classList.add('hidden');
   }
   body.toggleAttribute('data-split-documents', Boolean(besideTabId) && !mainPane);
   $('#toolViewSplitClose')?.classList.toggle('hidden', !besideTabId);
@@ -1252,7 +1413,7 @@ export function initTabs() {
   if (mainTab && !mainTab.hasAttribute('tabindex')) mainTab.setAttribute('tabindex', '0');
   initTabKeyboard();
   const addButton = $('#tabAdd');
-  addButton?.setAttribute('aria-haspopup', 'menu');
+  addButton?.setAttribute('aria-haspopup', 'dialog');  // P8 picker is a dialog with search + buttons
   addButton?.addEventListener('click', (e) => {
     e.stopPropagation();
     openTabPicker();

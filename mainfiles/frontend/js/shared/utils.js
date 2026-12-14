@@ -22,10 +22,6 @@ import { FILE_ICON_MAP, SUPPORTED_FILE_EXTENSIONS, NON_CHAT_MARKERS } from './co
  */
 export const $ = (selector) => document.querySelector(selector);
 
-/**
- * Shorthand for document.querySelectorAll as array
- */
-export const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
 /**
  * Escape HTML special characters to prevent XSS.
@@ -57,13 +53,6 @@ export function extOf(filename) {
   return parts.length > 1 ? parts.pop().toLowerCase() : '';
 }
 
-/**
- * Get file icon/color info for a file.
- */
-export function getFileInfo(filename) {
-  const ext = extOf(filename);
-  return FILE_ICON_MAP[ext] || { icon: 'fa-file', color: '#9AA1AC' };
-}
 
 /**
  * Format ISO timestamp to local time string (HH:MM).
@@ -129,19 +118,6 @@ export function setWorkspaceDraftStatus(root, dirty, { warnOnUnload = true } = {
   }
 }
 
-/**
- * Throttle function execution.
- */
-export function throttle(fn, limit) {
-  let inThrottle;
-  return (...args) => {
-    if (!inThrottle) {
-      fn(...args);
-      inThrottle = true;
-      setTimeout(() => (inThrottle = false), limit);
-    }
-  };
-}
 
 /**
  * Generate a random ID string.
@@ -150,27 +126,6 @@ export function generateId(prefix = '') {
   return `${prefix}${Math.random().toString(36).slice(2, 9)}`;
 }
 
-/**
- * Check if a model ID matches any non-chat markers.
- */
-export function isNonChatModel(modelId) {
-  const lowered = modelId.toLowerCase();
-  return NON_CHAT_MARKERS.some((marker) => lowered.includes(marker));
-}
-
-/**
- * Generate a human-readable name from model ID.
- */
-export function deriveModelName(modelId) {
-  return modelId.split('/').pop() || modelId;
-}
-
-/**
- * Deep clone an object.
- */
-export function deepClone(obj) {
-  return JSON.parse(JSON.stringify(obj));
-}
 
 /**
  * Check if value is a plain object.
@@ -179,16 +134,6 @@ export function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/**
- * Safe JSON parse with fallback.
- */
-export function safeJsonParse(str, fallback = null) {
-  try {
-    return JSON.parse(str);
-  } catch {
-    return fallback;
-  }
-}
 
 /**
  * Sleep for specified milliseconds.
@@ -223,57 +168,6 @@ export async function retry(fn, options = {}) {
   throw lastError;
 }
 
-/**
- * Create an AbortSignal that aborts after timeout.
- */
-export function abortAfter(ms) {
-  const controller = new AbortController();
-  setTimeout(() => controller.abort(), ms);
-  return controller.signal;
-}
-
-/**
- * Combine multiple AbortSignals into one.
- */
-export function combineAbortSignals(...signals) {
-  const controller = new AbortController();
-
-  const abort = () => controller.abort();
-  signals.forEach((signal) => {
-    if (signal.aborted) abort();
-    else signal.addEventListener('abort', abort, { once: true });
-  });
-
-  return controller.signal;
-}
-
-/**
- * Check if we're on a mobile viewport.
- */
-export function isMobile() {
-  return window.innerWidth <= 900;
-}
-
-/**
- * Lock/unlock body scroll.
- */
-export function setBodyScrollLock(locked) {
-  document.body.style.overflow = locked ? 'hidden' : '';
-}
-
-/**
- * Focus an element safely (with timeout for overlay transitions).
- */
-export function safeFocus(element, delay = 0) {
-  if (!element) return;
-  setTimeout(() => {
-    try {
-      element.focus({ preventScroll: true });
-    } catch {
-      // Ignore focus errors
-    }
-  }, delay);
-}
 
 /**
  * Trap focus within an element (for modals).
@@ -397,19 +291,6 @@ export function empty(el) {
   }
 }
 
-/**
- * Set multiple attributes at once.
- */
-export function setAttrs(el, attrs) {
-  if (!el) return;
-  Object.entries(attrs).forEach(([key, value]) => {
-    if (value === null || value === undefined) {
-      el.removeAttribute(key);
-    } else {
-      el.setAttribute(key, value);
-    }
-  });
-}
 
 /**
  * Get data attribute value.
@@ -471,4 +352,60 @@ export function unlockBodyScroll() {
   if (_scrollLockCount === 0) {
     document.body.style.overflow = '';
   }
+}
+
+/**
+ * P15-UI8: a repeated card wall (skill-card buttons, template grids,
+ * saved-prompt actions) is ONE Tab stop, not one per card — the same
+ * pattern the switch list (P13-UI6) and Extensions card links
+ * (P14-UI7) already use, shared so every wall behaves identically.
+ * Arrow keys move within the group (Right/Down forward, Left/Up
+ * back), Home/End jump, Enter/Space still activate the focused
+ * control, and every control stays clickable. Clicking or focusing a
+ * control makes it the Tab stop, so Tab returns there. Hidden
+ * (filtered-out) and disabled controls never join the group; call
+ * again after re-rendering or filtering to re-sync.
+ */
+const _rovingGroups = new WeakMap();
+export function syncRovingTabStops(container, selector, preferred) {
+  if (!container) return;
+  const items = () => [...container.querySelectorAll(selector)]
+    .filter((el) => !el.disabled && el.getClientRects().length > 0);
+  const visible = items();
+  // P16-UI9: a list can render while its panel is still hidden
+  // (notebooks load before the section shows). Bailing then left
+  // every action a Tab stop once shown. Assign stops from all
+  // enabled matches in that case — hidden controls are not tabbable
+  // anyway — and still wire the listeners below.
+  const list = visible.length ? visible
+    : [...container.querySelectorAll(selector)].filter((el) => !el.disabled);
+  if (!list.length) return;
+  const active = preferred && list.includes(preferred) ? preferred : list[0];
+  list.forEach((el) => { el.tabIndex = el === active ? 0 : -1; });
+  let wired = _rovingGroups.get(container);
+  if (!wired) { wired = new Set(); _rovingGroups.set(container, wired); }
+  if (wired.has(selector)) return;
+  wired.add(selector);
+  container.addEventListener('keydown', (e) => {
+    const current = e.target.closest?.(selector);
+    if (!current || !container.contains(current)) return;
+    const group = items();
+    const index = group.indexOf(current);
+    if (index < 0) return;
+    const target = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? group[index + 1]
+      : (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? group[index - 1]
+      : e.key === 'Home' ? group[0]
+      : e.key === 'End' ? group.at(-1)
+      : null;
+    if (!target) return;
+    e.preventDefault();
+    syncRovingTabStops(container, selector, target);
+    target.focus();
+  });
+  container.addEventListener('focusin', (e) => {
+    const current = e.target.closest?.(selector);
+    if (current && container.contains(current)) {
+      syncRovingTabStops(container, selector, current);
+    }
+  });
 }

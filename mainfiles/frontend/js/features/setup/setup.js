@@ -48,6 +48,9 @@ import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showToolSection } from '../tabs/tabs.js';
 import { escapeHtml } from '../../shared/utils.js';
+import { getSetting, setSetting } from '../../shared/settings_store.js';
+import { WELCOME_LANGUAGES, applyWelcomeLang, storedWelcomeLang,
+         firstPromptFor, greetingFor } from '../auth/welcome.js';
 
 console.log('[Module] setup.js loaded');
 
@@ -122,7 +125,7 @@ function showBanner() {
   banner.className = 'setup-banner';
   banner.innerHTML = `<span>No model connected yet — chat can't answer until a provider is linked.</span>
     <button type="button" class="btn-primary btn-sm" id="setupBannerBtn">Connect a provider</button>
-    <button type="button" class="icon-btn" id="setupBannerDismiss" aria-label="Dismiss setup banner"><i class="fa-solid fa-xmark"></i></button>`;
+    <button type="button" class="icon-btn" id="setupBannerDismiss" aria-label="Dismiss setup banner"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
   chatColumn.prepend(banner);
   banner.querySelector('#setupBannerBtn').addEventListener('click', () => {
     showToolSection('settings', 'models');
@@ -208,8 +211,16 @@ export async function maybeShowFirstRunSetup() {
       <div class="setup-progress-bar" id="setupProgressBar" style="width:50%"></div>
     </div>
     <p class="setup-step-label" id="setupStepLabel">Step 1 of 2 — choose how to connect</p>
-    <h2>Let's get your first answer</h2>
-    <p class="settings-hint">Sangam is your private AI workspace. This takes under two minutes.</p>
+    <h2 id="setupGreeting">Let's get your first answer</h2>
+    <p class="settings-hint">Sangam is your private AI workspace. This takes under two minutes — every part is skippable.</p>
+    <div class="setup-personal" id="setupPersonal">
+      <label>Your name <input type="text" id="setupName" class="provider-key-input" autocomplete="name" placeholder="What should Sangam call you?"></label>
+      <label>Language <select id="setupLang" class="provider-key-input" aria-label="Language"></select></label>
+      <label>Theme <select id="setupTheme" class="provider-key-input" aria-label="Theme">
+        <option value="light">Paper (light)</option><option value="dark">Ink (dark)</option><option value="system">System</option>
+      </select></label>
+      <button type="button" class="btn-secondary" id="setupFirstPrompt"></button>
+    </div>
     <div id="setupStepBody"></div>
     <button type="button" class="btn-secondary setup-skip" id="setupSkipLink">I'll configure later</button>`;
   chatColumn.prepend(panel);
@@ -218,6 +229,52 @@ export async function maybeShowFirstRunSetup() {
   const label = panel.querySelector('#setupStepLabel');
   const bar = panel.querySelector('#setupProgressBar');
   panel.querySelector('#setupSkipLink').addEventListener('click', skipSetup);
+
+  // P9-WELCOME: short friendly setup after sign-up — name, language
+  // confirm, theme — all optional, applied as you choose, then the
+  // provider step below. Ends in chat with a first prompt in the
+  // chosen language (fills the composer; sending stays your choice).
+  const nameInput = panel.querySelector('#setupName');
+  const langSelect = panel.querySelector('#setupLang');
+  const themeSelect = panel.querySelector('#setupTheme');
+  const promptBtn = panel.querySelector('#setupFirstPrompt');
+  const greetingEl = panel.querySelector('#setupGreeting');
+  nameInput.value = getSetting('displayName') || '';
+  for (const l of WELCOME_LANGUAGES) {
+    const opt = document.createElement('option');
+    opt.value = l.code; opt.textContent = l.name; opt.lang = l.code;
+    langSelect.append(opt);
+  }
+  langSelect.value = storedWelcomeLang();
+  themeSelect.value = ['dark', 'light', 'system'].includes(getSetting('theme'))
+    ? getSetting('theme') : 'dark';
+  const paintSetupWords = () => {
+    const code = langSelect.value;
+    const name = nameInput.value.trim();
+    greetingEl.textContent = name
+      ? `${greetingFor(code)}, ${name} — let's get your first answer`
+      : `${greetingFor(code)} — let's get your first answer`;
+    promptBtn.textContent = `Try asking: “${firstPromptFor(code)}”`;
+  };
+  paintSetupWords();
+  nameInput.addEventListener('change', () => {
+    setSetting('displayName', nameInput.value.trim().slice(0, 80));
+    paintSetupWords();
+  });
+  langSelect.addEventListener('change', () => {
+    applyWelcomeLang(langSelect.value);
+    setSetting('language', langSelect.value); // no-op until pack option exists
+    paintSetupWords();
+  });
+  themeSelect.addEventListener('change', () => setSetting('theme', themeSelect.value));
+  promptBtn.addEventListener('click', () => {
+    const input = document.querySelector('[data-chat-field="messageInput"]')
+      || document.getElementById('messageInput');
+    if (!input) return;
+    input.value = firstPromptFor(langSelect.value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+  });
 
   function setStep(step, labelText) {
     label.textContent = labelText;
