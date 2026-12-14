@@ -3,7 +3,7 @@
 <p align="center">
   <img
     src="docs/header.png"
-    alt="UniversalAI — All-in-one AI workspace"
+    alt="Sangam — All-in-one AI workspace"
     width="100%"
   />
 </p>
@@ -23,17 +23,20 @@ creation, voice, images, diagrams, workflows and QA — all in one polished inte
 
 ---
 
-## ✨ What UniversalAI is
+## ✨ What Sangam is
 
-An all-in-one, single-user, self-hosted workspace that unifies cloud and local LLMs with
+An all-in-one, local-first, self-hosted workspace that unifies cloud and local LLMs with
 the tooling around them. Everything lives behind one browser-style tab system:
 
 - **Chat** is the pinned home tab — streaming, every provider, RAG, web search, voice,
   images, multi-model compare, Council deliberation mode, agent and team runs.
 - **Independent feature tabs** — every tool is its own closable tab (like browser tabs):
-  no dashboard burial, no lost state. Open *Agents*, *Code*, *Workflows*, *Runs*,
-  *Security*, *Engineering*, *Dev & QA*, *Documents*, *Diagrams*, *Image*, *Voice*,
-  *Design*, *Media jobs*, *Pipeline*, *Data*, *Skills*, *MCP Servers*, *Extensions*, *Prompts* — each one
+  no dashboard burial, no lost state. Open *Agents*, *Code*, *Workflows*,
+  *Activity*, *Saved outputs*, *Security*, *Engineering*, *Calendar*, *Email*,
+  *Quality & checks*, *Documents*, *Diagrams*, *Image*, *Voice*,
+  *Design*, *Poster*, *Video & audio*, *Multi-step media*, *Data*, *Files*, *Research*, *Projects*,
+  *Models*, *Skills*, *Tool servers*, *Extensions*, *Prompts*, *Reference*,
+  *Automations* (29 feature tabs) — each one
   directly, mounted once, state surviving switches. Plus destination pages (Overview, Work,
   Create, Knowledge, Library, Settings) when you want to browse the whole area.
 - **"+" new-tab picker** groups all features by destination, plus destination pages.
@@ -43,11 +46,24 @@ Providers: OpenAI-compatible cloud APIs, Anthropic, Gemini, NVIDIA NIM, Groq,
 Mistral, DeepSeek, Together, OpenRouter, plus local models via **Ollama** and any
 OpenAI-compatible gateway.
 
-> Honest scope: single-user and local-first. Multi-user RBAC, OAuth/SCIM, horizontal
+> Honest scope: local-first, with owner-scoped local accounts. Multi-tenant RBAC, OAuth/SCIM, horizontal
 > scaling and public-internet exposure are not design goals today.
 > See [`docs/ALL_IN_ONE_COVERAGE.md`](docs/ALL_IN_ONE_COVERAGE.md) for the verified
-> capability map, including deliberate exclusions (voice cloning, autonomous
-> exploitation, AI-detection evasion — never built).
+> capability map. Autonomous exploitation and AI-detection evasion are never
+> built; voice cloning, FaceSwap, own-app analytics and OS tweaking are not
+> built and stay flagged for the owner's decision.
+
+> Snapshot note (2026-12-14): this branch is a text snapshot of the verified
+> Phase 22 state (local commit `cfbe1150`, 729 of 733 requirements Implemented,
+> 4 honestly Partially implemented). Binary assets — fonts, artwork/images,
+> icons and visual-test baselines — cannot ride the snapshot route used to
+> publish this branch, so they are not included here; the header image above
+> and bundled artwork/fonts will be missing from this branch alone. All
+> source, tests and documentation are included. Start with
+> [`docs/planning/RESUME.md`](docs/planning/RESUME.md) for current state,
+> [`ARCHITECTURE.md`](ARCHITECTURE.md) for system design,
+> [`DESIGN.md`](DESIGN.md) for the visual language, and
+> [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for credits.
 
 Release changes and upgrade notes are in the [changelog](CHANGELOG.md). The
 [development history](docs/planning/CODEX_PROGRESS.md#working-history) links the
@@ -60,19 +76,22 @@ research, implementation checkpoints, test results, and current handoff.
 | Area | What you get |
 |------|--------------|
 | **Chat** | Token streaming, attachments, RAG, web search, prompt quality controls, per-message writing checks, natural rewrite, Council mode, model compare & Arena, routes/combos |
-| **Agents** | Custom agents with tools, approval policies, cost budgets; multi-agent teams with live per-expert streaming, steering, async approvals; debate mode |
+| **Agents** | Custom agents with tools, approval policies, cost budgets; multi-agent teams with live per-expert streaming, steering, async approvals; debate mode. In chat, any capable model can drive Sangam live through 65 tools (create/read/update/delete your work, automations on/off, projects/goals/tasks) with visible activity, undo, and an approval gate on deletes/publish/spend — email has no send tool |
 | **Code** | Agentic coding (write/edit/run with approvals), TDD mode, deferred approvals, per-run workspace sandbox with verify-style exit gate, code map + BM25 symbol search |
 | **Research** | Deep-research jobs with cited reports (uncited claims are refused, 422), source graph, workspace packs, incremental code-memory refresh |
 | **Knowledge** | Typed memory plus entities/time windows, observation ledger with verbatim evidence, Markdown note store, hybrid retrieval (vector + BM25, corrective loop), unified graph with provenance |
 | **Projects** | Separate Chat defaults, memory, linked sources, reusable reply Documents, milestones and resume checkpoints. Version 2 snapshots carry saved source text and project plans. |
-| **Create** | Documents with version history, typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing) |
-| **Workflows** | DAG canvas, typed node catalogue, `human_input` pause/resume, variable-pool validation, cycle detection, retries, dead letters, replay |
+| **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing); LibreOffice ODT/ODS/ODP files open and save both ways (ODS as an editable workbook; documents/slides export to ODT/ODP with formatting, formulas and speaker notes kept) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
+| **Workflows** | Plain-language automation builder: 47 steps in a grouped, searchable palette (46 engine step types plus the subgraph step) (try "sleep", "picture", "mail"), DAG canvas, `human_input` pause/resume, variable-pool validation, cycle detection, per-step retry with backoff, continue-on-error and rescue-path wires, run-history inspection + re-run from a step, 16 templates (start paused), credential-scrubbing export/import. Hand-building needs no AI; AI drafting never auto-activates |
 | **QA & Security** | Writing lint with deterministic rules, cassette-to-test, suite tags, JS rules; own-systems security runs behind hard scopes and per-run approval; platform health checks (read-only) |
-| **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, opt-in LAN pairing with device tokens + revocation |
+| **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, personal API tokens + TOTP 2FA, opt-in LAN/QR pairing with device tokens + revocation |
+| **One Sangam key** | Add provider/local keys once inside Sangam, then use one Sangam key + base URL from other tools: OpenAI-compatible `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/v1/responses`, Anthropic-shaped `/v1/messages` (+ `count_tokens`) and Gemini-shaped `/v1beta/models…`, over Sangam models/agents/combos/aliases, budget-checked |
+| **Calendar, email, automations** | Events with recurrence/reminders/iCal + CalDAV sync; IMAP inbox with triage and reply drafts — sending always asks first, never auto-sends; check-first automations that call a model only on change |
+| **Budgets & ledgers** | Soft/hard daily+monthly spend caps, usage analytics; Proof Ledger and Egress Ledger record what was claimed/sent where (chat turns recorded; other network paths catalogued) |
 
 ### 🧩 Skills
 Sandboxed, lockfile-verified, stack-aware skill registry with curated packs
-(engineering, writing, science, diagrams, document creation). Skill scripts run behind
+(agent-loop, diagramming, document creation, engineering, science, spec-driven, taste-quality). Skill scripts run behind
 the same approval gate as the code agent. Installable via Library; packs can be pinned.
 
 ### 🖥️ Model Fit Advisor
@@ -93,20 +112,37 @@ surfaces; several have no dedicated frontend yet — the table says so in one pl
 | Image analysis | `POST /image/analyze` (Pillow structural facts: format, dimensions, brightness, contrast, dominant colours, EXIF subset; unreadable bytes are a 422) | No — API only |
 | Local image editing | `POST /image/edit` (engine-free Pillow ops: rotate/flip/grayscale/crop/resize for a small mapped instruction vocabulary; anything else is a 422) | No — API only |
 | Connector platform | `POST /connectors`, `GET /connectors/search`, per-connector search/items/actions/permissions/health/audit (`docs/connectors/CUSTOM_CONNECTOR.md`); OAuth proven against a local mock server; live external-service acceptance stays blocked | Yes — Settings lists connectors (`GET /connectors`); no per-connector management UI |
-| Notifications inbox | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/reconcile` | No — API only |
+| Notifications inbox | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/reconcile` | Yes — header bell + popup panel |
 | Skills discovery & provenance | `GET /skills/discover` (every `SKILL.md` with load status + license), `GET /skills/provenance` (per-skill review) | Discover: yes — Library Skills tab. Provenance: no |
 | Compare analysis | `POST /api/compare/analyze` | Yes — Compare tab |
 | Structured-output repair | `POST /api/chat/repair-structured-output` (transport failures are a 502, never a stitched fallback) | No — API only |
 | Output validation | `POST /api/output/validate` | No — API only |
 
 Real-time two-way voice conversation (`SG-0676`) stays Partially implemented: no
-live real-time voice engine is installed or reachable here. The full endpoint list
-is `ARCHITECTURE.md` §13.2.
+live real-time voice engine is installed or reachable here. The 4 Partial rows are
+SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only) and
+SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,327 `/api` routes).
+
+**Welcome, languages, no-AI use:** first screen is a welcome page (chalk Sri Krishna
+artwork, Namaste + daily shloka; empty-scene backgrounds by default, devotional
+artwork — Sri Ram, Hanuman, Maa Saraswati, Maa Kali, Vishnu Bhagawan, Shiv ji,
+Ganesh ji, Maa Durga, Maa Lakshmi — a secondary option; 20 artwork images /
+68 responsive variants, fetched only when chosen) → click → sign in. All 22 scheduled Indian languages
+are in the picker: 12 plus English translate the full core catalogue, the other 10
+carry a core pack and fall back to English — further language work is held by the
+owner for now, and coverage is shown honestly in the picker. With no model and no
+keys, Sangam is still useful: documents/spreadsheet/slides/poster/diagrams,
+automations, human coding and photo editing need no AI. Poster PNG/JPG export
+draws the real vendored fonts (Sora/Inter/JetBrains Mono/serif, plus bundled
+Noto Devanagari so Hindi/₹ lines render properly); one honest limit: scripts
+other than latin/Devanagari still fall back to a system font when present in
+raster export (SVG keeps font names).
 
 ### 🎯 Goals, tasks & project plans
 
 Goals are durable outcomes with tasks under them: `POST /goals`, `GET /goals`,
-`GET /goals/{id}`, `PATCH /goals/{id}`, `POST /goals/{id}/tasks`,
+`GET /goals/{id}`, `PATCH /goals/{id}`, `DELETE /goals/{id}` (tasks detach),
+`DELETE /tasks/{id}`, `POST /goals/{id}/tasks`,
 `GET /goals/{id}/tasks`, plus a cross-goal `GET /tasks` list and per-task
 `GET /tasks/{id}` / `PATCH /tasks/{id}` (status advance). Project plans are the
 per-project equivalent: `GET /projects/{id}/plan`, `POST /projects/{id}/plan`,
@@ -146,15 +182,85 @@ Settings → General shows the running version. The version is `APP_VERSION` in
 `mainfiles/backend/config.py` (currently `1.0.0` — the same value `GET /api/about`
 reports). **Version story:** v1.0.0 is the shipped stable version now that the
 implementation programme is complete (729 of 733 requirements Implemented, 4
-honestly Partially implemented — see the changelog), Phase 2 stabilisation,
-optimisation and refinement are complete, and Phase 2D is the final
-customisation + stable-version pass. A self-hosted deployment can set
+honestly Partially implemented — see the changelog) and the Phase 2–8
+stabilisation, reference-project, perfection, refine/optimize, full-extraction
+(Phase 7: one Sangam key, QR pairing, calendar/email/automations/budgets) and
+gap-closing/UI-perfection (Phase 8) and Phase 9 "Refine more" (welcome screen,
+Indian-language foundation, no-AI completeness, automation builder, agent-live)
+passes are complete. Phase 10 is complete (spreadsheet grid + formulas, drag
+slide editor, poster canvas, automation depth, 62 agent tools, cold-start
+field-cache), Phase 11 is complete (more devotional artwork, poster
+fonts/layouts/JPG, sheet charts/sort/templates, slide handout, grouped
+automation palette) and Phase 12 is complete (daily-driver depth: multi-series
+sheet charts, saved filter/print area, document Contents, prompt automation
+pause/cancel, bundled Devanagari poster fonts, UI round 5, first-load
+447,330 B gzipped) and Phase 13 is complete (office depth, measured
+performance with exact-semantics chat-search FTS, automation/agent
+reliability with the sub-workflow step, capability gaps, UI round 6,
+stress bounds, docs accuracy) and Phase 14 is complete (slides
+table/crop, document footnotes, diagram save-as-new, global request-body
+cap, resume-after-edit honesty, UI round 7, Font Awesome font subsets,
+chat-search clause shape), Phase 15 is complete (document change
+review with tracked Word export, automation/agent bounded
+idempotency, UI round 8, opt-in files/email fast search, DNS-rebinding
+pinning, older-things-findable search/paging, local creative
+finishing, semantic `DESIGN.md`, chalk-flame loading, local pixel
+art) and Phase 16 is complete (Tulsi at sandhya artwork, Settings
+fast-search toggles, calendar/memory paging, `edit_photo` agent tool,
+UI round 9, automation/agent reliability, measured perf/stress wins,
+local no-AI video/audio editing via system ffmpeg; shape 1,307
+`/api` routes, 110 route modules, 180 tables, Alembic 63, 155
+frontend JS, 449 test files, 29 feature tabs, 135 schema settings,
+63 agent tools, 20 artwork images / 68 variants, first-load
+452,049 B gzipped); Phase 17 is complete (plan annotation, local web
+extraction, everyday tools, UI round 10, reliability + perf; shape
+1,317 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155
+frontend JS, 455 test files, 65 agent tools, 46 step types, first-load
+452,367 B gzipped; milestone-verified 6,728 passed-equivalent / 0
+genuine / 112 skipped of 6,840 collected, reconciled in sections) and Phase 18 is complete (research-plan
+review, deeper structured extraction, everyday money/dates/text/
+colour/photo tools, automation/agent reliability, UI round 11,
+measured perf/stress; shape 1,323 `/api` routes, 111 route
+modules, 182 tables, Alembic 64, 155 frontend JS, 461 test files,
+65 agent tools, 46 step types, first-load 453,383 B gzipped;
+milestone-verified 6,794 passed-equivalent / 0 genuine / 112
+skipped of 6,906 collected, reconciled in sections) and Phase 19 is complete (chat Agent
+"Plan first" approval, office import fidelity, automation/agent
+reliability incl. database-enforced idempotency, UI round 12 honest
+feedback, measured perf/stress, everyday lists findable +
+export/import; shape 1,327 `/api` routes, 111 route modules, 182
+tables, Alembic 65, 155 frontend JS, 467 test files, 65 agent
+tools, 46 step types, first-load 453,988 B gzipped;
+milestone-verified 6,852 passed-equivalent / 0 genuine / 112
+skipped of 6,964 collected, reconciled in sections; smoke 155
+PASS, tabs 406 PASS) and Phase 20 is complete (LibreOffice
+ODT/ODS/ODP files open in Sangam, Word comments/endnotes kept,
+extraction keeps every post on listing pages, automation
+schedules fire on the right days, UI round 13, colour palettes
+and photo touches, spreadsheet slowness fixed; shape 1,327
+`/api` routes, 111 route modules, 182 tables, Alembic 65, 155
+frontend JS, 473 test files, 65 agent tools, 46 step types,
+first-load 454,520 B gzipped; milestone-verified 6,882
+passed-equivalent / 0 genuine / 112 skipped of 6,994 collected,
+reconciled in sections; smoke 155 PASS, tabs 406 PASS) and Phase 21 is complete (OpenDocument
+export both ways with inline formatting and speaker notes,
+long-document chunking made whole, Unicode keyword search,
+automation/approval duplicate-and-leak guards, UI round 14 calm
+loading, photo colours/rounded-fit, transcript tidy, measured
+perf/stress; shape 1,327 `/api` routes, 111 route modules, 182
+tables, Alembic 65, 155 frontend JS, 479 test files, 65 agent
+tools, 46 step types, first-load 454,891 B gzipped;
+milestone-verified 6,944 passed-equivalent / 0 genuine / 112
+skipped of 7,056 collected, reconciled in sections; smoke 155
+PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
+the owner's approval. Sangam runs from code (`python start.py`) — there is no
+packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
 announce a newer approved release. Sangam reads the value locally.
 
-**Appearance / themes:** four modes — Dark (Ink), Light (Paper), System (follows
-the OS), High contrast — plus font family (Sangam / system / serif), font size 11–20, density (comfortable /
-compact) and code theme, all in Settings → Appearance and applied live with no
+**Appearance / themes:** five modes — Light (Paper, default), Dark (Ink), System (follows
+the OS), High contrast, OLED black — plus font family (Sangam / system / serif), font size 11–20, density (comfortable /
+compact / roomy) and code theme, all in Settings → Appearance and applied live with no
 reload. Advanced users can override **41 theme tokens** (accent, surfaces, text,
 borders, semantic colours, code chrome, corner radii) in the visual **Theme Studio**
 (Settings → Appearance → Theme Studio): colour pickers with hex fields, radius
@@ -163,12 +269,12 @@ labelled reset ladder. The Studio has a dedicated **Accent** section — a free
 colour picker (hex/rgb input too) with Amber, Blue and Teal as one-click swatches;
 an overridden accent auto-derives its soft/on-accent pair with a
 WCAG AA contrast guard (`docs/extensions/CONTRACT.md`), and a saved theme also
-captures the accent preset active when it was saved. Density stays at two steps
-(a third Roomy step is a planned follow-up, not in this build) and there is no
-line-height choice yet.
+captures the accent preset active when it was saved. Density has three steps
+(compact / comfortable / roomy, applied app-wide); there is no line-height
+choice yet.
 
 **Tabs tip:** press `Ctrl+P` for the command palette. The pinned Chat tab is always
-open; use the "+" picker (or the sidebar) to open any feature as an independent tab.
+open; use the "+" picker or the command palette to open any feature as an independent tab (the sidebar itself stays minimal: New chat, Search, and your profile).
 
 ---
 
@@ -176,7 +282,7 @@ open; use the "+" picker (or the sidebar) to open any feature as an independent 
 
 | Format | Support |
 |---|:---:|
-| PDF, DOCX, XLSX, PPTX, CSV, TXT/Markdown, JSON, HTML/XML, source code | ✅ |
+| PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP, CSV, TXT/Markdown, JSON, HTML/XML, source code | ✅ |
 
 **RAG pipeline:** extracted → chunked → embedded → retrieved → only the useful parts
 of the document reach the model's context.
@@ -201,8 +307,10 @@ of the document reach the model's context.
 - Provider API keys encrypted at rest (Fernet, `MASTER_KEY`)
 - scrypt password hashing; HTTP-only cookies; CSRF protection
 - Login lockout; rate limiting; security headers
-- Opt-in LAN pairing: QR/code + mandatory host approval; per-device Bearer tokens
-  (SHA-256-hashed server-side), revocable, TLS by default
+- Opt-in LAN pairing (same Wi-Fi): QR/code + mandatory host approval; per-device
+  Bearer tokens (SHA-256-hashed server-side), revocable. TLS is optional —
+  the host can generate a self-signed certificate and turn on "require TLS"
+  (`LAN_REQUIRE_TLS`, off by default); it is not on by default
 - Local-first analytics, opt-in
 - Guarded execution: approvals, sandbox/worktree default for code runs, Docker
   isolation where available (honestly warned where not)
@@ -219,7 +327,7 @@ of the document reach the model's context.
 | Conversation | Share or export in Chat History | UTF-8 Markdown or version 1 Sangam JSON. JSON includes ordered messages, model identifiers, timestamps and attachment references. |
 | Message | More message actions, then Download Markdown | UTF-8 Markdown with the saved text. |
 | Project | Projects, then Export project | Versioned JSON. Version 1 includes project settings, plan and linked metadata. Use the source-text option for version 2, which includes supported source excerpts and document content. Import creates a new project. |
-| Saved artifact | Work → Artifacts, then Download | Markdown for documents, source text for code and flow diagrams, SVG for saved SVG diagrams and JSON for charts. The download uses the selected saved revision. |
+| Saved artifact | Work → Saved outputs, then Download | Documents export to PDF/Word/OpenDocument (.odt)/HTML/Markdown/text and more; spreadsheets to Excel or OpenDocument (.ods) (real formulas kept) or CSV; slides to positioned PowerPoint/OpenDocument (.odp)/PDF or a printable handout; posters to PNG/JPG/SVG; source text for code and flow diagrams, SVG for saved SVG diagrams, JSON for charts. The download uses the selected saved revision. |
 | Memories | Knowledge, then Export JSON | A JSON array of all visible saved memories. |
 | Preferences | Settings, then Export | `sangam-settings.json` is a UTF-8 JSON object keyed by preference name. Import previews differences and applies the reviewed values together. Provider keys and credentials are stored separately. |
 
@@ -266,7 +374,7 @@ how to review a difference and update the references.
 ## ⭐ Contributing
 
 Focused PRs welcome. Keep the vanilla-JS/no-build frontend, the modular-monolith
-backend, and the single-user, guardrails-first philosophy. Run the test suite before
+backend, and the local-first, guardrails-first philosophy. Run the test suite before
 submitting.
 
 ## 📄 License
@@ -277,7 +385,7 @@ MIT — see [`LICENSE`](LICENSE).
 
 <div align="center">
 
-### UniversalAI
+### Sangam
 
 **One app. Every model. Every task. Your tabs.**
 
