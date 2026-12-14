@@ -195,6 +195,7 @@ function refreshShortcutsModal() {
   });
 }
 function openShortcutsModal() {
+  if (releaseShortcutsTrap) return;
   refreshShortcutsModal();
   elements.shortcutsOverlay?.classList.remove('hidden');
   releaseShortcutsTrap = trapFocus(elements.shortcutsOverlay);

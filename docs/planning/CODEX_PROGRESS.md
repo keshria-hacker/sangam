@@ -7207,3 +7207,25 @@ P17–P22 auto/agent 76 passed; P10/P11/P13-stress/P7-10/phase3/
 task-controls/redaction 94 passed + 1 pin delta-verified; ruff new file clean, touched
 backend at base backlog count (216). Record:
 `docs/planning/phase23/P23-AUTO-AGENT.md`.
+## Phase 23 P23-UI16 (2026-12-14)
+
+Branch `phase23/ui`, base `cfbe1150`, not merged. UI round 16
+dialogs tell the truth: the shared focus trap listened on the
+dialog and only wrapped at its edges, so clicking plain dialog
+text dropped focus to `<body>` and Tab walked the page behind an
+aria-modal — now a document listener re-enters the dialog, newest
+trap only (confirm over skill import holds, then hands back);
+palette's trap copy fixed the same way. Search overlay (`/?q=`)
+gained trap + focus restore, empty query speaks and marks the
+field (was silent with stale results), failure offers Try again,
+stale replies guarded. Prompt variables: required in the
+accessible name, missing fields aria-invalid/describedby clearing
+on type. Skill import opens on the URL field not Close, empty/bad
+address validation speaks+marks+focuses, disabled Save draft
+states its 20-character reason, labels associated. Shortcuts
+modal re-open no longer stacks traps. New tests 5 failing-first;
+neighbours 48 + 19 passed (incl. first-load budget: 454,962 B gz
+< 455,000, funded by compacting the trap); modules 155/155, slop
+0 FAIL/1 WARN, ruff clean; Chromium probe 26/26 (internal, none
+sent). Counts 729/4/0; i18n held; flagged untouched; local only,
+no push. Record: `docs/planning/phase23/P23-UI16.md`.
