@@ -69,7 +69,7 @@ research, implementation checkpoints, test results, and current handoff.
 | **Research** | Deep-research jobs with cited reports (uncited claims are refused, 422), source graph, workspace packs, incremental code-memory refresh |
 | **Knowledge** | Typed memory plus entities/time windows, observation ledger with verbatim evidence, Markdown note store, hybrid retrieval (vector + BM25, corrective loop), unified graph with provenance |
 | **Projects** | Separate Chat defaults, memory, linked sources, reusable reply Documents, milestones and resume checkpoints. Version 2 snapshots carry saved source text and project plans. |
-| **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing); LibreOffice ODT/ODS/ODP files open and save both ways (ODS as an editable workbook; documents/slides export to ODT/ODP with formatting, formulas and speaker notes kept) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
+| **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing); LibreOffice ODT/ODS/ODP files open and save both ways (ODS as an editable workbook with charts, saved filter and print areas kept; documents/slides export to ODT/ODP with formatting, formulas, speaker notes and cropped pictures kept) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
 | **Workflows** | Plain-language automation builder: 47 steps in a grouped, searchable palette (46 engine step types plus the subgraph step) (try "sleep", "picture", "mail"), DAG canvas, `human_input` pause/resume, variable-pool validation, cycle detection, per-step retry with backoff, continue-on-error and rescue-path wires, run-history inspection + re-run from a step, 16 templates (start paused), credential-scrubbing export/import. Hand-building needs no AI; AI drafting never auto-activates |
 | **QA & Security** | Writing lint with deterministic rules, cassette-to-test, suite tags, JS rules; own-systems security runs behind hard scopes and per-run approval; platform health checks (read-only) |
 | **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, personal API tokens + TOTP 2FA, opt-in LAN/QR pairing with device tokens + revocation |
@@ -240,6 +240,16 @@ tables, Alembic 65, 155 frontend JS, 479 test files, 65 agent
 tools, 46 step types, first-load 454,891 B gzipped;
 milestone-verified 6,944 passed-equivalent / 0 genuine / 112
 skipped of 7,056 collected, reconciled in sections; smoke 155
+PASS, tabs 406 PASS) and Phase 22 is complete (ODS charts/
+filter/print areas and ODP picture crop both ways, safe
+resumable search-index refresh, multi-process automation run
+lease, UI round 15 slide/Create keyboard journeys, colour-vision
+check, subtitles, pattern tester, photo-details check, text
+watermark, measured perf/stress; shape 1,327 `/api` routes, 111
+route modules, 182 tables, Alembic 66, 155 frontend JS, 485 test
+files, 65 agent tools, 46 step types, first-load 454,972 B
+gzipped; milestone-verified 7,027 passed-equivalent / 0 genuine /
+112 skipped of 7,139 collected, reconciled in sections; smoke 155
 PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set

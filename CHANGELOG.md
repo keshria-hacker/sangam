@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Phase 23 P23-DOCS — docs accuracy audit (2026-12-14; base `cfbe1150`)
+
+- Docs-only sweep against the measured Phase 22 tree (1,327
+  routes, 111 modules, 182 tables, Alembic 66, 155 JS, 485 test
+  files, 135 schema settings, 65 agent tools, 46 step types,
+  20 artwork / 68 variants, 179 icons, 46 indexed skills,
+  first-load 454,972 B gz — each re-measured, not trusted):
+  README gains the missing Phase 22 shape/milestone line;
+  ARCHITECTURE §15 heading/TOC now name Phase 22, the test-tree
+  count is 485, Phase 21-close pointers move to Phase 22, and two
+  merge-duplicated paragraphs (startup imports, Alembic chain —
+  one stale copy each) are de-duplicated to the current text;
+  docs/* snapshot pointers refreshed to Phase 22 close (suite
+  7,027 passed-equivalent); notices/register adapted-code range
+  A1–A129 now runs through Phase 22 (A129 extended, no new row);
+  DESIGN.md records the UI round 15 keyboard journeys and
+  docs/DESIGN.md token line references were re-read exact.
+  Counts 729/4/0, i18n held, local only.
+
+### Phase 22 complete — OpenDocument whole, search index safe, lease, keyboard (2026-12-14)
+
+- ODS export/import carries charts, saved filter and print
+  areas, ODP keeps picture crop; search-index refresh is safe,
+  resumable and visible in Files; the same automation cannot run
+  twice across processes (durable lease, Alembic 66); slide
+  blocks and Create menus work fully by keyboard; colour-vision
+  check, subtitles, pattern tester, photo-details check and text
+  watermark work locally with no AI.
+- Milestone-verified: 7,027 passed-equivalent / 0 genuine /
+  112 skipped of 7,139 collected (24 reconciled sections +
+  integration 42/42; no single green full run claimed);
+  browser tabs 406 + smoke 155 PASS. Shape: 1,327 routes,
+  111 modules, 182 tables, Alembic 66, 155 frontend JS,
+  485 test files, 65 agent tools, 46 step types, first-load
+  454,972 B gzipped. Counts 729/4/0, local only.
+
 ### Phase 22 P22-OFFICE — ODS charts/filters/print areas, ODP crop (2026-12-14)
 
 - A spreadsheet saved as OpenDocument (.ods) now keeps its charts
