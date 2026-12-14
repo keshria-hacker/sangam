@@ -725,6 +725,7 @@ a{color:var(--accent);}
 .image-gallery{display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:var(--space-6);}
 .gallery-item{position:relative; border-radius:var(--radius-sm); overflow:hidden; border:1px solid var(--border-soft); aspect-ratio:1;}
 .gallery-item img{width:100%; height:100%; object-fit:cover; display:block;}
+.gallery-open{display:block; width:100%; height:100%; padding:0; border:0; background:none; cursor:pointer;}
 .gallery-item-actions{
   position:absolute; inset:auto 0 0 0; display:flex; gap:var(--space-3); justify-content:center;
   padding:var(--space-4); background:linear-gradient(transparent, rgba(0,0,0,.6));

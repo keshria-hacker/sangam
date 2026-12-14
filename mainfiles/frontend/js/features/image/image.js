@@ -79,10 +79,9 @@ function renderGallery(bodyEl, hostedGallery) {
   const totalImages = getGallery().length + hostedGallery.length;
   grid.innerHTML = g.map((img, i) => `
     <div class="gallery-item" data-idx="${i}">
-      <img ${/^[a-f0-9]{12}$/.test(img.id) ? '' : `src="${escapeHtml(img.url)}"`} alt="${escapeHtml(img.prompt || 'Generated image')}"
-        tabindex="0" role="button" aria-label="Open image: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}">
+      <button type="button" class="gallery-open" aria-label="Open image: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}"><img ${/^[a-f0-9]{12}$/.test(img.id) ? '' : `src="${escapeHtml(img.url)}"`} alt="${escapeHtml(img.prompt || 'Generated image')}"></button>
       <div class="gallery-item-actions">
-        ${/^[a-f0-9]{12}$/.test(img.id) ? `<button class="icon-btn" data-act="attach" title="Attach to main Chat" aria-label="Attach image to main Chat: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}"><i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i></button>` : ''}
+        ${/^[a-f0-9]{12}$/.test(img.id) ? `<button class="icon-btn" data-act="attach" title="Attach to main Chat" aria-label="Attach to main Chat: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}"><i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i></button>` : ''}
         <button class="icon-btn" data-act="download" title="Download" aria-label="Download image: ${escapeHtml((img.prompt || 'Generated image').slice(0, 80))}"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
       </div>
     </div>`).join('');
@@ -95,15 +94,10 @@ function renderGallery(bodyEl, hostedGallery) {
     const stored = /^[a-f0-9]{12}$/.test(img.id);
     if (stored) loadChatImage(el.querySelector('img'), img.id);
     // P3-36: clicking the image opens its recipe detail (Re-run / Vary).
-    el.querySelector('img')?.addEventListener('click', () => openImageDetail(bodyEl, img));
-    // P18-UI11: the image itself was click-only — keyboard users
-    // could not open the recipe detail at all.
-    el.querySelector('img')?.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        openImageDetail(bodyEl, img);
-      }
-    });
+    // P18-UI11: the image itself was click-only — a real button
+    // wrapping it gives keyboard users the recipe detail too
+    // (role=button on the img would hide its img role).
+    el.querySelector('.gallery-open')?.addEventListener('click', () => openImageDetail(bodyEl, img));
     el.querySelector('[data-act="attach"]')?.addEventListener('click', async () => {
       const { switchTab } = await import('../tabs/tabs.js');
       if (!el.isConnected) return;

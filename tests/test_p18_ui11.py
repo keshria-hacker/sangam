@@ -43,8 +43,8 @@ def test_focus_ring_and_forced_colours():
 
 def test_gallery_keyboard_and_named_actions():
     img = _read("js/features/image/image.js")
-    assert 'tabindex="0" role="button" aria-label="Open image:' in img
-    assert "event.key === 'Enter'" in img
+    assert 'class="gallery-open" aria-label="Open image:' in img  # real button; img role kept
+    assert "querySelector('.gallery-open')" in img  # native button: Enter/Space built in
     assert 'aria-label="Download image:' in img
     assert "Showing the newest ${g.length} of ${totalImages} images." in img
 

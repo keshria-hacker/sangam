@@ -5759,7 +5759,7 @@ def verify_devices_drafts(page, url):
     page.wait_for_function('deviceWrites.length === 1')
     assert page.evaluate('deviceWrites[0].body') == {'device_name': 'Draft phone'}
     expect(start).to_be_disabled()
-    expect(section.get_by_role('button', name='Revoke', exact=True)).to_be_disabled()
+    expect(section.get_by_role('button', name='Revoke device Existing phone', exact=True)).to_be_disabled()
     prompts = []
     # REF-9 (D-REF-20): workspace closes confirm through the styled
     # overlay, not a native dialog.
@@ -5793,13 +5793,13 @@ def verify_devices_drafts(page, url):
     expect(name).to_have_value('Newer phone draft')
     # SG-0384 (D-SN-2): single-device revoke now confirms in-app, like
     # revoke-all below — Escape sends nothing, confirming sends DELETE.
-    section.get_by_role('button', name='Revoke', exact=True).click()
+    section.get_by_role('button', name='Revoke device Existing phone', exact=True).click()
     single_confirm = page.get_by_role('dialog', name='Revoke this device?')
     expect(single_confirm.get_by_role('button', name='Cancel')).to_be_focused()
     page.keyboard.press('Escape')
     expect(single_confirm).to_have_count(0)
     assert page.evaluate('deviceWrites.length') == 2
-    section.get_by_role('button', name='Revoke', exact=True).click()
+    section.get_by_role('button', name='Revoke device Existing phone', exact=True).click()
     single_confirm.get_by_role('button', name='Revoke', exact=True).click()
     page.wait_for_function('deviceWrites.length === 3')
     general.click()
@@ -5905,7 +5905,7 @@ def verify_destructive_confirmations_sn(page, url):
             await renderDevicesSection(document.getElementById('sn-devices'));
         }''')
         section = page.locator('[data-devices-section]')
-        revoke = section.get_by_role('button', name='Revoke', exact=True)
+        revoke = section.get_by_role('button', name='Revoke device Existing phone', exact=True)
         expect(revoke).to_be_visible()
         revoke.click()
         confirm = page.get_by_role('dialog', name='Revoke this device?')

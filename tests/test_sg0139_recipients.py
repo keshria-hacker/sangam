@@ -137,7 +137,7 @@ def test_automation_chat_run_records_no_provider_call(tmp_path, monkeypatch):
     h = _auth(client)
     r = client.post("/api/automations", json={
         "name": "Chat auto", "trigger": "daily", "action": "chat",
-        "config": {}, "enabled": True,
+        "config": {"message": "Hello"}, "enabled": True,  # P18: empty message fails honestly
     }, headers=h)
     assert r.status_code == 201, r.text
     r = client.post(f"/api/automations/{r.json()['id']}/run", headers=h)

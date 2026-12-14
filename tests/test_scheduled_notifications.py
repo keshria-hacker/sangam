@@ -100,7 +100,7 @@ def _make_automation(client, h, action, name="sn auto", config=None):
 def test_automation_chat_run_records_notification_and_audit(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
-    auto_id = _make_automation(client, h, "chat")
+    auto_id = _make_automation(client, h, "chat", config={"message": "Hello"})  # P18: empty chat message is a recorded failure, not fake success
 
     r = client.post(f"/api/automations/{auto_id}/run", headers=h)
     assert r.status_code == 200, r.text
