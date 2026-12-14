@@ -181,7 +181,7 @@ def _pdf_tool_inner(operation, files, pages, angle, size_before):
 
 
 # ------------------------------------------------------- format / check
-def format_data(kind: str, action: str, text: str) -> dict:
+def format_data(kind: str, action: str, text: str) -> dict:  # noqa: PLR0911 — one return per kind/refusal
     """Tidy or check JSON/CSV/XML. Returns {ok, output|error, ...}."""
     kind = (kind or "").strip().lower()
     action = (action or "").strip().lower()
@@ -201,6 +201,14 @@ def format_data(kind: str, action: str, text: str) -> dict:
             return _format_xml(action, text)
     except EverydayError as exc:
         return {"ok": False, "error": str(exc)}
+    except RecursionError:
+        # Deeply nested input can parse yet exhaust the stack when
+        # pretty-printing (json indent / ET.indent) — same honest
+        # refusal as the parse-time guard, never a raised crash
+        # out of the {ok, error} contract (P21-STRESS).
+        return {"ok": False,
+                "error": "That document is nested too deeply for "
+                         "this tool. Flatten it and try again."}
     return {"ok": False,
             "error": "Choose JSON, CSV or XML."}
 
@@ -233,10 +241,15 @@ def _format_json(action: str, text: str) -> dict:
             raise EverydayError(
                 "To make CSV, the JSON must be a list of objects, "
                 'like [{"name": "Asha", "age": 30}].')
+        # First-seen field order, set-backed: a list scan here is
+        # quadratic in distinct keys (P21-STRESS: 8,000 keys in a
+        # 95 KB paste cost 0.6 s CPU; near the 2M-char cap it hangs).
         fields: list[str] = []
+        seen_fields: set[str] = set()
         for row in value:
             for key in row:
-                if key not in fields:
+                if key not in seen_fields:
+                    seen_fields.add(key)
                     fields.append(key)
         buf = io.StringIO()
         writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")

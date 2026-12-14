@@ -6835,3 +6835,23 @@ Shape: 1,327 routes, 111 modules, 182 tables, Alembic 65,
 first-load 454,520 B gz. Counts 729/4/0; i18n held; flagged
 untouched; local only, no push. Full record: RESUME.md
 Phase 20 COMPLETE section.
+
+## Phase 21 P21-PERF-STRESS (2026-12-14)
+
+Branch `phase21/perf`, base `fd52bdd6`, not merged. Cold start:
+`analyze_param` ran 4,312x (0.53 s CPU) for 3,011 distinct param
+definitions — cached in `field_adapter_cache` (identity-keyed
+FieldInfo/Depends defaults, failures uncached,
+`SANGAM_ANALYZE_CACHE=0` kill switch; import CPU median
+3.97 -> 3.86 s interleaved, OpenAPI byte-identical). Stress:
+everyday JSON->CSV field collection quadratic (8k keys
+0.60 -> 0.007 s CPU); feed category/attachment dedupe quadratic
++ entries built past the 100 cap (8k categories 0.46 -> 0.025 s;
+20k items 0.72 -> 0.077 s, honest total kept); deep JSON/XML
+pretty-print RecursionError now an honest {ok: False}; LAN cert
+key/cert pair written as tmp files + atomic renames (key 0o600
+from first byte, disk-full leaves old pair intact, OpenSSL
+fallback too). New tests 12 (7 failing-first); neighbours
+34 + 88 passed. Counts 729/4/0; i18n held; flagged untouched;
+local only, no push. Record:
+`docs/planning/phase21/P21-PERF-STRESS.md`.

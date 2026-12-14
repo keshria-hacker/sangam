@@ -1370,14 +1370,19 @@ def _entry(**fields) -> dict:
 
 def _feed_result(  # noqa: PLR0913 — one result shape for every feed kind
         url: str, title: str, description: str, entries: list,
-        language: str = "", *, kind: str = "feed") -> dict:
+        language: str = "", *, kind: str = "feed",
+        total_entries: int | None = None) -> dict:
+    # Callers build only the first MAX_FEED_ENTRIES entries and pass
+    # the true total (P21-STRESS: building every entry of a 20k-item
+    # feed just to discard all but 100); the warning stays exact.
     entries = [_entry(**e) for e in entries]
     if not entries:
         raise ExtractError("empty",
                            "That feed has no entries Sangam can read.")
     warnings = []
-    if len(entries) > MAX_FEED_ENTRIES:
-        warnings.append(f"The feed has {len(entries)} entries; only the "
+    total = len(entries) if total_entries is None else total_entries
+    if total > MAX_FEED_ENTRIES:
+        warnings.append(f"The feed has {total} entries; only the "
                         f"first {MAX_FEED_ENTRIES} are included.")
         entries = entries[:MAX_FEED_ENTRIES]
     lines = [f"# {title}"] if title else []
@@ -1431,8 +1436,12 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
         description = _child_text(root, "subtitle")
         language = root.attrib.get(
             "{http://www.w3.org/XML/1998/namespace}lang", "")
+        total = 0
         for entry in root:
             if _local(entry.tag) != "entry":
+                continue
+            total += 1
+            if len(entries) >= MAX_FEED_ENTRIES:
                 continue
             link = ""
             for child in entry:
@@ -1442,18 +1451,25 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
                         break
                     link = link or child.attrib["href"]
             author = ""
+            # Set-backed dedupe, capped at the kept counts: list
+            # scans here were quadratic in categories (P21-STRESS).
             categories, attachments = [], []
+            seen_categories: set[str] = set()
             for child in entry:
                 if _local(child.tag) == "author":
                     author = _child_text(child, "name")
                 elif _local(child.tag) == "category":
+                    if len(categories) >= 20:
+                        continue
                     term = (child.attrib.get("term")
                             or "".join(child.itertext())).strip()
-                    if term and term not in categories:
+                    if term and term not in seen_categories:
+                        seen_categories.add(term)
                         categories.append(term)
                 elif _local(child.tag) == "link" and \
                         child.attrib.get("rel") == "enclosure" and \
-                        child.attrib.get("href"):
+                        child.attrib.get("href") and \
+                        len(attachments) < 10:
                     attachments.append({
                         "url": urljoin(url, child.attrib["href"]),
                         "type": child.attrib.get("type", "")})
@@ -1471,33 +1487,42 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
                 "content": content,
                 "categories": categories[:20],
                 "attachments": attachments[:10]})
-        return _feed_result(url, title, description, entries, language)
+        return _feed_result(url, title, description, entries, language,
+                            total_entries=total)
     if root_kind in ("urlset", "sitemapindex"):
+        total = 0
         for node in root:
             if _local(node.tag) not in ("url", "sitemap"):
                 continue
             loc = _child_text(node, "loc")
             if loc:
-                entries.append({
-                    "title": loc, "url": urljoin(url, loc),
-                    "published": _child_text(node, "lastmod")})
-        return _feed_result(url, "Sitemap", "", entries, kind="sitemap")
+                total += 1
+                if len(entries) < MAX_FEED_ENTRIES:
+                    entries.append({
+                        "title": loc, "url": urljoin(url, loc),
+                        "published": _child_text(node, "lastmod")})
+        return _feed_result(url, "Sitemap", "", entries, kind="sitemap",
+                            total_entries=total)
     if root_kind == "opml":
         head = next((c for c in root if _local(c.tag) == "head"), None)
         title = _child_text(head, "title") if head is not None else ""
+        total = 0
         for node in root.iter():
             if _local(node.tag) != "outline":
                 continue
             feed_url = (node.attrib.get("xmlUrl")
                         or node.attrib.get("xmlurl") or "").strip()
             if feed_url:
-                entries.append({
-                    "title": (node.attrib.get("title")
-                              or node.attrib.get("text") or feed_url),
-                    "url": urljoin(url, feed_url),
-                    "summary": (node.attrib.get("htmlUrl") or "").strip()})
+                total += 1
+                if len(entries) < MAX_FEED_ENTRIES:
+                    entries.append({
+                        "title": (node.attrib.get("title")
+                                  or node.attrib.get("text") or feed_url),
+                        "url": urljoin(url, feed_url),
+                        "summary": (node.attrib.get("htmlUrl")
+                                    or "").strip()})
         return _feed_result(url, title or "Feed list", "", entries,
-                            kind="opml")
+                            kind="opml", total_entries=total)
     channel = next((c for c in root if _local(c.tag) == "channel"), None)
     if root_kind not in ("rss", "rdf") or channel is None and root_kind == "rss":
         raise ExtractError("unsupported_type",
@@ -1507,22 +1532,31 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
     description = _child_text(scope, "description")
     language = _child_text(scope, "language")
     items = [c for c in root.iter() if _local(c.tag) == "item"]
-    for item in items:
+    for item in items[:MAX_FEED_ENTRIES]:
         link = _child_text(item, "link")
         if not link:
             guid = _child_text(item, "guid")
             link = guid if guid.startswith(("http://", "https://")) else ""
+        # Set-backed dedupe capped at the kept counts (P21-STRESS:
+        # list scans were quadratic in categories/attachments).
         categories, attachments = [], []
+        seen_categories: set[str] = set()
+        seen_attachments: set[tuple[str, str]] = set()
         for child in item:
             if _local(child.tag) == "category":
+                if len(categories) >= 20:
+                    continue
                 term = "".join(child.itertext()).strip()
-                if term and term not in categories:
+                if term and term not in seen_categories:
+                    seen_categories.add(term)
                     categories.append(term)
             elif _local(child.tag) in ("enclosure", "content") and \
-                    child.attrib.get("url"):
+                    child.attrib.get("url") and len(attachments) < 10:
                 attachment = {"url": urljoin(url, child.attrib["url"]),
                               "type": child.attrib.get("type", "")}
-                if attachment not in attachments:
+                key = (attachment["url"], attachment["type"])
+                if key not in seen_attachments:
+                    seen_attachments.add(key)
                     attachments.append(attachment)
         summary = _strip_html_fragment(
             _child_text(item, "description", "summary"))[:2_000]
@@ -1538,7 +1572,8 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
             "content": content,
             "categories": categories[:20],
             "attachments": attachments[:10]})
-    return _feed_result(url, title, description, entries, language)
+    return _feed_result(url, title, description, entries, language,
+                        total_entries=len(items))
 
 
 def extract_feed(text: str, url: str) -> dict:
@@ -1553,6 +1588,27 @@ def extract_feed(text: str, url: str) -> dict:
         ) from None
 
 
+def _json_feed_lists(item: dict, url: str) -> tuple[list, list]:
+    """(categories, attachments) capped during collection, not
+    after building all (P21-STRESS); same filter/order as slicing
+    the fully-built lists to 20 / 10."""
+    attachments = []
+    for a in (item.get("attachments") or []):
+        if isinstance(a, dict) and a.get("url"):
+            attachments.append(
+                {"url": urljoin(url, str(a["url"])),
+                 "type": str(a.get("mime_type") or "")})
+            if len(attachments) >= 10:
+                break
+    categories = []
+    for t in (item.get("tags") or []):
+        if str(t).strip():
+            categories.append(str(t))
+            if len(categories) >= 20:
+                break
+    return categories, attachments
+
+
 def extract_json_document(text: str, url: str) -> dict:
     """JSON Feed -> entries; any other JSON -> structured data with
     a readable rendering. Invalid JSON is an honest error."""
@@ -1565,8 +1621,12 @@ def extract_json_document(text: str, url: str) -> dict:
             and ("version" in parsed or "feed_url" in parsed
                  or "home_page_url" in parsed):
         entries = []
+        total = 0
         for item in parsed["items"]:
             if not isinstance(item, dict):
+                continue
+            total += 1
+            if len(entries) >= MAX_FEED_ENTRIES:
                 continue
             authors = item.get("authors") or (
                 [item["author"]] if isinstance(item.get("author"), dict) else [])
@@ -1578,11 +1638,7 @@ def extract_json_document(text: str, url: str) -> dict:
                               str(item.get("content_html") or "")))
             content = " ".join(content.split())[:20_000]
             summary = " ".join(str(item.get("summary") or "").split())
-            attachments = [
-                {"url": urljoin(url, str(a["url"])),
-                 "type": str(a.get("mime_type") or "")}
-                for a in (item.get("attachments") or [])
-                if isinstance(a, dict) and a.get("url")][:10]
+            categories, attachments = _json_feed_lists(item, url)
             entries.append({
                 "title": str(item.get("title") or "Untitled"),
                 "url": (urljoin(url, str(item.get("url")
@@ -1594,12 +1650,12 @@ def extract_json_document(text: str, url: str) -> dict:
                 "author": author,
                 "summary": (summary or content)[:2_000],
                 "content": content,
-                "categories": [str(t) for t in (item.get("tags") or [])
-                               if str(t).strip()][:20],
+                "categories": categories,
                 "attachments": attachments})
         return _feed_result(url, str(parsed.get("title") or ""),
                             str(parsed.get("description") or ""), entries,
-                            str(parsed.get("language") or ""))
+                            str(parsed.get("language") or ""),
+                            total_entries=total)
     title = ""
     if isinstance(parsed, dict):
         title = str(parsed.get("title") or parsed.get("name") or "")

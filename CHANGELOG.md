@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 21 P21-PERF-STRESS — faster cold start, stress edges (2026-12-14)
+
+- Cold start a little faster again: repeated route-parameter
+  analysis is cached (import CPU median 3.97s → 3.86s measured
+  interleaved; `SANGAM_ANALYZE_CACHE=0` restores stock FastAPI),
+  with the API description byte-identical.
+- Two paste-a-huge-document freezes fixed: JSON→CSV with
+  thousands of distinct keys (0.60s → 0.01s) and feed reading
+  with thousands of categories (0.46s → 0.03s); big feeds no
+  longer build entries they will discard (20k items 0.72s →
+  0.08s), caps and warnings unchanged.
+- Deeply nested JSON/XML in the format tools now refuses
+  honestly instead of crashing; regenerating the LAN
+  certificate can no longer leave a mismatched key/cert pair
+  if the disk fills mid-write, and the private key is
+  owner-only from its first byte.
+- Counts 729/4/0, local only.
+
 ### Phase 20 complete — LibreOffice files, extraction depth, honest automation (2026-12-14)
 
 - LibreOffice files open in Sangam: ODT/ODS/ODP documents,
