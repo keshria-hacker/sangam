@@ -753,6 +753,36 @@ async def ensure_perf_indexes(conn: Any) -> None:
                 "ON email_messages (user_id, folder, seen)"))
     except Exception:
         pass
+    # P19-AUTO-AGENT: workflow idempotency / live-resume partial
+    # unique indexes (models.WorkflowRun.__table_args__) for
+    # databases created before they existed. Each is guarded in a
+    # savepoint: a legacy database that already holds duplicate
+    # eligible rows keeps starting (check-then-insert remains the
+    # fallback there) instead of failing startup on history it
+    # cannot rewrite.
+    for _ddl in (
+        "CREATE UNIQUE INDEX IF NOT EXISTS "
+        "ix_workflow_runs_idempotency_unique "
+        "ON workflow_runs (workflow_id, idempotency_key) "
+        "WHERE idempotency_key IS NOT NULL "
+        "AND idempotency_key <> '' "
+        "AND idempotency_key NOT LIKE 'sangam-resume-scope:%' "
+        "AND status IN ('pending', 'running', 'paused', "
+        "'awaiting_input', 'succeeded', 'succeeded_with_errors', "
+        "'failed')",
+        "CREATE UNIQUE INDEX IF NOT EXISTS "
+        "ix_workflow_runs_live_resume_unique "
+        "ON workflow_runs (replay_of) "
+        "WHERE replay_of IS NOT NULL "
+        "AND idempotency_key LIKE 'sangam-resume-scope:%' "
+        "AND status IN ('pending', 'running', 'paused', "
+        "'awaiting_input')",
+    ):
+        try:
+            async with conn.begin_nested():
+                await conn.execute(text(_ddl))
+        except Exception:
+            pass
     await _refresh_fts_settings_optin(conn)
     for key in _FTS_SPECS:
         await _ensure_one_fts(conn, key)

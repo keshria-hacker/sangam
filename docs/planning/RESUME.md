@@ -7663,3 +7663,45 @@ PDF tables not reconstructed; plan annotation chat-Agent deferred;
 cold start breadth-bound ~4s; compare route on event loop
 (bounded); MCP 8 MiB single-line cap. Next: Phase 19 dispatches
 automatically under non-stop mode.
+
+## Phase 19 P19-AUTO-AGENT (2026-12-14; branch `phase19/auto`, base `cf2ca44a`)
+
+Record: `docs/planning/phase19/P19-AUTO-AGENT.md`. Automation +
+agent-live reliability hunt, failing-first
+(`tests/test_p19_auto_agent.py`, 10 tests; 9 failed pre-fix, 1
+strengthened). The recorded workflow-idempotency check-then-insert
+leftover is closed: a partial unique index covers exactly the
+dedupe-eligible rows (finished/in-flight, non-empty key), excluding
+resume-scope keys (deliberately reused by every resume) and
+cancelled/interrupted rows (retry frees the key); both insert paths
+return the winner's run on a losing insert; existing databases get
+the indexes via guarded savepoints in `ensure_perf_indexes` (legacy
+duplicates keep starting, check-then-insert fallback); Alembic
+`p19auto1a2b3` mirrors. Also: reserved `sangam-resume-scope:`/`sched:`
+user keys refused (422); scheduler failure path finalised ANY
+running run of the workflow (concurrent manual run included) — now
+only this slot's key; one live resume per parent (double-click
+resume executed remaining steps twice; plain refusal + partial
+unique index on `replay_of`); chat approval gate honoured stored
+`allow_always` but ignored `deny_always` (asked anyway, Allow
+overrode the saved denial) and crashed on a malformed timeout env;
+planned executor collapsed duplicate/omitted call ids (now
+per-position synthetic ids, every call executes once) and
+`_active_tasks` keyed by call id (cancel could miss a task);
+`ok=False` handler results counted as success (duplicate create
+suppressed as deduplicated instead of retried); negative/boolean
+provider token counts accepted into cost accounting (now unknown).
+
+Email still has NO send tool; AI-drafted automations never
+auto-activate; delete/publish/spend approvals unchanged. No new
+routes/tools/tables (2 partial indexes + Alembic mirror). Counts
+729/4/0; i18n held; flagged untouched; local only, no push.
+Evidence: new file 10 passed; neighbours P10–P18 auto/agent +
+permission matrix 92 passed with 13 scratch-disk failures proven
+standalone (33 passed); alembic chain + P9/P10 agent-live +
+guardrails 130 passed; ruff new files clean, touched files 283 vs
+285 at base. Leftovers: legacy DBs with pre-existing duplicate
+eligible keys keep the check-then-insert fallback; live legs
+unexercised (no keys/devices); sync-handler thread timeout may
+still apply its effect after reporting timeout (mutating tools
+never retried).

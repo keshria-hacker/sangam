@@ -6532,3 +6532,22 @@ passed-equivalent / 0 genuine / 112 skipped. Smoke 155, tabs 406,
 arch/slop/modules/icons/skills gates clean. Counts 729/4/0;
 i18n held; flagged untouched; local only, no push. Full record:
 RESUME.md Phase 18 section.
+
+## Phase 19 P19-AUTO-AGENT (2026-12-14; branch `phase19/auto`, base `cf2ca44a`)
+
+Reliability hunt, failing-first (10 new tests). Workflow
+idempotency check-then-insert leftover closed with a partial
+unique index over dedupe-eligible rows only (resume-scope reuse
+and retry-after-cancel preserved; losing insert returns winner;
+guarded startup creation for legacy DBs; Alembic `p19auto1a2b3`).
+Reserved user idempotency prefixes refused. Scheduler failure no
+longer finalises an unrelated running run. One live resume per
+parent (refusal + partial index). Chat gate honours stored
+`deny_always`; bad timeout env safe. Planned executor executes
+duplicate/omitted call ids once each; `ok=False` is an error;
+negative/boolean usage counts rejected. Email still has NO send
+tool. Counts 729/4/0; i18n held; flagged untouched; local only.
+Evidence: new 10 passed; neighbours 92 + 33 standalone (disk-full
+artifacts); alembic/agent-live/guardrails 130 passed; ruff
+283 vs 285 base. Full record:
+`docs/planning/phase19/P19-AUTO-AGENT.md`.

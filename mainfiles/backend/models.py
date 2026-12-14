@@ -5,7 +5,7 @@ in schemas.py; keep persistence and validation concerns separate.
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, and_, false, func, or_, select, true
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, and_, false, func, or_, select, text, true
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -1145,6 +1145,50 @@ class WorkflowRun(Base):
     """
 
     __tablename__ = "workflow_runs"
+
+    # P19-AUTO-AGENT: idempotency is enforced, not just checked.
+    # The partial unique index covers exactly the dedupe-eligible
+    # rows (finished or in-flight, carrying a real key), so two
+    # concurrent requests with one key cannot both insert — the
+    # loser returns the winner's run. Deliberately excluded:
+    # resume-scope keys (every resume of one logical run reuses the
+    # inherited scope) and cancelled/interrupted rows (a retry after
+    # those is a genuine new attempt and frees the key). The second
+    # index allows one live resume per parent run, so a double-click
+    # resume cannot execute the remaining steps twice; a settled
+    # (failed/succeeded/cancelled) resume frees the parent again.
+    __table_args__ = (
+        Index(
+            "ix_workflow_runs_idempotency_unique",
+            "workflow_id", "idempotency_key", unique=True,
+            sqlite_where=text(
+                "idempotency_key IS NOT NULL "
+                "AND idempotency_key <> '' "
+                "AND idempotency_key NOT LIKE 'sangam-resume-scope:%' "
+                "AND status IN ('pending', 'running', 'paused', "
+                "'awaiting_input', 'succeeded', "
+                "'succeeded_with_errors', 'failed')"),
+            postgresql_where=text(
+                "idempotency_key IS NOT NULL "
+                "AND idempotency_key <> '' "
+                "AND idempotency_key NOT LIKE 'sangam-resume-scope:%' "
+                "AND status IN ('pending', 'running', 'paused', "
+                "'awaiting_input', 'succeeded', "
+                "'succeeded_with_errors', 'failed')")),
+        Index(
+            "ix_workflow_runs_live_resume_unique",
+            "replay_of", unique=True,
+            sqlite_where=text(
+                "replay_of IS NOT NULL "
+                "AND idempotency_key LIKE 'sangam-resume-scope:%' "
+                "AND status IN ('pending', 'running', 'paused', "
+                "'awaiting_input')"),
+            postgresql_where=text(
+                "replay_of IS NOT NULL "
+                "AND idempotency_key LIKE 'sangam-resume-scope:%' "
+                "AND status IN ('pending', 'running', 'paused', "
+                "'awaiting_input')")),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     workflow_id: Mapped[str] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"), index=True)

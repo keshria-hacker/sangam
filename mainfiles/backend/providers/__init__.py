@@ -583,8 +583,14 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
     try:
         from backend.permission_policy import load_tool_choice
 
-        if await load_tool_choice(db, user_id, tool_call.name) == "allow_always":
+        choice = await load_tool_choice(db, user_id, tool_call.name)
+        if choice == "allow_always":
             return True
+        if choice == "deny_always":
+            # P19-AUTO-AGENT: a saved denial is a denial. Asking
+            # anyway let one Allow click override the user's stored
+            # "never" for a delete/publish/spend tool.
+            return False
     except Exception:  # noqa: BLE001 — no stored choice readable: ask
         pass
     import os
@@ -599,7 +605,16 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
         publish_run_event(user_id, "approvals_changed", approval_id=item.id)
     except Exception:  # noqa: BLE001 — strip poll is the fallback
         pass
-    timeout = float(os.environ.get("SANGAM_CHAT_APPROVAL_TIMEOUT_S", "120"))
+    try:
+        timeout = float(
+            os.environ.get("SANGAM_CHAT_APPROVAL_TIMEOUT_S", "120"))
+    except (TypeError, ValueError):
+        timeout = 120.0
+    import math
+
+    if not math.isfinite(timeout) or timeout <= 0:
+        timeout = 120.0
+    timeout = min(timeout, 3600.0)
     waited = 0.0
     while waited < timeout:
         current = CHANNEL.get(item.id)
