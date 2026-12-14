@@ -56,6 +56,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .browser_agent import consequential_action, redact_actions
+from .json_store import atomic_write_text
 
 RECORDING_VERSION = 1
 RECORDING_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -413,8 +414,7 @@ def save_recording(recording: dict,
     validate_recording(recording)
     path = recording_path(recording["name"], store_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(recording, indent=2, sort_keys=True),
-                    encoding="utf-8")
+    atomic_write_text(path, json.dumps(recording, indent=2, sort_keys=True))
     return path
 
 

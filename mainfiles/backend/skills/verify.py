@@ -44,6 +44,8 @@ from pathlib import Path
 
 import yaml
 
+from backend.json_store import atomic_write_text
+
 from .checklist import MIN_CHECKLIST_ITEMS, parse_validation_checklist
 from .packs import PACKS_LOCK_FILE, PACKS_ROOT, SKILLS_CONFIG_ROOT
 
@@ -173,7 +175,7 @@ def read_lock() -> dict:
 
 def _write_lock(data: dict) -> None:
     LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    LOCK_FILE.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+    atomic_write_text(LOCK_FILE, json.dumps(data, indent=2, sort_keys=True))
 
 
 def read_packs_lock() -> dict:
@@ -186,7 +188,7 @@ def read_packs_lock() -> dict:
 
 def _write_packs_lock(data: dict) -> None:
     PACKS_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    PACKS_LOCK_FILE.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+    atomic_write_text(PACKS_LOCK_FILE, json.dumps(data, indent=2, sort_keys=True))
 
 
 def pin_pack(pack: str, version: str | None) -> dict:

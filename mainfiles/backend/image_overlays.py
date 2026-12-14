@@ -40,6 +40,7 @@ import uuid
 from pathlib import Path
 
 from .diagrams import DEFAULT_ACCENT
+from .json_store import atomic_write_text
 
 # SketchVLM-style defaults, adapted: target 50 cells per side, but no
 # cell smaller than 20px (the grid must stay legible on small images).
@@ -408,25 +409,25 @@ def load_overlay_doc(media_dir: Path, media_id: str) -> dict | None:
     path = overlay_path(media_dir, media_id)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) and data.get("media_id") == media_id else None
 
 
 def save_overlay_doc(media_dir: Path, doc: dict) -> None:
     path = overlay_path(media_dir, doc["media_id"])
-    path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    atomic_write_text(path, json.dumps(doc, indent=2))
 
 
 def load_session_doc(media_dir: Path, media_id: str, session_id: str) -> dict | None:
     try:
         data = json.loads(session_path(media_dir, media_id, session_id).read_text(encoding="utf-8"))
-    except (OSError, ValueError, OverlayError):
+    except (OSError, ValueError, RecursionError, OverlayError):
         return None
     return data if isinstance(data, dict) and data.get("session_id") == session_id else None
 
 
 def save_session_doc(media_dir: Path, session: dict) -> None:
-    session_path(media_dir, session["media_id"], session["session_id"]).write_text(
-        json.dumps(session, indent=2), encoding="utf-8"
-    )
+    atomic_write_text(
+        session_path(media_dir, session["media_id"], session["session_id"]),
+        json.dumps(session, indent=2))

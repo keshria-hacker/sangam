@@ -100,7 +100,7 @@ def write_memory_note(
         f"---\ntype: {kind}\ntitle: {title.strip() or 'Untitled'}\n"
         f"created: {day}\nsource: {source}\n---\n\n{text.strip()}\n"
     )
-    path.write_text(content, encoding="utf-8")
+    atomic_write_text(path, content)
     return {"path": str(path), "filename": path.name, "type": kind,
             "title": title.strip() or "Untitled",
             "redacted": scan["action"] == "redact",

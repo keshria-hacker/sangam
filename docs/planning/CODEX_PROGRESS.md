@@ -6777,3 +6777,19 @@ neighbours P18+P15 20 passed, P17+schemas+P16-media+voice 35
 passed; frontend 155/155; slop 0/1; check-arch 0; ruff at base.
 Counts 729/4/0, i18n held, flagged untouched (voice cloning not
 built), local only, no push, coordinator merges.
+## Phase 20 P20-PERF-STRESS (2026-12-14)
+
+Branch `phase20/perf`, base `2acee703`, not merged. Spreadsheet
+range aggregates were quadratic (1,000x `=SUM(A1:A5000)` 15.2 s
+CPU; running-total column same shape, JS mirror too) — evaluator
+range/aggregate caches + single-line prefix aggregates, exact
+float/error/cycle semantics, after 0.07 s / 0.16 s CPU. Cold
+start: shared-dependency analysis cached in field_adapter_cache
+(1,998 repeat `get_dependant` calls -> 269 definitions; import
+CPU median 4.26 -> 4.11 s interleaved, OpenAPI byte-identical).
+Remaining P19 atomic overwrites wired (instincts, overlays,
+replay, skill audit/verify/package/versioning, learnings/notes);
+wrong-shape instincts store degrades instead of crashing. New
+tests 14 failing-first; neighbours 118 + 152 passed. Counts
+729/4/0; i18n held; flagged untouched; local only, no push.
+Record: `docs/planning/phase20/P20-PERF-STRESS.md`.

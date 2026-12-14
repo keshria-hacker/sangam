@@ -414,6 +414,108 @@ class Evaluator {
     this.byName = new Map(wb.sheets.map((s, i) => [s.name.toLowerCase(), i]));
     this.cache = new Map();
     this.visiting = new Set();
+    // P20-PERF, mirroring backend/spreadsheet.py: range results,
+    // single-range aggregates and single-line prefix aggregates, so
+    // repeated/running-total range formulas are not quadratic in
+    // formula-cells x range-size. Evaluator-scoped (one
+    // evaluateWorkbook call); cached range lists are read-only.
+    this.rangeCache = new Map();
+    this.aggCache = new Map();
+    this.prefixCache = new Map();
+  }
+  rangeBounds(node, sheetIdx) {
+    const idx = this.sheetIndex(node.sheet, sheetIdx);
+    const a = parseRef(node.a); const b = parseRef(node.b);
+    const r1 = Math.min(a.row, b.row); const r2 = Math.max(a.row, b.row);
+    const c1 = Math.min(a.col, b.col); const c2 = Math.max(a.col, b.col);
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) throw new CellError('#VALUE!');
+    return { idx, r1, c1, r2, c2 };
+  }
+  linePrefix(idx, fixed, start, end, isCol) {
+    // Prefix aggregates over one column/row from `start`, extended
+    // only as far as asked, in plain-walk order (identical error
+    // and float-summation semantics; see the Python twin).
+    const key = `${idx}:${isCol ? 'c' : 'r'}:${fixed}:${start}`;
+    let state = this.prefixCache.get(key);
+    if (!state) {
+      state = { builtTo: start - 1, sums: [], counts: [], nonempties: [],
+        mins: [], maxs: [], error: null };
+      this.prefixCache.set(key, state);
+    }
+    if (state.error && end >= state.error.pos) throw state.error.err;
+    while (state.builtTo < end && !state.error) {
+      const pos = state.builtTo + 1;
+      let value;
+      try {
+        value = this.cellValue(idx, isCol ? makeRef(pos, fixed) : makeRef(fixed, pos));
+      } catch (err) {
+        if (err instanceof CellError) { state.error = { pos, err }; break; }
+        throw err;
+      }
+      const numeric = typeof value === 'number';
+      const last = (arr, dflt) => (arr.length ? arr[arr.length - 1] : dflt);
+      state.sums.push(last(state.sums, 0) + (numeric ? value : 0));
+      state.counts.push(last(state.counts, 0) + (numeric ? 1 : 0));
+      state.nonempties.push(last(state.nonempties, 0)
+        + (value !== null && value !== '' ? 1 : 0));
+      const prevMin = last(state.mins, null);
+      const prevMax = last(state.maxs, null);
+      state.mins.push(numeric && (prevMin === null || value < prevMin) ? value : prevMin);
+      state.maxs.push(numeric && (prevMax === null || value > prevMax) ? value : prevMax);
+      state.builtTo = pos;
+    }
+    if (state.error && end >= state.error.pos) throw state.error.err;
+    return { state, i: end - start };
+  }
+  rangeAggregate(name, node, sheetIdx) {
+    const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
+    if (['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'COUNTA'].includes(name)
+        && (c1 === c2 || r1 === r2)) {
+      const { state, i } = c1 === c2
+        ? this.linePrefix(idx, c1, r1, r2, true)
+        : this.linePrefix(idx, r1, c1, c2, false);
+      if (name === 'SUM') return guard(state.sums[i]);
+      if (name === 'COUNT') return state.counts[i];
+      if (name === 'COUNTA') return state.nonempties[i];
+      if (!state.counts[i]) throw new CellError(name === 'AVERAGE' ? '#DIV/0!' : '#VALUE!');
+      if (name === 'AVERAGE') return guard(state.sums[i] / state.counts[i]);
+      return name === 'MIN' ? state.mins[i] : state.maxs[i];
+    }
+    const key = `${name}:${idx}:${r1}:${c1}:${r2}:${c2}`;
+    if (this.aggCache.has(key)) {
+      const cached = this.aggCache.get(key);
+      if (cached instanceof CellError) throw cached;
+      return cached;
+    }
+    try {
+      const values = this.node(node, sheetIdx);
+      let result;
+      if (name === 'COUNTA') {
+        result = values.filter((v) => v !== null && v !== '').length;
+      } else if (name === 'AND' || name === 'OR') {
+        const vals = values.filter((v) => v !== null).map(toBool);
+        if (!vals.length) throw new CellError('#VALUE!');
+        result = name === 'AND' ? vals.every(Boolean) : vals.some(Boolean);
+      } else if (name === 'CONCAT') {
+        result = guard(values.map(valueToText).join(''));
+      } else {
+        const nums = values.filter((v) => typeof v === 'number');
+        if (name === 'SUM') result = guard(nums.reduce((a, b) => a + b, 0));
+        else if (name === 'COUNT') result = nums.length;
+        else if (!nums.length) {
+          throw new CellError(name === 'AVERAGE' ? '#DIV/0!' : '#VALUE!');
+        } else if (name === 'AVERAGE') {
+          result = guard(nums.reduce((a, b) => a + b, 0) / nums.length);
+        } else {
+          result = name === 'MIN' ? Math.min(...nums) : Math.max(...nums);
+        }
+      }
+      this.aggCache.set(key, result);
+      return result;
+    } catch (err) {
+      if (err instanceof CellError) this.aggCache.set(key, err);
+      throw err;
+    }
   }
   sheetIndex(name, current) {
     if (name === null) return current;
@@ -468,15 +570,16 @@ class Evaluator {
       case 'num': case 'str': case 'bool': return guard(node.v);
       case 'ref': return this.cellValue(this.sheetIndex(node.sheet, sheetIdx), node.ref);
       case 'range': {
-        const idx = this.sheetIndex(node.sheet, sheetIdx);
-        const a = parseRef(node.a); const b = parseRef(node.b);
-        const r1 = Math.min(a.row, b.row); const r2 = Math.max(a.row, b.row);
-        const c1 = Math.min(a.col, b.col); const c2 = Math.max(a.col, b.col);
-        if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) throw new CellError('#VALUE!');
+        const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
+        const key = `${idx}:${r1}:${c1}:${r2}:${c2}`;
+        const cached = this.rangeCache.get(key);
+        if (cached) return cached;
+        // Successes only, as in the Python twin.
         const out = [];
         for (let r = r1; r <= r2; r += 1) {
           for (let c = c1; c <= c2; c += 1) out.push(this.cellValue(idx, makeRef(r, c)));
         }
+        this.rangeCache.set(key, out);
         return out;
       }
       case 'unary': {
@@ -561,6 +664,10 @@ class Evaluator {
         if (err instanceof CellError) return scalar(1);
         throw err;
       }
+    }
+    if (['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'COUNTA', 'AND', 'OR', 'CONCAT']
+        .includes(name) && args.length === 1 && args[0].k === 'range') {
+      return this.rangeAggregate(name, args[0], sheetIdx);
     }
     if (['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'COUNTA'].includes(name)) {
       if (name === 'COUNTA') {

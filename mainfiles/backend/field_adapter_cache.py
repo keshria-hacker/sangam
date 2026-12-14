@@ -34,10 +34,32 @@ returns ``False`` and construction behaves exactly as stock FastAPI.
 Any field whose definition cannot be frozen into a hashable key
 (unhashable default, exotic metadata) also falls back to the stock
 path for that field only.
+
+P20-PERF adds a third cache on the same surface: shared-dependency
+analysis (``get_dependant``). Profile (base ``2acee703``): importing
+``backend.main`` re-analysed the shared auth dependency and every
+other shared dependency once per route — 1,998 repeat calls for 269
+distinct (callable, name, scopes, use_cache, scope, path-param
+names) definitions. A sub-dependant is a pure function of exactly
+those inputs (the path itself only matters through its param names,
+which decide path-vs-query classification for the dependency and,
+transitively, its nested dependencies — hence the full name set in
+the key, not just the direct params). Hits return a shallow copy
+with ``path`` corrected to the current route, because
+``solve_dependencies`` reads ``sub_dependant.path`` when rebuilding
+an overridden dependency; the shared param/dependency lists are
+read-only after construction in FastAPI (the one mutation site,
+parameterless-dependency insertion, targets the top-level endpoint
+dependant, which is never cached: ``name is None`` with
+``scope="function"``). Interleaved A/B on the shared VM: import CPU
+median 4.26 s -> 4.11 s (dep2 lower in every pair), RSS unchanged,
+OpenAPI document byte-identical (sha256 prefix ``8cc34f2d`` both
+ways, 2,330 paths).
 """
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 from typing import Any
@@ -53,6 +75,7 @@ _MAX_ENTRIES = 8192
 _installed = False
 _adapter_cache: dict[Any, Any] = {}
 _signature_cache: dict[Any, Any] = {}
+_dependant_cache: dict[Any, Any] = {}
 
 
 def _freeze(value: Any) -> Any:
@@ -79,10 +102,11 @@ def cache_stats() -> dict[str, int]:
     return {
         "adapters": len(_adapter_cache),
         "signatures": len(_signature_cache),
+        "dependants": len(_dependant_cache),
     }
 
 
-def install_field_caches() -> bool:
+def install_field_caches() -> bool:  # noqa: PLR0915 — one guarded install, read top-down
     """Install both caches; idempotent.
 
     Returns True when the caches are active, False when the FastAPI
@@ -100,12 +124,19 @@ def install_field_caches() -> bool:
         return False
     try:
         import fastapi.dependencies.utils as dep_utils  # noqa: PLC0415
+        from fastapi import routing  # noqa: PLC0415
         from fastapi._compat import v2 as compat_v2  # noqa: PLC0415
 
         model_field = compat_v2.ModelField
         original_post_init = model_field.__post_init__
         asdict = compat_v2.asdict
         original_signature = dep_utils.get_typed_signature
+        original_dependant = dep_utils.get_dependant
+        get_path_param_names = dep_utils.get_path_param_names
+        # routing imported get_dependant by name; both bindings must
+        # be the same function or the cache would miss route builds.
+        if routing.get_dependant is not original_dependant:
+            raise AttributeError("fastapi.routing.get_dependant diverged")  # noqa: TRY301 — probe failure degrades to stock
         # Probe the attributes the wrappers rely on before patching
         # anything, so a renamed internal degrades to stock FastAPI
         # instead of breaking route registration.
@@ -153,8 +184,54 @@ def install_field_caches() -> bool:
         except TypeError:
             return original_signature(call)
 
+    def cached_dependant(*, path: Any, call: Any, name: Any = None,  # noqa: PLR0913 — mirrors FastAPI's signature
+                         own_oauth_scopes: Any = None,
+                         parent_oauth_scopes: Any = None,
+                         use_cache: Any = True, scope: Any = None) -> Any:
+        # The top-level endpoint dependant (name None, scope
+        # "function") is never cached: FastAPI inserts parameterless
+        # dependencies into its list after construction.
+        if name is None and scope == "function":
+            return original_dependant(
+                path=path, call=call, name=name,
+                own_oauth_scopes=own_oauth_scopes,
+                parent_oauth_scopes=parent_oauth_scopes,
+                use_cache=use_cache, scope=scope)
+        try:
+            key = (
+                call, name, tuple(own_oauth_scopes or ()),
+                tuple(parent_oauth_scopes or ()), use_cache, scope,
+                frozenset(get_path_param_names(path)),
+            )
+            hash(key)
+        except Exception:  # noqa: BLE001 — unhashable: stock path
+            return original_dependant(
+                path=path, call=call, name=name,
+                own_oauth_scopes=own_oauth_scopes,
+                parent_oauth_scopes=parent_oauth_scopes,
+                use_cache=use_cache, scope=scope)
+        cached = _dependant_cache.get(key)
+        if cached is not None:
+            # Shallow copy with this route's path: solve_dependencies
+            # rebuilds overridden dependencies from sub_dependant.path,
+            # and the shared lists are read-only after construction.
+            dependant = copy.copy(cached)
+            dependant.path = path
+            return dependant
+        dependant = original_dependant(
+            path=path, call=call, name=name,
+            own_oauth_scopes=own_oauth_scopes,
+            parent_oauth_scopes=parent_oauth_scopes,
+            use_cache=use_cache, scope=scope)
+        if len(_dependant_cache) >= _MAX_ENTRIES:
+            _dependant_cache.clear()
+        _dependant_cache[key] = copy.copy(dependant)
+        return dependant
+
     model_field.__post_init__ = cached_post_init  # noqa: SLF001
     dep_utils.get_typed_signature = cached_signature
+    dep_utils.get_dependant = cached_dependant
+    routing.get_dependant = cached_dependant
     _installed = True
     return True
 
