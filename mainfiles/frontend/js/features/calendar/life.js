@@ -58,7 +58,7 @@ export async function renderLifeSection(container) {
     </form>
     <form data-life-convert class="calendar-io">
       <input type="number" name="value" placeholder="Value" aria-label="Value" step="any" required>
-      <input type="text" name="from_unit" placeholder="From (km, kg, c…)" aria-label="From unit" required maxlength="8">
+      <input type="text" name="from_unit" placeholder="From (km, acre, gb, cup…)" aria-label="From unit" required maxlength="8">
       <input type="text" name="to_unit" placeholder="To (mi, lb, f…)" aria-label="To unit" required maxlength="8">
       <button type="submit" class="btn-secondary btn-sm">Convert</button>
       <span data-life-convert-out role="status"></span>
@@ -307,6 +307,93 @@ export function renderEverydaySection(container) {
     </form>
     <div data-ev-habits><p class="settings-hint">Loading…</p></div>
 
+
+    <h5>Loan &amp; money maths</h5>
+    <form data-ev-money class="calendar-io">
+      <select name="money_action" aria-label="Money job">
+        <option value="loan">Loan monthly payment (EMI)</option>
+        <option value="interest">Interest on savings</option>
+        <option value="gst_add">Add GST / tax</option>
+        <option value="gst_remove">Remove GST / tax</option>
+        <option value="discount">Discount</option>
+        <option value="currency">Currency at a rate you enter</option>
+      </select>
+      <input type="number" name="amount" placeholder="Amount" aria-label="Amount" step="any" required>
+      <input type="number" name="rate_percent" placeholder="Rate % a year" aria-label="Rate percent" step="any">
+      <input type="number" name="months" placeholder="Months (loan)" aria-label="Months" step="1">
+      <input type="number" name="rate" placeholder="Exchange rate (currency)" aria-label="Exchange rate" step="any">
+      <button type="submit" class="btn-secondary btn-sm">Work it out</button>
+      <span data-ev-money-out role="status"></span>
+    </form>
+    <p class="settings-hint">Currency uses only the rate you enter — Sangam
+      has no live rate feed and will not invent one.</p>
+
+    <h5>Dates &amp; age</h5>
+    <form data-ev-dates class="calendar-io">
+      <select name="date_action" aria-label="Date job">
+        <option value="between">Days between / age</option>
+        <option value="add">Add days to a date</option>
+      </select>
+      <input type="date" name="start" aria-label="Start date" required>
+      <input type="date" name="end" aria-label="End date">
+      <input type="number" name="days" placeholder="Days to add" aria-label="Days to add" step="1">
+      <button type="submit" class="btn-secondary btn-sm">Work it out</button>
+      <span data-ev-dates-out role="status"></span>
+    </form>
+
+    <h5>Text tools</h5>
+    <form data-ev-text>
+      <div class="calendar-io">
+        <select name="text_action" aria-label="Text job">
+          <option value="count">Count words</option>
+          <option value="case">Change case</option>
+          <option value="lines">Tidy lines</option>
+          <option value="slug">Make a link name</option>
+          <option value="markdown_table">Make a table (from commas)</option>
+        </select>
+        <select name="mode" aria-label="How">
+          <option value="title">Title Case</option>
+          <option value="upper">UPPER</option>
+          <option value="lower">lower</option>
+          <option value="sentence">Sentence case</option>
+          <option value="sort_unique">Sort lines, remove repeats</option>
+          <option value="sort">Sort lines</option>
+          <option value="unique">Remove repeated lines</option>
+          <option value="remove_blank">Remove blank lines</option>
+        </select>
+        <button type="submit" class="btn-secondary btn-sm">Go</button>
+        <span data-ev-text-out role="status"></span>
+      </div>
+      <textarea name="text" rows="4" aria-label="Your text"
+        placeholder="Paste text here"></textarea>
+      <textarea data-ev-text-result rows="4" readonly aria-label="Text result"
+        placeholder="Result appears here"></textarea>
+    </form>
+
+    <h5>Colour checker</h5>
+    <form data-ev-colour class="calendar-io">
+      <input type="color" name="picker" value="#b45309" aria-label="Pick a colour">
+      <input type="text" name="colour" placeholder="#b45309" aria-label="Colour" maxlength="40">
+      <input type="text" name="background" placeholder="On background #ffffff" aria-label="Background colour" maxlength="40">
+      <button type="submit" class="btn-secondary btn-sm">Check colour</button>
+      <span data-ev-colour-out role="status"></span>
+    </form>
+
+    <h5>Photo shrinker</h5>
+    <form data-ev-image class="calendar-io">
+      <input type="file" name="file" accept="image/*" aria-label="Photo" required>
+      <select name="format" aria-label="Save as">
+        <option value="jpg">JPG</option><option value="png">PNG</option>
+        <option value="webp">WebP</option>
+      </select>
+      <input type="number" name="max_width" placeholder="Max width px" aria-label="Maximum width" step="1">
+      <input type="number" name="target_kb" placeholder="Under KB (forms)" aria-label="Target size in KB" step="1">
+      <button type="submit" class="btn-primary btn-sm">Shrink &amp; download</button>
+      <span data-ev-image-out role="status"></span>
+    </form>
+    <p class="settings-hint">For form uploads that ask for a small photo.
+      Location and camera details are removed; the photo is not stored.</p>
+
     <h5>Focus timer</h5>
     <div class="calendar-io" data-ev-focus>
       <select data-ev-focus-minutes aria-label="Focus minutes">
@@ -500,6 +587,103 @@ export function renderEverydaySection(container) {
     } catch (err) { fail(err); }
   });
   loadHabits();
+
+
+  // ---- P18: money / dates / text / colour / photo (stateless)
+  $('[data-ev-money]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const out = $('[data-ev-money-out]');
+    try {
+      const data = await apiPost('/everyday/money', {
+        action: form.get('money_action'),
+        amount: Number(form.get('amount') || 0),
+        rate_percent: Number(form.get('rate_percent') || 0),
+        months: Number(form.get('months') || 12),
+        rate: Number(form.get('rate') || 0),
+      }).then(jsonOrThrow);
+      out.textContent = data.monthly_payment != null
+        ? `Pay ${data.monthly_payment} a month for ${data.months} months `
+          + `(total ${data.total_paid}, interest ${data.total_interest}).`
+        : `Result: ${data.total}`
+          + (data.tax != null ? ` (tax ${data.tax})` : '')
+          + (data.saved != null ? ` (you save ${data.saved})` : '')
+          + (data.note ? ` ${data.note}` : '');
+    } catch (err) { out.textContent = err.message; }
+  });
+
+  $('[data-ev-dates]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const out = $('[data-ev-dates-out]');
+    try {
+      const data = await apiPost('/everyday/dates', {
+        action: form.get('date_action'), start: form.get('start'),
+        end: form.get('end') || '', days: Number(form.get('days') || 0),
+      }).then(jsonOrThrow);
+      out.textContent = data.result
+        ? `${data.result} (${data.weekday}).`
+        : `${data.days} days (${data.weeks} weeks, ${data.extra_days} extra; `
+          + `${data.working_days} working days)`
+          + (data.age ? `; age ${data.age.years} years, ${data.age.months} `
+            + `months, ${data.age.days} days.` : '.');
+    } catch (err) { out.textContent = err.message; }
+  });
+
+  $('[data-ev-text]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const out = $('[data-ev-text-out]');
+    try {
+      const data = await apiPost('/everyday/text', {
+        action: form.get('text_action'), text: form.get('text'),
+        mode: form.get('mode'),
+      }).then(jsonOrThrow);
+      if (data.output != null) {
+        $('[data-ev-text-result]').value = data.output;
+        out.textContent = 'Done.';
+      } else {
+        out.textContent = `${data.words} words, ${data.characters} characters, `
+          + `${data.sentences} sentences, about ${data.reading_minutes} `
+          + 'minutes to read.';
+      }
+    } catch (err) { out.textContent = err.message; }
+  });
+
+  $('[data-ev-colour]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = new FormData(e.target);
+    const out = $('[data-ev-colour-out]');
+    try {
+      const data = await apiPost('/everyday/colour', {
+        colour: form.get('colour') || form.get('picker'),
+        background: form.get('background') || '#ffffff',
+      }).then(jsonOrThrow);
+      out.textContent = `${data.hex} · ${data.rgb} · ${data.hsl} · contrast `
+        + `${data.contrast}:1 on ${data.background} — `
+        + (data.passes_aa ? 'readable (passes AA).'
+          : data.passes_aa_large ? 'only for large headings.'
+          : 'too faint to read.');
+    } catch (err) { out.textContent = err.message; }
+  });
+
+  $('[data-ev-image]').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const out = $('[data-ev-image-out]');
+    out.textContent = 'Working…';
+    try {
+      const response = await apiPostForm(
+        '/everyday/image', new FormData(e.target));
+      const blob = await response.blob();
+      const ext = { 'image/jpeg': 'jpg', 'image/png': 'png',
+        'image/webp': 'webp' }[blob.type] || 'jpg';
+      downloadBlob(blob, `sangam-photo.${ext}`);
+      const kb = Math.max(1, Math.round(blob.size / 1024));
+      out.textContent = response.headers.get('X-Sangam-Under-Target') === '1'
+        ? `Done: ${kb} KB, downloaded.`
+        : `Done: ${kb} KB, downloaded.`;
+    } catch (err) { out.textContent = err.message; }
+  });
 
   // ---- Focus timer (client-side only)
   const clock = $('[data-ev-focus-clock]');

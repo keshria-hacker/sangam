@@ -7255,3 +7255,31 @@ Milestone verification (reconciled, no single green full run claimed): collect-o
 Shape: 1,317 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 JS, 455 test files, 29 tabs, Settings 12×33/135 settings, 65 agent tools, 46 step types/47 catalogue, 20 artwork/68 variants, 179 icons, 46 skills, first-load 452,367 B gz (<455,000 budget). Counts verified from FEATURE_TRACEABILITY.json: 729 Implemented / 4 Partially / 0 Not.
 
 Honest leftovers: 4 Partials stay Partial (SG-0095 re-decision, SG-0184/SG-0189 live-provider, SG-0676 live voice); live legs unexercised (real providers/phone QR/mailbox/engines/OAuth — no keys/device); language held; flagged untouched (voice cloning incl. Chatterbox record-only, FaceSwap, own-app analytics, OS tweaking); plan annotation code-agent only; extraction no JS rendering; Instagram remaining teams unverified (needs post link/screenshots); local media editing needs system ffmpeg; deny_always wait/ask bypass + huge tool args uncapped carried. Gates: no push, no packaging, white-box/black-box not started. Phase 18 dispatches automatically under non-stop mode.
+
+## Phase 18 P18-EVERYDAY (2026-12-14; branch `phase18/everyday`, base `a9fcd035`)
+
+Record: `docs/planning/phase18/P18-EVERYDAY.md`. Everyday depth,
+no-AI first, audited against P17 + calculator/narrow units (not
+repeated), all stateless in Calendar "Everyday tools": loan EMI
+(year-by-year still-owed) / savings interest / GST add-remove /
+discount / currency only at a rate the user enters (no live feed,
+never invented); dates (between/weeks/working-days Mon-Fri/age,
+add with month-end clamp); text tools (count/case/lines/link-name/
+CSV→markdown table); colour convert + WCAG contrast; photo
+shrinker (resize/convert/shrink-under-KB for form uploads, EXIF
+orientation applied then metadata incl. location stripped, honest
+under-target flag); wider units (acre/sqft area, speed, data
+decimal-vs-binary apart, cooking). Agent: `everyday_tool` gains
+read-only money/dates/text/colour (still 65 tools; password/photo
+stay out of chat — recorded decision). Routes 1,317 -> 1,322,
+modules 111, tables 182, Alembic 64, JS 155 (lazy module,
+first-load untouched), test files 456. Evidence: new
+`tests/test_p18_everyday.py` failing-first (404) -> 8 passed;
+neighbours P17+P8-life+tool-schemas 20 passed, drift pin
+1,317->1,322 + new tests 10 passed, frontend 155/155, slop
+0 FAIL/1 WARN. Counts 729/4/0;
+i18n held; flagged untouched; local only, no push, coordinator
+merges. Leftovers: currency only as good as entered rate, working
+days weekends-only (no holidays), photo shrink floor flagged
+honestly, loan fixed-rate no fees/part-payments, no saved history
+(stateless by design).

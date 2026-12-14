@@ -144,12 +144,37 @@ _UNITS: dict[str, tuple[str, float]] = {
     "gal": ("volume", 3.785411784),
     "s": ("time", 1.0), "min": ("time", 60.0), "h": ("time", 3600.0),
     "day": ("time", 86400.0),
+    # P18-EVERYDAY wider everyday units (exact factors where defined).
+    "mg": ("mass", 0.000001), "tonne": ("mass", 1000.0),
+    "quintal": ("mass", 100.0),
+    "sqm": ("area", 1.0), "sqft": ("area", 0.09290304),
+    "sqkm": ("area", 1_000_000.0), "acre": ("area", 4046.8564224),
+    "hectare": ("area", 10_000.0),
+    "ms": ("speed", 1.0), "kmh": ("speed", 1000 / 3600),
+    "mph": ("speed", 1609.344 / 3600), "knot": ("speed", 1852 / 3600),
+    # Data: KB/MB/GB are decimal (1000-based, as phone/storage makers
+    # label them); KiB/MiB/GiB are binary (1024-based). Never mixed up.
+    "b": ("data", 1.0), "kb": ("data", 1000.0), "mb": ("data", 1e6),
+    "gb": ("data", 1e9), "tb": ("data", 1e12),
+    "kib": ("data", 1024.0), "mib": ("data", 1024.0 ** 2),
+    "gib": ("data", 1024.0 ** 3),
+    "tsp": ("volume", 0.00492892159375),
+    "tbsp": ("volume", 0.01478676478125),
+    "cup": ("volume", 0.2365882365), "floz": ("volume", 0.0295735295625),
 }
 _TEMP_UNITS = ("c", "f", "k")
+_UNIT_ALIASES = {
+    "km/h": "kmh", "kmph": "kmh", "m/s": "ms", "sqft.": "sqft",
+    "sq ft": "sqft", "sq m": "sqm", "m2": "sqm", "ft2": "sqft",
+    "litre": "l", "liter": "l", "metre": "m", "meter": "m",
+}
 
 
 def convert_unit(value: float, from_unit: str, to_unit: str) -> float:
-    src, dst = from_unit.strip().lower(), to_unit.strip().lower()
+    src = _UNIT_ALIASES.get(from_unit.strip().lower(),
+                            from_unit.strip().lower())
+    dst = _UNIT_ALIASES.get(to_unit.strip().lower(),
+                            to_unit.strip().lower())
     if src in _TEMP_UNITS or dst in _TEMP_UNITS:
         if src not in _TEMP_UNITS or dst not in _TEMP_UNITS:
             raise ValueError("temperature only converts to temperature")

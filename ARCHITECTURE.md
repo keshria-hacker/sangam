@@ -383,7 +383,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `eval_depth_routes.py` | Eval/model depth (Phase 8 P8-EVAL-2): temperature fitting (`/eval-suites/{id}/temperature-fit`), per-skill CI gate, corpus import, visual-vs-text fixture benchmark, preview-template gallery, trained-model/LoRA registry (`/eval-depth/*`); no training or live benchmark claims |
 | `eval_suites_routes.py` | Eval suites (Phase 8 P8-EVAL-1): suites/cases/runs/judges/gates/calibration/proposals (`/eval-suites/*`), owner-scoped; model calls only on an approved suite with an explicit run request |
 | `life_routes.py` | Private life data (Phase 8 P8-LIFE-1): owner-scoped manual records — reminders/money/shopping/places/health (`/life/entries*`), deterministic summary + JSON export (`/life/summary`, `/life/export`), due-reminder notifications, safe calculator + unit converter (`/life/calculate`, `/life/convert`); no connected accounts or purchases |
-| `everyday_routes.py` | Everyday tools (Phase 17 P17-CAPABILITY): PDF merge/split/rotate/shrink, JSON/CSV/XML tidy+check, password maker, bill splitter — stateless, nothing stored — plus owner-scoped habits (`/everyday/*`); focus timer + QR client-side; no AI, no network |
+| `everyday_routes.py` | Everyday tools (Phase 17 P17-CAPABILITY): PDF merge/split/rotate/shrink, JSON/CSV/XML tidy+check, password maker, bill splitter — stateless, nothing stored — plus owner-scoped habits (`/everyday/*`); P18-EVERYDAY adds loan/GST/discount/currency-at-user-rate, dates/age, text tools, colour contrast, photo shrink-to-KB (metadata stripped); focus timer + QR client-side; no AI, no network |
 
 `api.py` re-exports every handler so `backend.main` mounts `router`/`public_router` from one stable import surface, and tests can patch `backend.api.*` as before. Where handler names collide across route modules (`get_run`/`list_runs`/`create_run`), the historically surviving unqualified binding is preserved and every shadowed handler is also exposed under a qualified alias (`runs_get_run`, `security_list_runs`, `data_analysis_create_run`, …) — Phase 6 P6-A; route registration is by decorator side effect and unaffected.
 
@@ -1645,6 +1645,11 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/everyday/habits` | Yes | Add habit (P17-CAPABILITY) |
 | POST | `/api/everyday/habits/{habit_id}/check` | Yes | Tick/un-tick a habit day (P17-CAPABILITY) |
 | DELETE | `/api/everyday/habits/{habit_id}` | Yes | Delete habit + check-ins (P17-CAPABILITY) |
+| POST | `/api/everyday/money` | Yes | Loan EMI/interest/GST/discount/currency at user's own rate, stateless (P18-EVERYDAY) |
+| POST | `/api/everyday/dates` | Yes | Days between/age/working days, add to a date, stateless (P18-EVERYDAY) |
+| POST | `/api/everyday/text` | Yes | Count/case/lines/link name/markdown table, stateless (P18-EVERYDAY) |
+| POST | `/api/everyday/colour` | Yes | Colour convert + WCAG contrast check, stateless (P18-EVERYDAY) |
+| POST | `/api/everyday/image` | Yes | Photo resize/convert/shrink-to-KB, metadata stripped, stateless download (P18-EVERYDAY) |
 | GET | `/api/workflows/{workflow_id}/versions` | Yes | Workflow version history (Phase 8 P8-LIFE-1) |
 | POST | `/api/workflows/{workflow_id}/versions/{version_id}/restore` | Yes | Restore workflow version (Phase 8 P8-LIFE-1) |
 | GET | `/api/workflows/{workflow_id}/bundle` | Yes | Checksummed workflow bundle export (Phase 8 P8-LIFE-1) |
@@ -3392,7 +3397,7 @@ mobile; Phase 15 close was suite 6,601 passed-equivalent of 6,713,
 Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1317 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1322 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
@@ -3401,10 +3406,11 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P16-CAPABILITY +1: local media-edit capabilities) → 1308
 (P17-PLAN +1: inline plan annotation decide) → 1309
 (P17-EXTRACT +1: structured web page read) → 1317
-(P17-CAPABILITY +8: everyday PDF/format/password/split/habits), 0 stale;
+(P17-CAPABILITY +8: everyday PDF/format/password/split/habits) → 1322
+(P18-EVERYDAY +5: everyday money/dates/text/colour/image), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **182 tables**, **64 Alembic revisions** (single head
-`p17cap1a2b3c`), **455 test files** (453 collectable), **155 frontend JS
+`p17cap1a2b3c`), **456 test files**, **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +

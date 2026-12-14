@@ -208,3 +208,106 @@ async def delete_habit(habit_id: str, db: AsyncSession = Depends(get_db),
     await db.delete(habit)
     await db.commit()
     return {"ok": True}
+
+
+# ------------------------------------------- P18-EVERYDAY depth
+class MoneyIn(BaseModel):
+    action: str = Field(max_length=16)
+    amount: float = 0
+    rate_percent: float = 0
+    months: int = Field(default=12, ge=-1, le=10000)
+    rate: float = 0
+    from_currency: str = Field(default="", max_length=8)
+    to_currency: str = Field(default="", max_length=8)
+
+
+@router.post("/everyday/money")
+async def everyday_money(payload: MoneyIn, user=Depends(get_current_user)):
+    from ..everyday import money_tool
+    try:
+        return money_tool(payload.action, payload.amount,
+                          payload.rate_percent, payload.months,
+                          payload.rate, payload.from_currency,
+                          payload.to_currency)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class DatesIn(BaseModel):
+    action: str = Field(max_length=16)
+    start: str = Field(default="", max_length=10)
+    end: str = Field(default="", max_length=10)
+    days: int = 0
+    weeks: int = 0
+    months: int = 0
+    years: int = 0
+
+
+@router.post("/everyday/dates")
+async def everyday_dates(payload: DatesIn, user=Depends(get_current_user)):
+    from ..everyday import date_tool
+    try:
+        return date_tool(payload.action, payload.start, payload.end,
+                         payload.days, payload.weeks, payload.months,
+                         payload.years)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class TextIn(BaseModel):
+    action: str = Field(max_length=16)
+    text: str = Field(default="", max_length=2_100_000)
+    mode: str = Field(default="", max_length=16)
+
+
+@router.post("/everyday/text")
+async def everyday_text(payload: TextIn, user=Depends(get_current_user)):
+    from ..everyday import text_tool
+    try:
+        return await asyncio.to_thread(
+            text_tool, payload.action, payload.text, payload.mode)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class ColourIn(BaseModel):
+    colour: str = Field(max_length=40)
+    background: str = Field(default="#ffffff", max_length=40)
+
+
+@router.post("/everyday/colour")
+async def everyday_colour(payload: ColourIn,
+                          user=Depends(get_current_user)):
+    from ..everyday import colour_tool
+    try:
+        return colour_tool(payload.colour, payload.background)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/everyday/image")
+async def everyday_image(
+        file: UploadFile = File(...), format: str = Form("jpg"),
+        max_width: int = Form(0), quality: int = Form(85),
+        target_kb: int = Form(0), user=Depends(get_current_user)):
+    from ..everyday import MAX_IMAGE_BYTES, image_tool
+    data = await file.read(MAX_IMAGE_BYTES + 1)
+    try:
+        out, mime, info = await asyncio.to_thread(
+            image_tool, data, format, max_width, quality, target_kb)
+    except EverydayError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    ext = {"image/jpeg": "jpg", "image/png": "png",
+           "image/webp": "webp"}[mime]
+    return Response(
+        content=out, media_type=mime,
+        headers={
+            "Content-Disposition":
+                f'attachment; filename="sangam-photo.{ext}"',
+            "X-Sangam-Width": str(info["width"]),
+            "X-Sangam-Height": str(info["height"]),
+            "X-Sangam-Size-Before": str(info["size_before"]),
+            "X-Sangam-Size-After": str(info["size_after"]),
+            "X-Sangam-Under-Target": "1" if info["under_target"] else "0",
+            "Cache-Control": "no-store",
+        })

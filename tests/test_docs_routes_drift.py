@@ -456,8 +456,10 @@ def test_docs_table_matches_live_routes():
     # pin 1307 -> 1308, row added too.
     # P17-CAPABILITY: +8 routes — /everyday/pdf|format|password|split
     # + habits CRUD. Merged Phase 17 pin: 1307 +1 +1 +8 = 1317.
-    assert len(live) == 1317, f"expected 1317 live routes, found {len(live)}"
-    assert len(table) == 1317, f"expected 1317 §13.2 rows, found {len(table)}"
+    # P18-EVERYDAY: +5 routes — /everyday/money|dates|text|colour|image
+    # (stateless everyday depth); pin 1317 -> 1322, rows added too.
+    assert len(live) == 1322, f"expected 1322 live routes, found {len(live)}"
+    assert len(table) == 1322, f"expected 1322 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

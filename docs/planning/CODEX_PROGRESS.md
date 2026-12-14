@@ -6386,3 +6386,17 @@ held; flagged untouched; local only, no push.
 ## Phase 17 — COMPLETE (2026-12-14)
 
 Base `4be7255a` → HEAD `60e81677` + docs commit, 1,209 commits total, local only, counts 729/4/0 verified from FEATURE_TRACEABILITY.json. Seven batches merged: UI10 `8bfde23e`, AUTO-AGENT `33f3fe06`, PERF-STRESS `fe4ed013`, PLAN `70b90116` (A128), EXTRACT `dd389722` (A129), CAPABILITY `b68adc6b`, DOCS-REFS `b003da3e`; merge seams `73bd8f1f`/`fc5e24e3`; milestone fixes `60e81677`. Milestone: 6,840 collected, raw 6,692/29/7/112 reconciled in sections (no single green full run claimed); 10 failures + 7 errors proven artifacts standalone; 19 genuine pin/drift fixed + delta-reproven; **effective 6,728 passed-equivalent / 0 genuine / 112 skipped**; smoke 155 PASS; tabs 406 PASS; slop 0 FAIL/1 WARN; arch exit 0; first-load 452,367 B gz. Shape 1,317 routes/111 modules/182 tables/Alembic 64/155 JS/455 test files/65 tools/46 step types/46 skills. Leftovers and gates as in RESUME Phase 17 section. Phase 18 next, non-stop.
+
+## Phase 18 P18-EVERYDAY (2026-12-14; branch `phase18/everyday`, base `a9fcd035`)
+
+Everyday depth, no-AI first, stateless: loan EMI/interest/GST/
+discount/currency-at-user-entered-rate (no live feed invented),
+dates/age/working-days/add, text count/case/lines/slug/markdown
+table, colour convert+WCAG contrast, photo resize/convert/
+shrink-under-KB with metadata stripped, wider units (area/speed/
+data/cooking). `everyday_tool` + read-only money/dates/text/colour
+(65 tools; password/photo refused in chat). Routes 1,322, modules
+111, tables 182, JS 155, tests 456 files. New tests failing-first
+-> 8 passed; neighbours 20 passed. Record
+`docs/planning/phase18/P18-EVERYDAY.md`. Counts 729/4/0, i18n
+held, flagged untouched, local only.
