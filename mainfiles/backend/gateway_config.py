@@ -17,6 +17,8 @@ import json
 import threading
 from pathlib import Path
 
+from .json_store import atomic_write_text
+
 DEFAULT_LOCAL_ENDPOINT = "http://localhost:20128/v1"
 DEFAULT_CLOUD_ENDPOINT = ""
 
@@ -53,7 +55,7 @@ def set_endpoint(endpoint: str) -> str:
     with _lock:
         cfg = _read()
         cfg["endpoint"] = ep
-        _CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
+        atomic_write_text(_CONFIG_PATH, json.dumps(cfg, indent=2))
     return ep
 
 

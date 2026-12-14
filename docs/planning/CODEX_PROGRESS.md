@@ -6532,3 +6532,16 @@ passed-equivalent / 0 genuine / 112 skipped. Smoke 155, tabs 406,
 arch/slop/modules/icons/skills gates clean. Counts 729/4/0;
 i18n held; flagged untouched; local only, no push. Full record:
 RESUME.md Phase 18 section.
+
+## Phase 19 P19-PERF-STRESS (2026-12-14; branch `phase19/perf`, base `cf2ca44a`, not merged)
+
+Record: `docs/planning/phase19/P19-PERF-STRESS.md`. Summarize hang
+(break-less 1.9M doc, chunk recursion never shrank) fixed by
+2,000-char sentence pieces (0.049 s); compare section overlap
+quadratic (4k sections 7.67 s) bounded with method stated (0.14 s);
+report two-valid-large-docs refusal + unbounded key facts fixed;
+synthesis size cap enforced; extract 50 fields 2.6 s -> 0.17 s;
+document routes off event loop; atomic overwrites wired into
+avatar/media/design/gateway/extensions/packs; segment guards.
+New tests 12 failing-first; neighbours 55+3+84 passed. Counts
+729/4/0; i18n held; flagged untouched; local only, no push.

@@ -26,6 +26,7 @@ from ..artifact_recipe import ArtifactRecipe, recipe_from_dict
 from ..auth import get_current_user
 from ..config import settings
 from ..database import get_db
+from ..json_store import atomic_write_bytes, atomic_write_text
 from ..schemas import MediaAttachment
 from .common import router, validate_upload_file
 
@@ -93,7 +94,7 @@ def save_media_file(
     kind = ALLOWED_MEDIA.get(extension, ("image", [mime_type]))[0]
     media_id = uuid.uuid4().hex[:12]
     stored = _media_dir() / f"{media_id}.{extension or 'bin'}"
-    stored.write_bytes(data)
+    atomic_write_bytes(stored, data)
     attachment = MediaAttachment(
         id=media_id,
         kind=kind,  # type: ignore[arg-type]
@@ -107,7 +108,7 @@ def save_media_file(
     metadata = attachment.model_dump(mode="json")
     if owner_id is not None:
         metadata["owner_id"] = owner_id
-    _sidecar_path(media_id).write_text(json.dumps(metadata), encoding="utf-8")
+    atomic_write_text(_sidecar_path(media_id), json.dumps(metadata))
     return attachment
 
 
