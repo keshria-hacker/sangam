@@ -1650,19 +1650,29 @@ update_task_status_tool = ToolDefinition(
     requires_confirmation=True)
 
 
-async def everyday_tool_handler(action: str, people: list | None = None,
-                                expenses: list | None = None,
-                                currency: str = "INR", kind: str = "json",
-                                format_action: str = "pretty",
-                                text: str = "") -> dict[str, Any]:
-    """Everyday calculations live via a tool (P17-CAPABILITY).
+async def everyday_tool_handler(
+        action: str, people: list | None = None,
+        expenses: list | None = None, currency: str = "INR",
+        kind: str = "json", format_action: str = "pretty",
+        text: str = "", money_action: str = "loan", amount: float = 0,
+        rate_percent: float = 0, months: int = 12, rate: float = 0,
+        from_currency: str = "", to_currency: str = "",
+        date_action: str = "between", start: str = "", end: str = "",
+        days: int = 0, weeks: int = 0, years: int = 0,
+        text_action: str = "count", mode: str = "",
+        colour: str = "", background: str = "#ffffff",
+        ) -> dict[str, Any]:
+    """Everyday calculations live via a tool (P17 + P18-EVERYDAY).
 
-    Read-only and deterministic: split a bill with settle-up transfers,
-    or tidy/check JSON/CSV/XML. Passwords are deliberately refused —
-    a generated password must never land in a chat transcript; the
-    Everyday tools panel makes those. Nothing is stored.
+    Read-only and deterministic: split a bill, tidy/check data, loan/
+    GST/discount/currency-at-the-user's-rate maths, date maths, text
+    tools, colour contrast. Passwords and photos are deliberately
+    refused — a password must never land in a chat transcript, and a
+    photo is a file the user handles in the panel. Nothing is stored.
     """
-    from ..everyday import EverydayError, format_data, split_expenses
+    from ..everyday import (EverydayError, colour_tool, date_tool,
+                            format_data, money_tool, split_expenses,
+                            text_tool)
 
     action = (action or "").strip().lower()
     try:
@@ -1670,11 +1680,23 @@ async def everyday_tool_handler(action: str, people: list | None = None,
             return {"ok": True, **split_expenses(
                 people or [], expenses or [], currency)}
         if action == "format_data":
-            return format_data(kind, format_action, text)
+            result = format_data(kind, format_action, text)
+            return {"ok": bool(result.get("ok")), **result}
+        if action == "money":
+            return money_tool(money_action, amount, rate_percent, months,
+                              rate, from_currency, to_currency)
+        if action == "dates":
+            return date_tool(date_action, start, end, days, weeks,
+                             months if date_action == "add" else 0, years)
+        if action == "text":
+            return text_tool(text_action, text, mode)
+        if action == "colour":
+            return colour_tool(colour, background)
     except EverydayError as exc:
         return {"error": str(exc)}
-    return {"error": "Use action split_expense or format_data. "
-                     "Passwords are made in Everyday tools, never in chat."}
+    return {"error": "Use action split_expense, format_data, money, "
+                     "dates, text or colour. Passwords and photos are "
+                     "handled in Everyday tools, never in chat."}
 
 
 everyday_tool_tool = ToolDefinition(
@@ -1684,17 +1706,42 @@ everyday_tool_tool = ToolDefinition(
         "cost, nothing stored): action=split_expense splits a bill — "
         "give people and expenses [{payer, amount, among}] and get "
         "balances plus who pays whom; action=format_data tidies or "
-        "checks JSON/CSV/XML text (kind + format_action pretty/minify/"
-        "validate/to_json/to_csv)."),
+        "checks JSON/CSV/XML text (kind + format_action); action=money "
+        "does loan EMI/interest/GST/discount and currency only at a "
+        "rate the user gives (no live rates); action=dates does days "
+        "between/age/working days and add-to-a-date; action=text "
+        "counts, changes case, tidies lines, makes a link name or a "
+        "markdown table; action=colour converts a colour and checks "
+        "contrast. Passwords and photos are never done in chat."),
     parameters={"type": "object", "properties": {
         "action": {"type": "string",
-                   "enum": ["split_expense", "format_data"]},
+                   "enum": ["split_expense", "format_data", "money",
+                            "dates", "text", "colour"]},
         "people": {"type": "array", "items": {"type": "string"}},
         "expenses": {"type": "array", "items": {"type": "object"}},
         "currency": {"type": "string"},
         "kind": {"type": "string", "enum": ["json", "csv", "xml"]},
         "format_action": {"type": "string"},
-        "text": {"type": "string", "maxLength": 200000}},
+        "text": {"type": "string", "maxLength": 200000},
+        "money_action": {"type": "string",
+                         "enum": ["loan", "interest", "gst_add",
+                                  "gst_remove", "discount", "currency"]},
+        "amount": {"type": "number"},
+        "rate_percent": {"type": "number"},
+        "months": {"type": "integer"},
+        "rate": {"type": "number"},
+        "from_currency": {"type": "string"},
+        "to_currency": {"type": "string"},
+        "date_action": {"type": "string", "enum": ["between", "add"]},
+        "start": {"type": "string"}, "end": {"type": "string"},
+        "days": {"type": "integer"}, "weeks": {"type": "integer"},
+        "years": {"type": "integer"},
+        "text_action": {"type": "string",
+                        "enum": ["count", "case", "lines", "slug",
+                                 "markdown_table"]},
+        "mode": {"type": "string"},
+        "colour": {"type": "string"},
+        "background": {"type": "string"}},
         "required": ["action"], "additionalProperties": False},
     handler=everyday_tool_handler, capabilities=["everyday"],
     category="general", safety_level="safe", read_only=True,

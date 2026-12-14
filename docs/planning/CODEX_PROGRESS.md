@@ -6425,3 +6425,16 @@ Evidence: new tests 15 (13 failing-first) + P17 15 = 30 passed;
 neighbours 124 passed / 7 environment-or-load artifacts (6 missing
 ONNX archive, 1 timing flake proven standalone); ruff clean;
 slop 0/1; check-arch 0.
+## Phase 18 P18-EVERYDAY (2026-12-14; branch `phase18/everyday`, base `a9fcd035`)
+
+Everyday depth, no-AI first, stateless: loan EMI/interest/GST/
+discount/currency-at-user-entered-rate (no live feed invented),
+dates/age/working-days/add, text count/case/lines/slug/markdown
+table, colour convert+WCAG contrast, photo resize/convert/
+shrink-under-KB with metadata stripped, wider units (area/speed/
+data/cooking). `everyday_tool` + read-only money/dates/text/colour
+(65 tools; password/photo refused in chat). Routes 1,322, modules
+111, tables 182, JS 155, tests 456 files. New tests failing-first
+-> 8 passed; neighbours 20 passed. Record
+`docs/planning/phase18/P18-EVERYDAY.md`. Counts 729/4/0, i18n
+held, flagged untouched, local only.

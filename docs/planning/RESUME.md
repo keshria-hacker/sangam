@@ -7396,3 +7396,30 @@ paths untouched by this batch, rerun standalone same 6), 1 loop
 timing flake under parallel load (passes standalone). Ruff clean
 on the new module + tests; `node --check` clean; design-slop
 0 FAIL / 1 deliberate WARN; `--check-arch` exit 0.
+## Phase 18 P18-EVERYDAY (2026-12-14; branch `phase18/everyday`, base `a9fcd035`)
+
+Record: `docs/planning/phase18/P18-EVERYDAY.md`. Everyday depth,
+no-AI first, audited against P17 + calculator/narrow units (not
+repeated), all stateless in Calendar "Everyday tools": loan EMI
+(year-by-year still-owed) / savings interest / GST add-remove /
+discount / currency only at a rate the user enters (no live feed,
+never invented); dates (between/weeks/working-days Mon-Fri/age,
+add with month-end clamp); text tools (count/case/lines/link-name/
+CSV→markdown table); colour convert + WCAG contrast; photo
+shrinker (resize/convert/shrink-under-KB for form uploads, EXIF
+orientation applied then metadata incl. location stripped, honest
+under-target flag); wider units (acre/sqft area, speed, data
+decimal-vs-binary apart, cooking). Agent: `everyday_tool` gains
+read-only money/dates/text/colour (still 65 tools; password/photo
+stay out of chat — recorded decision). Routes 1,317 -> 1,322,
+modules 111, tables 182, Alembic 64, JS 155 (lazy module,
+first-load untouched), test files 456. Evidence: new
+`tests/test_p18_everyday.py` failing-first (404) -> 8 passed;
+neighbours P17+P8-life+tool-schemas 20 passed, drift pin
+1,317->1,322 + new tests 10 passed, frontend 155/155, slop
+0 FAIL/1 WARN. Counts 729/4/0;
+i18n held; flagged untouched; local only, no push, coordinator
+merges. Leftovers: currency only as good as entered rate, working
+days weekends-only (no holidays), photo shrink floor flagged
+honestly, loan fixed-rate no fees/part-payments, no saved history
+(stateless by design).

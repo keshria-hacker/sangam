@@ -34,6 +34,20 @@
   pages) are stated as warnings. Same SSRF-pinned, robots-
   respecting fetch; no new routes, tools or tables. Counts
   729/4/0, local only.
+### Phase 18 — P18-EVERYDAY everyday tools depth (2026-12-14)
+
+- No-AI first, all stateless (nothing stored): loan EMI with
+  year-by-year balance, savings interest, GST add/remove, discount,
+  currency only at a rate you enter (no live feed, never invented),
+  dates/age/working-days and add-to-a-date, text tools (count, case,
+  tidy lines, link name, markdown table), colour convert with WCAG
+  contrast check, and a photo shrinker (resize/convert/shrink under a
+  KB limit for form uploads, location/camera details removed).
+  Unit converter widened (area incl. acre/sqft, speed, data with
+  decimal vs binary kept apart, cooking measures). Agent
+  `everyday_tool` gains read-only money/dates/text/colour actions;
+  passwords and photos stay out of chat. Routes 1,317 → 1,322.
+  Counts 729/4/0, language held, flagged untouched, local only.
 
 ### Phase 17 complete (2026-12-14)
 

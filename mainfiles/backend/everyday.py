@@ -14,12 +14,16 @@ agent tool: it must never land in a chat transcript.
 """
 from __future__ import annotations
 
+import calendar as _calendar
+import colorsys
 import csv
 import io
 import json
 import math
+import re
 import secrets
 import string
+import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
 from datetime import UTC, date, datetime, timedelta
@@ -487,3 +491,421 @@ def habit_out(habit: Habit, days: set[date], today: date) -> dict:
         "created_at": habit.created_at.isoformat() + "Z"
         if habit.created_at else None,
     }
+
+
+# ------------------------------------------------- P18: money maths
+def _money(value: float) -> float:
+    return round(float(value) + 0.0, 2)
+
+
+def _check_amount(amount: float, rate_percent: float) -> tuple[float, float]:
+    amount, rate_percent = float(amount), float(rate_percent)
+    if not math.isfinite(amount) or amount <= 0 or amount > 1e12:
+        raise EverydayError("Enter an amount above zero.")
+    if not math.isfinite(rate_percent) or rate_percent < 0 \
+            or rate_percent > 100:
+        raise EverydayError("Rate must be between 0 and 100 percent.")
+    return amount, rate_percent
+
+
+def money_tool(action: str, amount: float = 0, rate_percent: float = 0,
+               months: int = 12, rate: float = 0,
+               from_currency: str = "", to_currency: str = "") -> dict:
+    """Loan EMI, interest, GST, discount, currency at the user's rate.
+
+    Currency is honest-offline: Sangam has no live rate feed, so it
+    converts only at a rate the user enters and says so — never an
+    invented "today's rate".
+    """
+    action = (action or "").strip().lower()
+    if action == "currency":
+        amount = float(amount)
+        rate = float(rate)
+        if not math.isfinite(amount) or amount < 0 or amount > 1e12:
+            raise EverydayError("Enter an amount of zero or more.")
+        if not math.isfinite(rate) or rate <= 0 or rate > 1e9:
+            raise EverydayError(
+                "Enter the exchange rate yourself — Sangam does not "
+                "fetch live rates, so it will not invent one.")
+        src = (from_currency or "from").strip().upper()[:8]
+        dst = (to_currency or "to").strip().upper()[:8]
+        return {"ok": True, "action": action, "amount": _money(amount),
+                "rate": rate, "from_currency": src, "to_currency": dst,
+                "total": _money(amount * rate),
+                "note": f"Converted at the rate you entered "
+                        f"(1 {src} = {rate} {dst}). Sangam has no live "
+                        "rate feed, so check the rate before relying "
+                        "on this."}
+    amount, rate_percent = _check_amount(amount, rate_percent)
+    if action == "loan":
+        months = int(months)
+        if months < 1 or months > 600:
+            raise EverydayError("Loan length must be 1 to 600 months.")
+        monthly_rate = rate_percent / 1200
+        if monthly_rate == 0:
+            payment = amount / months
+        else:
+            factor = (1 + monthly_rate) ** months
+            payment = amount * monthly_rate * factor / (factor - 1)
+        # Year-by-year remaining balance, for a plain summary table.
+        yearly, balance = [], amount
+        for month in range(1, months + 1):
+            balance = balance * (1 + monthly_rate) - payment
+            if month % 12 == 0 or month == months:
+                yearly.append({
+                    "year": (month + 11) // 12,
+                    "paid_so_far": _money(payment * month),
+                    "still_owed": _money(max(balance, 0.0))})
+        return {"ok": True, "action": action,
+                "monthly_payment": _money(payment),
+                "total_paid": _money(payment * months),
+                "total_interest": _money(payment * months - amount),
+                "months": months, "yearly": yearly,
+                "note": "Fixed-rate estimate. Fees, insurance and "
+                        "floating rates are not included."}
+    if action == "interest":
+        months = int(months)
+        if months < 1 or months > 1200:
+            raise EverydayError("Time must be 1 to 1200 months.")
+        total = amount * (1 + rate_percent / 100) ** (months / 12)
+        simple = amount * (1 + rate_percent / 100 * months / 12)
+        return {"ok": True, "action": action, "total": _money(total),
+                "interest": _money(total - amount),
+                "simple_total": _money(simple),
+                "note": "Total assumes interest compounds once a year; "
+                        "simple_total is shown for comparison."}
+    if action == "gst_add":
+        tax = amount * rate_percent / 100
+        return {"ok": True, "action": action, "base": _money(amount),
+                "tax": _money(tax), "total": _money(amount + tax)}
+    if action == "gst_remove":
+        base = amount / (1 + rate_percent / 100)
+        return {"ok": True, "action": action, "base": _money(base),
+                "tax": _money(amount - base), "total": _money(amount)}
+    if action == "discount":
+        saved = amount * rate_percent / 100
+        return {"ok": True, "action": action, "saved": _money(saved),
+                "total": _money(amount - saved)}
+    raise EverydayError(
+        "Choose loan, interest, GST add, GST remove, discount or "
+        "currency.")
+
+
+# ----------------------------------------------------- P18: dates
+def _parse_day(raw: str, label: str) -> date:
+    try:
+        return date.fromisoformat((raw or "").strip()[:10])
+    except ValueError as exc:
+        raise EverydayError(
+            f"{label} must look like 2026-12-14.") from exc
+
+
+def _add_months(day: date, months: int) -> date:
+    total = (day.year * 12 + day.month - 1) + months
+    year, month = divmod(total, 12)
+    month += 1
+    if not 1 <= year <= 9999:
+        raise EverydayError("That date is out of range.")
+    last = _calendar.monthrange(year, month)[1]
+    return date(year, month, min(day.day, last))
+
+
+def date_tool(action: str, start: str = "", end: str = "",
+              days: int = 0, weeks: int = 0, months: int = 0,
+              years: int = 0) -> dict:
+    action = (action or "").strip().lower()
+    first = _parse_day(start, "Start date")
+    if action == "add":
+        for value, label, cap in ((days, "days", 36600),
+                                  (weeks, "weeks", 5200),
+                                  (months, "months", 1200),
+                                  (years, "years", 200)):
+            if abs(int(value)) > cap:
+                raise EverydayError(f"Too many {label} at once.")
+        result = _add_months(first, int(months) + 12 * int(years)) \
+            + timedelta(days=int(days) + 7 * int(weeks))
+        return {"ok": True, "action": action, "start": first.isoformat(),
+                "result": result.isoformat(),
+                "weekday": result.strftime("%A")}
+    if action == "between":
+        last = _parse_day(end, "End date")
+        span = (last - first).days
+        lo, hi = min(first, last), max(first, last)
+        working = 0
+        cursor = lo
+        # Inclusive Mon-Fri count; bounded by the span cap below.
+        if (hi - lo).days > 36600:
+            raise EverydayError("Those dates are too far apart.")
+        while cursor <= hi:
+            if cursor.weekday() < 5:
+                working += 1
+            cursor += timedelta(days=1)
+        age = None
+        if span >= 0:
+            y = last.year - first.year
+            m = last.month - first.month
+            d = last.day - first.day
+            if d < 0:
+                m -= 1
+                prev = _add_months(date(last.year, last.month, 1), -1)
+                d += _calendar.monthrange(prev.year, prev.month)[1]
+            if m < 0:
+                y -= 1
+                m += 12
+            age = {"years": y, "months": m, "days": d}
+        return {"ok": True, "action": action, "start": first.isoformat(),
+                "end": last.isoformat(), "days": span,
+                "weeks": abs(span) // 7, "extra_days": abs(span) % 7,
+                "working_days": working, "age": age,
+                "note": "Working days count Monday to Friday, both "
+                        "end dates included; holidays are not known."}
+    raise EverydayError("Choose between two dates, or add to a date.")
+
+
+# ------------------------------------------------------ P18: text
+def text_tool(action: str, text: str = "", mode: str = "") -> dict:
+    action = (action or "").strip().lower()
+    mode = (mode or "").strip().lower()
+    text = text or ""
+    if len(text) > MAX_TEXT_CHARS:
+        raise EverydayError("That text is too large for this tool.")
+    if action == "count":
+        words = len(re.findall(r"\S+", text))
+        sentences = len(re.findall(r"[.!?]+(?:\s|$)", text.strip())) \
+            if text.strip() else 0
+        return {"ok": True, "action": action, "words": words,
+                "characters": len(text),
+                "characters_no_spaces": len(re.sub(r"\s", "", text)),
+                "lines": text.count("\n") + 1 if text else 0,
+                "sentences": sentences,
+                "reading_minutes": round(words / 200, 1) if words else 0,
+                "note": "Reading time assumes about 200 words a minute."}
+    if not text.strip():
+        raise EverydayError("Paste some text first.")
+    if action == "case":
+        if mode == "upper":
+            out = text.upper()
+        elif mode == "lower":
+            out = text.lower()
+        elif mode == "title":
+            out = text.title()
+        elif mode == "sentence":
+            out = re.sub(r"(^\s*\w|[.!?]\s+\w)",
+                         lambda m: m.group(0).upper(), text.lower())
+        else:
+            raise EverydayError(
+                "Choose UPPER, lower, Title Case or Sentence case.")
+        return {"ok": True, "action": action, "output": out}
+    if action == "lines":
+        lines = [line.rstrip() for line in text.splitlines()]
+        if mode in ("sort", "sort_unique"):
+            lines = sorted((line for line in lines if line.strip()),
+                           key=str.casefold)
+            if mode == "sort_unique":
+                seen, uniq = set(), []
+                for line in lines:
+                    if line not in seen:
+                        seen.add(line)
+                        uniq.append(line)
+                lines = uniq
+        elif mode == "unique":
+            seen, uniq = set(), []
+            for line in lines:
+                if line.strip() and line not in seen:
+                    seen.add(line)
+                    uniq.append(line)
+            lines = uniq
+        elif mode == "remove_blank":
+            lines = [line for line in lines if line.strip()]
+        elif mode == "reverse":
+            lines = list(reversed(lines))
+        else:
+            raise EverydayError(
+                "Choose sort, sort and remove repeats, remove "
+                "repeats, remove blank lines, or reverse.")
+        return {"ok": True, "action": action, "output": "\n".join(lines),
+                "lines": len(lines)}
+    if action == "slug":
+        folded = unicodedata.normalize("NFKD", text) \
+            .encode("ascii", "ignore").decode()
+        out = re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")
+        if not out:
+            raise EverydayError(
+                "Nothing usable for a link name in that text.")
+        return {"ok": True, "action": action, "output": out[:200]}
+    if action == "markdown_table":
+        delimiter = "\t" if "\t" in text.splitlines()[0] else ","
+        try:
+            rows = [row for row in csv.reader(
+                io.StringIO(text), delimiter=delimiter) if row]
+        except csv.Error as exc:
+            raise EverydayError(f"Not readable as a table: {exc}.") \
+                from exc
+        if len(rows) < 2:
+            raise EverydayError(
+                "A table needs a heading row and at least one row "
+                "below it, separated by commas.")
+        width = len(rows[0])
+        for i, row in enumerate(rows[1:], start=2):
+            if len(row) != width:
+                raise EverydayError(
+                    f"Row {i} has {len(row)} value(s) but the heading "
+                    f"has {width} — every row must match.")
+        def cell(value: str) -> str:
+            return value.strip().replace("|", "\\|") \
+                .replace("\n", " ")
+        lines = ["| " + " | ".join(cell(c) for c in rows[0]) + " |",
+                 "| " + " | ".join("---" for _ in rows[0]) + " |"]
+        lines += ["| " + " | ".join(cell(c) for c in row) + " |"
+                  for row in rows[1:]]
+        return {"ok": True, "action": action, "output": "\n".join(lines)}
+    raise EverydayError(
+        "Choose count, change case, tidy lines, link name, or "
+        "make a table.")
+
+
+# ---------------------------------------------------- P18: colour
+def _parse_colour(raw: str) -> tuple[int, int, int]:
+    value = (raw or "").strip().lower()
+    match = re.fullmatch(r"#?([0-9a-f]{3}|[0-9a-f]{6})", value)
+    if match:
+        hexpart = match.group(1)
+        if len(hexpart) == 3:
+            hexpart = "".join(c * 2 for c in hexpart)
+        return tuple(int(hexpart[i:i + 2], 16) for i in (0, 2, 4))  # type: ignore[return-value]
+    match = re.fullmatch(
+        r"rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)", value)
+    if match:
+        rgb = tuple(int(g) for g in match.groups())
+        if all(0 <= c <= 255 for c in rgb):
+            return rgb  # type: ignore[return-value]
+    match = re.fullmatch(
+        r"hsl\(\s*(\d{1,3})(?:deg)?\s*,\s*(\d{1,3})%\s*,\s*"
+        r"(\d{1,3})%\s*\)", value)
+    if match:
+        hue, sat, light = (int(g) for g in match.groups())
+        if hue <= 360 and sat <= 100 and light <= 100:
+            r, g, b = colorsys.hls_to_rgb(
+                hue % 360 / 360, light / 100, sat / 100)
+            return round(r * 255), round(g * 255), round(b * 255)
+    raise EverydayError(
+        "Colour must look like #ff8800, rgb(255, 136, 0) or "
+        "hsl(32, 100%, 50%).")
+
+
+def _luminance(rgb: tuple[int, int, int]) -> float:
+    def channel(c: int) -> float:
+        s = c / 255
+        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+    r, g, b = (channel(c) for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def colour_tool(colour: str, background: str = "#ffffff") -> dict:
+    rgb = _parse_colour(colour)
+    bg = _parse_colour(background or "#ffffff")
+    hue, light, sat = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+    lum, bg_lum = _luminance(rgb), _luminance(bg)
+    hi, lo = max(lum, bg_lum), min(lum, bg_lum)
+    contrast = (hi + 0.05) / (lo + 0.05)
+    return {
+        "ok": True,
+        "hex": "#" + "".join(f"{c:02x}" for c in rgb),
+        "rgb": f"rgb({rgb[0]}, {rgb[1]}, {rgb[2]})",
+        "hsl": f"hsl({round(hue * 360) % 360}, {round(sat * 100)}%, "
+               f"{round(light * 100)}%)",
+        "background": "#" + "".join(f"{c:02x}" for c in bg),
+        "contrast": round(contrast, 2),
+        "passes_aa": contrast >= 4.5,
+        "passes_aa_large": contrast >= 3.0,
+        "note": "Readable text needs at least 4.5:1 (3:1 for large "
+                "headings) — the WCAG AA rule.",
+    }
+
+
+# ----------------------------------------------------- P18: photo
+MAX_IMAGE_BYTES = 25 * 1024 * 1024
+MAX_IMAGE_PIXELS = 40_000_000
+
+
+def image_tool(data: bytes, fmt: str = "jpg", max_width: int = 0,
+               quality: int = 85, target_kb: int = 0,
+               ) -> tuple[bytes, str, dict]:
+    """Resize / convert / shrink a photo, metadata stripped.
+
+    The form-upload job: "photo under 50 KB, JPG". Stateless — the
+    picture is processed in memory and never stored. EXIF (including
+    location) is dropped by re-encoding; orientation is applied first
+    so the picture does not come out sideways.
+    """
+    from PIL import Image, ImageOps
+    fmt = (fmt or "jpg").strip().lower().replace("jpeg", "jpg")
+    if fmt not in ("jpg", "png", "webp"):
+        raise EverydayError("Choose JPG, PNG or WebP for the photo.")
+    if not data:
+        raise EverydayError("Choose a photo first.")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise EverydayError(
+            f"That photo is over {MAX_IMAGE_BYTES // (1024 * 1024)} MB "
+            "— too large for this tool.")
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception as exc:  # noqa: BLE001 — plain words
+        raise EverydayError(
+            "That file could not be read as a photo. Try a JPG, PNG "
+            "or WebP picture.") from exc
+    if img.width * img.height > MAX_IMAGE_PIXELS:
+        raise EverydayError("That photo has too many pixels for this tool.")
+    img = ImageOps.exif_transpose(img)
+    if max_width and int(max_width) > 0:
+        cap = max(16, min(int(max_width), 8000))
+        if img.width > cap:
+            img = img.resize(
+                (cap, max(1, round(img.height * cap / img.width))),
+                Image.LANCZOS)
+    quality = max(30, min(int(quality or 85), 95))
+    target = int(target_kb or 0) * 1024
+
+    def encode(image, q: int) -> bytes:
+        work = image
+        if fmt == "jpg" and work.mode not in ("RGB", "L"):
+            background = Image.new("RGB", work.size, (255, 255, 255))
+            if work.mode in ("RGBA", "LA", "P"):
+                work = work.convert("RGBA")
+                background.paste(work, mask=work.split()[-1])
+                work = background
+            else:
+                work = work.convert("RGB")
+        buf = io.BytesIO()
+        if fmt == "jpg":
+            work.save(buf, "JPEG", quality=q, optimize=True)
+        elif fmt == "webp":
+            work.save(buf, "WEBP", quality=q, method=4)
+        else:
+            work.save(buf, "PNG", optimize=True)
+        return buf.getvalue()
+
+    out = encode(img, quality)
+    if target > 0 and len(out) > target:
+        # Lower quality first (keeps size), then shrink dimensions.
+        # Stop at a readable floor and report honestly if the target
+        # still cannot be met — never pretend.
+        current, q = img, quality
+        while len(out) > target and q > 30 and fmt != "png":
+            q = max(30, q - 10)
+            out = encode(current, q)
+        while len(out) > target and min(current.size) > 32:
+            current = current.resize(
+                (max(16, int(current.width * 0.8)),
+                 max(16, int(current.height * 0.8))), Image.LANCZOS)
+            out = encode(current, q)
+            if current.width <= 32 or current.height <= 32:
+                break
+        img = current
+    info = {"width": img.width, "height": img.height,
+            "size_before": len(data), "size_after": len(out),
+            "under_target": bool(target and len(out) <= target)}
+    mime = {"jpg": "image/jpeg", "png": "image/png",
+            "webp": "image/webp"}[fmt]
+    return out, mime, info
