@@ -646,10 +646,26 @@ def _condition(check: dict, extracted: str) -> bool | None:
             "lt": number < threshold, "lte": number <= threshold}[compare]
 
 
+def _scrub_history_text(text: str) -> str:
+    """Secret-scrubbed text for stored check history (P23-AUTO-AGENT).
+
+    A watched page/file may carry a live key; the excerpt, diff and
+    detail are persisted and shown in run history, so they get the
+    canonical redactor (bare provider shapes + labelled values)
+    plus URL userinfo. The change hash still covers the raw value,
+    so detection is unaffected.
+    """
+    from .response_events import redact_secrets  # noqa: PLC0415
+
+    scrubbed = redact_secrets(text or "")
+    return re.sub(r"(://[^\s/:@]+:)([^\s/@]+)(@)",
+                  r"\1[redacted]\3", scrubbed)
+
+
 def _state_for(check: dict, extracted: str, condition: bool | None) -> dict:
     return {
         "hash": hashlib.sha256(extracted.encode("utf-8")).hexdigest(),
-        "excerpt": extracted[:500],
+        "excerpt": _scrub_history_text(extracted[:500]),
         "condition": condition,
         "checked_at": datetime.now(UTC).isoformat(),
     }
@@ -659,13 +675,16 @@ def _diff_text(before: dict, after: dict) -> str:
     old = str(before.get("excerpt") or "")
     new = str(after.get("excerpt") or "")
     if old == new:
-        return (f"Condition changed: {before.get('condition')} → "
-                f"{after.get('condition')} (value: {new[:200]})")
+        return _scrub_history_text(
+            f"Condition changed: {before.get('condition')} → "
+            f"{after.get('condition')} (value: {new[:200]})")
     lines = list(difflib.unified_diff(
         old.splitlines(), new.splitlines(),
         fromfile="before", tofile="after", lineterm="", n=2))
     diff = "\n".join(lines) if lines else f"{old[:200]} → {new[:200]}"
-    return diff[:2000]
+    # P23-AUTO-AGENT: an older stored excerpt may predate scrubbing;
+    # never re-publish its secrets into a new history row.
+    return _scrub_history_text(diff[:2000])
 
 
 def _record_run(db: Any, *, run_id: str, auto_id: str, user_id: Any,
@@ -675,12 +694,22 @@ def _record_run(db: Any, *, run_id: str, auto_id: str, user_id: Any,
                 detail: str = "") -> None:
     from .models import AutomationRun
 
+    def _scrub_state(state: dict | None) -> dict:
+        # P23-AUTO-AGENT: a before-state loaded from storage may
+        # carry a pre-scrubbing excerpt; do not persist it again.
+        if isinstance(state, dict) and isinstance(
+                state.get("excerpt"), str):
+            return {**state,
+                    "excerpt": _scrub_history_text(state["excerpt"])}
+        return state or {}
+
     db.add(AutomationRun(
         id=run_id, automation_id=auto_id, user_id=user_id or "",
         status=status, changed=changed, model_invoked=model_invoked,
-        state_before_json=json.dumps(before or {}),
-        state_after_json=json.dumps(after or {}),
-        diff_text=diff[:2000], detail=detail[:1000]))
+        state_before_json=json.dumps(_scrub_state(before)),
+        state_after_json=json.dumps(_scrub_state(after)),
+        diff_text=_scrub_history_text(diff[:2000]),
+        detail=_scrub_history_text(detail[:1000])))
 
 
 # P21-AUTO-AGENT: automation ids executing right now in this

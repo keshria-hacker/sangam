@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Phase 23 P23-AUTO-AGENT — automation/agent reliability (2026-12-14)
+
+- Secrets stay out of the places you inspect: the approval tray
+  preview, workflow run history, shared workflow bundles, and
+  automation check history now also catch bare provider keys,
+  nested credential objects, and session/private/signing key
+  fields that used to slip through — while ordinary values stay
+  readable so you can still judge what happened.
+- Workflow steps can now read hyphenated step names and list items
+  in templates (`{{nodes.my-step.output}}`,
+  `{{nodes.a.items.1}}`); before, the literal placeholder text
+  silently reached the step.
+- A code step no longer silently ignores parts of the expression
+  (keyword arguments and `**` unpacking now work, a bad one fails
+  plainly), and a result that cannot be stored fails the step
+  honestly instead of breaking the run record.
+- "New email / new message" triggers no longer miss a message
+  that arrives in the same instant another is deleted.
+- 7 new tests (6 failing-first); counts 729/4/0, local only.
+
 ### Phase 22 P22-OFFICE — ODS charts/filters/print areas, ODP crop (2026-12-14)
 
 - A spreadsheet saved as OpenDocument (.ods) now keeps its charts
