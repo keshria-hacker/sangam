@@ -7663,3 +7663,21 @@ PDF tables not reconstructed; plan annotation chat-Agent deferred;
 cold start breadth-bound ~4s; compare route on event loop
 (bounded); MCP 8 MiB single-line cap. Next: Phase 19 dispatches
 automatically under non-stop mode.
+
+## Phase 19 P19-OFFICE (2026-12-14; branch `phase19/office`, base `cf2ca44a`, not merged)
+
+Record: `docs/planning/phase19/P19-OFFICE.md`. Office import fidelity,
+no-AI: DOCX in document order with Markdown table rows, merged cells
+once, headers/footers + real footnotes kept; PPTX table/chart/grouped
+shapes + labelled speaker notes; CSV/TSV delimiter + cp1252 sniffing,
+values as written (`00123`, `NA`), honest >200-row notes; XLSX no
+256-column padding, blank rows dropped, row note; PDF aligned tables
+reconstructed to Markdown on strong evidence only (prose pinned
+untouched). Failing-first 11/13. Tests: new `test_p19_office.py` 14
+passed; neighbours document 101 (OCR 51 MB fixtures deselected —
+parallel `/dev/shm` ENOSPC artifact), p13+p14 office 25, p12-stress
+extraction slice 19; ruff clean. No routes/tables/frontend;
+first-load untouched; counts 729/4/0; i18n held; flagged untouched;
+local only, no push, coordinator merges. Leftovers: single-space PDF
+cell tables, DOCX text boxes/endnotes/comments, XLSX uncached
+formulas, ODT family not accepted.

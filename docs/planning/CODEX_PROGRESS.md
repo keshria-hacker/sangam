@@ -6532,3 +6532,14 @@ passed-equivalent / 0 genuine / 112 skipped. Smoke 155, tabs 406,
 arch/slop/modules/icons/skills gates clean. Counts 729/4/0;
 i18n held; flagged untouched; local only, no push. Full record:
 RESUME.md Phase 18 section.
+
+## Phase 19 P19-OFFICE (2026-12-14; branch `phase19/office`, base `cf2ca44a`, not merged)
+
+Office import fidelity in `backend/document.py` (record:
+`docs/planning/phase19/P19-OFFICE.md`): DOCX order/table rows/merged/
+headers/footers/footnotes, PPTX table/chart/group/notes, CSV/TSV
+delimiter+encoding sniffing with values as written and honest caps,
+XLSX unpadded with row note, PDF aligned-table Markdown
+reconstruction. New tests 14 passed (11 failing-first); neighbours
+101 + 25 + 19 passed; ruff clean. Counts 729/4/0; i18n held;
+flagged untouched; local only, no push.

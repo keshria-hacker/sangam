@@ -3733,3 +3733,10 @@ lines and JSON bodies.
   line deeper), poster/sheet intro de-duplication, poster Open disabled
   when nothing saved, phone poster canvas before open-row. No routes,
   tables or counts change (729/4/0); i18n held; sidebar unchanged.
+
+P19-OFFICE: file extraction (`backend/document.py`) preserves office
+structure on import — DOCX body order with Markdown table rows,
+headers/footers/footnotes; PPTX tables/charts/groups/speaker notes;
+CSV/TSV delimiter and encoding sniffing with values as written;
+XLSX unpadded rows; aligned PDF tables reconstructed as Markdown.
+Caps stay bounded and truncation is stated in the extracted text.
