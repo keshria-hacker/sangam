@@ -39,8 +39,9 @@ from backend.workflows import (  # noqa: F401
 )
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import desc, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -55,6 +56,7 @@ from ..workflows import (
     ai_assist,
     test_single_node,
     validate_workflow_trigger,
+    _existing_idempotent_run,
     _record_workflow_event,
     create_resumed_run_row,
     execute_workflow_run_background,
@@ -171,8 +173,21 @@ async def _queue_background_run(db: AsyncSession, wf: Workflow, run_input: dict,
         replay_of=replay_of,
         started_at=datetime.now(UTC),
     )
+    wf_id = wf.id  # scalar: a rollback below expires the row
     db.add(run)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # P19-AUTO-AGENT: a concurrent request with the same
+        # idempotency key inserted first (partial unique index).
+        # Return that run; do not queue a duplicate execution.
+        await db.rollback()
+        if idempotency_key:
+            existing = await _existing_idempotent_run(
+                db, wf_id, idempotency_key)
+            if existing is not None:
+                return existing
+        raise
     await db.refresh(run)
     background_tasks.add_task(execute_workflow_run_background, run.id, user.id)
     return run
@@ -188,6 +203,22 @@ class WorkflowIn(BaseModel):
 class RunIn(BaseModel):
     input: dict = {}
     idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value: str | None) -> str | None:
+        # P19-AUTO-AGENT: internal namespaces are not user keys. A
+        # "sangam-resume-scope:" key would impersonate a resume's
+        # inherited intent scope (and escape the uniqueness index);
+        # a "sched:" key would collide with a scheduler slot.
+        if value is not None and not value.strip():
+            return None
+        if value and value.startswith(
+                ("sangam-resume-scope:", "sched:")):
+            raise ValueError(
+                "idempotency_key uses a reserved prefix; "
+                "choose a different key")
+        return value
 
 class WorkflowPreviewIn(BaseModel):
     definition: dict
@@ -574,15 +605,8 @@ async def run_workflow(workflow_id: str, payload: RunIn,
     # still running) returns the existing run; it must neither
     # execute twice nor 429 against the daily cap it already used.
     if payload.idempotency_key:
-        existing = (await db.execute(
-            select(WorkflowRun).where(
-                WorkflowRun.workflow_id == wf.id,
-                WorkflowRun.idempotency_key == payload.idempotency_key,
-                WorkflowRun.status.in_(
-                    ["succeeded", "succeeded_with_errors", "failed",
-                     "running", "paused", "awaiting_input"]),
-            )
-        )).scalars().first()
+        existing = await _existing_idempotent_run(
+            db, wf.id, payload.idempotency_key)
         if existing:
             return _run_out(existing, definition)
     cap = (definition.get("settings") or {}).get("max_runs_per_day")

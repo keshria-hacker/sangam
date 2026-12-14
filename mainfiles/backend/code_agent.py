@@ -46,6 +46,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -400,14 +401,26 @@ def extract_usage(resp: Any) -> dict[str, int] | None:
         total = prompt + completion
     if total is None:
         return None
-    try:
-        return {
-            "prompt_tokens": int(prompt or 0),
-            "completion_tokens": int(completion or 0),
-            "total_tokens": int(total),
-        }
-    except (TypeError, ValueError):
-        return None
+    # P19-AUTO-AGENT: token counts are non-negative integers. A
+    # weaker/buggy provider reporting negative or boolean counts
+    # produced negative cost accounting; that usage is unknown,
+    # never fabricated into the ledger.
+    counts = []
+    for value in (prompt, completion, total):
+        if value is None:
+            counts.append(0)
+        elif isinstance(value, bool) or not isinstance(
+                value, (int, float)) or value < 0 or (
+                isinstance(value, float)
+                and not math.isfinite(value)):
+            return None
+        else:
+            counts.append(int(value))
+    return {
+        "prompt_tokens": counts[0],
+        "completion_tokens": counts[1],
+        "total_tokens": counts[2],
+    }
 
 
 class CostMeter:

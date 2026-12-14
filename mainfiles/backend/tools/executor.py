@@ -271,8 +271,13 @@ class ToolExecutor:
             duration = time.time() - start_time
             logger.info(f"Tool '{tool_call.name}' executed in {duration:.2f}s")
 
-            # Check if handler returned an error dict
-            is_handler_error = isinstance(result, dict) and "error" in result
+            # Check if handler returned an error dict. P19-AUTO-AGENT:
+            # ok=False is a failure too (P18 fixed the undo
+            # descriptor; the executor still counted it as success,
+            # so an identical duplicate create was suppressed as
+            # "deduplicated" instead of retried).
+            is_handler_error = isinstance(result, dict) and (
+                "error" in result or result.get("ok") is False)
 
             # SG-0284: a failed integration gets its tailored fallback
             # message appended (D-AB-6) so the model can relay it and
@@ -367,7 +372,8 @@ class ToolExecutor:
                 content=content,
                 data=result if isinstance(result, dict) else None,
                 is_error=is_handler_error,
-                error=result.get("error") if is_handler_error else None,
+                error=(result.get("error") or "tool reported ok=false")
+                if is_handler_error else None,
             )
 
         except TimeoutError:
@@ -453,7 +459,7 @@ class ToolExecutor:
         from ..agent_runtime.loop import plan_tool_calls
 
         calls: list[ToolCall] = []
-        planned: list[dict] = []
+        raw_reads: list[list[str]] = []
         for raw in tool_calls or []:
             if isinstance(raw, ToolCall):
                 call = raw
@@ -466,11 +472,29 @@ class ToolExecutor:
                 )
                 reads = [str(r) for r in (raw.get("reads") or [])]
             calls.append(call)
-            planned.append({"id": call.id, "name": call.name,
-                            "args": dict(call.arguments), "reads": reads})
+            raw_reads.append(reads)
+        # P19-AUTO-AGENT: a weaker model may reuse one call id for
+        # different calls (or omit ids). The planner keys by id and
+        # refuses duplicates, so plan under a synthetic per-position
+        # id and map results back by position — every call executes
+        # exactly once, in input order. A reads edge naming a
+        # duplicated id binds to its first occurrence; an unknown
+        # reads id still reaches the planner and is refused there.
+        first_index_of: dict[str, int] = {}
+        for i, call in enumerate(calls):
+            first_index_of.setdefault(call.id, i)
+        planned = []
+        for i, call in enumerate(calls):
+            planned.append({
+                "id": f"#{i}", "name": call.name,
+                "args": dict(call.arguments),
+                "reads": [f"#{first_index_of[r]}" if r in first_index_of
+                          else r for r in raw_reads[i]]})
         groups = plan_tool_calls(planned)
-        by_id = {c.id: c for c in calls}
-        results_by_id: dict[str, ToolResult] = {}
+        results_by_index: dict[int, ToolResult] = {}
+
+        def _index_of(planned_call) -> int:
+            return int(planned_call.id[1:])
         # D-CODE-5 (SG-0260): context gathering before code changes.
         # Before the first group containing a mutating file call
         # executes, gather the targets' graph context (outline,
@@ -484,11 +508,15 @@ class ToolExecutor:
         for group in groups:
             pending_context = None
             if not context_attached and any(
-                    by_id[c.id].name in _MUTATING_FILE_TOOLS for c in group):
-                targets = [by_id[c.id].arguments.get("path")
+                    calls[_index_of(c)].name in _MUTATING_FILE_TOOLS
+                    for c in group):
+                targets = [calls[_index_of(c)].arguments.get("path")
                            for c in group
-                           if by_id[c.id].name in _MUTATING_FILE_TOOLS
-                           and isinstance(by_id[c.id].arguments.get("path"), str)]
+                           if calls[_index_of(c)].name
+                           in _MUTATING_FILE_TOOLS
+                           and isinstance(
+                               calls[_index_of(c)].arguments.get("path"),
+                               str)]
                 try:
                     from ..code_graph_queries import (
                         format_edit_context,
@@ -510,7 +538,7 @@ class ToolExecutor:
                         f"- Context gathering failed ({exc}); proceeding without it.")
                 context_attached = True
             group_results = await self.execute_multiple(
-                [by_id[c.id] for c in group])
+                [calls[_index_of(c)] for c in group])
             if pending_context is not None:
                 for result in group_results:
                     if result.name in _MUTATING_FILE_TOOLS:
@@ -521,9 +549,9 @@ class ToolExecutor:
                         result.data = data
                         break
                 pending_context = None
-            for result in group_results:
-                results_by_id[result.tool_call_id] = result
-        return [results_by_id[c.id] for c in calls]
+            for entry, result in zip(group, group_results):
+                results_by_index[_index_of(entry)] = result
+        return [results_by_index[i] for i in range(len(calls))]
 
     def _dedupe_key(self, tool_call) -> str | None:
         """Identity of a create call for in-batch dedupe, or None."""
@@ -604,13 +632,17 @@ class ToolExecutor:
         # (or on cancellation of the gather) — the registry never
         # holds a finished task.
         tasks = [asyncio.create_task(self.execute(tc)) for tc in tool_calls]
-        for tc, task in zip(tool_calls, tasks):
-            self._active_tasks[tc.id] = task
+        # P19-AUTO-AGENT: keyed by task identity, not call id — two
+        # calls reusing one id (or two concurrent batches) used to
+        # overwrite each other, so cancel_all() missed a live task
+        # and one batch's cleanup deregistered another's.
+        for task in tasks:
+            self._active_tasks[id(task)] = task
         try:
             results = await asyncio.gather(*tasks, return_exceptions=True)
         finally:
-            for tc in tool_calls:
-                self._active_tasks.pop(tc.id, None)
+            for task in tasks:
+                self._active_tasks.pop(id(task), None)
 
         final_results = []
         for i, result in enumerate(results):

@@ -1985,6 +1985,15 @@ The sections below are undated pre-programme entries, kept as written. They pred
 - Chat Agent gains opt-in "Plan first": the agent shows numbered
   steps for your approval — edit, add notes, skip, or reject —
   before changing anything. Tool approvals still ask during the run.
+- Automations are harder to run twice by accident: the same
+  idempotency key can no longer start two runs at once, resuming a
+  paused run twice no longer executes its remaining steps twice,
+  and a failed scheduled run no longer marks an unrelated running
+  run as failed.
+- A saved "never allow" choice for delete/publish/spend tools in
+  chat is now honoured instead of asking again.
+- Agent tool calls that reuse one call id each run once, and a
+  tool reporting failure is no longer shown as success.
 
 ### Phase 18 (2026-12-14)
 

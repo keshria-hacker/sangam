@@ -3657,6 +3657,31 @@ def _finalize_run(run: Any, outputs: dict, results: dict, error: str | None) -> 
         run.finished_at = datetime.now(UTC)
 
 
+#: Run statuses that claim an idempotency key (P19-AUTO-AGENT): a
+#: finished or in-flight run is the same operation; cancelled /
+#: interrupted runs free the key for a genuine retry. Mirrors the
+#: partial unique index on workflow_runs.
+IDEMPOTENCY_CLAIM_STATUSES = (
+    "pending", "running", "paused", "awaiting_input",
+    "succeeded", "succeeded_with_errors", "failed")
+
+
+async def _existing_idempotent_run(db: Any, workflow_id: str,
+                                   idempotency_key: str) -> Any:
+    """The run already claiming this key, oldest first, or None."""
+    from sqlalchemy import select  # noqa: PLC0415 — lazy: models import cycle
+
+    from .models import WorkflowRun  # noqa: PLC0415 — lazy: models import cycle
+
+    return (await db.execute(
+        select(WorkflowRun).where(
+            WorkflowRun.workflow_id == workflow_id,
+            WorkflowRun.idempotency_key == idempotency_key,
+            WorkflowRun.status.in_(IDEMPOTENCY_CLAIM_STATUSES),
+        ).order_by(WorkflowRun.started_at, WorkflowRun.id)
+    )).scalars().first()
+
+
 async def run_workflow_row(wf: Any, db: Any, run_input: dict,
                            *, idempotency_key: str | None = None,
                            replay_of: str | None = None,
@@ -3671,24 +3696,17 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
     runs, replays and resumes use the background executor instead
     (D-WF-2); this stays the path for webhooks and the scheduler.
     """
-    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError  # noqa: PLC0415 — lazy: models import cycle
 
-    from .models import WorkflowRun
+    from .models import WorkflowRun  # noqa: PLC0415 — lazy: models import cycle
 
+    # P19-AUTO-AGENT: an empty key is no key (it would otherwise be
+    # stored and collide with every other empty key).
+    idempotency_key = idempotency_key or None
+    wf_id = wf.id  # scalar: a rollback below expires the row
     if idempotency_key:
-        existing = (await db.execute(
-            select(WorkflowRun).where(
-                WorkflowRun.workflow_id == wf.id,
-                WorkflowRun.idempotency_key == idempotency_key,
-                # P11-AUTO-AGENT: an in-flight run with this key is
-                # the same operation — return it instead of executing
-                # a duplicate. Cancelled/interrupted runs are excluded:
-                # a retry after those is a genuine new attempt.
-                WorkflowRun.status.in_(
-                    ["succeeded", "succeeded_with_errors", "failed",
-                     "running", "paused", "awaiting_input"]),
-            )
-        )).scalars().first()
+        existing = await _existing_idempotent_run(
+            db, wf.id, idempotency_key)
         if existing:
             return existing
     # D-STAB6-3: a corrupt stored definition cannot run — raise the
@@ -3708,16 +3726,29 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
         started_at=datetime.now(UTC),
     )
     db.add(run)
-    await db.flush()
-    await _record_workflow_event(db, run, "run.started",
-                                 f"Workflow {wf.name} started"
-                                 + (f" (replay of {replay_of})" if replay_of else "")
-                                 + (f". {schedule_note}" if schedule_note else ""))
-    # P12-AUTO-AGENT: commit the running row before executing, like
-    # the background path — otherwise a synchronous run is invisible
-    # (unpollable, uncancellable) to every other session until it
-    # finishes, and a crash mid-run leaves no record at all.
-    await db.commit()
+    try:
+        await db.flush()
+        await _record_workflow_event(db, run, "run.started",
+                                     f"Workflow {wf.name} started"
+                                     + (f" (replay of {replay_of})" if replay_of else "")
+                                     + (f". {schedule_note}" if schedule_note else ""))
+        # P12-AUTO-AGENT: commit the running row before executing, like
+        # the background path — otherwise a synchronous run is invisible
+        # (unpollable, uncancellable) to every other session until it
+        # finishes, and a crash mid-run leaves no record at all.
+        await db.commit()
+    except IntegrityError:
+        # P19-AUTO-AGENT: a concurrent request with the same
+        # idempotency key inserted first (the partial unique index
+        # refused this row). That run IS this operation: return it
+        # instead of executing a duplicate or erroring.
+        await db.rollback()
+        if idempotency_key:
+            existing = await _existing_idempotent_run(
+                db, wf_id, idempotency_key)
+            if existing is not None:
+                return existing
+        raise
     # Live checkpoint per node, same as the background executor, so
     # status is readable mid-run and an interrupted step's record is
     # durable. A caller-supplied on_node_done still runs.
@@ -3807,7 +3838,32 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
     """
     if old_run.status not in ("paused", "awaiting_input", "failed", "interrupted"):
         raise WorkflowError(f"run is {old_run.status}, not resumable")
-    from .models import WorkflowRun
+    old_run_id = old_run.id  # scalar: a rollback below expires the row
+    from sqlalchemy import select  # noqa: PLC0415 — lazy: models import cycle
+    from sqlalchemy.exc import IntegrityError  # noqa: PLC0415 — lazy: models import cycle
+
+    from .models import WorkflowRun  # noqa: PLC0415 — lazy: models import cycle
+
+    # P19-AUTO-AGENT: one live resume per parent. A double-click (or
+    # a second tab) resuming the same paused run used to create two
+    # live resumed runs executing the remaining steps twice. The
+    # partial unique index enforces this under concurrency; this
+    # check gives the plain-language refusal. A settled resume
+    # (failed/succeeded/cancelled) frees the parent for a new attempt.
+    live_resume = (await db.execute(
+        select(WorkflowRun).where(
+            WorkflowRun.replay_of == old_run.id,
+            WorkflowRun.idempotency_key.like(
+                f"{_RESUME_SCOPE_PREFIX}%"),
+            WorkflowRun.status.in_(
+                ["pending", "running", "paused", "awaiting_input"]),
+        ).order_by(WorkflowRun.started_at, WorkflowRun.id)
+    )).scalars().first()
+    if live_resume is not None:
+        raise WorkflowError(
+            f"run {old_run.id} is already being resumed "
+            f"(run {live_resume.id} is {live_resume.status}); "
+            "wait for it or resume that run instead")
 
     # D-STAB6-3: corrupt old input/results degrade to {} — the resume
     # replays with no checkpoint reuse; nodes re-execute.
@@ -3846,7 +3902,14 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
         started_at=datetime.now(UTC),
     )
     db.add(run)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        # P19-AUTO-AGENT: a concurrent resume inserted first.
+        await db.rollback()
+        raise WorkflowError(
+            f"run {old_run_id} is already being resumed; "
+            "wait for that resume or resume it instead") from exc
     # P14-AUTO-AGENT: the event must not claim reuse for checkpoint
     # steps that were edited since the old run — those (and anything
     # downstream) run again in execute_definition.
@@ -4122,11 +4185,11 @@ async def run_due_workflows_once(db: Any,
             # P11-AUTO-AGENT: the due slot is the idempotency key, so
             # a crash/re-tick of the same slot returns the existing
             # run instead of executing the flow twice.
+            slot_key = (f"sched:{wf.id}:"
+                        f"{due_at.isoformat() if due_at else ''}")
             run = await run_workflow_row(
                 wf, db, {},
-                idempotency_key=(
-                    f"sched:{wf.id}:"
-                    f"{due_at.isoformat() if due_at else ''}"),
+                idempotency_key=slot_key,
                 schedule_note=missed_runs_note(missed).strip())
             run_id = run.id
             ok = run.status not in ("failed",)
@@ -4153,10 +4216,15 @@ async def run_due_workflows_once(db: Any,
                     record_workflow_run_notification,
                 )
 
+                # P19-AUTO-AGENT: only THIS slot's run may be
+                # finalised here — any other running run of the
+                # workflow (a concurrent manual run) is not this
+                # failure and must be left alone.
                 stuck = (await db.execute(
                     select(_WFR).where(
                         _WFR.workflow_id == wf.id,
                         _WFR.status == "running",
+                        _WFR.idempotency_key == slot_key,
                     ).order_by(_WFR.started_at.desc())
                 )).scalars().first()
                 if stuck is not None:
