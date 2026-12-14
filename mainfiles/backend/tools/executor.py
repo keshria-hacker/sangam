@@ -73,6 +73,18 @@ class ToolValidationError(ToolExecutionError):
 RETRYABLE_EXCEPTIONS = (TimeoutError, ConnectionError, OSError)
 
 
+class _SyncHandlerTimeout(TimeoutError):
+    """Executor timeout of a sync handler whose thread still runs.
+
+    P22-AUTO-AGENT: a thread cannot be cancelled, so the timed-out
+    attempt is still executing — retrying ran the same handler
+    concurrently with itself (duplicate spend/effects from a
+    supposedly read-only call). Distinct from a handler-raised
+    TimeoutError and from an async handler's timeout (cancelled
+    cleanly, still retryable); never retried.
+    """
+
+
 def _suggest_tool_name(name: str, known: list[str]) -> str | None:
     """Closest registered tool name for a misspelled call, or None.
 
@@ -462,7 +474,9 @@ class ToolExecutor:
                 return await self._execute_with_timeout(
                     tool_def.handler, tool_call.arguments)
             except RETRYABLE_EXCEPTIONS as exc:
-                if not tool_def.read_only or attempts > self.max_retries:
+                if isinstance(exc, _SyncHandlerTimeout) \
+                        or not tool_def.read_only \
+                        or attempts > self.max_retries:
                     raise
                 logger.warning(
                     f"Tool '{tool_call.name}' transient failure "
@@ -594,6 +608,9 @@ class ToolExecutor:
         # group still runs. No synthetic tool result is emitted: an
         # orphan tool_call_id would break strict providers.
         context_attached = False
+        # P22-AUTO-AGENT: one dedupe memory for the whole planned
+        # batch, across dependency groups (see execute_multiple).
+        dedupe_state: dict[str, ToolResult] = {}
         for group in groups:
             runnable = []
             for entry in group:
@@ -635,7 +652,8 @@ class ToolExecutor:
                         f"- Context gathering failed ({exc}); proceeding without it.")
                 context_attached = True
             group_results = await self.execute_multiple(
-                [calls[_index_of(c)] for c in group])
+                [calls[_index_of(c)] for c in group],
+                _dedupe_state=dedupe_state)
             if pending_context is not None:
                 for result in group_results:
                     if result.name in _MUTATING_FILE_TOOLS:
@@ -668,23 +686,28 @@ class ToolExecutor:
             return None
         return f"{tool_call.name}:{material}"
 
-    async def execute_multiple(self, tool_calls):
+    async def execute_multiple(self, tool_calls, _dedupe_state=None):
         # P15-AUTO-AGENT: identical create calls in one batch run
         # once (see _DEDUPE_CREATE_TOOLS). First occurrences run as
         # before; a duplicate of a successful create reports that
         # result instead of creating a second thing, while a
         # duplicate of a failed create runs for real.
+        # P22-AUTO-AGENT: execute_planned passes one shared
+        # _dedupe_state across its dependency groups — identical
+        # creates split across groups are still one batch repeating
+        # itself, and each group alone could not see the duplicate.
         first_index: dict[str, int] = {}
         duplicate_of: dict[int, int] = {}
         for i, tc in enumerate(tool_calls):
             key = self._dedupe_key(tc)
             if key is None:
                 continue
-            if key in first_index:
-                duplicate_of[i] = first_index[key]
+            if key in first_index or (
+                    _dedupe_state is not None and key in _dedupe_state):
+                duplicate_of[i] = first_index.get(key, -1)
             else:
                 first_index[key] = i
-        if not duplicate_of:
+        if not duplicate_of and _dedupe_state is None:
             return await self._execute_batch(tool_calls)
         firsts = [tc for i, tc in enumerate(tool_calls)
                   if i not in duplicate_of]
@@ -695,7 +718,7 @@ class ToolExecutor:
                         if i not in duplicate_of)}
         # The latest successful result per intent, so a third copy
         # after a failed first and successful second still dedupes.
-        success_by_key: dict[str, ToolResult] = {}
+        success_by_key: dict[str, ToolResult] = dict(_dedupe_state or {})
         for i, result in by_index.items():
             key = self._dedupe_key(tool_calls[i])
             if key and not result.is_error:
@@ -721,6 +744,8 @@ class ToolExecutor:
                 by_index[i] = result
                 if key and not result.is_error:
                     success_by_key[key] = result
+        if _dedupe_state is not None:
+            _dedupe_state.update(success_by_key)
         return [by_index[i] for i in range(len(tool_calls))]
 
     async def _execute_batch(self, tool_calls):
@@ -783,12 +808,22 @@ class ToolExecutor:
 
         if asyncio.iscoroutinefunction(handler):
             return await asyncio.wait_for(handler(**arguments), timeout=timeout)
-        else:
-            loop = asyncio.get_event_loop()
+        loop = asyncio.get_event_loop()
+        future = loop.run_in_executor(None, lambda: handler(**arguments))
+        try:
             return await asyncio.wait_for(
-                loop.run_in_executor(None, lambda: handler(**arguments)),
-                timeout=timeout
-            )
+                asyncio.shield(future), timeout=timeout)
+        except TimeoutError:
+            if not future.done():
+                # P22-AUTO-AGENT: the thread is still running and
+                # cannot be cancelled — mark it so the retry loop
+                # never starts a concurrent duplicate. A handler
+                # that itself raised TimeoutError is done here and
+                # keeps the ordinary retryable shape.
+                raise _SyncHandlerTimeout(
+                    f"sync handler still running after {timeout}s"
+                ) from None
+            raise
 
     def cancel_all(self):
         for task in self._active_tasks.values():

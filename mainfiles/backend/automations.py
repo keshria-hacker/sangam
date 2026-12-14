@@ -32,11 +32,14 @@ without executing user code on a timer.
 """
 from __future__ import annotations
 
+import asyncio
 import difflib
 import hashlib
 import json
+import logging
 import math
 import re
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -685,36 +688,208 @@ def _record_run(db: Any, *, run_id: str, auto_id: str, user_id: Any,
 # run-now racing the scheduler (or a trigger) duplicated the side
 # effect (two chats, two model spends) and raced check state and
 # run counters, with the loser's commit overwriting the winner's.
-# Single-process guard, matching Sangam's single-person local shape;
-# a second concurrent run is refused honestly, never queued into a
+# A second concurrent run is refused honestly, never queued into a
 # duplicate.
 _RUNNING_AUTOMATIONS: set[str] = set()
+
+# P22-AUTO-AGENT: the in-process set cannot see another Sangam
+# process sharing the same database (the P21 leftover). The durable
+# lease on the automation row can: claiming is one conditional
+# UPDATE (free, or heartbeat older than the TTL = crashed holder),
+# a heartbeat task renews it while the run executes, and release
+# only clears our own token — a takeover's lease is never erased by
+# the run it replaced. If the row does not exist (in-memory/fake
+# automation) or the lease columns are unavailable, the in-process
+# guard above is the honest fallback, exactly as before.
+_LEASE_TTL_SECONDS = 180.0
+_LEASE_HEARTBEAT_SECONDS = 45.0
+
+
+def _lease_now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+async def _claim_run_lease(db: Any, auto_id: str) -> str | None | bool:
+    """Claim the durable lease.
+
+    Returns the lease token when claimed, ``False`` when another
+    holder's fresh lease refuses this run, and ``None`` when no
+    durable claim is possible (no row / no lease columns) and the
+    caller should fall back to the in-process guard alone.
+    """
+
+    from sqlalchemy import or_, select, update
+
+    from .models import Automation
+
+    token = f"lease-{uuid.uuid4().hex}"
+    now = _lease_now()
+    stale_before = now - timedelta(seconds=_LEASE_TTL_SECONDS)
+    try:
+        result = await db.execute(
+            update(Automation)
+            .where(Automation.id == auto_id,
+                   or_(Automation.running_token.is_(None),
+                       Automation.running_since.is_(None),
+                       Automation.running_since < stale_before))
+            .values(running_token=token, running_since=now))
+        if result.rowcount:
+            await db.commit()
+            return token
+        # Commit, not rollback: nothing changed, and a rollback
+        # expires the caller's ORM row (reading its name afterwards
+        # raises MissingGreenlet on an AsyncSession).
+        await db.commit()
+        exists = (await db.execute(
+            select(Automation.id).where(Automation.id == auto_id)
+        )).scalar_one_or_none()
+        return False if exists is not None else None
+    except Exception as exc:  # noqa: BLE001 — lease is best-effort
+        try:
+            await db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+            # Another process is writing right now; refusing is the
+            # honest answer, a duplicate run is not.
+            return False
+        logging.getLogger(__name__).warning(
+            "automation lease claim failed for %s: %s", auto_id, exc)
+        return None
+
+
+async def _renew_run_lease(db: Any, auto_id: str, token: str) -> bool:
+    from sqlalchemy import update
+
+    from .models import Automation
+
+    result = await db.execute(
+        update(Automation)
+        .where(Automation.id == auto_id,
+               Automation.running_token == token)
+        .values(running_since=_lease_now()))
+    await db.commit()
+    return bool(result.rowcount)
+
+
+async def _lease_heartbeat(bind: Any, auto_id: str, token: str) -> None:
+    """Renew the lease on its own session until cancelled/lost."""
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    try:
+        while True:
+            await asyncio.sleep(_LEASE_HEARTBEAT_SECONDS)
+            try:
+                async with AsyncSession(bind=bind,
+                                        expire_on_commit=False) as db:
+                    if not await _renew_run_lease(db, auto_id, token):
+                        return  # taken over; nothing left to renew
+            except Exception as exc:  # noqa: BLE001 — retry next beat
+                logging.getLogger(__name__).warning(
+                    "automation lease heartbeat failed for %s: %s",
+                    auto_id, exc)
+    except asyncio.CancelledError:
+        raise
+
+
+async def _release_run_lease(db: Any, auto_id: str, token: str) -> None:
+    """Clear the lease only if it is still ours."""
+
+    from sqlalchemy import update
+
+    from .models import Automation
+
+    async def _clear() -> None:
+        await db.execute(
+            update(Automation)
+            .where(Automation.id == auto_id,
+                   Automation.running_token == token)
+            .values(running_token=None, running_since=None))
+        await db.commit()
+
+    try:
+        await _clear()
+    except Exception:  # noqa: BLE001 — session may hold a failed txn
+        try:
+            await db.rollback()
+            await _clear()
+        except Exception as exc:  # noqa: BLE001 — TTL frees it
+            logging.getLogger(__name__).warning(
+                "automation lease release failed for %s: %s",
+                auto_id, exc)
+            try:
+                await db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 async def execute_automation(auto: Any, db: Any,
                              due_at: datetime | None = None,
                              scheduled_now: datetime | None = None) -> dict:
     """Execute one automation, refusing a concurrent duplicate run."""
+
     auto_id = getattr(auto, "id", None)
+    # Captured before the claim: a failed claim rolls the session
+    # back, expiring the row — its name must not be read afterwards.
+    auto_name = getattr(auto, "name", "") or auto_id
+    lease_token: str | None = None
+    heartbeat: Any = None
     if auto_id:
         if auto_id in _RUNNING_AUTOMATIONS:
-            detail = (f"'{getattr(auto, 'name', '') or auto_id}' is "
-                      "already running, so this run was not started "
-                      "again. Wait for it to finish, then run it if "
-                      "you still need to.")
-            return {"ok": False, "status": "already_running",
-                    "changed": False, "model_invoked": False,
-                    "diff": "", "detail": detail, "error": detail,
-                    "run_id": None, "recipient": None,
-                    "missed_runs": 0,
-                    "recipient_note": "no provider call"}
+            return _already_running_result(auto_name, auto_id)
         _RUNNING_AUTOMATIONS.add(auto_id)
+        try:
+            claimed = await _claim_run_lease(db, auto_id)
+        except BaseException:
+            _RUNNING_AUTOMATIONS.discard(auto_id)
+            raise
+        if claimed is False:
+            _RUNNING_AUTOMATIONS.discard(auto_id)
+            return _already_running_result(auto_name, auto_id)
+        lease_token = claimed
+        if lease_token:
+            # The claim commit may expire the row on sessions not
+            # built expire_on_commit=False; reload before execution
+            # reads its attributes.
+            try:
+                await db.refresh(auto)
+            except Exception:  # noqa: BLE001 — execution reads scalars
+                pass
+            try:
+                bind = db.get_bind()
+            except Exception:  # noqa: BLE001 — TTL bounds the lease
+                bind = None
+            if bind is not None:
+                heartbeat = asyncio.create_task(
+                    _lease_heartbeat(bind, auto_id, lease_token))
     try:
         return await _execute_automation_once(
             auto, db, due_at=due_at, scheduled_now=scheduled_now)
     finally:
+        if heartbeat is not None:
+            heartbeat.cancel()
+            try:
+                await heartbeat
+            except asyncio.CancelledError:
+                pass
+        if auto_id and lease_token:
+            await _release_run_lease(db, auto_id, lease_token)
         if auto_id:
             _RUNNING_AUTOMATIONS.discard(auto_id)
+
+
+def _already_running_result(auto_name: str, auto_id: str) -> dict:
+    detail = (f"'{auto_name or auto_id}' is "
+              "already running, so this run was not started "
+              "again. Wait for it to finish, then run it if "
+              "you still need to.")
+    return {"ok": False, "status": "already_running",
+            "changed": False, "model_invoked": False,
+            "diff": "", "detail": detail, "error": detail,
+            "run_id": None, "recipient": None,
+            "missed_runs": 0,
+            "recipient_note": "no provider call"}
 
 
 async def _execute_automation_once(auto: Any, db: Any,

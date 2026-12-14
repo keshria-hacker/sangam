@@ -1076,6 +1076,16 @@ class Automation(Base):
     check_state_json: Mapped[str] = mapped_column(Text, default="{}")
     total_runs: Mapped[int] = mapped_column(default=0)
     model_runs: Mapped[int] = mapped_column(default=0)
+    # P22-AUTO-AGENT: durable run lease — the token of the process
+    # currently executing this automation and its last heartbeat
+    # (naive UTC, like last_run). The claim is one conditional UPDATE,
+    # so two Sangam processes sharing one database cannot run the
+    # same automation at once; a lease whose heartbeat is older than
+    # the TTL belongs to a crashed/hung holder and may be taken over.
+    running_token: Mapped[str | None] = mapped_column(
+        String(64), nullable=True)
+    running_since: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True)
 
 
 class AutomationRun(Base):

@@ -29,6 +29,22 @@
   it, and works past the old silent 200-file cap in batches.
 - Searching "CAFÉ" finds "café", and an unaccented search word
   now also finds accented text in documents.
+### Phase 22 P22-AUTO-AGENT — automation/agent reliability (2026-12-14)
+
+- The same automation can no longer run twice at once even from
+  two Sangam processes sharing one database: a durable run lease
+  (claim, heartbeat, stale takeover after a crash) refuses the
+  duplicate honestly instead of duplicating chats or model spend.
+- An approval you give at the exact moment the wait times out is
+  now honoured instead of being reported as a timeout and skipped.
+- A timed-out tool whose work is still running in the background
+  is never retried on top of itself; identical "create" calls
+  repeated anywhere in one planned batch still create only once;
+  argument repair no longer guesses between two equally-matching
+  options.
+- Shape: two lease columns on `automations`, Alembic 66
+  (`p22auto1a2b3`); no new routes/tools/tables. Counts 729/4/0,
+  local only.
 
 ### Phase 21 complete — OpenDocument both ways, knowledge whole, calm loading (2026-12-14)
 

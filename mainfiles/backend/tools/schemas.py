@@ -261,9 +261,12 @@ def _enum_match(schema: dict[str, Any], value: str) -> str | None:
         return "".join(ch for ch in text.strip().lower()
                        if ch.isalnum())
     wanted = norm(value)
-    return next((option for option in schema.get("enum") or []
-                 if isinstance(option, str) and norm(option) == wanted),
-                None)
+    matches = [option for option in schema.get("enum") or []
+               if isinstance(option, str) and norm(option) == wanted]
+    # P22-AUTO-AGENT: two options that normalise identically
+    # ("in-progress" vs "in_progress") are ambiguous — never guess
+    # the first; validation rejects honestly and teaches the retry.
+    return matches[0] if len(matches) == 1 else None
 
 
 def _coerce_value(  # noqa: PLR0911, PLR0912, PLR0915 — one branch per JSON type

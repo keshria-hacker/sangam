@@ -284,6 +284,10 @@ async def _add_missing_columns(conn: Any) -> None:
             "check_state_json": "ALTER TABLE automations ADD COLUMN check_state_json TEXT NOT NULL DEFAULT '{}'",
             "total_runs": "ALTER TABLE automations ADD COLUMN total_runs INTEGER NOT NULL DEFAULT 0",
             "model_runs": "ALTER TABLE automations ADD COLUMN model_runs INTEGER NOT NULL DEFAULT 0",
+            # P22-AUTO-AGENT: durable run lease (multi-process
+            # overlap guard); both nullable — no lease, no holder.
+            "running_token": "ALTER TABLE automations ADD COLUMN running_token VARCHAR(64)",
+            "running_since": "ALTER TABLE automations ADD COLUMN running_since DATETIME",
         },
         # P7-2b: QR secret hash + requesting-device binding.
         "pending_pairings": {
