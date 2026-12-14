@@ -6998,3 +6998,28 @@ WARN, arch 0, frontend 155/155, ruff tests clean. Shape:
 settings, 20 artwork/68 variants, 179 icons, 46 skills,
 first-load 454,891 B gz. Counts 729/4/0; i18n held; flagged
 untouched; local only, no push.
+## Phase 22 P22-AUTO-AGENT (2026-12-14; branch `phase22/auto`, base `807fb3b5`)
+
+Automation/agent unseen-states hunt, failing-first
+(`tests/test_p22_auto_agent.py`, 9 tests; 8 failed pre-fix).
+Closed both P21 leftovers: the automation overlap guard is now
+multi-process-safe — a durable lease on the automation row
+(`running_token`/`running_since`, Alembic 66 `p22auto1a2b3`,
+model + startup columns + ARCHITECTURE updated) claimed by one
+conditional UPDATE, heartbeat-renewed (45 s) while running,
+stale-takeover after the 180 s TTL, release only by its own
+token, locked DB refuses instead of duplicating, in-process
+guard remains the no-row fallback; and an approval decision
+claimed durably as the live gate timed out is honoured (shared
+`await_approval_gate` for main/wait_timer/diary/ask_user)
+instead of reported as timeout with the approved call skipped.
+Also: sync read-only handler timeout no longer retried while its
+thread still runs (async/handler-raised timeouts keep retry);
+identical creates split across planned dependency groups dedupe
+via one shared batch memory; enum repair never guesses between
+options that normalise identically. Email still has NO send
+tool; AI drafts never auto-activate. Counts 729/4/0; i18n held;
+flagged untouched; local only, no push, not merged. Evidence:
+isolated new+P17–P21+behaviour+alembic 95 passed; deep-agent+
+P3-29+P3-72+P7-10+P18-plan 69 passed; ruff new files clean.
+Record: `docs/planning/phase22/P22-AUTO-AGENT.md`.

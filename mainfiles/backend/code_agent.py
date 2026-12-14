@@ -601,6 +601,62 @@ def resolve_plan_decision(approval_id: str, decision: str,
     return result
 
 
+async def await_approval_gate(gate: dict, approval_id: str, *,
+                              db: Any, timeout: float,
+                              timeout_reason: str) -> dict:
+    """Wait for one approval gate; return its outcome exactly once.
+
+    ``{"decision": True|False|None, "timed_out": bool, "reason": ...,
+    "edited_instruction": ...}`` — ``decision`` is None only on a
+    genuine timeout. P22-AUTO-AGENT (P21 leftover): the decide
+    endpoint claims the durable row BEFORE waking the gate, so a
+    decision claimed in the same moment the wait times out used to
+    be reported as a timeout and the approved call was skipped,
+    while the record said approved. On timeout this waiter first
+    honours a decision already set on the gate, then tries to claim
+    the timeout transition — if that fails because a decision won
+    the row, the recorded decision (and its edit) is honoured
+    instead. The decision transition itself stays with the caller,
+    preserving each site's existing record; only the timeout
+    transition happens here. Cancellation propagates.
+    """
+    try:
+        await asyncio.wait_for(gate["event"].wait(), timeout=timeout)
+    except TimeoutError:
+        if gate.get("decision") is not None:
+            return {"decision": bool(gate["decision"]),
+                    "timed_out": False,
+                    "reason": gate.get("reason"),
+                    "edited_instruction": gate.get("edited_instruction")}
+        if db is not None:
+            claimed = await transition_approval_row(
+                db, approval_id, "timeout", timeout_reason)
+            if not claimed:
+                from .hooks import AgentApproval
+
+                row = await db.get(AgentApproval, approval_id)
+                if row is not None:
+                    await db.refresh(row)
+                if row is not None and row.status in (
+                        "approved", "denied"):
+                    reason = row.reason or ""
+                    edited = None
+                    if reason.startswith(EDITED_PREFIX):
+                        edited = reason[len(EDITED_PREFIX):] or None
+                    return {"decision": row.status == "approved",
+                            "timed_out": False,
+                            "reason": reason or None,
+                            "edited_instruction": edited}
+        return {"decision": None, "timed_out": True,
+                "reason": None, "edited_instruction": None}
+    finally:
+        _approval_gates.pop(approval_id, None)
+    return {"decision": bool(gate.get("decision")),
+            "timed_out": False,
+            "reason": gate.get("reason"),
+            "edited_instruction": gate.get("edited_instruction")}
+
+
 async def run_agent(task: str, model_id: str, db: Any,
                     user_id: str | None = None,
                     tool_names: list[str] | None = None,
@@ -1574,14 +1630,15 @@ async def run_agent(task: str, model_id: str, db: Any,
                                         f"wait_timer({seconds}s)",
                                 tool_name=fname, tool_args=fargs,
                                 approval_id=approval_id)
-                            await _asyncio.wait_for(
-                                gate["event"].wait(),
-                                timeout=approval_timeout)
-                        except _asyncio.TimeoutError:
-                            if db is not None:
-                                await transition_approval_row(
-                                    db, approval_id, "timeout",
-                                    "Approval timed out (not a refusal)")
+                            outcome = await await_approval_gate(
+                                gate, approval_id, db=db,
+                                timeout=approval_timeout,
+                                timeout_reason="Approval timed out "
+                                               "(not a refusal)")
+                        except (_asyncio.CancelledError, GeneratorExit):
+                            _approval_gates.pop(approval_id, None)
+                            raise
+                        if outcome["timed_out"]:
                             yield AgentStep(
                                 kind="error",
                                 content="Approval timed out for "
@@ -1591,12 +1648,9 @@ async def run_agent(task: str, model_id: str, db: Any,
                             _tool_reply({"error": "Approval timed out "
                                          "(not a refusal). Tool skipped."})
                             continue
-                        except (_asyncio.CancelledError, GeneratorExit):
-                            raise
-                        finally:
-                            _approval_gates.pop(approval_id, None)
-                        if not gate["decision"]:
-                            reason = gate.get("reason") or "denied by user"
+                        if not outcome["decision"]:
+                            reason = outcome.get("reason") \
+                                or "denied by user"
                             if db is not None:
                                 await transition_approval_row(
                                     db, approval_id, "denied", reason)
@@ -1661,14 +1715,15 @@ async def run_agent(task: str, model_id: str, db: Any,
                                 content=f"Approval needed: diary_write({title})",
                                 tool_name=fname, tool_args=fargs,
                                 approval_id=approval_id)
-                            await _asyncio.wait_for(
-                                gate["event"].wait(),
-                                timeout=approval_timeout)
-                        except _asyncio.TimeoutError:
-                            if db is not None:
-                                await transition_approval_row(
-                                    db, approval_id, "timeout",
-                                    "Approval timed out (not a refusal)")
+                            outcome = await await_approval_gate(
+                                gate, approval_id, db=db,
+                                timeout=approval_timeout,
+                                timeout_reason="Approval timed out "
+                                               "(not a refusal)")
+                        except (_asyncio.CancelledError, GeneratorExit):
+                            _approval_gates.pop(approval_id, None)
+                            raise
+                        if outcome["timed_out"]:
                             yield AgentStep(
                                 kind="error",
                                 content="Approval timed out for "
@@ -1678,12 +1733,9 @@ async def run_agent(task: str, model_id: str, db: Any,
                             _tool_reply({"error": "Approval timed out "
                                          "(not a refusal). Tool skipped."})
                             continue
-                        except (_asyncio.CancelledError, GeneratorExit):
-                            raise
-                        finally:
-                            _approval_gates.pop(approval_id, None)
-                        if not gate["decision"]:
-                            reason = gate.get("reason") or "denied by user"
+                        if not outcome["decision"]:
+                            reason = outcome.get("reason") \
+                                or "denied by user"
                             if db is not None:
                                 await transition_approval_row(
                                     db, approval_id, "denied", reason)
@@ -1738,14 +1790,15 @@ async def run_agent(task: str, model_id: str, db: Any,
                         tool_name=fname,
                         tool_args={"question": question, "options": options},
                         approval_id=approval_id)
-                    await _asyncio.wait_for(gate["event"].wait(),
-                                            timeout=approval_timeout)
-                except _asyncio.TimeoutError:
+                    outcome = await await_approval_gate(
+                        gate, approval_id, db=db,
+                        timeout=approval_timeout,
+                        timeout_reason="Question timed out "
+                                       "(not a refusal)")
+                except (_asyncio.CancelledError, GeneratorExit):
                     _approval_gates.pop(approval_id, None)
-                    if db is not None:
-                        await transition_approval_row(
-                            db, approval_id, "timeout",
-                            "Question timed out (not a refusal)")
+                    raise
+                if outcome["timed_out"]:
                     yield AgentStep(
                         kind="error",
                         content="No answer yet — question timed out "
@@ -1755,20 +1808,16 @@ async def run_agent(task: str, model_id: str, db: Any,
                     _tool_reply({"error": "User did not answer in time; "
                                           "state your assumption and continue."})
                     continue
-                except (_asyncio.CancelledError, GeneratorExit):
-                    _approval_gates.pop(approval_id, None)
-                    raise
-                finally:
-                    _approval_gates.pop(approval_id, None)
-                if not gate["decision"]:
-                    reason = gate.get("reason") or "declined to answer"
+                if not outcome["decision"]:
+                    reason = outcome.get("reason") \
+                        or "declined to answer"
                     _tool_reply({"error": f"User declined to answer: {reason}"})
                     yield AgentStep(kind="tool_result",
                                     content=f"User declined to answer: {reason}",
                                     tool_name=fname)
                     continue
-                answer = (gate.get("edited_instruction")
-                          or gate.get("reason") or "").strip()
+                answer = (outcome.get("edited_instruction")
+                          or outcome.get("reason") or "").strip()
                 result = {"answer": answer or "(no text — user confirmed)"}
                 yield AgentStep(kind="tool_result",
                                 content=json.dumps(result), tool_name=fname)
@@ -1930,14 +1979,19 @@ async def run_agent(task: str, model_id: str, db: Any,
                                                if decision_record is not None else ""),
                                     tool_name=fname, tool_args=fargs,
                                     approval_id=approval_id)
-                    await asyncio.wait_for(gate["event"].wait(), timeout=approval_timeout)
-                except asyncio.TimeoutError:
+                    outcome = await await_approval_gate(
+                        gate, approval_id, db=db,
+                        timeout=approval_timeout,
+                        timeout_reason=f"Approval timed out after "
+                                       f"{approval_timeout}s "
+                                       "(not a refusal)")
+                except (asyncio.CancelledError, GeneratorExit):
                     _approval_gates.pop(approval_id, None)
                     if db is not None:
-                        await transition_approval_row(
-                            db, approval_id, "timeout",
-                            f"Approval timed out after {approval_timeout}s "
-                            "(not a refusal)")
+                        with move_on_after(1, shield=True):
+                            await transition_approval_row(db, approval_id, "cancelled", "The run stopped during review.")
+                    raise
+                if outcome["timed_out"]:
                     yield AgentStep(kind="error", content=f"Approval timed out for {fname} (not a refusal) — skipped.",
                                     approval_id=approval_id)
                     messages.append({
@@ -1945,16 +1999,8 @@ async def run_agent(task: str, model_id: str, db: Any,
                         "content": json.dumps({"error": "Approval timed out (not a refusal). Tool skipped."}),
                     })
                     continue
-                except (asyncio.CancelledError, GeneratorExit):
-                    _approval_gates.pop(approval_id, None)
-                    if db is not None:
-                        with move_on_after(1, shield=True):
-                            await transition_approval_row(db, approval_id, "cancelled", "The run stopped during review.")
-                    raise
-                finally:
-                    _approval_gates.pop(approval_id, None)
-                if not gate["decision"]:
-                    reason = gate.get("reason") or "denied by user"
+                if not outcome["decision"]:
+                    reason = outcome.get("reason") or "denied by user"
                     if db is not None:
                         await transition_approval_row(
                             db, approval_id, "denied", reason)
