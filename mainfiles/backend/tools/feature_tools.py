@@ -904,7 +904,8 @@ edit_photo_tool = ToolDefinition(
         "vivid/more/less colour, sharpen/softer, blur a little, "
         "brightness/contrast/colour/sharpness ±N%, rotate N degrees, "
         "flip horizontal/vertical, black and white, crop to square "
-        "or W:H, resize to WxH, convert to jpg/png/webp, pixel art. "
+        "or W:H, resize to WxH, convert to jpg/png/webp, pixel art, "
+        "sepia, invert colours, add white/black border. "
         "Give exactly one of media_id (a generated/uploaded image) or "
         "file_id (an uploaded file), plus the instruction in plain "
         "words. Saves an edited copy; the original is never changed. "
@@ -1671,7 +1672,7 @@ async def everyday_tool_handler(
         from_currency: str = "", to_currency: str = "",
         date_action: str = "between", start: str = "", end: str = "",
         days: int = 0, weeks: int = 0, years: int = 0,
-        text_action: str = "count", mode: str = "",
+        text_action: str = "count", mode: str = "", other: str = "",
         colour: str = "", background: str = "#ffffff",
         ) -> dict[str, Any]:
     """Everyday calculations live via a tool (P17 + P18-EVERYDAY).
@@ -1701,7 +1702,7 @@ async def everyday_tool_handler(
             return date_tool(date_action, start, end, days, weeks,
                              months if date_action == "add" else 0, years)
         if action == "text":
-            return text_tool(text_action, text, mode)
+            return text_tool(text_action, text, mode, other)
         if action == "colour":
             return colour_tool(colour, background)
     except EverydayError as exc:
@@ -1750,8 +1751,10 @@ everyday_tool_tool = ToolDefinition(
         "years": {"type": "integer"},
         "text_action": {"type": "string",
                         "enum": ["count", "case", "lines", "slug",
-                                 "markdown_table"]},
+                                 "markdown_table", "encode", "decode",
+                                 "hash", "compare", "speakable"]},
         "mode": {"type": "string"},
+        "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
         "background": {"type": "string"}},
         "required": ["action"], "additionalProperties": False},

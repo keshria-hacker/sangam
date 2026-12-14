@@ -25,7 +25,10 @@ export function renderVoiceStudio(bodyEl) {
             </select></label>
           <button class="btn-primary" id="vsSpeak" type="button">Speak</button>
           <button class="btn-secondary" id="vsStop" type="button">Stop</button>
+          <button class="btn-secondary" id="vsClean" type="button">Clean for reading</button>
         </div>
+        <p class="settings-hint" id="vsCount" role="status"></p>
+        <p class="settings-hint">Clean for reading removes markdown and links so they are not read aloud. One reading holds up to 8,000 characters.</p>
         <p id="vsTtsStatus" role="status"></p>
         <audio id="vsAudio" controls class="hidden"></audio>
         <div class="vs-controls">
@@ -78,7 +81,32 @@ export function renderVoiceStudio(bodyEl) {
   const fingerprint = () => JSON.stringify([textEl.value.trim(), voiceSel.value]);
   const syncDraft = () => setWorkspaceDraftStatus(textEl, Boolean(textEl.value.trim()) && fingerprint() !== completed);
   const syncRequests = () => bodyEl.toggleAttribute('data-workspace-pending-action', Boolean(synthesis || transcription));
-  textEl.addEventListener('input', syncDraft);
+  const countEl = bodyEl.querySelector('#vsCount');
+  const syncCount = () => {
+    const n = textEl.value.length;
+    countEl.textContent = n > 8000
+      ? `${n.toLocaleString()} characters — over the 8,000 limit for one reading. Shorten it or read it in parts.`
+      : `${n.toLocaleString()} of 8,000 characters.`;
+  };
+  textEl.addEventListener('input', () => { syncDraft(); syncCount(); });
+  syncCount();
+  bodyEl.querySelector('#vsClean').addEventListener('click', async () => {
+    if (!textEl.value.trim()) { ttsStatus.textContent = 'Enter text first, then clean it.'; return; }
+    try {
+      const res = await apiFetch('/everyday/text', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'speakable', text: textEl.value }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      textEl.value = data.output;
+      syncDraft(); syncCount();
+      ttsStatus.textContent = `Cleaned for reading: ${data.words} words, about ${data.speaking_minutes} minutes`
+        + (data.part_count > 1 ? `, in ${data.part_count} parts.` : '.');
+    } catch (err) {
+      ttsStatus.textContent = `Could not clean the text. ${err.message}`;
+    }
+  });
   voiceSel.addEventListener('change', syncDraft);
 
   void apiFetch('/voice/voices').then((response) => response.json()).then(({ voices }) => {

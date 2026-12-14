@@ -6757,3 +6757,23 @@ slop 0 FAIL/1 WARN, icons clean, check-arch 0, first-load
 454,476 B gz (+488); Chromium probe 10/10 (internal screenshots
 only). Counts 729/4/0; i18n held; flagged untouched; local only,
 no push. Record: `docs/planning/phase20/P20-UI13.md`.
+## Phase 20 P20-CREATIVE-EVERYDAY (2026-12-14; branch `phase20/creative`, base `2acee703`)
+
+Design/voice/code/everyday depth, no-AI first, no new route/tool/
+table/Alembic: colour palette harmonies (complementary/analogous/
+triadic/tints/shades) + best text colour on a colour; local photo
+sepia/invert/white-black border in the instruction vocabulary +
+plain buttons + edit_photo description; speakable-text preparation
+(markdown/links stripped, ₹/%/&/abbreviations expanded, words
+unchanged, ≤800-char parts, speaking minutes) with voice-studio
+"Clean for reading" + live 8,000-char count; code/everyday text
+encode/decode (base64/link/hex), hash fingerprint (SHA-256/SHA-1/
+MD5, weak ones labelled not-for-security), compare two texts
+(unified diff, exact added/removed counts, caps stated) via
+`POST /everyday/text` `other` field + everyday_tool text actions.
+Record `docs/planning/phase20/P20-CREATIVE-EVERYDAY.md`. Tests: new
+`test_p20_creative_everyday.py` 5 failing-first -> passed;
+neighbours P18+P15 20 passed, P17+schemas+P16-media+voice 35
+passed; frontend 155/155; slop 0/1; check-arch 0; ruff at base.
+Counts 729/4/0, i18n held, flagged untouched (voice cloning not
+built), local only, no push, coordinator merges.

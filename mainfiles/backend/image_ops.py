@@ -385,6 +385,49 @@ def convert_local(image_bytes: bytes, format: str,
         f"local convert to {label} (transparency kept)"
 
 
+def sepia_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Warm old-photo tone, locally (P20-CREATIVE-EVERYDAY).
+
+    Standard sepia matrix on the flattened picture; deterministic,
+    no provider. Transparency flattens on white like other local ops.
+    """
+    img = _open_rgb(image_bytes)
+    out = img.convert("RGB", (
+        0.393, 0.769, 0.189, 0,
+        0.349, 0.686, 0.168, 0,
+        0.272, 0.534, 0.131, 0))
+    return _encode_png(out), "local sepia (warm old-photo tone)"
+
+
+def invert_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Invert colours locally (negative), transparency on white first."""
+    from PIL import ImageOps  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_rgb(image_bytes)
+    return _encode_png(ImageOps.invert(img)), "local invert colours"
+
+
+def border_local(image_bytes: bytes, colour: str = "white",
+                 width: int = 24) -> tuple[list[GeneratedImage], str]:
+    """Add a plain frame border around the picture, locally.
+
+    The frame a person adds before sharing/printing; width bounded so
+    a weak laptop never allocates a giant canvas.
+    """
+    from PIL import ImageOps  # noqa: PLC0415 — lazy Pillow
+
+    fills = {"white": (255, 255, 255), "black": (0, 0, 0)}
+    if colour not in fills:
+        raise UnsupportedOp("Border colour must be white or black.")
+    if not 1 <= int(width) <= 500:
+        raise UnsupportedOp("Border width must be between 1 and 500 pixels.")
+    img = _open_rgb(image_bytes)
+    _check_pixel_cap(img.width + 2 * int(width),
+                     img.height + 2 * int(width))
+    out = ImageOps.expand(img, border=int(width), fill=fills[colour])
+    return _encode_png(out), f"local {colour} border {int(width)}px"
+
+
 def pixel_art_local(image_bytes: bytes, grid: int = 64,
                     colours: int = 16) -> tuple[list[GeneratedImage], str]:
     """Turn a picture into crisp pixel art on this device.
@@ -452,6 +495,13 @@ _PIXEL_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+)?)?pixel\s*art"
     r"(?:\s+(?P<grid>32|64|128))?"
     r"(?:\s*,?\s*(?P<colours>8|16|32)\s+colou?rs?)?\s*$")
+# P20-CREATIVE-EVERYDAY local finishing: sepia / invert / frame border.
+_SEPIA_RE = _re.compile(r"^\s*(?:make\s+(?:it\s+)?)?sepia(?:\s+tone)?\s*$")
+_INVERT_RE = _re.compile(
+    r"^\s*invert(?:\s+(?:the\s+)?colou?rs?)?\s*$")
+_BORDER_RE = _re.compile(
+    r"^\s*add\s+(?:a\s+)?(?P<colour>white|black)?\s*border"
+    r"(?:\s+(?P<width>\d+)(?:\s*px)?)?\s*$")
 
 _PRESETS = {
     "brighter": ("brightness", 20), "darker": ("brightness", -20),
@@ -464,7 +514,7 @@ _PRESETS = {
 }
 
 
-def parse_edit_instruction(  # noqa: PLR0911, PLR0912 — vocabulary table
+def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary table
         instruction: str) -> tuple[str, dict]:
     """Map a natural-language edit instruction to one local op.
 
@@ -534,6 +584,18 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912 — vocabulary table
         return "pixel_art", {
             "grid": int(match.group("grid") or 64),
             "colours": int(match.group("colours") or 16)}
+    if _SEPIA_RE.match(text):
+        return "sepia", {}
+    if _INVERT_RE.match(text):
+        return "invert", {}
+    match = _BORDER_RE.match(text)
+    if match:
+        width = int(match.group("width") or 24)
+        if not 1 <= width <= 500:
+            raise UnsupportedOp(
+                "Border width must be between 1 and 500 pixels.")
+        return "border", {"colour": match.group("colour") or "white",
+                          "width": width}
     raise UnsupportedOp(
         "This edit needs a generation provider (general instruction-driven "
         "editing is provider-dependent). Supported locally: rotate N degrees, "
@@ -541,7 +603,8 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912 — vocabulary table
         "square, resize to WxH, brighter/darker, more contrast, vivid "
         "colour, sharpen, blur a little, brightness/contrast/colour/"
         "sharpness ±N%, convert to jpg/png/webp, pixel art "
-        "[32|64|128] [8|16|32 colours].")
+        "[32|64|128] [8|16|32 colours], sepia, invert colours, "
+        "add white/black border [width].")
 
 
 _LOCAL_EDIT_OPS = {
@@ -555,6 +618,9 @@ _LOCAL_EDIT_OPS = {
     "crop_aspect": crop_aspect_local,
     "convert": convert_local,
     "pixel_art": pixel_art_local,
+    "sepia": sepia_local,
+    "invert": invert_local,
+    "border": border_local,
 }
 
 
