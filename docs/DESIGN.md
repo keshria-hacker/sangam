@@ -9,6 +9,7 @@
 **Updated:** 2026-12-14 (Phase 18 P18-DOCS) — OLED `--bg-base` line reference re-read (`style.css:5197`); token values unchanged.
 **Updated:** 2026-12-14 (Phase 19 P19-DOCS) — OLED `--bg-base` line reference re-read after UI round 11 (`style.css:5211`); token values unchanged.
 **Updated:** 2026-12-14 (Phase 20 P20-DOCS) — OLED `--bg-base` line reference re-read after UI round 12 + milestone fix (`style.css:5213`); token values unchanged.
+**Updated:** 2026-12-14 (Phase 22 P22-DOCS) — token line references re-read against the Phase 21 tree (`style.css:149/219/5213`, `:81-92`, `:104`, `:129` all still exact; UI round 14 touched no token values); loading is now one calm announcement per surface (skeleton lines, panel busy, delayed screen-reader status), recorded in root `DESIGN.md`.
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens

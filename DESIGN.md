@@ -125,8 +125,10 @@ action, quieten it before enlarging anything else.
 Motion explains change; it never decorates waiting. Transitions are
 short and calm, entrances rise a few pixels and settle, and nothing
 loops except a loading indicator. Loading prefers **skeleton lines**
-shaped like the coming content, with the status kept for screen
-readers. Where a mark is needed, it is the hand-drawn chalk arc and
+shaped like the coming content, the panel marked busy, and one
+quiet "Loading…" kept for screen readers only if the wait is
+real — fast loads stay silent and many sections loading together
+never pile up announcements (UI round 14). Where a mark is needed, it is the hand-drawn chalk arc and
 small diya flame — slow, uneven, quiet — not a generic spinner.
 Button and chip loading use the same small flame mark in place, so
 the layout does not jump. Progress that is known shows real progress;
