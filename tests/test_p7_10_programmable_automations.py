@@ -196,7 +196,7 @@ def test_agent_check_model_only_on_change(tmp_path, monkeypatch):
     async def fake_run_agent(task, model_id, db, user_id=None,
                              max_iterations=5):
         calls.append(task)
-        yield SimpleNamespace(kind="text", content="done")
+        yield SimpleNamespace(kind="answer", content="done")  # P17: real run_agent answer kind
 
     with patch("backend.code_agent.run_agent", fake_run_agent):
         assert _run(client, h, auto_id).json()["status"] == "baseline"
@@ -336,7 +336,7 @@ def test_budget_gate_blocks_model_before_spend(tmp_path, monkeypatch):
     async def fake_run_agent(task, model_id, db, user_id=None,
                              max_iterations=5):
         calls.append(task)
-        yield SimpleNamespace(kind="text", content="done")
+        yield SimpleNamespace(kind="answer", content="done")  # P17: real run_agent answer kind
 
     with patch("backend.code_agent.run_agent", fake_run_agent):
         body = _run(client, h, auto_id).json()

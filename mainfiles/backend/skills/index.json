@@ -386,7 +386,7 @@
     },
     {
       "category": "engineering",
-      "description": "Attack your own plan before building it: list the assumptions, try to break each one, and keep only what survives. Use for risky, irreversible, or expensive work, or whenever the first plan arrived too easily.",
+      "description": "Attack your own plan before building it: list the assumptions, try to break each one, and keep only what survives. Use when the work is risky, irreversible, or expensive work, or whenever the first plan arrived too easily.",
       "id": "doubt-check",
       "invocation": "both",
       "name": "Doubt Check",
@@ -956,7 +956,7 @@
     },
     {
       "category": "engineering",
-      "description": "No claim of done without fresh evidence: run the check that proves the claim, read its output, and quote the result. Includes the excuses agents use to skip verification and why each one fails. Use before saying anything is fixed, passing, or complete.",
+      "description": "No claim of done without fresh evidence: run the check that proves the claim, read its output, and quote the result. Includes the excuses agents use to skip verification and why each one fails. Use when about to say anything is fixed, passing, or complete.",
       "id": "verify-before-done",
       "invocation": "both",
       "name": "Verify Before Done",

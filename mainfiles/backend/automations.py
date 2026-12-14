@@ -951,7 +951,15 @@ async def execute_automation(auto: Any, db: Any,
             # not finish: raise so the failure path records it,
             # counts the model spend, and retries a pending change.
             # An answer after a recovered error still completes.
-            if not any(s["kind"] == "answer" for s in steps):
+            # A done step carrying real content is also a finish
+            # (plan/lifecycle paths end that way); the max-steps
+            # sentinel is not.
+            finished = any(
+                s["kind"] == "answer" or (
+                    s["kind"] == "done" and s["content"].strip()
+                    and not s["content"].startswith("Reached max steps"))
+                for s in steps)
+            if not finished:
                 errors = [s["content"] for s in steps
                           if s["kind"] == "error" and s["content"]]
                 raise RuntimeError(

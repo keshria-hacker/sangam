@@ -39,7 +39,7 @@ def _write_skill(tmp_path: Path, dirname: str, frontmatter: str) -> Path:
 
 
 def test_spec_identifier_reports_present_on_all_pack_skills():
-    assert len(PACK_SKILLS) == 38  # coordinator (2026-12-10, P3-59/60 merge): 37 -> 38 — behaviour-contract (P3-60); P3-57 precedent (34 -> 37)
+    assert len(PACK_SKILLS) == 41  # 38 -> 41 P16-REF engineering skills (verify-before-done/doubt-check/source-check)
     for skill_md in PACK_SKILLS:
         check = _check(skill_md.parent, "spec-identifier")
         assert check is not None, skill_md

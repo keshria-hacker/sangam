@@ -136,6 +136,11 @@ NODE_CATALOGUE: dict[str, dict] = {
                     "desc": "Create a task."},
     "task_list": {"inputs": ["status?", "limit?"], "outputs": ["tasks"],
                   "desc": "List tasks, optionally by status."},
+    # P17-EXTRACT read-a-web-page step (46th executable type).
+    "web_extract": {"inputs": ["url"], "outputs": ["markdown", "title"],
+                    "desc": "Read one web page into clean Markdown + "
+                            "structured metadata (local, provider-free, "
+                            "robots-respecting; honest paywall/JS errors)."},
     # P13-AUTO-AGENT sub-workflow step (45th executable type).
     "workflow": {"inputs": ["workflow_id", "input?"], "outputs": ["outputs"],
                  "desc": "Run another saved workflow of the owner as one step "

@@ -133,7 +133,7 @@ def test_real_tree_discovers_all_forty_three_skills():
                     "docs-writing", "web-search"},
         enabled_packs=set(),
     )
-    assert result["totals"] == {"total": 43, "loaded": 5, "discovered": 38,
+    assert result["totals"] == {"total": 46, "loaded": 5, "discovered": 41,  # P16-REF +3 engineering skills
                                 "unparseable": 0}
     assert result["cooking"]["present"] is False
     assert result["cooking"]["status"] == "absent"
@@ -188,7 +188,7 @@ def test_discover_endpoint_returns_real_tree_inventory(client):
     data = r.json()
     # Pack tests use tmp pack state, so the live registry holds the 5
     # config skills; the other 38 pack skills are discovered, not loaded.
-    assert data["totals"] == {"total": 43, "loaded": 5, "discovered": 38,
+    assert data["totals"] == {"total": 46, "loaded": 5, "discovered": 41,  # P16-REF +3 engineering skills
                               "unparseable": 0}
     assert data["cooking"]["present"] is False
     assert data["cooking"]["identified_as"].startswith("D:/projects/cooking")

@@ -45,6 +45,10 @@ from .registry import SkillDefinition, _parse_skill_file
 # near-duplicates (citation-*, literature-*, data-analysis vs
 # exploratory-data-analysis) keep resolving as before.
 ROUTING_CASES: list[tuple[str, str]] = [
+    # P16-REF engineering skills (verify-before-done/doubt-check/source-check)
+    ("verify before done — prove it works with fresh evidence", "verify-before-done"),
+    ("doubt check — attack this plan, what could go wrong", "doubt-check"),
+    ("source check — check the docs and verify the api", "source-check"),
     # behaviour-contract (P3-60: the agent loop's behaviour contract)
     ("apply the behaviour contract before coding this change",
      "behaviour-contract"),

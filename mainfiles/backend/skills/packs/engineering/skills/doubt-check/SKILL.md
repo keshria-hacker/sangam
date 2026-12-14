@@ -3,7 +3,7 @@ id: doubt-check
 name: Doubt Check
 category: engineering
 invocation: both
-description: "Attack your own plan before building it: list the assumptions, try to break each one, and keep only what survives. Use for risky, irreversible, or expensive work, or whenever the first plan arrived too easily."
+description: "Attack your own plan before building it: list the assumptions, try to break each one, and keep only what survives. Use when the work is risky, irreversible, or expensive work, or whenever the first plan arrived too easily."
 tags: [doubt, assumptions, risk]
 triggers: ["doubt check", "attack this plan", "what could go wrong"]
 parameters:

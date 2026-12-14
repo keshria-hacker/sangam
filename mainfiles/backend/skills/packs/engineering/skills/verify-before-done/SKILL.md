@@ -3,7 +3,7 @@ id: verify-before-done
 name: Verify Before Done
 category: engineering
 invocation: both
-description: "No claim of done without fresh evidence: run the check that proves the claim, read its output, and quote the result. Includes the excuses agents use to skip verification and why each one fails. Use before saying anything is fixed, passing, or complete."
+description: "No claim of done without fresh evidence: run the check that proves the claim, read its output, and quote the result. Includes the excuses agents use to skip verification and why each one fails. Use when about to say anything is fixed, passing, or complete."
 tags: [verification, evidence, done]
 triggers: ["verify before done", "is it done", "prove it works"]
 parameters:

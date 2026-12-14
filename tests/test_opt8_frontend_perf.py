@@ -95,8 +95,11 @@ def test_serve_frontend_gzips_text_assets():
         # milestone after Phase 9/10 CSS growth (welcome/paper theme,
         # sheet/slides/poster surfaces) — the bound moves with the
         # measured size, as before: it is a tripwire against a second
-        # stylesheet, not a contract on the exact byte count).
-        assert len(body) < 72_000, f"style.css gzipped to {len(body)} B"
+        # stylesheet, not a contract on the exact byte count;
+        # 72,451 B measured 2026-12-14 at Phase 17 milestone after
+        # Phase 15-17 CSS growth — first-load total still 452,367 B
+        # gz, inside the 455,000 B budget).
+        assert len(body) < 74_000, f"style.css gzipped to {len(body)} B"
 
 
 def test_serve_frontend_gzips_mermaid_below_1mb():
