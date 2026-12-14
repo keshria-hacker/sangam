@@ -830,16 +830,16 @@ export function openSkillImporter(hostEl) {
         <button class="icon-btn" data-close aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>
       <div class="modal-body">
-        <label class="settings-label">From URL <span class="settings-hint">(best effort — some sites block cross-origin fetch)</span></label>
+        <label class="settings-label" for="skillUrl">From URL <span class="settings-hint">(best effort — some sites block cross-origin fetch)</span></label>
         <div class="skill-import-urlrow">
           <input id="skillUrl" type="url" class="provider-key-input" placeholder="https://…/SKILL.md" aria-label="Skill URL">
           <button class="btn-secondary" id="skillFetch" type="button">Fetch</button>
         </div>
-        <label class="settings-label">Or pick a file</label>
+        <label class="settings-label" for="skillFile">Or pick a file</label>
         <input type="file" id="skillFile" accept=".md,.markdown,text/markdown" class="skill-file-input" aria-label="Skill file">
-        <label class="settings-label">Or pick a skill folder <span class="settings-hint">(looks for SKILL.md inside)</span></label>
+        <label class="settings-label" for="skillFolder">Or pick a skill folder <span class="settings-hint">(looks for SKILL.md inside)</span></label>
         <input type="file" id="skillFolder" webkitdirectory directory class="skill-file-input" aria-label="Skill folder">
-        <label class="settings-label">Or paste SKILL.md content</label>
+        <label class="settings-label" for="skillContent">Or paste SKILL.md content</label>
         <textarea id="skillContent" rows="10" class="provider-key-input skill-textarea" aria-label="Skill content"
           placeholder="# my-skill&#10;&#10;Instructions for the agent…"></textarea>
         <div class="skill-preview hidden" id="skillPreview"></div>
@@ -850,17 +850,21 @@ export function openSkillImporter(hostEl) {
       </div>
       <div class="modal-footer">
         <button class="btn-secondary" data-close type="button">Cancel</button>
-        <button class="btn-primary" id="skillInstall" type="button" disabled>Save draft</button>
+        <span class="settings-hint" id="skillSaveHint" style="margin-right:auto">Add at least 20 characters of skill text to save a draft.</span>
+        <button class="btn-primary" id="skillInstall" type="button" disabled aria-describedby="skillSaveHint">Save draft</button>
       </div>
     </div>`;
   host.appendChild(modal);
-  const releaseTrap = trapFocus(modal);
+  // Open on the first field, not the Close cross (trap's first control).
+  const releaseTrap = trapFocus(modal, { focusOnOpen: false });
   const contentEl = modal.querySelector('#skillContent');
   const previewEl = modal.querySelector('#skillPreview');
   const installBtn = modal.querySelector('#skillInstall');
   const urlInput = modal.querySelector('#skillUrl');
   const fetchButton = modal.querySelector('#skillFetch');
   const status = modal.querySelector('[data-import-status]');
+  const saveHint = modal.querySelector('#skillSaveHint');
+  urlInput.focus();
   let pending;
   let edits = 0;
   const syncDraft = () => setWorkspaceDraftStatus(modal,
@@ -892,8 +896,10 @@ export function openSkillImporter(hostEl) {
     if (content.length < 20) {
       previewEl.classList.add('hidden');
       installBtn.disabled = true;
+      saveHint.textContent = 'Add at least 20 characters of skill text to save a draft.';
       return;
     }
+    saveHint.textContent = '';
     const name = parseSkillName(content) || '(unnamed skill)';
     const lines = content.split('\n').length;
     previewEl.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
@@ -958,7 +964,7 @@ export function openSkillImporter(hostEl) {
     updatePreview();
     syncDraft();
   });
-  urlInput.addEventListener('input', syncDraft);
+  urlInput.addEventListener('input', () => { urlInput.removeAttribute('aria-invalid'); syncDraft(); });
 
   async function loadContent(read, loadedMessage, stillSelected = () => true) {
     pending?.abort();
@@ -992,13 +998,21 @@ export function openSkillImporter(hostEl) {
 
   fetchButton.addEventListener('click', () => {
     const value = urlInput.value.trim();
-    if (!value || fetchButton.disabled) return;
+    if (fetchButton.disabled) return;
+    if (!value) {
+      status.textContent = 'Paste a skill address first.';
+      urlInput.setAttribute('aria-invalid', 'true');
+      urlInput.focus();
+      return;
+    }
     let url;
     try {
       url = new URL(value, window.location.href);
       if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
     } catch {
       status.textContent = 'Enter an HTTP or HTTPS address.';
+      urlInput.setAttribute('aria-invalid', 'true');
+      urlInput.focus();
       return;
     }
     loadContent(async (signal) => {

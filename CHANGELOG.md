@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 23 P23-UI16 — dialogs keep keyboard focus and speak up (2026-12-14)
+
+- Dialogs now truly keep Tab inside: clicking plain text in a
+  dialog and pressing Tab used to walk the page behind it. Focus
+  returns into the dialog, and a confirmation opened over another
+  dialog keeps Tab until it closes.
+- The search overlay (opening Sangam with a search link) traps and
+  restores focus, says "Type something to search for." instead of
+  silently keeping old results, and offers Try again when a
+  search fails.
+- Filling in prompt variables marks the missing fields (and says
+  which are required) instead of only showing a message; the skill
+  importer opens on its first field, explains empty or bad
+  addresses, and its disabled Save draft button states why.
+- Verified with 5 new tests, 67 neighbour tests, and a 26-check
+  browser probe; first load stays inside budget (454,962 B gz).
+  Counts 729/4/0, local only.
+
 ### Phase 22 P22-OFFICE — ODS charts/filters/print areas, ODP crop (2026-12-14)
 
 - A spreadsheet saved as OpenDocument (.ods) now keeps its charts

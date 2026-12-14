@@ -289,21 +289,26 @@ function ensurePalette() {
   // open (input + currently rendered action buttons, queried live because
   // the list re-renders on filter). Without this, Tab walked
   // out into the page behind the modal.
-  paletteEl.addEventListener('keydown', (e) => {
-    if (e.key !== 'Tab') return;
+  // On document, not paletteEl: clicking plain palette text drops
+  // focus to <body>, and Tab must re-enter, not walk behind (UI16).
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || paletteEl.classList.contains('hidden')) return;
     const focusable = Array.from(paletteEl.querySelectorAll(
       'input:not([disabled]), button:not([disabled])')).filter((el) => el.offsetParent !== null || el === document.activeElement);
     if (!focusable.length) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
+    if (!paletteEl.contains(document.activeElement)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    } else if (e.shiftKey && document.activeElement === first) {
       e.preventDefault();
       last.focus();
     } else if (!e.shiftKey && document.activeElement === last) {
       e.preventDefault();
       first.focus();
     }
-  });
+  }, true);
   return paletteEl;
 }
 

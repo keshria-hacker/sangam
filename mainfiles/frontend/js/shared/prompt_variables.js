@@ -72,13 +72,17 @@ export function fillPromptVariables(title, body) {
       input.rows = 2;
       input.dataset.promptVariable = variable.name;
       input.value = variable.default ?? '';
-      input.setAttribute('aria-label', variable.name);
+      // The aria-label used to override the visible "(required)".
+      input.setAttribute('aria-label',
+        variable.required ? `${variable.name} (required)` : variable.name);
+      if (variable.required) input.setAttribute('aria-required', 'true');
       label.appendChild(input);
       dialog.appendChild(label);
       fields.set(variable.name, input);
     }
     const error = document.createElement('p');
     error.className = 'settings-hint';
+    error.id = 'promptVariablesError';
     error.setAttribute('role', 'alert');
     const actions = document.createElement('div');
     actions.className = 'confirm-actions';
@@ -125,11 +129,25 @@ export function fillPromptVariables(title, body) {
       }
       if (missing.length) {
         error.textContent = `Fill in: ${missing.join(', ')}`;
+        for (const name of missing) {
+          const field = fields.get(name);
+          field.setAttribute('aria-invalid', 'true');
+          field.setAttribute('aria-describedby', error.id);
+        }
         fields.get(missing[0]).focus();
         return;
       }
       close(values);
     });
+    for (const field of fields.values()) {
+      field.addEventListener('input', () => {
+        field.removeAttribute('aria-invalid');
+        field.removeAttribute('aria-describedby');
+        if (![...fields.values()].some((f) => f.getAttribute('aria-invalid'))) {
+          error.textContent = '';
+        }
+      });
+    }
     lockBodyScroll();
     document.body.appendChild(overlay);
     releaseTrap = trapFocus(dialog);

@@ -10,6 +10,7 @@
  */
 import { apiFetch, apiGet, apiPatch, apiPost } from '../../shared/http.js';
 import { escapeHtml, webLink } from '../../shared/utils.js';
+import { trapFocus } from '../../shared/focus_trap.js';
 
 console.log('[Module] polish/polish.js loaded');
 
@@ -30,10 +31,9 @@ async function openSearchOverlay(query, focus) {
   overlay.dataset.searchOverlay = '';
   overlay.innerHTML = `
     <div class="auth-card search-overlay-card" role="dialog" aria-modal="true" aria-label="Search results">
-      <div style="display:flex;gap:var(--space-4);align-items:center">
       <div class="search-overlay-row">
         <input class="provider-key-input" data-search-q value="${escapeHtml(query)}"
-               aria-label="Search query">
+               aria-label="Search query" aria-describedby="searchOverlayStatus">
         <button class="btn-primary btn-sm" type="button" data-search-go>Search</button>
         <button class="btn-secondary btn-sm" type="button" data-search-close>Close</button>
       </div>
@@ -41,7 +41,8 @@ async function openSearchOverlay(query, focus) {
         ${FOCI.map((f) => `<button type="button" class="btn-secondary btn-sm"
           data-focus="${f}" aria-pressed="${f === focus}">${f}</button>`).join(' ')}
       </div>
-      <p role="status" data-search-status>Searching…</p>
+      <p role="status" id="searchOverlayStatus" data-search-status>Searching…</p>
+      <button class="btn-secondary btn-sm" type="button" data-search-retry hidden>Try again</button>
       <section aria-label="Media results" data-search-media></section>
       <section aria-label="Web results" data-search-results></section>
     </div>`;
@@ -51,8 +52,16 @@ async function openSearchOverlay(query, focus) {
   const mediaBox = overlay.querySelector('[data-search-media]');
   const resultsBox = overlay.querySelector('[data-search-results]');
   let currentFocus = focus;
-
+  let runSeq = 0;
+  const retry = overlay.querySelector('[data-search-retry]');
+  // P23-UI16: aria-modal keeps its promise — Tab stays inside and
+  // closing returns focus to wherever the person was.
+  const releaseTrap = trapFocus(overlay);
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
+    releaseTrap();
     overlay.remove();
     const url = new URL(window.location.href);
     url.searchParams.delete('q');
@@ -60,18 +69,29 @@ async function openSearchOverlay(query, focus) {
     window.history.replaceState({}, '', url);
   };
   overlay.querySelector('[data-search-close]').addEventListener('click', close);
-  overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  overlay.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+  });
 
   async function run() {
     const q = input.value.trim();
-    if (!q) return;
+    if (!q) {
+      // Was a silent return leaving stale results/status behind.
+      status.textContent = 'Type something to search for.';
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+      return;
+    }
+    input.removeAttribute('aria-invalid');
+    retry.hidden = true;
+    const seq = ++runSeq;
     status.textContent = 'Searching…';
     mediaBox.replaceChildren();
     resultsBox.replaceChildren();
     try {
       const data = await (await apiGet(
         `/search?q=${encodeURIComponent(q)}&focus=${currentFocus}`)).json();
-      if (!overlay.isConnected) return;
+      if (!overlay.isConnected || seq !== runSeq) return;
       status.textContent = `${data.results.length} web result(s) · focus ${data.focus_label}`
         + (data.effective_query !== data.query ? ` · searched: ${data.effective_query}` : '')
         + ` · provider ${data.provider}`;
@@ -125,10 +145,15 @@ async function openSearchOverlay(query, focus) {
       }
       resultsBox.appendChild(list);
     } catch (error) {
-      if (overlay.isConnected) status.textContent = `Search failed. ${error.message}`;
+      if (overlay.isConnected && seq === runSeq) {
+        status.textContent = `Search failed. ${error.message}`;
+        retry.hidden = false;
+      }
     }
   }
   overlay.querySelector('[data-search-go]').addEventListener('click', run);
+  retry.addEventListener('click', run);
+  input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') void run(); });
   for (const chip of overlay.querySelectorAll('[data-focus]')) {
     chip.addEventListener('click', () => {
