@@ -17,6 +17,8 @@
 > **Refresh (2026-12-14, Phase 21 P21-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **6,882 passed-equivalent / 112 skipped** (Phase 20 close). The Oct-26 record below stays historical.
 >
 > **Refresh (2026-12-14, Phase 22 P22-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **6,944 passed-equivalent / 112 skipped** (Phase 21 close; UI round 14 calm loading). The Oct-26 record below stays historical.
+>
+> **Refresh (2026-12-14, Phase 23 P23-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **7,027 passed-equivalent / 112 skipped** (Phase 22 close; UI round 15 slide/Create keyboard journeys). The Oct-26 record below stays historical.
 
 **Branch:** `integration/full-program` · **Base:** `85a8784` (post-all-in-one)
 **Scope:** frontend/UI ONLY. No new features, no new backend routes, no new

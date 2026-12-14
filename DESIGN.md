@@ -151,7 +151,10 @@ any model.
 
 Do: reuse tokens and shared components; write the plain sentence
 first; keep one primary action; name controls for screen readers;
-show honest loading, empty, error, and offline states; verify in a
+show honest loading, empty, error, and offline states; make canvas
+blocks and menus full keyboard journeys (Tab to reach, arrows to
+move, Enter to edit, Escape to close) with focus restored after
+re-renders (UI round 15); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,
