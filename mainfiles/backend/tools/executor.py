@@ -161,6 +161,19 @@ class ToolExecutor:
 
     async def _execute_inner(self, tool_call: ToolCall) -> ToolResult:
         start_time = time.time()
+        # P18-AUTO-AGENT: refuse oversized/deep arguments before
+        # repair, hooks or the handler ever see them.
+        from .schemas import tool_argument_bounds_error
+
+        bounds_error = tool_argument_bounds_error(tool_call.arguments)
+        if bounds_error is not None:
+            return ToolResult(
+                tool_call_id=tool_call.id,
+                name=tool_call.name,
+                content=f"Error: {bounds_error}",
+                error=bounds_error,
+                is_error=True,
+            )
         tool_def = self.registry.get(tool_call.name)
         repair_notes: list[str] = []
 

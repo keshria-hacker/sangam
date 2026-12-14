@@ -267,12 +267,29 @@ def parse_tool_arguments(raw: Any) -> dict:
     non-object JSON, or other types — the caller must fail the call
     and tell the model to re-issue it; never execute degraded ``{}``.
     """
+    # P18-AUTO-AGENT: size/depth bounds before anything else — huge
+    # arguments never reach a handler, approval row or journal, and
+    # deep nesting is a teachable refusal, not a RecursionError
+    # crash out of the loop.
+    from .tools.schemas import (
+        MAX_TOOL_ARGUMENT_BYTES,
+        tool_argument_bounds_error,
+    )
+
     if isinstance(raw, dict):
+        bounds_error = tool_argument_bounds_error(raw)
+        if bounds_error is not None:
+            raise ToolArgumentsError(bounds_error)
         return dict(raw)
     if not isinstance(raw, str):
         raise ToolArgumentsError(
             f"Tool arguments are not a string (got {type(raw).__name__}). "
             "Re-issue the call with complete JSON arguments.")
+    if len(raw.encode("utf-8", "ignore")) > MAX_TOOL_ARGUMENT_BYTES:
+        raise ToolArgumentsError(
+            f"Tool arguments are too large (over "
+            f"{MAX_TOOL_ARGUMENT_BYTES} bytes). Split the work into "
+            "smaller calls.")
     text = raw.strip()
     if text.startswith("```"):
         lines = text.splitlines()
@@ -283,7 +300,7 @@ def parse_tool_arguments(raw: Any) -> dict:
         if isinstance(parsed, str):
             # Double-encoded: the arguments JSON was itself quoted.
             parsed = json.loads(parsed)
-    except (json.JSONDecodeError, ValueError) as exc:
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
         raise ToolArgumentsError(
             f"Tool arguments could not be parsed ({exc}); the output may "
             "have been truncated. Do NOT execute with partial arguments — "
@@ -292,6 +309,9 @@ def parse_tool_arguments(raw: Any) -> dict:
         raise ToolArgumentsError(
             "Tool arguments must be a JSON object. Re-issue the call with "
             "complete object arguments.")
+    bounds_error = tool_argument_bounds_error(parsed)
+    if bounds_error is not None:
+        raise ToolArgumentsError(bounds_error)
     return parsed
 
 
@@ -1071,6 +1091,20 @@ async def run_agent(task: str, model_id: str, db: Any,
             # returns right after, so checkpoint here).
             await _checkpoint_conversation()
 
+        if not tool_calls and finish_reason in ("length",
+                                                "content_filter"):
+            # P18-AUTO-AGENT: a truncated or filtered reply is not a
+            # complete answer. Accepting it recorded fake success
+            # (automation "completed", chat answer cut mid-sentence).
+            yield AgentStep(
+                kind="error",
+                content=("The model's reply was cut off ("
+                         + ("output length limit" if finish_reason
+                            == "length" else "content filter")
+                         + "), so it is incomplete and was not "
+                         "accepted as the answer. Try again or pick "
+                         "another model."))
+            return
         if not tool_calls:
             # Phase 3 P3-15: the decision check runs at finalisation
             # (D-P315-6) — a conflict holds the run: no final answer,
@@ -1265,6 +1299,32 @@ async def run_agent(task: str, model_id: str, db: Any,
                         "role": "tool", "tool_call_id": _field(_tc, "id", ""),
                         "name": _fname, "content": json.dumps(payload)})
 
+                # P18-AUTO-AGENT (P17 leftover): the intercepted tools
+                # evaluate the same policy as every other tool. A
+                # stored deny_always blocks wait_timer/ask_user too
+                # (it used to bypass); a stored ask / always-ask
+                # gates wait_timer (ask_user's question IS its gate,
+                # diary_write gates below as since P17).
+                _stored = None
+                if db is not None and user_id:
+                    try:
+                        from .permission_policy import load_tool_choice
+
+                        _stored = await load_tool_choice(db, user_id, fname)
+                    except Exception:  # noqa: BLE001 — matrix default
+                        _stored = None
+                _decision = DEFAULT_POLICY.evaluate(
+                    fname, fargs, approval_policy=approval_policy,
+                    require_approval=require_approval,
+                    stored_choice=_stored)
+                if _decision.decision == "deny":
+                    yield AgentStep(
+                        kind="tool_result",
+                        content=json.dumps({"error": _decision.reason}),
+                        tool_name=fname)
+                    _tool_reply({"error": _decision.reason})
+                    continue
+
                 if fname == "wait_timer":
                     from .agent_depth2 import clean_timer_seconds
                     seconds = clean_timer_seconds(fargs.get("seconds"))
@@ -1274,6 +1334,59 @@ async def run_agent(task: str, model_id: str, db: Any,
                                         tool_name=fname)
                         _tool_reply({"error": "seconds must be between 1 and 300"})
                         continue
+                    if _decision.decision == "ask":
+                        # P18-AUTO-AGENT: stored ask / always-ask
+                        # gates the pause like any other tool.
+                        approval_id = f"appr-{_uuid.uuid4().hex[:12]}"
+                        gate = create_approval_gate(
+                            approval_id, owner_id=user_id)
+                        try:
+                            if db is not None:
+                                await record_approval_row(
+                                    db, approval_id, fname, fargs,
+                                    run_id=run_id)
+                            yield AgentStep(
+                                kind="approval_needed",
+                                content=f"Approval needed: "
+                                        f"wait_timer({seconds}s)",
+                                tool_name=fname, tool_args=fargs,
+                                approval_id=approval_id)
+                            await _asyncio.wait_for(
+                                gate["event"].wait(),
+                                timeout=approval_timeout)
+                        except _asyncio.TimeoutError:
+                            if db is not None:
+                                await transition_approval_row(
+                                    db, approval_id, "timeout",
+                                    "Approval timed out (not a refusal)")
+                            yield AgentStep(
+                                kind="error",
+                                content="Approval timed out for "
+                                        "wait_timer (not a refusal) "
+                                        "— skipped.",
+                                approval_id=approval_id)
+                            _tool_reply({"error": "Approval timed out "
+                                         "(not a refusal). Tool skipped."})
+                            continue
+                        except (_asyncio.CancelledError, GeneratorExit):
+                            raise
+                        finally:
+                            _approval_gates.pop(approval_id, None)
+                        if not gate["decision"]:
+                            reason = gate.get("reason") or "denied by user"
+                            if db is not None:
+                                await transition_approval_row(
+                                    db, approval_id, "denied", reason)
+                            yield AgentStep(
+                                kind="tool_result",
+                                content=f"Denied by user: {reason}",
+                                tool_name=fname)
+                            _tool_reply({"error": "User denied this "
+                                         f"action: {reason}"})
+                            continue
+                        if db is not None:
+                            await transition_approval_row(
+                                db, approval_id, "approved")
                     yield AgentStep(kind="tool_call",
                                     content=f"wait_timer({seconds}s)",
                                     tool_name=fname, tool_args=fargs)
@@ -1308,33 +1421,9 @@ async def run_agent(task: str, model_id: str, db: Any,
                                         tool_name=fname)
                         _tool_reply({"error": "title is required"})
                         continue
-                    # P17-AUTO-AGENT: diary_write is ask-tier in the
-                    # permission matrix, but interception before the
-                    # policy gate meant it never actually asked (the
-                    # P11 DEFAULT_APPROVAL_TOOLS fix could not reach
-                    # it). Evaluate the same policy here: stored
-                    # deny blocks, ask gates, automatic allows.
-                    _stored = None
-                    if db is not None and user_id:
-                        try:
-                            from .permission_policy import load_tool_choice
-
-                            _stored = await load_tool_choice(
-                                db, user_id, fname)
-                        except Exception:  # noqa: BLE001 — matrix default
-                            _stored = None
-                    _decision = DEFAULT_POLICY.evaluate(
-                        fname, fargs, approval_policy=approval_policy,
-                        require_approval=require_approval,
-                        stored_choice=_stored)
-                    if _decision.decision == "deny":
-                        detail = _decision.reason
-                        yield AgentStep(
-                            kind="tool_result",
-                            content=json.dumps({"error": detail}),
-                            tool_name=fname)
-                        _tool_reply({"error": detail})
-                        continue
+                    # P17-AUTO-AGENT: diary_write is ask-tier; the
+                    # shared intercepted policy evaluation above
+                    # (P18) already handled deny — ask gates here.
                     if _decision.decision == "ask":
                         approval_id = f"appr-{_uuid.uuid4().hex[:12]}"
                         gate = create_approval_gate(
@@ -1403,8 +1492,12 @@ async def run_agent(task: str, model_id: str, db: Any,
                 # ask_user: park on the approval gate; the answer rides
                 # back as the decision's edited_instruction (or reason).
                 question = str(fargs.get("question") or "").strip()[:1000]
-                options = [str(o)[:200] for o in (fargs.get("options") or [])
-                           if str(o).strip()][:6]
+                # P18-AUTO-AGENT: options as a bare string used to
+                # become one option per character.
+                _raw_options = fargs.get("options")
+                options = [o.strip()[:200] for o in _raw_options
+                           if isinstance(o, str) and o.strip()][:6] \
+                    if isinstance(_raw_options, (list, tuple)) else []
                 if not question:
                     yield AgentStep(kind="tool_result",
                                     content='{"error": "question is required"}',
@@ -1596,7 +1689,11 @@ async def run_agent(task: str, model_id: str, db: Any,
                 from anyio import move_on_after
 
                 approval_id = f"appr-{uuid.uuid4().hex[:12]}"
-                gate = create_approval_gate(approval_id)
+                # P18-AUTO-AGENT: the gate belongs to the run's user,
+                # not the request contextvar — background/automation
+                # runs have no bound context, so their approvals
+                # could never be resolved and always timed out.
+                gate = create_approval_gate(approval_id, owner_id=user_id)
                 try:
                     if db is not None:
                         # P3-3: the durable row carries the run id, so
@@ -1701,6 +1798,11 @@ async def run_agent(task: str, model_id: str, db: Any,
                                    journal_entry_key, exc_info=True)
                     claim = {"first": True}
                     journal_entry_key = None
+                # P18-AUTO-AGENT: a reused call id for a different
+                # call claims under a derived key — complete THAT
+                # row, never the first call's.
+                if journal_entry_key is not None:
+                    journal_entry_key = claim.get("key", journal_entry_key)
                 if not claim.get("first", True):
                     if claim.get("status") == "completed" \
                             and claim.get("result_json"):

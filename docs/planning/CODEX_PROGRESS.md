@@ -6386,3 +6386,32 @@ held; flagged untouched; local only, no push.
 ## Phase 17 — COMPLETE (2026-12-14)
 
 Base `4be7255a` → HEAD `60e81677` + docs commit, 1,209 commits total, local only, counts 729/4/0 verified from FEATURE_TRACEABILITY.json. Seven batches merged: UI10 `8bfde23e`, AUTO-AGENT `33f3fe06`, PERF-STRESS `fe4ed013`, PLAN `70b90116` (A128), EXTRACT `dd389722` (A129), CAPABILITY `b68adc6b`, DOCS-REFS `b003da3e`; merge seams `73bd8f1f`/`fc5e24e3`; milestone fixes `60e81677`. Milestone: 6,840 collected, raw 6,692/29/7/112 reconciled in sections (no single green full run claimed); 10 failures + 7 errors proven artifacts standalone; 19 genuine pin/drift fixed + delta-reproven; **effective 6,728 passed-equivalent / 0 genuine / 112 skipped**; smoke 155 PASS; tabs 406 PASS; slop 0 FAIL/1 WARN; arch exit 0; first-load 452,367 B gz. Shape 1,317 routes/111 modules/182 tables/Alembic 64/155 JS/455 test files/65 tools/46 step types/46 skills. Leftovers and gates as in RESUME Phase 17 section. Phase 18 next, non-stop.
+
+## Phase 18 P18-AUTO-AGENT (2026-12-14; branch `phase18/auto`, base `a9fcd035`)
+
+Failing-first (`tests/test_p18_auto_agent.py`, 14 tests; 13 failed
+before, 1 guard passed; 14 passed after). Fixed: AI-drafted chat
+automations delivered an empty chat recorded "completed" (text
+stored under `task`, execution reads `message`; handler writes
+both, execution falls back, empty message/task is a recorded
+failure, model spend only when actually invoked); truncated/
+filtered final answers accepted as complete (now honest errors);
+stored `deny_always` bypass for intercepted `wait_timer`/
+`ask_user` (P17 leftover — all intercepted tools evaluate the
+same policy, stored ask gates wait/diary); huge/deep tool
+arguments uncapped and deep JSON crashing with RecursionError
+(P17 leftover — 1 MiB / 64-level bound in parse + executor);
+journal call-id reuse returning the first call's result (new
+intent claims a derived key, same call replays); approval gates
+owned by request contextvar instead of the run's user
+(background approvals unresolvable); "Notify on change" off
+still notifying on success; undo offered for `ok=False`;
+wait_timer bool/inf seconds; ask_user string options per
+character. Email still has NO send tool. No shape change
+(journal claim `key` only when derived). Counts 729/4/0; i18n
+held; flagged untouched; local only. Evidence: neighbours
+P11–P17 auto/agent + P10 auto + permission matrix 91 passed;
+guardrails + P9/P10 agent-live + P18 140 passed + 1 exact-shape
+pin, re-proven 15 passed; ruff clean on new test file.
+Leftover: workflow idempotency check-then-insert (resume-scope
+keys deliberately reused); live legs unexercised.

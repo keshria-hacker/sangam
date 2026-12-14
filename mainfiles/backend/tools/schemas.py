@@ -9,6 +9,46 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 
+# P18-AUTO-AGENT: hard bounds on one tool call's arguments, checked
+# before schema validation / repair / hooks / handlers. A weak or
+# hostile model emitting megabytes (or thousands of nesting levels)
+# must be refused with a teachable error, never flow into a handler,
+# an approval row, or the journal — and deep nesting must not crash
+# the loop with RecursionError. 1 MiB is far beyond any legitimate
+# single call (a whole large file write fits comfortably).
+MAX_TOOL_ARGUMENT_BYTES = 1024 * 1024
+MAX_TOOL_ARGUMENT_DEPTH = 64
+
+
+def tool_argument_bounds_error(arguments: Any) -> str | None:
+    """Error text when arguments exceed the size/depth bounds, else None.
+
+    Depth is measured iteratively so checking a deeply-nested value
+    cannot itself recurse. Size is the JSON-serialised length.
+    """
+    stack: list[tuple[Any, int]] = [(arguments, 0)]
+    while stack:
+        value, depth = stack.pop()
+        if depth > MAX_TOOL_ARGUMENT_DEPTH:
+            return (f"Tool arguments are nested more than "
+                    f"{MAX_TOOL_ARGUMENT_DEPTH} levels deep. Re-issue "
+                    "the call with flatter, smaller arguments.")
+        if isinstance(value, dict):
+            stack.extend((item, depth + 1) for item in value.values())
+        elif isinstance(value, (list, tuple)):
+            stack.extend((item, depth + 1) for item in value)
+    try:
+        size = len(json.dumps(arguments, default=str).encode("utf-8"))
+    except (TypeError, ValueError, RecursionError):
+        return ("Tool arguments could not be serialised. Re-issue the "
+                "call with complete JSON arguments.")
+    if size > MAX_TOOL_ARGUMENT_BYTES:
+        return (f"Tool arguments are too large ({size} bytes; the "
+                f"limit is {MAX_TOOL_ARGUMENT_BYTES}). Split the work "
+                "into smaller calls.")
+    return None
+
+
 class ToolDefinition(BaseModel):
     """Complete definition of a tool available to the model."""
     model_config = ConfigDict(extra="forbid")

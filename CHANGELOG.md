@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 18 — P18-AUTO-AGENT reliability hunt (2026-12-14; base `a9fcd035`)
+
+- Failing-first fixes: AI-drafted chat automations now deliver
+  their actual message (they delivered an empty chat recorded as
+  completed); truncated or filtered model replies are honest
+  errors, not complete answers; a saved "deny always" choice now
+  blocks the pause/ask tools too, and "ask" gates the pause;
+  oversized or deeply-nested tool arguments are refused with a
+  clear message instead of reaching handlers or crashing; a
+  reused tool-call id for a different call executes instead of
+  replaying the first call's result; background approval requests
+  can actually be approved by their owner; unchecking "Notify on
+  change" really stays quiet on success; Undo is no longer
+  offered for failed results. Email still has no send tool.
+  Counts 729/4/0, local only.
+
 ### Phase 17 complete (2026-12-14)
 
 - Daily-driver deepening, no-AI first: inline plan annotation

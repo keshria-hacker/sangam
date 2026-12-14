@@ -7255,3 +7255,58 @@ Milestone verification (reconciled, no single green full run claimed): collect-o
 Shape: 1,317 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 JS, 455 test files, 29 tabs, Settings 12×33/135 settings, 65 agent tools, 46 step types/47 catalogue, 20 artwork/68 variants, 179 icons, 46 skills, first-load 452,367 B gz (<455,000 budget). Counts verified from FEATURE_TRACEABILITY.json: 729 Implemented / 4 Partially / 0 Not.
 
 Honest leftovers: 4 Partials stay Partial (SG-0095 re-decision, SG-0184/SG-0189 live-provider, SG-0676 live voice); live legs unexercised (real providers/phone QR/mailbox/engines/OAuth — no keys/device); language held; flagged untouched (voice cloning incl. Chatterbox record-only, FaceSwap, own-app analytics, OS tweaking); plan annotation code-agent only; extraction no JS rendering; Instagram remaining teams unverified (needs post link/screenshots); local media editing needs system ffmpeg; deny_always wait/ask bypass + huge tool args uncapped carried. Gates: no push, no packaging, white-box/black-box not started. Phase 18 dispatches automatically under non-stop mode.
+
+## Phase 18 P18-AUTO-AGENT (2026-12-14; branch `phase18/auto`, base `a9fcd035`)
+
+Automation + agent reliability hunt, failing-first
+(`tests/test_p18_auto_agent.py`, 14 tests; 13 failed before the
+fix, 1 guard passed). P17 leftovers closed + new bugs:
+
+- **HIGH — empty chat automation "completed":** an AI-drafted chat
+  automation stored its text under `task` while execution reads
+  `message`, so it delivered an empty chat and recorded success.
+  The handler now writes both shapes, execution falls back to
+  `task` for existing drafts, and an empty message/task is a
+  recorded failure (model spend counted only when the model was
+  actually invoked).
+- **HIGH — truncated answer accepted:** a final reply with
+  `finish_reason="length"`/`"content_filter"` and no tool calls
+  was accepted as the complete answer (fake success in automation
+  history/chat). Now an honest error step.
+- **MED — stored-choice bypass (P17 leftover):** stored
+  `deny_always` for allow-tier intercepted `wait_timer`/`ask_user`
+  bypassed; all three intercepted tools now evaluate the same
+  policy (deny blocks, stored ask gates wait/diary, ask_user's
+  question is its gate).
+- **MED — huge/deep tool arguments (P17 leftover):** no size cap
+  and deep JSON crashed the loop with RecursionError. Arguments
+  are bounded (1 MiB serialised, 64 levels) in
+  `parse_tool_arguments` and the executor, before repair/hooks/
+  handlers; refusal is teachable, never degraded `{}`.
+- **MED — journal id reuse:** a weak model reusing one call id for
+  a different call got the first call's journal result (or an
+  "interrupted" refusal). Same key + different tool/args is a new
+  intent claiming a derived key; same call still replays.
+- **MED — approval gate owner:** normal-tool gates were owned by
+  the request contextvar, so background/automation approvals could
+  never be resolved by their owner and always timed out. Gates
+  belong to the run's user.
+- **LOW — honesty/shapes:** unchecking "Notify on change" still
+  sent a completion notification (now silent on success, failures
+  still notify); undo descriptors offered for `ok=False` results
+  (now none); `wait_timer` seconds=true waited 1s and int(inf)
+  crashed; `ask_user` string options became one option per
+  character.
+
+Email still has NO send tool. No shape change (no new
+routes/tools/tables; journal claim gains a `key` field only when
+derived). Counts 729/4/0; i18n held; flagged untouched; local
+only, no push. Evidence: new file 14 passed; neighbours
+P11–P17 auto/agent + P10 auto + permission matrix 91 passed;
+guardrails + P9/P10 agent-live + P18 file 140 passed with 1
+exact-shape journal pin updated by the derived-key-only shape
+(then 15 passed with the P18 file); ruff clean on the new test
+file (backend backlog pre-existing). Leftovers: workflow
+idempotency remains check-then-insert (no unique constraint —
+resume-scope keys are deliberately reused; same-process race
+only); live legs unexercised (no keys/devices).
