@@ -94,6 +94,10 @@ async def record_event(
             return False
     except Exception:
         # On error, do not record (privacy-conservative).
+        # P4-B2 (P2-11): debug-level only — a failed opt-in check
+        # must stay indistinguishable from "not opted in" to the
+        # client, but observable in logs.
+        logger.debug("Analytics opt-in check failed; event dropped", exc_info=True)
         return False
     try:
         from ..models import AnalyticsEvent

@@ -23,9 +23,24 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from backend.architecture_diagnosis import diagnose_architecture
+from backend.code_graph import probe_fingerprint
+from backend.database import get_db
+from backend.diagram_story import pr_walkthrough
+from backend.graph_teaching import (
+    build_tour,
+    compute_domains,
+    domain_payload,
+    review_graph,
+    tour_markdown,
+)
+from backend.models import UploadedFile as UserFile
 from fastapi import Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..code_graph import (
@@ -46,7 +61,6 @@ from ..code_graph_queries import (
     find_code,
     find_orphans,
     impact_analysis,
-    layering_check,
     repo_map,
     trace_calls,
 )
@@ -63,7 +77,7 @@ def _resolve_root(root: str | None) -> Path:
     try:
         cand.relative_to(base)
     except ValueError:
-        raise ValueError(f"root escapes workspace: {root!r}")
+        raise ValueError(f"root escapes workspace: {root!r}") from None
     return cand
 
 
@@ -280,6 +294,28 @@ async def graph_impact(symbol: str = Query(min_length=1),
     return out
 
 
+@router.get("/code-graph/blast-radius")
+async def graph_blast_radius(file: str = Query(min_length=1),
+                             root: str | None = Query(default=None),
+                             user=Depends(get_current_user)):
+    """Phase 3 P3-15: what depends on one file (callers, caller files,
+    tests, layers) — the blast radius shown right after an agent edit.
+    Reuses Batch 9's change_impact over the fresh graph."""
+    from backend.research.code_memory import change_impact  # noqa: PLC0415 — lazy: research import
+
+    graph, warning = await _graph_or_error(root)
+    out = change_impact(file, graph)
+    symbols = graph.get("symbols") or {}
+    caller_files = sorted({(symbols.get(c) or {}).get("file", "")
+                           for c in out.get("callers", [])} - {""})
+    return {"found": out.get("found", False), "file": file,
+            "callers": out.get("callers", []),
+            "caller_files": caller_files,
+            "tests": out.get("tests", []),
+            "layers": out.get("layers", []),
+            "warning": warning}
+
+
 @router.get("/code-graph/orphans")
 async def graph_orphans(root: str | None = Query(default=None),
                         user=Depends(get_current_user)):
@@ -322,3 +358,277 @@ async def graph_diagram(root: str | None = Query(default=None),
     doc = diagram_from_code_graph(graph, repo_root=base)
     return {"diagram": doc, "validation": validate_diagram(doc),
             "warning": warning}
+
+
+# ------------------------------------------------- teach-first graph layer
+# Phase 3 P3-62 (#71 Understand-Anything, MIT, ideas only): guided
+# tours, domain view, graph reviewer. Deterministic-structure /
+# LLM-semantics split (D-P62-2): structure is computed from the graph;
+# the LLM supplies only plain-English stop notes, and only when the
+# caller asks for them. Diff impact is NOT re-built here — /impact,
+# /blast-radius, /affected and /explain-change already cover it
+# (D-P62-3).
+
+class TourIn(BaseModel):
+    root: str | None = None
+    save: bool = True
+    with_notes: bool = False
+    model_id: str | None = None
+    max_stops: int = 200
+
+
+TOUR_NOTES_BATCH = 12
+TOUR_NOTES_MAX_STOPS = 120
+
+
+async def _complete_text(model_id: str, prompt: str, db, user_id) -> str | None:
+    from backend.llm import stream_completion  # noqa: PLC0415 — lazy: llm import
+
+    try:
+        parts: list[str] = []
+        async for chunk in stream_completion(
+                model_id, [{"role": "user", "content": prompt}], db,
+                temperature=0.3, max_tokens=1200, user_id=user_id):
+            text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
+            if text:
+                parts.append(text)
+        return "".join(parts).strip() or None
+    except Exception:  # noqa: BLE001 — best-effort; caller degrades honestly
+        return None
+
+
+async def _tour_notes(stops: list[dict], model_id: str, db: AsyncSession,
+                      user_id: str | None) -> dict[str, str] | None:
+    """Plain-English notes in batches of 12 beyond the old 12-stop cap
+    (P3-76, D-P3-76-5c; bounded at 120 stops for cost). Notes are the
+    only LLM part (D-P62-2). Any failure returns what was gathered, or
+    None when nothing was produced — never invented notes. The
+    owner's teaching profile shapes the prompt."""
+    from backend.learn.teaching_profile import (  # noqa: PLC0415
+        load_teaching_profile,
+        profile_prompt_line,
+    )
+    from backend.llm import default_model_id  # noqa: PLC0415
+
+    if not model_id:
+        model_id = await default_model_id(db, user_id=user_id)
+    if not model_id:
+        return None
+    profile = await load_teaching_profile(db, user_id) if user_id else {}
+    covered = stops[:TOUR_NOTES_MAX_STOPS]
+    notes: dict[str, str] = {}
+    for start in range(0, len(covered), TOUR_NOTES_BATCH):
+        batch = covered[start:start + TOUR_NOTES_BATCH]
+        listed = "\n".join(f"{i + 1}. {s['node']}" for i, s in enumerate(batch))
+        prompt = (
+            "Write one plain-English sentence for each codebase item below, "
+            "explaining what it does in one line a newcomer would understand. "
+            f"{profile_prompt_line(profile)} "
+            "Reply with exactly one line per item, in order, numbered the same way. "
+            "Do not invent behaviour you cannot see from the name and location.\n\n"
+            f"{listed}")
+        text = await _complete_text(model_id, prompt, db, user_id)
+        if not text:
+            break
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line or not line[0].isdigit():
+                continue
+            num, _, rest = line.partition(".")
+            try:
+                idx = int(num.strip()) - 1
+            except ValueError:
+                continue
+            if 0 <= idx < len(batch) and rest.strip():
+                notes[batch[idx]["node"]] = rest.strip()[:300]
+    return notes or None
+
+
+@router.post("/code-graph/tour")
+async def graph_tour(payload: TourIn,
+                     db: AsyncSession = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Guided tour: dependency-ordered walkthrough of the code graph
+    (D-P62-4). Stored as a Library document by default — a
+    ``Guided tour — <project>.md`` UploadedFile whose extracted text
+    is the tour markdown; re-generation records the previous tour's
+    document id so tours stay comparable across graph changes."""
+    graph, warning = await _graph_or_error(payload.root)
+    base = _resolve_root(payload.root)
+    project = base.name or "workspace"
+    tour = build_tour(graph, project=project,
+                      max_stops=max(1, min(payload.max_stops, 500)))
+    notes_reason = None
+    if payload.with_notes:
+        notes = await _tour_notes(tour["stops"], payload.model_id or "", db, user.id)
+        if notes:
+            tour = build_tour(graph, project=project, notes=notes,
+                              max_stops=max(1, min(payload.max_stops, 500)))
+        else:
+            notes_reason = ("Notes requested but no model produced them — "
+                            "tour is structure-only.")
+    tour["notes_unavailable_reason"] = tour.get("notes_unavailable_reason") or notes_reason
+    tour["notes_coverage"] = {
+        "stops": len(tour["stops"]),
+        "with_notes": sum(1 for stop in tour["stops"] if stop.get("note")),
+        "notes_cap": TOUR_NOTES_MAX_STOPS,
+    }
+    document_id = None
+    previous_document_id = None
+    filename = f"Guided tour — {project}.md"
+    if payload.save:
+        from backend.rag import index_document  # noqa: PLC0415 — lazy: rag import (knowledge_routes precedent)
+
+        previous = (await db.execute(
+            select(UserFile).where(
+                UserFile.filename == filename,
+                UserFile.visible_to(user.id))
+            .order_by(UserFile.created_at.desc())
+        )).scalars().first()
+        if previous is not None:
+            previous_document_id = previous.id
+        text = tour_markdown(tour, previous_document_id=previous_document_id)
+        record = UserFile(
+            filename=filename,
+            owner_id=user.id,
+            stored_path="",
+            extension="md",
+            size_bytes=len(text.encode("utf-8")),
+            extracted_text=text,
+        )
+        db.add(record)
+        await db.commit()
+        await db.refresh(record)
+        document_id = record.id
+        tour["document_id"] = document_id
+        tour["previous_document_id"] = previous_document_id
+        await run_in_threadpool(index_document, record.id, text, filename)
+    tour["warning"] = warning
+    return tour
+
+
+@router.get("/code-graph/domains")
+async def graph_domains(root: str | None = Query(default=None),
+                        with_labels: bool = Query(default=False),
+                        model_id: str | None = Query(default=None),
+                        db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """Domain view (D-P62-5): structural graph grouped into domains.
+    Every domain lists supporting nodes/edges; empty domains are
+    never shown. P3-76: ``with_labels=true`` wires the LLM label_fn
+    model pass (one batched call); deterministic labels remain the
+    fallback and ``label_source`` says which was used."""
+    graph, warning = await _graph_or_error(root)
+    label_fn = None
+    labels_reason = None
+    if with_labels:
+        deterministic = compute_domains(graph)
+        candidates = deterministic["domains"]
+        from backend.llm import default_model_id  # noqa: PLC0415
+
+        resolved_model = model_id or await default_model_id(db, user_id=user.id)
+        if not resolved_model:
+            labels_reason = "No model available — deterministic labels used."
+        elif candidates:
+            listed = "\n".join(
+                f"{i + 1}. {d['id']} ({d['node_count']} nodes: "
+                f"{', '.join(d['evidence']['nodes'][:5])})"
+                for i, d in enumerate(candidates))
+            prompt = (
+                "Give each codebase area below a short plain-English domain "
+                "label (2-4 words). Reply with exactly one line per item, "
+                "numbered the same way, label only.\n\n" + listed)
+            text = await _complete_text(resolved_model, prompt, db, user.id)
+            labels: dict[str, str] = {}
+            if text:
+                for raw_line in text.splitlines():
+                    line = raw_line.strip()
+                    if not line or not line[0].isdigit():
+                        continue
+                    num, _, rest = line.partition(".")
+                    try:
+                        idx = int(num.strip()) - 1
+                    except ValueError:
+                        continue
+                    if 0 <= idx < len(candidates) and rest.strip():
+                        labels[candidates[idx]["id"]] = rest.strip()[:60]
+            if labels:
+                def label_fn(candidate, _labels=labels):
+                    # Missing model label -> deterministic fallback here,
+                    # never "" (empty means decline/drop in compute_domains).
+                    return _labels.get(f"{candidate['kind']}:{candidate['key']}") or (
+                        candidate["key"] if candidate["kind"] == "directory"
+                        else f"{candidate['key']} layer")
+            else:
+                labels_reason = "Model produced no labels — deterministic labels used."
+    computed = compute_domains(graph, label_fn=label_fn)
+    return {"domains": computed["domains"],
+            "view": domain_payload(graph, computed["domains"]),
+            "snapshot": computed["snapshot"],
+            "dropped_empty": computed["dropped_empty"],
+            "labels_reason": labels_reason,
+            "warning": warning}
+
+
+@router.get("/code-graph/review")
+async def graph_review(root: str | None = Query(default=None),
+                       user=Depends(get_current_user)):
+    """Graph-reviewer integrity check: dangling edges, orphaned
+    nodes, nodes with no source, stale fingerprints. Gaps are
+    reported as gaps — an absent edge is never presented as proof of
+    no relationship."""
+    graph, warning = await _graph_or_error(root)
+    base = _resolve_root(root)
+    try:
+        _new_fp, drift = probe_fingerprint(base, graph.get("fingerprint") or {},
+                                           max_files=(graph.get("stats") or {}).get("max_files"))
+    except Exception:  # noqa: BLE001 — the review must still report what it can
+        drift = None
+    out = review_graph(graph, drift=drift)
+    out["warning"] = warning
+    return out
+
+
+# ------------------------------------------------- architecture diagnosis
+# Phase D P3-70 (#19): deterministic diagnosis (cycles / coupling /
+# hotspots / layer breaks linked to source) + PR walkthrough marked on
+# the architecture diagram. Computed from the existing code graph on
+# request; nothing persisted.
+
+@router.get("/code-graph/diagnosis")
+async def graph_diagnosis(root: str | None = Query(default=None),
+                          layers: str | None = Query(default=None),
+                          top_n: int = Query(default=20, ge=1, le=200),
+                          user=Depends(get_current_user)):
+    """Architecture diagnosis: dependency cycles, coupling, hotspots
+    and layer breaks, each linked to ``file:line``, computed
+    deterministically from the code graph (no model). ``layers`` is an
+    optional comma-separated high->low layer list (path prefix or
+    segment); the default is frontend > api_routes > backend. The
+    response embeds a conclusion-first one-page explainer whose claims
+    cite source lines."""
+    graph, warning = await _graph_or_error(root)
+    layer_list = [part.strip() for part in layers.split(",") if part.strip()] \
+        if layers else None
+    out = diagnose_architecture(graph, layers=layer_list, top_n=top_n)
+    out["warning"] = warning
+    return out
+
+
+class WalkthroughIn(BaseModel):
+    diff: str
+    root: str | None = None
+
+
+@router.post("/code-graph/walkthrough")
+async def graph_walkthrough(payload: WalkthroughIn,
+                            user=Depends(get_current_user)):
+    """PR walkthrough marked on the diagram: the diff's touched files
+    as impact-ordered steps, each naming its architecture-diagram
+    component, plus ``marks`` for the touched components. Read-only;
+    the diff is never applied."""
+    graph, warning = await _graph_or_error(payload.root)
+    base = _resolve_root(payload.root)
+    out = pr_walkthrough(graph, payload.diff, repo_root=base)
+    out["warning"] = warning
+    return out

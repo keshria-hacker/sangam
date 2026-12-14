@@ -13,9 +13,10 @@ from fastapi import (
     APIRouter,  # All route modules register onto this shared router pair. The package
     HTTPException,
 )
-from sqlalchemy import or_
+from sqlalchemy import and_, or_, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..database import chat_fts_ready, email_fts_ready, files_fts_ready
 from ..models import Chat, Message, UserPreference
 from ..response_events import ResponseEvent
 
@@ -95,9 +96,149 @@ async def account_allows_web_search(db: AsyncSession, user_id: str, request=None
     return True
 
 
+async def account_allows_pixel_rag(db: AsyncSession, user_id: str, request=None) -> bool:
+    """P3-27: Pixel RAG is opt-in and OFF by default — the opposite
+    polarity from web search. Only an explicit ``pixelRagEnabled:
+    true`` in the user's settings allows screenshot reading; a
+    missing key, a corrupt blob, or no preference row all mean off."""
+    preference = await get_user_preference(db, user_id, request)
+    if preference and preference.settings_json:
+        try:
+            values = json.loads(preference.settings_json)
+        except (TypeError, ValueError):
+            return False
+        return isinstance(values, dict) and values.get("pixelRagEnabled") is True
+    return False
+
+
+def _case_variants(term: str) -> list[str]:
+    """Case forms of a search term for SQLite LIKE predicates.
+
+    P22-RAG-EXTRACT: SQLite LIKE/icontains folds ASCII case only,
+    so searching "CAFÉ" never matched "café.txt" (É ≠ é to LIKE)
+    even though every Python-side scorer treats them as equal.
+    For a non-ASCII term, OR the common case forms (lower / upper /
+    Capitalised / Title / casefold) — each form's ASCII letters
+    still fold through LIKE itself. Mixed-case occurrences beyond
+    these forms remain the documented residual (same class as the
+    keyword prefilter's). ASCII terms keep the single predicate,
+    byte-identical to before.
+    """
+    if term.isascii():
+        return [term]
+    return list(dict.fromkeys(
+        [term, term.lower(), term.upper(), term.capitalize(),
+         term.title(), term.casefold()]))
+
+
 def chat_text_matches(term: str):
-    return or_(Chat.title.icontains(term, autoescape=True),
-               Chat.messages.any(Message.content.icontains(term, autoescape=True)))
+    """Title-or-message substring match (the chat search predicate).
+
+    P13-PERF: when startup verified the trigram FTS index
+    (database.ensure_perf_indexes) and the term has at least 3
+    characters, the message leg narrows candidates through the FTS
+    index and then verifies each candidate with the exact LIKE
+    predicate — semantics byte-identical to the plain icontains scan,
+    including SQLite LIKE's ASCII-only case folding. Shorter terms, a
+    missing index, or SANGAM_CHAT_FTS=0 keep the plain scan.
+
+    P14-PERF: the candidate set is an IN subquery, not a correlated
+    EXISTS. SQLite re-evaluated the EXISTS form's FTS MATCH once per
+    chat row (seeded 5,000 chats / 60,000 messages: no-match search
+    204 ms CPU, worse than the LIKE scan it replaced); the IN form
+    materialises candidates once (no-match 2.3 ms, rare match
+    2.5 ms). A term matching nearly every chat pays candidate
+    materialisation instead of LIMIT early-exit (~100 ms at that
+    extreme scale vs ~11 ms) — the better worst case, and specific
+    search terms are the common case. The LIKE fallback keeps the
+    EXISTS form: short terms match early and exit fast.
+    """
+    # P22: the FTS narrowing + single LIKE form would re-exclude the
+    # non-ASCII case variants, so non-ASCII terms take the plain
+    # variant-OR scan below.
+    if len(term) >= 3 and term.isascii() and chat_fts_ready():
+        escaped = (term.replace("\\", "\\\\").replace("%", "\\%")
+                   .replace("_", "\\_"))
+        message_leg = text(
+            "chats.id IN (SELECT msg.chat_id FROM messages_fts "
+            "JOIN messages AS msg ON msg.rowid = messages_fts.rowid "
+            "WHERE messages_fts MATCH :chat_fts_phrase "
+            "AND msg.content LIKE :chat_fts_pattern ESCAPE '\\')"
+        ).bindparams(
+            chat_fts_phrase='"' + term.replace('"', '""') + '"',
+            chat_fts_pattern=f"%{escaped}%",
+        )
+        return or_(Chat.title.icontains(term, autoescape=True), message_leg)
+    return or_(*(or_(Chat.title.icontains(variant, autoescape=True),
+                     Chat.messages.any(
+                         Message.content.icontains(variant, autoescape=True)))
+                 for variant in _case_variants(term)))
+
+
+_fts_clause_counter = 0
+
+
+def _substring_matches(term: str, columns, *, source: str, fts: str,
+                       ready: bool):
+    """Exact substring OR over ``columns`` (the LIKE predicate).
+
+    P15-PERF: when the surface's opt-in trigram FTS index was
+    verified at startup and the term has at least 3 characters, the
+    clause narrows candidates through the index (IN subquery, the
+    P14 shape) and verifies each with the exact LIKE predicate —
+    semantics byte-identical to the plain icontains scan, including
+    SQLite LIKE's ASCII-only case folding and literal %/_/\\.
+    Otherwise (default: opt-in off) it is exactly the old scan.
+    """
+    like = or_(*(c.icontains(variant, autoescape=True)
+                 for variant in _case_variants(term) for c in columns))
+    # P22: non-ASCII terms skip FTS narrowing (see chat_text_matches).
+    if len(term) < 3 or not term.isascii() or not ready:
+        return like
+    global _fts_clause_counter
+    _fts_clause_counter += 1
+    param = f"fts_phrase_{_fts_clause_counter}"
+    candidates = text(
+        f"{source}.rowid IN (SELECT rowid FROM {fts} "
+        f"WHERE {fts} MATCH :{param})"
+    ).bindparams(**{param: '"' + term.replace('"', '""') + '"'})
+    return and_(candidates, like)
+
+
+def file_text_matches(term: str):
+    """Filename-or-extracted-text substring match (files search).
+
+    Opt-in FTS: SANGAM_FILES_FTS=1 (see database.py P15-PERF note
+    for the measured disk cost); default is the plain LIKE scan.
+    """
+    from ..models import UploadedFile
+
+    return _substring_matches(
+        term, (UploadedFile.filename, UploadedFile.extracted_text),
+        source="uploaded_files", fts="uploaded_files_fts",
+        ready=files_fts_ready())
+
+
+def email_text_matches(term: str, fields: str = "bare"):
+    """Email substring match for one search field set.
+
+    ``bare`` = subject/sender/sender_name/body/snippet (the bare-word
+    search), ``text`` = subject/body, ``subject`` and ``from`` are
+    the field-syntax legs. Opt-in FTS: SANGAM_EMAIL_FTS=1; default
+    is the plain LIKE scan. Semantics identical either way.
+    """
+    from ..email_inbox import EmailMessageRow as M
+
+    columns = {
+        "bare": (M.subject, M.sender, M.sender_name, M.body_text,
+                 M.snippet),
+        "text": (M.subject, M.body_text),
+        "subject": (M.subject,),
+        "from": (M.sender, M.sender_name),
+    }[fields]
+    return _substring_matches(
+        term, columns, source="email_messages",
+        fts="email_messages_fts", ready=email_fts_ready())
 
 
 def sse_event(data: str, event: str | None = None) -> str:
@@ -151,6 +292,11 @@ ALLOWED_MIME_TYPES = {
     "csv": ["text/csv"],
     "xlsx": ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
     "pptx": ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    # P20-OFFICE: OpenDocument — libmagic reads the stored mimetype
+    # member, so these are exact, not a generic zip allowance.
+    "odt": ["application/vnd.oasis.opendocument.text"],
+    "ods": ["application/vnd.oasis.opendocument.spreadsheet"],
+    "odp": ["application/vnd.oasis.opendocument.presentation"],
     "json": ["application/json"],
     "html": ["text/html"],
     "xml": ["application/xml", "text/xml"],

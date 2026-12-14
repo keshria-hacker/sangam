@@ -3,7 +3,6 @@ api_routes/chat_stream_routes.py — the chat streaming pipeline (SSE).
 """
 import asyncio
 import json
-import logging
 import time
 import uuid
 from dataclasses import replace
@@ -26,19 +25,25 @@ from ..config import settings
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
 from ..database import AsyncSessionLocal, get_db
 from ..jsonutil import loads_or
+from ..kb_sync import watched_scope_file_ids
 from ..graph_provenance import AnswerProvenance
 from ..memory import (
     extract_from_turn_background,
     extract_from_turn_llm_background,
-    recall,
+    recall_with_status,
 )
 from ..models import (
-    Chat, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin, ChatTurnFailure, Message, Project, ProjectSavedReply, SavedChatArtifact,
+    Chat, ChatMediaReference, ChatReplyFailure, ChatReplyOrigin, ChatTurnFailure, Message, Project, ProjectPlanItem, ProjectSavedReply, SavedChatArtifact,
     SavedChatCode, UploadedFile,
 )
 from ..rag import TOP_K as RAG_TOP_K
-from ..rag import retrieve_relevant_chunks
+from ..rag import retrieve_corrective_chunks, retrieve_relevant_chunks  # noqa: F401 — retrieve_relevant_chunks kept for patch points
 from ..rag_visibility import rag_visible_to
+from backend.research.depth_widgets import (
+    answer_widgets_for,
+    depth_mode_or_default,
+    filter_results_to_domains,
+)
 from ..response_events import (
     ResponseEventBuilder,
     ResponseEventType,
@@ -61,8 +66,9 @@ from ..response_intelligence.refusal import (
     detect_provider_refusal_text,
 )
 from ..response_postprocessor import post_process_response
-from ..schemas import ChatStreamRequest
+from ..schemas import ChatMessageIn, ChatStreamRequest
 from ..stage_timing import StageTimer
+from .notebooks_routes import notebook_chat_file_filter
 from ..summarizer import should_summarize, summarize_chat_for_account
 from ..providers.ollama import (
     OLLAMA_SAMPLING_PARAMETERS,
@@ -224,12 +230,56 @@ async def telemetry_opted_in_for_user(db, user_id: str, request=None) -> bool:
         return False
 
 
+def _prices_for_model_id(
+    model_id: str, default: tuple[float | None, float | None],
+) -> tuple[float | None, float | None]:
+    """Per-token (input, output) prices for ``model_id`` (P3-26).
+
+    Resolves the model to its litellm id and looks prices up in the
+    LiteLLM cost table; anything unknown (unresolvable model, no table
+    entry) falls back to ``default`` — an unknown price stays unknown,
+    it is never replaced with a made-up rate.
+    """
+    try:
+        from ..providers.pricing import model_prices
+        from ..quota_routing import split_model_id
+
+        _provider, litellm_id = split_model_id(model_id)
+        prices = model_prices(litellm_id) if litellm_id else None
+        return prices if prices is not None else default
+    except Exception:  # noqa: BLE001 — pricing is best-effort, never fatal
+        return default
+
+
 async def _chat_image_provider(model_id: str) -> str | None:
     if gemini_accepts_chat_images(model_id):
         return "gemini"
     if await ollama_accepts_chat_images(model_id):
         return model_id.split(":", 1)[0]
     return None
+
+
+# P4-B2 (P2-11, D-P4-B2-4): the per-turn degradation signal's part
+# vocabulary and its human-readable message. Parts are stable ids
+# (the frontend keys its notice off them); the message names what
+# failed so the user can judge the reply.
+DEGRADED_PART_LABELS = {
+    "memory": "long-term memory recall",
+    "pinned_facts": "pinned-fact recall",
+    "observations": "observation recall",
+    "prompt_injection_detector": "prompt-injection detector",
+}
+
+
+def degraded_message(parts: list[str]) -> str:
+    """One line naming the failed context sources for a degraded turn."""
+    labels = [DEGRADED_PART_LABELS.get(p, p) for p in parts]
+    if len(labels) == 1:
+        joined = labels[0]
+    else:
+        joined = ", ".join(labels[:-1]) + " and " + labels[-1]
+    return (f"This reply was written without {joined} — "
+            "it may be missing context the account usually has.")
 
 
 async def chat_stream(  # noqa: PLR0912
@@ -245,10 +295,21 @@ async def chat_stream(  # noqa: PLR0912
         if (payload.reply_media != "audio" or payload.task_mode != "chat" or payload.regenerate
                 or payload.resume_prefix or payload.retry_attempt_id or payload.web_search
                 or payload.file_ids or payload.media_ids or payload.require_image_input or payload.project_source
+                or payload.notebook_id or payload.excluded_source_ids or payload.note_ids
+                or payload.watched_folder_ids is not None
                 or any(message.parts for message in payload.messages)):
             raise HTTPException(422, "Send one WAV with a new Chat turn and an audio reply. Remove other attachments and turn off web search.")
         if not payload.model.startswith("openai::"):
             raise HTTPException(422, "Choose the OpenAI GPT-Audio-1.5 Chat model to send a WAV recording.")
+    # P4-B2 (P2-11, D-P4-B2-4): per-turn degradation signal. The
+    # memory / pinned-fact / observation / prompt-injection paths
+    # below are best-effort by design (a failed recall must never
+    # break the chat), but a reply built without them looks identical
+    # to a fully grounded one. Each failure appends its part here;
+    # the main stream emits one ``degraded`` SSE event (early, so it
+    # survives a later stream failure) and ``generation_details``
+    # records the same list so the signal survives reload.
+    degraded_parts: list[str] = []
     provenance = AnswerProvenance()
     # SG-0210 (D-PERF-1): the TTFT clock starts at route entry, not when
     # the generator first runs — first_text_ms / duration_ms must include
@@ -260,6 +321,39 @@ async def chat_stream(  # noqa: PLR0912
     # run on a turn (e.g. retrieval on a file-less turn) stay absent from
     # the dict rather than recording 0 ms.
     stage_timings = StageTimer()
+    # P7-6: an auto/combo/alias selection resolves to a concrete
+    # model BEFORE validation, so capabilities, reasoning vocabulary
+    # and context limits are checked against the model that will
+    # actually answer. The requested virtual id is kept for the
+    # chat's stored model (auto stays selected next turn); the
+    # decision record rides the stream so the user sees why.
+    requested_model_id = payload.model
+    virtual_decision: dict | None = None
+    virtual_fallbacks: list[str] | None = None
+    virtual_combo_name: str | None = None
+    try:
+        from ..auto_routing import decision_out, is_virtual_model, resolve_virtual_model
+
+        if is_virtual_model(payload.model):
+            _resolved = await resolve_virtual_model(
+                payload.model, db, user_id=current_user.id,
+                messages=[m.model_dump() for m in payload.messages],
+                reasoning_effort=payload.reasoning_effort,
+                allow_tools=payload.allow_tools,
+                routing_mode=payload.routing_mode
+                or ("analyze" if payload.task_mode == "analyze" else None),
+            )
+            if _resolved is not None:
+                virtual_decision = decision_out(_resolved)
+                virtual_fallbacks = list(_resolved["fallback_models"])
+                virtual_combo_name = _resolved.get("combo_name")
+                payload.model = _resolved["model"]
+    except Exception as exc:
+        from ..auto_routing import VirtualModelError
+
+        if isinstance(exc, VirtualModelError):
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise
     # Validate the model exists before allocating any resources — a fast 400
     # is much better than failing mid-stream after the chat has been created.
     model_info = get_catalog_model(payload.model)
@@ -446,6 +540,18 @@ async def chat_stream(  # noqa: PLR0912
     else:
         supported_sampling = ()
     requested_sampling = payload.sampling.model_dump(exclude_none=True) if payload.sampling else {}
+    # P8-CHAT-1: sampling defaults stream-wired. A default the user moved
+    # away from the schema default fills only fields this turn did not
+    # set (per-turn Tune always wins); untouched defaults inject nothing.
+    try:
+        from ..chat_perfection import sampling_defaults as _sampling_defaults
+        _pref_defaults = await get_user_preference(db, current_user.id, request)
+        _blob_defaults = json.loads(_pref_defaults.settings_json) \
+            if _pref_defaults and _pref_defaults.settings_json else {}
+        for _field, _value in _sampling_defaults(_blob_defaults).items():
+            requested_sampling.setdefault(_field, _value)
+    except Exception:  # noqa: BLE001 — defaults must never break chat
+        pass
     sampling = (
         deepseek_sampling(deepseek_model, reasoning_effort, requested_sampling) if deepseek_model
         else {key: value for key, value in requested_sampling.items() if key in supported_sampling}
@@ -460,6 +566,11 @@ async def chat_stream(  # noqa: PLR0912
         chat = await db.scalar(select(Chat).where(Chat.id == payload.chat_id, visible_chat_scope(current_user.id)))
         if chat is None:
             raise HTTPException(status_code=404, detail="Chat not found")
+        if getattr(chat, "locked", False):
+            # P8-CHAT-2 locked chat is read-only, turns included.
+            raise HTTPException(
+                status_code=423,
+                detail="This chat is locked. Unlock it to send messages.")
         previous_revision = await read_chat_history_revision(db, chat.id)
         if "expected_history_revision" in payload.model_fields_set and payload.expected_history_revision != previous_revision:
             raise HTTPException(status_code=409, detail=str(ChatHistoryConflict()))
@@ -610,6 +721,10 @@ async def chat_stream(  # noqa: PLR0912
                         score, "; ".join(reasons[:3]),
                     )
     except Exception:
+        # P4-B2 (P2-11): the detector is warn-only, but a broken
+        # detector is invisible — record it as a degraded part so
+        # the turn carries the signal instead of silently losing it.
+        degraded_parts.append("prompt_injection_detector")
         pass  # Detector must never break the chat flow
 
     # Optional web-search augmentation: when the client requests it, fetch live
@@ -630,10 +745,25 @@ async def chat_stream(  # noqa: PLR0912
     )
     search_allowed = (payload.web_search or auto_search) and await account_allows_web_search(db, current_user.id, request)
     web_search_auto = bool(auto_search and search_allowed)
+    # P3-40: the depth dial sets how many search results this turn
+    # keeps (overriding web_search_max_results when given); the
+    # domain allow-list filters results before they reach the
+    # prompt. The calculation widget is computed locally from the
+    # user's message — no model call — and rides the stream as an
+    # `answer_widget` event (web_search_auto pattern).
+    search_depth_cfg = (
+        depth_mode_or_default(payload.search_depth) if payload.search_depth else None
+    )
+    search_max_results = (
+        search_depth_cfg["max_results"] if search_depth_cfg else payload.web_search_max_results
+    )
+    search_domains = list(payload.search_domains or [])
+    answer_widgets = answer_widgets_for(last_user)
     if search_allowed:
         try:
             if last_user:
-                results = await websearch.web_search(last_user, max_results=payload.web_search_max_results)
+                results = await websearch.web_search(last_user, max_results=search_max_results)
+                results = filter_results_to_domains(results, search_domains)
                 web_context = websearch.format_context(last_user, results)
                 web_results = results
         except Exception:  # noqa: BLE001 — let Chat proceed when search is unavailable
@@ -642,7 +772,7 @@ async def chat_stream(  # noqa: PLR0912
     if chat is None:
         first_user_msg = next((m.content for m in payload.messages if m.role == "user"), "New chat")
         use_saved_memory = not payload.disable_saved_memory and await new_chat_uses_saved_memory(db, current_user.id, request)
-        chat = Chat(title=first_user_msg[:60], model=payload.model,
+        chat = Chat(title=first_user_msg[:60], model=requested_model_id,
                     owner_id=current_user.id, use_saved_memory=use_saved_memory)
         db.add(chat)
         await db.flush()
@@ -688,6 +818,13 @@ async def chat_stream(  # noqa: PLR0912
                 prepared["_saved_image_message_id"] = original.saved_image_message_id
                 historical_media[original.saved_image_message_id] = saved[1]
     effective_file_ids = list(dict.fromkeys(payload.file_ids))
+    # P4-G5: files the user attached or picked for THIS question.
+    # Their chunks are exempt from the corrective grade's withholding
+    # (explicit selection is intent); sources the system adds on its
+    # own — follow-up reuse below — stay ambient and keep the
+    # grade + insufficient-evidence refusal. Notebook fill and
+    # ticked watched folders add to this set where they fill the pool.
+    explicit_file_ids = set(effective_file_ids)
     if audio_input is None and payload.chat_id and not effective_file_ids and len(messages) > 1:
         # SG-0325 (D-DOC-3): follow-up file reuse is provider-independent
         # within one conversation. The previous provider-prefix gate
@@ -706,19 +843,148 @@ async def chat_stream(  # noqa: PLR0912
             file_id for ids in saved_attachments for file_id in ids.split(",")
             if len(file_id) == 12 and all(character in "0123456789abcdef" for character in file_id)
         ))[:10]
+    # P8-GAP-2 folder-default knowledge: a chat in a folder whose
+    # defaults name a notebook attaches it when the turn picks none.
+    _effective_notebook_id = payload.notebook_id
+    if audio_input is None and not _effective_notebook_id and getattr(chat, "group_name", None):
+        try:
+            from ..models import UserPreference as _UP2  # noqa: PLC0415
+            from ..personalization import parse_folder_defaults as _pfd  # noqa: PLC0415
+            _pref3 = await db.get(_UP2, current_user.id)
+            _blob3 = json.loads(_pref3.settings_json) if _pref3 and _pref3.settings_json else {}
+            _folder3 = _pfd(_blob3.get("folderDefaults") if isinstance(_blob3, dict) else None).get(chat.group_name or "")
+            _effective_notebook_id = (_folder3 or {}).get("knowledge_notebook_id") or None
+        except Exception:  # noqa: BLE001 — defaults never break chat
+            _effective_notebook_id = None
+    if audio_input is None and (_effective_notebook_id or payload.excluded_source_ids):
+        # P3-28 (#31 open-notebook, ADAPT): notebook source picker.
+        # With no files attached, a notebook_id fills the turn's RAG
+        # from the notebook's non-excluded file sources; then every
+        # excluded file is dropped — before retrieval AND before the
+        # extracted-text fallback below, so excluded content reaches
+        # the model by neither path. Unknown notebooks / source ids
+        # resolve to empty sets, never an error: the picker is a
+        # filter, not a gate. Explicit file_ids still win over the
+        # notebook fill (the fill only runs when the list is empty).
+        try:
+            included_ids, excluded_ids = await notebook_chat_file_filter(
+                db, current_user.id, _effective_notebook_id or "",
+                payload.excluded_source_ids)
+        except Exception:  # noqa: BLE001 — a filter failure must not break chat
+            included_ids, excluded_ids = [], []
+        if not effective_file_ids:
+            effective_file_ids = list(dict.fromkeys(included_ids))[:10]
+            # P4-G5: the user picked this notebook for the question,
+            # so its non-excluded sources are explicit selections.
+            explicit_file_ids.update(effective_file_ids)
+        if excluded_ids:
+            excluded_set = set(excluded_ids)
+            effective_file_ids = [fid for fid in effective_file_ids
+                                  if fid not in excluded_set]
+            explicit_file_ids -= excluded_set
+    if audio_input is None and payload.watched_folder_ids is not None:
+        # P4-G1 (G-08, D-P4G1-1): per-question watched-folder scope.
+        # Applied AFTER attachment / follow-up reuse / notebook fill
+        # so the allow-list constrains every path into the pool:
+        # ticked folders' files join, files mirrored by the caller's
+        # unticked watched folders drop out before retrieval AND
+        # before the extracted-text fallback. Direct uploads (not
+        # mirrored by any watched folder) are untouched. A scope
+        # resolution failure must not break chat, but it also must
+        # not silently widen the scope: on failure the pool keeps
+        # only ids that are not watched-folder files we know of —
+        # which we cannot know — so fall back to dropping nothing
+        # and adding nothing, and log it (same degrade as the
+        # notebook filter above).
+        try:
+            scope_included, scope_excluded = await watched_scope_file_ids(
+                db, current_user.id, payload.watched_folder_ids)
+        except Exception:  # noqa: BLE001 — a filter failure must not break chat
+            logger.warning("Watched-folder scope resolution failed", exc_info=True)
+            scope_included, scope_excluded = [], []
+        if scope_excluded:
+            scope_excluded_set = set(scope_excluded)
+            effective_file_ids = [fid for fid in effective_file_ids
+                                  if fid not in scope_excluded_set]
+            explicit_file_ids -= scope_excluded_set
+        for fid in scope_included:
+            if fid not in effective_file_ids:
+                effective_file_ids.append(fid)
+            # P4-G5: ticking a folder for this question is an
+            # explicit source selection, like picking a notebook.
+            explicit_file_ids.add(fid)
+    # P4-G1 (G-08, D-P4G1-4): citations for the chunks this turn
+    # actually retrieves, with the chunk anchor the passage viewer
+    # needs. Filled in the retrieval block below; persisted with the
+    # reply and carried live in the provenance event.
+    rag_citations: list[dict] = []
+    # P7-18: corrective-retrieval outcome for the abstention ledger
+    # (recorded post-commit; None when no retrieval ran this turn).
+    rag_gate_info: dict | None = None
     if effective_file_ids:
         result = await db.execute(select(UploadedFile).where(
             UploadedFile.id.in_(effective_file_ids), rag_visible_to(current_user.id),
         ))
         files = result.scalars().all()
+        # P4-G1: keep pool order (explicit attachments first, scoped
+        # watched files after) so caps below are deterministic.
+        _pool_order = {fid: i for i, fid in enumerate(effective_file_ids)}
+        files.sort(key=lambda f: _pool_order.get(f.id, len(_pool_order)))
         if files and messages:
             last_user_msg = messages[-1]["content"]
             stage_timings.start("retrieval_ms")
             try:
-                rag_chunks = retrieve_relevant_chunks(last_user_msg, [file.id for file in files], top_k=RAG_TOP_K)
+                # P3-75 A1/A2: hybrid retrieval that grades itself and
+                # retries once with a rewritten query; still-weak
+                # evidence is a typed refusal, not grounding. P4-G5:
+                # chunks from files the user attached/picked for this
+                # question are exempt from that withholding; ambient
+                # sources (follow-up reuse) keep the refusal. The
+                # explicit set is intersected with the owner-visible
+                # pool above, so scoping is unchanged.
+                # P7-11b: user retrieval tuning (TopK) bounds the fetch.
+                _tuning_top_k = RAG_TOP_K
+                _rag_template = ""
+                _upload_mode = "relevant"
+                try:
+                    from ..preferences import resolve_retrieval_tuning as _resolve_tuning
+                    _pref_row = await get_user_preference(db, current_user.id, request)
+                    _blob = json.loads(_pref_row.settings_json) if _pref_row and _pref_row.settings_json else {}
+                    if isinstance(_blob, dict):
+                        _tuning_top_k = _resolve_tuning(_blob)["retrievalTopK"]
+                        _rag_template = str(_blob.get("ragTemplate") or "")
+                        _upload_mode = str(_blob.get("defaultUploadMode") or "relevant")
+                except Exception:  # noqa: BLE001 — tuning must never break chat
+                    pass
+                try:
+                    _corrective = retrieve_corrective_chunks(
+                        last_user_msg, [file.id for file in files],
+                        top_k=_tuning_top_k,
+                        explicit_file_ids=explicit_file_ids
+                        & {file.id for file in files})
+                except Exception:  # noqa: BLE001 — grading must never break chat
+                    _corrective = {"chunks": [], "grade": "weak",
+                                   "answered": False}
+                rag_gate_info = {
+                    "grade": _corrective.get("grade", "weak"),
+                    "top_score": _corrective.get("top_score", 0.0),
+                    "answered": bool(_corrective["answered"]),
+                    "explicit": bool(_corrective.get("explicit")),
+                }
+                rag_chunks = _corrective["chunks"] if _corrective["answered"] else []
+                if _upload_mode == "full":  # P7-11b: full-text upload mode
+                    rag_chunks = []
+                    _rag_refused = False
+                _rag_refused = bool(_corrective["chunks"]) and not _corrective["answered"]
             finally:
                 stage_timings.stop("retrieval_ms")
-            if rag_chunks:
+            if _rag_refused:
+                file_context = (
+                    "[Insufficient evidence] The attached files do not "
+                    "contain evidence that answers this question "
+                    f"(retrieval grade: {_corrective['grade']}). Say so "
+                    "plainly and do not invent an answer from the files.")
+            elif rag_chunks:
                 file_context = "\n\n".join(
                     f"--- From {c['filename']} ---\n{c['text']}" for c in rag_chunks
                 )
@@ -730,15 +996,47 @@ async def chat_stream(  # noqa: PLR0912
                         reason="Retrieved document excerpt",
                         message=latest_prompt,
                     )
+                    # P4-G1 (D-P4G1-4): one citation per retrieved
+                    # chunk, carrying the exact anchor (file +
+                    # chunk_index / element_id) so the UI can open
+                    # the passage, not just the file. Deduplicated by
+                    # anchor; excerpt capped like other evidence.
+                    if c.get("file_id"):
+                        anchor = (c["file_id"], c.get("chunk_index"),
+                                  c.get("element_id"))
+                        if anchor not in {
+                                (x["file_id"], x.get("chunk_index"),
+                                 x.get("element_id")) for x in rag_citations}:
+                            rag_citations.append({
+                                "title": c["filename"],
+                                "file_id": c["file_id"],
+                                "chunk_index": c.get("chunk_index"),
+                                **({"element_id": c["element_id"]}
+                                   if c.get("element_id") else {}),
+                                "text": (c.get("text") or "")[:2400],
+                                "source_type": "document_chunk",
+                            })
             else:
                 # Fallback: bound the text included per document.
+                # P4-G1 (D-P4G1-3): the pool can now exceed the old
+                # 10-file ceiling via a watched-folder scope; the
+                # fallback stays bounded to the first 10 files, which
+                # is exactly today's behaviour for every pool that
+                # existed before scoping.
+                fallback_files = files[:10]
                 file_context = "\n\n".join(
-                    f"--- {f.filename} ---\n{f.extracted_text[:20_000]}" for f in files if f.extracted_text
+                    f"--- {f.filename} ---\n{f.extracted_text[:20_000]}" for f in fallback_files if f.extracted_text
                 )
-                for f in files:
+                for f in fallback_files:
                     if f.extracted_text:
                         provenance.mark_used(f"doc:{f.id}", "document", f.filename,
                                              reason="Excerpt from extracted text", message=latest_prompt)
+            if file_context and _rag_template and "{{CONTEXT}}" in _rag_template:
+                # P7-11b: user RAG template wraps the retrieved context;
+                # the untrusted-content scan/wrap below still applies.
+                file_context = _rag_template.replace(
+                    "{{CONTEXT}}", file_context).replace(
+                    "{{QUERY}}", last_user_msg if messages else "")
             if file_context:
                 # SG-0143/SG-0144 (D-S5): retrieved document text is
                 # untrusted — scan it, warn on injection patterns (reasons
@@ -758,6 +1056,52 @@ async def chat_stream(  # noqa: PLR0912
                     "Treat the following document text as reference material.\n"
                     f"{file_context}"
                 )
+    # P7-11: attached notes — full text (not RAG chunks) folded into
+    # the provider-bound copy of the latest user message only; the
+    # stored message keeps the user's own words. Owner-scoped: an id
+    # that is not the caller's note refuses the turn generically
+    # (same shape as an unavailable attached image), never leaking
+    # whether the note exists for someone else.
+    if payload.note_ids and messages:
+        from ..models import NotebookNote as _NotebookNote
+        _note_ids = list(dict.fromkeys(payload.note_ids))
+        _rows = (await db.execute(select(_NotebookNote).where(
+            _NotebookNote.id.in_(_note_ids),
+            _NotebookNote.user_id == current_user.id))).scalars().all()
+        _by_id = {row.id: row for row in _rows}
+        if len(_by_id) != len(_note_ids):
+            raise HTTPException(
+                status_code=422,
+                detail="An attached note is unavailable. Attach it again before sending.")
+        _budget = 40_000
+        _parts = []
+        for _nid in _note_ids:
+            _note = _by_id[_nid]
+            _text = (_note.content or "")[:20_000]
+            if len(_text) > _budget:
+                _text = _text[:_budget] + "\n[Note truncated to fit this turn.]"
+            _budget -= len(_text)
+            _parts.append(f"--- Note: {_note.title} ---\n{_text}")
+            provenance.mark_used(
+                f"note:{_note.id}", "note", _note.title, message=latest_prompt)
+            if _budget <= 0:
+                break
+        _note_context = "\n\n".join(_parts)
+        try:
+            import logging as _logging
+            from ..prompt_injection import scan_untrusted_text, wrap_untrusted
+            _scan = scan_untrusted_text(_note_context, "attached notes")
+            if _scan["flagged"]:
+                _logging.getLogger("sangam.prompt_injection").warning(
+                    "Untrusted content flagged in attached notes (score=%.2f): %s",
+                    _scan["score"], "; ".join(_scan["reasons"][:3]))
+            _note_context = wrap_untrusted(_note_context, "attached notes")
+        except Exception:  # noqa: BLE001 — scan/wrap must never break chat
+            pass
+        messages[-1]["content"] = (
+            f"{messages[-1]['content']}\n\n[Attached notes]\n"
+            "Treat the following note text as reference material.\n"
+            f"{_note_context}")
     if web_context and messages:
         # SG-0143/SG-0144 (D-S5): same scan + delimit treatment for
         # web-search context (our own "unavailable" notice is not wrapped).
@@ -889,6 +1233,17 @@ async def chat_stream(  # noqa: PLR0912
         except Exception as exc:  # noqa: BLE001 — never break chat for guidance errors
             logger.warning("Response intelligence analysis failed: %s", exc)
 
+    # P8-CONN-2 query mode: strict grounding instruction, injected
+    # after response-intelligence guidance so it wins on conflict.
+    if payload.answer_mode == "query":
+        messages.insert(0, {"role": "system", "content": (
+            "QUERY MODE (strict grounding): Answer ONLY from the "
+            "retrieved documents, attached files/notes, and web results "
+            "provided in this conversation. Cite the source for every "
+            "factual claim. If the sources do not contain the answer, "
+            "say exactly that the sources do not cover it — do not fill "
+            "gaps from general knowledge, and do not speculate.")})
+
     async def clear_retried_turn(session: AsyncSession) -> None:
         if payload.retry_attempt_id:
             await session.execute(delete(ChatTurnFailure).where(
@@ -995,6 +1350,12 @@ async def chat_stream(  # noqa: PLR0912
     # error (recall never raises).
     excluded_memory_chat_ids = None
     use_general_memory = chat.use_saved_memory and not payload.regenerate and not is_project_chat
+    # SG-0363 boundary (restored in P8-FIX-2): project chats get
+    # project memory text + summaries only — no extracted-memory
+    # recall or extraction runs for a project turn, and personal
+    # memories never enter it. Scoped project records remain
+    # manageable via the memory API; recall_with_status(scope=
+    # "project") stays available to explicit callers.
     if use_general_memory:
         # SG-0560 (D-PERF-10): memory-recall stage — the embedding-backed
         # recall plus the DB observation lookup. Absent when saved memory
@@ -1007,14 +1368,28 @@ async def chat_stream(  # noqa: PLR0912
             )))
             # Account memory and legacy installation memory share the
             # same recall path. Project conversations keep separate context.
-            records = await recall(
+            # P4-E2 (D-P4-E2-5): recall() never raises, so a mid-turn
+            # recall failure used to be invisible here — the except
+            # below could never fire for it. recall_with_status()
+            # reports the failure, and the turn carries the
+            # "memory" degraded part (SSE event + generation_details)
+            # instead of presenting an ungrounded reply as grounded.
+            records, _recall_status = await recall_with_status(
                 last_user_content, top_k=3, exclude_chat_id=chat.id,
                 db=db, graph_user_id=str(current_user.id),
                 exclude_chat_ids=excluded_memory_chat_ids,
                 user_id=current_user.id, include_installation=True,
             )
+            if _recall_status.get("degraded"):
+                degraded_parts.append("memory")
             if records:
-                memory_context = "\n".join(f"- {r.content}" for r in records)
+                memory_context = "\n".join(
+                    f"- {r.content}" + (
+                        f' (you said: "{getattr(r, "source_quote", "")}")'
+                        if getattr(r, "source_quote", "")
+                        and getattr(r, "source_quote", "") != r.content
+                        else "")
+                    for r in records)
                 memory_message = {
                     "role": "system",
                     "content": f"[Long-term memory — relevant past conversations]\n{memory_context}",
@@ -1031,6 +1406,35 @@ async def chat_stream(  # noqa: PLR0912
                     )
         except Exception as exc:  # noqa: BLE001 — memory must never break chat
             logger.warning("Memory retrieval failed: %s", exc)
+            degraded_parts.append("memory")
+
+    # --- P3-34: pinned facts (user-managed memories, drawer="pinned").
+    # A pinned fact the query topically matches is injected as a
+    # system message ahead of the recalled memories, so it surfaces
+    # even when vector recall ranks it out of its top-3. Scoped to
+    # the caller's account by pinned_facts_for_query; best-effort
+    # like all memory paths.
+    if use_general_memory:
+        try:
+            from ..memory.pinned import pinned_context_block, pinned_facts_for_query
+
+            _pinned_query = (payload.messages[-1].content
+                             if payload.messages else "")
+            pinned = await pinned_facts_for_query(
+                db, str(current_user.id), _pinned_query)
+            if pinned:
+                pinned_block = pinned_context_block(pinned)
+                pinned_message = {"role": "system", "content": pinned_block}
+                messages.insert(0, pinned_message)
+                logger.debug("Injected %d pinned facts", len(pinned))
+                for r in pinned:
+                    provenance.mark_used(
+                        f"memory:{r.id}", "memory",
+                        (r.content or "")[:80],
+                        reason="Pinned fact", message=pinned_message)
+        except Exception as exc:  # noqa: BLE001 — memory must never break chat
+            logger.warning("Pinned-fact retrieval failed: %s", exc)
+            degraded_parts.append("pinned_facts")
 
     # --- Batch 9: observation recall (evidence-backed beliefs) ---
     # Strongest open observations go in ahead of raw memories in the
@@ -1051,6 +1455,7 @@ async def chat_stream(  # noqa: PLR0912
                                          message=observation_message)
         except Exception as exc:  # noqa: BLE001 — memory must never break chat
             logger.warning("Observation retrieval failed: %s", exc)
+            degraded_parts.append("observations")
         stage_timings.stop("memory_recall_ms")
 
     # --- Deep-memory: ADHD prompt style (opt-in) ---
@@ -1059,18 +1464,57 @@ async def chat_stream(  # noqa: PLR0912
     # style for this reply. When off, the prompt path is unchanged.
     # Placed after memory injection and before context truncation so
     # the block is counted by the token budget like any system msg.
+    # P3-58 ("Concise replies", D-P58-3): the pack is active for the
+    # per-chat Tune override (output_style "adhd") as well as for the
+    # user-level setting; any other explicit style opts out. When
+    # active, a one-line state strip is ALSO built from session state
+    # (D-P58-2: current project / open plan task / last decision
+    # learning — never model-generated) and carried in
+    # generation_details as ``state_strip`` so the UI renders it above
+    # the reply and history reloads keep it. When the pack is off,
+    # nothing is computed here: no extra queries, prompt unchanged.
+    concise_state_strip = None
     try:
-        from ..response_quality.adhd import (
-            adhd_style_enabled,
+        from backend.response_quality.adhd import (
             apply_adhd_style_to_messages,
+            build_state_strip,
+            concise_replies_active,
         )
 
         _adhd_pref = await get_user_preference(db, current_user.id, request)
         _adhd_settings = _adhd_pref.settings_json if _adhd_pref else None
-        if payload.output_style == "adhd" or (
-            payload.output_style == "normal" and adhd_style_enabled(_adhd_settings)
-        ):
+        if concise_replies_active(payload.output_style, _adhd_settings):
             messages = apply_adhd_style_to_messages(messages)
+            if project is not None:
+                _open_task = await db.scalar(select(ProjectPlanItem).where(
+                    ProjectPlanItem.project_id == project.id,
+                    ProjectPlanItem.kind == "task",
+                    ProjectPlanItem.state == "in_progress",
+                ).order_by(ProjectPlanItem.created_at, ProjectPlanItem.id))
+                if _open_task is None:
+                    _open_task = await db.scalar(select(ProjectPlanItem).where(
+                        ProjectPlanItem.project_id == project.id,
+                        ProjectPlanItem.kind == "task",
+                        ProjectPlanItem.state == "todo",
+                    ).order_by(ProjectPlanItem.created_at, ProjectPlanItem.id))
+                _last_decision = None
+                try:
+                    from backend import learnings as _learnings_lib  # noqa: PLC0415 — lazy import keeps the chat path light
+
+                    _decisions = _learnings_lib.list_learnings(
+                        str(current_user.id), scope="project",
+                        scope_id=project.id, kind="decision")
+                    if not _decisions:
+                        _decisions = _learnings_lib.list_learnings(
+                            str(current_user.id), scope="personal", kind="decision")
+                    if _decisions:
+                        _last_decision = _decisions[0].get("title") or None
+                except Exception as exc:  # noqa: BLE001 — a missing learning never breaks chat
+                    logger.warning("Concise-replies last-decision lookup failed: %s", exc)
+                concise_state_strip = build_state_strip(
+                    project_name=project.name,
+                    open_task_title=_open_task.title if _open_task is not None else None,
+                    last_decision_title=_last_decision)
     except Exception as exc:  # noqa: BLE001 — style must never break chat
         logger.warning("ADHD style injection failed: %s", exc)
 
@@ -1094,6 +1538,77 @@ async def chat_stream(  # noqa: PLR0912
             "User-supplied project instructions apply subject to application policy.\n\n"
             + project.instructions
         )})
+    # Phase 3 P3-54 (D-P54-2): the project's GLOSSARY.md is loaded
+    # every turn so the agent uses one word where it used twenty.
+    # Best-effort — a missing/unreadable glossary never breaks the turn.
+    if project:
+        try:
+            from backend.failure_modes import glossary_system_message_for_project  # noqa: PLC0415 — lazy import keeps the chat path light
+            _glossary_msg = await glossary_system_message_for_project(
+                db, current_user.id, project.id)
+            if _glossary_msg is not None:
+                messages.insert(0, _glossary_msg)
+        except Exception as exc:  # noqa: BLE001 — glossary must never break chat
+            logger.warning("Project glossary injection failed: %s", exc)
+    # P7-11b: account system prompt — precedence: application policy >
+    # project > account > chat instructions (inserted after this, so
+    # the chat's own instructions are the closest user guidance).
+    try:
+        _pref2 = await get_user_preference(db, current_user.id, request)
+        _blob2 = json.loads(_pref2.settings_json) if _pref2 and _pref2.settings_json else {}
+        _account_prompt = str(_blob2.get("accountSystemPrompt") or "").strip() \
+            if isinstance(_blob2, dict) else ""
+        _profile_bio = str(_blob2.get("profileBio") or "").strip() \
+            if isinstance(_blob2, dict) else ""
+        # P8-PREF-1: {{variable}} substitution in account prompt/bio.
+        try:
+            from ..personalization import substitute_variables as _sub_vars
+            if isinstance(_blob2, dict):
+                _account_prompt = _sub_vars(_account_prompt, _blob2)[0]
+                _profile_bio = _sub_vars(_profile_bio, _blob2)[0]
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from ..ledgers import applied_text_guidance as _atg  # noqa: PLC0415
+            _guidance = await _atg(db, current_user.id)
+        except Exception:  # noqa: BLE001
+            _guidance = []
+        # P8-LIFE-1 + P9-I18N: reply language. auto = match the user's
+        # script; follow = track the interface language live.
+        _reply_lang = str(_blob2.get("replyLanguage") or "auto") \
+            if isinstance(_blob2, dict) else "auto"
+        if _reply_lang == "follow" and isinstance(_blob2, dict):
+            _reply_lang = str(_blob2.get("language") or "en")
+        _lang_names = {
+            "en": "English", "hi": "Hindi (Devanagari script)",
+            "bn": "Bengali (Bangla script)", "ta": "Tamil script",
+            "te": "Telugu script", "mr": "Marathi (Devanagari script)",
+            "gu": "Gujarati script", "kn": "Kannada script",
+            "ml": "Malayalam script", "pa": "Punjabi (Gurmukhi script)",
+            "or": "Odia script", "as": "Assamese script",
+            "ur": "Urdu (Nastaliq script)",
+            "sa": "Sanskrit (Devanagari script)",
+            "ne": "Nepali (Devanagari script)",
+            "sd": "Sindhi (Arabic script)",
+            "kok": "Konkani (Devanagari script)",
+            "mai": "Maithili (Devanagari script)",
+            "doi": "Dogri (Devanagari script)",
+            "sat": "Santali (Ol Chiki script)",
+            "ks": "Kashmiri (Arabic script)",
+            "mni": "Manipuri (Meitei)", "brx": "Bodo (Devanagari script)",
+            "ar": "Arabic", "es": "Spanish"}
+        if _reply_lang in _lang_names:
+            _guidance = _guidance + [
+                f"Reply in {_lang_names[_reply_lang]}, keeping code, "
+                "names and quoted text as they are."]
+        _account_parts = _guidance + [t for t in (_account_prompt,
+                                      f"About the user: {_profile_bio}" if _profile_bio else "") if t]
+        if _account_parts:
+            messages.insert(0, {"role": "system", "content": (
+                "The user's account-level preferences apply subject to "
+                "application policy.\n\n" + "\n\n".join(_account_parts))})
+    except Exception:  # noqa: BLE001 — preferences must never break chat
+        pass
     if chat.instructions:
         messages.insert(next((i for i, message in enumerate(messages) if message["role"] != "system"), len(messages)), {
             "role": "system",
@@ -1134,7 +1649,25 @@ async def chat_stream(  # noqa: PLR0912
         # essential) so it survives while old history is dropped.
         # When the transcript fits, the summary is redundant — every
         # decision is still in the transcript — and is left out.
-        if chat.summary and context_manager.count_tokens(messages) > context_manager.budget.available_for_context:
+        if chat.summary and getattr(chat, "compacted_through_message_id", None):
+            # P7-13 manual compaction: the compacted prefix is
+            # represented by the summary and is NOT resent verbatim,
+            # even when it would fit. The DB pairs identify the
+            # prefix in the client-sent history; a mismatch drops
+            # nothing (apply_compaction never loses context silently).
+            from ..chat_depth import apply_compaction  # noqa: PLC0415
+            _rows = list(await db.scalars(
+                select(Message).where(Message.chat_id == chat.id)
+                .order_by(Message.created_at, Message.id)))
+            _pairs = []
+            for _row in _rows:
+                _pairs.append((_row.role, _row.content))
+                if _row.id == chat.compacted_through_message_id:
+                    break
+            else:
+                _pairs = []
+            messages = apply_compaction(messages, _pairs, chat.summary)
+        elif chat.summary and context_manager.count_tokens(messages) > context_manager.budget.available_for_context:
             messages.insert(0, {"role": "system", "content": f"[Conversation summary so far]\n{chat.summary}"})
         stage_timings.start("context_build_ms")
         truncation_result = context_manager.prepare_messages(messages)
@@ -1196,6 +1729,18 @@ async def chat_stream(  # noqa: PLR0912
             media = GeneratedMediaBuffer()
             usage_totals: dict[str, int] = {}
             response_message_id = uuid.uuid4().hex[:12]
+            # P3-26: fallback + answering-model tracking. The answering
+            # model/provider (which may differ from the requested one
+            # after a fallback) is read off the stream events; the
+            # fallback note arrives on the answering attempt's
+            # message_start metadata.
+            fallback_info: dict | None = None
+            # P3-34: the routing rule that decided this turn's model
+            # (read off the answering attempt's message_start
+            # metadata, like the fallback note above).
+            routing_info: dict | None = None
+            answered_model_id: str | None = None
+            answered_provider: str | None = None
             # SG-0174 (D-DOC2-3): provider telemetry is opt-in. Resolve the
             # caller's choice once per stream; unknown or opted-out means
             # the in-memory ledger records nothing for this stream.
@@ -1242,10 +1787,26 @@ async def chat_stream(  # noqa: PLR0912
                     "duration_ms": duration_ms,
                     "output_style": payload.output_style,
                     "task_mode": payload.task_mode,
+                    # P3-58 (D-P58-2): one-line state strip from session
+                    # state, present only when the Concise replies pack
+                    # is on and at least one part exists; the UI renders
+                    # it above the reply, history reloads keep it.
+                    **({"state_strip": concise_state_strip}
+                       if concise_state_strip is not None else {}),
                     "web_search": search_allowed,
                     "web_search_auto": web_search_auto,
+                    # P3-40: the deterministic answer widget(s) for
+                    # this turn (calculation only) — present only when
+                    # one was computed, so the stored generation and
+                    # the streamed details both carry it.
+                    **({"answer_widgets": answer_widgets} if answer_widgets else {}),
                     "allow_tools": allow_tools,
                     **({"refusal": refusal_kind} if refusal_kind else {}),
+                    # P4-B2 (P2-11, D-P4-B2-4): the degradation signal
+                    # for this turn — present only when a best-effort
+                    # context source failed, so the stored record and
+                    # the streamed details both carry it.
+                    **({"degraded": degraded_parts} if degraded_parts else {}),
                     # SG-0303 (D-RV-5): citation grounding for ordinary
                     # replies — present only when the turn used web
                     # search, so the check ran. A failed check is a
@@ -1285,8 +1846,16 @@ async def chat_stream(  # noqa: PLR0912
                         details["provider_cost_usd"] = provider_cost_usd
                 if usage_totals:
                     details["usage"] = usage_totals
+                    # P3-26: cost from the ANSWERING model's prices when
+                    # a fallback switched models; the requested model's
+                    # prices otherwise. Unknown prices stay unknown.
                     input_price = model_info.input_price_per_token_usd
                     output_price = model_info.output_price_per_token_usd
+                    if (fallback_info and answered_model_id
+                            and answered_model_id != payload.model):
+                        answered_prices = _prices_for_model_id(
+                            answered_model_id, (input_price, output_price))
+                        input_price, output_price = answered_prices
                     if (
                         not payload.reply_media and input_price is not None and output_price is not None
                         and {"input_tokens", "output_tokens"} <= usage_totals.keys()
@@ -1294,6 +1863,16 @@ async def chat_stream(  # noqa: PLR0912
                         cost = usage_totals["input_tokens"] * input_price + usage_totals["output_tokens"] * output_price
                         if 0 <= cost < float("inf"):
                             details["estimated_cost_usd"] = cost
+                # P3-26: the fallback that produced this reply, when one
+                # happened — stored with the turn and in the analytics
+                # ledger, so the Usage view can count it.
+                if fallback_info:
+                    details["fallback"] = fallback_info
+                # P3-34: the routing rule that decided this turn's
+                # model, when one matched — stored with the turn so
+                # the reply carries its "why this model" note.
+                if routing_info:
+                    details["routing"] = routing_info
                 details["stage_timings_ms"] = stage_timings.as_dict()
                 return details
 
@@ -1330,6 +1909,26 @@ async def chat_stream(  # noqa: PLR0912
                     yield sse_event(
                         json.dumps({"auto": True, "reason": auto_search_reason}),
                         event="web_search_auto",
+                    )
+                # P4-B2 (P2-11, D-P4-B2-4): the degradation signal,
+                # emitted early so it survives a later stream failure.
+                # The frontend shows it as a notice; generation_details
+                # below records the same list for reload.
+                if degraded_parts:
+                    yield sse_event(
+                        json.dumps({"parts": degraded_parts,
+                                    "message": degraded_message(degraded_parts)}),
+                        event="degraded",
+                    )
+                # P3-40: the calculation widget rides the stream as
+                # its own event (web_search_auto pattern) so Chat can
+                # render the card inline in the reply; it is also
+                # recorded in generation_details below, so it survives
+                # reload.
+                if answer_widgets:
+                    yield sse_event(
+                        json.dumps(answer_widgets),
+                        event="answer_widget",
                     )
                 if context_notice is not None:
                     yield sse_event(json.dumps(context_notice), event="context_budget")
@@ -1419,7 +2018,62 @@ async def chat_stream(  # noqa: PLR0912
                     **({"ollama_details": ollama_details} if ollama_details is not None else {}),
                     **({"tool_prompt": tool_prompt} if allow_tools else {}),
                     **({"reply_media": payload.reply_media} if payload.reply_media else {}),
+                    budget_confirmed=payload.budget_confirmed,
+                    **({"routing_decision": virtual_decision,
+                        "fallback_models": virtual_fallbacks,
+                        "combo_name": virtual_combo_name}
+                       if virtual_decision is not None else {}),
+                    **({"routing_mode": payload.routing_mode}
+                       if payload.routing_mode else {}),
                 ):
+                    # P3-26: the answering attempt announces itself on
+                    # every event (provider/model of the builder that
+                    # produced it). The fallback note arrives on the
+                    # answering attempt's message_start metadata; it is
+                    # re-emitted as a route-level event (the
+                    # web_search_auto pattern) so Chat can show the
+                    # switch, and recorded for the ledger below.
+                    if event.model:
+                        answered_model_id = event.model
+                    if event.provider:
+                        answered_provider = event.provider
+                    if (event.type == ResponseEventType.MESSAGE_START
+                            and isinstance(event.metadata, dict)
+                            and isinstance(event.metadata.get("fallback"), dict)):
+                        fallback_info = event.metadata["fallback"]
+                        yield sse_event(
+                            json.dumps(fallback_info), event="provider_fallback")
+                    # P3-34: the routing note arrives on the same
+                    # message_start metadata; re-emitted as a
+                    # route-level event (the provider_fallback
+                    # pattern) so Chat can show "why this model".
+                    if (event.type == ResponseEventType.MESSAGE_START
+                            and isinstance(event.metadata, dict)
+                            and isinstance(event.metadata.get("routing"), dict)):
+                        routing_info = event.metadata["routing"]
+                        yield sse_event(
+                            json.dumps(routing_info), event="routing_decision")
+                    # P7-3: budget soft-cap warnings / refusal arrive
+                    # on message_start metadata; re-emit route-level
+                    # so Chat can warn, or offer confirm-and-resend
+                    # when the policy is "ask".
+                    if (event.type == ResponseEventType.MESSAGE_START
+                            and isinstance(event.metadata, dict)
+                            and event.metadata.get("budget_warnings")):
+                        yield sse_event(
+                            json.dumps({"warnings":
+                                        event.metadata["budget_warnings"]}),
+                            event="budget_warning")
+                    if (event.type == ResponseEventType.MESSAGE_START
+                            and isinstance(event.metadata, dict)
+                            and isinstance(
+                                event.metadata.get("budget_refusal"), dict)):
+                        yield sse_event(
+                            json.dumps({
+                                "refusal": event.metadata["budget_refusal"],
+                                "estimate":
+                                    event.metadata.get("budget_estimate"),
+                            }), event="budget_refusal")
                     if event.type == ResponseEventType.ERROR:
                         failed = await finish_failed_attempt(event.error.category if event.error else "unknown")
                         if failed:
@@ -1451,12 +2105,26 @@ async def chat_stream(  # noqa: PLR0912
                             try:
                                 from ..contracts import telemetry_ledger
 
+                                # P3-26: pass real prices so the ledger's
+                                # cost stops being 0.0 (D-P326-8) — the
+                                # answering model's prices when a fallback
+                                # switched models, else the requested
+                                # model's. Prices are per token; the
+                                # ledger takes per-1k prices.
+                                in_price = model_info.input_price_per_token_usd
+                                out_price = model_info.output_price_per_token_usd
+                                if (fallback_info and answered_model_id
+                                        and answered_model_id != payload.model):
+                                    in_price, out_price = _prices_for_model_id(
+                                        answered_model_id, (in_price, out_price))
                                 telemetry_ledger.record(
                                     provider=event.provider or "unknown",
                                     model=event.model or payload.model,
                                     latency_ms=(time.monotonic() - stream_started_at) * 1000.0,
                                     input_tokens=event.usage.input_tokens or 0,
                                     output_tokens=event.usage.output_tokens or 0,
+                                    input_price_per_1k=(in_price * 1000.0 if in_price is not None else 0.0),
+                                    output_price_per_1k=(out_price * 1000.0 if out_price is not None else 0.0),
                                     correlation_id=request_id,
                                 )
                             except Exception:
@@ -1511,7 +2179,7 @@ async def chat_stream(  # noqa: PLR0912
                             # so the saved reply offers the Retry button.
                             if meta.get("retryable") is True:
                                 tc["retryable"] = True
-                        elif tc["name"] == "generate_image" and len(tool_images) < TOOL_IMAGE_LIMIT:
+                        elif tc["name"] in ("generate_image", "edit_photo") and len(tool_images) < TOOL_IMAGE_LIMIT:
                             result = meta.get("data")
                             media_id = result.get("media_id") if isinstance(result, dict) else None
                             if isinstance(media_id, str) and media_id not in tool_images:
@@ -1563,15 +2231,27 @@ async def chat_stream(  # noqa: PLR0912
                 if guidance is not None and ri_config.UNCERTAINTY_HEDGING_ENABLED:
                     try:
                         # Phase 8 C: user noSlop/adhdFriendly settings override env.
+                        # P3-58: the per-chat style choice drives the
+                        # post-processor the same way it drives the
+                        # prompt overlay (concise_replies_active): the
+                        # "adhd" override turns it on even when the
+                        # setting is off, and any other explicit style
+                        # turns it off even when the setting is on —
+                        # before this fix the setting alone decided, so
+                        # a "Concise"/"Formal"/"Detailed" reply still
+                        # got the pack's list cap. A default-style turn
+                        # with no setting keeps the env fallback
+                        # (_adhd stays None -> QUALITY_ADHD_FRIENDLY).
                         _no_slop = None
-                        _adhd = None
+                        _adhd = True if payload.output_style == "adhd" else (
+                            False if payload.output_style not in (None, "normal") else None)
                         try:
                             _pref = await get_user_preference(stream_db, current_user.id, request)
                             if _pref and _pref.settings_json:
                                 _s = json.loads(_pref.settings_json)
                                 if 'noSlop' in _s:
                                     _no_slop = bool(_s['noSlop'])
-                                if 'adhdFriendly' in _s:
+                                if 'adhdFriendly' in _s and _adhd is None:
                                     _adhd = bool(_s['adhdFriendly'])
                         except Exception:
                             pass
@@ -1679,7 +2359,7 @@ async def chat_stream(  # noqa: PLR0912
                         except Exception:  # noqa: BLE001 — never break persistence
                             logger.warning("Uncertainty-communication check failed")
                             uncertainty_communication = None
-                await advance_chat_history(stream_db, chat.id, previous_revision, payload.model, user_id=current_user.id)
+                await advance_chat_history(stream_db, chat.id, previous_revision, requested_model_id, user_id=current_user.id)
                 if user_message_id:
                     stream_db.add(Message(id=user_message_id, chat_id=chat.id, role="user",
                                    content=payload.messages[-1].content,
@@ -1695,8 +2375,10 @@ async def chat_stream(  # noqa: PLR0912
                     "tool_calls_json": _evidence_json(
                         list(stream_tool_calls.values()), _EVIDENCE_TOOL_CALL_LIMIT),
                     "citations_json": _evidence_json(
-                        stream_citations[:_EVIDENCE_CITATION_LIMIT] + prompt_sources,
-                        _EVIDENCE_CITATION_LIMIT + _EVIDENCE_CONTEXT_LIMIT),
+                        stream_citations[:_EVIDENCE_CITATION_LIMIT]
+                        + rag_citations + prompt_sources,
+                        _EVIDENCE_CITATION_LIMIT + _EVIDENCE_CONTEXT_LIMIT
+                        + len(rag_citations)),
                     "artifacts_json": _evidence_json(stream_artifacts, _EVIDENCE_ARTIFACT_LIMIT),
                     "generation_json": json.dumps(generation),
                     "media_json": json.dumps(saved_media) if saved_media else None,
@@ -1725,6 +2407,18 @@ async def chat_stream(  # noqa: PLR0912
                         ChatMediaReference.message_id == payload.replace_response_id,
                     ).returning(ChatMediaReference.media_id))).all()
                     await prune_generated_media(stream_db, old_media)
+                    # P8-CHAT-1: regenerate keeps the outgoing reply as
+                    # a version on the message (pager + restore in UI).
+                    _old_reply = await stream_db.get(Message, payload.replace_response_id)
+                    if _old_reply is not None and (_old_reply.content or "").strip():
+                        from ..chat_perfection import parse_generation as _parse_gen
+                        from ..chat_perfection import push_version as _push_version
+                        _kept = _push_version(
+                            {"versions": _parse_gen(_old_reply.generation_json).get("versions", [])},
+                            content=_old_reply.content, model=_old_reply.model,
+                            reason="regenerated")
+                        generation["versions"] = _kept["versions"]
+                        response_fields["generation_json"] = json.dumps(generation)
                     reply = await stream_db.execute(
                         update(Message)
                         .where(Message.id == payload.replace_response_id,
@@ -1776,13 +2470,17 @@ async def chat_stream(  # noqa: PLR0912
                     from ..analytics import events as _ae, record_event as _record
 
                     analytics_properties = {
-                        "model": payload.model,
-                        "provider": model_info.provider_id,
+                        # P3-26: attribute the turn to the provider/model
+                        # that actually answered, not the requested one.
+                        "model": answered_model_id or payload.model,
+                        "provider": answered_provider or model_info.provider_id,
                         "duration_ms": generation["duration_ms"],
                         "first_text_ms": first_text_ms,
                         "input_tokens": usage_totals.get("input_tokens"),
                         "output_tokens": usage_totals.get("output_tokens"),
                         "estimated_cost_usd": generation.get("estimated_cost_usd"),
+                        **({"fallback": fallback_info} if fallback_info else {}),
+                        **({"routing": routing_info} if routing_info else {}),
                     }
                     await _record(
                         stream_db, current_user.id, _ae.MESSAGE_SENT, analytics_properties,
@@ -1790,20 +2488,90 @@ async def chat_stream(  # noqa: PLR0912
                 except Exception:  # noqa: BLE001
                     pass
 
+                # P7-18: egress + RAG-abstention ledger for this turn.
+                # Metadata only (categories/counts/byte estimates, never
+                # prompt text); best-effort, never breaks the reply.
+                try:
+                    from ..ledgers import (
+                        gate_threshold as _gate_threshold,
+                        rag_gate as _rag_gate,
+                        record_turn_ledgers as _record_turn_ledgers,
+                    )
+
+                    _categories = {
+                        "prompt": {"count": 1, "bytes_approx": sum(
+                            len(str(m.get("content") or ""))
+                            for m in messages[-1:])},
+                        "history": {"count": max(0, len(messages) - 1),
+                                    "bytes_approx": sum(
+                                        len(str(m.get("content") or ""))
+                                        for m in messages[:-1])},
+                    }
+                    _memories = [x for x in prompt_sources
+                                 if x.get("source_type") == "memory"]
+                    if _memories:
+                        _categories["memories"] = {
+                            "count": len(_memories), "bytes_approx": 0}
+                    if rag_citations:
+                        _categories["documents"] = {
+                            "count": len(rag_citations),
+                            "bytes_approx": sum(
+                                len(str(c.get("text") or ""))
+                                for c in rag_citations)}
+                    if web_results:
+                        _categories["web_results"] = {
+                            "count": len(web_results), "bytes_approx": 0}
+                    if stream_tool_calls:
+                        _categories["tool_results"] = {
+                            "count": len(stream_tool_calls),
+                            "bytes_approx": 0}
+                    _rag_decision = None
+                    if rag_gate_info is not None:
+                        _rag_decision = _rag_gate(
+                            **rag_gate_info,
+                            threshold=await _gate_threshold(
+                                stream_db, current_user.id, "rag"))
+                    await _record_turn_ledgers(
+                        user_id=current_user.id,
+                        message_id=response_message_id, chat_id=chat.id,
+                        provider_id=(answered_provider
+                                     or model_info.provider_id),
+                        model_id=answered_model_id or payload.model,
+                        categories=_categories,
+                        rag_decision=_rag_decision,
+                        redactions=(["weak document evidence withheld "
+                                     "from the prompt"]
+                                    if rag_gate_info is not None
+                                    and not rag_gate_info["answered"]
+                                    else []))
+                except Exception:  # noqa: BLE001 — ledger never breaks chat
+                    logger.debug("P7-18 ledger recording failed",
+                                 exc_info=True)
+
                 # Memory++: fire-and-forget extraction of durable facts from
                 # this turn (preferences, corrections, "remember this").
                 # Offline heuristics; never blocks the response.
                 # Phase 8 C: gated by the memoryAutoExtract setting.
                 # An explicit media reply authorizes only the selected provider request.
-                if excluded_memory_chat_ids is not None and not payload.reply_media:
-                    extraction_scope = {"chat_id": chat.id, "user_id": current_user.id,
-                                        "exclude_chat_ids": excluded_memory_chat_ids}
+                _extract_ok = excluded_memory_chat_ids is not None
+                if _extract_ok and not payload.reply_media:
+                    extraction_scope = {
+                        "chat_id": chat.id, "user_id": current_user.id,
+                        "exclude_chat_ids": excluded_memory_chat_ids,
+                        "scope": "personal",
+                        "project_id": "",
+                    }
                     try:
                         pref = await get_user_preference(stream_db, current_user.id, request)
                         auto_extract = True
+                        review_first = False
                         if pref and pref.settings_json:
                             s = json.loads(pref.settings_json)
                             auto_extract = s.get('memoryAutoExtract', True)
+                            review_first = bool(s.get('memoryReviewBeforeUse', False))
+                        # Quarantine: auto memories wait for review.
+                        extraction_scope["status"] = (
+                            "pending" if review_first else "active")
                         if auto_extract:
                             extract_from_turn_background(
                                 payload.messages[-1].content, **extraction_scope
@@ -1832,8 +2600,9 @@ async def chat_stream(  # noqa: PLR0912
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Summarize trigger failed: %s", exc)
 
-                if prompt_sources:
-                    yield sse_event(json.dumps({**provenance.to_dict(), "sources": prompt_sources}), event="provenance")
+                if prompt_sources or rag_citations:
+                    yield sse_event(json.dumps({**provenance.to_dict(), "sources": prompt_sources,
+                                                "citations": rag_citations}), event="provenance")
 
                 if user_message_id:
                     yield sse_event(user_message_id, event="user_message_id")
@@ -1966,8 +2735,11 @@ async def repair_structured_output(
         validate_schema,
     )
 
+    # P7-6: auto/combo/alias resolves inside stream_completion.
+    from ..auto_routing import is_virtual_model as _is_virtual
+
     model_info = get_catalog_model(payload.model) or llm._resolve_model(payload.model)
-    if model_info is None:
+    if model_info is None and not _is_virtual(payload.model):
         raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
     if payload.json_schema is not None:
         schema_check = validate_schema(payload.json_schema)
@@ -2029,3 +2801,72 @@ async def repair_structured_output(
         "schema_validation": schema_validation,
         "attempts": 1,
     }
+
+
+class TemporaryChatIn(BaseModel):
+    """P7-1 temporary (no-save) chat turn.
+
+    The client holds the whole conversation in memory and sends it
+    each turn; the server stores nothing — no Chat/Message rows, no
+    memory extraction, no failure records. Attachments, tools, web
+    search and project context are deliberately not part of this
+    shape: a temporary chat is plain model conversation.
+    """
+
+    model: str = Field(min_length=1, max_length=200)
+    messages: list[ChatMessageIn] = Field(min_length=1, max_length=200)
+    temperature: float | None = Field(default=0.7, ge=0.0, le=2.0)
+    max_tokens: int | None = Field(default=None, gt=0, le=128_000)
+
+
+@router.post("/chat/temporary/stream")
+async def temporary_chat_stream(
+    payload: TemporaryChatIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Stream one temporary-chat reply, persisting nothing (P7-1).
+
+    History and memory are excluded by construction: this route never
+    creates a chat, never writes a message, and never calls the memory
+    extraction/recall paths. The only database use is the provider
+    layer reading the caller's own provider keys, as on any model call.
+    """
+    messages = payload.messages
+    if messages[-1].role != "user":
+        raise HTTPException(status_code=422, detail="The final chat message must be from the user")
+    # P7-6: auto/combo/alias resolves inside stream_completion.
+    from ..auto_routing import is_virtual_model as _is_virtual
+
+    model_info = get_catalog_model(payload.model) or llm._resolve_model(payload.model)
+    if not _is_virtual(payload.model) and (
+            model_info is None or model_info.provider_id not in _ROUTABLE_PROVIDERS):
+        raise HTTPException(status_code=400, detail=f"Unknown model: {payload.model}")
+    generation_slot = concurrency.try_acquire_generation(current_user.id)
+    if generation_slot is None:
+        raise concurrency.limit_exceeded_error("generation")
+    wire = [{"role": m.role, "content": m.content} for m in messages]
+
+    async def event_generator():
+        try:
+            yield sse_event(json.dumps({"temporary": True}), event="temporary")
+            async for chunk in llm.stream_completion(
+                payload.model, wire, db,
+                temperature=payload.temperature if payload.temperature is not None else 0.7,
+                max_tokens=payload.max_tokens,
+                user_id=current_user.id,
+            ):
+                text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
+                if text:
+                    yield sse_event(json.dumps({"text": text}), event="token")
+            yield sse_event(json.dumps({"temporary": True}), event="done")
+        except Exception as exc:  # noqa: BLE001 — stream the honest error
+            yield sse_event(llm.sanitize_error(str(exc))[:500], event="error")
+        finally:
+            concurrency.release(generation_slot)
+
+    return StreamingResponse(
+        event_generator(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-store"},
+    )

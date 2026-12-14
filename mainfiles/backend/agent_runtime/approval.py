@@ -24,10 +24,10 @@ invent its own audit trail.
 """
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
 
 
 @dataclass
@@ -43,6 +43,7 @@ class DeferredApproval:
     reason: str = ""
     source: str = ""  # "chat" | "paired-device" | "" (undecided)
     call_id: str = ""  # tool-call id, so the run matches the decision back
+    owner_id: str | None = None  # P5-C: account that deferred the call
     created_at: float = field(default_factory=time.time)
 
     def to_dict(self) -> dict:
@@ -52,42 +53,144 @@ class DeferredApproval:
                 "source": self.source, "created_at": self.created_at}
 
 
+# P21-AUTO-AGENT: secret-named keys in every spelling a model or an
+# API uses — segments (x-api-key, session_id, auth, cookie) and
+# joined forms (apiKey, private_key). Segment matching keeps
+# "author" readable while "auth" is redacted.
+_SECRET_KEY_SEGMENTS = frozenset({
+    "password", "passwd", "secret", "token", "authorization",
+    "credential", "credentials", "auth", "cookie", "session",
+    "bearer", "otp", "pin",
+})
+_SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
+                      "refreshtoken", "clientsecret")
+# Secrets also hide inside plain strings: a command line
+# (--token=… / --password …), a URL query (?api_key=…), a header
+# line (Authorization: …, Cookie: …), URL userinfo.
+_SECRET_IN_TEXT_RES = (
+    re.compile(r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|"
+               r"password|passwd|secret|token|auth|credential|cookie|"
+               r"session)([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+    re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
+               r"auth)\s+)(\S+)"),
+    re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),
+    re.compile(r"(?i)(Authorization\s*:\s*)(\S+(?:\s+\S+)?)"),
+    re.compile(r"(?i)\b(Cookie|Set-Cookie)(\s*:\s*)([^\n\r]+)"),
+)
+_URL_USERINFO_RE = re.compile(r"(://[^\s/:@]+:)([^\s/@]+)(@)")
+
+
+def _is_secret_key(key: str) -> bool:
+    segments = [s for s in re.split(
+        r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])", key) if s]
+    lowered = [s.lower() for s in segments]
+    if any(segment in _SECRET_KEY_SEGMENTS for segment in lowered):
+        return True
+    joined = "".join(lowered)
+    return any(part in joined for part in _SECRET_KEY_JOINED)
+
+
+def _scrub_preview_text(text: str) -> str:
+    text = _URL_USERINFO_RE.sub(r"\1[redacted]\3", text)
+    for pattern in _SECRET_IN_TEXT_RES:
+        if pattern.groups == 3:
+            text = pattern.sub(
+                lambda m: m.group(1) + m.group(2) + "[redacted]", text)
+        else:
+            text = pattern.sub(
+                lambda m: m.group(1)
+                + ("" if m.group(1)[-1:] in " \t" else " ")
+                + "[redacted]", text)
+    return text
+
+
+def _redact_preview(value, key: str = "", depth: int = 0):
+    if key and _is_secret_key(key):
+        return "[redacted]"
+    if depth > 6:
+        return "[...]"
+    if isinstance(value, dict):
+        return {k: _redact_preview(v, str(k), depth + 1)
+                for k, v in list(value.items())[:50]}
+    if isinstance(value, (list, tuple)):
+        return [_redact_preview(v, "", depth + 1)
+                for v in list(value)[:50]]
+    if isinstance(value, str):
+        return _scrub_preview_text(value)[:500]
+    return value
+
+
 class AsyncApprovalChannel:
-    """Tray for deferred approvals with exactly-once decisions."""
+    """Tray for deferred approvals with exactly-once decisions.
+
+    P5-C: items are owner-stamped; the API filters tray/strip by
+    owner and a wrong-owner decision reads as unknown. Bounded:
+    decided items evict first, then oldest pending."""
+
+    MAX_ITEMS = 512
 
     def __init__(self) -> None:
         self._items: dict[str, DeferredApproval] = {}
 
     def defer(self, run_id: str, tool: str, args: dict | None = None,
-              call_id: str | None = None) -> DeferredApproval:
+              call_id: str | None = None,
+              owner_id: str | None = None) -> DeferredApproval:
         """Park a risky call. ``args`` are preview-capped, never stored raw
         beyond 500 chars (previews only — the full args stay with the run)."""
-        preview = "" if args is None else str(args)[:500]
+        # P20-AUTO-AGENT: the preview is shown in the tray (and to a
+        # paired device) — secret-looking values are redacted, the
+        # rest stays readable so the user can judge the call.
+        preview = "" if args is None else str(_redact_preview(args))[:500]
         item = DeferredApproval(
             id=f"def-{uuid.uuid4().hex[:12]}", run_id=run_id or "",
-            tool=tool, args_preview=preview, call_id=call_id or "")
+            tool=tool, args_preview=preview, call_id=call_id or "",
+            owner_id=owner_id)
         self._items[item.id] = item
+        while len(self._items) > self.MAX_ITEMS:
+            decided = next((i for i in self._items.values()
+                            if i.status != "pending"), None)
+            victim = decided or next(iter(self._items.values()))
+            del self._items[victim.id]
         return item
 
-    def pending(self, run_id: str | None = None) -> list[DeferredApproval]:
+    def pending(self, run_id: str | None = None,
+                owner_id: str | None = None,
+                *, filter_owner: bool = False) -> list[DeferredApproval]:
         items = [i for i in self._items.values() if i.status == "pending"]
         if run_id is not None:
             items = [i for i in items if i.run_id == run_id]
+        if filter_owner:
+            items = [i for i in items if i.owner_id == owner_id]
         return items
 
     def get(self, approval_id: str) -> DeferredApproval | None:
         return self._items.get(approval_id)
 
-    def decide(self, approval_id: str, approved: bool,
-               source: str = "chat", reason: str = "") -> dict:
-        """Apply a decision exactly once. Returns {ok, ...} or {ok: False, error}."""
+    def decide(self, approval_id: str, approved: bool,  # noqa: PLR0913 — owner scope
+               source: str = "chat", reason: str = "",
+               owner_id: str | None = None, 
+               *, filter_owner: bool = False) -> dict:
+        """Apply a decision exactly once. Returns {ok, ...} or {ok: False, error}.
+        With ``filter_owner``, another account's item is unknown."""
         item = self._items.get(approval_id)
-        if item is None:
+        if item is None or (filter_owner and item.owner_id != owner_id):
             return {"ok": False, "error": f"unknown deferred approval: {approval_id!r}"}
         if item.status != "pending":
             return {"ok": False, "error": f"approval already {item.status}; decisions apply once"}
         if source not in ("chat", "paired-device"):
             return {"ok": False, "error": "source must be 'chat' or 'paired-device'"}
+        # P20-AUTO-AGENT: any truthy value approved — the string
+        # "false" included. A decision is a real boolean or it is
+        # refused and the call stays pending.
+        if not isinstance(approved, bool):
+            return {"ok": False,
+                    "error": "approved must be true or false"}
+        # P21-AUTO-AGENT: validate the reason before mutating — a
+        # non-text reason used to crash after the decision was
+        # applied, so the caller saw an error for a decision that
+        # had in fact landed.
+        if reason is not None and not isinstance(reason, str):
+            return {"ok": False, "error": "reason must be text"}
         item.status = "approved" if approved else "denied"
         item.decision = "allow" if approved else "deny"
         item.source = source
@@ -95,10 +198,14 @@ class AsyncApprovalChannel:
         return {"ok": True, "id": item.id, "status": item.status,
                 "decision": item.decision, "source": source}
 
-    def tray(self) -> list[dict]:
+    def tray(self, owner_id: str | None = None,
+             *, filter_owner: bool = False) -> list[dict]:
         """The 'Needs you' tray: pending items first, then decided."""
-        pending = [i.to_dict() for i in self.pending()]
-        decided = [i.to_dict() for i in self._items.values() if i.status != "pending"]
+        pending = [i.to_dict() for i in self.pending(
+            owner_id=owner_id, filter_owner=filter_owner)]
+        decided = [i.to_dict() for i in self._items.values()
+                   if i.status != "pending"
+                   and (not filter_owner or i.owner_id == owner_id)]
         return pending + decided
 
 

@@ -1,18 +1,14 @@
 """
 api_routes/artifacts_routes.py — typed artifacts with version history (Phase 4).
 """
-import ipaddress
 import re
-import socket
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
 from datetime import datetime, UTC
 from difflib import unified_diff
 from pathlib import Path
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
@@ -20,7 +16,22 @@ from sqlalchemy import and_, func, literal, or_, select, desc, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.artifact_reproduce import (
+    ReproduceManifest,
+    build_manifest,
+    delete_manifest,
+    load_manifest,
+    reproduce_artifact,
+    save_manifest,
+)
 from ..artifact_capability import chart_from_rows, regenerate_content, validate_react_source
+from backend.artifact_render_check import (
+    delete_render_check,
+    load_render_check,
+    run_artifact_render_check,
+    save_render_check,
+)
+from backend.render_browser import BrowserUnavailableError
 from ..auth import get_current_user
 from ..config import settings
 from ..contracts import (
@@ -45,6 +56,11 @@ _ARTIFACT_DOWNLOAD = {
     "html": ("html", "text/html"),
     "design": ("html", "text/html"),
     "react": ("jsx", "text/plain"),
+    "spec": ("md", "text/markdown"),
+    "figure": ("json", "application/json"),
+    "sheet": ("csv", "text/csv"),
+    "slides": ("md", "text/markdown"),
+    "poster": ("json", "application/json"),
 }
 _SVG_ROOT = re.compile(r"(?:<\?xml[^?]*\?>\s*)?<svg(?=\s|/?>)", re.ASCII)
 _VERSION_ORDER = (
@@ -61,6 +77,10 @@ class ArtifactIn(BaseModel):
     type: str = "doc"  # doc | diagram | code | html
     content: str = ""
     language: str | None = None
+    # P3-48: reproduce manifest (prompt/model/seed/params/source
+    # version), stored at generation time. Unknown fields stay unknown;
+    # an artifact created without one simply has no manifest.
+    reproduce: ReproduceManifest | None = None
 
 
 class ArtifactUpdate(BaseModel):
@@ -180,7 +200,7 @@ async def stage_reply_document(db: AsyncSession, message: Message, user_id: str)
 
 
 @router.post("/artifacts", status_code=201)
-async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db),
+async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0912 — one branch per artifact type's validator
                           user=Depends(get_current_user)):
     from ..artifact_capability import ARTIFACT_TYPES
 
@@ -191,9 +211,94 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
             validate_react_source(payload.content)
         except DocumentCapabilityError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # P10-SLIDES: a drag-editor deck is validated before it is stored;
+    # old markdown slides content is untouched by this check. Only
+    # slides artifacts: a doc quoting deck JSON is just text
+    # (P10-STRESS).
+    if payload.type == "slides":
+        from ..slide_deck import SlideDeckError, validate_deck_content
+
+        try:
+            validate_deck_content(payload.content)
+        except SlideDeckError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.type == "figure":
+        # P3-23 (#89 anatomy, SVG-only): a figure artifact is its model,
+        # so creation re-runs the geometric self-audit — an intersecting
+        # figure, a readout that disagrees with the model, or a
+        # WebGL/shader payload cannot be saved.
+        from ..isometric_figures import validate_figure_content
+
+        try:
+            validate_figure_content(payload.content)
+        except DocumentCapabilityError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.type == "sheet" and payload.content.strip():
+        from ..spreadsheet import SpreadsheetError, is_workbook_content, parse_workbook
+        if is_workbook_content(payload.content):
+            try:
+                parse_workbook(payload.content)
+            except SpreadsheetError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.type == "poster":
+        # P10-DESIGN: a poster artifact is its design JSON — validate
+        # and store the canonical form, so a broken design cannot be
+        # saved and later fail at export time.
+        from ..poster_design import PosterDesignError, canonical_poster_content
+
+        try:
+            payload.content = canonical_poster_content(payload.content)
+        except PosterDesignError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     art, ver = stage_artifact(db, user.id, payload)
     await db.commit()
+    # P3-48: persist the reproduce manifest only after the row commits.
+    if payload.reproduce is not None:
+        save_manifest(art.id, payload.reproduce)
     return {"id": art.id, "version": ver.version}
+
+
+class ArtifactDuplicateIn(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/artifacts/{artifact_id}/duplicate", status_code=201)
+async def duplicate_artifact(artifact_id: str,
+                             payload: ArtifactDuplicateIn | None = None,
+                             db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """P14-CAPABILITY save-as-new. DECIDED (recorded in
+    docs/planning/phase14/P14-CAPABILITY.md): no separate persisted
+    diagram entity — a saved diagram already is a versioned artifact
+    (type=diagram), so save-as-new is artifact duplication, which
+    documents/sheets/slides/posters get for free too. The copy
+    carries the LATEST version's content as its own version 1, keeps
+    type/language, and is titled "<title> copy" unless a name is
+    given (blank name 422). Version history, reproduce manifest,
+    render-check verdict and share links do NOT carry over — the
+    copy is a new document, not a second handle on the old one.
+    Another account's artifact is the same 404 as a missing one."""
+    art = await db.get(Artifact, artifact_id)
+    if not art or art.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    title = (payload.title if payload else None)
+    if title is not None:
+        title = title.strip()
+        if not title:
+            raise HTTPException(
+                status_code=422, detail="Give the copy a name, or leave "
+                                       "the name out for '<title> copy'.")
+    else:
+        title = f"{art.title} copy"[:200]
+    latest = (await db.execute(
+        _artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
+    copy, ver = stage_artifact(db, user.id, ArtifactIn(
+        title=title, type=art.type,
+        content=latest.content if latest else "",
+        language=art.language))
+    await db.commit()
+    return {"id": copy.id, "title": copy.title, "type": copy.type,
+            "version": ver.version}
 
 
 class ChartRowIn(BaseModel):
@@ -227,6 +332,13 @@ async def create_chart_artifact_from_data(payload: ArtifactFromDataIn,
         db, user.id, ArtifactIn(title=payload.title, type="chart",
                                 content=_json.dumps(chart, ensure_ascii=False)))
     await db.commit()
+    # P3-48: a chart from rows is deterministic, so its reproduce
+    # manifest is populated at generation time — the rows are the
+    # recipe, and Reproduce rebuilds the identical chart.
+    save_manifest(art.id, build_manifest(
+        kind="chart", params={"kind": payload.kind, "title": payload.title},
+        source_text=_json.dumps(chart, ensure_ascii=False),
+        rows=[row.model_dump() for row in payload.rows]))
     return {"id": art.id, "version": ver.version, "type": "chart"}
 
 
@@ -287,38 +399,44 @@ _EXTERNAL_MAX_BYTES = 5 * 1024 * 1024
 def _fetch_external(url: str) -> tuple[str, str, bytes]:
     """Fetch one external binary with an SSRF guard (D-DOC-8).
 
-    http/https only; the hostname is resolved and every address must be
-    public (private/loopback/link-local/reserved/multicast are rejected);
-    at most 5 MB; content type must be in the allowlist. Returns
-    (content_type, suggested_filename, body). Monkeypatchable in tests.
+    P15-STRESS: pinned to the validated public addresses via
+    ``ingest_url.pinned_get_sync`` — previously urllib resolved the
+    name a second time (rebinding window) AND followed redirects to
+    unvalidated hosts, so a public URL could bounce the fetch onto
+    a LAN address. Redirects are now refused honestly; use the
+    final URL. At most 5 MB; content type must be in the allowlist.
+    Returns (content_type, suggested_filename, body).
+    Monkeypatchable in tests.
     """
+    from backend.ingest_url import (  # noqa: PLC0415 — lazy: avoids import cycle
+        BodyTooLarge,
+        IngestUrlError,
+        pinned_get_sync,
+    )
+
     parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("Only http(s) URLs can be imported.")
     try:
-        infos = socket.getaddrinfo(parsed.hostname, None)
-    except socket.gaierror as exc:
-        raise ValueError(f"Could not resolve {parsed.hostname!r}.") from exc
-    for info in infos:
-        address = ipaddress.ip_address(info[4][0])
-        if address.is_private or address.is_loopback or address.is_link_local \
-                or address.is_reserved or address.is_multicast or address.is_unspecified:
-            raise ValueError(f"Refusing to fetch a non-public address for {parsed.hostname!r}.")
-    request = urllib.request.Request(url, headers={"User-Agent": "Sangam/1.0 (artifact import)"})
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            content_type = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            if content_type not in _EXTERNAL_TYPES:
-                raise ValueError(f"Unsupported content type for import: {content_type or 'unknown'}.")
-            body = response.read(_EXTERNAL_MAX_BYTES + 1)
-    except urllib.error.URLError as exc:
-        raise ValueError(f"Could not fetch {url!r}: {exc.reason if hasattr(exc, 'reason') else exc}") from exc
-    if len(body) > _EXTERNAL_MAX_BYTES:
-        raise ValueError(f"External file exceeds the 5 MB import limit.")
+        status, headers, body = pinned_get_sync(
+            url, headers={"User-Agent": "Sangam/1.0 (artifact import)"},
+            timeout=10, max_bytes=_EXTERNAL_MAX_BYTES)
+    except IngestUrlError as exc:
+        raise ValueError(str(exc)) from exc
+    except BodyTooLarge:
+        raise ValueError("External file exceeds the 5 MB import limit.") from None
+    except Exception as exc:  # noqa: BLE001 — transport failure, safe message
+        raise ValueError(f"Could not fetch that address ({exc}).") from exc
+    if status in (301, 302, 303, 307, 308):
+        raise ValueError(
+            "That address redirects; redirects are not followed for "
+            "import — use the final address.")
+    if status != 200:
+        raise ValueError(f"That address returned HTTP {status}.")
+    content_type = (headers.get("content-type") or "").split(";")[0].strip().lower()
+    if content_type not in _EXTERNAL_TYPES:
+        raise ValueError(f"Unsupported content type for import: {content_type or 'unknown'}.")
     name = urllib.parse.unquote(Path(parsed.path).name) or f"external.{_EXTERNAL_TYPES[content_type]}"
     name = re.sub(r"[^a-zA-Z0-9._-]", "_", name) or f"external.{_EXTERNAL_TYPES[content_type]}"
     return content_type, name, body
-
 
 class ImportExternalIn(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
@@ -378,12 +496,22 @@ async def list_artifacts(db: AsyncSession = Depends(get_db),
         )
     total = (await db.execute(
         select(func.count()).select_from(base.subquery()))).scalar() or 0
-    stmt = base.order_by(desc(Artifact.updated_at), Artifact.id).limit(params.limit).offset(params.offset)
-    arts = (await db.execute(stmt)).scalars().all()
+    # D-P4-A3-6 (F-P2-03): rows carry date + size. The size is the length
+    # of the current version's content, computed in SQL over the existing
+    # current-version subquery — no schema change, no extra round trip.
+    size_expr = func.coalesce(func.length(current_artifact_text()), 0)
+    stmt = (
+        base.add_columns(size_expr.label("size_bytes"))
+        .order_by(desc(Artifact.updated_at), Artifact.id)
+        .limit(params.limit)
+        .offset(params.offset)
+    )
+    rows = (await db.execute(stmt)).all()
     items = [
         {"id": a.id, "title": a.title, "type": a.type, "language": a.language,
-         "updated_at": a.updated_at.isoformat() if a.updated_at else None}
-        for a in arts
+         "updated_at": a.updated_at.isoformat() if a.updated_at else None,
+         "size_bytes": size_bytes}
+        for a, size_bytes in rows
     ]
     return {"artifacts": items, "pagination": paginate(items, total, params)["pagination"]}
 
@@ -411,15 +539,131 @@ async def get_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
     art, ver = row
     if not ver and (version or revision_id is not None):
         raise HTTPException(status_code=404, detail="Version not found")
+    manifest = load_manifest(art.id)
+    # P3-55: surface the latest render-check verdict only when it was
+    # run against this version — a stale verdict is never presented as
+    # the current gate state.
+    render_check = None
+    stored_check = load_render_check(art.id)
+    if stored_check and stored_check.get("version") == (ver.version if ver else 1):
+        render_check = stored_check
     return {"id": art.id, "title": art.title, "type": art.type,
             "language": art.language, "content": ver.content if ver else "",
-            "version": ver.version if ver else 1, "revision_id": ver.id if ver else None}
+            "version": ver.version if ver else 1, "revision_id": ver.id if ver else None,
+            "reproduce": manifest.model_dump(mode="json") if manifest is not None else None,
+            "render_check": render_check}
+
+
+@router.post("/artifacts/{artifact_id}/render-check")
+async def render_check_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """Render check (P3-55, D-P55-1/2/6): run the P3-53 render gate over
+    an HTML artifact's current version in headless Chromium (server-side,
+    via ``artifact_render_check.run_artifact_render_check``) and return
+    the per-width/per-rule report + verdict.
+
+    ``done`` is True only when the gate passed — a fixable FAIL
+    outstanding means ``done`` is False and the verdict is
+    ``"not-converged"``, never a silent pass. The outcome is stored as
+    the artifact's latest render check (surfaced by GET, bound to this
+    version). Owner-only: another account's artifact is 404. Non-HTML
+    artifacts are 422 — the checker only applies to HTML. No browser
+    on the machine is a 503, not a faked report. Explicit action only:
+    no rendering happens inside create/regenerate/save requests.
+    """
+    art = await db.get(Artifact, artifact_id)
+    if not art or art.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    if art.type != "html":
+        raise HTTPException(
+            status_code=422,
+            detail="Render check only applies to HTML artifacts.")
+    latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
+    if latest is None:
+        raise HTTPException(status_code=404, detail="Artifact has no saved version")
+    try:
+        outcome = await run_in_threadpool(
+            run_artifact_render_check, latest.content or "",
+            label=f"artifact {artifact_id}")
+    except BrowserUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    record = save_render_check(artifact_id, latest.version, outcome)
+    return {"id": artifact_id, "version": latest.version,
+            "revision_id": latest.id, "done": outcome["done"],
+            "verdict": outcome["verdict"], "rounds": outcome["rounds"],
+            "failing_rules": outcome["failing_rules"],
+            "reason": outcome["reason"], "report": outcome["report"],
+            "render_check": record}
+
+
+@router.post("/artifacts/{artifact_id}/reproduce", status_code=200)
+async def reproduce_artifact_endpoint(artifact_id: str, db: AsyncSession = Depends(get_db),
+                                      user=Depends(get_current_user)):
+    """Reproduce action (P3-48, D-P48-3): re-run the artifact's
+    recorded recipe and report whether the rebuild matches the stored
+    content. Read-only — creates no new version. ``match`` is True
+    ONLY on a byte-identical rebuild; anything else is ``differs``
+    with a reason and, when a rebuild was possible, a diff summary.
+    """
+    art = await db.get(Artifact, artifact_id)
+    if not art or art.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
+    if latest is None:
+        raise HTTPException(status_code=404, detail="Artifact has no saved version")
+    manifest = load_manifest(artifact_id)
+    if manifest is None:
+        raise HTTPException(
+            status_code=422,
+            detail="No reproduce manifest is stored for this artifact.")
+    outcome = reproduce_artifact(art.type, latest.content or "", manifest)
+    return {"id": artifact_id, "version": latest.version,
+            "revision_id": latest.id, **outcome}
 
 
 @router.put("/artifacts/{artifact_id}")
 async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    if payload.content is not None:
+        art_type = await db.scalar(select(Artifact.type).where(
+            Artifact.id == artifact_id, Artifact.user_id == user.id))
+        if art_type == "sheet":
+            from ..spreadsheet import SpreadsheetError, is_workbook_content, parse_workbook
+            if is_workbook_content(payload.content):
+                try:
+                    parse_workbook(payload.content)
+                except SpreadsheetError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # P10-DESIGN: poster content is validated (and canonicalised)
+    # before the write lock; the type never changes, so this pre-read
+    # cannot race the update below. Another account's artifact is the
+    # same 404 as a missing one.
+    if payload.content is not None:
+        art_type = await db.scalar(select(Artifact.type).where(
+            Artifact.id == artifact_id, Artifact.user_id == user.id))
+        if art_type is None:
+            raise HTTPException(status_code=404, detail="Artifact not found")
+        if art_type == "poster":
+            from ..poster_design import (
+                PosterDesignError,
+                canonical_poster_content,
+            )
+
+            try:
+                payload.content = canonical_poster_content(payload.content)
+            except PosterDesignError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        elif art_type == "slides":
+            # P10-SLIDES: refuse a broken deck before touching the
+            # saved version (slides artifacts only).
+            from ..slide_deck import SlideDeckError, validate_deck_content
+
+            try:
+                validate_deck_content(payload.content)
+            except SlideDeckError as exc:
+                raise HTTPException(status_code=422,
+                                    detail=str(exc)) from exc
     now = datetime.now(UTC)
     changes: dict[str, datetime | str] = {"updated_at": now}
     if payload.title:
@@ -458,12 +702,22 @@ async def list_versions(artifact_id: str, db: AsyncSession = Depends(get_db),
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
         raise HTTPException(status_code=404, detail="Artifact not found")
-    vers = (await db.execute(_artifact_versions(artifact_id))).scalars().all()
+    # P16-PERF: size via SQL length() — loading every version's full
+    # content just to len() it cost ~154 ms CPU + ~36 MB of text at
+    # 300 versions x ~119 KB (measured). length() on TEXT counts
+    # characters, identical to len(str) including unicode.
+    rows = (await db.execute(
+        select(ArtifactVersion.id, ArtifactVersion.version,
+               ArtifactVersion.created_at,
+               func.length(func.coalesce(ArtifactVersion.content, ""))
+               .label("size"))
+        .where(ArtifactVersion.artifact_id == artifact_id)
+        .order_by(*_VERSION_ORDER))).all()
     return {"versions": [
         {"version": v.version, "revision_id": v.id,
          "created_at": v.created_at.isoformat() if v.created_at else None,
-         "size": len(v.content or "")}
-        for v in vers
+         "size": v.size}
+        for v in rows
     ]}
 
 
@@ -517,6 +771,88 @@ async def compare_artifact_revisions(
     }, headers={"Cache-Control": "no-store"})
 
 
+# ------------------------------------------- P15-OFFICE review changes
+# Track-changes-lite: versions are immutable snapshots, so review is a
+# readable diff between two saved versions of a document. Keeping or
+# undoing changes produces a draft; saving it creates a new version.
+# History is never rewritten and no suggestion markup lives in content.
+async def _review_pair(db, user, artifact_id, from_revision_id,
+                       to_revision_id):
+    rows = await db.execute(
+        select(Artifact.type, ArtifactVersion.id, ArtifactVersion.version,
+               ArtifactVersion.content)
+        .join(Artifact, Artifact.id == ArtifactVersion.artifact_id)
+        .where(Artifact.id == artifact_id, Artifact.user_id == user.id,
+               ArtifactVersion.id.in_((from_revision_id, to_revision_id)))
+    )
+    revisions = {row.id: row for row in rows}
+    original = revisions.get(from_revision_id)
+    target = revisions.get(to_revision_id)
+    if original is None or target is None:
+        raise HTTPException(status_code=404,
+                            detail="Artifact or revision not found")
+    if original.type not in ("doc", "spec"):
+        raise HTTPException(
+            status_code=422,
+            detail="Review changes is for documents — open a document "
+                   "to keep or undo changes between its versions.")
+    return original, target
+
+
+@router.get("/artifacts/{artifact_id}/changes")
+async def review_artifact_changes(
+    artifact_id: str,
+    from_revision_id: str = Query(min_length=1, max_length=64),
+    to_revision_id: str = Query(min_length=1, max_length=64),
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    from ..track_changes import TrackChangesError, review_changes  # noqa: PLC0415,TID252
+
+    original, target = await _review_pair(
+        db, user, artifact_id, from_revision_id, to_revision_id)
+    try:
+        result = review_changes(original.content or "",
+                                target.content or "")
+    except TrackChangesError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return JSONResponse({
+        "from_revision_id": original.id, "from_version": original.version,
+        "to_revision_id": target.id, "to_version": target.version,
+        **result,
+    }, headers={"Cache-Control": "no-store"})
+
+
+class ChangeDecisionsIn(BaseModel):
+    from_revision_id: str = Field(min_length=1, max_length=64)
+    to_revision_id: str = Field(min_length=1, max_length=64)
+    decisions: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/artifacts/{artifact_id}/changes/apply")
+async def apply_artifact_change_decisions(
+    artifact_id: str, payload: ChangeDecisionsIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Reviewed text as a draft only — nothing is saved here. The
+    editor puts it in the draft (with undo); Save makes a new version."""
+    from ..track_changes import TrackChangesError, apply_decisions  # noqa: PLC0415,TID252
+
+    original, target = await _review_pair(
+        db, user, artifact_id, payload.from_revision_id,
+        payload.to_revision_id)
+    try:
+        content, kept, undone = apply_decisions(
+            original.content or "", target.content or "", payload.decisions)
+    except TrackChangesError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "content": content, "kept": kept, "undone": undone,
+        "from_version": original.version, "to_version": target.version,
+    }
+
+
 @router.delete("/artifacts/{artifact_id}")
 async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
@@ -525,6 +861,8 @@ async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=404, detail="Artifact not found")
     await db.delete(art)
     await db.commit()
+    delete_manifest(artifact_id)
+    delete_render_check(artifact_id)
     return {"ok": True}
 
 
@@ -587,6 +925,140 @@ async def download_artifact(token: str, db: AsyncSession = Depends(get_db)):
                  "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer",
                  "X-Content-Type-Options": "nosniff"},
     )
+
+
+
+# ------------------------------------------------- P9-EXIST document export
+class ExportIn(BaseModel):
+    format: str = "pdf"
+    # Inline current editor content (unsaved draft) — when present it is
+    # exported instead of the last saved version, so Export never forces
+    # a save first. Owner check still applies to the artifact.
+    content: str | None = None
+    title: str | None = None
+    # P15-OFFICE: export Word with real tracked changes against this
+    # saved revision (the exported text is the draft/latest above).
+    tracked_from_revision_id: str | None = Field(
+        default=None, min_length=1, max_length=64)
+    # Exact newer side of the reviewed pair; without it the draft/latest
+    # text above is the newer side.
+    tracked_to_revision_id: str | None = Field(
+        default=None, min_length=1, max_length=64)
+
+
+def _export_response(title, content, artifact_type, fmt, tracked_from=None):
+    from fastapi.responses import Response
+
+    from ..document_export import (  # noqa: PLC0415,TID252
+        DocumentExportError,
+        export_document,
+        export_tracked_docx,
+    )
+    try:
+        if tracked_from is not None:
+            result = export_tracked_docx(title, tracked_from, content or "")
+        else:
+            result = export_document(title, content or "", artifact_type, fmt)
+    except DocumentExportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    from urllib.parse import quote  # noqa: PLC0415 — export-local
+
+    ascii_name = result.filename.encode("ascii", "ignore").decode() \
+        .strip("._") or "document"
+    if "." not in ascii_name and "." in result.filename:
+        ascii_name += "." + result.filename.rsplit(".", 1)[1]
+    headers = {"Content-Disposition":
+               f'attachment; filename="{ascii_name}"; '
+               f"filename*=UTF-8''{quote(result.filename)}",
+               "Cache-Control": "private, no-store",
+               "X-Content-Type-Options": "nosniff"}
+    if result.note:
+        headers["X-Sangam-Export-Note"] = result.note
+    return Response(content=result.data, media_type=result.media_type, headers=headers)
+
+
+@router.post("/artifacts/{artifact_id}/export")
+async def export_artifact(artifact_id: str, payload: ExportIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Export a saved document/spreadsheet/slides as a real file
+    (PDF, Word, Excel, PowerPoint, OpenDocument, HTML, Markdown,
+    text, CSV).
+    Local and provider-free — works with no model configured."""
+    art = await db.get(Artifact, artifact_id)
+    if not art or art.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Artifact not found")
+    if payload.content is not None:
+        content = payload.content
+    else:
+        latest = await db.scalar(_artifact_versions(artifact_id).limit(1))
+        content = latest.content if latest else ""
+    tracked_from = None
+    if payload.tracked_from_revision_id is not None:
+        if (payload.format or "").strip().lower().lstrip(".") != "docx":
+            raise HTTPException(
+                status_code=422,
+                detail="Tracked changes can only be marked in a Word "
+                       "(.docx) file — choose Word, or export without "
+                       "tracked changes.")
+        if art.type not in ("doc", "spec"):
+            raise HTTPException(
+                status_code=422,
+                detail="Tracked changes are for documents — open a "
+                       "document to export it with changes marked.")
+        base = await db.scalar(
+            select(ArtifactVersion).where(
+                ArtifactVersion.id == payload.tracked_from_revision_id,
+                ArtifactVersion.artifact_id == artifact_id))
+        if base is None:
+            raise HTTPException(status_code=404,
+                                detail="Artifact or revision not found")
+        tracked_from = base.content or ""
+        if payload.tracked_to_revision_id is not None:
+            target = await db.scalar(
+                select(ArtifactVersion).where(
+                    ArtifactVersion.id == payload.tracked_to_revision_id,
+                    ArtifactVersion.artifact_id == artifact_id))
+            if target is None:
+                raise HTTPException(status_code=404,
+                                    detail="Artifact or revision not found")
+            content = target.content or ""
+    return await run_in_threadpool(
+        _export_response, payload.title or art.title, content, art.type,
+        payload.format, tracked_from)
+
+
+# ------------------------------------------------- P10-SHEET import
+_SHEET_IMPORT_MAX_BYTES = 5 * 1024 * 1024
+
+
+@router.post("/artifacts/import-sheet", status_code=201)
+async def import_sheet(file: UploadFile = File(...),
+                       db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """Import a CSV, Excel or ODS file as a spreadsheet the caller owns.
+    Formulas, formats, column widths and every sheet come across from
+    .xlsx; ODS keeps formulas, typed values and every sheet; CSV
+    becomes one sheet. Local and provider-free."""
+    from ..spreadsheet import SpreadsheetError, import_sheet_file, serialize_workbook
+
+    data = await file.read(_SHEET_IMPORT_MAX_BYTES + 1)
+    if len(data) > _SHEET_IMPORT_MAX_BYTES:
+        raise HTTPException(status_code=422,
+                            detail="That file is larger than 5 MB — split it and import again.")
+    if not data:
+        raise HTTPException(status_code=422, detail="That file is empty.")
+    try:
+        wb = await run_in_threadpool(import_sheet_file, file.filename or "", data)
+    except SpreadsheetError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    stem = re.sub(r"\.[^.]+$", "", file.filename or "Spreadsheet").strip()
+    art, ver = stage_artifact(db, user.id, ArtifactIn(
+        title=(stem or "Spreadsheet")[:200], type="sheet",
+        content=serialize_workbook(wb)))
+    await db.commit()
+    return {"id": art.id, "version": ver.version, "title": art.title,
+            "sheets": [sheet["name"] for sheet in wb["sheets"]]}
 
 
 class RetentionPruneIn(BaseModel):

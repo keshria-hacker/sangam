@@ -1,0 +1,717 @@
+"""api_routes/chat_perfection_routes.py — Phase 8 P8-CHAT-1.
+
+  PATCH /chats/{id}/messages/{mid}          edit an assistant reply (version kept)
+  POST  /chats/{id}/messages/{mid}/restore  restore an earlier version
+  POST  /chats/{id}/side-ask                ephemeral side chat (not saved)
+  POST  /chats/{id}/multi-ask               same prompt, 2-4 models, tabbed
+  POST  /chats/{id}/append-exchange         keep a side/multi answer in chat
+  POST  /chat/code-run                      run a Python code block (sandbox)
+  GET   /chat/export-folder?group_name=    folder (group) export as zip
+  POST  /user/profile/avatar                upload avatar photo (owner-only)
+  GET   /user/profile/avatar                own avatar photo
+  DELETE /user/profile/avatar               remove avatar photo
+
+Owner-scoped throughout via visible_chat_scope; another account's chat is
+a plain 404. Side/multi answers are never saved unless the user explicitly
+keeps one via append-exchange.
+"""
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import zipfile
+from datetime import UTC, datetime, timedelta
+
+from fastapi import Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import llm
+from ..auth import get_current_user
+from ..chat_depth import _collect_completion
+from ..chat_perfection import (
+    AVATAR_MAX_BYTES, message_versions,
+    parse_generation, push_version, render_chat_text, replace_code_block,
+    validate_avatar,
+)
+from ..config import settings
+from ..json_store import atomic_write_bytes
+from ..database import get_db
+from ..models import Chat, Message, UserPreference
+from .common import router, visible_chat_scope
+
+
+async def _visible_chat(db: AsyncSession, chat_id: str, user_id: str) -> Chat:
+    chat = await db.scalar(select(Chat).where(
+        Chat.id == chat_id, visible_chat_scope(user_id)))
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    return chat
+
+
+def _require_unlocked(chat: Chat) -> None:
+    """P8-CHAT-2 locked chat: read-only until unlocked (423)."""
+    if getattr(chat, "locked", False):
+        raise HTTPException(
+            status_code=423,
+            detail="This chat is locked. Unlock it to make changes.")
+
+
+async def _assistant_message(db: AsyncSession, chat: Chat, message_id: str) -> Message:
+    message = await db.get(Message, message_id)
+    if message is None or message.chat_id != chat.id or message.role != "assistant":
+        raise HTTPException(status_code=404, detail="Message not found")
+    return message
+
+
+def _message_out(message: Message) -> dict:
+    generation = parse_generation(message.generation_json)
+    return {"id": message.id, "content": message.content, "model": message.model,
+            "edited_at": generation.get("edited_at"),
+            "versions": message_versions(generation)}
+
+
+# ------------------------------------------------- edit / restore versions
+class EditMessageIn(BaseModel):
+    content: str | None = Field(default=None, min_length=1, max_length=100_000)
+    code_block_index: int | None = Field(default=None, ge=0, le=200)
+    code: str | None = Field(default=None, max_length=100_000)
+
+
+@router.patch("/chats/{chat_id}/messages/{message_id}")
+async def edit_assistant_message(chat_id: str, message_id: str,
+                                 payload: EditMessageIn,
+                                 db: AsyncSession = Depends(get_db),
+                                 current_user=Depends(get_current_user)):
+    """Edit an assistant reply (whole message, or one fenced code block).
+    The previous text is kept as a version — editing never destroys it."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    message = await _assistant_message(db, chat, message_id)
+    if payload.code_block_index is not None:
+        if payload.code is None:
+            raise HTTPException(status_code=422, detail="code is required with code_block_index")
+        new_content = replace_code_block(message.content or "",
+                                         payload.code_block_index, payload.code)
+        if new_content is None:
+            raise HTTPException(status_code=422, detail="That code block no longer exists. Reload the chat.")
+    elif payload.content is not None:
+        new_content = payload.content
+    else:
+        raise HTTPException(status_code=422, detail="Provide content, or code_block_index + code.")
+    if new_content == message.content:
+        return _message_out(message)
+    generation = push_version(parse_generation(message.generation_json),
+                              content=message.content or "",
+                              model=message.model, reason="edited")
+    generation["edited_at"] = datetime.now(UTC).isoformat()
+    message.content = new_content
+    message.generation_json = json.dumps(generation)
+    chat.updated_at = datetime.now(UTC)
+    await db.commit()
+    return _message_out(message)
+
+
+class RestoreVersionIn(BaseModel):
+    version_index: int = Field(ge=0, le=50)
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/restore")
+async def restore_message_version(chat_id: str, message_id: str,
+                                  payload: RestoreVersionIn,
+                                  db: AsyncSession = Depends(get_db),
+                                  current_user=Depends(get_current_user)):
+    """Make an earlier version current; the outgoing text becomes a
+    version too, so restore is itself undoable."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    message = await _assistant_message(db, chat, message_id)
+    generation = parse_generation(message.generation_json)
+    versions = message_versions(generation)
+    if payload.version_index >= len(versions):
+        raise HTTPException(status_code=422, detail="That version no longer exists. Reload the chat.")
+    chosen = versions[payload.version_index]
+    generation = push_version(generation, content=message.content or "",
+                              model=message.model, reason="restored")
+    generation.pop("edited_at", None)
+    message.content = chosen["content"]
+    if chosen.get("model"):
+        message.model = chosen["model"]
+    message.generation_json = json.dumps(generation)
+    chat.updated_at = datetime.now(UTC)
+    await db.commit()
+    return _message_out(message)
+
+
+# ------------------------------------------------------------ side / multi
+class SideAskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=8000)
+    message_id: str | None = Field(default=None, max_length=12)
+    model: str | None = Field(default=None, max_length=200)
+
+
+async def _recent_context(db: AsyncSession, chat: Chat,
+                          anchor_id: str | None) -> list[dict]:
+    messages = list(await db.scalars(
+        select(Message).where(Message.chat_id == chat.id)
+        .order_by(Message.created_at.desc(), Message.id.desc()).limit(12)))
+    messages.reverse()
+    context = [{"role": m.role, "content": (m.content or "")[:4000]}
+               for m in messages if m.role in ("user", "assistant")]
+    if anchor_id:
+        anchor = next((m for m in messages if m.id == anchor_id), None)
+        if anchor is not None and all(c["content"] != (anchor.content or "")[:4000]
+                                      for c in context):
+            context.append({"role": anchor.role,
+                            "content": (anchor.content or "")[:8000]})
+    return context
+
+
+def _resolve(model_id: str | None, chat: Chat) -> str:
+    candidate = (model_id or chat.model or "").strip()
+    if not candidate or not llm._resolve_model(candidate):
+        raise HTTPException(status_code=422,
+                            detail="Choose an available model first.")
+    return candidate
+
+
+@router.post("/chats/{chat_id}/side-ask")
+async def side_ask(chat_id: str, payload: SideAskIn,
+                   db: AsyncSession = Depends(get_db),
+                   current_user=Depends(get_current_user)):
+    """Ask a side question about this chat. The exchange is NOT saved;
+    keep it explicitly via append-exchange."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    model_id = _resolve(payload.model, chat)
+    context = await _recent_context(db, chat, payload.message_id)
+    messages = [
+        {"role": "system", "content":
+         "You are answering a side question about the conversation below. "
+         "Answer directly and briefly; do not continue the main thread."},
+        *context,
+        {"role": "user", "content": payload.question},
+    ]
+    try:
+        answer = await _collect_completion(model_id, messages, db, current_user.id)
+    except Exception as exc:  # noqa: BLE001 — surface a plain failure
+        raise HTTPException(status_code=502,
+                            detail=f"The model did not answer: {exc}") from exc
+    if not answer:
+        raise HTTPException(status_code=502, detail="The model returned an empty answer.")
+    return {"answer": answer, "model": model_id, "saved": False}
+
+
+class MultiAskIn(BaseModel):
+    content: str = Field(min_length=1, max_length=32000)
+    models: list[str] = Field(min_length=2, max_length=4)
+
+
+@router.post("/chats/{chat_id}/multi-ask")
+async def multi_ask(chat_id: str, payload: MultiAskIn,
+                    db: AsyncSession = Depends(get_db),
+                    current_user=Depends(get_current_user)):
+    """Ask the same prompt of 2-4 models in parallel; tabbed answers,
+    none saved until one is kept. A failing model is reported in its
+    tab, never sinks the others."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    model_ids = list(dict.fromkeys(m.strip() for m in payload.models if m.strip()))
+    if len(model_ids) < 2:
+        raise HTTPException(status_code=422, detail="Choose at least two different models.")
+    for model_id in model_ids:
+        _resolve(model_id, chat)
+    context = await _recent_context(db, chat, None)
+
+    async def ask(model_id: str) -> dict:
+        try:
+            answer = await _collect_completion(
+                model_id, [*context, {"role": "user", "content": payload.content}],
+                db, current_user.id)
+            return {"model": model_id, "answer": answer,
+                    "error": None if answer else "The model returned an empty answer."}
+        except Exception as exc:  # noqa: BLE001 — per-tab failure
+            return {"model": model_id, "answer": "", "error": str(exc)}
+
+    results = await asyncio.gather(*(ask(m) for m in model_ids))
+    return {"results": results, "saved": False}
+
+
+class AppendExchangeIn(BaseModel):
+    question: str = Field(min_length=1, max_length=32000)
+    answer: str = Field(min_length=1, max_length=100_000)
+    model: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/chats/{chat_id}/append-exchange")
+async def append_exchange(chat_id: str, payload: AppendExchangeIn,
+                          db: AsyncSession = Depends(get_db),
+                          current_user=Depends(get_current_user)):
+    """Keep a side/multi exchange in the chat as a normal user+assistant
+    pair, marked in generation_json as kept from a side panel."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    now = datetime.now(UTC)
+    user_msg = Message(chat_id=chat.id, role="user", content=payload.question,
+                       model=payload.model, created_at=now)
+    assistant_msg = Message(
+        chat_id=chat.id, role="assistant", content=payload.answer,
+        model=payload.model, created_at=now + timedelta(milliseconds=1),
+        generation_json=json.dumps({"kept_from": "side-panel"}))
+    db.add_all([user_msg, assistant_msg])
+    chat.updated_at = now
+    await db.commit()
+    return {"user_message_id": user_msg.id,
+            "assistant_message_id": assistant_msg.id}
+
+
+# ---------------------------------------------------------------- code run
+class CodeRunIn(BaseModel):
+    language: str = Field(default="python", max_length=32)
+    code: str = Field(min_length=1, max_length=20000)
+    engine: str | None = Field(default=None, max_length=20)
+
+
+@router.get("/chat/code-execution/admin")
+async def code_execution_admin(current_user=Depends(get_current_user)):
+    """Code-execution admin (P8-MISC-1 C28): Run enable, engine
+    (sandbox|jupyter), timeout, Jupyter auth state. Operator
+    settings; the Jupyter token is never returned. Pyodide is not
+    bundled — the sandbox covers in-app Python."""
+    return {
+        "enabled": bool(settings.CODE_EXECUTION_ENABLED),
+        "engine": settings.CODE_EXECUTION_ENGINE,
+        "engines": [
+            {"id": "sandbox", "label": "Sangam sandbox",
+             "available": True,
+             "note": "Isolated Python, no filesystem/network/tools."},
+            {"id": "jupyter", "label": "Jupyter server (yours)",
+             "available": bool(settings.JUPYTER_BASE_URL),
+             "note": ("Runs with your Jupyter server's full "
+                      "privileges — not Sangam's sandbox."
+                      if settings.JUPYTER_BASE_URL else
+                      "Set JUPYTER_BASE_URL + JUPYTER_TOKEN to enable.")},
+            {"id": "pyodide", "label": "Pyodide (in-browser)",
+             "available": False,
+             "note": "Not bundled; the sandbox engine covers Python."},
+        ],
+        "timeout_s": settings.CODE_EXECUTION_TIMEOUT_S,
+        "jupyter_configured": bool(settings.JUPYTER_BASE_URL),
+        "jupyter_token_set": bool(settings.JUPYTER_TOKEN),
+    }
+
+
+@router.post("/chat/code-run")
+async def run_code_block(payload: CodeRunIn,
+                         current_user=Depends(get_current_user)):
+    """Run a Python code block. Engine: admin setting, overridable
+    per request (sandbox|jupyter). Sandbox = programmatic sandbox,
+    zero approved tools. Jupyter = the user's configured server
+    (full privileges there, stated in admin). Disabled = 404."""
+    if not settings.CODE_EXECUTION_ENABLED:
+        raise HTTPException(
+            status_code=404,
+            detail="Code execution is disabled by the operator "
+                   "(CODE_EXECUTION_ENABLED=false).")
+    if payload.language.strip().lower() not in ("python", "py", ""):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Only Python blocks can run here (not {payload.language}).")
+    engine = (payload.engine or settings.CODE_EXECUTION_ENGINE or "sandbox").lower()
+    timeout = max(1, min(int(settings.CODE_EXECUTION_TIMEOUT_S or 10), 120))
+    if engine == "jupyter":
+        from ..jupyter_engine import JupyterError, run_jupyter
+        try:
+            result = await run_jupyter(payload.code, timeout_s=timeout)
+        except JupyterError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {**result, "engine": "jupyter"}
+    if engine != "sandbox":
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown code engine {engine!r}. Use sandbox or jupyter.")
+    from ..programmatic_tools import ProgrammaticError, run_programmatic
+    try:
+        result = await run_programmatic(payload.code, [],
+                                        owner_id=current_user.id,
+                                        timeout=timeout)
+    except ProgrammaticError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"ok": bool(result.get("ok")), "output": result.get("output") or "",
+            "result": result.get("result"), "error": result.get("error"),
+            "duration_ms": result.get("duration_ms"), "engine": "sandbox"}
+
+
+# ------------------------------------------------------------ folder export
+@router.get("/chat/export-folder")
+async def export_folder(group_name: str = Query(min_length=1, max_length=80),
+                        db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """Export every visible chat in a folder (group) as a zip of
+    Markdown + plain-text transcripts."""
+    chats = list(await db.scalars(select(Chat).where(
+        Chat.group_name == group_name, visible_chat_scope(current_user.id))
+        .order_by(Chat.updated_at.desc()).limit(500)))
+    if not chats:
+        raise HTTPException(status_code=404, detail="No chats in that folder.")
+    # P9-BACKEND: one messages query for the whole folder (was one
+    # per chat, up to 500).
+    by_chat: dict[str, list] = {}
+    for message in await db.scalars(
+            select(Message).where(
+                Message.chat_id.in_([c.id for c in chats]))
+            .order_by(Message.created_at, Message.id)):
+        by_chat.setdefault(message.chat_id, []).append(message)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for chat in chats:
+            messages = by_chat.get(chat.id, [])
+            pairs = [(m.role, m.content or "") for m in messages
+                     if m.role in ("user", "assistant")]
+            safe = "".join(c if c.isalnum() or c in "-_" else "-"
+                           for c in (chat.title or "chat"))[:60].strip("-_") or "chat"
+            stem = f"{safe}-{chat.id}"
+            created = chat.created_at.isoformat() if chat.created_at else ""
+            archive.writestr(f"{stem}.txt",
+                             render_chat_text(chat.title, chat.model, created, pairs))
+            md = [f"# {chat.title or 'Chat'}", ""]
+            for role, content in pairs:
+                md += [f"## {'**You**' if role == 'user' else '**Assistant**'}",
+                       "", content, ""]
+            archive.writestr(f"{stem}.md", "\n".join(md).rstrip() + "\n")
+    safe_folder = "".join(c if c.isalnum() or c in "-_" else "-"
+                          for c in group_name)[:60].strip("-_") or "folder"
+    return Response(buffer.getvalue(), media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="sangam-{safe_folder}.zip"',
+        "Cache-Control": "no-store"})
+
+
+# ------------------------------------------------------------------- avatar
+def _avatar_dir():
+    path = settings.UPLOAD_DIR / "avatars"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _avatar_file(user_id: str):
+    for ext in ("png", "jpg", "gif", "webp"):
+        candidate = _avatar_dir() / f"{user_id}.{ext}"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+async def _set_avatar_marker(db: AsyncSession, user_id: str, value: str) -> None:
+    from ..settings_blob import settings_write_lock
+
+    async with settings_write_lock(user_id):
+        pref = await db.get(UserPreference, user_id)
+        if pref is None:
+            pref = UserPreference(user_id=user_id)
+            db.add(pref)
+        from ..settings_blob import SettingsBlobCorrupt, parse_settings_blob
+
+        # Fail closed on a corrupt blob instead of wiping all settings
+        # to set one marker (P9-STRESS).
+        try:
+            blob = parse_settings_blob(pref.settings_json, for_write=True)
+        except SettingsBlobCorrupt as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        blob["profileAvatar"] = value
+        pref.settings_json = json.dumps(blob)
+        await db.commit()
+@router.post("/user/profile/avatar")
+async def upload_avatar(file: UploadFile = File(...),
+                        db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """Upload an avatar photo. Magic-byte validated (PNG/JPEG/GIF/WebP,
+    no SVG), 2 MB cap, stored outside the settings blob; the profile
+    marker becomes "photo"."""
+    data = await file.read(AVATAR_MAX_BYTES + 1)
+    validated = validate_avatar(data)
+    if validated is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose a PNG, JPEG, GIF or WebP photo up to 2 MB.")
+    ext, _media = validated
+    # P19-PERF: write the new photo atomically first, then remove a
+    # differently-extensioned old one — the old order deleted the
+    # existing photo before writing, so a disk-full left no avatar.
+    existing = _avatar_file(current_user.id)
+    target = _avatar_dir() / f"{current_user.id}.{ext}"
+    atomic_write_bytes(target, data)
+    if existing is not None and existing != target:
+        existing.unlink(missing_ok=True)
+    await _set_avatar_marker(db, current_user.id, "photo")
+    return {"profileAvatar": "photo"}
+
+
+@router.get("/user/profile/avatar")
+async def get_avatar(current_user=Depends(get_current_user)):
+    path = _avatar_file(current_user.id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="No avatar photo.")
+    media = {"png": "image/png", "jpg": "image/jpeg",
+             "gif": "image/gif", "webp": "image/webp"}[path.suffix[1:]]
+    return Response(path.read_bytes(), media_type=media,
+                    headers={"Cache-Control": "private, no-store",
+                             "X-Content-Type-Options": "nosniff"})
+
+
+@router.delete("/user/profile/avatar")
+async def delete_avatar(db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    path = _avatar_file(current_user.id)
+    if path is not None:
+        path.unlink(missing_ok=True)
+    await _set_avatar_marker(db, current_user.id, "")
+    return {"profileAvatar": ""}
+
+
+# ------------------------------------------------- P8-CHAT-2 remainder
+@router.get("/chats/{chat_id}/overview")
+async def chat_overview(chat_id: str, db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """Conversation overview map: one card per message plus branch
+    parent/children so the user can jump or switch branches."""
+    from ..chat_remainder import overview_card
+
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    messages = list(await db.scalars(
+        select(Message).where(Message.chat_id == chat.id)
+        .order_by(Message.created_at, Message.id)))
+    children = list(await db.scalars(select(Chat).where(
+        Chat.parent_chat_id == chat.id,
+        visible_chat_scope(current_user.id))
+        .order_by(Chat.created_at).limit(50)))
+    parent = None
+    if chat.parent_chat_id:
+        prow = await db.scalar(select(Chat).where(
+            Chat.id == chat.parent_chat_id,
+            visible_chat_scope(current_user.id)))
+        if prow is not None:
+            parent = {"id": prow.id, "title": prow.title}
+    return {
+        "chat_id": chat.id, "title": chat.title, "model": chat.model,
+        "locked": bool(getattr(chat, "locked", False)),
+        "summary": chat.summary, "key_topics": chat.key_topics,
+        "parent": parent,
+        "forked_from_message_id": chat.forked_from_message_id,
+        "branches": [{"id": c.id, "title": c.title,
+                      "forked_from_message_id": c.forked_from_message_id}
+                     for c in children],
+        "cards": [overview_card(i, m, parse_generation(m.generation_json))
+                  for i, m in enumerate(messages)],
+    }
+
+
+class LockIn(BaseModel):
+    locked: bool
+
+
+@router.post("/chats/{chat_id}/lock")
+async def set_chat_lock(chat_id: str, payload: LockIn,
+                        db: AsyncSession = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """Lock (read-only) or unlock a chat. Unlocking is always allowed."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    chat.locked = payload.locked
+    await db.commit()
+    return {"chat_id": chat.id, "locked": bool(chat.locked)}
+
+
+class FavouriteIn(BaseModel):
+    favourite: bool
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/favourite")
+async def set_message_favourite(chat_id: str, message_id: str,
+                                payload: FavouriteIn,
+                                db: AsyncSession = Depends(get_db),
+                                current_user=Depends(get_current_user)):
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    message = await db.get(Message, message_id)
+    if message is None or message.chat_id != chat.id:
+        raise HTTPException(status_code=404, detail="Message not found")
+    generation = parse_generation(message.generation_json)
+    generation["favourite"] = payload.favourite
+    message.generation_json = json.dumps(generation)
+    await db.commit()
+    return {"message_id": message.id, "favourite": payload.favourite}
+
+
+class RewriteIn(BaseModel):
+    style: str = Field(min_length=1, max_length=32)
+    model: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/rewrite")
+async def rewrite_message(chat_id: str, message_id: str, payload: RewriteIn,
+                          db: AsyncSession = Depends(get_db),
+                          current_user=Depends(get_current_user)):
+    """Response control: shorter/longer/simpler/casual/professional.
+    The previous text stays as a version — never silently destroyed."""
+    from ..chat_remainder import REWRITE_STYLES
+
+    instruction = REWRITE_STYLES.get(payload.style.strip().lower())
+    if instruction is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"style must be one of: {', '.join(REWRITE_STYLES)}")
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    message = await _assistant_message(db, chat, message_id)
+    model_id = _resolve(payload.model, chat)
+    try:
+        answer = await _collect_completion(model_id, [
+            {"role": "system", "content":
+             "You rewrite one reply. Return only the rewritten reply, "
+             "with no preamble or explanation."},
+            {"role": "user", "content":
+             f"{instruction}\n\n---\n{message.content or ''}"},
+        ], db, current_user.id)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502,
+                            detail=f"The model did not answer: {exc}") from exc
+    if not answer:
+        raise HTTPException(status_code=502,
+                            detail="The model returned an empty rewrite.")
+    generation = push_version(parse_generation(message.generation_json),
+                              content=message.content or "",
+                              model=message.model,
+                              reason=f"rewrite:{payload.style}")
+    message.content = answer
+    message.model = model_id
+    message.generation_json = json.dumps(generation)
+    chat.updated_at = datetime.now(UTC)
+    await db.commit()
+    return _message_out(message)
+
+
+class DraftsIn(BaseModel):
+    count: int = Field(default=3, ge=2, le=3)
+    model: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/chats/{chat_id}/messages/{message_id}/drafts")
+async def message_drafts(chat_id: str, message_id: str, payload: DraftsIn,
+                         db: AsyncSession = Depends(get_db),
+                         current_user=Depends(get_current_user)):
+    """Multiple drafts of a reply to pick from. Nothing is saved;
+    applying a draft goes through the version-preserving edit."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    message = await _assistant_message(db, chat, message_id)
+    model_id = _resolve(payload.model, chat)
+    messages = list(await db.scalars(
+        select(Message).where(Message.chat_id == chat.id)
+        .order_by(Message.created_at, Message.id)))
+    prior = [m for m in messages if m.id != message.id]
+    context = [{"role": m.role, "content": (m.content or "")[:4000]}
+               for m in prior[-12:] if m.role in ("user", "assistant")]
+    if not context or context[-1]["role"] != "user":
+        context.append({"role": "user",
+                        "content": "Write the reply again, differently."})
+
+    async def draft(n: int) -> dict:
+        try:
+            answer = await _collect_completion(model_id, [
+                {"role": "system", "content":
+                 f"Write draft {n + 1} of the reply: a genuinely "
+                 "different take, same facts. Return only the reply."},
+                *context], db, current_user.id)
+            return {"draft": answer,
+                    "error": None if answer else "Empty draft."}
+        except Exception as exc:  # noqa: BLE001 — per-draft failure
+            return {"draft": "", "error": str(exc)}
+
+    results = await asyncio.gather(
+        *(draft(i) for i in range(payload.count)))
+    return {"drafts": results, "model": model_id, "saved": False}
+
+
+class MessagePairIn(BaseModel):
+    user_content: str = Field(min_length=1, max_length=32000)
+    assistant_content: str = Field(min_length=1, max_length=100_000)
+
+
+@router.post("/chats/{chat_id}/message-pair", status_code=201)
+async def add_message_pair(chat_id: str, payload: MessagePairIn,
+                           db: AsyncSession = Depends(get_db),
+                           current_user=Depends(get_current_user)):
+    """Generate message pair: a manual placeholder exchange, labelled
+    model="manual" so it never masquerades as a model reply."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    now = datetime.now(UTC)
+    user_msg = Message(chat_id=chat.id, role="user",
+                       content=payload.user_content, created_at=now)
+    assistant_msg = Message(
+        chat_id=chat.id, role="assistant",
+        content=payload.assistant_content, model="manual",
+        created_at=now + timedelta(milliseconds=1),
+        generation_json=json.dumps({"manual_pair": True}))
+    db.add_all([user_msg, assistant_msg])
+    chat.updated_at = now
+    await db.commit()
+    return {"user_message_id": user_msg.id,
+            "assistant_message_id": assistant_msg.id}
+
+
+class BackgroundCommandIn(BaseModel):
+    command: str = Field(min_length=1, max_length=2000)
+    confirm_ask: bool = False
+    resume_with_model: bool = False
+    model: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/chats/{chat_id}/background-command", status_code=202)
+async def start_background_command_route(
+        chat_id: str, payload: BackgroundCommandIn,
+        db: AsyncSession = Depends(get_db),
+        current_user=Depends(get_current_user)):
+    """Run a user-typed command in the background; the result returns
+    to this chat. Approval tiers: allow runs, ask needs confirm_ask
+    after seeing the reason (409), block never runs (403). The model
+    resumes only when resume_with_model was chosen up front."""
+    from ..chat_remainder import job_out, start_background_command
+    from ..run_guardrails import classify_shell_command
+
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    _require_unlocked(chat)
+    command = payload.command.strip()
+    if not command:
+        raise HTTPException(status_code=422, detail="Type a command first.")
+    verdict = classify_shell_command(command)
+    if verdict.tier == "block":
+        raise HTTPException(status_code=403, detail={
+            "tier": "block", "rule_id": verdict.rule_id,
+            "reason": verdict.reason,
+            "recovery_hint": verdict.recovery_hint})
+    if verdict.tier == "ask" and not payload.confirm_ask:
+        raise HTTPException(status_code=409, detail={
+            "tier": "ask", "rule_id": verdict.rule_id,
+            "reason": verdict.reason,
+            "recovery_hint": verdict.recovery_hint,
+            "message": "This needs your explicit confirmation."})
+    resume_model = _resolve(payload.model, chat) \
+        if payload.resume_with_model else None
+    job = start_background_command(
+        chat_id=chat.id, user_id=current_user.id, command=command,
+        tier=verdict.tier, resume_model=resume_model)
+    return job_out(job)
+
+
+@router.get("/chats/{chat_id}/background-command/{job_id}")
+async def background_command_status(
+        chat_id: str, job_id: str, db: AsyncSession = Depends(get_db),
+        current_user=Depends(get_current_user)):
+    from ..chat_remainder import get_job, job_out
+
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    job = get_job(job_id, chat.id, current_user.id)
+    if job is None:
+        raise HTTPException(status_code=404,
+                            detail="Background command not found")
+    return job_out(job)

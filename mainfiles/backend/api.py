@@ -16,8 +16,23 @@ This facade keeps the historical import surface stable: ``backend.main`` mounts
 ``settings``, ``uuid``, ``extract_text``, ...) are re-exported so
 ``patch("backend.api.llm...")`` keeps working — the route modules import the
 very same module objects, so a patch on either path affects both.
+
+Handler names that collide across route modules (``get_run``/``list_runs``
+in runs/security/workflows, ``create_run`` in security/data-analysis) are
+re-exported under qualified aliases (``runs_get_run``, ``security_get_run``,
+``workflows_get_run``, ``security_create_run``, ``data_analysis_create_run``,
+...); the unqualified names keep their historical bindings (workflows
+``get_run``/``list_runs``, data-analysis ``create_run``). No name is imported
+twice — pinned by ``tests/test_p6_a_backend_quality.py``.
 """
 import uuid  # noqa: F401 — tests patch backend.api.uuid.uuid4
+
+# P10-PERF: shared TypeAdapter + typed-signature caches must be
+# installed before any route module registers its fields (the auth
+# dependency's header field alone was rebuilt 1,179 times). Guarded:
+# stock FastAPI construction if its internals move. See
+# field_adapter_cache.py for the profile and measurements.
+from . import field_adapter_cache as _field_adapter_cache  # noqa: F401 — installs on import
 
 from . import (
     llm,  # noqa: F401 — re-exported for backward-compatible patching
@@ -35,10 +50,24 @@ from .api_routes.knowledge_routes import (  # noqa: F401
     get_knowledge_graph,
     search_knowledge,
 )
+# Phase 3 P3-64: run-memory routes register on the shared router, and
+# BEFORE runs_routes: GET /runs/approaches is a literal path that
+# GET /runs/{run_id} would otherwise swallow (fit_routes precedent).
+from .api_routes import run_memory_routes  # noqa: F401
 from .api_routes.runs_routes import (  # noqa: F401
-    get_run,
-    list_runs,
+    get_run as runs_get_run,
+    list_runs as runs_list_runs,
     record_run,
+)
+# Phase 3 P3-16: crew routes register on the shared router (side effect).
+from .api_routes.crew_routes import (  # noqa: F401
+    add_review_notes,
+    cancel_crew_run,
+    decompose_crew_task,
+    get_crew_run,
+    get_worker_diff,
+    list_crew_runs,
+    start_crew_run,
 )
 from .api_routes.artifacts_routes import (  # noqa: F401
     create_artifact,
@@ -61,6 +90,8 @@ from .api_routes.quality_routes import (  # noqa: F401
 # GET /models/hardware is not shadowed by GET /models/{provider}.
 from .api_routes import fit_routes  # noqa: F401
 from .api_routes import diagrams_routes  # noqa: F401
+from .api_routes import posters_routes  # noqa: F401  # P10-DESIGN: poster export
+from .api_routes import figures_routes  # noqa: F401  # P3-23: isometric explainer figures
 from .api_routes.automations_routes import (  # noqa: F401
     create_automation,
     delete_automation,
@@ -86,14 +117,14 @@ from .api_routes.security_routes import (  # noqa: F401
     advance_phase,
     approve_run,
     build_report,
-    create_run,
+    create_run as security_create_run,
     delete_allowlist,
     get_catalog,
-    get_run,
+    get_run as security_get_run,
     list_audit,
     list_allowlist,
     list_findings,
-    list_runs,
+    list_runs as security_list_runs,
     run_browser,
     set_catalog_enabled,
     validate_finding,
@@ -131,10 +162,12 @@ from .api_routes.workflows_routes import (  # noqa: F401
     create_workflow,
     delete_workflow,
     get_run,
+    get_run as workflows_get_run,
     get_workflow,
     list_recent_workflow_runs,
     list_run_events,
     list_runs,
+    list_runs as workflows_list_runs,
     list_workflows,
     pause_run,
     redirect_run,
@@ -144,13 +177,71 @@ from .api_routes.workflows_routes import (  # noqa: F401
     webhook_run,
 )
 from .api_routes import permissions_routes  # noqa: F401
+# P3-21: importing the module registers the durable-task endpoints
+# (/durable-tasks) — the pi-durable task queue + document runtime.
+from .api_routes import durable_tasks_routes  # noqa: F401
+# P3-3: importing the module registers the run-guardrail endpoints
+# (/run-budgets, /run-triggers, /approvals, /runs/{id}/tool-journal).
+from .api_routes import run_guardrails_routes  # noqa: F401
+# P3-29: importing the module registers the automation-integration
+# endpoints (/automation-integrations, /.../attempts, /.../test).
+from .api_routes import automation_integrations_routes  # noqa: F401
+# P3-5: importing the module registers the red-team guardrail-probing
+# endpoints (/redteam/probes, /redteam/run).
+from .api_routes import redteam_routes  # noqa: F401
+# Phase 3 P3-54: importing the module registers the failure-mode
+# endpoints (grill / glossary / diagnose / handoff per project).
+from .api_routes import failure_modes_routes  # noqa: F401
+# P3-6: importing the module registers the Writing Studio endpoints
+# (/writing/purge-invisible, /writing/citation, /writing/rewrite,
+# /writing/rewrite-comments).
+from .api_routes import writing_routes  # noqa: F401
+# P3-7: importing the module registers the security-review endpoints
+# (POST /security-review/scan, GET /security-review/routing-benchmark).
+from .api_routes import security_review_routes  # noqa: F401
+# P3-67: importing the module registers the hunt-campaign endpoints
+# (/hunt-campaigns/*, POST /memory/recall-with-mode).
+from .api_routes import hunt_campaign_routes  # noqa: F401
+# P3-41: importing the module registers the motion explainer endpoints
+# (GET /motion/engines, GET /motion/templates).
+from .api_routes import motion_routes  # noqa: F401
 # Batch 12: importing the module registers all /devqa/* endpoints.
 from .api_routes import devqa_routes  # noqa: F401
 from .api_routes import eval_routes  # noqa: F401 — SG-0718 eval tasks
+from .api_routes import eval_suites_routes  # noqa: F401 — P8-EVAL-1 eval suites/gates/proposals
+from .api_routes import eval_depth_routes  # noqa: F401 — P8-EVAL-2 temperature/skill-gate/corpus/visual/templates/registry
+from .api_routes import quality_loop_routes  # noqa: F401 — P3-63 agent quality loop
 from .api_routes import output_validation_routes  # noqa: F401 — SG-0475 output validation
+from .api_routes import gotify_routes  # noqa: F401 — P3-66 Gotify push channel
+from .api_routes import account_security_routes  # noqa: F401 — P7-2 PATs + TOTP 2FA
+from .api_routes import ops_routes  # noqa: F401 — P3-74 channels/backups/ops resources
+from .api_routes import typed_decisions_routes  # noqa: F401 — P3-68 typed decisions
 from .api_routes import notifications_routes  # noqa: F401 — SG-0647 scheduled-task notification inbox
+from .api_routes import calendar_routes  # noqa: F401 — P7-8 calendar core
+from .api_routes import email_routes  # noqa: F401 — P7-9 email inbox
 from .api_routes import prompts_routes  # noqa: F401 — SG-0722 personal prompt library
+from .api_routes import artifact_kv_routes  # noqa: F401 — P7-11 artifact KV storage
+from .api_routes import conn2_routes  # noqa: F401 — P8-CONN-2 dictionary/seeder/media-history/artifact-MCP
+from .api_routes import tools_routes  # noqa: F401 — P7-12 programmatic + OpenAPI tools
+from .api_routes import chat_depth_routes  # noqa: F401 — P7-13 background turns/fork tree/compact/follow-ups/tool search
+from .api_routes import distribution_routes  # noqa: F401 — P7-14 publish/embed/packages/annotation-eval
+from .api_routes import life_routes  # noqa: F401 — P8-LIFE-1 private life data
+from .api_routes import everyday_routes  # noqa: F401 — P17-CAPABILITY everyday tools
+from .api_routes import polish_routes  # noqa: F401 — P7-17 notify ingress/OpenSearch/group chat/podcast
+from .api_routes import preferences_routes  # noqa: F401 — P7-11b title/tags, ghost completion, profile, retrieval tuning
+from .api_routes import chat_perfection_routes  # noqa: F401 — P8-CHAT-1 edit/versions, side/multi ask, code-run, folder export, avatar photo (before chats_routes so /chats/export-folder wins over /chats/{id})
+from .api_routes import ledger_routes  # noqa: F401 — P7-18 proof/egress ledgers, abstention, improvement
+from .api_routes import mcp_catalogue_routes  # noqa: F401 — P8-BIG-1 MCP catalogue
+from .api_routes import deferred_routes  # noqa: F401 — P8-GAP-2 notes/activity/CalDAV/telemetry
+# P3-45: importing the module registers the setup-preset endpoints
+# (GET /presets, POST /presets/{name}/preview|apply|undo).
+from .api_routes import setup_presets_routes  # noqa: F401
+# P3-32: importing the module registers the prompt-IDE endpoints
+# (/prompt-ide/runs, /prompt-ide/annotations, /prompt-ide/dataset,
+# /prompts/{id}/versions) on the shared router.
+from .api_routes import prompt_ide_routes  # noqa: F401
 from .api_routes import suggestions_routes  # noqa: F401 — SG-0733 proactive suggestions
+from .api_routes import selfbuild_routes  # noqa: F401 — P3-43 self-build rule
 from .api_routes import chat_share_routes  # noqa: F401
 from .api_routes.compare_routes import (  # noqa: F401
     arena_leaderboard,
@@ -201,9 +292,11 @@ from .api_routes.memory_routes import (  # noqa: F401
     search_memories,
 )
 from .api_routes.voice_routes import (  # noqa: F401
+    get_voice_engine,
     get_voice_status,
     get_voices,
     speech_to_text,
+    test_voice_engine,
     text_to_speech,
 )
 from .api_routes.image_routes import (  # noqa: F401
@@ -216,10 +309,25 @@ from .api_routes.image_routes import (  # noqa: F401
     upscale_image_endpoint,
     vary_image_endpoint,
 )
+from .api_routes.image_overlays_routes import (  # noqa: F401
+    get_image_overlays,
+    get_stepwise_session,
+    image_grid,
+    image_grid_png,
+    render_image_overlays,
+    save_image_overlays,
+    start_stepwise_session,
+    stepwise_turn,
+)
 from .api_routes.teams_routes import (  # noqa: F401
     get_teams,
     run_team_endpoint,
 )
+# Phase 3 P3-65: importing this module registers the team-pipeline
+# routes (staged pipeline, verdicts, goal artifacts, Lookout scan,
+# skill proposals) on the shared router.
+from .api_routes import team_pipeline_routes  # noqa: F401
+from .api_routes import team_mailbox_routes  # noqa: F401
 from .api_routes.learn_routes import (  # noqa: F401
     answer_feedback,
     create_lesson,
@@ -230,6 +338,7 @@ from .api_routes.analytics_routes import (  # noqa: F401
 from .api_routes.data_analysis_routes import (  # noqa: F401
     create_dataset,
     create_run,
+    create_run as data_analysis_create_run,
 )
 from .api_routes.document_capability_routes import (  # noqa: F401
     compare_document_pair,
@@ -267,6 +376,9 @@ from .api_routes.agents_routes import (  # noqa: F401
     run_custom_agent,
     update_agent,
 )
+# P3-13: importing this module registers the agent-template + team-roster
+# routes on the shared router.
+from .api_routes import agent_templates_routes  # noqa: F401
 from .api_routes.code_agent_routes import (  # noqa: F401
     chat_agent_run,
     code_agent_run,
@@ -274,6 +386,12 @@ from .api_routes.code_agent_routes import (  # noqa: F401
 # Batch 5: importing these modules registers their routes (engineering on
 # the shared router; skills v2 on the skills router) and pipeline tables.
 from .api_routes import engineering_routes  # noqa: F401
+# Phase 3 P3-15: learnings-as-files routes (learnings, decision check,
+# overrides) on the shared router.
+from .api_routes import learnings_routes  # noqa: F401
+# Phase 3 P3-12: the per-project spec workflow routes (specs, converge,
+# bug-fix, idea assessment) on the shared router.
+from .api_routes import spec_workflow_routes  # noqa: F401
 from .api_routes import skills_v2_routes  # noqa: F401
 # Batch 6: importing this module registers the LAN device routes on the
 # shared router (host) and the claim route on the public router, plus the
@@ -293,6 +411,9 @@ from .api_routes import memory_research_routes  # noqa: F401
 # the runtime endpoints (plan/contract/compact/steering/tray/sandbox/
 # flow/hive/drivers/eval) on the shared router.
 from .api_routes import agent_runtime_routes  # noqa: F401
+from .api_routes import ambient_routes  # noqa: F401 — P3-72 ambient mechanisms
+from .api_routes import evidence_routes  # noqa: F401 — P3-73 evidence mechanisms
+from .api_routes import review_routes  # noqa: F401 — P3-75 review mechanisms
 # Batch 11 (unified media + design): importing this module registers
 # the pipeline routes (true dub, chunked TTS, audiobook, diagram
 # validate/verify/export, design systems, node graph, overlay,
@@ -304,6 +425,10 @@ from .doctor import router as _doctor_router
 
 router.include_router(_doctor_router)
 from .api_routes.routing_routes import evaluate_routing  # noqa: F401
+from .api_routes import budget_routes  # noqa: F401 — P7-3 budgets + usage ledger
+from .api_routes import gateway_v1_routes  # noqa: F401 — P7-4 /v1 gateway + /gateway/info|aliases
+from .api_routes import declarative_ext_routes  # noqa: F401 — P8-EXT-1 declarative actions/filters
+from .api_routes import context_efficiency_routes  # noqa: F401 — P7-7 compression/cache/relay
 from .config import settings  # noqa: F401
 from .database import AsyncSessionLocal, get_db  # noqa: F401
 from .document import extract_text, truncate_preview  # noqa: F401

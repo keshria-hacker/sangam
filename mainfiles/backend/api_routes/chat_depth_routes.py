@@ -1,0 +1,412 @@
+"""api_routes/chat_depth_routes.py — Phase 7 P7-13 chat depth.
+
+  POST /chats/{id}/background-turns        start/queue a detached turn
+  GET  /chats/{id}/background-turns        list turns for a chat
+  GET  /background-turns/{id}              one turn (poll/resume)
+  POST /background-turns/{id}/steer        steer a queued/running turn
+  POST /background-turns/{id}/cancel       cancel queued/running turn
+  GET  /chats/{id}/tree                    fork tree (ancestors+descendants)
+  GET  /chats/{id}/context                 context breakdown
+  POST /chats/{id}/compact                 manual compaction
+  POST /chats/{id}/follow-up-suggestions   follow-up chips
+  GET  /tools/search?q=                    deferred tool search
+
+All owner-scoped: another account's chat/turn is a plain 404.
+"""
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+
+from fastapi import Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import llm
+from ..auth import get_current_user
+from ..chat_depth import (
+    MAX_QUEUED_PER_CHAT,
+    MAX_STEER_MESSAGES,
+    _collect_completion,
+    cancel_turn_task,
+    context_breakdown,
+    extractive_summary,
+    heuristic_followups,
+    parse_followups,
+    reconcile_background_turns,
+    schedule_pump,
+    search_tools,
+    turn_out,
+)
+from ..database import get_db
+from ..models import BackgroundTurn, Chat, Message
+from .common import router, visible_chat_scope
+
+
+async def _visible_chat(db: AsyncSession, chat_id: str, user_id: str) -> Chat:
+    chat = await db.scalar(select(Chat).where(
+        Chat.id == chat_id, visible_chat_scope(user_id)))
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    return chat
+
+
+async def _chat_messages(db: AsyncSession, chat_id: str) -> list[Message]:
+    return list(await db.scalars(
+        select(Message).where(Message.chat_id == chat_id)
+        .order_by(Message.created_at, Message.id)))
+
+
+# ------------------------------------------------------- background turns
+class BackgroundTurnIn(BaseModel):
+    content: str = Field(min_length=1, max_length=100_000)
+    model: str = Field(min_length=1, max_length=200)
+    use_tools: bool = False
+
+
+@router.post("/chats/{chat_id}/background-turns", status_code=202)
+async def create_background_turn(chat_id: str, payload: BackgroundTurnIn,
+                                 db: AsyncSession = Depends(get_db),
+                                 current_user=Depends(get_current_user)):
+    """Start (or queue behind the running turn) a detached reply.
+
+    The reply runs server-side even if the browser closes; it lands
+    in the chat and a notification announces it. Queueing a second
+    turn while one runs is the queued-follow-up path."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    if not payload.content.strip():
+        raise HTTPException(status_code=422, detail="Message is empty.")
+    if not llm._resolve_model(payload.model):
+        raise HTTPException(status_code=400, detail="Select an available model.")
+    await reconcile_background_turns(db, current_user.id)
+    active = list(await db.scalars(select(BackgroundTurn.id).where(
+        BackgroundTurn.chat_id == chat.id,
+        BackgroundTurn.status.in_(("queued", "running")))))
+    if len(active) >= MAX_QUEUED_PER_CHAT:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many background turns queued for this chat (max {MAX_QUEUED_PER_CHAT}).")
+    turn = BackgroundTurn(chat_id=chat.id, user_id=current_user.id,
+                          model=payload.model, content=payload.content.strip(),
+                          use_tools=payload.use_tools, status="queued")
+    db.add(turn)
+    await db.commit()
+    schedule_pump(chat.id)
+    return {**turn_out(turn), "queued_position": len(active)}
+
+
+@router.get("/chats/{chat_id}/background-turns")
+async def list_background_turns(chat_id: str, db: AsyncSession = Depends(get_db),
+                                current_user=Depends(get_current_user)):
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    await reconcile_background_turns(db, current_user.id)
+    rows = list(await db.scalars(
+        select(BackgroundTurn).where(
+            BackgroundTurn.chat_id == chat.id,
+            BackgroundTurn.user_id == current_user.id)
+        .order_by(BackgroundTurn.created_at.desc(), BackgroundTurn.id.desc())
+        .limit(50)))
+    return {"turns": [turn_out(t) for t in reversed(rows)]}
+
+
+async def _own_turn(db: AsyncSession, turn_id: str, user_id: str) -> BackgroundTurn:
+    turn = await db.scalar(select(BackgroundTurn).where(
+        BackgroundTurn.id == turn_id, BackgroundTurn.user_id == user_id))
+    if turn is None:
+        raise HTTPException(status_code=404, detail="Background turn not found")
+    return turn
+
+
+@router.get("/background-turns/{turn_id}")
+async def get_background_turn(turn_id: str, db: AsyncSession = Depends(get_db),
+                              current_user=Depends(get_current_user)):
+    await reconcile_background_turns(db, current_user.id)
+    return turn_out(await _own_turn(db, turn_id, current_user.id))
+
+
+class SteerIn(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/background-turns/{turn_id}/steer")
+async def steer_background_turn(turn_id: str, payload: SteerIn,
+                                db: AsyncSession = Depends(get_db),
+                                current_user=Depends(get_current_user)):
+    turn = await _own_turn(db, turn_id, current_user.id)
+    if turn.status not in ("queued", "running"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"This turn is {turn.status}; steering no longer applies. Queue a follow-up instead.")
+    try:
+        steer = json.loads(turn.steer_json or "[]")
+        if not isinstance(steer, list):
+            steer = []
+    except (ValueError, RecursionError):
+        steer = []
+    if len(steer) >= MAX_STEER_MESSAGES:
+        raise HTTPException(status_code=429, detail="Steering queue is full for this turn.")
+    steer.append(payload.message.strip())
+    turn.steer_json = json.dumps(steer)
+    await db.commit()
+    return {"id": turn.id, "status": turn.status, "pending_steer": steer}
+
+
+@router.post("/background-turns/{turn_id}/cancel")
+async def cancel_background_turn(turn_id: str, db: AsyncSession = Depends(get_db),
+                                 current_user=Depends(get_current_user)):
+    turn = await _own_turn(db, turn_id, current_user.id)
+    if turn.status == "queued":
+        turn.status = "cancelled"
+        turn.error = "Cancelled before it started."
+        turn.finished_at = datetime.now(UTC)
+        await db.commit()
+    elif turn.status == "running":
+        if not cancel_turn_task(turn.id):
+            await reconcile_background_turns(db, current_user.id)
+            turn = await _own_turn(db, turn_id, current_user.id)
+            if turn.status == "running":
+                raise HTTPException(status_code=409,
+                                    detail="This turn could not be cancelled.")
+    else:
+        raise HTTPException(status_code=409,
+                            detail=f"This turn is already {turn.status}.")
+    return turn_out(turn)
+
+
+# ------------------------------------------------------------- fork tree
+def _chat_node(chat: Chat, depth: int, current_id: str) -> dict:
+    return {
+        "id": chat.id,
+        "title": chat.title,
+        "model": chat.model,
+        "parent_chat_id": chat.parent_chat_id,
+        "forked_from_message_id": chat.forked_from_message_id,
+        "depth": depth,
+        "current": chat.id == current_id,
+        "updated_at": chat.updated_at.isoformat() if chat.updated_at else None,
+    }
+
+
+@router.get("/chats/{chat_id}/tree")
+async def chat_tree(chat_id: str, db: AsyncSession = Depends(get_db),
+                    current_user=Depends(get_current_user)):
+    """The fork tree around a chat: ancestors up to the root, then
+    every visible descendant. Cycle-safe, depth-capped, and only
+    chats the caller can see appear (a parent they cannot see ends
+    the ancestor walk honestly)."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    ancestors: list[Chat] = []
+    seen = {chat.id}
+    cursor = chat
+    while cursor.parent_chat_id and cursor.parent_chat_id not in seen \
+            and len(ancestors) < 50:
+        parent = await db.scalar(select(Chat).where(
+            Chat.id == cursor.parent_chat_id,
+            visible_chat_scope(current_user.id)))
+        if parent is None:
+            break
+        ancestors.append(parent)
+        seen.add(parent.id)
+        cursor = parent
+    root = ancestors[-1] if ancestors else chat
+    # Descendants of the root (breadth-first over visible chats).
+    nodes: dict[str, tuple[Chat, int]] = {root.id: (root, 0)}
+    frontier = [root.id]
+    for depth in range(1, 51):
+        if not frontier or len(nodes) >= 500:
+            break
+        children = list(await db.scalars(select(Chat).where(
+            Chat.parent_chat_id.in_(frontier),
+            visible_chat_scope(current_user.id))
+            .order_by(Chat.created_at, Chat.id)))
+        frontier = []
+        for child in children:
+            if child.id not in nodes:
+                nodes[child.id] = (child, depth)
+                frontier.append(child.id)
+    ordered = sorted(nodes.values(),
+                     key=lambda item: (item[1], item[0].created_at or datetime.min,
+                                       item[0].id))
+    return {
+        "root_id": root.id,
+        "current_id": chat.id,
+        "ancestors": [_chat_node(c, 0, chat.id) for c in reversed(ancestors)],
+        "nodes": [_chat_node(c, depth, chat.id) for c, depth in ordered],
+    }
+
+
+# ------------------------------------------------- context + compaction
+@router.get("/chats/{chat_id}/context")
+async def chat_context(chat_id: str, model: str | None = Query(default=None),
+                       db: AsyncSession = Depends(get_db),
+                       current_user=Depends(get_current_user)):
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    model_info = llm._resolve_model(model or chat.model or "")
+    return context_breakdown(chat, await _chat_messages(db, chat.id), model_info)
+
+
+class CompactIn(BaseModel):
+    model: str | None = Field(default=None, max_length=200)
+    keep_recent: int = Field(default=6, ge=0, le=50)
+    focus: str = Field(default="", max_length=500)
+
+
+@router.post("/chats/{chat_id}/compact")
+async def compact_chat(chat_id: str, payload: CompactIn,
+                       db: AsyncSession = Depends(get_db),
+                       current_user=Depends(get_current_user)):
+    """Manual compaction: summarise all but the most recent
+    ``keep_recent`` messages into the chat summary and mark the
+    compaction point. Future turns send summary + recent history
+    instead of the verbatim prefix. Nothing is deleted — the full
+    transcript stays readable; only the provider prompt shrinks."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    messages = await _chat_messages(db, chat.id)
+    if len(messages) <= payload.keep_recent:
+        raise HTTPException(
+            status_code=422,
+            detail="Nothing to compact yet — the conversation is already short.")
+    to_compact = messages[:len(messages) - payload.keep_recent] \
+        if payload.keep_recent else messages
+    # Re-compacting folds the previous summary in.
+    model_id = payload.model or chat.model or ""
+    summary: str | None = None
+    source = "extractive"
+    if model_id and llm._resolve_model(model_id):
+        convo = "\n".join(
+            f"{m.role.upper()}: {(m.content or '')[:2000]}" for m in to_compact)
+        prompt = (
+            "Summarise this conversation for continuing it later. Keep "
+            "decisions, facts, names, numbers, code/file references and "
+            "open questions; drop pleasantries. Be specific and compact."
+            + (f"\nFocus especially on: {payload.focus}" if payload.focus else "")
+            + (f"\n\nEarlier summary to fold in:\n{chat.summary}" if chat.summary else "")
+            + f"\n\nConversation:\n{convo[:60000]}")
+        try:
+            summary = await _collect_completion(
+                model_id, [{"role": "user", "content": prompt}], db,
+                current_user.id)
+            if summary:
+                source = "model"
+        except Exception:  # noqa: BLE001 — fall back honestly below
+            summary = None
+    if not summary:
+        summary = extractive_summary(to_compact, payload.focus)
+        if chat.summary:
+            summary = (chat.summary + "\n" + summary)[:8000]
+    before = context_breakdown(chat, messages, llm._resolve_model(model_id))
+    chat.summary = summary[:8000]
+    chat.summarized_at = datetime.now(UTC)
+    chat.compacted_through_message_id = to_compact[-1].id
+    await db.commit()
+    after = context_breakdown(chat, messages, llm._resolve_model(model_id))
+    return {
+        "compacted_messages": len(to_compact),
+        "kept_recent": len(messages) - len(to_compact),
+        "summary": chat.summary,
+        "summary_source": source,
+        "compacted_through_message_id": chat.compacted_through_message_id,
+        "estimated_sent_before": before["estimated_sent_tokens"],
+        "estimated_sent_after": after["estimated_sent_tokens"],
+    }
+
+
+# ------------------------------------------------------- follow-up chips
+class FollowUpsIn(BaseModel):
+    model: str | None = Field(default=None, max_length=200)
+    refresh: bool = False
+
+
+@router.post("/chats/{chat_id}/follow-up-suggestions")
+async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
+                                db: AsyncSession = Depends(get_db),
+                                current_user=Depends(get_current_user)):
+    """3-4 next-message chips for the last assistant reply. Cached on
+    the message (generation_json.followups) so reopening costs no
+    model call; ``refresh`` regenerates. No model → deterministic
+    heuristic chips, labelled by source either way."""
+    chat = await _visible_chat(db, chat_id, current_user.id)
+    messages = await _chat_messages(db, chat.id)
+    last_assistant = next((m for m in reversed(messages)
+                           if m.role == "assistant"), None)
+    if last_assistant is None:
+        return {"suggestions": [], "source": "none", "message_id": None}
+    generation: dict = {}
+    try:
+        parsed = json.loads(last_assistant.generation_json or "{}")
+        if isinstance(parsed, dict):
+            generation = parsed
+    except (ValueError, RecursionError):
+        generation = {}
+    cached = generation.get("followups")
+    if not payload.refresh and isinstance(cached, dict) \
+            and isinstance(cached.get("suggestions"), list) and cached["suggestions"]:
+        return {"suggestions": cached["suggestions"],
+                "source": cached.get("source", "model"),
+                "message_id": last_assistant.id, "cached": True}
+    last_user = next((m.content for m in reversed(messages)
+                      if m.role == "user"), "")
+    # P8-PREF-1: honour the follow-up toggle, system model, and the
+    # user's follow-up wording template.
+    _blob: dict = {}
+    try:
+        from ..models import UserPreference as _UP
+        _pref = await db.get(_UP, current_user.id)
+        _parsed = json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
+        _blob = _parsed if isinstance(_parsed, dict) else {}
+    except Exception:  # noqa: BLE001 — preferences never break chips
+        _blob = {}
+    if _blob.get("followUpAutoGeneration") is False and not payload.refresh:
+        return {"suggestions": [], "source": "disabled",
+                "message_id": last_assistant.id, "cached": False}
+    model_id = (str(_blob.get("systemModel") or "").strip()
+                or payload.model or chat.model or last_assistant.model or "")
+    suggestions: list[str] = []
+    source = "heuristic"
+    if model_id and llm._resolve_model(model_id):
+        _template = str(_blob.get("followUpPrompt") or "").strip()
+        prompt = (_template + "\n\n" if _template else "") + (
+            "Suggest 4 short follow-up messages the user might send next "
+            "in this conversation. Each under 12 words, specific to the "
+            "reply, varied (deeper, example, trade-offs, next step). "
+            "Reply with ONLY a JSON list of strings.\n\n"
+            f"User asked: {last_user[:1000]}\n\n"
+            f"Assistant replied: {(last_assistant.content or '')[:4000]}")
+        try:
+            text = await _collect_completion(
+                model_id, [{"role": "user", "content": prompt}], db,
+                current_user.id)
+            suggestions = parse_followups(text)
+            if suggestions:
+                source = "model"
+        except Exception:  # noqa: BLE001 — heuristic fallback below
+            suggestions = []
+    if not suggestions:
+        suggestions = heuristic_followups(last_user, last_assistant.content or "")
+    generation["followups"] = {"suggestions": suggestions, "source": source}
+    last_assistant.generation_json = json.dumps(generation)
+    await db.commit()
+    return {"suggestions": suggestions, "source": source,
+            "message_id": last_assistant.id, "cached": False}
+
+
+# ------------------------------------------------------ deferred tools
+@router.get("/tools/search")
+async def deferred_tool_search(q: str = Query(default="", max_length=200),
+                               limit: int = Query(default=8, ge=1, le=25),
+                               current_user=Depends(get_current_user)):
+    """Search the tool catalogue; only matched schemas are returned
+    (the deferred load). Empty query lists the catalogue names +
+    descriptions without parameter schemas."""
+    from ..tools.registry import registry
+
+    definitions = registry.get_enabled()
+    if not q.strip():
+        return {"tools": [{"name": d.name, "description": d.description,
+                           "read_only": bool(d.read_only)}
+                          for d in sorted(definitions, key=lambda d: d.name)],
+                "total": len(definitions), "loaded": 0}
+    matches = search_tools(q, definitions, limit=limit)
+    return {"tools": matches, "total": len(definitions),
+            "loaded": len(matches)}

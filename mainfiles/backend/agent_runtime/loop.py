@@ -32,12 +32,10 @@ the turn contract imports
 """
 from __future__ import annotations
 
-import re
 import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
 
 
 # ---------------------------------------------------------------- steering
@@ -56,6 +54,8 @@ class SteeringQueue:
         if not text:
             raise ValueError("steering message must not be empty")
         with self._lock:
+            if len(self._messages) >= 100:  # P5-C: bounded queue
+                raise ValueError("steering queue is full (100 messages)")
             self._messages.append(text)
             return {"queued": len(self._messages), "message": text}
 
@@ -127,13 +127,31 @@ def plan_tool_calls(calls: list[dict | PlannedCall]) -> list[list[PlannedCall]]:
     for raw in calls or []:
         if isinstance(raw, PlannedCall):
             call = raw
-        else:
+        elif isinstance(raw, dict):
+            # P20-AUTO-AGENT: reads as one id string is one dependency,
+            # not one per character; malformed shapes refuse plainly.
+            raw_reads = raw.get("reads")
+            if raw_reads is None:
+                reads = []
+            elif isinstance(raw_reads, str):
+                reads = [raw_reads]
+            elif isinstance(raw_reads, (list, tuple)):
+                reads = [str(r) for r in raw_reads]
+            else:
+                raise ValueError(  # noqa: TRY004 — planner refusal type
+                    "tool call reads must be a list of call ids")
+            raw_args = raw.get("args") or {}
+            if not isinstance(raw_args, dict):
+                raise ValueError("tool call args must be an object")
             call = PlannedCall(
                 id=str(raw.get("id", "")),
                 name=str(raw.get("name", "")),
-                args=dict(raw.get("args") or {}),
-                reads=[str(r) for r in (raw.get("reads") or [])],
+                args=dict(raw_args),
+                reads=reads,
             )
+        else:
+            raise ValueError(  # noqa: TRY004 — planner refusal type
+                "tool calls must be objects with id, name and args")
         if not call.id:
             raise ValueError("tool call without an id cannot be planned")
         if call.id in seen:
@@ -180,11 +198,42 @@ def independent_calls(calls: list[dict | PlannedCall],
     blocked. Used by the async approval channel: the run continues with
     exactly these calls while a risky call waits in the tray.
     """
-    planned = [c if isinstance(c, PlannedCall) else PlannedCall(
-        id=str(c.get("id", "")), name=str(c.get("name", "")),
-        args=dict(c.get("args") or {}),
-        reads=[str(r) for r in (c.get("reads") or [])]) for c in (calls or [])]
+    # P20-AUTO-AGENT: same weak-shape normalisation as the planner;
+    # a malformed entry is treated as blocked, never crashes the run
+    # and never proceeds while its dependencies are unknown.
+    planned = []
+    for c in calls or []:
+        if isinstance(c, PlannedCall):
+            # Same weak-shape normalisation for a directly-built call:
+            # reads as one string is one dependency, anything else
+            # unusable is blocked, never iterated per character.
+            raw = c.reads
+            if raw is None:
+                reads = []
+            elif isinstance(raw, str):
+                reads = [raw]
+            elif isinstance(raw, (list, tuple)):
+                reads = [str(r) for r in raw]
+            else:
+                reads = ["\0blocked"]
+            planned.append(PlannedCall(
+                id=str(c.id or ""), name=str(c.name or ""),
+                args=dict(c.args) if isinstance(c.args, dict) else {},
+                reads=reads))
+        elif isinstance(c, dict):
+            raw_reads = c.get("reads")
+            reads = [raw_reads] if isinstance(raw_reads, str) else \
+                [str(r) for r in raw_reads] \
+                if isinstance(raw_reads, (list, tuple)) else []
+            raw_args = c.get("args") or {}
+            planned.append(PlannedCall(
+                id=str(c.get("id", "")), name=str(c.get("name", "")),
+                args=dict(raw_args) if isinstance(raw_args, dict) else {},
+                reads=reads))
+        else:
+            planned.append(PlannedCall(id="", name="", reads=["\0blocked"]))
     blocked = set(blocked_ids or set())
+    blocked |= _unsatisfiable_ids(planned, blocked)
     # Transitive: a call reading a blocked call is itself blocked.
     changed = True
     while changed:
@@ -194,6 +243,39 @@ def independent_calls(calls: list[dict | PlannedCall],
                 blocked.add(call.id)
                 changed = True
     return [c for c in planned if c.id not in blocked]
+
+
+def _unsatisfiable_ids(planned: list[PlannedCall],
+                       blocked: set[str]) -> set[str]:
+    """Ids whose declared dependency can never be satisfied.
+
+    P21-AUTO-AGENT: unknown id, self-read, or a dependency cycle is
+    blocked, not independent — proceeding would run a call whose
+    declared input cannot arrive (the planner refuses these shapes
+    outright; the approval-wait path must be at least as careful).
+    Cycle members are found by pruning calls whose dependencies are
+    all satisfiable; whatever remains is in or downstream of a cycle
+    (or downstream of an already-blocked call).
+    """
+    known_ids = {c.id for c in planned if c.id}
+    bad = {c.id for c in planned
+           if not c.id or any(d not in known_ids or d == c.id
+                              for d in c.reads)}
+    satisfiable: set[str] = set()
+    remaining = [c for c in planned
+                 if c.id not in blocked and c.id not in bad]
+    progressed = True
+    while progressed:
+        progressed = False
+        still = []
+        for call in remaining:
+            if all(d in satisfiable for d in call.reads):
+                satisfiable.add(call.id)
+                progressed = True
+            else:
+                still.append(call)
+        remaining = still
+    return bad | {c.id for c in remaining}
 
 
 # ------------------------------------------------------------ turn contract
@@ -320,25 +402,46 @@ class BranchStore:
     session persistence stays with the existing Runs centre.
     """
 
+    MAX_BRANCHES = 256  # P5-C: bounded in-memory store, oldest evicted
+
     def __init__(self) -> None:
         self._branches: dict[str, CompactionSummary] = {}
+        self._owners: dict[str, str | None] = {}
 
-    def save(self, summary: CompactionSummary) -> CompactionSummary:
+    def _evict(self) -> None:
+        while len(self._branches) > self.MAX_BRANCHES:
+            oldest = next(iter(self._branches))
+            del self._branches[oldest]
+            self._owners.pop(oldest, None)
+
+    def save(self, summary: CompactionSummary,
+             owner_id: str | None = None) -> CompactionSummary:
         self._branches[summary.branch_id] = summary
+        self._owners[summary.branch_id] = owner_id
+        self._evict()
         return summary
 
     def get(self, branch_id: str) -> CompactionSummary | None:
         return self._branches.get(branch_id)
 
-    def list_branches(self) -> list[dict]:
-        return [b.to_dict() for b in self._branches.values()]
+    def list_branches(self, owner_id: str | None = None,
+                      *, filter_owner: bool = False) -> list[dict]:
+        """Branches, optionally only ``owner_id``'s (P5-C: the API
+        always filters, so one account never lists another's
+        compaction summaries)."""
+        return [b.to_dict() for bid, b in self._branches.items()
+                if not filter_owner or self._owners.get(bid) == owner_id]
 
-    def resume(self, branch_id: str, new_messages: list[dict] | None = None,
+    def resume(self, branch_id: str, new_messages: list[dict] | None = None,  # noqa: PLR0913
                read_files: list[str] | None = None,
-               modified_files: list[str] | None = None) -> CompactionSummary:
-        """Resume a branch: compact new messages as its child branch."""
+               modified_files: list[str] | None = None,
+               owner_id: str | None = None, 
+               *, filter_owner: bool = False) -> CompactionSummary:
+        """Resume a branch: compact new messages as its child branch.
+        With ``filter_owner``, another account's branch is unknown."""
         parent = self._branches.get(branch_id)
-        if parent is None:
+        if parent is None or (filter_owner
+                              and self._owners.get(branch_id) != owner_id):
             raise ValueError(f"unknown branch: {branch_id!r}")
         merged_read = list(parent.read_files) + list(read_files or [])
         merged_mod = list(parent.modified_files) + list(modified_files or [])
@@ -347,4 +450,6 @@ class BranchStore:
         child.summary = (f"Resumed from branch {branch_id}.\n"
                          f"Parent summary:\n{parent.summary}\n---\n{child.summary}")
         self._branches[child.branch_id] = child
+        self._owners[child.branch_id] = self._owners.get(branch_id)
+        self._evict()
         return child

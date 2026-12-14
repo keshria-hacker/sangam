@@ -115,7 +115,19 @@ def _generated_artifact_payload(item: dict) -> ArtifactIn:
     elif kind in ("markdown", "doc", "text") or mime in ("text/markdown", "text/plain"):
         kind = "code" if kind == "code" else "doc"
     # SG-0376: generated React artifacts open in Documents like the other types.
-    if kind not in ("doc", "diagram", "code", "design", "react"):
+    # P3-23: generated figure artifacts (fenced ```figure blocks) do too —
+    # and the figure self-audit runs here as well, because this save path
+    # bypasses POST /api/artifacts: an invalid figure cannot be saved
+    # from a reply either.
+    if kind == "figure":
+        from ..document_capability import DocumentCapabilityError
+        from ..isometric_figures import validate_figure_content
+
+        try:
+            validate_figure_content(content)
+        except DocumentCapabilityError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if kind not in ("doc", "diagram", "code", "design", "react", "figure"):
         raise HTTPException(status_code=422, detail="This generated artifact type cannot open in Documents.")
     if kind != "code" or not isinstance(language, str) or not re.fullmatch(r"[a-zA-Z0-9_+.-]{1,32}", language):
         language = None
@@ -233,6 +245,31 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
             raise HTTPException(status_code=409, detail="Restore this project before starting a conversation.")
         model_id = model_id or project.default_model
 
+    # P8-PREF-1 defaults inheritance: chat choice > folder default >
+    # your default > instance default (DEFAULT_MODEL). Folder also
+    # supplies instructions when the chat has none of its own.
+    group_name = body.get("group_name")
+    group_name = group_name.strip()[:80] if isinstance(group_name, str) and group_name.strip() else None
+    folder_instructions = None
+    try:
+        import json as _json
+        import os as _os
+
+        from ..models import UserPreference as _UP
+        from ..personalization import parse_folder_defaults, resolve_chat_defaults
+        _pref = await db.get(_UP, current_user.id)
+        _blob = _json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
+        _blob = _blob if isinstance(_blob, dict) else {}
+        _folder = parse_folder_defaults(_blob.get("folderDefaults")).get(group_name or "")
+        _resolved = resolve_chat_defaults(
+            requested_model=model_id if isinstance(model_id, str) else None,
+            folder=_folder,
+            user_default=str(_blob.get("defaultModel") or ""),
+            instance_default=_os.environ.get("SANGAM_DEFAULT_MODEL", ""))
+        model_id = _resolved["model"] or model_id
+        folder_instructions = _resolved["instructions"] or None
+    except Exception:  # noqa: BLE001 — defaults never break creation
+        pass
     if not isinstance(model_id, str) or not model_id:
         raise HTTPException(status_code=400, detail="Model is required")
 
@@ -244,7 +281,8 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
         db, current_user.id, request
     )
     chat = Chat(title=title[:60], model=model_id, project_id=project_id,
-                owner_id=current_user.id, use_saved_memory=use_saved_memory)
+                owner_id=current_user.id, use_saved_memory=use_saved_memory,
+                group_name=group_name, instructions=folder_instructions)
     db.add(chat)
     await db.flush()
     await db.commit()
@@ -335,6 +373,7 @@ async def list_chats(
             archived_at=chat.archived_at,
             group_name=chat.group_name,
             project_id=chat.project_id,
+            locked=bool(getattr(chat, "locked", False)),
             created_at=chat.created_at,
             updated_at=chat.updated_at,
         )
@@ -373,20 +412,160 @@ def _transcript_date(value: datetime) -> datetime:
         raise HTTPException(status_code=422, detail="Use valid dates in the conversation transcript.") from exc
 
 
+async def _read_import_body(request: Request) -> bytes:
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_PROJECT_SNAPSHOT_BYTES:
+            raise HTTPException(status_code=413, detail="Conversation file exceeds 32 MiB.")
+        data.extend(chunk)
+    return bytes(data)
+
+
+def _parse_import_file(data: bytes):
+    """Return ("sangam", transcript) or ("foreign", ForeignImport).
+
+    P7-1: a Sangam transcript keeps its exact previous validation and
+    error; anything else is tried as a foreign export (ChatGPT /
+    Claude conversations.json, Gemini Takeout MyActivity) and fails
+    with that parser's honest message when unsupported.
+    """
+    try:
+        return "sangam", _ChatTranscript.model_validate_json(data)
+    except ValidationError:
+        pass
+    from ..foreign_chat_import import ForeignImportError, parse_foreign_export
+
+    try:
+        return "foreign", parse_foreign_export(data)
+    except ForeignImportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+async def _existing_import_fingerprints(db: AsyncSession, user_id: str, fingerprints) -> set:
+    wanted = [fp for fp in fingerprints if fp]
+    if not wanted:
+        return set()
+    rows = await db.scalars(select(Chat.import_fingerprint).where(
+        Chat.owner_id == user_id, Chat.import_fingerprint.in_(wanted)))
+    return set(rows)
+
+
+@router.post("/chats/import/preview")
+async def preview_chat_import(
+    request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
+):
+    """Count what an import file holds, without writing anything (P7-1)."""
+    kind, parsed = _parse_import_file(await _read_import_body(request))
+    if kind == "sangam":
+        return {
+            "format": "sangam", "label": "Sangam conversation",
+            "conversation_count": 1, "message_count": len(parsed.messages),
+            "duplicate_count": 0, "skipped_empty": 0,
+            "titles": [parsed.conversation.title or "Imported conversation"],
+        }
+    fingerprints = [c.fingerprint for c in parsed.conversations]
+    existing = await _existing_import_fingerprints(db, current_user.id, fingerprints)
+    seen: set = set()
+    duplicates = 0
+    for fp in fingerprints:
+        if fp in existing or fp in seen:
+            duplicates += 1
+        seen.add(fp)
+    stamps = [c.created_at for c in parsed.conversations if c.created_at]
+    return {
+        "format": parsed.format, "label": parsed.label,
+        "conversation_count": len(parsed.conversations),
+        "message_count": parsed.message_count,
+        "duplicate_count": duplicates,
+        "skipped_empty": parsed.skipped_empty,
+        "skipped_parts": parsed.skipped_parts,
+        "truncated_messages": parsed.truncated_messages,
+        "titles": [c.title for c in parsed.conversations[:20]],
+        "earliest": min(stamps).isoformat() if stamps else None,
+        "latest": max(stamps).isoformat() if stamps else None,
+    }
+
+
+async def _import_foreign(db, request, current_user, parsed) -> dict:
+    """Import foreign conversations as caller-owned chats (P7-1).
+
+    Deduplication: a conversation whose content fingerprint the caller
+    already imported (or that repeats inside this file) is skipped and
+    counted, never duplicated. Timestamps are preserved; messages
+    without one inherit the previous message's stamp so ordering is
+    stable. Imported chats do not use saved memory by default beyond
+    the account's new-chat preference, exactly like a restored
+    Sangam transcript.
+    """
+    from ..security_guardrails import audit_row
+
+    fingerprints = [c.fingerprint for c in parsed.conversations]
+    existing = await _existing_import_fingerprints(db, current_user.id, fingerprints)
+    use_saved_memory = await new_chat_uses_saved_memory(db, current_user.id, request)
+    now = datetime.now(UTC).replace(tzinfo=None)
+    seen: set = set()
+    imported: list[dict] = []
+    duplicates = 0
+    total_messages = 0
+    for conversation, fingerprint in zip(parsed.conversations, fingerprints, strict=True):
+        if fingerprint in existing or fingerprint in seen:
+            duplicates += 1
+            continue
+        seen.add(fingerprint)
+        created_at = conversation.created_at or now
+        updated_at = conversation.updated_at or created_at
+        chat = Chat(
+            title=conversation.title, owner_id=current_user.id,
+            model=conversation.model, created_at=created_at,
+            updated_at=max(updated_at, created_at),
+            use_saved_memory=use_saved_memory,
+            import_source=parsed.format, import_fingerprint=fingerprint,
+        )
+        db.add(chat)
+        await db.flush()
+        previous = created_at
+        rows = []
+        for message in conversation.messages:
+            stamp = message.created_at or previous
+            if stamp < previous:
+                stamp = previous
+            previous = stamp
+            rows.append({"chat_id": chat.id, "role": message.role,
+                         "content": message.content, "model": message.model,
+                         "created_at": stamp})
+        for offset in range(0, len(rows), 500):
+            await db.execute(Message.__table__.insert(), rows[offset:offset + 500])
+        total_messages += len(rows)
+        imported.append({"id": chat.id, "title": chat.title,
+                         "model": chat.model, "message_count": len(rows)})
+    if imported:
+        db.add(audit_row(
+            run_id=imported[0]["id"], user_id=current_user.id, action="chat.import.foreign",
+            summary=(f"{len(imported)} conversation(s) imported by {current_user.id} "
+                     f"from a {parsed.label}; {duplicates} duplicate(s) skipped."),
+        ))
+    await db.commit()
+    first = imported[0] if imported else {"id": None, "title": None, "model": ""}
+    return {
+        "id": first["id"], "title": first["title"], "model": first["model"],
+        "format": parsed.format, "label": parsed.label,
+        "imported_count": len(imported), "duplicate_count": duplicates,
+        "skipped_empty": parsed.skipped_empty,
+        "skipped_parts": parsed.skipped_parts,
+        "truncated_messages": parsed.truncated_messages,
+        "message_count": total_messages, "chats": imported,
+    }
+
+
 @router.post("/chats/import", status_code=201)
 async def import_chat_transcript(
     request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
 ):
-    """Restore the transcript as a new account-owned conversation."""
-    data = bytearray()
-    async for chunk in request.stream():
-        if len(data) + len(chunk) > MAX_PROJECT_SNAPSHOT_BYTES:
-            raise HTTPException(status_code=413, detail="Conversation JSON exceeds 32 MiB.")
-        data.extend(chunk)
-    try:
-        transcript = _ChatTranscript.model_validate_json(data)
-    except ValidationError as exc:
-        raise HTTPException(status_code=422, detail="Choose a version 1 Sangam conversation JSON file.") from exc
+    """Restore a Sangam transcript, or import a foreign chat export (P7-1)."""
+    kind, parsed = _parse_import_file(await _read_import_body(request))
+    if kind == "foreign":
+        return await _import_foreign(db, request, current_user, parsed)
+    transcript = parsed
 
     source = transcript.conversation
     now = datetime.now(UTC).replace(tzinfo=None)
@@ -449,7 +628,11 @@ async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str
     rows = await db.stream(select(
         Message.id, Message.role, Message.content, Message.model, Message.created_at,
         Message.file_ids, Message.media_json,
-    ).where(Message.chat_id == chat.id).order_by(Message.created_at).execution_options(yield_per=200))
+    # Same-timestamp messages keep insertion order (rowid): the P13-PERF
+    # covering index (chat_id, created_at, id) would otherwise return
+    # them in random-id order and scramble imported transcripts.
+    ).where(Message.chat_id == chat.id).order_by(
+        Message.created_at, text("rowid")).execution_options(yield_per=200))
 
     async def body():
         chunk = bytearray((json.dumps(metadata, ensure_ascii=False)[:-1] + ',"messages":[').encode("utf-8"))
@@ -479,11 +662,12 @@ async def export_chat(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Export a visible conversation as Markdown or portable transcript JSON."""
+    """Export a visible conversation as Markdown, plain text, PDF or
+    portable transcript JSON (P8-CHAT-1 added txt/pdf)."""
     from fastapi.responses import PlainTextResponse
 
-    if format not in ("markdown", "md", "json"):
-        raise HTTPException(status_code=400, detail="Unsupported format. Choose Markdown or JSON.")
+    if format not in ("markdown", "md", "json", "txt", "text", "pdf"):
+        raise HTTPException(status_code=400, detail="Unsupported format. Choose Markdown, text, PDF or JSON.")
     query = select(Chat).where(*_chat_scope(chat_id, current_user.id))
     if format != "json":
         query = query.options(selectinload(Chat.messages))
@@ -516,7 +700,7 @@ async def export_chat(
             ))
             await audit_db.commit()
 
-    extension = "json" if format == "json" else "md"
+    extension = {"json": "json", "txt": "txt", "text": "txt", "pdf": "pdf"}.get(format, "md")
     safe_title = "".join(c if c.isalnum() or c in ("-", "_") else "-" for c in (chat.title or "chat"))[:60]
     ascii_title = safe_title.encode("ascii", errors="ignore").decode("ascii").strip("-_") or "sangam-chat"
     filename = quote(f"{safe_title}.{extension}", safe="")
@@ -525,6 +709,18 @@ async def export_chat(
     if format == "json":
         return await _json_chat_export(chat, db, headers, provenance=provenance)
 
+    if format in ("txt", "text", "pdf"):
+        from ..chat_perfection import render_chat_pdf, render_chat_text
+        pairs = [(msg.role, msg.content or "") for msg in
+                 sorted(chat.messages, key=lambda m: m.created_at or datetime.min)
+                 if msg.role in ("user", "assistant")]
+        created_iso = chat.created_at.isoformat() if chat.created_at else ""
+        if format == "pdf":
+            return Response(render_chat_pdf(chat.title, chat.model, created_iso, pairs),
+                            media_type="application/pdf", headers=headers)
+        return PlainTextResponse(
+            render_chat_text(chat.title, chat.model, created_iso, pairs),
+            media_type="text/plain", headers=headers)
     lines = [f"# {chat.title or 'Chat'}", ""]
     created = chat.created_at.isoformat() if chat.created_at else ""
     lines.append(f"_Exported from Sangam · model: {chat.model or '—'} · {created}_")
@@ -579,6 +775,9 @@ async def branch_chat(
     branch = Chat(title=f"Branch · {title[:60]}", model=payload.model,
                   instructions=source.instructions, group_name=source.group_name, project_id=source.project_id,
                   owner_id=current_user.id,
+                  # P7-13: record the fork tree link + fork point.
+                  parent_chat_id=source.id,
+                  forked_from_message_id=source_message.id,
                   use_saved_memory=source.use_saved_memory,
                   archive_retention_days=source.archive_retention_days,
                   created_at=now, updated_at=now)
@@ -634,6 +833,8 @@ async def branch_chat(
     await db.commit()
     return {
         "id": branch.id,
+        "parent_chat_id": source.id,
+        "forked_from_message_id": source_message.id,
         "file_ids": source_message.file_ids.split(",") if content is not None and source_message.file_ids else [],
     }
 
@@ -860,6 +1061,10 @@ async def get_chat(
         archived_at=chat.archived_at,
         group_name=chat.group_name,
         project_id=chat.project_id,
+        parent_chat_id=chat.parent_chat_id,
+        forked_from_message_id=chat.forked_from_message_id,
+        compacted_through_message_id=chat.compacted_through_message_id,
+        locked=bool(getattr(chat, "locked", False)),
         project_allows_model_tools=project.allow_model_tools if project else True,
         project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
         project_context_revision=project_context_revision(project),
@@ -1251,8 +1456,8 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
     # hide the only pointer to the claim-then-delete path.
     # Refusals write nothing.
     from ..chat_ownership import effective_chat_owner
+    from ..models import NotebookSource
     from ..security_guardrails import audit_row
-    from .notebooks_routes import NotebookSource
 
     record = await db.get(Chat, chat_id)
     if record is None:

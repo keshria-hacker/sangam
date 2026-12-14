@@ -1,0 +1,480 @@
+"""
+api_routes/ambient_routes.py — Phase F P3-72 ambient mechanisms (#53).
+
+* Approval strip feed + Always + inline multi-choice answers
+  (``/approvals/strip``, ``/approvals/{id}/always``,
+  ``/approvals/questions``, ``/approvals/{id}/answer``) over the
+  existing durable inbox + tray + ToolPermission store.
+* Nine repo-agent templates (``/repo-agent-templates``) and Monday
+  routine templates (``/routine-templates``), created disabled.
+* Insights: repeated-task miner, memory-effectiveness ranking,
+  weekly recap (``/insights/...``) — read-only, proposals only.
+* Team lead report (``/teams/pipeline/{run_id}/lead-report``).
+* Dictation stats math (``/voice/dictation-stats``, counters stay
+  on-device) and honest plan usage (``/plan-usage``).
+
+Sangam-native; no external product names in the API.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
+
+from backend.agent_runtime.approval import CHANNEL
+from backend.agent_templates import (
+    get_repo_template,
+    instantiate_template,
+    list_repo_templates,
+    template_to_dict,
+)
+from backend.ambient_ops import (
+    QUESTION_TOOL,
+    ROUTINE_TEMPLATES,
+    answers_instruction,
+    dictation_stats,
+    get_routine_template,
+    lead_report,
+    memory_effectiveness,
+    mine_repeated_tasks,
+    plan_usage,
+    validate_answers,
+    validate_questions,
+    weekly_recap,
+)
+from backend.api_routes.common import router
+from backend.auth import get_current_user
+from backend.automations import parse_schedule
+from backend.database import get_db
+from backend.hooks import AgentApproval, transition_approval_row
+from backend.models import AgentRun, Automation, Chat, Message, ToolPermission
+from backend.permission_policy import PERMISSION_MATRIX
+from backend.run_events import publish_run_event
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+
+def _approval_out(row: AgentApproval, run_title: str = "") -> dict:
+    try:
+        summary = json.loads(row.args_json or "{}")
+    except (ValueError, TypeError):
+        summary = {}
+    if not isinstance(summary, dict):
+        summary = {}
+    return {
+        "id": row.id, "run_id": row.run_id, "run_title": run_title,
+        "tool": row.tool, "status": row.status, "source": "inbox",
+        "summary": summary,
+        "questions": summary.get("questions") if row.tool == QUESTION_TOOL
+        else None,
+        "can_always": row.tool in PERMISSION_MATRIX,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+async def _owned_pending(db: AsyncSession, user_id: str) -> list[AgentApproval]:
+    return list((await db.execute(
+        select(AgentApproval).where(
+            AgentApproval.status == "pending",
+            AgentApproval.run_id.is_not(None),
+            AgentApproval.run_id.in_(
+                select(AgentRun.id).where(AgentRun.user_id == user_id)),
+        ).order_by(desc(AgentApproval.created_at))
+    )).scalars().all())
+
+
+def _publish_approvals_changed(user_id: str, approval_id: str) -> None:
+    """P3-76: push strip refresh to the owner's live subscribers."""
+    with suppress(Exception):  # fan-out never breaks a decision
+        publish_run_event(user_id, "approvals_changed", approval_id=approval_id)
+
+
+@router.get("/approvals/strip")
+async def approval_strip(db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """The always-on strip feed: durable inbox + tray, pending only.
+
+    The frontend subscribes to the live event stream (P3-76) and
+    refreshes on push; the 5s poll remains as fallback.
+    """
+    rows = await _owned_pending(db, user.id)
+    titles: dict[str, str] = {}
+    if rows:
+        runs = (await db.execute(
+            select(AgentRun).where(AgentRun.id.in_(
+                {r.run_id for r in rows if r.run_id}))
+        )).scalars().all()
+        titles = {r.id: r.title for r in runs}
+    items = [_approval_out(r, titles.get(r.run_id or "", "")) for r in rows]
+    for tray_item in CHANNEL.pending(owner_id=user.id, filter_owner=True):
+        entry = tray_item.to_dict()
+        entry.update({"source": "tray", "run_title": "", "summary": {},
+                      "questions": None,
+                      "can_always": tray_item.tool in PERMISSION_MATRIX})
+        items.append(entry)
+    return {"pending": items, "count": len(items)}
+
+
+async def _owned_approval(db: AsyncSession, approval_id: str,
+                          user_id: str) -> AgentApproval:
+    row = await db.get(AgentApproval, approval_id)
+    if not row or not row.run_id:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    run = await db.get(AgentRun, row.run_id)
+    if not run or run.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    if row.status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Approval already {row.status}; decisions apply once")
+    return row
+
+
+@router.post("/approvals/{approval_id}/always")
+async def approve_always(approval_id: str,
+                         db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """Allow this call and always allow the tool from now on.
+
+    Writes the existing ToolPermission store (revoke = PUT
+    /permissions/tools/{tool} with choice "ask"). Stage gates and
+    questions are refused: "always" must never blanket-approve a
+    human gate. The blacklist still wins over a stored allow.
+    """
+    from backend.code_agent import resolve_approval  # noqa: PLC0415 — lazy: avoids import cycle via code_agent
+
+    row = await _owned_approval(db, approval_id, user.id)
+    if row.tool not in PERMISSION_MATRIX:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Always-allow is not available for {row.tool!r}; "
+                   "decide this one on its own.")
+    # P21-AUTO-AGENT: claim the durable row before waking the run
+    # (exactly-once); a lost race is a 409, not a silent overwrite.
+    if not await transition_approval_row(
+            db, approval_id, "approved",
+            "approved (always allow this tool)"):
+        raise HTTPException(
+            status_code=409,
+            detail="Approval already decided; decisions apply once")
+    live = resolve_approval(approval_id, True, owner_id=user.id)
+    perm = (await db.execute(
+        select(ToolPermission).where(
+            ToolPermission.user_id == user.id,
+            ToolPermission.tool == row.tool)
+    )).scalars().first()
+    if perm is None:
+        perm = ToolPermission(
+            id=f"tperm-{uuid.uuid4().hex[:12]}", user_id=user.id,
+            tool=row.tool, choice="allow_always")
+        db.add(perm)
+    else:
+        perm.choice = "allow_always"
+        perm.updated_at = datetime.now(UTC)
+    await db.commit()
+    _publish_approvals_changed(user.id, approval_id)
+    return {"ok": True, "id": approval_id, "status": "approved",
+            "tool": row.tool, "choice": "allow_always",
+            "live_run_woken": live}
+
+
+class QuestionsIn(BaseModel):
+    run_id: str = Field(min_length=1, max_length=64)
+    questions: list[dict] = Field(max_length=4)
+
+
+@router.post("/approvals/questions", status_code=201)
+async def ask_questions(payload: QuestionsIn,
+                        db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """Park up to 4 multi-choice questions on an owned run.
+
+    The strip renders the choices inline; the answer resumes the
+    waiting run through the existing edited-instruction channel.
+    """
+    run = await db.get(AgentRun, payload.run_id)
+    if not run or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    questions, errors = validate_questions(payload.questions)
+    if errors or questions is None:
+        raise HTTPException(status_code=422, detail="; ".join(errors))
+    approval_id = f"ask-{uuid.uuid4().hex[:12]}"
+    db.add(AgentApproval(
+        id=approval_id, run_id=payload.run_id, tool=QUESTION_TOOL,
+        args_json=json.dumps({"questions": questions}), status="pending"))
+    await db.commit()
+    _publish_approvals_changed(user.id, approval_id)
+    return {"id": approval_id, "run_id": payload.run_id,
+            "questions": questions, "status": "pending"}
+
+
+class AnswerIn(BaseModel):
+    answers: dict[str, list[str]]
+
+
+@router.post("/approvals/{approval_id}/answer")
+async def answer_questions(approval_id: str, payload: AnswerIn,
+                           db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """Answer a parked question set exactly once."""
+    from backend.code_agent import resolve_approval  # noqa: PLC0415 — lazy: avoids import cycle via code_agent
+
+    row = await _owned_approval(db, approval_id, user.id)
+    if row.tool != QUESTION_TOOL:
+        raise HTTPException(status_code=422,
+                            detail="This approval is not a question set")
+    try:
+        questions = json.loads(row.args_json or "{}").get("questions") or []
+    except (ValueError, TypeError):
+        questions = []
+    answers, errors = validate_answers(questions, payload.answers)
+    if errors or answers is None:
+        raise HTTPException(status_code=422, detail="; ".join(errors))
+    instruction = answers_instruction(questions, answers)
+    if not await transition_approval_row(
+            db, approval_id, "approved",
+            json.dumps({"answers": answers})[:2000]):
+        raise HTTPException(
+            status_code=409,
+            detail="Approval already decided; decisions apply once")
+    live = resolve_approval(approval_id, True, owner_id=user.id,
+                            edited_instruction=instruction)
+    _publish_approvals_changed(user.id, approval_id)
+    return {"ok": True, "id": approval_id, "status": "approved",
+            "answers": answers, "live_run_woken": live}
+
+
+# ------------------------------------------------------- repo templates
+
+@router.get("/repo-agent-templates")
+async def list_repo_agent_templates(user=Depends(get_current_user)):
+    """Nine ready-made repository workers; output waits for your click."""
+    return [template_to_dict(t) for t in list_repo_templates()]
+
+
+@router.post("/repo-agent-templates/{slug}/instantiate")
+async def instantiate_repo_template(slug: str,
+                                    db: AsyncSession = Depends(get_db),
+                                    user=Depends(get_current_user)):
+    template = get_repo_template(slug)
+    if template is None:
+        raise HTTPException(status_code=404, detail="Template not found")
+    agent, created = await instantiate_template(db, user.id, template)
+    return {"agent": agent, "created": created,
+            "template_slug": template.slug,
+            "output_waits_for_click": template.output_waits_for_click}
+
+
+# ------------------------------------------------------- routine templates
+
+@router.get("/routine-templates")
+async def list_routine_templates(user=Depends(get_current_user)):
+    return [dict(t) for t in ROUTINE_TEMPLATES]
+
+
+@router.post("/routine-templates/{slug}/instantiate", status_code=201)
+async def instantiate_routine_template(slug: str,
+                                       db: AsyncSession = Depends(get_db),
+                                       user=Depends(get_current_user)):
+    """Create the Monday routine DISABLED — nothing runs until the
+    user enables it in Automations."""
+    template = get_routine_template(slug)
+    if template is None:
+        raise HTTPException(status_code=404,
+                            detail="Routine template not found")
+    existing = (await db.execute(
+        select(Automation).where(
+            Automation.user_id == user.id,
+            Automation.name == template["name"])
+    )).scalars().first()
+    if existing is not None:
+        return {"id": existing.id, "created": False,
+                "enabled": bool(existing.enabled),
+                "name": existing.name, "trigger": existing.trigger}
+    auto = Automation(
+        id=f"auto-{uuid.uuid4().hex[:12]}", user_id=user.id,
+        name=template["name"], trigger=template["trigger"],
+        action=template["action"],
+        config_json=json.dumps({"task": template["task"],
+                                "routine_template": template["slug"]}),
+        enabled=False, created_at=datetime.now(UTC))
+    auto.next_run = parse_schedule(template["trigger"])
+    db.add(auto)
+    await db.commit()
+    return {"id": auto.id, "created": True, "enabled": False,
+            "name": auto.name, "trigger": auto.trigger}
+
+
+# ------------------------------------------------------- insights
+
+@router.get("/insights/repeated-tasks")
+async def repeated_tasks(db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """Repeated asks mined from the caller's own history.
+
+    Proposals only: turning one into a skill still goes through the
+    existing draft/review path; nothing is auto-created.
+    """
+    messages = (await db.execute(
+        select(Message.content)
+        .join(Chat, Message.chat_id == Chat.id)
+        .where(Message.role == "user", Chat.owner_id == user.id)
+        .order_by(desc(Message.created_at)).limit(500)
+    )).scalars().all()
+    titles = (await db.execute(
+        select(AgentRun.title).where(AgentRun.user_id == user.id)
+        .order_by(desc(AgentRun.created_at)).limit(200)
+    )).scalars().all()
+    proposals = mine_repeated_tasks(list(messages) + list(titles))
+    return {"proposals": proposals,
+            "scanned": {"messages": len(messages), "runs": len(titles)},
+            "note": "Proposals only — nothing is created until you "
+                    "approve a skill draft."}
+
+
+@router.get("/insights/memory-effectiveness")
+async def memory_effectiveness_route(db: AsyncSession = Depends(get_db),
+                                     user=Depends(get_current_user)):
+    """Which memories actually get recalled, with the score basis."""
+    from backend.api_routes.memory_access import visible_memory_filters  # noqa: PLC0415 — lazy: memory stack loads on demand
+    from backend.memory import list_memories  # noqa: PLC0415
+
+    scope = await visible_memory_filters(db, user.id,
+                                         include_installation=False)
+    records = await list_memories(limit=200, **scope)
+    rows = [{
+        "id": r.id, "content": r.content, "kind": r.kind.value,
+        "importance": r.importance, "access_count": r.access_count,
+        "last_accessed": r.last_accessed,
+    } for r in records]
+    return {"memories": memory_effectiveness(rows),
+            "total": len(rows),
+            "note": "Ranked by recorded recalls (access_count) with "
+                    "recency decay; the recall benchmark harness is "
+                    "fixture-only and is not used for live ranking."}
+
+
+@router.get("/insights/weekly-recap")
+async def weekly_recap_route(db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Read-only aggregation over the caller's last 7 days."""
+    since = datetime.now(UTC) - timedelta(days=7)
+    runs = (await db.execute(
+        select(AgentRun).where(AgentRun.user_id == user.id,
+                               AgentRun.created_at >= since)
+    )).scalars().all()
+    run_rows = []
+    for run in runs:
+        try:
+            steps = json.loads(run.steps_json or "[]")
+        except (ValueError, TypeError):
+            steps = []
+        run_rows.append({
+            "status": run.status, "kind": run.kind, "model": run.model,
+            "title": run.title, "tokens": run.tokens,
+            "cost_usd": run.cost_usd,
+            "steps": len(steps) if isinstance(steps, list) else 0,
+            "created_at": run.created_at,
+        })
+    approvals = (await db.execute(
+        select(AgentApproval).where(
+            AgentApproval.run_id.in_(
+                select(AgentRun.id).where(AgentRun.user_id == user.id)),
+            AgentApproval.created_at >= since)
+    )).scalars().all()
+    chats = await db.scalar(
+        select(func.count()).select_from(Chat).where(
+            Chat.owner_id == user.id, Chat.created_at >= since)) or 0
+    messages = await db.scalar(
+        select(func.count()).select_from(Message)
+        .join(Chat, Message.chat_id == Chat.id).where(
+            Chat.owner_id == user.id,
+            Message.created_at >= since)) or 0
+    return weekly_recap(
+        runs=run_rows,
+        approvals=[{"status": a.status, "created_at": a.created_at}
+                   for a in approvals],
+        chats=int(chats), messages=int(messages))
+
+
+# ------------------------------------------------------- lead report
+
+@router.get("/teams/pipeline/{run_id}/lead-report")
+async def team_lead_report(run_id: str,
+                           db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    """One consolidated report for a team run, from the lead."""
+    from backend.team_pipeline import TeamPipelineRun, TeamVerdict, verdict_to_dict  # noqa: PLC0415 — lazy: team pipeline loads on demand
+
+    pipeline = (await db.execute(
+        select(TeamPipelineRun).where(
+            TeamPipelineRun.id == run_id,
+            TeamPipelineRun.user_id == user.id)
+    )).scalars().first()
+    run = await db.get(AgentRun, run_id)
+    if run is not None and run.user_id != user.id:
+        run = None
+    if pipeline is None and run is None:
+        raise HTTPException(status_code=404, detail="Team run not found")
+    verdict_rows = (await db.execute(
+        select(TeamVerdict).where(
+            TeamVerdict.run_ref == run_id,
+            TeamVerdict.user_id == user.id)
+        .order_by(TeamVerdict.created_at)
+    )).scalars().all()
+    pipeline_dict = None
+    if pipeline is not None:
+        try:
+            unmet = json.loads(pipeline.unmet_goals_json or "[]")
+        except (ValueError, TypeError):
+            unmet = []
+        pipeline_dict = {
+            "status": pipeline.status,
+            "fix_iterations": pipeline.fix_iterations,
+            "fix_bound": pipeline.fix_bound,
+            "unmet_goals": unmet if isinstance(unmet, list) else [],
+        }
+    run_dict = None
+    if run is not None:
+        run_dict = {"title": run.title, "status": run.status,
+                    "tokens": run.tokens, "cost_usd": run.cost_usd}
+    return lead_report(run_id=run_id, pipeline=pipeline_dict,
+                       verdicts=[verdict_to_dict(v) for v in verdict_rows],
+                       run=run_dict)
+
+
+# ------------------------------------------------------- voice + plan
+
+class DictationStatsIn(BaseModel):
+    sessions: list[dict] = Field(default_factory=list, max_length=1000)
+    today: str | None = None
+
+
+@router.post("/voice/dictation-stats")
+async def dictation_stats_route(payload: DictationStatsIn,
+                                user=Depends(get_current_user)):
+    """Stats math over on-device counters; nothing is stored."""
+    return dictation_stats(payload.sessions, today=payload.today)
+
+
+@router.get("/plan-usage")
+async def plan_usage_route(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Provider quota at a glance; unknown stays unknown.
+
+    P4-G3: only providers configured for this account (own key or
+    operator env key — ``list_linked_providers``, owner-scoped, no
+    network probe) or actually used render as known; the rest of
+    the auto-configured chain would be all-zero noise. Full state
+    remains at ``/providers/status``.
+    """
+    from backend.providers.fallback_chain import get_fallback_chain  # noqa: PLC0415 — lazy: provider chain loads on demand
+    from backend.providers.key_resolver import list_linked_providers  # noqa: PLC0415 — lazy: provider chain loads on demand
+
+    configured = await list_linked_providers(db, user_id=user.id)
+    return plan_usage(get_fallback_chain().get_states(), configured)

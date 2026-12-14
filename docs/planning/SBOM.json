@@ -115,6 +115,14 @@
    "note": ""
   },
   {
+   "name": "playwright",
+   "pinned_version": "==1.64.0",
+   "installed_version": "1.64.0",
+   "license": "Apache-2.0",
+   "homepage": "",
+   "note": ""
+  },
+  {
    "name": "psutil",
    "pinned_version": "==6.1.1",
    "installed_version": "6.1.1",
@@ -978,8 +986,8 @@
   }
  ],
  "checks": {
-  "pinned_count": 29,
-  "exact_pinned_count": 28,
+  "pinned_count": 30,
+  "exact_pinned_count": 29,
   "range_pinned": [
    "chromadb"
   ],
