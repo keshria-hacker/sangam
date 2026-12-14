@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Phase 22 P22-DOCS — docs accuracy audit (2026-12-14; base `807fb3b5`)
+
+- Docs-only sweep against the measured Phase 21 tree (1,327
+  routes, 111 modules, 182 tables, Alembic 65, 155 JS, 479 test
+  files, 135 schema settings, 65 agent tools, 46 step types,
+  20 artwork / 68 variants, 179 icons, 46 indexed skills,
+  first-load 454,891 B gz — each re-measured, not trusted):
+  README gains the missing Phase 21 shape/milestone line and
+  OpenDocument export both ways (Create row + export table);
+  ARCHITECTURE §15 heading/TOC now name Phase 21, the stale
+  420-test-file tree count is 479, and Phase 20-close pointers
+  move to Phase 21; docs/* snapshot pointers refreshed to
+  Phase 21 close (suite 6,944 passed-equivalent); DESIGN.md
+  loading now records the UI round 14 one-calm-announcement
+  pattern and docs/DESIGN.md token line references were
+  re-read exact. Counts 729/4/0, i18n held, local only.
+
 ### Phase 21 complete — OpenDocument both ways, knowledge whole, calm loading (2026-12-14)
 
 - Sangam work saves as OpenDocument (.odt/.ods/.odp) as well as

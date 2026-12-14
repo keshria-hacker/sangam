@@ -69,7 +69,7 @@ research, implementation checkpoints, test results, and current handoff.
 | **Research** | Deep-research jobs with cited reports (uncited claims are refused, 422), source graph, workspace packs, incremental code-memory refresh |
 | **Knowledge** | Typed memory plus entities/time windows, observation ledger with verbatim evidence, Markdown note store, hybrid retrieval (vector + BM25, corrective loop), unified graph with provenance |
 | **Projects** | Separate Chat defaults, memory, linked sources, reusable reply Documents, milestones and resume checkpoints. Version 2 snapshots carry saved source text and project plans. |
-| **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing); LibreOffice ODT/ODS/ODP files open too (ODS as an editable workbook) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
+| **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing); LibreOffice ODT/ODS/ODP files open and save both ways (ODS as an editable workbook; documents/slides export to ODT/ODP with formatting, formulas and speaker notes kept) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
 | **Workflows** | Plain-language automation builder: 47 steps in a grouped, searchable palette (46 engine step types plus the subgraph step) (try "sleep", "picture", "mail"), DAG canvas, `human_input` pause/resume, variable-pool validation, cycle detection, per-step retry with backoff, continue-on-error and rescue-path wires, run-history inspection + re-run from a step, 16 templates (start paused), credential-scrubbing export/import. Hand-building needs no AI; AI drafting never auto-activates |
 | **QA & Security** | Writing lint with deterministic rules, cassette-to-test, suite tags, JS rules; own-systems security runs behind hard scopes and per-run approval; platform health checks (read-only) |
 | **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, personal API tokens + TOTP 2FA, opt-in LAN/QR pairing with device tokens + revocation |
@@ -230,7 +230,17 @@ and photo touches, spreadsheet slowness fixed; shape 1,327
 frontend JS, 473 test files, 65 agent tools, 46 step types,
 first-load 454,520 B gzipped; milestone-verified 6,882
 passed-equivalent / 0 genuine / 112 skipped of 6,994 collected,
-reconciled in sections; smoke 155 PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
+reconciled in sections; smoke 155 PASS, tabs 406 PASS) and Phase 21 is complete (OpenDocument
+export both ways with inline formatting and speaker notes,
+long-document chunking made whole, Unicode keyword search,
+automation/approval duplicate-and-leak guards, UI round 14 calm
+loading, photo colours/rounded-fit, transcript tidy, measured
+perf/stress; shape 1,327 `/api` routes, 111 route modules, 182
+tables, Alembic 65, 155 frontend JS, 479 test files, 65 agent
+tools, 46 step types, first-load 454,891 B gzipped;
+milestone-verified 6,944 passed-equivalent / 0 genuine / 112
+skipped of 7,056 collected, reconciled in sections; smoke 155
+PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
@@ -305,7 +315,7 @@ of the document reach the model's context.
 | Conversation | Share or export in Chat History | UTF-8 Markdown or version 1 Sangam JSON. JSON includes ordered messages, model identifiers, timestamps and attachment references. |
 | Message | More message actions, then Download Markdown | UTF-8 Markdown with the saved text. |
 | Project | Projects, then Export project | Versioned JSON. Version 1 includes project settings, plan and linked metadata. Use the source-text option for version 2, which includes supported source excerpts and document content. Import creates a new project. |
-| Saved artifact | Work → Saved outputs, then Download | Documents export to PDF/Word/HTML/Markdown/text and more; spreadsheets to Excel (real formulas kept) or CSV; slides to positioned PowerPoint/PDF or a printable handout; posters to PNG/JPG/SVG; source text for code and flow diagrams, SVG for saved SVG diagrams, JSON for charts. The download uses the selected saved revision. |
+| Saved artifact | Work → Saved outputs, then Download | Documents export to PDF/Word/OpenDocument (.odt)/HTML/Markdown/text and more; spreadsheets to Excel or OpenDocument (.ods) (real formulas kept) or CSV; slides to positioned PowerPoint/OpenDocument (.odp)/PDF or a printable handout; posters to PNG/JPG/SVG; source text for code and flow diagrams, SVG for saved SVG diagrams, JSON for charts. The download uses the selected saved revision. |
 | Memories | Knowledge, then Export JSON | A JSON array of all visible saved memories. |
 | Preferences | Settings, then Export | `sangam-settings.json` is a UTF-8 JSON object keyed by preference name. Import previews differences and applies the reviewed values together. Provider keys and credentials are stored separately. |
 
