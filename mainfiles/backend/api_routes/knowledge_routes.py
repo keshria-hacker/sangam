@@ -657,9 +657,12 @@ async def extract_web_page(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """P17-EXTRACT: read one public web page as clean structured
-    content (title, Markdown, headings, links, images, tables,
-    metadata, word count, reading time) — local and provider-free,
+    """P17-EXTRACT (deepened P18-EXTRACT): read one public web page
+    or document as clean structured content (title, Markdown,
+    headings, classified links, images, spreadsheet-ready tables
+    with CSV/records, structured lists, code blocks, JSON-LD /
+    OpenGraph metadata, discovered feeds; feed/PDF/CSV/JSON URLs
+    return entries/page text/tables/data) — local, provider-free,
     fetched through the same SSRF-pinned, robots-respecting path as
     the crawler. ``save: true`` also stores the Markdown as the
     caller's own knowledge file (owner-scoped dedupe by page slug)

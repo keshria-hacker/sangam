@@ -7337,3 +7337,62 @@ annotation at the lifecycle gate needs the build gate enabled
 approvals inbox approve/deny does not annotate (board does);
 chat Agent plan mode deferred as above; no live-model/browser
 probe in this batch (mock/fixture evidence only).
+## Phase 18 P18-EXTRACT — structured extraction depth (2026-12-14; branch `phase18/extract`, base `a9fcd035`)
+
+Deepens P17-EXTRACT (`dd389722`, credit A129 extended, no new source
+taken) in `mainfiles/backend/web_extract.py`, same SSRF-pinned,
+robots-respecting fetch (address pinning untouched), local-first,
+no-AI path only, honest errors. Scope decided on merits from the
+P17 gaps: (1) spreadsheet-ready tables — caption, colspan/rowspan
+expanded to a rectangular grid, nested tables excluded from parent
+cells, header row only when the page marks one (thead/th; a first
+data row is never promoted and lost), `records` (duplicate/blank
+headers disambiguated), properly quoted `csv`, row/column counts,
+truncation stated in `warnings`; Knowledge preview offers
+"Download table N (.csv)". (2) Metadata depth — full OpenGraph /
+Twitter maps, keywords, modified date, type, image, locale, JSON-LD
+`structured_data` (@graph flattened, size/depth capped, unparseable
+block = stated warning; author/published/description fall back to
+JSON-LD), discovered `feeds` (rel=alternate). (3) Structured
+`lists` (nested items, task checkboxes, definition lists) with
+matching nested Markdown; classified links
+(internal/external/email/phone + rel/title; boilerplate subtrees
+now pruned whole so sidebar links cannot leak); images via largest
+srcset / lazy-load attributes / `<picture>`, figure captions,
+width/height; heading anchors (`id`/`url`); `code_blocks` with
+language. (4) Document URLs P17 refused: RSS/Atom/RDF and JSON
+Feed -> structured `entries`; PDF -> per-page text + document
+metadata (password/scanned = honest errors, OCR stays on the
+upload path); CSV/TSV -> spreadsheet table (ragged rows padded,
+stated); JSON -> structured data. Dispatch by content type with
+magic-byte/extension sniffing for octet-stream servers; XML
+DOCTYPE/ENTITY refused outright; deeply nested markup/XML is an
+honest error, not a crash. Every result carries `kind`
+(page/text/feed/pdf/csv/json), `lists`, `code_blocks`, `feeds`,
+`entries`, `structured_data`, `warnings` (additive; heading/link/
+image dicts gained additive keys, P17 pins updated).
+Surfaces: same `POST /api/knowledge/extract` (no new routes),
+read-only `extract_web_page` agent tool returns the depth fields
+capped for context (result schema updated, approval/undo
+declarations unchanged: allow-tier, read-only), `web_extract`
+automation step bounds table/entry payloads in run history,
+Knowledge preview shows kind/entries/warnings + CSV downloads.
+Shape unchanged except +1 test file: 1,317 routes, 65 tools,
+46 step types, 182 tables. Counts 729/4/0; i18n held; flagged
+untouched; local only, no push, coordinator merges.
+Leftovers: no JS rendering (JS-only pages still fail honestly);
+PDF tables not reconstructed (page text only); microdata not
+parsed (JSON-LD/OpenGraph cover the common cases); save still
+refetches and stores Markdown (CSV is download-only); live-network
+leg unexercised (fixtures + fake fetch seam by design).
+Evidence: `tests/test_p18_extract.py` 15 tests, 13 failing-first
+(XXE already refused) -> 15 passed with P17's 15 (30 passed
+together, isolated runner, no live network). Neighbours
+(tool-result-schemas, docs-routes-drift, opt6 workflows, p16
+leftovers, p3_21/p3_34/p3_59 layering/routing): 124 passed /
+7 failed — 6 are the missing-ONNX-archive environment artifact
+(embedding download blocked by the test fixture; memory-store
+paths untouched by this batch, rerun standalone same 6), 1 loop
+timing flake under parallel load (passes standalone). Ruff clean
+on the new module + tests; `node --check` clean; design-slop
+0 FAIL / 1 deliberate WARN; `--check-arch` exit 0.

@@ -912,13 +912,17 @@ edit_photo_tool = ToolDefinition(
 
 
 async def extract_web_page_handler(url: str) -> dict[str, Any]:
-    """Read one public web page as clean structured content
-    (P17-EXTRACT): title, Markdown, headings, links, images, tables,
-    metadata, word count, reading time. Local and provider-free;
-    the fetch is SSRF-pinned and robots-respecting. Read-only —
-    nothing is saved; a paywalled or JavaScript-only page is an
-    honest error, never invented content. Markdown is capped for
-    the model's context with the truncation stated."""
+    """Read one public web page or document as clean structured
+    content (P17-EXTRACT, deepened P18-EXTRACT): title, Markdown,
+    headings, classified links, images, spreadsheet-ready tables
+    (records + CSV), structured lists, code blocks, JSON-LD /
+    OpenGraph metadata, discovered feeds, and — for feed, PDF, CSV
+    and JSON URLs — structured entries/tables/data. Local and
+    provider-free; the fetch is SSRF-pinned and robots-respecting.
+    Read-only — nothing is saved; a paywalled or JavaScript-only
+    page is an honest error, never invented content. Markdown and
+    collections are capped for the model's context with truncation
+    and warnings stated."""
     owner_id = _owner()
     if not owner_id:
         return {"error": _OWNER_ERROR}
@@ -932,16 +936,28 @@ async def extract_web_page_handler(url: str) -> dict[str, Any]:
         return {"error": str(exc), "kind": exc.kind}
     markdown = result["markdown"]
     truncated = result["truncated"] or len(markdown) > 12000
+    tables = [{**table, "rows": table["rows"][:20],
+               "records": table["records"][:20],
+               "csv": table["csv"][:4000]}
+              for table in result["tables"][:5]]
     return {
         "ok": True,
+        "kind": result["kind"],
         "url": result["url"],
         "title": result["title"],
         "markdown": markdown[:12000],
         "headings": result["headings"][:50],
         "links": result["links"][:30],
         "images": result["images"][:20],
-        "tables": result["tables"][:5],
+        "tables": tables,
+        "lists": result["lists"][:10],
+        "code_blocks": [{**block, "code": block["code"][:2000]}
+                        for block in result["code_blocks"][:5]],
+        "feeds": result["feeds"],
+        "entries": result["entries"][:20],
+        "structured_data": result["structured_data"][:3],
         "metadata": result["metadata"],
+        "warnings": result["warnings"],
         "word_count": result["word_count"],
         "reading_time_minutes": result["reading_time_minutes"],
         "truncated": truncated,
@@ -951,11 +967,15 @@ async def extract_web_page_handler(url: str) -> dict[str, Any]:
 extract_web_page_tool = ToolDefinition(
     name="extract_web_page",
     description=(
-        "Read one public web page and return its clean structured "
-        "content: title, main text as Markdown, headings outline, "
-        "links, images, tables, author/date/description where the "
-        "page states them, word count and reading time. Use it when "
-        "the user gives a link or asks what a page says. Local and "
+        "Read one public web page or document and return its clean "
+        "structured content: title, main text as Markdown, headings "
+        "outline, classified links, images, spreadsheet-ready tables "
+        "(records and CSV), structured lists, code blocks, JSON-LD "
+        "and OpenGraph metadata, discovered feeds, word count and "
+        "reading time. Feed (RSS/Atom/JSON), PDF, CSV and JSON links "
+        "return structured entries, page text, tables or data. Use "
+        "it when the user gives a link or asks what a page says. "
+        "Local and "
         "free; private addresses are refused and robots.txt is "
         "respected. A paywalled or JavaScript-only page returns an "
         "honest error instead of invented content. Read-only: "
