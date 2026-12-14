@@ -6685,3 +6685,30 @@ embedding environment failures re-proven passing with
 node --check clean. Counts 729/4/0; i18n held; flagged untouched;
 local only, no push/merge. Record:
 docs/planning/phase20/P20-OFFICE.md.
+## Phase 20 P20-EXTRACT structured extraction depth (2026-12-14)
+
+Branch `phase20/extract` (base `2acee703`), local only, no push.
+Deepens P17/P18-EXTRACT (credit A129 extended; no new reference
+names): listing pages keep every comparable article (dominant
+article still wins alone); boilerplate matched on whole tokens so
+article-header/commentary survive while share-buttons still drop,
+template/dialog/sr-only ghosts gone; comma-bearing srcset URLs
+tokenised browser-style; ol start/value/reversed + multi-dd
+definition lists; multi-row thead group headers qualified
+("Prices: Item") and tfoot totals in `footer_rows` out of
+records/CSV; sub/sup/del/mark/q/kbd, MathML TeX, video/audio
+links + posters; microdata, citation_* (all co-authors),
+hreflang alternates, rel=license, ld+json with type parameters;
+full JSON-LD articleBody used (source stated) instead of paywall
+refusal for preview pages; every cap stated in warnings with
+true totals; charset from BOM/header/meta/XML declaration (no
+more windows-1252 soup or double-decode mojibake); feed fields by
+name priority with entry content/updated/categories/attachments
+(RSS/Atom/JSON); sitemap + OPML + Markdown document URLs return
+structured entries/content; CSV BOM + leading comments; PDF
+blank-page warning + outline + keywords/subject. SSRF/robots/
+entity refusal untouched; no route/tool/step shape change.
+Record: `docs/planning/phase20/P20-EXTRACT.md`. Counts 729/4/0
+verified; i18n held; flagged untouched; coordinator merges.
+Evidence: new tests 18 (17 failing-first) + P17/P18 = 48 passed;
+neighbours 18 passed; ruff clean on touched extractor/tests.

@@ -918,11 +918,12 @@ edit_photo_tool = ToolDefinition(
 
 async def extract_web_page_handler(url: str) -> dict[str, Any]:
     """Read one public web page or document as clean structured
-    content (P17-EXTRACT, deepened P18-EXTRACT): title, Markdown,
-    headings, classified links, images, spreadsheet-ready tables
-    (records + CSV), structured lists, code blocks, JSON-LD /
-    OpenGraph metadata, discovered feeds, and — for feed, PDF, CSV
-    and JSON URLs — structured entries/tables/data. Local and
+    content (P17-EXTRACT, deepened P18/P20-EXTRACT): title, Markdown,
+    headings, classified links (incl. video/audio), images,
+    spreadsheet-ready tables (records + CSV + footer totals),
+    structured lists, code blocks, JSON-LD / microdata / OpenGraph
+    metadata, discovered feeds, and — for feed, sitemap, Markdown,
+    PDF, CSV and JSON URLs — structured entries/tables/data. Local and
     provider-free; the fetch is SSRF-pinned and robots-respecting.
     Read-only — nothing is saved; a paywalled or JavaScript-only
     page is an honest error, never invented content. Markdown and
