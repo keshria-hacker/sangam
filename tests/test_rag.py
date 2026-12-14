@@ -228,12 +228,12 @@ class IndexDocumentCoverageTests(unittest.TestCase):
         from backend import rag
 
         mock_collection = MagicMock()
-        mock_collection.add = MagicMock()
+        mock_collection.upsert = MagicMock()
 
         with patch("backend.rag.chunk_text", return_value=["chunk1", "chunk2"]), patch("backend.rag._get_collection", return_value=mock_collection):
             result = rag.index_document("file1", "text content", "test.txt")
             self.assertEqual(result, 2)
-            mock_collection.add.assert_called_once()
+            mock_collection.upsert.assert_called_once()
 
     def test_index_document_exception_returns_minus_one(self):
         """Exception during indexing returns -1 (lines 222-224)."""
@@ -508,8 +508,8 @@ class IndexDocumentTests(unittest.TestCase):
         result = index_document("file1", text, "test.txt")
 
         self.assertGreater(result, 0)
-        mock_collection.add.assert_called_once()
-        call_args = mock_collection.add.call_args
+        mock_collection.upsert.assert_called_once()
+        call_args = mock_collection.upsert.call_args
         self.assertIn("documents", call_args.kwargs)
         self.assertIn("ids", call_args.kwargs)
         self.assertIn("metadatas", call_args.kwargs)
@@ -525,7 +525,7 @@ class IndexDocumentTests(unittest.TestCase):
     def test_index_document_exception_handling(self, mock_get_collection):
         """Exception during indexing returns -1."""
         mock_collection = MagicMock()
-        mock_collection.add.side_effect = Exception("ChromaDB error")
+        mock_collection.upsert.side_effect = Exception("ChromaDB error")
         mock_get_collection.return_value = mock_collection
 
         result = index_document("file1", "some text", "test.txt")
@@ -909,7 +909,7 @@ class RagFailureLoggingTests(unittest.TestCase):
     def test_index_document_logs_exception(self, mock_get_collection, mock_logger):
         """index_document failure logs exception with file context, returns -1."""
         mock_collection = MagicMock()
-        mock_collection.add.side_effect = Exception("ChromaDB error")
+        mock_collection.upsert.side_effect = Exception("ChromaDB error")
         mock_get_collection.return_value = mock_collection
 
         result = index_document("file1", "some text", "test.txt")

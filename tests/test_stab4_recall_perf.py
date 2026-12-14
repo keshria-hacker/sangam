@@ -57,17 +57,18 @@ def test_prefilter_clause_covers_case_variants():
 
 def test_prefilter_clause_drops_stopwords_and_dedupes():
     assert _keyword_where_document("what is the") is None
-    clause = _keyword_where_document("dog dog DOG")
+    # P22: "xyz" has no accent variants, isolating case dedupe.
+    clause = _keyword_where_document("xwz xwz XWZ")
     assert clause is not None
     ors = clause.get("$or", [clause])
-    assert len({c["$contains"] for c in ors}) == 3  # dog/Dog/DOG once each
+    assert len({c["$contains"] for c in ors}) == 3  # xwz/Xwz/XWZ once each
 
 
 def test_prefilter_clause_caps_terms():
     long_query = " ".join(f"term{i}" for i in range(100))
     clause = _keyword_where_document(long_query)
     ors = clause["$or"]
-    assert len(ors) <= 96  # 32 terms x 3 variants
+    assert len(ors) <= 320  # P22: case+raw+accent variants, capped
 
 
 def test_tokenize_still_lowercases_for_bm25():

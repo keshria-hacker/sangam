@@ -1298,7 +1298,11 @@ async def search_knowledge(
             (_lname.like(f"{_esc}%", escape="\\"), 2),
             (_lname.like(f"%{_esc}%", escape="\\"), 1),
             else_=0)
-        _pool = 500 if (note_type or tag or linked_to) else limit
+        # P22-RAG-EXTRACT: SQL lower() is ASCII-only, so for a
+        # non-ASCII query the SQL score can rank an exact match as
+        # 0; widen the pool and let the exact Python score cap it.
+        _pool = 500 if (note_type or tag or linked_to
+                        or not q.isascii()) else limit
         files = list((await db.execute(
             select(UserFile.id, UserFile.filename).where(
                 UserFile.visible_to(user.id), file_text_matches(q))
@@ -1336,6 +1340,7 @@ async def search_knowledge(
                 "match": "filename" if in_name else "full-text",
                 "frontmatter": fields})
         if not linked_to:
+            documents.sort(key=lambda d: d["score"], reverse=True)
             documents = documents[:limit]
     if "chat" in selected:
         _esc_c = (q.lower().replace("\\", "\\\\")
@@ -1349,7 +1354,7 @@ async def search_knowledge(
         chats = list(await db.scalars(
             select(Chat).where(visible_chat_scope(user.id), chat_text_matches(q))
             .order_by(_chat_score.desc(), Chat.updated_at.desc(), Chat.id)
-            .limit(500 if linked_to else limit)
+            .limit(500 if linked_to or not q.isascii() else limit)
         ))
         if fuzzy and len(chats) < limit:
             pool = list(await db.scalars(
@@ -1424,82 +1429,155 @@ async def preview_knowledge_memory(
 async def kb_status(db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     """Your knowledge base at a glance: own files, how many are
-    indexed, total chunks. Other accounts' files are never counted."""
+    indexed, total chunks, and (P22-RAG-EXTRACT) how many still
+    carry outdated chunks from an older chunker — the set a
+    refresh-only reindex would touch. Other accounts' files are
+    never counted."""
     from starlette.concurrency import run_in_threadpool
 
-    from ..rag import list_chunk_file_ids
+    from ..rag import CHUNKER_VERSION, chunk_index_summary  # noqa: PLC0415, TID252 — lazy rag import (file convention)
 
-    own = (await db.execute(select(UserFile.id, UserFile.filename).where(
+    own = (await db.execute(select(
+        UserFile.id, UserFile.filename,
+        func.length(func.coalesce(UserFile.extracted_text, ""))).where(
         UserFile.owner_id == user.id,
         UserFile.deletion_pending.is_(False)))).all()
     # P16-STRESS: the chunk scan pages the whole vector index —
     # synchronous Chroma work must not block the event loop (a large
     # library froze every other request), and an unreachable store
     # (None) is an honest 503, never a fabricated "0 indexed".
-    counts = await run_in_threadpool(list_chunk_file_ids)
-    if counts is None:
+    summary = await run_in_threadpool(chunk_index_summary)
+    if summary is None:
         raise HTTPException(
             status_code=503,
             detail="Knowledge index is unavailable right now; "
                    "your files are unchanged. Try again in a moment.")
+    counts = summary["counts"]
+    outdated_ids = summary["outdated"]
     files = [{"file_id": fid, "filename": name,
-              "chunks": counts.get(fid, 0)} for fid, name in own]
+              "chunks": counts.get(fid, 0),
+              "has_text": bool(text_len)}
+             for fid, name, text_len in own]
+    outdated = [f for f in files if f["file_id"] in outdated_ids]
     return {
         "files": len(files),
         "indexed_files": sum(1 for f in files if f["chunks"] > 0),
-        "unindexed_files": [f for f in files if f["chunks"] == 0][:50],
+        # A file with no extracted text is not "waiting to index".
+        "unindexed_files": [f for f in files
+                            if f["chunks"] == 0 and f["has_text"]][:50],
+        "unindexed_count": sum(1 for f in files
+                               if f["chunks"] == 0 and f["has_text"]),
+        "outdated_files": len(outdated),
+        "outdated": outdated[:50],
+        "chunker_version": CHUNKER_VERSION,
         "total_chunks": sum(f["chunks"] for f in files),
     }
 
 
 @router.post("/knowledge/reindex")
-async def reindex_knowledge(
+async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params, one per documented knob
     file_id: str = Query(default=""),
-    mode: Literal["paragraph", "sentence", "heading", "separator"] = Query(
-        default="paragraph"),
+    mode: Literal["paragraph", "sentence", "heading", "separator"] | None = Query(
+        default=None),
     separator: str = Query(default="", max_length=200),
+    limit: int = Query(default=200, ge=1, le=200),
+    after: str = Query(default="", max_length=200),
+    only_outdated: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Re-chunk and re-embed your own files (one, or all up to 200).
+    """Re-chunk and re-embed your own files, in resumable batches.
 
-    Owner-scoped danger zone: only files you own are touched, each
-    outcome is reported, and a failure keeps the old chunks' file
-    listed as failed rather than claiming success. Use after
-    changing chunk size/mode settings.
+    P22-RAG-EXTRACT: files are processed in stable id order,
+    ``limit`` at a time; pass the returned ``next_after`` as
+    ``after`` to continue, so a caller can show progress, stop
+    between batches, and resume later — the old shape silently
+    capped at 200 files in database order with no way to reach
+    the rest. ``only_outdated`` refreshes just the files whose
+    chunks predate the current chunker (or have text but no
+    chunks). Chunk size/overlap/mode come from your own chunk
+    settings (the same parameters ingest uses) unless ``mode`` /
+    ``separator`` override them — the old hardcoded 500/100
+    paragraph defaults silently re-chunked away from your
+    settings. Owner-scoped: only files you own are touched, each
+    outcome is reported, a failed file keeps its old chunks
+    (safe swap in ``rag.index_document``), and a file whose text
+    is now empty has its stale chunks cleared and says so.
     """
     from starlette.concurrency import run_in_threadpool
 
-    from ..rag import index_document
+    from ..rag import chunk_index_summary, delete_document_chunks, index_document  # noqa: PLC0415, TID252 — lazy rag import (file convention)
+    from .files_routes import _ingest_chunk_params  # noqa: PLC0415 — lazy: files_routes import
 
-    stmt = select(UserFile).where(
+    params = await _ingest_chunk_params(db, user.id)
+    effective_mode = mode or params.get("mode", "paragraph")
+    effective_separator = separator or params.get("separator", "")
+
+    rows = (await db.execute(select(
+        UserFile.id,
+        func.length(func.coalesce(UserFile.extracted_text, ""))).where(
         UserFile.owner_id == user.id,
-        UserFile.deletion_pending.is_(False))
+        UserFile.deletion_pending.is_(False)))).all()
     if file_id:
-        stmt = stmt.where(UserFile.id == file_id)
-    records = (await db.execute(stmt.limit(200))).scalars().all()
-    if file_id and not records:
-        raise HTTPException(status_code=404, detail="Document not found")
+        rows = [row for row in rows if row[0] == file_id]
+        if not rows:
+            raise HTTPException(status_code=404,
+                                detail="Document not found")
+    eligible = sorted(row[0] for row in rows)
+    if only_outdated:
+        summary = await run_in_threadpool(chunk_index_summary)
+        if summary is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Knowledge index is unavailable right now; "
+                       "your files are unchanged. Try again in a moment.")
+        counts = summary["counts"]
+        has_text = {row[0]: bool(row[1]) for row in rows}
+        eligible = [fid for fid in eligible
+                    if fid in summary["outdated"]
+                    or (has_text[fid] and counts.get(fid, 0) == 0)]
+    total = len(eligible)
+    batch_ids = [fid for fid in eligible if fid > after][:limit]
+    remaining = (sum(1 for fid in eligible if fid > batch_ids[-1])
+                 if batch_ids else 0)
+    records = {}
+    if batch_ids:
+        records = {record.id: record for record in (await db.execute(
+            select(UserFile).where(UserFile.id.in_(batch_ids))
+        )).scalars().all()}
     outcomes = []
-    for record in records:
+    for fid in batch_ids:
+        record = records.get(fid)
+        if record is None:  # deleted between listing and batch
+            outcomes.append({"file_id": fid, "filename": "",
+                             "chunks": 0, "status": "failed"})
+            continue
         text = record.extracted_text or ""
         if not text.strip():
-            outcomes.append({"file_id": record.id,
-                             "filename": record.filename,
-                             "chunks": 0, "status": "no-text"})
+            cleared = await run_in_threadpool(delete_document_chunks, fid)
+            outcomes.append({
+                "file_id": fid, "filename": record.filename,
+                "chunks": 0,
+                "status": "no-text" if cleared else "failed",
+                "cleared": bool(cleared)})
             continue
         chunks = await run_in_threadpool(
-            index_document, record.id, text, record.filename,
-            500, 100, mode, separator)
+            index_document, fid, text, record.filename,
+            params["chunk_size"], params["overlap"],
+            effective_mode, effective_separator)
         outcomes.append({
-            "file_id": record.id, "filename": record.filename,
+            "file_id": fid, "filename": record.filename,
             "chunks": chunks if isinstance(chunks, int) and chunks > 0 else 0,
             "status": "indexed" if isinstance(chunks, int) and chunks > 0
                       else "failed",
         })
-    return {"mode": mode, "files": len(outcomes),
+    return {"mode": effective_mode, "files": len(outcomes),
             "indexed": sum(1 for o in outcomes if o["status"] == "indexed"),
             "failed": sum(1 for o in outcomes if o["status"] == "failed"),
+            "total": total, "remaining": remaining,
+            "next_after": batch_ids[-1] if remaining else None,
+            "done": remaining == 0,
+            "only_outdated": only_outdated,
             "outcomes": outcomes}
 
 

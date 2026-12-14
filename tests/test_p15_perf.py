@@ -150,14 +150,23 @@ def _ids(path: Path, clause) -> list[str]:
 
 
 def _like_ids(path: Path, table: str, cols: list[str], term: str):
-    esc = (term.replace("\\", "\\\\").replace("%", "\\%")
-           .replace("_", "\\_"))
-    where = " OR ".join(f"{c} LIKE ? ESCAPE '\\'" for c in cols)
+    # P22-RAG-EXTRACT: non-ASCII terms match any common case form
+    # (SQLite LIKE folds ASCII only, so "CAFÉ" missed "café"); the
+    # oracle is the union over those forms. ASCII terms unchanged.
+    variants = [term] if term.isascii() else list(dict.fromkeys(
+        [term, term.lower(), term.upper(), term.capitalize(),
+         term.title(), term.casefold()]))
+    found: set[str] = set()
     con = sqlite3.connect(path)
     try:
-        return [r[0] for r in con.execute(
-            f"SELECT id FROM {table} WHERE {where} ORDER BY id",
-            (f"%{esc}%",) * len(cols))]
+        for variant in variants:
+            esc = (variant.replace("\\", "\\\\").replace("%", "\\%")
+                   .replace("_", "\\_"))
+            where = " OR ".join(f"{c} LIKE ? ESCAPE '\\'" for c in cols)
+            found.update(r[0] for r in con.execute(
+                f"SELECT id FROM {table} WHERE {where}",
+                (f"%{esc}%",) * len(cols)))
+        return sorted(found)
     finally:
         con.close()
 

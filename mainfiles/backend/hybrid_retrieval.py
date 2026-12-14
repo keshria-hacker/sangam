@@ -97,6 +97,32 @@ def _case_variants(term: str) -> list[str]:
     return sorted({term, term.capitalize(), term.upper()})
 
 
+# P22-RAG-EXTRACT: one-accent variants for the keyword prefilter.
+# BM25 folds Latin diacritics ("cafe" scores "café"), but the
+# $contains prefilter is an exact substring match, so a chunk whose
+# only occurrence is accented was never prefetched when some other
+# chunk matched the folded form literally (the empty-pool fallback
+# only rescues the all-accented case). Variants with one accented
+# letter cover café/naïve/façade-style words; a word carrying two
+# accents (résumé) is covered when the query itself is accented
+# (raw query tokens ride along below), and remains a documented
+# residual for an unaccented query.
+_ACCENT_VARIANTS = {
+    "a": "áàâä", "e": "éèêë", "i": "íìîï", "o": "óòôö",
+    "u": "úùûü", "y": "ýÿ", "n": "ñ", "c": "ç",
+}
+_PREFILTER_MAX_CLAUSES = 320
+_PREFILTER_ACCENT_TERMS = 8
+
+
+def _accent_variants(term: str) -> list[str]:
+    out: list[str] = []
+    for i, ch in enumerate(term):
+        for accented in _ACCENT_VARIANTS.get(ch, ""):
+            out.append(term[:i] + accented + term[i + 1:])
+    return out
+
+
 def keyword_where_document(query: str) -> dict[str, object] | None:
     """A ``where_document`` clause matching docs BM25 could score > 0.
 
@@ -104,23 +130,45 @@ def keyword_where_document(query: str) -> dict[str, object] | None:
     would score every candidate 0, so the keyword side contributes
     nothing and the caller should skip the pool fetch entirely).
     Otherwise an ``$or`` of ``$contains`` over the case variants of
-    each term (see ``_case_variants``).
+    each term (see ``_case_variants``), the raw (unfolded) query
+    tokens, and one-accent variants of the first few terms
+    (P22-RAG-EXTRACT; clause count capped).
 
     The clause is a SUPERSET filter for the BM25>0 set modulo the
-    documented gap: a document whose only occurrence of a term is in
-    mixed case (``iPhone``) is missed by the keyword side. The vector
-    side is case-insensitive (embedding), so such a document is still
-    found semantically unless it is also outside the vector pool; and
-    callers fall back to the unfiltered pool when the prefilter
-    matches nothing at all, which covers the case where the term
-    exists only in non-covered casing.
+    documented gaps: a document whose only occurrence of a term is
+    in mixed case (``iPhone``) or carries two accents the query
+    lacks (``résumé`` for "resume") is missed by the keyword side.
+    The vector side is case/accent-insensitive (embedding), so such
+    a document is still found semantically unless it is also
+    outside the vector pool; and callers fall back to the
+    unfiltered pool when the prefilter matches nothing at all.
     """
     terms = list(dict.fromkeys(tokenize(query)))[:KEYWORD_PREFILTER_MAX_TERMS]
     if not terms:
         return None
-    ors: list[dict[str, str]] = [
-        {"$contains": variant} for term in terms for variant in _case_variants(term)
-    ]
+    variants: list[str] = []
+    seen: set[str] = set()
+
+    def add(variant: str) -> None:
+        if variant not in seen and len(variants) < _PREFILTER_MAX_CLAUSES:
+            seen.add(variant)
+            variants.append(variant)
+
+    for term in terms:
+        for variant in _case_variants(term):
+            add(variant)
+    # Raw query tokens keep their accents ("résumé" typed with
+    # accents prefetches the accented chunk BM25 will score).
+    term_set = set(terms)
+    for raw in _TOKEN_RE.findall(query):
+        if _fold_token(raw) in term_set:
+            for variant in _case_variants(raw.casefold()):
+                add(variant)
+    for term in terms[:_PREFILTER_ACCENT_TERMS]:
+        for variant in _accent_variants(term):
+            for cased in _case_variants(variant):
+                add(cased)
+    ors = [{"$contains": variant} for variant in variants]
     if len(ors) == 1:
         return ors[0]
     return {"$or": ors}

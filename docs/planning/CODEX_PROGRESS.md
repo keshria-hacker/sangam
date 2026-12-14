@@ -6998,3 +6998,29 @@ WARN, arch 0, frontend 155/155, ruff tests clean. Shape:
 settings, 20 artwork/68 variants, 179 icons, 46 skills,
 first-load 454,891 B gz. Counts 729/4/0; i18n held; flagged
 untouched; local only, no push.
+## Phase 22 P22-RAG-EXTRACT reindex/extraction depth (2026-12-14)
+
+Branch `phase22/rag` (base `807fb3b5`), local only, no push.
+Closes the P21 leftover "existing index keeps old chunks until
+reindex": `index_document` deleted old chunks before adding new
+ones, so a failed reindex left a file unsearchable — now a safe
+swap (read ids, upsert, delete stale only; failure keeps old
+chunks, cleanup failure reported + retryable) with a
+`chunker_version` stamp on every chunk. `kb-status` reports
+outdated/unindexed honestly; reindex is cursor-batched
+(`limit`/`after`/`only_outdated`, total/remaining/done), uses
+the user's own chunk settings instead of hardcoded 500/100
+paragraph, and clears stale chunks for emptied files. New Files
+"Search index" panel: status, refresh-needed/all, progress,
+Stop/Resume/Retry-failed. Accent depth: keyword prefilter raw +
+one-accent variants (capped), non-ASCII case-form OR in
+file/chat/email LIKE predicates (FTS narrowing skipped there),
+knowledge-search pool widened + exact-score cap for non-ASCII.
+No route/tool/step/table shape change. Record:
+`docs/planning/phase22/P22-RAG-EXTRACT.md`. Counts 729/4/0
+verified; language held; flagged untouched; coordinator merges.
+Evidence: new tests 6 failing-first -> 6 passed; neighbours
+115 + 50 + 17 passed in sections (+73 with 2 deliberate pin
+updates rerun green); modules 155/155, slop 0/1, ruff 156 vs
+160 base. Leftovers: two-accent prefilter residual, resume
+cursor is panel-local, no JS rendering, live leg unexercised.

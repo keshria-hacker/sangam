@@ -1619,8 +1619,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/ext/filters/preview` | Yes | Preview redact filter on sample text (Phase 8 P8-EXT-1) |
 | POST | `/api/models/ollama/copy` | Yes | Copy local Ollama model (Phase 8 P8-EXT-1) |
 | POST | `/api/models/ollama/create` | Yes | Create Ollama model from existing (allowlisted params) (Phase 8 P8-EXT-1) |
-| GET | `/api/knowledge/kb-status` | Yes | Knowledge base index status (Phase 8 P8-MEM-1) |
-| POST | `/api/knowledge/reindex` | Yes | Owner-scoped reindex (Phase 8 P8-MEM-1) |
+| GET | `/api/knowledge/kb-status` | Yes | Knowledge base index status incl. outdated-chunk count (Phase 8 P8-MEM-1; P22-RAG-EXTRACT) |
+| POST | `/api/knowledge/reindex` | Yes | Owner-scoped resumable reindex batches (`limit`/`after`/`only_outdated`, user chunk settings, safe swap) (Phase 8 P8-MEM-1; P22-RAG-EXTRACT) |
 | GET | `/api/memory/summary` | Yes | Memory summary by scope (Phase 8 P8-MEM-1) |
 | GET | `/api/memory/summary.md` | Yes | Living-page memory export (Markdown) (Phase 8 P8-MEM-1) |
 | GET | `/api/memory/audit` | Yes | Memory quality audit, stated formula (Phase 8 P8-MEM-1) |

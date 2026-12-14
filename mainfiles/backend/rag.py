@@ -83,6 +83,15 @@ TOP_K = 5
 # KEYWORD_POOL_LIMIT.
 KEYWORD_POOL_LIMIT = 500
 
+# P22-RAG-EXTRACT: which chunker produced a chunk, stamped into
+# chunk metadata at index time. Version 1 is everything indexed
+# before the stamp existed (no metadata key) — including chunks
+# made by the pre-P21 chunker that silently dropped the tail of
+# oversized paragraphs. Bump when chunking changes in a way that
+# makes old chunks worth refreshing; kb-status then reports those
+# files as outdated and the reindex path can refresh only them.
+CHUNKER_VERSION = 2
+
 # Directory where chromadb stores its persistent index.
 # Placed alongside the uploads directory, which is sibling of this file's
 # parent (backend/ → backend/../.chromadb).
@@ -119,7 +128,8 @@ _collection: Any = None
 # same-total swap is the documented residual (single-process app;
 # SANGAM_KB_COUNTS_CACHE=0 is the kill switch).
 _chunk_counts_generation = 0
-_chunk_counts_cache: tuple[int, int, dict[str, int]] | None = None
+# (generation, total, counts, outdated file_ids) — P22 summary shape.
+_chunk_counts_cache: tuple[int, int, dict[str, int], frozenset] | None = None
 
 
 def _bump_chunk_counts_generation() -> None:
@@ -467,29 +477,52 @@ def index_document(file_id: str, text: str, filename: str,
                 "char_start": _char_start,
                 "char_end": _char_end,
                 "chunk_mode": mode if mode in CHUNK_MODES else "paragraph",
+                "chunker_version": CHUNKER_VERSION,
             })
         element_chunks = element_chunks_for(file_id, text, filename)
         all_ids = ids + [e["id"] for e in element_chunks]
         all_docs = chunks + [e["text"] for e in element_chunks]
-        all_metas = metadatas + [e["metadata"] for e in element_chunks]
+        all_metas = metadatas + [
+            {**e["metadata"], "chunker_version": CHUNKER_VERSION}
+            for e in element_chunks]
 
-        # Re-indexing a file is a normal operation (for example after a
-        # replaced upload).  Remove stale chunks first so the existing
-        # collection API can safely add the replacement IDs.
+        # P22-RAG-EXTRACT safe swap: the old order deleted every old
+        # chunk first, then added the new ones — any embedding/store
+        # failure in between left the file with NO chunks (search
+        # silently lost the document until a successful reindex).
+        # Now: read the existing ids first (a failure here aborts
+        # before anything mutates), upsert the new chunks over the
+        # same ids, and only then delete ids the new chunking no
+        # longer produces. A failed upsert keeps the old chunks; a
+        # failed stale-cleanup is reported (-1) with the new chunks
+        # already in place, and retrying is idempotent.
+        existing_ids: list[str] = []
+        offset = 0
+        while True:
+            batch = collection.get(
+                where={"file_id": file_id}, include=["metadatas"],
+                limit=1000, offset=offset) or {}
+            batch_ids = batch.get("ids") or []
+            existing_ids.extend(batch_ids)
+            if len(batch_ids) < 1000:
+                break
+            offset += len(batch_ids)
         _bump_chunk_counts_generation()  # P17-PERF: before mutating
-        collection.delete(where={"file_id": file_id})
         # OPT-4 (D-OPT4-1): precomputed embeddings — the collection's
         # default EF would rebuild the ONNX session per add. Falls
-        # back to a plain add (collection's own EF embeds) when the
-        # tuned embedding fails.
-        from backend.embeddings import add_embedded  # noqa: PLC0415 — lazy (OPT-3): embeddings imports chromadb
+        # back to a plain upsert (collection's own EF embeds) when
+        # the tuned embedding fails.
+        from backend.embeddings import upsert_embedded  # noqa: PLC0415 — lazy (OPT-3): embeddings imports chromadb
 
-        add_embedded(
+        upsert_embedded(
             collection,
             ids=all_ids,
             documents=all_docs,
             metadatas=all_metas,
         )
+        stale_ids = [cid for cid in existing_ids if cid not in set(all_ids)]
+        for start in range(0, len(stale_ids), 1000):
+            collection.delete(ids=stale_ids[start:start + 1000])
 
         logger.info(
             "Indexed %d chunks for file %s (%s)", len(all_ids), file_id, filename
@@ -724,28 +757,32 @@ def retrieve_hybrid_chunks(
 # Cleanup
 # ---------------------------------------------------------------------------
 
-def list_chunk_file_ids() -> dict[str, int] | None:
-    """Map every ``file_id`` present in the vector index to its chunk count.
+def chunk_index_summary() -> dict[str, Any] | None:
+    """Chunk counts per file plus which files carry outdated chunks.
 
-    Metadata-only, paginated ``collection.get`` — the orphan-chunk sweep
-    (``scripts/prune_orphan_chunks.py``) uses it to find chunk file_ids
-    with no ``uploaded_files`` row. Returns ``None`` when the store is
-    unreachable (the caller must fail loudly, not report "0 orphans").
+    ``{"counts": {file_id: n}, "outdated": {file_id, ...}}`` — a file
+    is outdated when any of its chunks was made by an older chunker
+    (``chunker_version`` missing or below :data:`CHUNKER_VERSION`),
+    which is exactly the set a refresh-only reindex should touch.
+    Metadata-only, paginated ``collection.get``. Returns ``None``
+    when the store is unreachable (the caller must fail loudly, not
+    report "0 indexed").
 
     P17-PERF: repeat calls serve the generation+count-guarded cache
-    above instead of re-scanning; a fresh process (the prune script)
-    always scans.
+    above instead of re-scanning; a fresh process always scans.
     """
     global _chunk_counts_cache  # noqa: PLW0603 — module singleton, _collection precedent
     try:
         collection = _get_collection()
         cache_on = os.environ.get("SANGAM_KB_COUNTS_CACHE") != "0"
         if cache_on and _chunk_counts_cache is not None:
-            generation, total, cached = _chunk_counts_cache
+            generation, total, cached, cached_outdated = _chunk_counts_cache
             if generation == _chunk_counts_generation \
                     and collection.count() == total:
-                return dict(cached)
+                return {"counts": dict(cached),
+                        "outdated": set(cached_outdated)}
         counts: dict[str, int] = {}
+        outdated: set[str] = set()
         offset = 0
         page = 1000
         while True:
@@ -757,16 +794,29 @@ def list_chunk_file_ids() -> dict[str, int] | None:
                 fid = (meta or {}).get("file_id")
                 if fid:
                     counts[fid] = counts.get(fid, 0) + 1
+                    version = (meta or {}).get("chunker_version")
+                    if not isinstance(version, int) \
+                            or version < CHUNKER_VERSION:
+                        outdated.add(fid)
             if len(metas) < page:
                 break
             offset += len(metas)
         if cache_on:
             _chunk_counts_cache = (
-                _chunk_counts_generation, collection.count(), dict(counts))
-        return counts
+                _chunk_counts_generation, collection.count(),
+                dict(counts), frozenset(outdated))
+        return {"counts": counts, "outdated": outdated}
     except Exception:
-        logger.exception("list_chunk_file_ids failed")
+        logger.exception("chunk_index_summary failed")
         return None
+
+
+def list_chunk_file_ids() -> dict[str, int] | None:
+    """Map every ``file_id`` present in the vector index to its chunk
+    count (the orphan-chunk sweep's view; see
+    :func:`chunk_index_summary`). ``None`` when unreachable."""
+    summary = chunk_index_summary()
+    return None if summary is None else summary["counts"]
 
 
 def delete_document_chunks(file_id: str) -> bool:

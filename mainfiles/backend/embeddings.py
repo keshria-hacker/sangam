@@ -292,6 +292,31 @@ def query_embedded(
         return collection.query(query_texts=[query], **kwargs)
 
 
+def _write_embedded(collection: Any, verb: str, *, ids: list[str],
+                    documents: list[str],
+                    metadatas: list[dict[str, Any]] | None) -> None:
+    write = getattr(collection, verb)
+    try:
+        embeddings = embed_texts(list(documents))
+    except Exception as exc:  # noqa: BLE001 — fall back to stock write
+        logger.debug("tuned embedding failed, stock %s: %s", verb, exc)
+        write(ids=ids, documents=documents, metadatas=metadatas)
+        return
+    kwargs: dict[str, Any] = {
+        "ids": ids, "documents": documents, "embeddings": embeddings}
+    if metadatas is not None:
+        kwargs["metadatas"] = metadatas
+    try:
+        write(**kwargs)
+    except Exception as exc:  # noqa: BLE001 — collection's EF is authoritative
+        # Dimension mismatch, TypeError on old fakes/Chroma, or any
+        # other rejection of the precomputed vectors: let the
+        # collection's own EF embed (pre-OPT-4 behaviour).
+        logger.debug("%s with embeddings rejected (%s), stock %s",
+                     verb, exc, verb)
+        write(ids=ids, documents=documents, metadatas=metadatas)
+
+
 def add_embedded(
     collection: Any,
     *,
@@ -309,21 +334,23 @@ def add_embedded(
     collection's own EF is authoritative; a failure of the fallback
     itself propagates unchanged (pre-OPT-4 behaviour).
     """
-    try:
-        embeddings = embed_texts(list(documents))
-    except Exception as exc:  # noqa: BLE001 — fall back to stock add
-        logger.debug("tuned embedding failed, stock add: %s", exc)
-        collection.add(ids=ids, documents=documents, metadatas=metadatas)
-        return
-    kwargs: dict[str, Any] = {
-        "ids": ids, "documents": documents, "embeddings": embeddings}
-    if metadatas is not None:
-        kwargs["metadatas"] = metadatas
-    try:
-        collection.add(**kwargs)
-    except Exception as exc:  # noqa: BLE001 — collection's EF is authoritative
-        # Dimension mismatch, TypeError on old fakes/Chroma, or any
-        # other rejection of the precomputed vectors: let the
-        # collection's own EF embed (pre-OPT-4 behaviour).
-        logger.debug("add with embeddings rejected (%s), stock add", exc)
-        collection.add(ids=ids, documents=documents, metadatas=metadatas)
+    _write_embedded(collection, "add", ids=ids, documents=documents,
+                    metadatas=metadatas)
+
+
+def upsert_embedded(
+    collection: Any,
+    *,
+    ids: list[str],
+    documents: list[str],
+    metadatas: list[dict[str, Any]] | None = None,
+) -> None:
+    """Upsert documents with precomputed embeddings (P22-RAG-EXTRACT).
+
+    Same fallback contract as :func:`add_embedded`. Upsert is what
+    makes reindexing safe: new chunks replace same-id old chunks in
+    place, so a failure mid-reindex never leaves a file with no
+    chunks (the old delete-then-add order did exactly that).
+    """
+    _write_embedded(collection, "upsert", ids=ids, documents=documents,
+                    metadatas=metadatas)

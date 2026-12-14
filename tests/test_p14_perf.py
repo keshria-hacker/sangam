@@ -260,15 +260,24 @@ def _project_search_ids(path: Path, term: str) -> list[str]:
 
 
 def _old_project_like_ids(path: Path, term: str) -> list[str]:
-    esc = (term.replace("\\", "\\\\").replace("%", "\\%")
-           .replace("_", "\\_"))
+    # P22-RAG-EXTRACT: non-ASCII terms match any common case form
+    # (SQLite LIKE folds ASCII only); oracle = union over forms.
+    variants = [term] if term.isascii() else list(dict.fromkeys(
+        [term, term.lower(), term.upper(), term.capitalize(),
+         term.title(), term.casefold()]))
+    found: set[str] = set()
     con = sqlite3.connect(path)
     try:
-        return [r[0] for r in con.execute(
-            "SELECT id FROM chats WHERE project_id = 'proj00000001' AND "
-            "(title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages "
-            "WHERE chat_id = chats.id AND content LIKE ? ESCAPE '\\')) "
-            "ORDER BY id", (f"%{esc}%", f"%{esc}%"))]
+        for variant in variants:
+            esc = (variant.replace("\\", "\\\\").replace("%", "\\%")
+                   .replace("_", "\\_"))
+            found.update(r[0] for r in con.execute(
+                "SELECT id FROM chats WHERE project_id = 'proj00000001' AND "
+                "(title LIKE ? ESCAPE '\\' OR "
+                "EXISTS (SELECT 1 FROM messages WHERE chat_id = chats.id "
+                "AND content LIKE ? ESCAPE '\\'))",
+                (f"%{esc}%", f"%{esc}%")))
+        return sorted(found)
     finally:
         con.close()
 
