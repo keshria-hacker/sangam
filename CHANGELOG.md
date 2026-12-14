@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Phase 21 P21-DOCS — docs accuracy audit (2026-12-14; base `fd52bdd6`)
+
+- Docs-only sweep against the measured Phase 20 tree (1,327
+  routes, 111 modules, 182 tables, Alembic 65, 155 JS, 473 test
+  files, 29 tabs, 65 tools, 46/47 steps, 135 settings, 20
+  artwork / 68 variants, 179 icons, 46 skills, first-load
+  454,520 B gz — each re-measured, not trusted): README Phase 19
+  first-load corrected to 453,988 B and the missing Phase 20
+  version-story paragraph added, LibreOffice formats added to
+  the format table + Create highlight, skill-pack list corrected
+  to the seven packs on disk; ARCHITECTURE Alembic chain
+  corrected to 65 revisions / head `p19auto1a2b3` / 182-table
+  metadata (was 63 / `p15perf1a2b3` / 180); ALL_IN_ONE, runbook,
+  TEST_EVIDENCE, UI, studio/audit and repo-coverage pointers
+  refreshed to Phase 20 close; Phase 20 shape line added above.
+  Dated history untouched. Counts 729/4/0; i18n held; flagged
+  untouched; local only, no push.
+
+
 ### Phase 20 complete — LibreOffice files, extraction depth, honest automation (2026-12-14)
 
 - LibreOffice files open in Sangam: ODT/ODS/ODP documents,
@@ -21,7 +40,11 @@
   (15.2s → 0.07s), cold start is a little faster.
 - Verified: 6,882 tests passed-equivalent (0 genuine
   failures, 112 skipped, reconciled in sections), browser
-  checks 406 + 155 PASS. Counts 729/4/0, local only.
+  checks 406 + 155 PASS. Shape: 1,327 `/api` routes, 111 route
+  modules, 182 tables, Alembic 65, 155 frontend JS, 473 test
+  files, 29 tabs, 65 agent tools, 46 step types / 47-entry
+  catalogue, 135 settings, 20 artwork / 68 variants, 179 icons,
+  46 skills, first-load 454,520 B gz. Counts 729/4/0, local only.
 
 ### Phase 20 P20-DOCS — docs accuracy audit (2026-12-14; base `2acee703`)
 

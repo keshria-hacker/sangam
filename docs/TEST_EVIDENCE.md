@@ -1,6 +1,6 @@
 # Test evidence — how to verify the suite claim
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-14 (Phase 19 milestone) — latest milestone claim: Phase 19 close 6,852 passed-equivalent / 0 genuine / 112 skipped of 6,964 collected (reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, browser release passed — see RESUME Phase 19 section). Earlier milestone totals below are the dated record. This doc explains
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-14 (Phase 20 milestone) — latest milestone claim: Phase 20 close 6,882 passed-equivalent / 0 genuine / 112 skipped of 6,994 collected (reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, browser release passed — see RESUME Phase 20 section). Earlier milestone totals below are the dated record. This doc explains
 the layout of `test-results/`, the reconciled-runs method, and where the current
 evidence lives — so a new contributor can verify the suite claim from docs
 alone instead of trusting a number in `RESUME.md`.
