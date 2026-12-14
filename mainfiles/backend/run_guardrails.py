@@ -599,32 +599,59 @@ async def journal_claim(db: Any, *, key: str, run_id: str, user_id: str,
                         tool: str, args: dict | None) -> dict:
     """Claim a tool call before executing it.
 
-    Returns ``{"first": True}`` on the first claim, or
+    Returns ``{"first": True, "key": ...}`` on the first claim, or
     ``{"first": False, "status": ..., "result_json": ...}`` when the
-    key was already claimed — the caller must then NOT execute and
-    must use the stored result (``completed``) or report the call as
-    interrupted with an unknown result (``started``/``failed`` with
-    no result). The claim commits immediately so a crash after the
-    claim still leaves the journal entry behind.
-    """
+    key was already claimed for the SAME call — the caller must then
+    NOT execute and must use the stored result (``completed``) or
+    report the call as interrupted with an unknown result
+    (``started``/``failed`` with no result). The claim commits
+    immediately so a crash after the claim still leaves the journal
+    entry behind.
 
-    existing = await db.get(ToolCallJournal, key)
-    if existing is not None:
-        return {"first": False, "status": existing.status,
-                "result_json": existing.result_json}
-    db.add(ToolCallJournal(
-        key=key, run_id=run_id, user_id=user_id, tool=tool,
-        args_hash=args_hash(args), status="started"))
-    try:
-        await db.commit()
-    except Exception:  # noqa: BLE001 — a racing claim loses cleanly
-        await db.rollback()
-        raced = await db.get(ToolCallJournal, key)
-        if raced is not None:
-            return {"first": False, "status": raced.status,
-                    "result_json": raced.result_json}
-        raise
-    return {"first": True}
+    P18-AUTO-AGENT: weak models reuse one call id for different
+    calls. The same key with a different tool/arguments is a new
+    intent, not a replay — it claims under a derived key (returned
+    as ``key``; callers must complete that row) instead of returning
+    the first call's result or refusing as "interrupted".
+    """
+    digest = args_hash(args)
+    current = key
+    while True:
+        existing = await db.get(ToolCallJournal, current)
+        if existing is not None:
+            if existing.tool == tool and (
+                    not existing.args_hash
+                    or existing.args_hash == digest):
+                # "key" rides along only when derived, so the
+                # ordinary claim shape is unchanged.
+                replay = {"first": False, "status": existing.status,
+                          "result_json": existing.result_json}
+                if current != key:
+                    replay["key"] = current
+                return replay
+            suffix = hashlib.sha256(
+                f"{tool}:{digest}".encode()).hexdigest()[:16]
+            derived = f"{current}#{suffix}"
+            if derived == current:  # pragma: no cover — hash suffix
+                return {"first": False, "status": existing.status,
+                        "result_json": existing.result_json}
+            current = derived
+            continue
+        db.add(ToolCallJournal(
+            key=current, run_id=run_id, user_id=user_id, tool=tool,
+            args_hash=digest, status="started"))
+        try:
+            await db.commit()
+        except Exception:  # noqa: BLE001 — a racing claim loses cleanly
+            await db.rollback()
+            raced = await db.get(ToolCallJournal, current)
+            if raced is not None:
+                continue  # re-judge the raced row (replay or derive)
+            raise
+        claim = {"first": True}
+        if current != key:
+            claim["key"] = current
+        return claim
 
 
 async def journal_complete(db: Any, *, key: str, status: str,

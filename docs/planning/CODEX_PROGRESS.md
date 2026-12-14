@@ -6438,3 +6438,31 @@ data/cooking). `everyday_tool` + read-only money/dates/text/colour
 -> 8 passed; neighbours 20 passed. Record
 `docs/planning/phase18/P18-EVERYDAY.md`. Counts 729/4/0, i18n
 held, flagged untouched, local only.
+## Phase 18 P18-AUTO-AGENT (2026-12-14; branch `phase18/auto`, base `a9fcd035`)
+
+Failing-first (`tests/test_p18_auto_agent.py`, 14 tests; 13 failed
+before, 1 guard passed; 14 passed after). Fixed: AI-drafted chat
+automations delivered an empty chat recorded "completed" (text
+stored under `task`, execution reads `message`; handler writes
+both, execution falls back, empty message/task is a recorded
+failure, model spend only when actually invoked); truncated/
+filtered final answers accepted as complete (now honest errors);
+stored `deny_always` bypass for intercepted `wait_timer`/
+`ask_user` (P17 leftover — all intercepted tools evaluate the
+same policy, stored ask gates wait/diary); huge/deep tool
+arguments uncapped and deep JSON crashing with RecursionError
+(P17 leftover — 1 MiB / 64-level bound in parse + executor);
+journal call-id reuse returning the first call's result (new
+intent claims a derived key, same call replays); approval gates
+owned by request contextvar instead of the run's user
+(background approvals unresolvable); "Notify on change" off
+still notifying on success; undo offered for `ok=False`;
+wait_timer bool/inf seconds; ask_user string options per
+character. Email still has NO send tool. No shape change
+(journal claim `key` only when derived). Counts 729/4/0; i18n
+held; flagged untouched; local only. Evidence: neighbours
+P11–P17 auto/agent + P10 auto + permission matrix 91 passed;
+guardrails + P9/P10 agent-live + P18 140 passed + 1 exact-shape
+pin, re-proven 15 passed; ruff clean on new test file.
+Leftover: workflow idempotency check-then-insert (resume-scope
+keys deliberately reused); live legs unexercised.

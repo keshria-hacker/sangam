@@ -184,6 +184,8 @@ async def execute_mcp_tool(db: Any, agent: Any, user_id: str,  # noqa: PLR0913,P
             journal_entry_key = None
             claim = {"first": True}
         else:
+            # P18-AUTO-AGENT: complete the row actually claimed.
+            journal_entry_key = claim.get("key", journal_entry_key)
             if not claim.get("first"):
                 if claim.get("status") == "completed" and claim.get("result_json"):
                     try:

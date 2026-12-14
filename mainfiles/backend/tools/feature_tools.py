@@ -465,7 +465,12 @@ async def create_automation_handler(name: str, trigger: str, task: str,
     )
     from ..models import Automation
 
+    # P18-AUTO-AGENT: a chat automation delivers config["message"]
+    # at run time; storing the text only under "task" delivered an
+    # empty chat recorded as "completed". Store both shapes.
     config: dict[str, Any] = {"task": task}
+    if action == "chat":
+        config["message"] = task
     for error in (validate_automation(trigger, action),
                   validate_check_config(config),
                   validate_briefing_config(config) if action == "briefing"

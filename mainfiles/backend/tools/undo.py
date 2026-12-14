@@ -126,7 +126,10 @@ def undo_descriptor(tool_name: str,
     spec = UNDO_SPECS.get(tool_name)
     if spec is None or not isinstance(result, dict):
         return None
-    if result.get("error"):
+    # P18-AUTO-AGENT: an ok=False result created/changed nothing —
+    # offering Undo for it (deleting an id that may not exist, or
+    # "restoring" a change that never happened) is untruthful.
+    if result.get("error") or result.get("ok") is False:
         return None
     kind, locator, reason = spec
     if kind == "delete":

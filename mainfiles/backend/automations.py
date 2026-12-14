@@ -688,6 +688,10 @@ async def execute_automation(auto: Any, db: Any,
     recipient: dict | None = None
     recipient_note: str | None = None
     model_id = ""
+    # P18-AUTO-AGENT: set only when the model is actually called, so
+    # a failure before that (bad task shape, no model) is not
+    # recorded as model spend.
+    agent_model_invoked = False
     if auto.action == "agent":
         # P16-AUTO-AGENT: a non-string model (weak AI draft / hand
         # edit) used to crash here, before any recording — the row
@@ -936,11 +940,16 @@ async def execute_automation(auto: Any, db: Any,
             # Run agent task (simplified — full SSE in Phase 3 agent engine)
             from .code_agent import run_agent
             task = config.get("task", "")
+            if not isinstance(task, str) or not task.strip():
+                raise RuntimeError(
+                    "This automation has no task text to run. "
+                    "Edit it and add what the agent should do.")
             if changed:
                 task = (f"{task}\n\nA monitored change was detected:\n"
                         f"{diff}\nCurrent value:\n"
                         f"{after_state.get('excerpt', '')}")
             steps = []
+            agent_model_invoked = True
             async for step in run_agent(task, model_id, db, user_id=user_id, max_iterations=5):
                 steps.append({"kind": step.kind, "content": step.content[:500]})
             # P17-AUTO-AGENT: run_agent reports provider/budget/loop
@@ -973,7 +982,17 @@ async def execute_automation(auto: Any, db: Any,
             # the detected diff when a check fired) — no model call.
             from .models import Chat, Message
 
-            message = str(config.get("message") or "")
+            # P18-AUTO-AGENT: agent-drafted chat automations stored
+            # their text under "task" (the handler now writes both);
+            # fall back so existing drafts deliver their text, and
+            # an empty message is a recorded failure, not an empty
+            # chat recorded "completed".
+            message = str(config.get("message")
+                          or config.get("task") or "")
+            if not message.strip() and not changed:
+                raise RuntimeError(
+                    "This automation has no message to deliver. "
+                    "Edit it and add the message text.")
             if changed:
                 message = (f"{message}\n\nChange detected:\n{diff}\n"
                            f"Current value:\n{after_state.get('excerpt', '')}")
@@ -1059,17 +1078,16 @@ async def execute_automation(auto: Any, db: Any,
             target.total_runs = (target.total_runs or 0) + 1
         # P11-AUTO-AGENT: a failed agent run still spent the model —
         # count it toward max_model_runs, or failures bypass the cap
-        # forever. No model resolved = no spend, honestly not counted.
-        if auto_action == "agent" and check_error is None and model_id \
-                and hasattr(target, "model_runs"):
+        # forever. P18: only when the model was actually invoked —
+        # a bad task shape / no model is not spend.
+        if agent_model_invoked and hasattr(target, "model_runs"):
             target.model_runs = (target.model_runs or 0) + 1
         if auto_id:
             _record_run(
                 db, run_id=run_id, auto_id=auto_id, user_id=user_id,
                 status="check_failed" if check_error is not None else "failed",
                 changed=bool(changed),
-                model_invoked=(auto_action == "agent"
-                               and check_error is None and bool(model_id)),
+                model_invoked=agent_model_invoked,
                 before=before_state, after=after_state, diff=diff,
                 detail=detail)
         await record_automation_notification(
@@ -1151,6 +1169,11 @@ async def execute_automation(auto: Any, db: Any,
             body=(f"'{auto_name}' detected a change and ran"
                   + (f" ({detail})" if detail else "") + f".\n{diff[:800]}"),
             source_type="automation", source_id=auto_id, run_id=run_id)
+    elif changed and not (check_cfg or {}).get("notify_on_change", True):
+        # P18-AUTO-AGENT: the user unchecked "Notify on change" —
+        # history + audit still record the run, but no success
+        # notification is sent (failures still notify).
+        pass
     else:
         await record_automation_notification(
             db, auto, run_id=run_id, ok=True, detail=detail,

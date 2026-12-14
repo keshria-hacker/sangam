@@ -96,9 +96,13 @@ def clean_timer_seconds(value) -> int | None:
     """A wait_timer duration: 1..300s, or None when invalid. The cap
     is the point — a timer is a pause inside a run, not a scheduler
     (automations own long waits)."""
+    # P18-AUTO-AGENT: true is not 1 second, and int(inf) raised
+    # OverflowError out of the loop.
+    if isinstance(value, bool):
+        return None
     try:
         seconds = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return seconds if 1 <= seconds <= MAX_TIMER_SECONDS else None
 

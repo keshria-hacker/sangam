@@ -7423,3 +7423,57 @@ merges. Leftovers: currency only as good as entered rate, working
 days weekends-only (no holidays), photo shrink floor flagged
 honestly, loan fixed-rate no fees/part-payments, no saved history
 (stateless by design).
+## Phase 18 P18-AUTO-AGENT (2026-12-14; branch `phase18/auto`, base `a9fcd035`)
+
+Automation + agent reliability hunt, failing-first
+(`tests/test_p18_auto_agent.py`, 14 tests; 13 failed before the
+fix, 1 guard passed). P17 leftovers closed + new bugs:
+
+- **HIGH — empty chat automation "completed":** an AI-drafted chat
+  automation stored its text under `task` while execution reads
+  `message`, so it delivered an empty chat and recorded success.
+  The handler now writes both shapes, execution falls back to
+  `task` for existing drafts, and an empty message/task is a
+  recorded failure (model spend counted only when the model was
+  actually invoked).
+- **HIGH — truncated answer accepted:** a final reply with
+  `finish_reason="length"`/`"content_filter"` and no tool calls
+  was accepted as the complete answer (fake success in automation
+  history/chat). Now an honest error step.
+- **MED — stored-choice bypass (P17 leftover):** stored
+  `deny_always` for allow-tier intercepted `wait_timer`/`ask_user`
+  bypassed; all three intercepted tools now evaluate the same
+  policy (deny blocks, stored ask gates wait/diary, ask_user's
+  question is its gate).
+- **MED — huge/deep tool arguments (P17 leftover):** no size cap
+  and deep JSON crashed the loop with RecursionError. Arguments
+  are bounded (1 MiB serialised, 64 levels) in
+  `parse_tool_arguments` and the executor, before repair/hooks/
+  handlers; refusal is teachable, never degraded `{}`.
+- **MED — journal id reuse:** a weak model reusing one call id for
+  a different call got the first call's journal result (or an
+  "interrupted" refusal). Same key + different tool/args is a new
+  intent claiming a derived key; same call still replays.
+- **MED — approval gate owner:** normal-tool gates were owned by
+  the request contextvar, so background/automation approvals could
+  never be resolved by their owner and always timed out. Gates
+  belong to the run's user.
+- **LOW — honesty/shapes:** unchecking "Notify on change" still
+  sent a completion notification (now silent on success, failures
+  still notify); undo descriptors offered for `ok=False` results
+  (now none); `wait_timer` seconds=true waited 1s and int(inf)
+  crashed; `ask_user` string options became one option per
+  character.
+
+Email still has NO send tool. No shape change (no new
+routes/tools/tables; journal claim gains a `key` field only when
+derived). Counts 729/4/0; i18n held; flagged untouched; local
+only, no push. Evidence: new file 14 passed; neighbours
+P11–P17 auto/agent + P10 auto + permission matrix 91 passed;
+guardrails + P9/P10 agent-live + P18 file 140 passed with 1
+exact-shape journal pin updated by the derived-key-only shape
+(then 15 passed with the P18 file); ruff clean on the new test
+file (backend backlog pre-existing). Leftovers: workflow
+idempotency remains check-then-insert (no unique constraint —
+resume-scope keys are deliberately reused; same-process race
+only); live legs unexercised (no keys/devices).
