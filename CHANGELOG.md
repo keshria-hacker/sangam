@@ -2,8 +2,1784 @@
 
 ## Unreleased
 
+### Phase 22 P22-OFFICE — ODS charts/filters/print areas, ODP crop (2026-12-14)
+
+- A spreadsheet saved as OpenDocument (.ods) now keeps its charts
+  (real embedded charts over the same cells, so editing numbers
+  redraws them), its saved filter (with the hidden rows still
+  hidden) and its print areas — the last things the ODS export
+  used to leave behind. Opening an .ods file brings charts,
+  filter, print areas, column widths and frozen panes back in.
+- Cropped pictures in slides stay cropped in OpenDocument (.odp)
+  too, with the original picture kept in the file; picture alt
+  text now travels into both .odp and PowerPoint for screen
+  readers.
+- Verified against real LibreOffice (charts draw, filtered rows
+  stay hidden, print areas page correctly, crop shows exactly
+  the chosen slice) plus 6 new tests; counts 729/4/0, local only.
+### Phase 22 P22-RAG-EXTRACT — search index refresh you can see and stop (2026-12-14)
+
+- Files now has a Search index panel: how many files are
+  searchable, how many still use an older split, and refresh
+  buttons with progress, Stop, Resume and Retry failed. A file
+  that fails keeps its old search entries — refreshing can no
+  longer leave a file unsearchable.
+- Refreshing uses your own chunk settings (it silently used
+  fixed defaults before), can refresh only the files that need
+  it, and works past the old silent 200-file cap in batches.
+- Searching "CAFÉ" finds "café", and an unaccented search word
+  now also finds accented text in documents.
+### Phase 22 P22-AUTO-AGENT — automation/agent reliability (2026-12-14)
+
+- The same automation can no longer run twice at once even from
+  two Sangam processes sharing one database: a durable run lease
+  (claim, heartbeat, stale takeover after a crash) refuses the
+  duplicate honestly instead of duplicating chats or model spend.
+- An approval you give at the exact moment the wait times out is
+  now honoured instead of being reported as a timeout and skipped.
+- A timed-out tool whose work is still running in the background
+  is never retried on top of itself; identical "create" calls
+  repeated anywhere in one planned batch still create only once;
+  argument repair no longer guesses between two equally-matching
+  options.
+- Shape: two lease columns on `automations`, Alembic 66
+  (`p22auto1a2b3`); no new routes/tools/tables. Counts 729/4/0,
+  local only.
+### Phase 22 P22-UI15 — slides and Create menus work by keyboard (2026-12-14)
+
+- Slide blocks are no longer mouse-only: Tab to a block, arrow
+  keys move it, Alt+arrows resize, Enter edits its words, and the
+  block tools appear on focus. Focus stays where you were when
+  slides move or re-render, a new block is focused ready to type,
+  and editing no longer selects (and risks wiping) all the words.
+- Create's New blank and Export menus now work like History:
+  arrows open and move, Escape closes back to the button, tabbing
+  away closes, and menus stay fully on a phone screen.
+- Verified: 4 new failing-first pins, 59 neighbour tests, modules
+  155/155, slop 0 FAIL, Chromium probe 15/15 (internal). Counts
+  729/4/0, local only.
+### Phase 22 P22-CREATIVE-EVERYDAY — colour vision, subtitles, pattern tester, photo check, watermark (2026-12-14)
+
+- Colour checker now shows how a colour pair looks with common
+  colour-vision differences, so red/green designs that collapse are
+  caught before printing.
+- Transcripts become subtitles (.srt): timed from the transcript's
+  own timestamps when present, estimated — and said so — when not;
+  words unchanged. Voice studio can download them directly.
+- A pattern (regex) tester with a time limit, so a runaway pattern
+  stops instead of hanging Sangam.
+- "Check photo details" before sharing: whether location, camera
+  or written details ride along (presence only, values never
+  shown), plus "Add text to photo" for a name/date watermark.
+- All local, no AI, no new route/tool/table; counts 729/4/0,
+  language held, flagged untouched, local only.
+### Phase 22 P22-PERF-STRESS — faster start, stress hardening (2026-12-14)
+
+- Cold start builds 200 fewer field adapters (849 → 649; fields
+  differing only by alias now share one) and caches path-parameter
+  names; import CPU median 3.98 s → 3.91 s interleaved, OpenAPI
+  byte-identical.
+- Pulling phone numbers out of a huge paste no longer hangs
+  (quadratic suffix scan removed, collection stops at the cap);
+  the repetition checker is linear now too.
+- Agent file writes and artifact saves are atomic — a disk-full
+  mid-write keeps the original file — and edit failures say so
+  plainly instead of crashing.
+- A corrupt hive registry/message file degrades instead of
+  crashing, and re-creating an agent never wipes its memory.
+- Verified: 10 new failing-first tests; neighbours 172 passed.
+  Counts 729/4/0, local only.
+### Phase 22 P22-DOCS — docs accuracy audit (2026-12-14; base `807fb3b5`)
+
+- Docs-only sweep against the measured Phase 21 tree (1,327
+  routes, 111 modules, 182 tables, Alembic 65, 155 JS, 479 test
+  files, 135 schema settings, 65 agent tools, 46 step types,
+  20 artwork / 68 variants, 179 icons, 46 indexed skills,
+  first-load 454,891 B gz — each re-measured, not trusted):
+  README gains the missing Phase 21 shape/milestone line and
+  OpenDocument export both ways (Create row + export table);
+  ARCHITECTURE §15 heading/TOC now name Phase 21, the stale
+  420-test-file tree count is 479, and Phase 20-close pointers
+  move to Phase 21; docs/* snapshot pointers refreshed to
+  Phase 21 close (suite 6,944 passed-equivalent); DESIGN.md
+  loading now records the UI round 14 one-calm-announcement
+  pattern and docs/DESIGN.md token line references were
+  re-read exact. Counts 729/4/0, i18n held, local only.
+
+### Phase 21 complete — OpenDocument both ways, knowledge whole, calm loading (2026-12-14)
+
+- Sangam work saves as OpenDocument (.odt/.ods/.odp) as well as
+  opening it; long documents are fully searchable (a chunking
+  bug hid everything past the first part of a long paragraph);
+  automations and approvals are harder to duplicate or leak;
+  loading is one calm announcement instead of many; photo
+  colours, rounded/fit photos, transcript tidy and contact
+  extraction work locally with no AI.
+- Milestone-verified: 6,944 passed-equivalent / 0 genuine /
+  112 skipped of 7,056 collected (24 reconciled sections +
+  integration 42/42; no single green full run claimed);
+  browser tabs 406 + smoke 155 PASS. Shape: 1,327 routes,
+  111 modules, 182 tables, Alembic 65, 155 frontend JS,
+  479 test files, 65 agent tools, 46 step types, first-load
+  454,891 B gzipped. Counts 729/4/0, local only.
+
+### Phase 21 P21-OFFICE — OpenDocument export, formatting kept (2026-12-14)
+
+- Sangam files now save as OpenDocument too: documents as .odt,
+  spreadsheets as .ods (formulas, typed values, frozen panes),
+  slides as .odp (positioned blocks, pictures, speaker notes) —
+  the format LibreOffice saves, so work moves both ways. Anything
+  a format cannot carry yet is stated in the export note.
+- Bold, italic, code and links typed in a document now survive
+  Word, web-page and OpenDocument export instead of being stripped.
+- Speaker notes written in markdown slides become real speaker
+  notes in PowerPoint/OpenDocument, not a visible bullet.
+- A document with a Hindi (or any-script) title downloads with its
+  own name instead of underscores.
+- Verified against real LibreOffice (files open and formulas
+  calculate) plus 13 new round-trip tests; counts 729/4/0,
+  local only.
+### Phase 21 P21-EXTRACT — extraction / knowledge / search depth (2026-12-14)
+
+- Long paragraphs are no longer cut off in your knowledge:
+  everything past the first chunk of a big paragraph used to be
+  missing from search. Chunking now splits at sentence/word
+  boundaries with overlap, in every chunk mode.
+- Keyword search understands accented and non-English words
+  ("cafe" finds "café"; Hindi text is searchable), citation
+  quotes keep the evidence words, and knowledge search ranks
+  exact filename/title matches first and applies tag/type
+  filters before limiting, so matches are not crowded out.
+- Reading web pages handles pages that omit closing tags
+  (paragraphs, lists, tables, definitions), keeps
+  details/summary headings, abbreviation expansions, dates and
+  quote sources.
+- Saving pages is honest: different URLs that differ only in
+  their query no longer dedupe into one another, and a failed
+  index says so instead of reporting success.
+- Verified: 18 new failing-first tests pass; neighbours
+  76 + 207 + 37 passed in sections. Counts 729/4/0, local only.
+### Phase 21 P21-AUTO-AGENT — automation + agent reliability (2026-12-14; base `fd52bdd6`)
+
+- A planned tool call that needs another call's result no longer
+  runs when that call failed — it says plainly it was not run
+  instead of acting blind; calls with impossible dependencies
+  wait instead of proceeding during an approval.
+- A weaker model reusing one tool-call id for two calls now gets
+  both results back (the second no longer overwrites the first).
+- Approval previews hide secrets in every spelling
+  (`x-api-key`, `auth`, `cookie`, inside commands and URLs), an
+  approval decision is recorded exactly once and can no longer
+  be overwritten or flipped by a second decision, and the live
+  approval gate never approves on a truthy "false".
+- The same automation cannot run twice at the same time:
+  run-now racing the schedule is refused honestly ("already
+  running") instead of duplicating chats or model spend.
+- Argument repair never invents NaN/infinity numbers, and Undo
+  is only offered with a real id. Email still never auto-sends;
+  agent-drafted automations still never turn themselves on.
+- Verified: new suite 9 passed (8 failed before the fix);
+  isolated neighbours 112 + 229 passed. Counts 729/4/0,
+  local only.
+### Phase 21 P21-UI14 — UI round 14, calm loading announcements (2026-12-14)
+
+- Loading placeholders now share one calm pattern everywhere:
+  skeleton lines for the eyes, the panel marked busy, and a
+  single quiet "Loading…" for screen readers only if the wait
+  is real — no pile of announcements when many sections load
+  together, and fast loads stay silent. Selects that are still
+  loading are properly disabled until their choices arrive.
+- The workflow canvas "Connect" port works from the keyboard
+  (it was swallowed by the node), selected nodes say so, and
+  Shift+Enter multi-selects. Smooth scrolling now respects
+  reduced-motion everywhere, and delegating without an agent
+  says what to do instead of doing nothing.
+- Verified: 62 targeted tests passed, frontend modules
+  155/155, design-slop 0 FAIL, Chromium probe 13/13, first
+  load 454,891 B gz. Counts 729/4/0, local only.
+### Phase 21 P21-CREATIVE-EVERYDAY — photo colours, transcript tidy, pull-out tools (2026-12-14)
+
+- Colours from a photo: pick a picture and Sangam lists its main
+  colours with shares and readable text colours, so a poster can
+  match the photo. The colour checker also shows even steps from a
+  colour to its background. All on this device; the photo is not
+  stored.
+- Photo finishing: rounded corners (see-through PNG) and fit
+  square / 16:9 without cropping anything out — the extra space is
+  a blurred copy of the photo itself, honestly labelled.
+- Voice: Tidy transcript removes um/uh, stutters and timestamps and
+  fixes capitals, without rewriting your words. Text tools can also
+  pull emails, links and phone numbers out of messy text.
+- Verified: new tests 5 failing-first → passed; neighbours 51
+  passed. Counts 729/4/0, local only.
+### Phase 21 P21-PERF-STRESS — faster cold start, stress edges (2026-12-14)
+
+- Cold start a little faster again: repeated route-parameter
+  analysis is cached (import CPU median 3.97s → 3.86s measured
+  interleaved; `SANGAM_ANALYZE_CACHE=0` restores stock FastAPI),
+  with the API description byte-identical.
+- Two paste-a-huge-document freezes fixed: JSON→CSV with
+  thousands of distinct keys (0.60s → 0.01s) and feed reading
+  with thousands of categories (0.46s → 0.03s); big feeds no
+  longer build entries they will discard (20k items 0.72s →
+  0.08s), caps and warnings unchanged.
+- Deeply nested JSON/XML in the format tools now refuses
+  honestly instead of crashing; regenerating the LAN
+  certificate can no longer leave a mismatched key/cert pair
+  if the disk fills mid-write, and the private key is
+  owner-only from its first byte.
+- Counts 729/4/0, local only.
+### Phase 21 P21-DOCS — docs accuracy audit (2026-12-14; base `fd52bdd6`)
+
+- Docs-only sweep against the measured Phase 20 tree (1,327
+  routes, 111 modules, 182 tables, Alembic 65, 155 JS, 473 test
+  files, 29 tabs, 65 tools, 46/47 steps, 135 settings, 20
+  artwork / 68 variants, 179 icons, 46 skills, first-load
+  454,520 B gz — each re-measured, not trusted): README Phase 19
+  first-load corrected to 453,988 B and the missing Phase 20
+  version-story paragraph added, LibreOffice formats added to
+  the format table + Create highlight, skill-pack list corrected
+  to the seven packs on disk; ARCHITECTURE Alembic chain
+  corrected to 65 revisions / head `p19auto1a2b3` / 182-table
+  metadata (was 63 / `p15perf1a2b3` / 180); ALL_IN_ONE, runbook,
+  TEST_EVIDENCE, UI, studio/audit and repo-coverage pointers
+  refreshed to Phase 20 close; Phase 20 shape line added above.
+  Dated history untouched. Counts 729/4/0; i18n held; flagged
+  untouched; local only, no push.
+
+
+### Phase 20 complete — LibreOffice files, extraction depth, honest automation (2026-12-14)
+
+- LibreOffice files open in Sangam: ODT/ODS/ODP documents,
+  spreadsheets (ODS opens as an editable workbook) and
+  presentations, plus Word text boxes, endnotes and comments
+  kept and labelled instead of dropped.
+- Reading web pages keeps every post on listing pages, states
+  every cap honestly, and understands feeds, sitemaps and
+  Markdown; automation schedules fire on the right days and
+  impossible check values fail honestly instead of silently.
+- UI round 13: copy/warning/blocked/lazy failures tell the
+  truth, slide Present traps focus properly, mobile heights
+  and touch targets comfortable. Colour palettes, sepia/
+  invert/border photo touches, clean-for-reading voice prep,
+  encode/hash/compare text tools — all local, no AI needed.
+- A spreadsheet slowness that froze big sheets is fixed
+  (15.2s → 0.07s), cold start is a little faster.
+- Verified: 6,882 tests passed-equivalent (0 genuine
+  failures, 112 skipped, reconciled in sections), browser
+  checks 406 + 155 PASS. Shape: 1,327 `/api` routes, 111 route
+  modules, 182 tables, Alembic 65, 155 frontend JS, 473 test
+  files, 29 tabs, 65 agent tools, 46 step types / 47-entry
+  catalogue, 135 settings, 20 artwork / 68 variants, 179 icons,
+  46 skills, first-load 454,520 B gz. Counts 729/4/0, local only.
+
+### Phase 20 P20-DOCS — docs accuracy audit (2026-12-14; base `2acee703`)
+
+- Docs-only sweep against the measured Phase 19 tree (1,327
+  routes, 111 modules, 182 tables, Alembic 65, 155 JS, 467 test
+  files, 29 tabs, 65 tools, 46/47 steps, 135 settings, 20
+  artwork / 68 variants, 179 icons, 46 skills, first-load
+  453,988 B gz): corrected stale current-state claims the
+  Phase 19 milestone left behind (ARCH §15 span + shape intro,
+  CODEX head, runbook §6 Alembic 65/`p19auto1a2b3`, UI refresh
+  line, ALL_IN_ONE Phases 3–19, DESIGN line 5213, notices +
+  register A1–A129 through Phase 19 with the A128 extension,
+  credits skill count); dated history untouched. The
+  @leadgenman post's remaining teams stay UNVERIFIED, nothing
+  invented. Evidence: isolated doc pins 147 passed / 1 skipped
+  + first-load budget 1 passed, checkers exit 0. Counts
+  729/4/0; i18n held; flagged untouched; local only, no push.
+  Record: `docs/planning/phase20/P20-DOCS.md`.
+
+### Phase 19 complete — plan first, office fidelity, honest feedback (2026-12-14)
+
+- Chat Agent gained "Plan first": the agent shows its steps for
+  your approval (edit, note, or skip each one) before changing
+  anything, and approving a plan never pre-approves a risky
+  action.
+- Office files come in whole (Word/PowerPoint/CSV/Excel/PDF
+  tables), everyday lists are searchable with exact counts and
+  export/import, automations can no longer run twice from a
+  double click or retry, large documents no longer hang, and
+  copy/delete actions always tell the truth.
+- Verified: 6,852 tests passed-equivalent (0 genuine failures,
+  112 skipped, reconciled in sections), browser checks 406 +
+  155 PASS. Counts 729/4/0, local only.
+
+### Phase 19 P19-OFFICE — office files come in whole (2026-12-14)
+
+- A Word document now keeps its shape when you bring it in: tables
+  stay between the paragraphs around them with their rows intact,
+  and headers, footers and footnotes are kept instead of dropped.
+- A PowerPoint deck keeps its tables, chart numbers, grouped labels
+  and speaker notes (labelled as notes).
+- CSV files from Excel in other locales (semicolon, tab or pipe
+  separated, older Windows encoding) read correctly, codes like
+  00123 stay as written, and if a file is longer than Sangam reads,
+  it says so instead of silently stopping. Excel sheets no longer
+  arrive padded with hundreds of empty columns.
+- Tables in a PDF are rebuilt as proper rows when their columns
+  clearly line up; ordinary paragraphs are never turned into tables.
+### Phase 19 P19-UI12 — UI round 12 (2026-12-14)
+
+- Honest feedback everywhere: a share link that could not be
+  copied no longer claims it was (the link is shown instead),
+  copy failures answer, and turning a server off or removing it
+  reports failure instead of pretending.
+- Deleting a diary entry, email draft, watched folder, tool
+  server, CalDAV account, or a memory now asks first and says
+  plainly if it could not be done.
+- Screen readers hear "Thinking…" once, not the elapsed seconds
+  every second; the dictation timer and QR codes have usable
+  names. On touch screens message actions are visible instead of
+  invisible-but-tappable, and the settings Reset button cannot be
+  tapped while invisible.
+- Long lists say what they show ("Showing the first 10 of …"):
+  diagnosis findings, feed entries, poster pictures, live runs,
+  proof claims, generated outlines, top memories. Failed lists
+  offer Try again, and the last "Request failed (NNN)" messages
+  now use plain words. Counts 729/4/0, local only.
+### Phase 19 P19-PERF-STRESS — large documents no longer hang (2026-12-14)
+
+- Summarising a long document with no sentence breaks (a log dump
+  or minified text) used to hang; it now finishes in well under a
+  second with a bounded summary. Comparing documents with thousands
+  of sections is similarly fast, and the comparison says when its
+  section matching used the bounded search.
+- Reports from two large documents work instead of being refused,
+  key facts are capped with true counts shown, cross-file synthesis
+  enforces the same size limit as everything else, and structured
+  extraction with many fields is ~15x faster. Document tools no
+  longer freeze the rest of Sangam while they run.
+- Avatar, media, design, gateway, extension and skill-pack state
+  files are written atomically, so a disk-full or crash mid-save
+  cannot destroy the previous copy.
+### Phase 19 P19-EVERYDAY — everyday lists you can find + get back (2026-12-14)
+
+- Your lists & money: search your lists, sort by newest/oldest/due/
+  title, and "Show more entries" past the old 100 cap with an exact
+  "Showing X of Y". The note field can now be written and is shown.
+  Summary counts are exact, the export is complete, and "Import my
+  life data" brings an export back — added only, duplicates skipped,
+  nothing deleted or replaced.
+- Quick notes: "Showing X of Y notes" + "Show more notes", plus
+  Export notes / Import notes for moving or restoring them. Share
+  links never travel in an export; imported notes start private.
+- Goals, tasks, project tasks and email drafts page with exact
+  totals and Show-more buttons; task status filtering happens on
+  the server. Drafts are still never auto-sent.
+
+### Phase 19 P19-DOCS — docs accuracy audit (2026-12-14; base `cf2ca44a`)
+
+- Docs-only sweep against the measured Phase 18 tree (1,323
+  routes, 111 modules, 182 tables, Alembic 64, 155 JS, 461 test
+  files, 29 tabs, 65 tools, 46 step types / 47 catalogue, 135
+  settings, 20 artwork / 68 variants, 179 icons, 46 skills,
+  first-load 453,383 B gz — the milestone gallery fix moved it
+  from the P18-UI11 figure of 453,332 B): corrected stale
+  current-state claims in README (1,323 routes, Phase 18 version
+  story), ARCHITECTURE (§15 span, §12.1 461 files + Phase 18
+  milestone, Phase 18 shape intro), ALL_IN_ONE snapshot,
+  operator runbook + studio-audit pointers, TEST_EVIDENCE latest
+  milestone, UI refresh line, docs/DESIGN OLED line ref
+  (`style.css:5211`), THIRD_PARTY_NOTICES (A1–A129 through
+  Phase 18 + Phase 18 native-work row), adapted-code register
+  head, CODEX head pointer, RESUME first-load figures, and the
+  missing Phase 18 complete entry below. History sections
+  untouched. The @leadgenman post's remaining teams stay
+  UNVERIFIED — no names invented (record:
+  `docs/planning/phase19/P19-DOCS.md`). Counts 729/4/0; i18n
+  held; flagged untouched; local only, no push.
+
+### Phase 18 complete (2026-12-14)
+
+- Research-plan review before anything runs, deeper structured
+  web extraction (tables, metadata, feeds, document URLs),
+  everyday no-AI tools (loan/EMI, GST, dates/age, text, colour
+  contrast, photo shrinker), automation/agent reliability (no
+  fake success), UI round 11 unseen-states pass, measured
+  perf/stress hardening (document compare no longer hangs), and
+  docs accuracy. Verification: 6,794 passed-equivalent / 0
+  genuine / 112 skipped of 6,906 collected (reconciled in
+  sections), smoke 155 PASS, tabs 406 PASS. Shape: 1,323 `/api`
+  routes, 111 route modules, 182 tables, Alembic 64, 155
+  frontend JS, 461 test files, 29 tabs, 65 agent tools, 46 step
+  types / 47-entry catalogue, 135 settings, 20 artwork / 68
+  variants, 179 icons, 46 skills, first-load 453,383 B gz.
+  Counts 729/4/0, local only.
+
+### Phase 18 P18-PLAN — plan annotation beyond code-agent (2026-12-14)
+
+- Research plans can be reviewed before anything runs: "Review
+  the plan first" shows the planned searches; edit any search,
+  add a note (it joins that search), or skip it, then approve
+  and run exactly that plan — or reject it and nothing is
+  searched. A reviewed plan is never silently replaced by a
+  planner.
+- Guided lifecycle runs: the plan stage's steps can be edited,
+  noted, or skipped at the build-stage approval gate on the run
+  board; the build stage follows the version you approved,
+  skipped steps included as do-not-do.
+### Phase 18 P18-EXTRACT — structured extraction depth (2026-12-14)
+
+- Reading a link now goes deeper, still local and provider-free:
+  tables are spreadsheet-ready (caption, merged-cell expansion,
+  CSV download from the Knowledge preview, header-keyed records; a
+  first data row is never mistaken for a header), lists keep their
+  nesting and checkboxes, links are classified
+  (internal/external/email/phone), images use the largest srcset
+  candidate with figure captions, headings carry anchors, code
+  blocks keep their language, and metadata includes
+  OpenGraph/Twitter, keywords, modified date, JSON-LD structured
+  data (author/date fallbacks) and discovered feeds.
+- Feed links (RSS/Atom/JSON Feed) return structured entries, and
+  PDF, CSV and JSON document links are read instead of refused —
+  PDF page text with document metadata (scanned/password PDFs fail
+  plainly), CSV as a table, JSON as structured data. XML entity
+  declarations are refused; caps (table rows, feed entries, PDF
+  pages) are stated as warnings. Same SSRF-pinned, robots-
+  respecting fetch; no new routes, tools or tables. Counts
+  729/4/0, local only.
+### Phase 18 — P18-EVERYDAY everyday tools depth (2026-12-14)
+
+- No-AI first, all stateless (nothing stored): loan EMI with
+  year-by-year balance, savings interest, GST add/remove, discount,
+  currency only at a rate you enter (no live feed, never invented),
+  dates/age/working-days and add-to-a-date, text tools (count, case,
+  tidy lines, link name, markdown table), colour convert with WCAG
+  contrast check, and a photo shrinker (resize/convert/shrink under a
+  KB limit for form uploads, location/camera details removed).
+  Unit converter widened (area incl. acre/sqft, speed, data with
+  decimal vs binary kept apart, cooking measures). Agent
+  `everyday_tool` gains read-only money/dates/text/colour actions;
+  passwords and photos stay out of chat. Routes 1,317 → 1,322.
+  Counts 729/4/0, language held, flagged untouched, local only.
+### Phase 18 — P18-AUTO-AGENT reliability hunt (2026-12-14; base `a9fcd035`)
+
+- Failing-first fixes: AI-drafted chat automations now deliver
+  their actual message (they delivered an empty chat recorded as
+  completed); truncated or filtered model replies are honest
+  errors, not complete answers; a saved "deny always" choice now
+  blocks the pause/ask tools too, and "ask" gates the pause;
+  oversized or deeply-nested tool arguments are refused with a
+  clear message instead of reaching handlers or crashing; a
+  reused tool-call id for a different call executes instead of
+  replaying the first call's result; background approval requests
+  can actually be approved by their owner; unchecking "Notify on
+  change" really stays quiet on success; Undo is no longer
+  offered for failed results. Email still has no send tool.
+  Counts 729/4/0, local only.
+### Phase 18 P18-UI11 — UI round 11 (2026-12-14)
+
+- Unseen-states pass (long content, many items, narrow widths,
+  dark/high-contrast): keyboard focus on text fields is a real ring
+  again, Windows high-contrast keeps focus and selected state
+  visible, gallery actions work by keyboard and touch and the image
+  itself opens by keyboard, the focus timer stops announcing every
+  second, superseding a learning is an inline form (no browser
+  prompt boxes), lists that cap say "showing the first N of M"
+  (life entries, mind map, domain nodes, page outline, run steps,
+  pinned models, gallery), a split-bill line that cannot be read is
+  named instead of dropped from the total, QR download refuses a
+  blank picture, copy buttons answer back, teach/habit/saved-run
+  errors offer Try again, generic server errors use plain words,
+  toasts pause while read, life/habit delete asks first, plan
+  approval explains itself when every step is skipped, and per-item
+  buttons (devices, tokens, approvals, suggestions...) are named.
+### Phase 18 P18-PERF-STRESS (2026-12-14)
+
+- Comparing two long documents no longer hangs (exact similarity for
+  small pairs, fast word-based similarity for large ones, method
+  stated); entity scanning no longer stalls on long text; tool
+  servers (MCP) that send corrupt or very large replies no longer
+  kill every pending request; rejecting a hunk, restoring files and
+  merging memory notes are now crash/disk-full safe (the current
+  file is never truncated by a failed write); the code-map cache is
+  bounded so memory stays flat on a weak laptop.
+### Phase 18 P18-DOCS — docs accuracy + reference honesty (2026-12-14; base `a9fcd035`)
+
+- Docs-only sweep against the measured Phase 17 tree (1,317
+  routes, 111 modules, 182 tables, Alembic 64, 155 JS, 455 test
+  files, 29 tabs, 65 tools, 46 step types / 47 catalogue, 135
+  settings, 20 artwork / 68 variants, 179 icons, 46 skills,
+  first-load 452,367 B gz): corrected stale current-state claims
+  in README (65 tools, 47 palette steps), ARCHITECTURE (§15 span,
+  111 modules / 4 helpers, 182-table intro, Phase 17 shape
+  intro, 65 result schemas), ALL_IN_ONE snapshot, operator
+  runbook schema counts, TEST_EVIDENCE latest milestone, UI
+  refresh lines, docs/DESIGN OLED line ref, THIRD_PARTY_NOTICES
+  (179 icons, A1–A129 range, Phase 17 native-work row),
+  THIRD_PARTY_CREDITS skill count (46/47), adapted-code register
+  head + 95 inventoried names, CODEX head pointer, RESUME
+  superseded-table pointer. History sections untouched. The
+  @leadgenman post's remaining teams were re-checked and stay
+  UNVERIFIED — no transcription found, other "30 skills" lists
+  not imported, no names invented (record:
+  `docs/planning/phase18/P18-DOCS.md`). Counts 729/4/0; i18n
+  held; flagged untouched; local only, no push.
+
+### Phase 17 complete (2026-12-14)
+
+- Daily-driver deepening, no-AI first: inline plan annotation
+  (edit/comment/skip per step before approving), structured web
+  page extraction that runs locally, everyday tools (PDF
+  merge/pages/rotate/shrink, JSON/CSV/XML tidy+check, password
+  maker, QR maker, split-a-bill with settle-up, habits, focus
+  timer), UI round 10 keyboard/plain-language pass, automation
+  and agent reliability fixes (no more fake success), and
+  measured performance wins (calendar, knowledge counts).
+  Verification: 6,728 passed-equivalent / 0 genuine / 112 skipped
+  of 6,840 collected (reconciled in sections), smoke 155 PASS,
+  tabs 406 PASS. Shape: 1,317 `/api` routes, 111 route modules,
+  182 tables, Alembic 64, 155 frontend JS, 455 test files, 29 tabs,
+  65 agent tools, 46 step types / 47-entry catalogue, 135 settings,
+  20 artwork / 68 variants, 179 icons, 46 skills, first-load
+  452,367 B gz. Counts 729/4/0, local only.
+
+### Phase 17 P17-UI10 — UI round 10 (2026-12-14)
+
+- Every repeated list and toolbar is now one keyboard Tab stop
+  with arrow-key movement: model-fit rows, sharing lists, calendar
+  events/subscriptions/life entries, skill drafts, tool servers,
+  poster toolbars/layers/colours/artwork, and the composer format
+  bar. Published-page actions are named per page, load errors
+  offer Try again, and two places that showed raw JSON now use
+  plain words.
+### Phase 17 — P17-AUTO-AGENT reliability hunt (2026-12-14; base `4be7255a`)
+
+- Failing-first fixes: agent automations that error or end without
+  an answer now record a failed run (never fake "completed", check
+  changes retry); empty model replies are honest errors, not the
+  answer "Done."; `diary_write` actually asks for approval
+  (ask-tier gate was bypassed by loop interception);
+  agent-created automations are always saved off as drafts
+  (`enabled=true` ignored); weak-provider tool-call shapes
+  (flat/function_call wrappers, dict/fenced/double-encoded
+  arguments, unhashable ids, garbage planner inputs) no longer
+  crash or burn the run; repeated identical refused/malformed/
+  intercepted calls trip loop detection; corrupt partial-rerun
+  history re-runs instead of crashing; boolean run caps are not a
+  cap of 1. Email still has no send tool. New tests 14, neighbours
+  green (2 scratch-disk artifacts proven standalone). Counts
+  729/4/0; i18n held; local only, no push.
+### Phase 17 P17-PERF-STRESS (2026-12-14)
+
+- Calendar search no longer walks old recurring series day by day
+  (200 daily series since 2016: 3.8 s -> 5 ms per search; very old
+  daily series resolve to their true next date). Knowledge-base
+  status reuses a mutation-guarded chunk count instead of scanning
+  the whole index per call. Memory search runs one recall per page
+  instead of three. Analytics aggregation extracts each row's
+  numbers once.
+- Stress fixes: log/error redaction no longer hangs on long
+  token-like text (3.4 s -> 16 ms at 50k characters; the memory
+  retain-time scan shared the pattern), and document editing refuses
+  zip-bomb documents (expanding past 64 MB) with a plain message
+  instead of inflating them into memory.
+### Phase 17 — P17-PLAN inline plan annotation (2026-12-14)
+
+- Code Agent Plan mode now ends with a reviewable plan: edit,
+  comment on, or skip individual steps inline, then approve,
+  approve with changes, or reject. The annotated plan is what the
+  build run actually receives — edited steps replace the
+  originals, comments ride as guidance, skipped steps are explicit
+  do-not-do items. Decisions are owner-scoped, apply exactly once,
+  and are recorded on the run. Routes 1,307 -> 1,308
+  (`POST /api/code-agent/plan/decide`). Counts 729/4/0; local only.
+### Phase 17 — P17-EXTRACT structured web extraction (2026-12-14)
+
+- Paste a link, read the page cleanly: title, main text as
+  Markdown, headings outline, links, images, tables, author/date/
+  description where the page states them, word count and reading
+  time — local and provider-free (stdlib parsing over Sangam's
+  SSRF-pinned, robots-respecting fetcher; redirects re-validated
+  per hop, 2 MB cap). Knowledge > Files > Add from URL gains
+  "Read page" preview + "Save to Knowledge" (owner-scoped,
+  deduped, indexed). Any model can use the read-only
+  `extract_web_page` agent tool (64 tools); automations gain the
+  "Read a web page" step (46 step types / 47-entry catalogue).
+  Routes 1,308. Paywalled, JavaScript-only, blocked or
+  robots-disallowed pages fail in plain language — never invented
+  content. Counts 729/4/0; i18n held; local only, no push.
+### Phase 17 — P17-CAPABILITY everyday tools (2026-12-14)
+
+- The weekly jobs, no AI needed, on the Calendar page: PDF merge /
+  keep-only-pages / rotate / shrink (stateless, honest when shrink
+  cannot help), tidy-or-check JSON/CSV/XML with CSV↔JSON, password
+  maker (never stored, never in chat) + QR code for any text, link
+  or Wi-Fi, split-a-bill with exact settle-up, habits with streaks,
+  and a focus timer. Agent gains one read-only `everyday_tool`
+  (64 tools). Routes 1,315, tables 182, Alembic 64. Counts 729/4/0;
+  language held; local only.
+### Phase 17 — P17-DOCS-REFS docs accuracy (2026-12-14; base `4be7255a`)
+
+- Docs-only sweep against the measured tree after the three
+  Phase 16 reference batches merged: shape is 1,307 routes, 110
+  modules, 180 tables, Alembic 63, 155 JS, 449 test files (447
+  collectable), 29 tabs, 135 settings, 63 tools, 45 step types /
+  46 catalogue, 20 artwork / 68 variants, 179 subset icons, 46
+  indexed skills, first-load 452,049 B gz (the Phase 16 milestone
+  entry below keeps its pre-merge 446 / 451,896 B record).
+  Corrected stale current-state claims: README route count
+  (1,303 -> 1,307), artwork variants (64 -> 68), five theme modes
+  (OLED black; Paper default); ARCHITECTURE design-system token
+  values/defaults re-read from CSS, testing counts/milestone,
+  SLOP rule range; DESIGN icon count (182 -> 179); docs/DESIGN
+  modes and token values/line refs. The @leadgenman post's
+  remaining teams could not be verified from public sources and
+  stay unrecorded rather than invented (record:
+  `docs/planning/phase17/P17-DOCS-REFS.md`). Counts 729/4/0;
+  i18n held; flagged untouched; local only, no push.
+
+### Phase 16 COMPLETE (2026-12-14)
+
+- Six batches merged locally: Tulsi at sandhya artwork (20 images /
+  68 variants), Phase 15 leftovers closed (Settings fast-search
+  toggles, calendar/memory paging, `edit_photo` agent tool — 63
+  tools, routes 1,306), UI round 9 (data-filled lists named per
+  item, roving, one primary), automation/agent reliability
+  (corrupt state fails honestly, event fires retry, poison rows
+  record, weak-provider garbage no longer crashes the agent loop),
+  measured perf/stress wins (artifact versions, image compare,
+  40 MP pixel cap everywhere, deep-JSON honest errors), and local
+  no-AI video/audio editing via system ffmpeg (routes 1,307).
+  Milestone verification: full isolated suite reconciled in
+  sections — collect-only 6,754, raw 6,631 passed / 11 failed /
+  112 skipped; 4 genuine merge-seam pins fixed (webhook deep-JSON
+  400, 71 tool candidates) plus the stale Font Awesome subset
+  regenerated (fa-spinner unused after chalk-flame loading) and
+  the tabs harness following UI9 per-item names; 7 split-run
+  artifacts proven standalone — **6,642 passed-equivalent /
+  0 genuine / 112 skipped**, no single green full run claimed.
+  Smoke 155 PASS, workspace tabs 406 PASS (zero uncaught browser
+  errors), design-slop 0 FAIL / 1 WARN, gates green
+  (`--check-arch`, frontend 155/155 parse + link, test-anatomy,
+  skill checks 43, ruff `tests/` clean), fresh-DB/Chromium probe
+  21/21 desktop + mobile, 0 page errors, 0 API 5xx (Tulsi picker
+  applied + saved, local media-edit panel with a real audio_trim
+  job succeeding). Shape: 1,307 routes, 110 modules, 180 tables,
+  Alembic 63, 155 JS, 446 test files (444 collectable), 29 tabs,
+  Settings 12x33, 135 settings, 63 tools, 45 step types/46
+  catalogue, 20 artwork/68 variants, first-load 451,896 B gz.
+  Counts 729/4/0; i18n held; flagged untouched; local only, no
+  push.
+
+### Phase 16 — P16-ART Tulsi at sandhya (2026-12-14)
+
+- New empty chalk scene (Tulsi plant, lit diya, fireflies; no God
+  figure) joins the background set through the responsive artwork
+  pipeline: 20 images / 68 variants, mirrored in the Settings
+  picture picker, chat-background options and poster artwork;
+  empty scenes stay the default theme, Devotional secondary,
+  lazy-loaded only (0 image bytes in first load). Counts 729/4/0;
+  local only, no push.
+### Phase 16 — P16-REF skills-post audit (2026-12-14; base `52b43d73`)
+
+- Audited the 9 named projects from the @leadgenman post against
+  live GitHub (stars corrected, licences verified) and Sangam.
+  Landed the genuine gaps: discussions-focus research now ranks
+  real Hacker News + Reddit threads by engagement inside a stated
+  30-day window (keyless, cross-source merged, plain-language
+  momentum); generated-page check warns on machine-made tells
+  (eyebrow label above most headings, one coloured word per
+  headline, a form with nowhere to send — WARN only, never gates);
+  paste a program's help text to draft a skill for it (draft only,
+  publish gate unchanged, program never run to discover it); three
+  engineering skills (verify-before-done, doubt-check, source-check).
+  Deferred with reasons: inline plan annotation, structured web
+  extraction, live network/perf inspection. No new routes (pin
+  1307). Record: `docs/planning/phase16/P16-REF-SKILLS.md`.
+  Counts 729/4/0; i18n held; flagged untouched; local only, no push.
+### Phase 16 — P16-REF2 reference batch (2026-12-14; base `52b43d73`)
+
+- Ten repos from a social post verified live (stars/licence/what
+  they do) and judged against Sangam in
+  `docs/planning/phase16/P16-REF2.md`. Genuine gaps built, no new
+  routes (pin 1307): save-from-link as an observable media job via
+  a downloader already installed on this computer (external binary
+  only, never bundled; honest "not installed" degradation; only
+  save media you have the right to save); dictation cleanup with
+  spoken punctuation, filler removal and your-words, plus
+  dictate-into-the-focused-field inside Sangam; diagram catalogue
+  13 -> 25 types with shadow/emoji lint; wider natural-rewrite
+  pattern families (still readability only, no detector claim);
+  storyboard-to-video deterministic local render. Voice cloning
+  stays flagged and was not built; local-model and
+  company-of-agents verdicts recorded as already-has. Counts
+  729/4/0; i18n held; local only, no push.
+
+### Phase 16 — P16-REF3 icon design reference (2026-12-14; base `52b43d73`)
+
+- Jaksenc/icon-design (MIT agent skill, 741 stars) used as a
+  builder skill: its host-first discipline adapted, not its
+  greenfield stroke set — Sangam keeps the vendored Font Awesome
+  subset. New icon family contract in DESIGN.md ("Icons": one
+  weight per row, one canonical name per concept, size/colour
+  from text tokens, named-or-hidden) enforced by the native
+  `scripts/audit_icons.py`. Baseline audit found 222 findings,
+  all fixed: 217 decorative glyphs gained `aria-hidden`, alias
+  names canonicalised (`fa-times`→`fa-xmark`,
+  `fa-history`→`fa-clock-rotate-left`), inline icon size/colour
+  moved to token CSS, glyphs no longer squeeze in flex rows.
+  Subset regenerated — the manifest was stale at base
+  (`fa-spinner` kept unused, P14 pin red); solid subset font
+  16,456→16,336 B. First load 451,907→452,049 B gz (budget
+  <455,000). Credit in THIRD_PARTY_NOTICES.md §5; no branding in
+  UI. Record: `docs/planning/phase16/P16-REF3-ICONS.md`.
+  Counts 729/4/0; i18n held; flagged untouched; local only, no
+  push.
+
+### Phase 16 — P16-LEFTOVERS (2026-12-14; base `1f35f0e8`)
+
+- Phase 15 recorded leftovers closed: files/email fast search is a
+  Settings toggle per surface (plain language, measured disk cost,
+  applied on save; env var still works and wins when set); calendar
+  search pages past 1,000 matching series with exact pageable total;
+  Settings memory list pages past the first 30 (store-level scan,
+  exact total, Load more); new `edit_photo` agent tool for local
+  photo finishing (ask-tier, visible activity, original kept, real
+  undo via new owner-only `DELETE /media/{id}`; email still has no
+  send tool). Routes 1,305 -> 1,306, settings 133 -> 135, tools
+  62 -> 63. Record: `docs/planning/phase16/P16-LEFTOVERS.md`.
+  Counts 729/4/0; i18n held; flagged untouched; local only, no push.
+### Phase 16 — UI round 9: the data-filled lists (2026-12-14)
+
+- Lists that only exist with data (automations, email drafts, quick
+  notes, notebooks, watched folders, calendar lists, model-fit rows,
+  tool servers, saved themes, memory, distribution) now name every
+  action per item, rove as one Tab stop where they are walls, and
+  never repeat the primary button per card (Run now / Send /
+  Approve & connect demoted; confirm dialogs still gate). Load
+  errors offer Try again in plain words; loading lines announce.
+  Attachment remove gained a name and a 32px hit area. The shared
+  roving helper no longer bails when a list renders hidden. P15
+  flame-loader CSS made token-clean (2 design-token tests were red
+  at base). Probe 13/13, targeted 87 passed, slop 0 FAIL/1 WARN.
+  Counts 729/4/0; i18n held; local only, no push.
+### Phase 16 — P16-AUTO-AGENT reliability hunt (2026-12-14; base `1f35f0e8`)
+
+- Corrupt state / lost events / poison rows / weak models, each
+  pinned failing-first: background workflow executor now fails a
+  run honestly on corrupt stored definition/input/checkpoint (or a
+  deleted workflow) instead of leaving it `running` until restart;
+  one corrupt event-triggered flow no longer starves the poll, and
+  a fire that raises before any run row exists restores the
+  fingerprint so the next poll retries instead of losing the event;
+  an automation with a non-string stored model records its failure
+  and advances instead of re-crashing every tick with no history;
+  a weak provider returning no choices / parts-shaped content no
+  longer crashes the agent loop. Email still has no send tool.
+  Record: `docs/planning/phase16/P16-AUTO-AGENT.md`.
+  Counts 729/4/0; local only, no push.
+### Phase 16 — P16-PERF-STRESS (2026-12-14; base `1f35f0e8`, not merged)
+
+- Measured scale wins + honest edges: artifact version list no
+  longer loads every version's content to report its size
+  (154 -> 36 ms at 300 x ~119 KB); image compare counts via
+  histogram (709 -> 7 ms at 12 MP); the 40 MP weak-laptop pixel
+  cap now covers upscale (input + output), border-mask, feather,
+  remove-background and compare (a 337 KB PNG can declare
+  108 MP); knowledge-base status scans off the event loop and an
+  unreachable index is an honest 503 instead of fabricated zeros;
+  deeply nested JSON gets honest 400/parse-error/422 on the
+  workflow webhook, MCP endpoints and eval JSONL import instead
+  of a 500; analytics fallback history is a bounded window.
+  SQLite durability stays FULL by default;
+  `SANGAM_DB_SYNCHRONOUS=normal` is an explicit weak-laptop
+  opt-in. Record: `docs/planning/phase16/P16-PERF-STRESS.md`.
+  Counts 729/4/0; first-load 451,191 B gz unchanged; local only.
+### Phase 16 — P16-CAPABILITY local video/audio editing (2026-12-14)
+
+- Daily-driver editing with no AI, no key, no cost: the system
+  ffmpeg (verified 8.1.2 here) now powers a `local_edit` media-job
+  kind — video trim (exact or fast keyframe), join mixed clips,
+  GIF, extract sound, mute, speed, shrink for sharing, poster
+  picture; audio trim, join with gap, clean up a voice recording
+  (rumble/hiss/loudness, plainly labelled not-AI), even volume,
+  cut end silence, speed, volume+fades. Plain-language panel in
+  the Media tab, results render as video/picture/audio with a
+  download link, MOV/MKV/FLAC uploads accepted, and a missing
+  ffmpeg degrades plainly (capabilities route + 422, no fake job).
+  Closes the recorded "video trim/concat + voice quality
+  provider/device-bound" leftover for machines with ffmpeg.
+
+### Phase 15 COMPLETE (2026-12-14)
+
+- Seven batches + design-reference batch landed locally: document
+  change review with tracked Word export, automation/agent bounded
+  idempotency, UI round 8 roving card walls, opt-in files/email FTS
+  on measured disk cost, DNS-rebinding pinning, older-things-findable
+  search/paging, local creative finishing, semantic `DESIGN.md`,
+  calm chalk-flame loading, local pixel art. Verification:
+  6,601 passed-equivalent / 0 genuine / 112 skipped of 6,713
+  collected (reconciled sections + delta proofs; no single green
+  full run claimed), smoke 155, tabs 406, slop 0 FAIL/1 WARN,
+  gates green, fresh-DB/Chromium probe 17/17 desktop+mobile.
+  Shape: 1,305 routes, 110 modules, 180 tables, Alembic 63,
+  155 JS, 440 test files (438 collectable), first-load 451,191 B gz.
+  Counts 729/4/0; i18n held; flagged untouched; local only, no push.
+
+### Phase 15 — design references adapted (2026-12-14)
+
+- Three references Abhishek sent were evaluated live (licence/terms
+  recorded) and adapted idea-level with credit A123–A125, no names
+  or branding in the UI: root `DESIGN.md` semantic visual-language
+  guide agents read before UI work; local pixel-art photo edit
+  (grid 32/64/128, palette 8/16/32 colours, transparency kept, no
+  AI/provider) with an Image studio button; calm hand-drawn
+  chalk-arc + diya-flame loading mark, same small flame in buttons
+  and file chips, staggered skeleton lines — generic spinners gone,
+  reduced motion freezes the mark. Record:
+  `docs/planning/phase15/P15-DESIGN-REFS.md`. Counts 729/4/0;
+  i18n held; flagged untouched; local only, no push.
+
+### Phase 15 — P15-OFFICE track-changes-lite (2026-12-13; base `d799a663`)
+
+- Review changes between saved document versions: readable
+  Added/Removed/Changed cards with word-level marks, keep or undo
+  each change (or all), reviewed text lands as a draft with undo —
+  saving makes a new version, history never rewritten. Word export
+  can mark the same changes as real tracked changes (w:ins/w:del)
+  for Accept/Reject in Word. Documents/specs only; routes
+  1,303 -> 1,305. Document editor gains a live word count.
+  Record: `docs/planning/phase15/P15-OFFICE.md`. Counts 729/4/0;
+  i18n held; flagged untouched; local only, no push.
+
+### Phase 15 — P15-AUTO-AGENT bounded idempotency (2026-12-13; base `d799a663`)
+
+- Automation retries/resumes no longer duplicate internal saves:
+  note/calendar/task/email-draft/inbox-notify/memory/file-append
+  steps carry a stable intent key (logical run + step + rendered
+  payload; resume inherits the original run's scope), so an effect
+  that already landed is recognised, while a new run or edited step
+  creates anew. External HTTP/webhook steps send a stable
+  `Idempotency-Key` header. History notes say plainly which case
+  applies; model/voice spend and pushes stay honestly
+  unpreventable. Email still has no send tool.
+- Agent-live: identical create calls in one model batch run once;
+  the duplicate reports the first result instead of creating a
+  second thing (a duplicate after a failure still runs).
+- Record: `docs/planning/phase15/P15-AUTO-AGENT.md`. Counts
+  729/4/0; i18n held; flagged untouched; local only, no push.
+
+### Phase 15 — P15-UI8 UI round 8 (2026-12-13; branch `p15-ui8`, base `d799a663`)
+
+- Repeated card walls are one Tab stop with arrow keys and named
+  per item: Library skill cards, agent/workflow/repo/routine
+  template grids, saved-prompt and static-template cards, agent
+  card actions, pack pin controls (shared `syncRovingTabStops`).
+  Prompt load error gains Try again; skill Preview accessible
+  name follows Hide state. Probe 18/18, pins 9, targeted 82
+  passed, frontend 155/155, slop 0 FAIL/1 WARN. Counts 729/4/0,
+  i18n held, local only. Record `docs/planning/phase15/P15-UI8.md`.
+
+### Phase 15 — P15-PERF (2026-12-13; branch `p15-perf`)
+
+- Files/email full-text search decided on measured disk cost:
+  always-on content FTS would add +51 MB on a realistic seeded DB
+  (500 files/5,000 emails) and +235 MB at large scale
+  (3,000/20,000), so it is opt-in per surface instead —
+  `SANGAM_FILES_FTS=1` / `SANGAM_EMAIL_FTS=1` build the derived
+  index at startup, default off drops it; search results are
+  identical either way (exact LIKE verification). Metadata-only
+  FTS measured and not landed (cannot speed combined searches).
+- Always-on: email folder counts via covering index
+  `ix_email_messages_user_folder_seen` (Alembic 63, head
+  `p15perf1a2b3`; ~77 -> ~5 ms at 20,000 emails), knowledge
+  document search no longer loads extracted text for the fuzzy
+  pool/results (frontmatter candidates only), email list defers
+  body/headers columns. Counts 729/4/0; i18n held; local only.
+
+### Phase 15 — P15-STRESS DNS-rebinding pinning (2026-12-13; base `d799a663`)
+
+- Server-side fetches of user-supplied URLs now connect to the
+  validated IP address directly (single DNS resolution, original
+  hostname in `Host` + TLS SNI/certificate check) — the
+  DNS-rebinding window carried since Phase 13 is closed for
+  ingest, crawl, workflow http/crawl/notify, calendar feeds, and
+  OpenAPI tool servers. Artifact external import no longer
+  follows redirects onto unvalidated hosts. CalDAV/telemetry
+  re-validate at use time. Provider-returned image/media download
+  URLs are capped and, off-origin, public-only pinned. Skill
+  import and pack-feed reads bounded. Counts 729/4/0; i18n held;
+  local only, no push.
+
+### Phase 15 — P15-CAPABILITY older things stay findable (2026-12-13; base `d799a663`)
+
+- Saved-diagram picker: search by name/words inside + Load more
+  (was 50 most recent only), honest showing/no-match/error states.
+- Memory edit in Settings can move a memory into a chosen visible
+  chat (chat picker + chat search; backend already validated).
+- Research history pages past 50 (`limit`/`offset`, exact
+  `total`/`has_more`) with Load older research.
+- Notes attach picker: search + Load more; `/notes?q=` wildcards
+  are literal (`%` no longer matches every note), offset paging.
+- Projects and goals/tasks gain search (`q=` name/title +
+  instructions/description, wildcards literal) with search boxes.
+- Calendar search pages past 50 matches; total is exact (was
+  capped at 200 fetched rows).
+- No new routes (1,303), counts 729/4/0, i18n held, flagged
+  untouched, local only, no push. Record:
+  `docs/planning/phase15/P15-CAPABILITY.md`.
+
+### Phase 15 — P15-CREATIVE local creative finishing (2026-12-13)
+
+- Photo editing without AI: brighter, more contrast, vivid colour,
+  sharpen, blur a little, square crop, smaller JPG (also ±% and
+  convert to PNG/WebP by instruction); phone photos turned upright
+  (EXIF), clear areas flatten on white, 40MP safety bound.
+- Voice studio: download the spoken audio; transcript editable with
+  Copy and Download (.txt). Subtitles download as .srt/.vtt/.ass.
+- Poster: Ctrl+D duplicates a layer. Code editor: saving refuses to
+  overwrite a file changed since you opened it.
+- Counts 729/4/0; language held; flagged decisions untouched; local
+  only, no push.
+
+### Phase 14 — COMPLETE (2026-12-13)
+
+- Office: slides table block + picture crop, document footnotes
+  exported honestly (real Word footnotes, linked HTML notes);
+  track-changes-lite deferred with recorded reason.
+- Automation/agent: resume-after-edit no longer reuses stale
+  checkpoint results; retry duplication labelled; weaker-model
+  repair depth. Email still has no send tool.
+- Capability: diagram save-as-new (artifact duplicate, routes
+  1,302 -> 1,303), research/files/memory leftovers, draft search.
+- Stress: global request-body cap tiers (8 MiB ordinary / 40 MiB
+  large / multipart upload+1 MiB, plain 413), share-token log
+  redaction, bounded provider lines, nested-JSON 422.
+- UI round 7: right primary per screen, Extensions tab stops cut,
+  plain first lines. Perf: Font Awesome fonts 299,320 -> 23,820 B,
+  chat-search no-match 204 -> 2.3 ms at 60k messages.
+- Docs accuracy audit (16 stale claims, SangamQR/Nayuki credit).
+- Milestone: suite reconciled 6,517 passed / 16 failed / 112
+  skipped of 6,645 collected; 11 artifacts proven standalone,
+  5 genuine fixed (P14-FIX/P14-FIX-2) -> 6,533 passed-equivalent;
+  smoke 155, tabs 406, fresh-DB 31/31, Chromium 22/22 desktop +
+  mobile, slop 0 FAIL/1 WARN. Counts 729/4/0; i18n held; flagged
+  untouched; local only, no push.
+
+### Phase 14 — P14-DOCS docs accuracy audit (2026-12-13; base `0f97c889`)
+
+- Every present-tense count/claim re-measured against the tree at
+  the Phase 13 base (`scripts/count_docs_numbers.py --check-arch`
+  exit 0; FEATURE_TRACEABILITY.json verified 729/4/0): 1,302
+  `/api` routes, 110 route modules, 180 tables, 62 Alembic
+  revisions (head `p13perf1a2b3`), 426 test files (424
+  collectable), 155 frontend JS, 29 feature tabs, Work 11 /
+  Create 10 / Knowledge 12 / Library 5, Settings 12x33, 133 schema
+  settings, 62 agent tools, 45 automation step types (46-entry
+  catalogue), 19 artwork images / 64 variants, first-load
+  447,656 B gz (budget <455,000 B), 41 theme tokens, 22 scheduled
+  languages (12 + English full, 10 core; held). Numbers pinned to
+  base; Phase 14 batches landing in parallel are consolidated by
+  the coordinator, not claimed here.
+- Stale claims fixed (16): README palette step count, route count
+  and Phase 13 version-story clause; ARCHITECTURE catalogue row,
+  section 13.3 table count, section 15 heading; capability-map
+  snapshot note + Phase 13 addendum; operator-runbook counts and
+  Alembic head; AGENTS RESUME line count; register A122 step
+  count; CODEX_PROGRESS head Phase 6 -> Phase 13 complete.
+- Credits completeness: the original SangamQR encoder
+  (`js/vendor/qrcode.min.js`) was uncredited — Nayuki's QR Code
+  generator (MIT, reference tables only, no code copied) now
+  credited in THIRD_PARTY_NOTICES.md sections 1+5 and the
+  adapted-code register section 1; notices section 5 gains the
+  Phase 13 A122-extension row. Dependency table verified
+  pin-for-pin against requirements.txt (30 direct, 29 exact +
+  chromadb range); per-skill credits 43 tracked skills (44th
+  SKILL.md is the template scaffold). No dead relative links or
+  reference-project branding in product docs.
+- Verification: doc-pin tests 66 passed / 1 skipped (isolated
+  runner). Historical sections left historical. Counts stay
+  729/4/0; i18n held; flagged decisions untouched; local only.
+
 > **Final state (programme complete): 729 Implemented / 4 Partially implemented / 0 Not implemented out of 733.**
 > The 298-partials programme closed 2026-12-06 (close-out entry first, below). The 4 remaining Partial rows are SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only), and SG-0676 (live real-time voice engine BLOCKED). Entries below are newest-first; the undated pre-programme sections sit under their own dated heading near the end.
+
+### Phase 14 — P14-OFFICE slides table/crop + document footnotes (2026-12-13; branch `p14-office`)
+
+- Slides gain a **table block** (Add table, double-click to type,
+  add/remove rows and columns) that exports as a native PowerPoint
+  table, a drawn PDF/handout grid, a Word table, and a Markdown
+  table that re-opens as a table; pictures gain **crop** sliders
+  exported as native PowerPoint crop and clipped PDF pictures.
+- Document **footnotes** (`[^label]`) now export honestly: real
+  Word footnotes, linked HTML notes, numbered PDF/text notes and
+  a PowerPoint Notes slide; Markdown keeps the native syntax.
+  Track-changes-lite deferred with a recorded reason. Counts stay
+  729/4/0; local only.
+
+### Phase 14 — P14-AUTO-AGENT automation/agent reliability (2026-12-13; base `0f97c889`)
+
+- **Resume after edit no longer reuses stale results:** resuming a
+  paused/failed automation after editing a step silently reused the
+  old step's output (and downstream results built on it). Changed
+  checkpoint steps and everything downstream now re-run, with a
+  plain-language note in run history; unchanged steps still reuse.
+- **Retry honesty:** a retried step that may already have saved or
+  sent something now says the effect may exist twice.
+- **Weaker-model tool repair:** arguments wrapped as a JSON string,
+  lists/objects with trailing commas or single quotes, and
+  namespaced tool names (`functions.create_note`) are now handled
+  or answered with the exact name to retry. Email still has no
+  send tool. Counts stay 729/4/0; local only.
+### Phase 14 — P14-UI7 UI perfection round 7 (2026-12-13; branch `p14-ui7`)
+
+- The right button leads: Security's main action is step-1 "Add
+  target" (not "Check scope"); view-first screens (Activity, Saved
+  outputs, Skills) no longer shout a Search/Run-checks primary;
+  Multi-step media has one primary. Extensions drops from 94 to 6
+  keyboard Tab stops (developer Tools panel collapsed, card links
+  roving and named). Plain first lines on Tool servers, Activity
+  ("This computer · processor …") and Data; crew vs team explained
+  where each starts; "Settings saved." no longer shows before any
+  change; template buttons name their template; sliders and tabs
+  meet the 32px comfort floor. Counts stay 729/4/0; i18n held;
+  local only.
+### Phase 14 — P14-PERF font subsets + search clause shape (2026-12-13; base `0f97c889`)
+
+- **Font Awesome fonts subset to the icons the UI names:**
+  fa-solid 156,496 -> 16,456 B on first paint, fa-brands
+  117,372 -> 1,552 B, fa-regular 25,452 -> 5,812 B (total
+  299,320 -> 23,820 B). Subset faces are unicode-range scoped, so
+  message-HTML/custom-CSS icons outside the subset still render
+  via the lazy full sheet and full fonts exactly as before.
+  First-load text wire 447,656 -> 448,553 B gz (budget <455,000 B).
+- **Chat/project search clause shape fixed:** the trigram-FTS leg
+  was a correlated EXISTS re-running MATCH per chat row (seeded
+  5,000 chats / 60,000 messages: no-match 204 ms CPU); it now
+  materialises candidates once as an IN subquery (2.3 ms
+  no-match, 2.5 ms rare match), semantics identical, and project
+  search shares the predicate instead of scanning message bodies.
+  Files/email FTS measured but not landed (+172 MB disk cost).
+  Counts stay 729/4/0; i18n held; flagged untouched; local only.
+### Phase 14 — P14-STRESS body cap + edge hunt (2026-12-13; branch `p14-stress`)
+
+- **Global request-body cap** (recorded P12/P13 leftover): ordinary
+  routes 8 MiB, recorded large tier 40 MiB (imports, chat, gateway,
+  artifact/poster content, base64 media), multipart uploads at the
+  upload cap + overhead; honest plain-language 413, chunked bodies
+  counted while streaming, bad Content-Length fails closed.
+- Share-link tokens in URL paths are redacted from logs, and the
+  redacting filter now covers uvicorn's access log; provider stream
+  lines are bounded before buffering; deeply nested JSON is an
+  honest 422 instead of a 500. Counts stay 729/4/0; language held;
+  local only.
+### Phase 14 — P14-CAPABILITY capability leftovers (2026-12-13; base `0f97c889`)
+
+- Diagram save-as-new without a new diagram entity (decided: a saved
+  diagram already is a versioned artifact): artifact duplicate
+  endpoint + named Save/Save-as-new/Open/Copy in the Diagrams tab.
+  Research search matches report/learnings/sources; files gain
+  name Z-to-A sort; memory edit changes kind/scope with the create
+  privacy rules; email drafts gain search. Routes 1,302 -> 1,303.
+  Counts stay 729/4/0; language held; flagged untouched; local only.
+
+### Phase 13 — Milestone verification (2026-12-13; complete)
+
+- **P13-MILESTONE:** full-suite verification in reconciled sections
+  (6,590 tests: raw 6,462 passed / 16 failed / 112 skipped; 12
+  split-run artifacts proven standalone; 4 genuine failures fixed —
+  chat export keeps insertion order for same-timestamp messages
+  under the new covering index, the QA node catalogue gains the
+  Run-another-workflow step, index/audit pins re-based) -> 6,478
+  passed-equivalent / 0 genuine remaining. Smoke 155 PASS,
+  workspace tabs 406 PASS, fresh-DB 31/31, Chromium sweep 14/14
+  desktop + 3/3 mobile with 0 page errors. **Phase 13 complete.**
+  Counts stay 729/4/0; i18n held; flagged decisions untouched;
+  local only.
+### Phase 13 — P13-DOCS docs accuracy audit (2026-12-13; base `0e00e50c`)
+
+- Every present-tense count/claim re-measured against the tree at base
+  `0e00e50c` (`scripts/count_docs_numbers.py --check-arch` exit 0;
+  FEATURE_TRACEABILITY.json verified 729/4/0): 1,300 `/api` routes,
+  110 route modules, 180 tables, 61 Alembic revisions, 420 test files
+  (418 collectable), 155 frontend JS, 29 feature tabs, Work 11 /
+  Create 10 / Knowledge 12 / Library 5, Settings 12x33, 133 schema
+  settings, 62 agent tools, 44 automation step types (45-entry palette
+  catalogue), 19 artwork images / 64 variants, first-load 447,330 B gz
+  (budget <455,000 B), 41 theme tokens, 22 scheduled languages
+  (12 + English full, 10 core; held). Numbers pinned to base; later
+  Phase 13 batches re-consolidated by the coordinator at close-out.
+- Stale claims fixed (14): README palette step count, Phase 11
+  "landing" -> Phase 11+12 complete, poster latin-only limit ->
+  bundled Devanagari; ARCHITECTURE test-file counts (403 -> 420),
+  section 15 heading/TOC, Phase 10 "in progress" -> complete, current
+  shape snapshot Phase 11 -> Phase 12, section 12 latest milestone;
+  capability map destination name (Home -> Overview), poster limit,
+  automation wording, Phase 12 addendum; DESIGN finish gate ten ->
+  thirteen items; RESUME head Phase 7 -> Phase 12 complete; AGENTS
+  RESUME line count.
+- Credits completeness: Font Awesome Free 6.5.1 (vendored
+  `assets/fontawesome/`, generated 182-icon subset) was missing from
+  THIRD_PARTY_NOTICES.md section 1 and the adapted-code register
+  section 1 — both now credit it (CC BY 4.0 / SIL OFL 1.1 / MIT);
+  register also now names the Inter/Sora/JetBrains Mono and Noto
+  Devanagari fonts; notices direct-dependency count corrected
+  29/28 -> 30/29 exact pins and the missing playwright 1.64.0 row
+  added to section 2. No reference-project branding found in
+  product-facing docs (README, capability map, DESIGN, runbook,
+  SECURITY); names remain only in credits/register/planning records.
+  No dead relative links in product docs.
+- Verification: docs-drift + coverage + cluster-D + palette + perf
+  gate tests 25 passed / 1 skipped (isolated runner). Historical
+  sections left historical. Counts stay 729/4/0; i18n held; flagged
+  decisions untouched; local only.
+### Phase 13 — Office depth (2026-12-13; complete)
+
+- **P13-OFFICE:** spreadsheet charts can compare exactly the columns
+  you pick ("Only columns", e.g. B and D — neighbours or not; a pie
+  still uses one column, older charts keep their meaning, Excel
+  round-trips the picks), the saved row filter can cover several
+  columns at once (a row must match every filter; print/PDF hide
+  filtered rows and say so, exports keep every row), a sheet can
+  have several print areas (each prints as its own table), and the
+  sheet gains Find & Replace for typed values — formulas are never
+  changed. Deleting a chart's or print area's first row/column no
+  longer collapses it.
+### Phase 13 — P13-PERF: history indexes + chat-search FTS (2026-12-13)
+
+- **P13-PERF:** long chat lists, long histories and chat search are
+  faster at scale, with search results exactly as before. The chat
+  list ordering and the per-chat history page/summary now use
+  covering indexes (existing databases upgrade in place at startup),
+  and message search narrows candidates through a derived trigram
+  full-text index before verifying with the same substring check as
+  before — seeded at 5,000 chats / 60,000 messages, search drops
+  from ~54–91 ms to ~2–3 ms and the history summary from ~9.6 ms to
+  ~1.4 ms. The derived index costs disk space (about 1.7x the
+  message text); `SANGAM_CHAT_FTS=0` removes it and restores the
+  previous search path. Counts stay 729/4/0.
+### Phase 13 — P13-AUTO-AGENT: automation + agent reliability (2026-12-13)
+
+- **Missed runs are honest:** if Sangam was off when a scheduled
+  automation or workflow was due, it runs once when Sangam returns
+  and the run history says plainly how many later scheduled runs
+  were skipped (they are not burst-run late).
+- **Step debugging:** when a step's template names something that
+  does not exist (`{{input.typo}}`), the run history now names the
+  empty reference instead of the step silently succeeding with
+  blank text.
+- **Run another workflow:** a new step runs one of your other saved
+  workflows inside a flow, so a shared flow lives in one place.
+  A disabled workflow stays off, and a workflow cannot run itself
+  in a circle.
+- **Weaker models:** argument repair now unwraps
+  `{"arguments": {...}}`, treats `"null"` for an optional setting
+  as "not provided", and chart row minimums are enforced.
+### Phase 13 — Capability daily-driver gaps (2026-12-13; P13-CAPABILITY batch)
+
+- **P13-CAPABILITY:** files can be sorted (newest/oldest/name/largest/
+  smallest — was newest only); past research can be searched by
+  question and a research job deleted (asks first); an email draft
+  can be copied to reuse it (the copy is a fresh draft, nothing is
+  sent, reply threading is dropped); calendar search shows a
+  repeating event's next time (or its last, when finished) instead
+  of the day the series started; a memory can be edited in place in
+  Settings, and editing now runs the same safety check as saving
+  (secret-shaped text refused, private numbers hidden, blank
+  refused). All of it works with no AI and no provider. Routes
+  1,300 → 1,302. Counts stay 729/4/0; language held; flagged
+  decisions untouched; local only.
+### Phase 13 — Refine more (2026-12-13; complete)
+
+- **P13-UI6:** UI perfection round 6. One clear main action per
+  screen again (the surface layer no longer re-promotes buttons that
+  were deliberately made quiet — Automations, Media, Agents); long
+  repeated controls are one Tab stop with arrow keys (calendar month
+  grid, Library switches, Settings navigation); Knowledge says "Tool
+  servers" in one plain name; connection screens speak plainly and
+  honestly ("Opening Sangam", "Could not reach Sangam" — no
+  "backend", no unproven "secure connection"); Settings shortcuts
+  name themselves ("Usage (most used)"); agent cards read "Asks
+  before changes · Version 1"; Show details / calendar arrows /
+  colour pickers meet the 32px comfort floor.
+### Phase 13 — stress/edge/recovery (2026-12-13; complete)
+
+- **P13-STRESS:** behaviour changes — a spreadsheet with two sheets
+  sharing a maximum-length name no longer hangs; abusive email
+  (deeply nested or thousands of parts) is skipped and counted in
+  the sync result (`skipped_malformed`) instead of stalling sync,
+  and huge recipient lists parse instantly; automation extract
+  patterns are time-bounded and validated at save; exported
+  workflow bundles and run history no longer leak Cookie headers,
+  URL passwords, prefixed secret names, bare provider keys or
+  private-key blocks (template references still survive); rendered
+  template expansion and loop output refuse honestly past
+  8M/16M characters;
+  run-history input snapshots actually truncate; workspace
+  `file_read` reports truncation and `file_write` is atomic (a
+  failed write keeps the previous file); URL fetching refuses
+  CGNAT addresses, invalid ports and control characters; calendar
+  end-of-time/infinite recurrence values and EXDATE floods refuse
+  honestly; backup verification reports corrupt manifests and
+  disk-full instead of crashing; duplicate slide/block ids are
+  renamed so edits hit the right block; skill-package archives
+  refuse zip bombs before extraction.
+
+### Phase 12 — Daily-driver depth: office, automation, poster, UI round 5, performance, stress, capability (2026-12-13; complete)
+
+- **P12-OFFICE:** spreadsheet charts can compare every number column
+  (multi-series bar/line with legend, gaps never plotted as zero;
+  pie stays single-series and older charts keep their meaning;
+  native Excel multi-series round-trip), the row filter and print
+  area now save with the sheet (print/PDF hide filtered rows and say
+  so, exports keep every row), documents gain a Contents list with
+  jump links in the editor and HTML export.
+- **P12-AUTO-AGENT:** Pause/Cancel now interrupt a running automation
+  step promptly instead of waiting for it to finish; the interrupted
+  step is marked honestly and may run again on resume (it may
+  already have done something, and the run history says so).
+  Cancelling a paused or waiting run works; scheduled/webhook runs
+  are visible and cancellable; email/chat triggers fire on new
+  events, not deletes; weaker-model argument repair understands
+  hyphen/camelCase spellings.
+- **P12-DESIGN:** Hindi/₹ poster text renders from bundled Noto
+  Devanagari fonts (SIL OFL) in the editor and PNG/JPG downloads —
+  no system font needed; other Indian scripts still use a system
+  font. Layers snap with guide lines while dragging, Place on page
+  buttons, and Fit words to the box in one tap.
+- **P12-UI5:** a long chat history is one Tab stop (arrow keys move,
+  Home/End jump), rows are a comfortable 36 px, off-screen rows and
+  messages render lazily for weak laptops, saved-output/file names
+  truncate calmly, the offline banner on this computer tells the
+  truth (online providers unreachable, local work fine), and capped
+  counts read "100+ … in view" instead of pretending to be totals.
+- **P12-PERF:** first load ships a Font Awesome subset (182 icons;
+  the full sheet loads only if a message uses other icons) —
+  447,330 B gzipped measured at the milestone, pinned under a
+  455 KB budget; search scoring (BM25) ~1.9x faster with identical
+  scores.
+- **P12-STRESS:** behaviour changes — diagram import/export, document
+  extraction, calendar import/subscription, settings data-import
+  and distribution import now refuse honestly past their caps
+  instead of hanging, truncating silently, or deleting past-cap
+  synced events; a file that is not an iCalendar refuses by name;
+  corrupt deep-nested JSON degrades instead of crashing; long-history
+  data export streams; calendar import/export errors show a toast
+  and the file picker resets.
+- **P12-CAPABILITY:** quick notes can be read in full, edited,
+  searched (including old notes) and delete-undone; calendar search
+  across all time, "+N more" opens the day, Duplicate event; email
+  search understands `from:`/`subject:`/`unseen` and friends, Load
+  more, Unread-only, bulk mark read/unread (sending still always
+  asks first); files upload several at once with per-file results
+  and a Kind filter; human coding warns on unsaved changes and
+  refuses to overwrite a large file with its truncated preview.
+- **P12-MILESTONE:** full-suite verification in reconciled sections
+  (6,523 tests: raw 6,385 passed / 26 failed / 112 skipped; 14
+  split-run artifacts proven standalone; 12 genuine failures fixed,
+  plus the sweep-found non-iCalendar refusal) -> 6,411
+  passed-equivalent / 0 genuine remaining. Smoke 154/0/1, workspace
+  tabs 368, fresh-DB 31/31, Chromium sweep 11/11 desktop + 6/6
+  mobile with 0 page errors. **Phase 12 complete.** Counts stay
+  729/4/0; i18n held; flagged decisions untouched; local only.
+
+### Phase 11 — Artwork, palette, office/poster depth, reliability, performance, UI round 4 (2026-12-13; complete)
+
+- **P11-ART:** Shiv ji, Ganesh ji, Maa Durga, Maa Lakshmi and Vishnu
+  Bhagawan chalk artwork join the Devotional secondary set (19 images,
+  64 responsive variants; empty scenes stay the default, artwork loads
+  only when chosen).
+- **P11-PALETTE:** automation step palette rebuilt calm — grouped
+  (Start/Do/Think (AI)/Decide/Data/Send), collapsible, plain-language
+  search with beginner synonyms, recently used, keyboard navigation,
+  drag-to-canvas; all 45 steps reachable.
+- **P11-OFFICE:** spreadsheet charts (bar/line/pie, native Excel charts),
+  freeze panes, sort with formulas following, filter, print view and
+  print-ready PDF, budget/marks/inventory templates; slide section/
+  quote/comparison/picture layouts, Sangam artwork insert, PDF handout
+  with speaker notes, lesson/project templates; document letter/leave/
+  notice/resume templates, insert tools, print page setup.
+- **P11-DESIGN:** poster downloads use the real vendored fonts, wrap and
+  line-spacing controls, festival/birthday/sale/minimal starter layouts,
+  3x size and JPG download; the agent can start from a layout by name.
+- **P11-STRESS-DOCS:** poster/sheet/export hangs, corruption and
+  formula-injection fixed. Behaviour change: XLSX import now refuses
+  honestly (too many sheets / cells past the caps) instead of silently
+  importing a subset; very sparse sheets refuse rectangle exports past
+  250,000 cells and point at Excel.
+- **P11-AUTO-AGENT:** timed-out steps fail honestly by name; flows that
+  finish only through error handling report "finished, but some steps
+  failed" (`succeeded_with_errors`); re-runs and scheduler retries are
+  idempotent; trigger fingerprints no longer fire on reads/midnight;
+  weaker-model argument repair deepened; approval audit complete.
+- **P11-PERF:** database connection pooling (health 10.93 -> 1.83 ms;
+  `SANGAM_DB_POOL=0` restores the old behaviour), code highlighting loads
+  only when a code block appears, first load 507,125 -> 462,045 B
+  gzipped (pinned under a 480 KB budget).
+- **P11-UI4:** welcome/login is truly modal for keyboard users, God
+  artwork framed by focal point in picker and backgrounds, plain-first
+  copy (Knowledge, palette, templates, Overview starts), one primary
+  action per screen, 11px label floor.
+- **P11-MILESTONE:** full-suite verification in reconciled sections
+  (6,447 tests: raw 6,315 passed / 20 failed / 112 skipped; 12 split-run
+  artifacts proven standalone; 8 genuine failures fixed) -> 6,335
+  passed-equivalent / 0 genuine remaining. Smoke 154/0/1, workspace
+  tabs 368, fresh-DB 32/32, Chromium sweep 13/13 desktop + 8/8 mobile
+  with 0 page errors. **Phase 11 complete.** Counts stay 729/4/0; i18n
+  held; flagged decisions untouched; local only.
+
+### Phase 10 — Existence depth + automation/agent depth + cold start (2026-12-13; complete)
+
+Wave 1 merged shape (HEAD `13fd0ac4`, measured): 1,300 `/api` routes,
+110 route modules, 180 tables, 61 Alembic revisions, 403 test files,
+155 frontend JS modules, 29 feature tabs, Create 10 sub-views,
+62 agent tools, 44 automation step types. Per-batch route counts below
+are branch-base counts. Counts stay 729/4/0; i18n held; flagged
+decisions (voice cloning/FaceSwap/own-app analytics/OS tweaking) not built.
+
+- **P10-MILESTONE:** full-suite verification in reconciled sections
+  (6,361 tests: raw 6,214 passed / 28 failed / 7 errors / 112
+  skipped; 13 split-run artifacts proven standalone; 15 genuine
+  failures + 7 errors fixed — agent tool stickiness so the loop
+  guardrail sees repeated calls, gateway caller-tools pass-through
+  for Responses/Gemini/Ollama inbound, complete 44-type node
+  catalogue, measured pin re-bases, harness fixes) → 6,249
+  passed-equivalent / 0 genuine remaining. Smoke 154/0/1, workspace
+  tabs 368, fresh-DB 31/31, Chromium sweep 51/51 desktop + 8/8
+  mobile with 0 page errors. **Phase 10 complete.** Counts stay
+  729/4/0; i18n held; flagged decisions untouched; local only.
+
+- **P10-STRESS:** stress/edge + everything-functional sweep over the new surfaces — formula bombs (`=9^9^9`, concat doubling, deep nesting) are honest `#VALUE!` cells in both engines; XLSX zip bombs and oversized CSVs refused without silent truncation; poster PNG layer-pixel budget; markdown-deck/PPTX and PDF-image export bounds; workflow bundle scrubbing covers URL/header/JSON-body credentials; agent artifact create/update validates sheet/slides/poster like HTTP and locks before versioning; tool-schema bounds enforced; directive flood capped. Two-account owner probes + save-concurrency verified; headless sweep clicked 154 controls with 0 page errors. Counts stay 729/4/0.
+### Phase 10 — UI perfection round 3 (2026-12-13; complete)
+
+- **P10-UI:** fresh-eyes audit of every surface (desktop + mobile, empty + filled + error + keyboard). Fixed a missing CSS brace that had trapped Calendar/Email styles inside a mobile query since Phase 7 (desktop calendar grid collapsed), overlapping Automations header/empty text, centred briefing checkboxes, duplicate sub-tab headings, and too-small tap targets; plain names first on Saved outputs and Extensions (exact names kept), poster/sheet intros de-duplicated, poster canvas first on phones. Counts stay 729/4/0.
+
+### Phase 10 — Existence depth (2026-12-13; complete)
+
+- **P10-SHEET:** spreadsheet grid + formulas — editable grid in Create › Documents (keyboard navigation, copy/paste, fill handle and fill down/right, insert/delete rows and columns with formulas following, column widths), a safe formula engine (SUM/AVERAGE/MIN/MAX/COUNT/IF/ROUND and more, cross-sheet references, honest error values, no code evaluation), number/currency (₹)/percent/date formats, multiple sheets, undo, and CSV/Excel import + export round-trip (Excel keeps real formulas). Older CSV spreadsheets open as workbooks. Works fully without AI. Counts stay 729/4/0.
+- **P10-AGENT:** agent-live coverage + reliability — 48→62 tools (all artifact types incl. spreadsheet/slides/chart/react/figure, get/update/delete existing work, automation on/off, projects/goals/tasks; +2 routes DELETE goal/task for real Undo, 1,296 routes); approval-gate consistency (every delete + automation on/off waits for Allow, like publish/spend; email still no send tool); weaker-model robustness (malformed directive/argument repair, compact fallback instruction, one bounded repair round, retry-teaching validation errors, id-tools offered with list companion); undo descriptor for every mutating tool (delete/restore/honest cannot-undo) + elapsed progress on long runs; tool-necessity eval +16 cases (94). Mock/fixture evidence only, no live-provider claim. Counts 729/4/0.
+- **P10-AUTO:** automation builder depth — 10 new steps (clean up a list, date/time, list/add-to file, my calendar, find notes, my inbox, email draft that never sends, add/list tasks; 44 engine types), retry with exponential backoff + attempt history, continue-on-error and rescue-path wires (only if it fails / only if it works), run-history step inspection + re-run from a step, 16 plain-language templates (category + works-without-AI label; templates/imports start paused), export scrubbing literal credentials and plain-JSON import. Hand-building needs no AI; AI drafting still never auto-activates. Routes 1294→1295. Counts stay 729/4/0.
+- **P10-SLIDES (`c2ffc0d5`):** drag slide editor — slide list (add/duplicate/delete/drag-reorder), 16:9 canvas with draggable/resizable text, picture and shape blocks, 6 layouts, paper/chalkboard/plain looks, speaker notes, Present mode (keyboard + fullscreen). Deck is validated JSON in the existing owner-scoped slides artifact (old markdown decks convert on open); PowerPoint/PDF export is positioned with notes, other formats use the deck's markdown form. Fully usable without AI.
+- **P10-DESIGN:** Create → Poster — make a poster by hand, no AI needed: poster/social/print sizes + custom, text/shape/picture layers (your files or Sangam chalk artwork), drag/resize/turn, layer list, undo/redo, starter layouts, save/load with version history, download PNG (1×/2×) or SVG. The agent can create posters too, editable by hand afterwards.
+- **P10-PERF:** cold start — shared pydantic TypeAdapter per distinct route-field definition (2,836 fields, 817 distinct; auth header field was rebuilt 1,179×) + typed-signature cache, guarded with kill switch; import CPU 5.35→4.32 s (−19%), RSS −4.8 MB, spawn-to-health 6.34→5.52 s, OpenAPI byte-identical, routes unchanged.
+- **P10-DOCS:** docs accuracy audit after Wave 1 — every current number re-measured (1,300 routes / 110 modules / 180 tables / 29 tabs / Create 10 / 155 JS / 403 test files / 62 tools / 44 step types) and stale claims fixed across README, ARCHITECTURE (incl. the interleaved §15 snapshot paragraphs), capability map (row 84 reclassified shipped, counts 60/22/3, Phase 10 addendum), runbook and design docs; i18n packs corrected to 12 scheduled + English full / 10 core (held); flagged decisions stated as not-built-awaiting-owner, not exclusions; A122 extension credited in THIRD_PARTY_NOTICES. No dead links found; `docs/interface.png` is unreferenced. Counts stay 729/4/0.
+
+### Phase 9 — Refine more (2026-12-12/13; complete)
+
+- **P9-FUNC (`4cbb8dcc`):** everything-functional sweep — dead controls fixed.
+- **P9-DOCS:** documentation accuracy audit vs measured tree (1,289 routes, 109 route modules, 180 tables, 61 Alembic, 146 frontend modules, 27 feature tabs, Settings 12×31); README gateway/QR/calendar-email coverage, plain-language labels, TLS-by-default correction, stale counts fixed.
+
+- **P9-FIX (`ab7c859f`+`3f698d34`):** milestone genuine failures fixed (streaming fakes, lint, tabs harness); delta smoke 155, tabs 406, fresh-DB 31/31.
+- **P9-AGENT-LIVE (`d20e0528`):** agent does everything live, any model — 48 tools, visible activity, result cards/undo, approval gate.
+- **P9-AUTO (`079b85e7`):** n8n-class automation builder — palette, triggers/actions/logic/notify, pin/test-step/inspection, AI drafting never auto-activated.
+- **P9-EXIST (`f989b0ea`):** documents/diagrams/automation without AI — export PDF/Word/Excel/PowerPoint, spreadsheet/slides, diagram builder, human coding.
+- **P9-FLOW (`fad54941`):** pure welcome first → click → login/sign-up → home.
+- **P9-WELCOME (`58db0a63`):** chalk Krishna Gita welcome, paper theme, empty-scene backgrounds default, devotional secondary, responsive artwork pipeline.
+- **P9-I18N (`b10d6c10`):** all 22 scheduled languages — 12 + English full core catalogue, 10 core packs (further i18n held by owner).
+- **P9-DOCS (`a9d5d81c`):** documentation accuracy vs measured tree.
+- **P9-FUNC (`4cbb8dcc`):** 2,290 controls swept; dead controls fixed.
+- **P9-PERF (`3383ddb8`):** route-match cache, pure-ASGI middleware, static gzip/ETag incl. phone/LAN path, pricing cache; health 18.5→0.75 ms CPU/req, first-load wire −72%, gateway turn 709→96 ms.
+- **P9-BACKEND (`463f663a`):** debate-stop owner gate, CalDAV origin pin, gotify column migration fix, streaming body caps, bounded in-memory stores, N+1 fixes.
+- **P9-STRESS (`bc388e29`):** settings data-loss + corrupt-blob fail-closed, CalDAV/feed mass-delete guards, media credential/SSRF fixes, per-row degradation, gateway lease fix.
+- **P9-UI (`66dc702c`):** invisible Attach button fixed (+ icon pin test), hit areas, plain-language copy, Settings primary-action fix; 58-surface Chromium audit.
+
+### Phase 8 — Close the gaps + UI perfection (2026-12-12; complete)
+
+- **P8-FIX-3 (`adf0c700`):** design/CSS drift, /api/version dedup, smoke 154 + tabs 368 restored.
+- **P8-FIX-2 (`70de3f02`):** recall ladder, project-memory boundary, export/websearch/upload fixes.
+- **P8-FIX-1 (`521728f8`):** milestone fixes — tool registration/routing (necessity 1.0), provider drift, ruff clean. Verified merged 60 passed.
+- **P8-AGENT-2 (`a6113644`):** specialist roster, council lenses, agent share/diary, ask_user tool, skill graph, 35 shortcuts, two-axis review. Routes 1274→1289; Alembic 61; verified merged 8 passed.
+- **P8-CONN-2 (`305b3e54`):** OAuth Drive/Slack/Notion/M365/GitHub backends, session affinity, artifact MCP bindings, dictionary, media history, query mode, URL seeder. Routes 1263→1274; verified merged 8 passed.
+- **P8-EVAL-2 (`091729d6`):** temperature fitting, skill CI gate, corpus import, visual benchmark, template gallery, LoRA registry. Routes 1250→1263; Alembic 60; verified merged 15 passed.
+- **P8-CODE-2 (`d8d7e49c`):** accept-edits/auto modes, browser panes, batch plans, code-graph depth, deploy/SSH shapes, 8 external coding CLIs. Routes 1243→1250; verified merged 12 passed.
+- **P8-CONN-1 (`9866cb24`):** GitHub + feed knowledge sync (failure keeps old mirror), Responses/Ollama/Gemini gateway inbound on the one Sangam key, idempotency replay. Routes 1240→1243; Alembic 59.
+- **P8-CHAT-2 (`8ffab25f`):** background command to chat with approval tiers, conversation overview, locked chats, rewrite styles/drafts, daily brief, timezone scheduling, per-automation budgets, email server search. Routes 1230→1240; Alembic 58; verified merged 15 passed.
+- **P8-MISC-1 (`ab354d02`):** engine depth + ComfyUI/A1111 drivers, CLI/REPL/doctor, TS SDK, LSP/ACP + extension source, grounded-only answers, seed forwarding, ghost-text/next-edit. Routes 1215→1230; verified merged 15 passed.
+- **P8-RESEARCH-1 (`c7fbc06e`):** research focus/clarify/double-check, defensive SARIF/OWASP/scope exports, learner progress. Routes 1206→1215; Alembic 57; verified merged 14 passed.
+- **P8-MEDIA-1 (`0862f230`):** video/music provider adapters with honest unavailable state, voice speed/language/notes, image remove-background/multi-reference/compare. Routes 1202→1206; verified merged 10 passed.
+- **P8-DESIGN-1 (`5afaed93`):** canvas-first Diagrams/Design/Workflows/Code, z-index token scale, preset previews + design-token download, word-count target, more notebook studio outputs. Verified merged 18 passed.
+- **P8-LIFE-1 (`c7f14552`):** private life entries (reminders/money/lists), workflow versions/bundle/bulk/note node, publish diff/kill-switch/RTL, wider core-word language packs wired to UI + reply language. Routes 1185→1202; Alembic 56.
+- **P8-MEM-1 (`6e2ac53a`):** scoped project/personal/chat memory with quotes and review-before-use quarantine, memory summary/audit/check/sweep, stronger secret defense, RAG chunk modes + quote citations + query modes + reindex. Routes 1177→1185; verified merged 7 passed.
+- **P8-EXT-1 (`d1a7b915`):** Anthropic Messages inbound on the one Sangam key + reasoning replay, declarative reply actions/redact filters (no arbitrary code), signed webhook channel, notebook/note packages, watched web-page sync, Ollama copy/create, Azure deployments, Exa/Serper search, sandboxed tool HTML embeds. Routes 1172→1177; verified merged 13 passed + drift 2 passed.
+- **P8-AGENT-1 (`6b3e6a43`):** agent skill bindings, read-only permission tier, config version history/restore, bundle export/import (no code installed), suggest-only routing, per-agent run quality, delegate goal/checklist. Routes 1163→1172; Alembic 55; verified merged 6 passed.
+- **P8-EVAL-1 (`0c2b0553`):** eval suites — versioned cases, 13 scorers + blind judge, models×cases runs, regression gate, calibration (kappa), improvement proposals with A/B oracle and exact rollback, never auto-applied. Routes 1135→1163; Alembic 54; verified merged 9 passed + drift 2 passed.
+- **P8-GAP-2 (`6dd0dd22`):** CalDAV two-way sync with conflict honesty, opt-in OTEL/Langfuse metadata export, quick notes + share note + activity feed, MCP Apps shape, prompt/skill proposals with rollback, podcast music bed/MP3, folder-default knowledge, voice/image defaults. Routes 1120→1135; Alembic 53; verified merged 6 passed + drift 2 passed.
+- **P8-UI-2 (`b5fbd9b3`):** inside-tab perfection — shared surface layer: one-line explanations + Show details, one main button per panel, duplicate titles removed, designed empty/loading states, calm panel system, mobile task-first. Verified 50-surface Chromium before/after (hint prose −25%, primary above fold 22→39/50), frontend 142/142, slop 0 FAIL.
+- **P8-CODE-1 (`310b106f`):** code-agent depth — typed git tools, Ask/Plan/Bypass modes, workspace explorer/preview/diff with secret guard, worktree task isolation, monorepo scope, review guarantee gate, commit/PR helpers. Routes 1109→1120; verified merged 14 passed + drift 2 passed, Chromium probe 4/4.
+- **P8-CHAT-1 (`31dcf378`):** chat perfection — formatting toolbar, reply versions/edit/restore, side chat, multi-model tabs, txt/PDF/folder export, URL params, citation paragraphs, run-code-block, shortcuts, sampling defaults, avatar photo. Routes 1099→1109; verified merged 20 passed.
+- **P8-PREF-1 (`9416748b`):** Personalization page — variables, task wording, folder defaults, button words, sanitized custom CSS, Urdu RTL foundation, browser voice settings, search provider choice, engine homes, my-data export/import, opt-in coarse location. Routes 1093→1099; verified merged 12 passed.
+- **P8-BIG-1 (`3e13c6b3`):** tool-server catalogue with exact-command approval and encrypted secrets, canvas beside chat, delegate-a-task background agents, stronger code-agent test guarantee, browser search suggestions from own chats, agent-run egress recording. Routes 1082→1093; Alembic 52. Verified merged 26 passed + Chromium probe 7/7.
+- **P8-UI-1 (`97722915`):** plain-language shell (Activity, Quality & checks, Appearance, Saved outputs, Tool servers; old terms remain searchable), grouped Work navigation (6 + More), current-workspace-first feature picker with All features search/expander, palette workspace hints, shared Show-details progressive disclosure, comfortable 40/44px navigation targets. No destination removed; ids/deep links preserved. Verified: isolated 16 passed, frontend 138/138, slop 0 FAIL, Chromium probe 18/18. Counts unchanged **729/4/0**, local only, no packaging/push.
+
+### Phase 7 — Full extraction of the big ones (2026-12-12; P7-1…P7-18 + P7-11b + P7-UI-1/2 landed, P7-19 surfaces verified)
+
+- **Goal:** Abhishek — "install only Sangam, use everything; no other software needed for any feature" (2026-12-12). Full ideas from open-webui, odysseus, OmniRoute, locally-uncensored, LibreChat, AnythingLLM, Dify and ComfyUI (scoped to graph-authoring UX), plus the big chat products (ChatGPT/Codex/Claude/Gemini/Grok/Copilot) as feature research; same-feature variants compared and the best picked or combined. Single-person shape; mobile via QR pairing on the same network; UI inside tabs/sub-tabs treated as a first-class workstream. Base `cd5181ab`, counts unchanged **729/4/0**, local only, no push. Credits in `THIRD_PARTY_NOTICES.md` + ADAPTED_CODE_REGISTER.md; no names/branding in product.
+- **P7-1 (`7375b7f3`):** foreign chat import (ChatGPT/Claude/Gemini exports with preview, visible branch only), temporary no-save chat, message queue during streaming.
+- **P7-2 (`aeb8cf87`) + P7-2b (`abe37d9b`):** scoped personal API tokens (hashed, revocable) + TOTP 2FA with recovery codes; mobile QR pairing — same-origin frontend, LanGate, request-bound host approval, cookie device token.
+- **P7-3 (`db4b06cd`):** budget enforcement (soft/hard daily+monthly caps on sends, worst-case preflight) + all-modality usage ledger with p95/cache/savings analytics and CSV export.
+- **P7-4 (`924d8f7c`):** ONE SANGAM KEY — inbound OpenAI-compatible `/v1` gateway (`/v1/models`, `/v1/chat/completions`, `/v1/embeddings`) over Sangam models/agents/combos/aliases, PAT-auth and budget-checked; add provider/local keys once inside Sangam, use one Sangam key + base URL in other tools.
+- **P7-5 (`a72b937a`) + P7-6 (`b39d996b`):** multi-key pool per provider with per-connection cooldown, per-model lockout and terminal states; selectable `auto/cheap|fast|coding|thrifty` models, combo strategies, model aliases, live quota telemetry (honest "unknown").
+- **P7-7 (`d3f84cce`):** lossless-only context/tool-output compression (opt-in, fidelity-measured, raw-retrieve marker), exact-match response cache, prompt-cache affinity, context-relay handoff on fallback. Lossy engines skipped.
+- **P7-8 (`5c11634d`) + P7-9 (`98cd3559`):** calendar core (events, DST-correct recurrence, reminders, iCal import/subscribe/export, model tools); email (IMAP inbox, triage, reply drafts, explicit confirmed send — never auto-sends).
+- **P7-10 (`0e73a841`):** programmable automations — check-first actions, model only on change, expiry, weekday/weekend schedules, run history with state diffs.
+- **P7-11 (`2de4a3b6`) + P7-12 (`f5a77f65`):** artifact KV storage + JS bridge, attach-note-to-chat, note AI-rewrite, prompt `{{variables}}`; sandboxed programmatic tool calling + OpenAPI tool-server import.
+- **P7-13 (`4dc69177`):** background turns with steer/cancel/queue, conversation fork tree, context meter, manual compaction, follow-up suggestions, deferred tool search.
+- **P7-14 (`e7371835`):** personal distribution — published pages, embed widgets (token-gated, revocable), export/import packages, annotation → dataset → approved eval loop.
+- **P7-15 (`e496c958`) + P7-16 (`6ede22c9`):** graph canvas over the workflow engine (port-drag, typed forms, subgraphs, templates, playground, user-run graph-server lane); local engines — 10-engine fingerprint-verified detection, model linking, fit marks, HF quant inspect/download, llama.cpp lifecycle. No bundled engines.
+- **P7-17 (`bceac74e`):** polish cluster — notify ingress/topic-push, OpenSearch description + focus search, conversational group chat, multi-speaker podcast studio.
+- **P7-UI-1 (`4ff9e8cc`) + P7-UI-2 (`73c9ec51`):** panel-hierarchy composition system, prose cut, density wired; Knowledge grouped (12 → 6 + More), Create de-nested, Settings decomposed, card catalogues.
+- **P7-11b (`034e1d0c`):** Open WebUI depth — 64 new preference keys (110 total), composer triggers, ghost completion, system-model title/tags, profile/password, retrieval tuning. Checklist 209 rows (28 HAS / 98 WEAKER / 72 LACKS / 11 SKIP); ~54 closed/upgraded, ~116 WEAKER/LACKS remain as the next queue (rich-text input, multi-model tabs, edit assistant, side chat, citation panel, browser STT/TTS, DB download/import, …). Sampling defaults not stream-wired; avatar emoji/initials only.
+- **P7-18 (`4120a6a0`):** new ideas — Proof Ledger, Egress Ledger (chat turns recorded; other network paths catalogued, not recorded), calibrated abstention (RAG + memory-write gates), self-improvement loop (threshold proposals only). Alembic `p718a1b2c3d4`.
+- **P7-19 part B surfaces milestone (this commit):** smoke 154 PASS / 0 FAIL / 1 SKIP, workspace tabs 368 PASS (zero uncaught browser errors), design slop 0 FAIL / 1 WARN, frontend 137/137 parse+link, fresh-DB walkthrough 30/30, isolated gates/Alembic/drift/preferences/ledgers 47 passed. Genuine fixes: privacy wiring collision, auto-title overwriting custom/placeholder titles, unknown `/api/*` 405→404, relative unauthenticated fetches, library "undefined" counts, malformed chat-list poisoning, mobile composer crowding, slop invariants 21 FAIL→0.
+- **Docs final:** measured counts — 1082 `/api` routes (0 stale), 101 route modules, 162 tables, 51 Alembic revisions (single head `p718a1b2c3d4`), 364 test files, 137 frontend JS modules, 27 feature tabs, Work 10 / Create 9 / Settings 12 categories × 29 custom sections; drift pins moved honestly with the rows.
+- **State:** Phase 7 batches landed and surfaces verified; no Phase 7 full-suite total claimed here (part A separate). Remaining WEAKER/LACKS + deferred items are the next queue. White-box/black-box, click-to-run and push remain gated. The 4 Partials stay Partial.
+
+### Phase 6 — Refine deeper (2026-12-11; complete)
+
+- **Directive:** Abhishek chose "Keep refining more first" (2026-12-11 ~22:22 IST) over starting white-box/black-box. White-box/black-box, click-to-run and push were NOT started; all stay gated. Base `77d7bcb7`, counts unchanged **729/4/0**, local only, no push.
+- **P6-A backend quality (`7f12b47c`):** `api.py` F811 re-export shadowing fixed — colliding handler names keep their historically surviving unqualified binding and gain qualified aliases (`runs_get_run`, `security_list_runs`, `data_analysis_create_run`, …); 4 dead `import httpx` leftovers removed; ruff backlog (3,179 → 3,169) classified and deliberately kept (relative-import/lazy-import convention, complexity metrics, style — no mass churn).
+- **P6-B accessibility + UX micro-polish (`d3583f4f`):** focus-ring contrast above 3:1 in both themes; graph-node (26 px), sidebar hint-link (27 px) and desktop tab-close (24 px) hit areas; 16 px checkboxes/radios; no opacity-dimmed operable text; automation controls named with their item; auth errors tied to fields with focus management; profile popup labelled dialog + arrows; mode-popover arrows; specific loading/error live regions on Agents/Automations lists; high-contrast token set completed; Theme Studio accent-vs-ground contrast warning. Probe 37/37, 0 page errors; neighbours 255 passed; frontend 124/124.
+- **P6-C stress/edge resilience (`6e4e3e64`):** memory-recall ladder term-prefilters its pool (exact-term memory findable at 10,001 rows when the semantic rung is down, owner-isolated); malformed provider streams fail honestly (EOF frame flush, 4 MiB frame cap, named `RuntimeError` for mistyped Anthropic/Ollama/NVIDIA frames); corrupt non-dict settings blob reads LAN-off (fail-closed) instead of 500; upload disk-full/not-writable is an honest 507 with no partial file/row. Scale measured: 20k-message chat page ~700–800 ms warm; 2,000-project list unbounded by contract (recorded limit).
+- **P6-D performance margins (`d0c87a4a`), measured:** launcher `pandas` import Windows-only (launch import ~1.04 s → ~0.09 s, idle RSS ~67 MB → ~18 MB off Windows); `tiktoken` deferred to first token count (fresh backend import loads none; first turn pays ~0.05 s once). Idle RSS / first-load wire re-measured, no change needed; long cache headers for unversioned vendor/fonts rejected.
+- **P6-F naming (`a24ffa06`):** `APP_NAME` default and current-facing naming aligned to Sangam (still configurable; LICENSE copyright untouched).
+- **P6-G milestone verification (`5e10fdb7`):** reconciled suite (341 test files, 12 sections + integration) raw 5,652 passed / 4 failed / 112 skipped → 3 split-run artifacts proven standalone + genuine drift fixed (probe ruff E702; profile dialog `aria-modal`) → **5,656 passed-equivalent / 0 real failures / 112 skipped** (no single green run claimed); smoke 154/0/1, tabs 368/0, gates 7, frontend 124/124, slop 0 FAIL, fresh-DB 30/30, accessibility probe 37/37.
+- **State:** Phase 6 complete; ready for white-box/black-box verification on Abhishek's approval. The 4 Partials stay Partial.
+- **P6-E documentation accuracy:** systematic audit of all 123 tracked Markdown files; current-facing drift fixed (README naming UniversalAI → Sangam, stale route-module/table/test-file/tab counts, §3.4 completed to 88 modules, §13.3 regenerated at 133 tables, notifications-inbox frontend now exists), historical logs left historical. The `APP_NAME` code default was then aligned to `Sangam` in P6-F (still configurable).
+
+### Phase 5 — Refine & Optimize, everything perfect (2026-12-11)
+
+- **Directive:** Abhishek — "Before white box and black box, refine optimize make everything perfectly." White-box/black-box verification itself was NOT run; it stays gated on his approval. Base `1b49b51d`, counts unchanged **729/4/0**, local only, no push.
+- **P5-C backend refine/security (`ff9eb7d8`):** engineering/spec pipelines were unowned — now owner-scoped (nullable `user_id`, Alembic `f5c0a1b2c3d4`, legacy rows ownerless-readable per precedent, wrong-owner 404); agent-runtime in-memory stores (compaction branches, steering queues, approval tray) owner-stamped/filtered with caps; code-graph HTML export XSS and SVG overlay injection closed; `providers.__all__` TypeError fixed; genuine ruff slice + dead code removed.
+- **P5-A interface refine (`d7b0d512`):** data-filled sweep at 1280px/390px with keyboard/Esc/error states, 0 page errors, no P0; fixed Settings mobile overflow, code file-tree long-filename overflow, unnamed library/voice switches, mobile tab-strip height (74→50px, 44px hit area kept), form labels, card wrapping, composer focus ring. Probe 14/14.
+- **P5-B optimize (`a8f7cab4`), measured:** shared SSL context — `/api/models` 194→16 ms, `/api/providers` 195→23 ms (median, seeded); selective JSON gzip (chat list 22,185 B → ~1,046 B wire; SSE untouched); font dedup −340 KB duplicate payload, first-load wire −30%; static keep-alive + TCP_NODELAY 117→15 ms.
+- **P5-D milestone verification (`d352df27`):** reconciled suite 5,603 passed / 10 failed / 6 errors / 112 skipped → 3 artifacts proven + 13 genuine drift fixed → **5,619 passed-equivalent / 0 real failures / 112 skipped** (no single green run claimed); smoke 154/0/1, tabs 368/0, gates 7, frontend 124/124, slop 0 FAIL, fresh-DB 30/30. One product fix: failed continuation/regeneration no longer restores the pending prompt ahead of an unsent draft.
+- **State:** ready for white-box/black-box verification on Abhishek's approval. The 4 Partials stay Partial.
+
+### Phase 4 follow-on P4-G8 — `.chromadb` fixture cleanup (2026-12-11)
+
+- **Fixture memories removed from the real store:** inspection showed all 38 embeddings in `mainfiles/.chromadb` were bench/e2e fixture data (no real user data); backed up outside the repo and deleted — the store recreates empty on first real memory/RAG use. Guard added: `TEST_MODE=1` backends without `CHROMA_DB_PATH` now use a temp-dir store, so probes can no longer pollute the real one. Memory CRUD verified clean on a scratch store; focused isolated tests green. Counts unchanged **729/4/0**. Local only, no push.
+
+### Phase 4 follow-on P4-G7 — cold start (2026-12-11)
+
+- **Startup import deferrals:** tenacity, PIL, and numpy moved to function-local imports at their single use sites (skill retry, OpenRouter image decode, voice VAD); a fresh backend import loads none of them. Spawn-to-first-`/health` median ~5.15 s → ~4.80 s on this machine (load variance ±0.5 s; typically under the 5 s target, not guaranteed under load — remaining cost is 904-route registration breadth). Focused isolated tests 55 passed. Counts unchanged **729/4/0**. Local only, no push.
+
+### Phase 4 follow-on P4-G6 — G-01 composer-draft preservation (2026-12-11)
+
+- **Never lose the typed prompt (D-G01-1…4, delegated by Abhishek 2026-12-11):** Chat draft recovery is now default-on in account/API-scoped `localStorage` (legacy `sessionStorage` migrates; explicit Privacy opt-out deletes the snapshot; sign-out removes recoverable text). The exact typed text is held as a pending submitted draft before the composer clears and is cleared only on a successful/completed turn; provider/network failure and reload mid-turn restore it to the composer, partial replies keep Continue recovery, and newer typed text is never overwritten. Client-side only — the server no-save contract for failed turns is unchanged. Verification: real-Chromium probe 10/10 PASS, 0 page errors; focused isolated tests 26 passed + failed-turn no-save pin 2 passed; frontend 124/124; slop 0 FAIL / 1 WARN. Counts unchanged **729/4/0**. Local only, no push.
+
+### Phase 3 Wave 1 (2026-12-09) — Reference-project adoptions P3-1…P3-4 (13 projects)
+
+### Phase 3 — Ethical-SKIP override adoptions P3-5…P3-7 (2026-12-10, 3 projects)
+
+- **P3-5 — Red-team guardrail probing (jailbreaks #86, ADAPT):** Dev & QA gains a Red-team section that runs 12 first-principles probes (instruction-hierarchy conflict, persona lock, policy override, workspace-instruction injection) against Sangam's own guardrails and reports a score; probes test Sangam itself, no bypass tool, no prompt text copied.
+- **P3-6 — Writing Studio (Turnitout-Humanizer #70, ADAPT):** Create gains a Writing Studio — invisible-character purge with count, BibTeX citation generation, tone rewrite, and a code-comment rewriter that refuses (422) if non-comment code changes. An ordinary writing aid; no detector-evasion mechanism.
+- **P3-7 — Defensive security review (reverse-skill #77, ADAPT):** Dev & QA gains a Security review section — a 43-case skill-router regression benchmark and a stdlib code scanner (secrets, injection sinks, unsafe deserialization, path traversal) with severity + redacted evidence. No exploit content.
+- **Coordinator notes (P3-5/6/7 merge, 2026-12-10):** three workers built in separate worktrees and were cherry-picked by hash; a service restart wiped `/tmp` mid-run and deleted the worktree dirs, but all three commits survived as repo objects. Merged verification 113 passed / 1 skipped; routes 609 → 617; frontend modules 113 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 — Research pipeline + local speech engines P3-8…P3-9 (2026-12-10, 4 projects)
+
+- **P3-8 — Research pipeline upgrade (gpt-researcher #64, crawl4ai #25, awesome-mcp-servers #68, ADAPT):** planner → sub-questions → parallel execution agents → publisher with per-source tracking, BM25 context filter with kept/dropped counts, per-run cost ledger on the report, deep-research mode (depth ≤ 3, breadth ≤ 5 caps), schema-based crawl extraction, deep-crawl resume from a persisted frontier, claim-confidence scoring, and a research-source plugin registry.
+- **P3-9 — Local speech engines (VoiceStudio #11, ADAPT):** voice settings gain an Engine section — a local speech engine over a local HTTP API (TTS/STT), with detection and an honest unreachable state. The engine stays a separate user-run service (AGPL-3.0, no code vendored). SG-0676 stays Partially — real-time full-duplex still needs a separate loop and no real engine is installed here.
+- **Coordinator notes (P3-8/9 merge, 2026-12-10):** two workers in separate worktrees, cherry-picked by hash (only conflict: the drift pin). The P3-8 worker created two tables via `create_all` only; the coordinator added Alembic revision `eb6226b27b00` after `test_upgrade_head_matches_create_all` failed on the merged tree. Merged verification 120 passed / 1 skipped; routes 617 → 620; tables 89 → 91; frontend modules 113 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — Diagram import/export + live run board P3-10…P3-11 (2026-12-10, 2 projects)
+
+- **P3-10 — Diagram import + export (diagram-design #36, ADAPT):** import Mermaid (flowchart/sequence), PlantUML (class/sequence), draw.io XML and Excalidraw JSON into the typed diagram IR, with line-numbered fatal errors and layout verification on every import; standalone SVG export and 2× PNG export; a 5-type chooser listing only the types the IR renders.
+- **P3-11 — Live run board (OpenMontage #23, ADAPT):** a board inside Runs derived from the run's recorded steps — stages light up as work progresses, stage cards show provider/cost/quality, approval gates (Approve / Approve with edits / Reject) reuse the permission inbox, timestamped replay scrubs the run, and a pre-run estimate shows cost plus the scored provider decision log. No video pipelines; mechanism only.
+- **Coordinator notes (P3-10/11 merge, 2026-12-10):** two workers in separate worktrees, cherry-picked by hash (only conflict: the drift pin). The probe caught and fixed a pre-existing `runs.js` history-render race. The coordinator re-based the FIN-4 pins +12 after P3-11's style.css insertion (waived literals verified identical at their new lines). Merged verification 132 passed / 1 skipped; routes 620 → 626; frontend modules 113 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — Spec workflow + agent templates P3-12…P3-13 (2026-12-10, 2 projects)
+
+- **P3-12 — Spec-driven workflow (spec-kit #14, ADAPT):** a user-facing, per-project spec workflow — constitution → spec → clarify → plan → tasks published as versioned spec artifacts, a convergence loop that re-runs the project's stored checks until the report says converged (round cap 3, stall detection), a bug-fix flow (assess → fix → verify with recorded verdicts), and idea assessment ending in go / needs-clarification / kill. No CLI or slash-command syntax imported.
+- **P3-13 — Agent persona templates + team rosters (agency-agents #38, ADAPT):** a curated catalogue of 20 agent templates across engineering, testing, security and research (persona-file shape: identity, personality, mission, workflows, deliverables, success metrics), 4 ready-made team templates in runbook shape, and portable JSON roster export/import with a dry-run preview. All template wording is original Sangam wording.
+- **Coordinator notes (P3-12/13 merge, 2026-12-10):** two workers in separate worktrees, cherry-picked by hash (only conflict: the drift pin). Two new route modules land in ARCHITECTURE.md §3.4 (65 modules). Merged verification 95 passed / 1 skipped (the single failure was the expected drift set-equality for the 20 pending §13.2 rows, fixed by the consolidation); routes 626 → 646; frontend modules 113 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — PoC-validated security review P3-14 (2026-12-10, 1 project)
+
+- **P3-14 — PoC-validated security review (strix #61, ADAPT):** Dev & QA gains a security-review run mode that demonstrates each finding with a runnable PoC in a sandbox and reports only validated ones — with CVSS + OWASP classification, reproduction steps and a suggested fix patch (never auto-applied) — plus a recon → exploit → validate → report team template and a diff-scoped CI gate for Sangam's own repo. Defensive only: targets are the user's own code, and user code is never executed by the PoCs. Honest limit recorded: validation is pattern-level, not a reachability proof — the gate "validates" 9 HIGH false positives in `legacy_adoption.py` on the real tree, so it stays diff-scoped until a future batch adds reachability-aware validation or a triaged baseline.
+- **Coordinator notes (P3-14 merge, 2026-12-10):** one worker, two commits cherry-picked by hash, no conflicts. Merged verification 106 passed / 1 skipped (the single failure was the expected drift set-equality for the 2 pending §13.2 rows, fixed by the consolidation); routes 646 → 648; frontend modules 113 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — Learnings + crew mode P3-15…P3-16 (2026-12-10, 2 projects)
+
+- **P3-15 — Learnings-as-files + blast radius + decision guard (Trail-Code #39, ADOPT P0):** recorded decisions, ruled-out approaches and gotchas are saved as Markdown learning files (per-user / per-project / per-team) and injected into the next run's context; after any agent edit the blast radius from the code graph is shown; before a run's changes are finalised, a deterministic decision check flags any contradiction with a recorded learning (quoting who decided it and why) and requires an explicit override.
+- **P3-16 — Crew mode (orca #6, ADAPT):** a coordinator run decomposes a task and spawns one worker run per sub-task, each in its own git worktree of the target repo, with results merged back into the coordinator's chat with per-worker attribution; line-anchored review notes on worker diffs feed back into the agent loop. Workers run sequentially by design (the budget gate must see what earlier workers spent); parallel fan-out is a follow-up.
+- **Coordinator notes (P3-15/16 merge, 2026-12-10):** two workers in separate worktrees, cherry-picked by hash (conflicts: `code_agent.py` signature — all three new params kept — and the drift pin). The P3-16 worker created its `crew_runs` table via `create_all` only; the coordinator added Alembic revision `c9d4e5f6a7b8`. Merged verification 81 passed / 1 skipped (4 failures, all resolved pre-consolidation: drift set-equality, duplication audit, 2 tabs-refine pins); routes 648 → 664; tables 91 → 92; frontend modules 114 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 4 — Perfect (2026-12-11, milestone verified)
+
+- **Plan:** Abhishek's directive (2026-12-10 ~23:52 IST) "Build perfectly the sangam from interface to backend everything", with the design directive (2026-12-11 ~00:10 IST, D-P4-4): design authority #92 ui-ux-pro-max-skill + #93 ux-ui-agent-skills alongside the P-01…P-24 playbook; must NOT look AI-generated; NO over-engineering — judge/refine the existing 41 tokens + Theme Studio, no design-system rebuild. Counts unchanged: **729 Implemented / 4 Partially implemented (SG-0095, SG-0184, SG-0189, SG-0676) / 0 Not implemented of 733**.
+- **Phase A interface review:** real Chromium, fresh + data-filled accounts, 113 internal screenshots, 0 page errors — **0 P0 / 18 P1 / 40 P2 = 58 findings**.
+- **Phase B backend audit** (read-only first, D-P4-2): **0 P0 / 5 P1 / 16 P2 = 21 findings**. Re-measurement vs Phase 2B baselines: cold start 37.0→8.1 s, warm 12.6→10.1 s, RSS 338/363→203/280 MB, recall/RAG 700–1220 ms → MEM 5.7–105 ms / RAG 11.5–27.7 ms, code-map wedge fixed, no regression >20%. Checked clean: Alembic chain, FK integrity, owner scoping (except diagram brands), redaction, injection, layering.
+- **P4-A1 `31b6be26` — UI P1:** graph-label ellipsis + de-overlap, tab-strip fade on the real scroller, media-jobs Recent root-cause fix + Retry buttons, mobile composer wrap (supersedes D-POL-2); 5 genuine bugs; probe 7/7, mutants 6/6.
+- **P4-B1 `c0e270f0` — backend P1:** mock-provider registry reset (the P3-16 split-run artifact's root cause fixed in product code), honest 502s with minted ids, all 8 notebook models moved to `models.py`; 10 new tests.
+- **P4-A2 `e2933892` — UI P1:** borderless-input fix at the shared level, 17 duplicate in-page titles removed, grouped tab model, labels, Model catalog settings section (custom sections 21→22).
+- **P4-B2 `6064aa66` — backend P2:** dead code (incl. 48 dead frontend exports), lint slice (backend ruff 3180→3052; F401/F841/B904 zeroed), redaction hardening, DiagramBrand owner scoping (Alembic `eb984e7e7884`, 33 revisions, 128-table metadata); 16 new tests, mutants 7/7.
+- **P4-A4 `ffbf2212` + P4-A4-F1 `bf68bf00` — UI P2 remainder + R-45 wrap pin** (D-P4-F1); probe 47/47.
+- **P4-A3 `6c9972a9` — UI P2 copy / empty states / pagination / forms;** probe 43/43. Its under-load tabs gap closed at the milestone (406 PASS / 0 FAIL on a quiet machine).
+- **P4-B2-F1 `0f81eeff`** — dead `$$` import dropped, not restored (D-P4-F2).
+- **Decisions recorded:** D-P4-1…D-P4-8 (incl. D-P4-5 Phase E competitive bar; D-P4-6 complete extraction from all 93 projects as Phase F; D-P4-7 no Rust/TypeScript rewrite — optimize Python + JS first; D-P4-8 licensing discipline — AGPL/GPL ideas only, reimplement, never paste) plus the batch families D-P4-A1-1…4, D-P4-A2-1…4/6/7, D-P4-A3-1…11, D-P4-A4-1…3, D-P4-B1-1…4, D-P4-B2-1…5, D-P4-F1/F2 — full text in RESUME.md "Phase 4 — Perfect" and CODEX_PROGRESS.md §39. TOOLKIT credits #92/#93: THIRD_PARTY_NOTICES.md §5, ADAPTED_CODE_REGISTER.md A99/A100; no names/branding in Sangam.
+- **Milestone verification (2026-12-11, final tree):** full isolated suite reconciled in sections (317 files exactly once, no single full run claimed) **5,397 passed / 16 failed / 112 skipped** — 6 proven split-run artifacts standalone (P3-16 contamination ×5, TTFT load flake ×1), 10 genuine pin/doc-drift failures fixed in `6207549a` and re-proven — effective **5,413 passed / 0 real failures / 112 skipped**. App smoke **155 PASS / 0 FAIL / 0 SKIP**; workspace tabs **406 PASS / 0 FAIL**; design-slop **0 FAIL / 1 WARN** (SLOP-07 deliberate); gates **7 passed**; frontend modules **122/122 parse + link**; fresh-DB walkthrough **30/30**; adversarial probe **41/41** after fixing a genuine cancel race it caught (`84a7f8f7`, with regression test). First-load browser probe (the outstanding P-B16 gap, Phase 2B survey method): **2.07 MB / 82 resources / DOMContentLoaded 692 ms** vs Phase 2B baseline **6.37 MB / 63 requests / DCL 2.4 s** — bytes −67%, DCL −71%; mermaid/KaTeX lazy until on-demand render; 0 CDN attempts; 0 console errors.
+- **Deliberately left:** password floor (D-P4-B2-1), compare_routes ruff bulk, cross-route import, I001 misorderings, Roomy density stored-but-unconsumed, M-P60 /api retirement (v1.1.0 candidate), multi-tab flag staleness; 4 Partial rows stay Partial. **Still needs Abhishek:** final white-box verification approval; click-to-run Stage 1 vs Stage 2 pick; reload-after-failure prompt-loss decision; main-repo `.chromadb` fixture-memory cleanup decision (not cleaned without asking). **Next:** Phase E competitive bar, then Phase D (#90 → #19 → #91), then Phase F complete extraction — none started by this milestone. Local only, no push.
+
+### Phase 4 P4-G5 — explicit-selection RAG exemption (2026-12-11)
+
+- Files the user explicitly attaches or picks are never withheld by the corrective retrieval grade; ambient weak evidence still gets the honest insufficient-evidence refusal. Closes the last 4 genuine milestone failures. Counts unchanged (729/4/0). Local only, no push.
+
+### Phase 4 P4-G4 — final milestone verification (2026-12-11)
+
+- Full suite reconciled across the whole Phase 4 tree: 5,570 passed-equivalent / 4 real failures / 112 skipped; 14 drift items fixed, 12 split-run artifacts proven standalone, 4 notebook-picker retrieval failures filed for the next batch. Smoke, tabs, gates, fresh-DB all green. Counts unchanged (729/4/0). Local only, no push.
+
+### Phase 4 P4-G3 — recall scaling + quota chips (2026-12-11)
+
+- Memory recall at 5,000 memories: 477.5 → 65–68 ms warm median with identical results. Provider quota chips now show only configured/used providers and stay one row on mobile. Counts unchanged (729/4/0). Local only, no push.
+
+### Phase 4 P4-G2 — evidence batch (2026-12-11, no code change)
+
+- Post-fix full re-sweep closed all 58 interface findings on positive evidence (0 page errors across 140 captures); first-interaction 981 ms to usable input, 1.813 MB first load; per-turn memory flat after warm-up; egress audit found zero unconfigured outbound traffic. Two findings filed for the next batch (mobile quota chips, recall scaling at 10×). Counts unchanged (729/4/0). Local only, no push.
+
+### Phase 4 P4-G1 — source scoping, passage citations, offline line (2026-12-11)
+
+- Chat questions can tick which watched folders they may draw from (unticked folders' files are excluded from retrieval entirely); citations now open the exact passage, highlighted in context; the composer shows one honest line naming unreachable providers while local options keep working. Counts unchanged (729/4/0). Local only, no push.
+
+### Phase F P3-76 — deep-extraction second passes (2026-12-11)
+
+- Watched sources gain folder/git/wiki kinds, opt-in auto-poll and a stale check; blind comparison streams over SSE with a bounded, auditable routing policy; local-engine Cookbook (LM Studio / vLLM) with honest unavailable states; workflow App Mode forms and fingerprint-based partial re-execution; audio and image-op recipes; owner-scoped WebSocket run events with poll fallback; teach-first LLM labels with deterministic fallback, concept callouts, 120-stop tours, Deep Interactive exercises and a per-owner teaching profile. Phase F complete extraction discharged. Counts unchanged (729/4/0). Local only, no push.
+
+### Phase F P3-75 — #37 awesome-llm-apps candidates (2026-12-11)
+
+- Fourth Phase F complete-extraction batch (Apache-2.0 collection — adapted with credit A107; no names/branding in Sangam). All 15 shortlisted candidates surveyed live first. Counts unchanged: **729 Implemented / 4 Partially / 0 Not implemented of 733**. No new table or migration; 14 new routes.
+- **RAG quality:** the chat attached-files path now grades retrieval and retries once with a rewrite (the knowledge route already did); still-weak evidence produces an explicit insufficient-evidence refusal instead of fake grounding, and citations are validated as exact quotes. **RAG Failure Diagnostics** classifies retrieval/ranking/chunking/generation failures deterministically with evidence numbers.
+- **Review tools:** LLM Panel (anonymised shuffled rebuttals regrouped by finding, contested points named), Scope Creep Detector (diff vs stated intent → keep/split/justify), Commit Archaeologist (why a file exists, from read-only local git history), Dependency Doctor + Upgrade Advisor (manifest checks + upgrade verdict), Release Radar brief (impact ranking, patch-noise filtering; live fetching deliberately left), hash-chained audit trail (tamper-evident; the source's invented trust scores confirmed SKIP).
+- **Skills and projects:** Self-Improving Skills as proposal-only (binary-criteria scoring, diff shown, apply requires explicit approval through the versioned save — no silent overwrite); Project Graveyard stalled-work audit with one finish-it recommendation; First Reader report-only pass in Writing Studio, labelled simulated.
+- **Measured, not claimed:** compact table serialisation −57.2% tokens on a uniform 100-row table (irregular data refused, JSON kept); anomaly-keeping log compaction 324 tokens with the fatal needle kept, where plain truncation used 3209 tokens and lost it. Dashboard Canvas renders a validated spec as one script-free HTML artifact — no second canvas.
+- **Verification:** 17 new tests, neighbours green (115 + 79 + 63); browser probe 5/5 PASS, 0 page errors; mutants caught; frontend 123/123 parse + link; design-slop 0 FAIL. **Next:** deep-extraction second passes. Local only, no push.
+
+### Phase F P3-74 — #55 coolify mechanisms (2026-12-11)
+
+- Third Phase F complete-extraction batch (Apache-2.0 source — adapted with credit A106; no names/branding in Sangam). Counts unchanged: **729 Implemented / 4 Partially / 0 Not implemented of 733**. One migration (35 revisions, 133 tables); 11 new routes. This batch also discharges the #83 Gotify second pass — multi-channel notifications built once.
+- **Scheduled backups that prove themselves:** a backup job type in the trigger layer snapshots SQLite (online backup) + Chroma with a sha256 manifest and per-table row counts, copies to a folder you choose (no S3 — local-first), prunes by retention (marked backup folders only), and verifies every backup by restoring it into scratch — integrity check, row-count compare, hash check. A backup that cannot be restored counts as a failed backup, and success/failure are notification events.
+- **Telegram, Discord, Slack and email channels** join Gotify, all on the same model: encrypted secret, masked reads, per-event toggles off by default, send-test, delivery log. Seven events grouped runs / backups / scheduled tasks / system, chosen per channel. Failure hygiene: a channel auto-disables after 3 consecutive failed deliveries (reason shown; saving or a successful test re-enables it), repeat failure notifications are suppressed externally (the in-app record always stands), and a scheduled task auto-disables after 10 consecutive failures. Verified against a local stub server — no real-service delivery is claimed without real credentials. Pushover deliberately skipped.
+- **Ops resource strip** on Runs: host CPU/memory/disk + database health beside the live board, honest "unavailable" when a metric cannot be read. PR-preview analogue deliberately skipped (no deployment target; artifact preview already exists).
+- **Verification:** 14 new tests (backup round-trip, tamper detection), neighbours 47 + 128 passed; browser probe 7/7 PASS, 0 page errors (one genuine re-render bug found and fixed); mutants caught; frontend 123/123 parse + link; design-slop 0 FAIL. **Next:** #37 candidates. Local only, no push.
+
+### Phase F P3-73 — #54 rea mechanisms (2026-12-11)
+
+- Second Phase F complete-extraction batch (MIT source — adapted with credit A105; no names/branding in Sangam). **Ethical boundary held: no reverse-engineering capability taken** — the borrowings are the output contract and the catalog. Counts unchanged: **729 Implemented / 4 Partially / 0 Not implemented of 733**. No new table or migration; 4 new routes.
+- **Evidence + limitations contract:** a typed record (claim / basis / confidence observed|derived|inferred / authority / limitations / unknowns) enforced wherever answers are produced — an uncited observed/derived claim is refused, limitations are always required, an inferred claim requires its unknowns. Research reports always append a computed "Limitations and unknowns" section; code-graph evidence carries the validated contract; `POST /api/evidence/validate` is the agent-answer gate. (The source's own field names could not be confirmed live, so Sangam's own names are used and that is stated.)
+- **Generated tool catalog** in Library Reference — generated on-read from the live registry, result schemas, prompts and contracts with a content fingerprint, so it cannot rot. **Verification template:** "verified" requires the original, the method, and a check count of at least 1, else refused. **Practice fixtures:** verified browser recordings become reproducible eval fixtures with zero model calls; unverified recordings are refused.
+- **Readiness doctor:** voice-engine checks with exact remediation, a tool check, and a readiness summary — and the Doctor UI now actually calls the endpoint (it never did). **Backup-before-install:** skill install backs up the full existing directory before replacing it, and the dry-run plan shows what will be replaced and where the backup goes.
+- **Verification:** 12 new tests, neighbours 90 passed / 0 failed; browser probe 8/8 PASS, 0 page errors; mutants 3/3 killed; frontend 123/123 parse + link; design-slop 0 FAIL. **Next:** #55 coolify. Local only, no push.
+
+### Phase F P3-72 — #53 coucou mechanisms (2026-12-11)
+
+- First Phase F complete-extraction batch (MIT source — adapted with credit A104; the source's name/character/sounds do not enter Sangam). Counts unchanged: **729 Implemented / 4 Partially / 0 Not implemented of 733**. No new table or migration; 14 new routes.
+- **Approval strip:** pending approvals and parked questions are visible under the tab strip wherever you are, polled live — Allow, Deny, or Always (approve + store a per-tool always-allow rule; stage gates and questions are refused, never blanket-approved; revoke in the Approvals view). Multi-choice questions (up to 4) are answered inline, exactly once, and resume the waiting run.
+- **Nine repo-agent templates** (Night Shift, PR Reviewer, CI Fixer, Issue Triage, Deps & Security, Ship Log, Release Prep, Memory Gardener, Prod Watch) with the rule enforced: output always waits for your click. PR Triage and Weekly Recap ship as Monday routine templates, created disabled; there is no live PR queue (the GitHub connector exposes no such capability — recorded in the template, which works from local/pasted data).
+- **Repeated-task miner + memory-effectiveness ranking:** deterministic clustering over your own messages and run titles proposes skills (never auto-creates); memories are ranked by access/recency/importance with the basis disclosed.
+- **Weekly recap:** read-only 7-day aggregation over run logs, delivered by the Monday routine. **Team lead report:** one consolidated report per team run. **4-step agent builder** over the existing template schema.
+- **Voice:** hold-to-talk in the composer (no OS-global hotkey in a web app — stated in the UI), on-device dictation stats, notetaker with honest capture limits and delete-after-transcribe. Parakeet was evaluated and not shipped (no runtime on this machine, no measured comparison possible); SG-0676 stays Partial. Project galaxy deliberately skipped (the teach-first graph is already clearer); plan-usage pill renders nothing when no quota is known — never an invented number.
+- **Verification:** 13 new tests, neighbours 162 passed; browser probe 8/8 PASS, 0 page errors; mutants 4/4 killed; frontend 123/123 parse + link; design-slop 0 FAIL. **Next:** #54 rea, #55 coolify. Local only, no push.
+
+### Phase D P3-71 — #91 hachi mechanisms (2026-12-11) — Phase D complete
+
+- Third and last Phase D batch (Apache-2.0 source — adapted with credit A103; no names/branding in Sangam). Counts unchanged: **729 Implemented / 4 Partially / 0 Not implemented of 733**. No new table or migration; 1 new route.
+- **Executable skill assertions:** a skill can declare deterministic checks in its frontmatter (parameter non-empty, comparisons, membership, tool available — a closed DSL, no eval); the executor checks them before dependencies and before the model — a failure refuses the run with the assertions named and the model is never called. Invalid syntax fails authoring checks and fails closed at runtime.
+- **Versioned skill saves:** every save over an existing skill archives the prior content and appends a changelog entry (sequence, time, prior/new hashes, note, line delta) — no silent overwrite remains; history survives install. `GET /api/skills/{name}/changelog` reads it back.
+- **Worst-case cost refusal:** hard-stop run budgets now refuse **before** the model call when spent + worst-case estimate would cross the cap (real model prices; an unknown price stays unknown, never invented); warn-only budgets warn. Previously refusal only happened after the ledger had already crossed.
+- **Already had, recorded:** the routing index (progressive injection with a character budget), permission tiers enforced in code, and the append-only memory gardener already exist — verified, not rebuilt. Node-level skill-body loading, mid-loop budget re-checks, and a changelog UI deliberately left.
+- **Verification:** 9 new tests, neighbours 242 + 94 passed; deterministic cost test (cap 100 → 429 before the provider); browser probe 14/14 PASS, 0 page errors; mutants caught; design-slop 0 FAIL. **Phase D complete** (#90, #19, #91). **Next:** Phase F complete extraction. Local only, no push.
+
+### Phase D P3-70 — #19 archify mechanisms (2026-12-11)
+
+- Second Phase D batch (Apache-2.0 source — adapted with credit A102; no names/branding in Sangam). Counts unchanged: **729 Implemented / 4 Partially / 0 Not implemented of 733**. No new table or migration; 3 new routes.
+- **Architecture Diagnosis:** deterministic, model-free analysis over the code graph — dependency cycles with `file:line` edges, fan-in/out and instability, most-coupled pairs with evidence, symbol/file hotspots, and layer breaks with source lines (layers overridable; unlayered files listed, never guessed). Limitations are counted from the graph stats, and the response embeds a one-page explainer: conclusion first, every claim cited to `file:line`, an uncited claim refused. Knowledge panel included.
+- **Diagram story:** dependency-first steps over the architecture diagram (cycle breaks recorded), narration, markdown, and Manim scene code that passes the motion pipeline's own validators — with an honest 1920×1080 engine-required block instead of a fake video.
+- **PR walkthrough marked on the diagram:** impact-ordered steps over a diff, each naming its diagram component, marks beside the unchanged validated diagram; new files stepped with an honest note.
+- **Already had, recorded:** the 10 diagram types (13-type catalogue + 5-type typed IR + import/export already cover them); tour/renderer, explain-change, and cited research already exist — only the missing formats were built.
+- **Verification:** 13 new tests, neighbours 152 passed / 4 skipped; browser probe 5/5 PASS, 0 page errors; mutants caught; frontend 122/122 parse + link; design-slop 0 FAIL. **Next:** #91 hachi. Local only, no push.
+
+### Phase D P3-69 — #90 locally-uncensored mechanisms (2026-12-11)
+
+- First Phase D batch (AGPL-3.0 source — ideas only, reimplemented in Sangam's own code; credit A101; no names/branding in Sangam). Counts unchanged: **729 Implemented / 4 Partially / 0 Not implemented of 733**. No new routes, table, or migration.
+- **Hunk-by-hunk diff review:** run detail now shows per-file hunks computed from the pre-run snapshot; accept or reject each hunk — reject splices only that hunk back to pre-run bytes, a stale hunk is refused (409) rather than blind-spliced, and every decision is recorded on the run. (Rewind to before the run shipped in P4-E1.)
+- **Scheduled watchers — cron fixed:** 5-field cron expressions previously fired hourly whatever they said (`0 9 * * 1` included) and invalid expressions were accepted; now real next-fire computation (lists/ranges/steps, UTC) with strict validation, inherited by workflows.
+- **Model fit-marking:** the Models catalog marks local models with whether they fit this machine and the estimated size; remote models stay unmarked.
+- **Character builder:** Agent Hub gains a character builder (identity/personality/style/greeting/example) composed into the system prompt for review before save.
+- **Already had / not built, recorded:** voice interruption already works (mic-start stops speech); full-duplex voice stays SG-0676 Partial, not faked. Computer control deliberately not built (native per-OS drivers, no display session in the server deployment, high-privilege surface) — revisit with click-to-run.
+- **Verification:** 11 new tests, neighbours 55 passed; browser probe 8/8 PASS, 0 page errors; mutants caught; frontend 122/122 parse + link; design-slop 0 FAIL. **Next:** #19 archify, then #91 hachi. Local only, no push.
+
+### Phase 4 Phase E — Competitive bar fixes P4-E1…E4 (2026-12-11)
+
+- **Bar:** Abhishek (voice note, 2026-12-11 ~10:03 IST) set the perfection bar competitive — Sangam one-vs-all against Claude, ChatGPT, Codex, Copilot and the rest (D-P4-5). The comparison (live-fetched competitor sources + Sangam's measured numbers) scored 1 WINS / 4 PARITY / 2 LOSES by area: Sangam wins offline/local-first, loses chat experience and code agent; ranked gaps G-01…G-18. Then D-P4-9 (2026-12-11 ~10:18 IST, "Skip this unnecessary think, focused on sangam"): build first, no new analysis documents, fixes in priority order. Counts unchanged: **729 Implemented / 4 Partially / 0 Not implemented of 733**.
+- **P4-E1 `da46fc00` (G-04, P0) — code-agent file-restore rewind:** every file a run touches is snapshotted before its first edit (hash + pre-run bytes in the run record, caps 1 MiB/file, 10 MiB/run, git-aware but not git-dependent); run detail gains "Restore to before this run" (Files only / Conversation only / Files and conversation, two-click confirm), conversation half reusing the P3-59 checkpoint — which plain code-agent runs now actually save (probe-found gap, D-P4-E1-7). Alembic `c41e9f2a7b08` (34 revisions, single head; metadata 128 → 130 tables). Probe 7/7 PASS, 0 page errors; 8 new tests; neighbours 151 passed; mutants caught. Shell edits are not snapshotted — the restore response says so honestly.
+- **P4-E2 `d6a2e248` (G-07 + G-02, P0) — fused retrieval path:** one fused scorer (semantic + keyword + entity, RRF + rerank, query-term coverage) orders every served record; the FTS/keyword ladder is fused into the same ordering, not a third path. Baseline correction: the comparison's "recall@1 0/12" was a measurement artifact; re-measured on the same fixture, live recall went **10/12 → 12/12, MRR 0.917 → 1.000**. Chat now signals degraded memory recall (`"memory"` in `degraded_parts`) so an ungrounded reply never passes as grounded. 145 tests passed; mutants caught.
+- **P4-E3 `008e9821` (G-05, P1) — code-agent test gate:** after edits, the workspace's declared test command runs (discovery: `package.json` → `Makefile` → `pyproject.toml`; never invented), failures feed back for one fix turn + re-run, still failing → `error` with no `done`, no declared command → honest `untested`. Probe-found bug fixed: the mock provider's deterministic tool-call id made the exactly-once journal replay a stored write instead of executing the fix turn. Probe 5/5 PASS; 17 new tests, neighbours 66 passed; mutants M1…M7 caught.
+- **P4-E4 `92493ba6` (G-13, P1) — startup profile:** router warm-up moved off the blocking path (`/health` registers first), lazy `openai` SDK import. **Cold < 5 s target NOT met, reported honestly:** best cold 7.98 s (import ball ~6 s + spawn + route materialisation); lifespan 6.39/6.31 s → 1.25/1.40 s; spawn→first-`/health` 14.2/12.7 s → 8.0/8.2 s; warm < cold now holds. Tests 5 + 172 + 168 passed; mutants caught.
+- **Merged-tree verification:** new-batch files + alembic chain + recall benchmark 48 passed; agent-engine neighbours 47 passed; frontend 122/122 parse + link; design-slop 0 FAIL / 1 WARN. **Still needs Abhishek:** G-01 composer-draft decision (pinned no-save contract), final white-box verification approval, click-to-run Stage 1 vs Stage 2 pick. **Next:** Phase D (#90 → #19 → #91), then Phase F complete extraction. Local only, no push.
+
+### Phase 3 — Close-out (2026-12-10, complete)
+
+- **Final state:** Phase 3 complete (close-out), HEAD `93e85f0f` (P3-63-68-F1). Batches P3-1 → P3-68 plus follow-ups P3-63-F1, P3-63-F2, P3-65-F1 and P3-63-68-F1 (persistent team-run criteria form, typed decision in the run-detail gate panel, hunt-learn approach/outcome fields with real error surfacing). Credits A1–A98. Of 89 reference projects: **73 verified and credited** (ADOPT 4/4, ADAPT 62/65, TOOLKIT 7/9), 13 surveyed but never implemented, 3 dead (404). Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+- **Ledger reconciliation:** the per-project table (ledger §1) was reconciled row by row against the batch files and the credits register — every stale "survey-pending" row now carries its final verdict, status, landing commit and credit, including the two pre-Phase-3 stabilisation credits (#9 codebase-memory-mcp, A6; #42 council-of-high-intelligence, A17). The §4 survey totals were corrected (ADOPT 3→4, ADAPT 67→65, TOOLKIT 8→9, SKIP 8, DEAD 3), and the running "projects verified" figures (77 at §37) were corrected to the distinct reconciled count of 71 Phase-3 projects (+2 pre-Phase-3 = 73).
+- **Close-out fixes (`20c7cde5` re-baseline + result schema + frontend races, `959cfa53` layering, `2a757c1c` credits):** toolkit audit — 0 new credits, A45/strix extended (its TOOLKIT note discharged: Sangam's own gate run against its own tree "validated" 9 HIGH pattern-level findings in `legacy_adoption.py`, recorded false positives; gate stays diff-scoped); re-baseline — test-only pin fixes across 13 test/probe files; `render_motion_scene` result-schema fix (builtin-tool scope 12 → 13); 3 frontend race fixes (palette Ctrl+P listener before the flags fetch; Knowledge membership options swapped atomically; Remove-button enablement across mid-flight re-renders); `ProviderRoleDefault` moved from `providers_routes.py` to `models.py` (SG-0131 layering guard now green, no schema change).
+- **Deliberately left:** dead repos #2/#19/#22; #37 pointer never mined; #43 quickemu builder use only; ADAPT P2 #53/#54/#55 never implemented; remaining SKIPs #34/#60/#75/#18; SG-0676 stays Partial (VoiceStudio is TTS/STT only); reload-after-failure prompt loss; smoke run-7 observations noted, not investigated; palette race residual; nested duplicate "Usage" regions wart (full list with reasons: ledger §38).
+- **Still needs Abhishek:** final white-box verification approval (now to cover data-filled states AND the P3-67/68 surfaces) and the click-to-run Stage 1 vs Stage 2 pick. **Milestone verification (final tree, HEAD `93e85f0f` + close-out fixes):** full isolated suite reconciled **5,383 passed / 112 skipped / 3 failed — all 3 proven split-run artifacts** / **0 real failures** (total 5,498 = collect-only); smoke **155 PASS**, workspace tabs **406 PASS**, slop **0 FAIL / 1 pre-existing WARN**, gates **7 passed**.
+
+### Phase 3 Wave 2 continued — multi-agent pentest orchestration + typed decisions P3-67…P3-68 (2026-12-10, 2 projects)
+
+- **P3-67 — Multi-agent pentest orchestration: durable hunt campaigns, 7-Question Gate, chain building, three-mode RAG fallback, dry-run gate (H-mmer/pentest-agents #30, ADAPT P2, patterns only, MIT per pyproject.toml):** Dev & QA gains a Hunt campaign panel — a durable stage machine (new → sync → brain-init → analyze → surface → hunt → validate → chain → report → dupcheck → submit → learn) over the P3-7 scanner and P3-14 PoC validation, with a persistent endpoint "brain", the source's actual 7-Question Gate (verified from `.claude/agents/validator.md`; first NO kills), analytic A→B chains over validated findings only (never executed), dupcheck against campaign history and the P3-7 findings table, a learn stage that feeds P3-64 run-memory, and a binding dry-run gate for destructive campaign ops. Knowledge RAG gains a named three-mode fallback (semantic → SQLite FTS → local keyword) with the serving mode recorded on every result. Defensive framing only, scope-gated: no scope record, no campaign; third-party targets without allowlist proof are refused. No payloads, no exploit content. 60 new tests passed; browser probe NOT run (generic subagents cannot drive a live browser).
+- **P3-68 — Typed decisions with calibrated abstention + confidence-threshold routing (mohit67890/imajev #84, ADAPT P2, pattern only, Apache-2.0):** a typed-decision primitive (choice / yes-no / score, probability distribution + `unknown_probability` + `abstained`) with a confidence threshold (default 0.90, Settings → Agents & Safety): at/above the threshold the agent acts, below or abstained it routes to the human with the probabilities shown — every routing recorded on the run. One gate is wired end-to-end: the destructive-command ask tier consults a typed decision through a real `GateNode` (a policy ask is never overridden by confidence). Plus a photo-vs-record check (reference + target image) and an honest calibration report (accuracy null until a user verdict exists). The local Ollama adapter ships disabled (`not-evaluated` — nothing listens on 127.0.0.1:11434, no weights downloaded, no bench numbers quoted as Sangam's). 42 new tests passed; browser probe NOT run (generic subagents cannot drive a live browser).
+- **Coordinator notes (P3-67/68 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean onto `99fde16b` (base had moved 1 commit past `b07a2c8c` with the P3-65-F1 probe follow-up) as `8d97ac9c` (P3-67) and `13c33831` (P3-68) — the only conflict was the drift pin, resolved to 846 with both workers' route lists kept. Coordinator fixes: Alembic revision `9f3a7c2e1b84` (all 8 tables, NOT NULL flags matched `create_all` first draft); alembic-chain builder now imports both new modules; ARCHITECTURE.md §13.2 +21 rows, drift pins 825 → 846; DUPLICATION_AUDIT.md regenerated (32 revisions). Merged verification: neighbours 502 passed / 11 failed — 10 gotify failures proven the pre-existing MASTER_KEY split-ordering artifact (gotify alone re-run 15 passed / 0 failed) and 1 drift set-equality, fixed by this consolidation; re-run of the fixed set 183 passed / 0 failed; skill files 65 passed; `--check-arch` exit 0 (84 modules, 32 revisions, 129 tables, 846 rows); frontend modules ALL 122 PARSE + LINK; slop 0 FAIL. Browser probes outstanding for both batches — the parent must probe the Dev & QA hunt-campaign UI and the Runs UI routed-to-human card with probabilities. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — teams-first orchestration + Gotify push notifications P3-65…P3-66 (2026-12-10, 2 projects)
+
+- **P3-65 — Teams-first orchestration: staged team pipeline, structured-verdict reviewers, persistent (Ralph) mode, goal artifacts, pre-flight danger scan (Yeachan-Heo/oh-my-claudecode #62, ADAPT P2, patterns only, MIT):** a team run mode (plan → spec → execute → verify → fix loop over the existing team dispatch) whose reviewer roles emit structured verdicts — validated on write, stored as rows and as run steps so the P3-63 quality loop can cite them as scored evidence; a persistent mode that finishes `done` only when every behaviour-contract criterion's verify text appears in the trace; durable goal/checkpoint/evidence artifacts with `done`-without-evidence coerced to `unverified`; a pre-flight danger scan reusing the shell-guard patterns (`block` without confirmation → 409); skill-extraction proposals that are draft-only until approved. No tmux/CLI machinery, no deep interview, no provider advisor; no production-target scan signals (no pattern exists in the guard modules). 25 new tests passed; browser probe NOT run (generic subagents cannot drive a live browser).
+- **P3-66 — Gotify push notifications: opt-in channel, per-event toggles, delivery log (gotify/server #83, ADAPT P2, pattern only):** a "Push notifications" channel in Settings → General — server URL + Fernet-encrypted application token, per-event toggles (run finished, run failed, agent needs input, scheduled task done), a test action reporting the real outcome, and a delivery-attempt log (last 100/user, token never stored). Delivery is wired at the `record_notification` seam after the in-app record; a failed delivery never breaks the run or the in-app notification. In-app stays the default; Gotify sends nothing until configured and toggled on. No gotify code reused — a small outbound REST client written fresh; no in-Sangam server, no WebSocket receiving, no Telegram/Discord/Slack. 15 new tests passed; browser probe NOT run (generic subagents cannot drive a live browser).
+- **Coordinator notes (P3-65/66 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean onto `7a7820c3` (no conflicts; shared files auto-merged, both routers and both lazy-import entries verified present). Coordinator fixes: Alembic revision `b7c2e4f9a1d3` (all 7 tables, NOT NULL flags matched `create_all` first draft); alembic-chain builder now imports both new modules; ARCHITECTURE.md §13.2 +18 rows, drift pins 807 → 825; DUPLICATION_AUDIT.md regenerated (31 revisions). Merged verification: neighbours 267 passed / 15 failed — all 15 proven the pre-existing MASTER_KEY split-ordering artifact (re-run of the two affected files 26 passed / 0 failed); skill files 30 passed; `--check-arch` exit 0 (82 modules, 31 revisions, 121 tables, 825 rows); frontend modules ALL 122 PARSE + LINK; slop 0 FAIL. Browser probes outstanding for both batches — the parent must probe the real Runs UI and the real Settings UI. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — agent quality loop + run-memory P3-63…P3-64 (2026-12-10, 2 projects)
+
+- **P3-63 — Agent quality loop: capability graph, trace scoring, versioned eval dataset, compare-models, improve measurement (overmind-core/overmind #46, ADAPT P2, AGPL-3.0 ideas only):** deterministic pure-function scoring (8 criterion types; every score carries its basis; no-evidence checks never pass), capability graph derived from recorded runs (per-user — `AgentRun` has no project column), versioned append-only eval datasets with redacted entries, compare-models re-scoring of recorded calls, before/after prompt measurement pinned to a dataset version; 13 owner-scoped routes, Runs UI section. No overmind code read, copied, or embedded; no fine-tuning or training infra.
+- **P3-64 — Run-memory: successful-approaches store, two-level summariser, reflector, embedding-consistency guard (vxcontrol/pentagi #73, ADAPT P2, memory pattern only):** approaches learned only from runs that finished `done`, mirrored into the existing Chroma vector memory and retrievable by task goal with source run shown; extractive-first turn→run summaries with an honest LLM degradation; once-per-run reflector whose note is labelled a suggestion; embedding-model change blocks vector retrieval until a re-embed is recorded. D-P64-1 re-verification done first: PentAGI's reflector is in-loop recovery and its summarizer is chain compaction — Sangam's versions are adaptations, not copies. No pentesting capability, tool, or workflow taken.
+- **Coordinator notes (P3-63/64 merge, 2026-12-10):** two workers in separate persistent worktrees, P3-64 cherry-picked clean, P3-63 conflicted only on `database.py` (both added lazy-import entries — resolved to keep all three modules). Coordinator fixes: Alembic revision `a84862adbab8` (all 7 tables, NOT NULL flags matched `create_all` first draft); first draft's `down_revision` was wrong (`fa40fdcf16c8` from alphabetical `ls` — real head `556d81008694`, fixed); alembic-chain builder now imports the three new modules; ARCHITECTURE.md §13.2 +18 rows, drift pins 789 → 807; DUPLICATION_AUDIT.md regenerated (30 revisions). Merged verification: neighbours 243 passed / 0 failed; `--check-arch` exit 0 (80 modules, 30 revisions, 114 tables, 807 rows); frontend modules ALL 122 PARSE + LINK; skills 43; slop 0 FAIL. The pre-existing `test_tool_result_schemas` failure was re-proven at base `3dfa036e`. Browser probes outstanding for both batches (generic subagents cannot drive a live browser) — the parent must probe the real Runs UI. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — interactive classroom + teach-first graph P3-61…P3-62 (2026-12-10, 2 projects)
+
+- **P3-61 — Multi-agent interactive classroom → Learn/teaching surface (THU-MAIC/OpenMAIC #8, ADAPT P2):** classmates + roundtable (fixed Sceptic / Applier / Questioner, max 3 rounds), project-based learning with milestones (owner-scoped `pbl_sessions` table), slides (teacher-emitted deck, capped at 10, strictly parsed), @-mention lesson scoping (unknown scope → honest 400, never silent fall-back), and one deterministic guided-scenario type. 19 new tests passed; browser probe NOT run (generic subagents cannot drive a live browser). Commit `289d2773`.
+- **P3-62 — Teach-first interactive knowledge graph (Egonex-AI/Understand-Anything #71, ADAPT P1):** guided dependency-ordered tours stored as Library documents, domain/business view with evidence per domain, detail-level switch (overview / standard / deep), graph-reviewer integrity check, and a mind-map view for Knowledge collections. Deterministic-structure / LLM-semantics split kept as the architectural rule. Diff impact already existed and was not rebuilt. 24 new tests passed; browser probe NOT run. Commit `15ebb8b7`.
+- **Coordinator notes (P3-61/62 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean (no conflicts; only shared file `style.css`, hunks disjoint). Coordinator fixes: Alembic revision `556d81008694` (`pbl_sessions`, NOT NULL flags corrected to match `create_all`); ARCHITECTURE.md §13.2 +14 rows, drift pins 775 → 789; stale P3-58 test pin fixed (proven failing at base `621d4b73`); DUPLICATION_AUDIT.md regenerated (29 revisions); CODEX §33 heading "hash-fix PENDING" corrected to `621d4b73`. Merged verification: neighbours 249 passed / 1 skipped / 2 failed (both fixed pre-consolidation); re-run of the fixed set 74 passed / 1 skipped / 0 failed; skill files 30 passed; `--check-arch` exit 0 (78 modules, 29 revisions, 107 tables, 789 rows); frontend modules 121 parse + link; skills 43; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — layering + durable store + behaviour contract P3-59…P3-60 (2026-12-10, 2 projects)
+
+- **P3-59 — Agent-loop layering + durable run/task store + skill-pack package model (earendil-works/pi #10, ADAPT P1, follow-through on P3-21):** P3-21 already built all three layering seams; this batch fixes the one real seam bug — with a restricted `tool_registry` injected, `run_agent` offered the model tools from the DEFAULT registry that the loop contract then refuses; offered schemas are now built from the injected registry, behaviour-preserving when default. Durable conversation checkpoints (`durable_conversations` table, Alembic `def0ef6cba38`): the loop transcript persists per turn when `persist_conversation` is on (opt-in, default False) and a later run resumes from it via `initial_messages`. A durable-task worker executes queued `agent`-kind tasks via `run_agent` with the run id linked for crash-resume (`document`/`general` kinds honestly report `unsupported_kind`). Skill-pack archive install with SHA-256 manifest verification (refuses on mismatch) + `packages-lock.json` and uninstall; a per-tool audit against pi's four built-ins (13 registered, 10 keep / 3 flag, no deletions). Verified: 28 new tests passed; behaviour probe PASS, byte-identical to the `0cc3eeb8` baseline after scrubbing. Commit `db314adb`.
+- **P3-60 — Karpathy behaviour contract for the agent loop (multica-ai/andrej-karpathy-skills #66, ADAPT P0 + TOOLKIT):** the four principles in Sangam's own words appended to the code-agent system prompt only, a run-completion contract parsed from the final answer into a recorded `behaviour_contract` step (`Assumptions:` / `Success criteria:` / `Changed lines:`, readable via `GET /runs/{id}`; honestly incomplete when the model states nothing), a deterministic surgical-changes diff check surfaced as a `review` step (never an auto-revert), a `behaviour-contract` registry skill (index 42 → 43), and a lite path for trivial tasks. No Karpathy branding in Sangam. Verified: 19 new tests passed; probe PASS 3/3 (route code-agent run, route review run with diff, scripted-adapter run with a complete contract). Commit `e7c584a5`.
+- **Coordinator notes (P3-59/60 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean (no conflicts; shared file `code_agent.py` only, hunks disjoint). Coordinator fixes: Alembic revision `def0ef6cba38` (`durable_conversations`); alembic-chain test builder now imports `durable_conversations` (lazy-import trap, D-STAB6-5 precedent); ruff I001 import order in `code_agent.py`; stale skill-count pins fixed (provenance 42 → 43, `PACK_SKILLS` 37 → 38) + the missing `behaviour-contract` credits row; DUPLICATION_AUDIT.md regenerated (28 revisions). Merged verification 565 passed / 38 skipped / 0 failed; probes re-run on the merged tree (P3-59 PASS with a baseline comparison showing only the added contract step; P3-60 PASS 3/3); `--check-arch` exit 0 (78 modules, 28 revisions, 106 tables, 775 rows); frontend modules 121 parse + link; skills 43; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — skill suggestions + Concise replies P3-57…P3-58 (2026-12-10, 2 projects)
+
+- **P3-57 — Stack detection → skill suggestion/install + audited-registry security model (midudev/autoskills #47, ADAPT P1):** when a project/workspace is opened, Sangam detects its stack from manifests/config files and suggests the matching skills from **Sangam's own registry** (one-click install, dry-run preview, suggest-only by default). The audited-registry security model is adopted wholesale: deterministic ingest review (injection/supply-chain + banned-calls AST scan → `clean`/`flagged`, recorded), SHA-256 registry manifest, `skills-lock.json` pinning with `bundle_hash` + `audit`; pack enable now refuses (409) a pack whose skills mismatch the manifest, and the Library Skills tab gains a click-triggered "Stack suggestions" panel plus "Audit: clean/flagged" on skill cards. Verified: 26 new tests passed; browser probe PASS, all 4 checks, 0 page errors (seeded React+TS+Tailwind/FastAPI workspace detects all 5 techs; tampered `tdd` reports mismatch and install refused 409; Library UI Detect stack + Install lands `data-analysis`). Commit `e0cdf1e2`.
+- **P3-58 — Concise-output style pack, "Concise replies" (ayghri/i-have-adhd #1, ADAPT P2):** the 10-rule action-first output discipline adapted as a per-user style pack (off by default): system-prompt overlay + reply post-processor (list cap 5 with an explicit `+N more` marker, opener stripping) + a one-line state strip above the reply (`Project: … · Next task: … · Last decision: …`) rendered from existing session state, never model-generated, persisted so reloads keep it. One decision point (`concise_replies_active`) now drives overlay, strip, and post-processor alike, including the per-chat Tune override. The skill's name and ADHD framing are NOT used in Sangam. Verified: 12 new tests passed; browser probe PASS, 0 page errors (strip renders when on; persisted reply capped 5 + "+2 more" after reload; off → no strip; Tune override with setting off → strip again). Commit `3f4093b1`.
+- **Coordinator notes (P3-57/58 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean. No Alembic revision (JSON-file stores; no new storage). DUPLICATION_AUDIT.md regenerated. ARCHITECTURE.md §13.2 gained 4 rows; no §3.4 change (no new route module). Stale skill-count pins fixed (pre-existing at baseline): provenance totals 39 → 42, `PACK_SKILLS` 34 → 37, plus the 3 missing THIRD_PARTY_CREDITS.md per-skill rows (`diagnosing-bugs`, `glossary`, `ponytail`). Merged verification 235 passed / 1 skipped (the single failure was the drift set-equality for the 4 pending §13.2 rows, fixed by the consolidation); routes 771 → 775; tables 105; frontend modules 121 parse + link; skills 42; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — render route + reuse ladder P3-55…P3-56 (2026-12-10, 2 projects)
+
+- **P3-55 — Render-gate server route (Leonxlnx/taste-skill #29, follow-up to P3-53):** closes the recorded open follow-up — `POST /api/artifacts/{id}/render-check` (owner-only, 422 for non-HTML, 503 when no Chromium is available) runs the P3-53 checker server-side (one headless-Chromium session across widths/rounds, snapshot collector ported verbatim from the probe) and returns the per-width/per-rule report + verdict; the latest verdict is stored and surfaced on `GET /artifacts/{id}` only when it matches the current version; the artifact detail shows a "Render check" button with a per-width/per-rule table, and "not converged" is displayed honestly, never as a pass. Verified: 13 unit tests passed (33 with P3-53's file); browser probe PROBE OK (HTML starter via UI passes 30/30; planted artifact reports not-converged with all five rules named). Commit `13dcb582`.
+- **P3-56 — Reuse ladder + review/audit/debt (DietrichGebert/ponytail #41, ADAPT P0 + TOOLKIT):** the ladder as a deterministic code-agent run mode + registry skill (modes off/lite/full/ultra; the chosen rung is yielded first as a recorded `reuse_ladder` step; the pre-check only decides rungs 1–2 deterministically and says so honestly when undecided; the ladder never cuts validation/error handling/security/accessibility), `/ponytail-review` / `/ponytail-audit` as run modes reusing the P3-4 machinery (structured findings ranked critical > major > minor, audit adds top-3 actions), and `/ponytail-debt` (read-only `shortcut:` scan + Debt ledger with a Resolve button prefilling the fix task). Verified: 23 new tests passed; browser probe PASS, all 4 checks, 0 page errors (ladder-lite run records rung 2; review renders the structured step; debt ledger lists the planted comment and Resolve prefills the fix task). Commit `f24f1c63`.
+- **Coordinator notes (P3-55/56 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean. No Alembic revision (json_store verdicts; existing stores). DUPLICATION_AUDIT.md + SBOM.json regenerated (the P3-55 playwright pin had left the SBOM stale — 30 direct, 148 installed, GPL-family none). ARCHITECTURE.md §13.2 gained 2 rows; no §3.4 change (no new route module). **P3-53 open follow-up CLOSED.** Merged verification 256 passed / 1 skipped (the two failures were the drift set-equality for the 2 pending §13.2 rows and the SBOM staleness, both fixed by the consolidation); routes 769 → 771; tables 105; frontend modules 121 parse + link; skills 41 → 42; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — render gate + failure-mode skills P3-53…P3-54 (2026-12-10, 2 projects)
+
+- **P3-53 — Render checker + finish gate (Leonxlnx/taste-skill #29, ADAPT P0 + TOOLKIT):** the enforcement machinery the 24-rule playbook was missing — a pure render checker (six rules at 1440/1024/820/768/390: empty visuals, broken shaders, contrast drops, misaligned columns, placeholder text, invented data; per-width/per-rule PASS/WARN/FAIL; FAIL gates the finish, WARN doesn't; invented-data without ground truth is recorded as skipped, never guessed) and a finish gate with a hard 3-round cap (after 3 rounds, or a no-progress fixer, or an unfixable FAIL, the verdict is "not-converged", never a silent pass). Verified: 20 unit tests passed (planted violations fire at all 5 widths per rule; clean page 30/30 PASS); browser probe exit 0, "PROBE OK" (UI-generated HTML starter passes 30/30; planted all-six-violations artifact reports "not-converged" naming all six rules; fixing fixer passes on round 2). Commit `8f4be825`.
+- **P3-54 — Grill + glossary + diagnosing-bugs + handoff (mattpocock/skills #58, ADAPT P1 + TOOLKIT):** the four failure-mode fixes as Sangam run modes — a grill step (one question per round over 7 design branches, hard cap 10 rounds, producing GLOSSARY.md + ADR notes as versioned project artifacts), a per-project GLOSSARY.md (versioned artifact, editable in the Projects UI, loaded by the agent loop every turn), a diagnosing-bugs run mode (strict phase order reproduce → minimise → hypothesise → instrument → fix → regression-test; fix before red is 409, completion needs a passing regression step), and handoff (structured doc with a resume prompt for a fresh run). Verified: 26 new tests passed; browser probe PASS, 0 page errors, two consecutive green runs (grill → artifacts v1; glossary edited → v2; diagnose with refused non-red advance, then red → fix → regression → complete; handoff resume prompt verified via API). Commit `9b31360c`.
+- **Coordinator notes (P3-53/54 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean. No Alembic revision (library + probe code; existing artifact rows). DUPLICATION_AUDIT.md regenerated. ARCHITECTURE.md §3.4 gained the `failure_modes_routes.py` row (the check flagged it missing; header count 77 → 78); §13.2 gained 11 rows. A missed skill-count pin was fixed (P3-22 test asserted 39, index has 41). **Open follow-up recorded:** P3-53's render gate has no server-side route yet (library + probe-proven loop only) — a route belongs in a later batch. Merged verification 277 passed / 1 skipped (the single failure was the drift set-equality for the 11 pending §13.2 rows, fixed by the consolidation); routes 758 → 769; tables 105; frontend modules 121 parse + link; skills 39 → 41; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — spec workflow + Agent Skills P3-51…P3-52 (2026-12-10, 2 projects)
+
+- **P3-51 — Per-project spec workflow (github/spec-kit #14, ADAPT):** the user-facing form of the P3-12 chain rows — named versioned artifacts for the workflow outputs (convergence reports as `Spec: <title> — converge-report`, one artifact per spec, new version per round; bug records as `Bugs/<bug-id> — <title>`; decided ideas as `Ideas/<idea-id> — <title>`), a `/spec` command in workspace chat (slash-menu + send-time intercept, opens the Spec workflow panel with the chat's project selected and title prefilled), and panel wiring with "artifact saved" notes. Verified: 5 new tests passed; neighbours 107 passed, 0 failed; browser probe 16/16 passed (chat → panel prefilled → spec created → convergence Converged → bug verified → idea `go` → API cross-check confirms 7 spec-type artifacts). Commit `9a80b6ea`.
+- **P3-52 — Agent Skills spec + document skills (anthropics/skills #57, ADOPT P0 + TOOLKIT):** the audit found Sangam already conformed on most of the spec, so the batch was gap-filling — one native Agent Skills format (`SKILL.md` + frontmatter exactly `name` + `description`, `template-skill` scaffold in Library, standalone conformance verdict), the four document skills ported (docx/pdf/pptx/xlsx, each verified by real-parser round-trip) with `docgen.edit_document()` run-merging find/replace (PDF edit refused with a regenerate-instead message, documented, not faked), and a genuine fix: installed skills are now visible without a server restart (`reload_registry()` on install/update). Verified: 30 new tests passed; neighbours 329 passed; live-server probe all 200s (template/scaffold/conformance/generate/edit; docx + xlsx downloads parse back; scaffold → install → GET 200 with no restart). Commit `7340ad24`.
+- **Coordinator notes (P3-51/52 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean. No Alembic revision (artifact store + skills store only). DUPLICATION_AUDIT.md regenerated. ARCHITECTURE.md §13.2 gained 4 skills rows; no §3.4 change (no new route module). Merged verification 178 passed / 1 skipped (the single failure was the drift set-equality for the 4 pending §13.2 rows, fixed by the consolidation); routes 754 → 758; tables 105; frontend modules 121 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — deep research + pack project P3-49…P3-50 (2026-12-10, 2 projects)
+
+- **P3-49 — Deep-research pipeline upgrade (assafelovic/gpt-researcher #64, ADOPT):** the audit found P3-8 had already landed all four stages, so this batch was the honest-cost rebuild plus real gaps — it removed the hardcoded list-price table that invented a $ nobody reported and the always-`"mock"` model label: the cost ledger now stores provider-reported cost/tokens verbatim or `cost_usd=None` / `cost_basis="unknown"` ("Tokens counted locally; no price claimed."), the planner stashes the model id that actually planned, and reports render "cost not reported by the provider" (never `$0.00`). Plus a deep-tree total cap (`HARD_MAX_DEEP_NODES = 40` — depth/breadth caps alone still allowed ~248 searches), a measured benchmark proving the filter reduces prompt tokens reaching the report call, and a refreshed probe. Verified: 9 new tests, P3-49 + P3-8: 34 passed; neighbours 308 passed; browser probes all checks passed, 0 page errors (standard run 1,797 tokens, deep-dial run 2,546 tokens, both with per-question findings + cited report). Commit `5e976f61`.
+- **P3-50 — "Pack project" repo export (yamadashy/repomix #67, ADOPT):** the P3-1 "Pack for AI" feature, renamed and deepened — strict secret failure (names every offending file, nothing rendered, secret values never echoed; lenient redaction stays the unit-level default), splitting (`max_tokens_per_part`, default 100,000 tokens; each part its own Markdown/XML with a "Part i of N" header; single-part packs keep the exact P3-1 shape), include globs + per-file inclusion levels with reasons, a root `.gitignore` consumed as pack config, and a new "Copy to chat" action (one user message per part carrying the pack; strict 422 creates no chat). Verified: 35 tests passed (19 P3-1 + 16 new); neighbours 77 + 31 passed; browser probe all 5 checks PASS, 0 page errors (preview 2 files · 31 exact tokens, secret refusal naming `files/config.py`, redact retry, copy-to-chat verified in the opened chat and its export). Commit `1445d0a9`.
+- **Coordinator notes (P3-49/50 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean. No Alembic revision (pipeline code only; existing stores). DUPLICATION_AUDIT.md regenerated. ARCHITECTURE.md §13.2 gained the pack-to-chat row and the two P3-1 pack rows were renamed "Pack for AI" → "Pack project"; no §3.4 change (no new route module). Merged verification 244 passed / 1 skipped (the single failure was the drift set-equality for the 1 pending §13.2 row, fixed by the consolidation); routes 753 → 754; tables 105; frontend modules 121 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — testing checklist + scorers P3-47…P3-48 (2026-12-10, 2 projects)
+
+- **P3-47 — JS testing best-practices checklist (goldbergyoni/javascript-testing-best-practices #51, TOOLKIT):** the guide applied to the frontend suite — a selector audit converted 227 occurrences across 15 distinct selectors in 10 files to stable `data-test-id` hooks (bare-class selectors 387 → 273); a forward-looking anatomy gate (`scripts/check_test_anatomy.py`, wired blocking into `quality.sh`) enforces 3-part test names + AAA structure on new frontend tests, with an allowlist pin of 6 pre-existing violations; and a sample-based mutation-testing pass (`scripts/mutation_sample.py`, 5 modules × 2 mutants, report-only in v1) scored **10/10 caught (100%)**. Verified: 11 new tests passed; touched probes PASS in real Chromium (P3-10, P3-46, P3-28, P3-34, P3-26; workspace tabs 24 PASS, 2 pre-existing SKIP); neighbours 87 passed, 0 failed. The batch also fixed 3 genuine issues the work exposed (a missing More-button hook, a malformed feedback-button attribute, two test gaps found by surviving mutants). Commit `38c24aa5`.
+- **P3-48 — Pluggable scorers + artifact reproduce manifest (p-e-w/heretic #78, TOOLKIT note; design reference only, AGPL-3.0, no code copied):** Sangam's eval gates restructured as pluggable output scorers with a single-method interface — refusal-rate, slop-heuristics and baseline-distance drift (an honest Jaccard substitute; KL explicitly not computed without a reference distribution) — co-reported by a registry, with the P3-5 red-team corpus now driven through it (gate pass/fail unchanged, 12/12). Every generated artifact now stores a reproduce manifest (prompt, model, seed, params, source version + deterministic rebuild inputs) and a Reproduce action re-runs the recipe, reporting `match` only on a byte-identical rebuild, otherwise `differs` — model-only recipes report `differs` ("needs a live provider"), never a match. Verified: 30 new tests passed; neighbours 219 passed; browser probe PASS, 0 page errors (chart generated via UI, Reproduce reports "Match — the rebuild is byte-identical to v1."). Commit `672455da`.
+- **Coordinator notes (P3-47/48 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean. No Alembic revision (scripts + hooks only; manifests in the existing locked json_store — the DB-native `reproduce` column is a recorded coordinator decision in D-P48-3, not done here). DUPLICATION_AUDIT.md regenerated. ARCHITECTURE.md §13.2 gained the reproduce row; no §3.4 change (no new route module). Merged verification 135 passed / 1 skipped (the single failure was the drift set-equality for the 1 pending §13.2 row, fixed by the consolidation); routes 752 → 753; tables 105; frontend modules 121 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — setup presets + tweaks panel P3-45…P3-46 (2026-12-10, 2 projects)
+
+- **P3-45 — Declarative setup presets (ChrisTitusTech/winutil #16, ADAPT narrow):** three built-in presets — Researcher, Coder, Writer — each a declarative JSON listing exactly what it changes (tools, default prompts, agent defaults, settings). Preview shows the real diff against live state before anything changes; Apply is one reversible action with a full prior-value snapshot; Undo restores state exactly (user-edited prompt/agent rows are kept and reported). In-app only — no OS tweaks, no software installs. Verified: 16 new tests passed (preview == apply, apply→undo exact full-state restore, 409 on wrong-preset undo, no provider-key rows); neighbours 68 passed; browser probe ALL 5 CHECKS PASSED, 0 page errors (apply via UI → hub shows "Researcher" → undo restores everything exactly). Commit `3459108c`.
+- **P3-46 — Manifest-driven tweaks panel (nexu-io/open-design #5, TOOLKIT):** a collapsible Tweaks panel beside rendered surfaces, driven by a strict-JSON manifest of bounded adjustments — diagram viewer (node spacing, edge curvature, label size, theme accent) and artifact preview (font scale, line width, contrast). Changes apply live, Reset restores exact defaults, Save persists explicitly (never automatic), out-of-range values are clamped, and the underlying diagram/artifact data is never touched. Verified: 26 pytest + 10 node unit tests passed (defaults reproduce the untouched render byte-for-byte); browser probe PASS, 0 page errors, with measured render changes (Mermaid gap 41.7 → 66.7px, label 14 → 21px, stroke colour changed; Reset restores all exactly; Save persists across reload; sources byte-identical after every tweak). Commit `0ebb5114`.
+- **Coordinator notes (P3-45/46 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean. No Alembic revision (snapshots in a per-user JSON file store, tweaks in the existing settings store). DUPLICATION_AUDIT.md regenerated. ARCHITECTURE.md §3.4 gained the `setup_presets_routes.py` row (the check flagged it missing; header count 76 → 77); §4.2 `settings_custom_sections` 19 → 20, frontend modules 119 → 121. Merged verification 155 passed / 1 skipped (the two failures were the drift set-equality for the 4 pending §13.2 rows and the IA-count pin, both fixed by the consolidation); routes 748 → 752; tables 105; frontend modules 121 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — run verification + slop extensions P3-43…P3-44 (2026-12-10, 2 projects)
+
+- **P3-43 — Post-run verification + self-build rule (Dodaios/Dodaios #59, ADAPT):** runs gain independent verification — after a worker run finishes, a check that reads the diff (never the run's own claims) flags deleted/skipped tests, silenced lint rules and weakened gates, checks GitHub CI where reachable, and attaches a pass/fail verdict to the run before it is reported done (`POST /runs/{run_id}/verify`, 422 when no diff exists — no vacuous verdicts). Plus the self-build rule: when the same user correction recurs twice, exactly one trial helper is proposed (routine / memory note / saved prompt) — nothing is created until Apply, and Undo reverses it idempotently. Verified: 37 new tests passed (deleted-test FAIL naming the test; CI-failure forces FAIL, unreachable CI never blocks; helper never auto-applied); neighbours 230 passed; browser probe PASS, all 4 checks, 0 page errors. Commit `7b929683`.
+- **P3-44 — Design-slop extensions + named review passes (pbakaus/impeccable #28, TOOLKIT, follow-through):** the gap audit found most of the specified extensions already built, so only the genuine gaps landed: a tinted-surface contrast pass in the finish gate (322 tinted elements sampled across probed surfaces, 0 failures on the tree), a diagram density advisory above 9 nodes (advisory only — a 12-node clean diagram stays valid), the `--report-unused-ignores` stale-waiver flag name, and `harden` / `clarify` / `onboard` as named, repeatable review passes (new `scripts/review_passes.py`, finish gate ten → thirteen items). `overdrive` (shaders/spring physics) rejected by settled decision, not built. Verified: 28 new tests passed; probe 25 pass lines, 0 failures, 0 page errors; full `verify_responsive.py` exit 0 (31 surface checks). Commit `bc78ef9e`.
+- **Coordinator notes (P3-43/44 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean. No Alembic revision (verdicts in `steps_json`, helpers in a JSON file store, P3-44 scripts only). DUPLICATION_AUDIT.md regenerated. ARCHITECTURE.md §3.4 gained the `selfbuild_routes.py` row (the check flagged it missing; header count 74 → 76). Merged verification 282 passed / 1 skipped (the single failure was the drift set-equality for the 5 pending §13.2 rows, fixed by the consolidation); routes 743 → 748; tables 105; frontend modules 119 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — motion explainer + replay cache P3-41…P3-42 (2026-12-10, 2 projects)
+
+- **P3-41 — Motion explainer studio (academa-labs/manimgx #74, ADAPT):** Create gains a Motion studio — the agent writes a Manim-style Python scene from a research result or concept, renders it to MP4, and returns the video in chat with storyboard frames for review (render → storyboard → revise loop). Engine verdict, checked before building: manimgx is NOT installable here (needs Python ≥ 3.13; only 3.12.3 exists; no GPU), so Manim CE 0.22.1 is the engine that renders — proven with a real 720p30 h264 MP4 in a scratch venv; `Tex` scenes fail honestly (no `latex` binary), templates are `Text`-only. Scenes pass an AST gate (manim/math/random/numpy only) and render in a separate interpreter via `SANGAM_MOTION_ENGINE_PYTHON`; the manimgx engine raises an honest `EngineUnavailable`. Verified: 28 new tests passed with the real engine (Fourier 7.5 s, h264, 4 storyboard frames with timestamps matching declared `t` ±0.06 s); neighbours green; browser probe PASS, 0 page errors. Commit `fbff7a12`.
+- **P3-42 — Verified-action replay cache for browser automation (tester-army/e2e #49, TOOLKIT, pattern adaptation):** the browser-run recorder stores verified action sequences as JSON and replays them with zero model calls — waking the agent only when a step's target no longer matches, healing a stale step via a recorded fallback locator, or failing instead of healing in strict mode (the `--strict-cache` analogue). The replay report says which steps replayed, healed, or woke the agent, and an honesty checker asserts the report before it is returned. Proving flow: the Theme Studio accent flow, recorded once and replayed 5/5 with 0 model calls; renaming the control healed via the a11y fallback (non-strict) and failed with the stale step named (strict). Verified: 35 new tests passed (clean replay with a raising model stub never called; mutants on the verifier, the healer, and the honesty checker all caught); neighbours 135 passed; browser probe PASS, all 4 checks, 0 page errors. Commit `7e9082e3`.
+- **Coordinator notes (P3-41/42 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean. No Alembic revision (both batches store state in JSON, not DB rows). DUPLICATION_AUDIT.md regenerated (shared names 20). ARCHITECTURE.md §3.4 gained the `motion_routes.py` row (the check flagged it missing); §4.2 re-pinned (Create 10 sub-views — the row was stale since P3-6 — 119 JS files). Merged verification 210 passed / 6 skipped (the 2 failures were the drift set-equality for the 2 pending §13.2 rows and the stale duplication audit, both fixed by the consolidation; the 5 skipped are P3-41 engine-dependent tests that skip without `SANGAM_MOTION_ENGINE_PYTHON` in the isolated env — the worker verified all 28 with the real engine in its worktree); routes 741 → 743; tables 105; frontend modules 119 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — graph enrichers + research depth dial P3-39…P3-40 (2026-12-10, 2 projects)
+
+- **P3-39 — Pluggable graph enrichers (flowsint/flowsint #76, ADAPT, pattern only):** the Knowledge graph gains an "Expand" menu — six typed enrichers keyed by node type (file imports, file dependents, symbol callers, symbol callees, entity relations, entity web sources), each returning only a delta of new nodes/edges, every one citing its source, pure additions that never rewrite or delete existing graph content. Verified: 23 new tests passed (real temp-repo graph; stub-search web nodes citing query+URL); neighbours 84 + 78 passed; browser probe PASS, 0 page errors ("Show imports" added `file:b_helper.py`, "Find callers" added `code:z_late.py#late_caller`). Commit `58672491`.
+- **P3-40 — Research depth dial + domain-scoped search + answer widgets (ItzCrazyKns/Vane #82, ADAPT):** research and chat search gain a Speed / Balanced / Deep dial — a segmented control with the mapping shown as hint text (speed: breadth 2, depth 1, 3 results/query, 4 pages, 500 words, summary report; balanced: 4/2/5/10/2000, full report; deep: 6/3/8/20/5000, full report) — plus an optional domain allow-list enforced at fetch time (invalid domains 422 naming the bad entry; out-of-scope URLs are never fetched) and a deterministic local calculation widget rendered inline in answers (6*7=42, 15% of 240=36, no model call). Weather/stock widgets deliberately left: no live data source exists, so any figure would be fabricated. Verified: 42 new tests passed (Speed vs Deep through the real pipeline; the `notexample.com` suffix trap never fetched; 13 invalid-domain shapes 422); neighbours green; browser probe PASS, 0 page errors. Commit `a4514b22`.
+- **Coordinator notes (P3-39/40 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean. P3-40 added its `research_jobs.depth_mode` + `research_jobs.domains_json` columns with no Alembic revision; the coordinator added revision `7e8617793f56` (server defaults `'balanced'` / `'[]'` backfill existing rows). DUPLICATION_AUDIT.md regenerated (27 revisions). Merged verification 290 passed / 3 skipped (the 2 failures were the drift set-equality for the 2 pending §13.2 rows and the stale duplication audit, both fixed by the consolidation); routes 739 → 741; tables 105; frontend modules 118 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — enforced loop + KB sync P3-37…P3-38 (2026-12-10, 2 projects)
+
+- **P3-37 — ECC enforced-loop mechanisms (affaan-m/ECC #17, ADAPT):** the agent loop gains a fresh-context review stage (a NEW reviewer run that sees only the task + changed files + build output; a `block` verdict keeps the run from ever being marked done), a deterministic quote-backed remember step that writes lessons into the learnings store (opt-in, no model call, no invented lessons), an AgentShield-style pre-flight scan (secrets / destructive paths / permission overreach, reusing Sangam's own scanners), and measured progressive skill disclosure — 3,702 → 1,523 chars on the real 5-skill registry (58.9% saved, ≈544 tokens). Verified: 24 new tests passed (incl. mutants on the verdict, the pre-flight gate, and the extractor); neighbours 302 passed; browser probe PASS, 0 page errors. Commit `2df2208f`.
+- **P3-38 — Knowledge Base incremental sync, watched folders (open-webui/open-webui #13, ADAPT, KB sync only):** mirror a local folder into Knowledge — stored path + SHA-256 scan, re-ingest only added/changed files via the existing Chroma pipeline, delete removed files so their content stops being retrievable, per-source sync status (last sync, added/changed/removed/unchanged/skipped, errors), new Knowledge sub-tab "Watched folders" with Sync now + enable/disable. Local folders inside the workspace root only; caps 1000 files / 25 MB per file / 200 MB per sync. Verified: 14 new tests passed (real Chroma; modify-one-file re-ingests exactly that file; unchanged tree is a 0-re-ingest no-op); neighbours 89 passed; browser probe PASS, 0 page errors. Commit `4d775a16`.
+- **Coordinator notes (P3-37/38 merge, 2026-12-10):** two workers in separate persistent worktrees, each cherry-picked clean except the drift pin (resolved to the combined 739). P3-38 created its `watched_folders` + `watched_files` tables via `create_all` only; the coordinator added Alembic revision `4eb30d0e4a56`. Tabs-refine/IA pins re-based (knowledge_sections 11 → 12, frontend_js_files 117 → 118); ARCHITECTURE.md §4.2 re-pinned (12 Knowledge tabs, 118 JS files — the module-validation line was stale since P3-15/16 and is now current); DUPLICATION_AUDIT.md regenerated (26 revisions, shared names 19). Merged verification 300 passed / 2 skipped (the 5 failures were the drift set-equality for the 8 pending §13.2 rows, the IA counts pin, the 2 tabs-refine pins, and the stale duplication audit, all fixed by the consolidation); routes 731 → 739; tables 103 → 105; frontend modules 118 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — blind compare/cookbook + artifact recipes P3-35…P3-36 (2026-12-10, 2 projects)
+
+- **P3-35 — Blind model comparison + hardware-aware local-model cookbook (odysseus-dev/odysseus #69, ADAPT):** blind compare is now genuinely blind — the server shuffles two models into letter slots and keeps the mapping, so no model/provider identity reaches the response or the DOM (the shipped SG-0712 client-side blind mode leaked real ids in `data-model` attributes and SSE frames — replaced); pick a winner to reveal identities, with the pick stored as a per-account routing preference signal, plus blind synthesis and blind win rates. The Fit page gains a Cookbook section: recommended local models with fit status and one-click Download + Serve & test via Ollama (unreachable Ollama is an honest 503). Verified: 11 new tests passed (incl. mutants on the scrub + name mapping); neighbours 106 passed; browser probe PASS, 4/4 checks, 0 page errors. Commit `5e678f93`.
+- **P3-36 — Artifact recipe (provenance) + re-run / vary (Comfy-Org/ComfyUI #79, ADAPT):** every generated image now records its recipe (prompt, model, seed, parameters, source run) as metadata on the media sidecar, shown in the Image-tab gallery detail with Re-run (exact re-execution, new artifact linked to the original) and Vary (edit prompt/seed/parameters, then execute); `sangam.media` v1 export/import round-trips the recipe, and transcript export carries it. No recipe → 409, never invented. Verified: 14 new tests passed (seed asserted equal to 42 through the real save path); neighbours 146 passed; browser probe PASS, 0 page errors. Commit `48f8ead9`.
+- **Coordinator notes (P3-35/36 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean by hash. P3-35 created its `blind_preferences` table via `create_all` only; the coordinator added Alembic revision `1e3d4665890e`. FIN-4 pins re-based +17 (P3-36's 17 token-only CSS lines) — this time the insertion sat before two token ranges, so the ranges moved too ((1590,1596)→(1607,1613), (1714,1731)→(1731,1748)); DUPLICATION_AUDIT.md regenerated (25 revisions). Merged verification 216 passed / 2 skipped (the 5 failures were the drift set-equality for the 4 pending §13.2 rows, the stale duplication audit, and the 3 FIN-4 pins, all fixed by the consolidation); routes 727 → 731; tables 102 → 103; frontend modules 117 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — agent MCP server + tool selection P3-33…P3-34 (2026-12-10, 2 projects)
+
+- **P3-33 — Expose a Sangam agent as an MCP server (langflow-ai/langflow #26, ADAPT):** any custom agent can now be served as MCP tools — `POST /mcp/agents/{agent_id}` (Streamable HTTP: initialize + `tools/list` + `tools/call`), gated by the agent's own TurnContract so only its allowed tools are ever listed or callable, every call journaled as an `agent-mcp` run, same Sangam auth as the API, per-agent toggle (default off) in the Agents UI with a copyable Claude Desktop-style client config. Verified: 9 new tests passed (incl. out-of-contract call refused with no run and no journal entry); neighbours 58 passed; browser probe PASS, 0 page errors (real MCP round-trip from the probe, journal row confirmed in sqlite). Commit `950b6ae0`.
+- **P3-34 — Per-turn tool selection + pinned facts + server-side routing rules (Mintplex-Labs/anything-llm #80, ADAPT):** the agent loop now selects only the relevant tools per turn (local embedding match, cap 5, deterministic, selection + scores recorded on the run step); pinned facts — user-added facts the chat always applies, managed in Knowledge > Pinned facts; routing rules are now actually applied server-side (previously the editor existed but nothing enforced them), first match wins with a visible "why this model" note and fall-through on cooled providers. Measured locally: 39.6% fewer estimated tokens on a real code-agent turn (872 → 527), 78.2% on a synthetic 20-tool turn — the source's "up to 80%" claim was never quoted. Verified: 19 new tests passed; neighbours 184 + 192 passed; browser probe PASS, 0 page errors. Commit `b5eb5281`.
+- **Coordinator notes (P3-33/34 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean by hash. P3-33 added a model column (`CustomAgent.mcp_enabled`) with no Alembic revision; the coordinator added revision `f8e251db9b43` — column adds break the mirror too, not just new tables. DUPLICATION_AUDIT.md regenerated (24 revisions). Merged verification 293 passed / 2 skipped (the 2 failures were the alembic chain and the stale duplication audit, both fixed by the consolidation); routes 727 (unchanged — P3-33's route is outside `/api`, P3-34 added none); tables 102; frontend modules 117 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — team mailbox/board/monitor + prompt IDE P3-31…P3-32 (2026-12-10, 2 projects)
+
+- **P3-31 — Team mailbox + kanban board + live per-agent monitor (HarnessMD/munder-difflin #21, ADAPT):** teams gain an inter-agent mailbox (inbox/outbox per agent, owner-scoped, run-linked), a kanban board (to do / doing / blocked / done — moves update the underlying task and are refused with a reason when they cannot hold), and a live per-agent monitor (state, tokens, context %, model) with switch-model + restart through the existing team/crew seams. The survey's guardrails slice was verified already built by P3-3 and not rebuilt. Verified: 13 new tests passed; neighbours (P3-3 + P3-13 + P3-16) 131 passed; browser probe PASS, all 5 checks, 0 page errors. Also fixed a latent P3-16 bug the monitor exposed: crew `AgentRun` rows recorded 0 tokens. Commit `526f16ea`.
+- **P3-32 — Prompt IDE workbench + LLMOps annotations (langgenius/dify #24, ADAPT):** a prompt workbench (author/version a prompt — old versions stay byte-identical — run it against 2–3 models side by side through the existing compare seam, per-leg tokens/time, saved runs reopenable) plus thumbs-up/down + note annotations on run outputs feeding a filterable rated-trace dataset. Token counts are estimates (≈chars/4), labelled as such — the compare seam reports no provider usage. Verified: 13 new tests passed (incl. a mutant check on the token estimator); neighbours 9 + 27 + 8 passed; browser probe PASS, all 3 checks, 0 page errors. Commit `5e82cbc9`.
+- **Coordinator notes (P3-31/32 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean by hash. Neither worker had moved the drift live pin — the coordinator moved it 705 → 727 in consolidation. Two Alembic revisions added (`23dbe707698b` for the P3-31 tables, `3f72993c8d16` for the P3-32 tables); FIN-4 pins re-based +17 (P3-31's 17 token-only CSS lines); DUPLICATION_AUDIT.md regenerated (23 revisions); frontend_js_files pin 116 → 117. Merged verification 233 passed / 1 skipped (the 5 failures were the 2 drift pins, the stale duplication audit, and the 2 FIN-4 pins, all fixed by the consolidation); routes 705 → 727; tables 96 → 102; frontend modules 117 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — automation integrations + record-replay noise filters P3-29…P3-30 (2026-12-10, 2 projects)
+
+- **P3-29 — Automation integrations registry (OpenHands/OpenHands #4, ADAPT):** triggered runs now post their results back — per-account Slack / GitHub / webhook-out integrations (secrets Fernet-encrypted, never returned), a bounded 8-key result payload (no message text, no secrets), one attempt row per (integration, run), bounded retries (3, then recorded failed — a failed post never fails the run), and a "Result integrations" section in Automations. Verified: 11 new tests passed; neighbours (P3-29 + P3-3) 113 passed; browser probe PASS, 0 page errors (exactly one `run_finished` post with exactly the 8 documented keys; dead endpoint retried exactly 3 times, run still succeeds). Also fixed a latent P3-3 bug the hook exposed: a failing automation 500'd the fire route (MissingGreenlet on the expired trigger row). Commit `8d9b8e4c`.
+- **P3-30 — Record-replay noise filters + Keploy evaluation (keploy/keploy #50, TOOLKIT):** `replay_diff` now takes explicit, named, opt-in-per-call ignore lists (default strict — nothing ignored; presets `REPLAY_NOISE_TIMESTAMPS` / `REPLAY_NOISE_IDS` / `REPLAY_NOISE_COMMON`; auditable echo of what was actually stripped), replacing a hardcoded silent regex that ignored `token`/`csrf` and every `*_id` on every call. Verified: 18 new tests passed; neighbours 48 passed; combined 68 passed, 0 failed. The Keploy eBPF record plane itself was honestly evaluated as NOT runnable in this environment (no binary, no Docker, container denies bpffs mounts) — no run claimed, blocker recorded. Commit `5c203973`.
+- **Coordinator notes (P3-29/30 merge, 2026-12-10):** two workers in separate persistent worktrees, both cherry-picked clean by hash. The P3-29 worker created its 2 new tables via `create_all` only; the coordinator added Alembic revision `64b856af8c73`. DUPLICATION_AUDIT.md regenerated (21 revisions, shared names 18). Merged verification 127 passed / 1 skipped (the 2 failures were the expected drift set-equality for the 7 pending §13.2 rows and the stale duplication audit, both fixed by the consolidation); routes 698 → 705; tables 94 → 96; frontend modules 116 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — pixel RAG + notebook picker P3-27…P3-28 (2026-12-10, 2 projects)
+
+- **P3-27 — Pixel-native RAG, stage 1 (StarTrail-org/PixelRAG #87, ADAPT):** a "read page as screenshot" tool for the research pipeline — render a URL/PDF page to tiles with the headless browser Sangam already drives and hand the tiles to the configured vision-capable model, gated behind a `pixelRagEnabled` setting (default off, text RAG stays the default); any failure degrades to text RAG, and the caption endpoint fills the P3-25 image-caption slot (`awaiting_vision_model` when no model is configured — never faked). Verified: 31 new tests passed; neighbours 95 + 136 + 64 passed; browser probe PASS, 0 page errors (real Chromium render: 3 tiles, 1280×1926). Honest caveat: no vision model actually read a tile here (the mock provider cannot do vision) — the live tile read needs a configured vision-capable model. Commit `07845ceb`.
+- **P3-28 — Notebook source picker + content transformations + provider auto-assign defaults (lfnovo/open-notebook #31, ADAPT):** chat gains a Sources picker — per-source include/exclude for the current notebook, enforced before retrieval and before the extracted-text fallback; notebooks gain a built-in transform library (Summarise, Extract timeline, FAQ, Key claims) with one-click run saving a note; provider settings gain Auto-assign (test the key, then assign language/embedding role defaults on success only). Podcast generation was deliberately NOT built (gated on TTS, SG-0676 blocked). Verified: 12 new tests passed; neighbours 73 passed; browser probe PASS, 0 page errors (excluding source B leaves only alpha.txt cited; one-click Summarise saves a 269-char note). Commit `5b8ed077`.
+- **Coordinator notes (P3-27/28 merge, 2026-12-10):** two workers in separate persistent worktrees, cherry-picked by hash (P3-27 clean; P3-28 conflicted only on the drift pin → combined 698). The P3-28 worker created its `provider_role_defaults` table via `create_all` only; the coordinator added Alembic revision `249ad16e97c4`. A genuine SLOP-04 violation P3-28 introduced (hardcoded `gap:8px` inline style) was tokenised on the merged tree (`var(--space-4)`); the P3-27 caption §13.2 row's path prefix was corrected (`/api/image/caption`); DUPLICATION_AUDIT.md regenerated (20 revisions). Merged verification 94 passed / 1 skipped (the single failure was the expected drift set-equality for the 7 pending §13.2 rows, fixed by the consolidation); routes 691 → 698; tables 93 → 94; frontend modules 116 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — multimodal RAG + quota-aware routing P3-25…P3-26 (2026-12-10, 2 projects)
+
+- **P3-25 — Multimodal RAG (HKUDS/RAG-Anything #88, ADAPT):** Knowledge ingestion now records structure, not just chunks — `belongs_to` chains (document → section → element) tag every chunk, tables get a deterministic structured interpretation (headers, min/max/mean, trend sentences), equations keep their LaTeX as first-class nodes, and images get a node with an honest `caption_status: "awaiting_vision_model"` (never faked); retrieval ranks by content-type relevance ("show me the chart" ranks the visual element first) and returns elements with their section context. Verified: 23 new tests passed; neighbours 263 + 86 passed; browser probe PASS, 0 page errors. Commit `1d17ad9a`.
+- **P3-26 — Quota-aware provider routing (OmniRoute #12, ADAPT):** the router now has a resilience layer — per-provider health + quota state with cooldowns, an ordered fallback chain (user combos first, then same-model cross-provider matches, cap 4) with automatic retry-on-429/5xx, the original error preserved when all providers fail, and a usage ledger (tokens + cost per provider/model, fallback count) in Settings → Usage; the chat shows "Switched to … — … it hit its rate limit." when a fallback fires. Token compression was explicitly NOT adopted (unverified claim). Verified: 19 new tests passed; neighbours 227 passed; browser probe 4/4 PASS, 0 page errors. Commit `4f4339b2`.
+- **Coordinator notes (P3-25/26 merge, 2026-12-10):** two workers in separate persistent worktrees, cherry-picked by hash (P3-25 clean; P3-26 conflicted only on the drift pin → combined 691). No FIN-4 re-base needed (the P3-26 style.css change is a 1-line modification). Merged verification 93 passed / 1 skipped (the single failure was the expected drift set-equality for the 3 pending §13.2 rows, fixed by the consolidation); routes 688 → 691; frontend modules 116 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — isometric figures + image overlays P3-23…P3-24 (2026-12-10, 2 projects)
+
+- **P3-23 — SVG isometric explainer figures (wheresyryan22/anatomy #89, ADAPT):** an "explain as a figure" mode in chat/research — the agent invents a physical object whose working *is* the concept and emits a self-contained interactive isometric SVG (four-tone shading, back-to-front paint order, framed card with title, hint and live readout, pointer/keyboard interaction) in Sangam tokens, with a geometric self-audit (no part intersections, readout matches the model) enforced by a save-time gate; ships with a built-in pin-tumbler lock figure (a cache key as a lock) and a `/figure` composer scaffold. WebGL/3D modes were rejected by settled decision. Verified: 41 new tests passed; neighbours 114 passed; browser probe 8/8 PASS, 0 page errors (keyboard solves the lock 4/4 TURNS HIT, pointer drag moves pins, theme re-tints). Commit `1fd72f3c`.
+- **P3-24 — Annotated SVG overlays on images (sketchvlm #85, ADAPT):** the image viewer gains a non-destructive annotation layer — the agent (or a reviewer) adds labelled arrows, outlines and markers over an image, grounded in a coordinate grid shown to the model, with a toggle, per-stroke labels, a review mode, stepwise one-stroke-per-turn sessions, and standalone annotated-SVG re-render; source pixels are never modified. The source has no licence, so the mechanism was reimplemented from first principles with nothing copied. Verified: 22 new tests passed; neighbours 228 passed; browser probe 5/5 PASS, 0 page errors. Honest gap: no provider call yet uses the gridded image as vision input. Commit `ec58c73e`.
+- **Coordinator notes (P3-23/24 merge, 2026-12-10):** two workers in separate persistent worktrees, cherry-picked by hash (P3-23 clean; P3-24 conflicted only on the drift pin → combined 688). FIN-4 pins were re-based (+21 after old line 1097, +175 after old line 2178, every waived literal verified at its new line), the frontend_js_files pin 115 → 116 (P3-24 overlays.js), and DUPLICATION_AUDIT.md regenerated (70 modules). Merged verification 114 passed / 1 skipped (the single failure was the expected drift set-equality for the 11 pending §13.2 rows, fixed by the consolidation); routes 677 → 688; frontend modules 116 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — pi layering + scientific skill pack P3-21…P3-22 (2026-12-10, 2 projects)
+
+- **P3-21 — pi agent-harness layering (earendil-works/pi #10, ADAPT):** the agent loop is now split into explicit seams behind the existing API — a provider adapter (unified LLM API), a loop core (per-turn contract: offered tools = allowed ∩ registered), and a tool registry — with no behaviour or public-API change; plus a durable task queue (`/api/durable-tasks/*`: enqueue/claim/complete/fail/cancel/retry, startup reconcile of stale claims, document section checkpoints in the same row) and a shareable package model (skills + templates + themes, name + strict semver). Verified: 38 new tests passed; neighbours 208 + 151 + 147 passed; browser probe PASS, 0 page errors. New Alembic revision `96c79842448d` (`durable_tasks` table). Commit `a372c118`.
+- **P3-22 — Scientific skill pack (K-Dense-AI/scientific-agent-skills #7, ADAPT):** `science-essentials` grows 5 → 15 skills (statistical analysis, network analysis, publication figures, large-scale processing, EDA, hypothesis generation, scientific brainstorming, evidence-traceable writing, citation management, document processing), each carrying its own validation checklist the agent loop must run before declaring the step done; the research pipeline now gates report saving on the evidence-traceable-writing checklist (failed gate → 422, report not saved), with checklist read/validate endpoints (`GET /api/skills/{name}/checklist`, `POST /api/skills/{name}/checklist/validate`) and a repo-wide skill-checks runner + CI step. All skill text is original Sangam wording; the other 167 domain skills were not imported. Verified: 20 new tests passed; neighbours 100 + 172 passed; routing benchmark 53/53. Commit `8fd38ac2`.
+- **Coordinator notes (P3-21/22 merge, 2026-12-10):** two workers in separate persistent worktrees, cherry-picked by hash (P3-21 clean; P3-22 conflicted only on the drift pin → combined 677). The P3-21 worker created its `durable_tasks` table via `create_all` only; the coordinator added Alembic revision `96c79842448d`. The auto-merged skill index was stale and was regenerated (39 skills, 7 packages); the P3-21 bundled-packs pin was re-based to the P3-22 pack.yaml and DUPLICATION_AUDIT.md regenerated (19 revisions). Merged verification 109 passed / 1 skipped (the single failure was the expected drift set-equality for the 8 pending §13.2 rows, fixed by the consolidation); routes 669 → 677; tables 92 → 93; frontend modules 114 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — Model advisor + writing polish P3-19…P3-20 (2026-12-10, 2 projects)
+
+- **P3-19 — Model advisor (llmfit #32, ADAPT):** the existing Model Fit advisor now scores the configured providers' models against this machine — GPU inventory (nvidia-smi, rocm-smi, lspci fallback, Apple Silicon unified VRAM), four-dimension fit/speed/quality/context scoring for local Ollama models with a measured-benchmark override, cloud models marked remote with no invented score, plus a scriptable recommend-JSON (`GET /api/models/recommend`) and a provider-scoring endpoint (`GET /api/models/advisor/providers`). Advisory only — routing is unchanged. Honest hardware on this machine: 4 CPUs, 8.39 GB RAM, no GPU, Ollama unreachable, so scores rest on catalogue maths + stored benchmarks, never invented measurements. Verified: 19 new tests passed; neighbours 76 + 64 passed; browser probe PASS, 0 page errors. Commit `c4a71426`.
+- **P3-20 — Writing polish (harper #48, ADAPT):** the Writing Studio gains a fifth panel — an opt-in offline grammar check that returns suggestions with spans and replacements (fix vs review), with per-suggestion Accept/Reject, Accept-all-fixes, and span-verified application that skips mismatches with a reason instead of applying blind. The diagnostics + code-action shape is adapted from Harper over a first-principles local rule engine; no Harper code, WASM blob, or language server is vendored or called. Verified: 15 new tests passed; neighbours 177 passed; browser probe 4/4 PASS, 0 page errors. Commit `2c6f84f6`.
+- **Coordinator notes (P3-19/20 merge, 2026-12-10):** two workers in separate persistent worktrees, cherry-picked by hash (P3-19 clean; P3-20 conflicted only on the drift pin → combined 669; coordinator fix `eaabdd89` restored the dropped P3-19 drift comment and removed a stale 667 pin assert). Merged verification 85 passed / 1 skipped (the single failure was the expected drift set-equality for the 4 pending §13.2 rows, fixed by the consolidation); routes 665 → 669; frontend modules 114 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+### Phase 3 Wave 2 continued — Browser judge + structural notes P3-17…P3-18 (2026-12-10, 2 projects)
+
+- **P3-17 — Browser post-run judge + secret redaction + ultrafast mode (browser-use #27, ADAPT):** every browser run is judged after it finishes (success / failure reason / prompt-injection-detected / bot-block-detected / gotchas, stored with the run and shown on the Security page); secrets typed during a run appear only as `<secret:name>` in traces, audit rows and UI; and `click`/`type`/`submit` can address elements by accessibility role+name. Honest limit: no live-model verification was possible here (the mock provider never returns a JSON verdict) — the model-verdict path is proven by unit tests with an injected completer only.
+- **P3-18 — Structural retrieval + link-preserving note ops + guarded writes (iwe #33, ADAPT):** RAG retrieval can expand a hit with its parents, children and backlinks (labelled structural, bounded); renaming a note or extracting a section previews the plan first and updates all references; agent edits to notes carry a declared touch budget that aborts the edit on mismatch with nothing written.
+- **Coordinator notes (P3-17/18 merge, 2026-12-10):** two workers in separate worktrees, cherry-picked by hash, no conflicts. Merged verification 143 passed / 1 skipped (the single failure was the expected drift set-equality for the 1 pending §13.2 row, fixed by the consolidation); routes 664 → 665; frontend modules 114 parse + link; slop 0 FAIL. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+
+- **P3-1 — "Pack for AI" export (repomix #67, ADOPT):** export a project's linked files, documents, notes and webpages as a single AI-friendly Markdown or XML file, with per-file token counts (cl100k_base), gitignore-style ignore rules and secret scrubbing (credential files excluded and named, keys/tokens redacted, whole PEM blocks redacted). Preview totals before exporting; download or copy to clipboard. Work › Projects. Verified: 19 new tests passed; 43 affected export/import tests passed; browser probe 16/16 PASS with a real packed file inspected. Commit `4c3cf1eb`.
+- **P3-2 — Memory upgrade (mem0 #35 + Hindsight #45 + MemPalace #3 + Graphify #15, ADAPT):** ADD-only memory log (corrections append new records, old rows never rewritten, supersession demotes in retrieval); deterministic entity linking at write time; standing answers (mental models) maintained in the background and readable as a plain DB read at boot; background observation consolidation (evidence quotes + proof counts, refined not overwritten); Memory Defense scan on the new retain path; a reproducible recall benchmark harness (`scripts/recall_benchmark.py`, fixture + live modes — v2 fixture: fused recall@3 12/12, MRR 0.958; live `recall()`: recall@3 12/12, MRR 0.917; vector-only baseline MRR 0.493); graph edge provenance tags (`extracted`/`inferred`) and weakest-hop path queries. New Alembic revision `b7c8d9e0f1a2`. Verified: 23 new tests passed; 167 affected memory/RAG tests passed (1 alembic failure was P3-3's then-unrevised tables, closed by P3-3's revision). Commits `b12f6521` + `d1ea6f25`.
+- **P3-3 — Run guardrails + resumable runs + triggers (#81/#21/#40/#44/#63, ADAPT):** runs now checkpoint progress/steps/outputs and reconcile to `interrupted` on startup after a reload, with Resume (re-issued as a new linked run) and Cancel in the Runs tab; per-agent/project/global token and spend budgets with hard stops; a loop/spend circuit breaker and a three-tier shell guard (block / ask / allow) in the agent loop; cron/webhook/API triggers with concurrency + catch-up policies, off by default and listed in Automations; a durable permission inbox ("Needs you") and a tool-call journal for exactly-once execution. Alembic revision `d62db729d582` mirrors the four new tables (`run_budgets`, `run_triggers`, `tool_call_journal`, `run_resume_links`). Verified: 102 new tests passed (101 + 1 coordinator regression test); affected run/agent suites 105 passed on the disentangled tree; frontend 112/112 parse + link. Browser probe PASS, all 4 checks (`tests/e2e/probe_p3_3_guardrails.py`, exit 0): SIGKILL mid-run → `interrupted` with checkpointed steps kept + Resume as a new linked run; trigger Fire-now records `last_fired_at` and runs; `shutdown -h now` blocked before execution with the block visible in the UI; "Needs you" inbox renders and a Deny is recorded. No page errors. Commits `bf8a777e` + `c7f9d1b5`.
+- **P3-4 — Agent-run lifecycle (superpowers #56 ADOPT, ponytail #41 ADAPT):** agent runs gain an opt-in guided lifecycle (clarify, design, plan, build, test, review, finish) with per-stage outputs recorded on the run and shown in Runs history; the code agent now works reuse-first (check existing code, libraries and dependencies before writing new code); review and audit run modes; and a per-run cost/reuse band (cost, tokens, agent time, reuse rate, test status) on run details. Plain chat and agent turns are unchanged. Verified: 17 new tests passed; affected suites 216 passed on the P3-4-only worktree; browser probe PASS (real lifecycle run in the UI: 14 stage lines, 57 rendered steps, band renders, no page errors). Commits `62dd4930` + `8977fcd7`.
+- **Coordinator notes (Wave 1 disentangle, 2026-12-09):** P3-3 and P3-4 were built in parallel with interleaved edits in 5 shared backend files + `runs.js`; the coordinator disentangled them with a filtered P3-4 patch (`/tmp/p34_mine.patch` + a frontend patch for `runs.js`/`runlog.js`/`code-agent.js`/`agent_runtime/__init__.py`) and committed P3-4 first, then P3-3, verifying each tree separately. One genuine P3-3 bug found in the disentangle: `check_budget` did `(await db.execute(...)).scalars().first()`, which a bare AsyncMock db cannot satisfy — it broke the pre-existing `test_code_agent_stream_discloses_recipient_first` (SG-0139). Fixed with a `_guardrail_rows` helper that tolerates async `scalars()`/`all()` and fails open (no row = no constraint) with a warning log; pinned by a new regression test. Counts unchanged (729 Implemented / 4 Partially / 0 Not implemented). Local only, no push.
+- Credits: THIRD_PARTY_NOTICES.md §5 + ADAPTED_CODE_REGISTER.md rows A22–A33 (repomix, mem0, Hindsight, MemPalace, Graphify, LibreChat, munder-difflin, gstack, paperclip, invisible_dots, superpowers, ponytail); no names/branding in Sangam. Living ledger: `~/workspace/sangam-phase3/LEDGER.md`.
 
 ### Self-review polish round, Phase B (2026-12-09) — 57 findings, all 5 P0 + all 33 P1 fixed
 
@@ -594,3 +2370,36 @@ The sections below are undated pre-programme entries, kept as written. They pred
 - Ownership-residual (SG-0094, SG-0095, SG-0147): third-party links in rendered chat Markdown now open in a new tab instead of replacing Chat — the shared renderer retargets only external http(s) links to `target="_blank"` with `rel="noopener noreferrer"` (same-origin, fragment and mailto links untouched), proven by browser checks for the final and streaming renderers including a click that opens a popup while the app page stays put; wider generated formats are closed by enumeration (chat generates only images and audio, all already opening in dedicated tabs — no video generation exists). Other accounts' `kind="chat"` notebook sources surviving an HTTP chat delete are affirmed deliberate (the row is the other account's notebook data, and deleting it would be cross-account deletion without a gate), chat-generated-media blobs stay prune-only (no timestamp, no retention clock; deletion offered via the referencing chat), and legacy-upload cleanup is closed by the earlier claim/adoption/quarantine paths, re-verified here. SG-0095 stays Partial: legacy installation data (ownerless rows deliberately legacy-readable) and deployment-level isolation (inter-deployment isolation and DB-level enforcement) are re-decided as deliberate non-goals. SG-0094 and SG-0147 Implemented (live hosted acceptance stays blocked for SG-0094). Counts 666 Implemented / 67 Partially implemented / 0 Not implemented out of 733.
 - Code-quality (SG-0590, SG-0591, SG-0592): every HTTP error now carries the pinned error envelope alongside the legacy `detail` key — one central `HTTPException` handler plus a request-validation 422 handler in `create_app()` (status, headers and `detail` preserved; machine code from a shared status map; validation details carry only `loc`/`msg`/`type`, never submitted values), with the CSRF 403 and the rate-limit 429 migrated to the same shape (the 500 path already returned it). Shared configuration now has one home per value: `Settings` gains the HTTP fetch/connect/probe timeouts (15.0/8.0/2.0 s, env-overridable) with a `http_fetch_timeout()` helper used by all seven fetch sites and six probe sites, and `tools/charts.py` owns the chart row cap (20) imported by data analysis and artifact capability. Duplication falls from 35 blocks / 458 lines to 23 / 281 (−39%): the provider `ProviderConfig` table is stated once in the registry (the facade attaches classes to it), `ALLOWED_MIME_TYPES` lives in `api_routes/common.py`, the reflection parser lives in `reflection.py`, and token hashing lives in a new leaf `backend/token_hash.py`. Two failures found by testing were batch-caused and fixed in the batch: a missing import in the workflow `http_fetch` node (unbound local) and one test asserting exact bare-`detail` equality (updated to the decided envelope shape — the only such assertion in the suite). All 3 rows Implemented. Counts 669 Implemented / 64 Partially implemented / 0 Not implemented out of 733.
 - Live-model response-quality stragglers audit (SG-0184, SG-0185, SG-0186, SG-0187, SG-0189, SG-0192, SG-0305, SG-0362): audited by execution before deciding — 6 rows flipped, 2 stay Partial with exact live-provider blockers. SG-0187: confident non-English detection (existing voice stopword detector, 7 European languages, unknown-never-guessed) now drives a reply-in-that-language prompt line, measured by an 18-case labelled eval (18/18, 0 false non-English calls). SG-0186/SG-0362: quoted/coined terms (double-quoted spans, capital-initial single-quoted spans, "call … <CapitalizedWord>" coinages) from the current message and history now drive a generic preserve-terms prompt line (terms never echoed into the prompt), with a verbatim-preservation checker including a two-reply consistency pair. SG-0185: long explicit no-preamble requests now route to the concise line (requests *for* an introduction do not fire). SG-0192: detailed answers gain a headings prompt line plus a heading checker (≥300 words needs a heading). SG-0305: the chat stream route now runs the uncertainty checker on the actual reply when the request expressed uncertainty, storing the result in `generation_details` with an SSE event and Inspector row on failure — never a gate or rewrite (a route test caught the post-processor prepending its own hedge to flat ambiguous replies, so the flag measures the delivered reply). SG-0184 and SG-0189 stay Partial: automatic format choice has no non-arbitrary ground truth (a 2-step how-to fails the ≥3-step checker), and "difficult question" has no non-arbitrary local definition. Counts 724 Implemented / 9 Partially implemented / 0 Not implemented out of 733.
+
+### Phase 19 (2026-12-14)
+
+- Chat Agent gains opt-in "Plan first": the agent shows numbered
+  steps for your approval — edit, add notes, skip, or reject —
+  before changing anything. Tool approvals still ask during the run.
+- Automations are harder to run twice by accident: the same
+  idempotency key can no longer start two runs at once, resuming a
+  paused run twice no longer executes its remaining steps twice,
+  and a failed scheduled run no longer marks an unrelated running
+  run as failed.
+- A saved "never allow" choice for delete/publish/spend tools in
+  chat is now honoured instead of asking again.
+- Agent tool calls that reuse one call id each run once, and a
+  tool reporting failure is no longer shown as success.
+
+### Phase 18 (2026-12-14)
+
+- Research plans can be reviewed and approved or rejected before
+  they run; the approved plan is the one that runs.
+- Web extraction is deeper: spreadsheet-ready tables, page
+  metadata, feeds, classified links, and document URLs (feeds,
+  PDF, CSV, JSON) handled directly.
+- Everyday tools grow, all without AI: loan/EMI, GST, discount,
+  currency at your own rate, dates and age, text tools, colour
+  contrast checker, and a photo shrinker that strips location
+  metadata.
+- Automations and the agent no longer report fake success: empty
+  or cut-off work is recorded as the failure it is.
+- UI round 11: keyboard access, honest truncation notes, plain
+  error wording, calmer toasts.
+- Large document compare no longer hangs; extraction and the MCP
+  pump are hardened against pathological input.

@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-21-phase-20-phase-19-phase-18-phase-17-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -33,12 +33,15 @@
 - Web search augmentation (DuckDuckGo out of the box, Tavily/Brave optional). DuckDuckGo tries the Lite POST first and falls back to the HTML endpoint (`html.duckduckgo.com/html/`, `result__a` + `uddg` redirect decoding) when Lite hangs, fails, or returns no parseable results, with a 10-minute per-process cooldown skipping Lite after a Lite failure; search errors chain the cause and name host + kind + status per endpoint attempted (never the query). The search client is proxy-safe (`trust_env=False` + explicit proxy — httpx 0.27.2 cannot parse `[::1]`/`[fd8b:…]` `no_proxy` entries) and honours the standard CA-bundle env vars (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`) as its TLS trust store; it sends browser navigation headers (no `br` — httpx cannot decode brotli) and retries DuckDuckGo's bot-check page (up to 3 attempts, backoff 1 s / 2 s) instead of reporting it as "no results" (OPT-6, 2026-12-08; measured live: research jobs that failed every run now complete with 8 sources / 8 learnings).
 - In-app API key management (no server restarts)
 - Conversation history with bucketed date grouping + rolling cross-session summaries
-- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: all 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 12 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 58 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
-- Paper / Ink theme system (light / dark / system) — monochrome design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #96501A (5.38:1 on paper; the earlier #B8651B was 3.79:1 and failed), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
+- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: the original 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 65 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 94 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
+- Paper / Ink theme system (light Paper default / dark Ink / system / high contrast / OLED black) — warm paper/chalk design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #8A4B12 (5.81:1 on chalk paper, computed from the token pair; earlier #96501A/#B8651B values are superseded), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
 - Extensible Skills system + skill packs
 - Local authentication (scrypt password hashing, login lockout, forgot/reset flow)
 - Ollama auto-detection and auto-start (Sangam launches `ollama serve` in the background if installed but not running)
-- **Studio shell**: chat-focused sidebar, browser-style tabs, Inspector panel, Runs (run history)
+- **Studio shell**: minimal sidebar (New chat, Search, profile), browser-style tabs, Inspector panel, Activity (run history)
+- **One Sangam key gateway**: provider/local keys added once inside Sangam; other tools use one Sangam key + base URL against `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/messages` (+ `count_tokens`) and `/v1beta/models…` (budget-checked, PAT-auth)
+- **Calendar / Email / Automations / Budgets**: recurrence + iCal/CalDAV calendar; IMAP inbox with drafts (never auto-sends); check-first automations; soft/hard spend caps with usage ledger
+- **Mobile QR pairing**: opt-in same-Wi-Fi pairing, host approval, revocable device tokens (TLS optional, `LAN_REQUIRE_TLS` off by default)
 - **Knowledge graph**: unified graph of memories, docs, code, chats with provenance
 - **Agent Hub**: custom agents with tools, approval policies, cost budgets, run history
 - **Multi-agent Teams**: fan-out/fan-in with SSE streaming per specialist
@@ -69,20 +72,34 @@
 │   │   ├── models.py           # SQLAlchemy ORM tables
 │   │   ├── schemas.py          # Pydantic request/response models
 │   │   ├── api.py              # API facade — mounts handlers from api_routes/
-│   │   ├── api_routes/         # 59 route modules (all listed in §3.4; 3 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `memory_access.py`)
+│   │   ├── api_routes/         # 111 route modules (all listed in §3.4; 4 are helpers with no routes of their own: `chat_audio.py`, `chat_media.py`, `common.py`, `memory_access.py`)
 │   │   │   ├── chat_stream_routes.py   # /chat/stream SSE pipeline
 │   │   │   ├── code_agent_routes.py    # /agent/*, /code-agent/*
+│   │   │   ├── crew_routes.py          # /crew/* (P3-16)
+│   │   │   ├── learnings_routes.py     # /learnings/*, /code-graph/blast-radius (P3-15)
+│   │   │   ├── agent_templates_routes.py # /agent-templates, /team-templates, /teams/export + import (P3-13)
+│   │   │   ├── agent_mcp_routes.py     # POST /mcp/agents/{id} (P3-33)
 │   │   │   ├── agents_routes.py        # /agents CRUD + run
 │   │   │   ├── teams_routes.py         # /teams, /teams/run/stream SSE
+│   │   │   ├── team_mailbox_routes.py  # /api/teams/{id}/mailbox + board + monitor, /api/crew/runs/{id}/monitor (P3-31)
 │   │   │   ├── knowledge_routes.py     # /knowledge/graph, /knowledge/search, /knowledge/retrieve, /knowledge/ingest-url
 │   │   │   ├── artifacts_routes.py     # /artifacts + versions
 │   │   │   ├── automations_routes.py   # /automations CRUD + run-now
+│   │   │   ├── automation_integrations_routes.py   # /api/automation-integrations CRUD + test
 │   │   │   ├── compare_routes.py       # /compare, /arena/*
+│   │   │   ├── prompt_ide_routes.py    # /api/prompt-ide/*, /api/prompts/{id}/versions (P3-32)
 │   │   │   ├── voice_routes.py         # /voice/*
 │   │   │   ├── image_routes.py         # /image/*
 │   │   │   ├── learn_routes.py         # /learn/*
 │   │   │   ├── quality_routes.py       # /quality/preview
+│   │   │   ├── quality_loop_routes.py  # /api/quality-loop/* (P3-63)
+│   │   │   ├── run_memory_routes.py    # /api/runs/{id}/summary, /api/runs/approaches, /api/memory/embedding-* (P3-64)
+│   │   │   ├── team_pipeline_routes.py # /api/teams/pipeline/* (P3-65)
+│   │   │   ├── gotify_routes.py        # /api/notifications/gotify/* (P3-66)
+│   │   │   ├── hunt_campaign_routes.py # /api/hunt-campaigns/* + /api/memory/recall-with-mode (P3-67)
+│   │   │   ├── typed_decisions_routes.py # /api/decisions/* (P3-68)
 │   │   │   ├── spec_routes.py          # /spec/build, /spec/to-task
+│   │   │   ├── spec_workflow_routes.py   # /projects/{id}/specs, /engineering/{id}/chain/* (P3-12)
 │   │   │   ├── runs_routes.py          # /runs history
 │   │   │   ├── settings_routes.py      # /user/settings
 │   │   │   ├── memory_routes.py        # /memory*
@@ -147,8 +164,8 @@
 │   │   ├── js/
 │   │   │   ├── app.js          # Main bootstrap
 │   │   │   ├── core/           # state.js, nav.js, jobs.js
-│   │   │   ├── shared/         # 18 modules (http, markdown, settings_store, i18n, terminal, …)
-│   │   │   └── features/       # 78 files in 31 feature areas (agents, knowledge, create, …)
+│   │   │   ├── shared/         # 31 modules (http, markdown, settings_store, i18n, terminal, …)
+│   │   │   └── ├── features/       # 113 files in 37 feature areas (agents, knowledge, create, …)
 │   │   ├── assets/logo.png     # Sangam brand logo
 │   │   └── package.json        # {"type": "module"} for node --check
 │   ├── config/
@@ -157,7 +174,7 @@
 │   ├── history/                # SQLite database (sangam.db)
 │   ├── uploads/                # Uploaded file storage
 │   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Unified test tree (224 `test_*.py` files: unit, integration/, e2e/, manual/ — count from `scripts/count_docs_numbers.py`)
+├── tests/                      # Unified test tree (479 `test_*.py` files: unit, integration/, e2e/, manual/ — count from `scripts/count_docs_numbers.py`)
 │   ├── conftest.py             # Shared fixtures
 │   ├── integration/            # HTTP-level API tests
 │   ├── e2e/                    # Playwright golden paths
@@ -209,7 +226,8 @@ The lifespan handler runs on startup:
 
 On shutdown it terminates an auto-started Ollama child process and closes the rate-limit store.
 
-Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart is slower (deferred imports land there, 2.5–4.2 s vs 1.5 s) — the expected trade. One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms).
+Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart is slower (deferred imports land there, 2.5–4.2 s vs 1.5 s) — the expected trade. One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms). Phase 4 P4-G7 (2026-12-11) deferred the last three single-use heavy imports the same way — tenacity (skill retry loop), PIL (OpenRouter image decode), numpy (voice VAD) are function-local, pinned by `tests/test_p4_g7_cold_start.py`; spawn-to-first-`/health` median ~5.15 s → ~4.80 s on the build machine, remaining cost being 904-route registration breadth. Phase 10 P10-PERF (2026-12-13) attacked that breadth without deferring route registration: cProfile showed ~46% of the ~5.3 s CPU `import backend.main` was FastAPI building 2,836 route/dependency `ModelField`s for only 817 distinct field definitions (the auth dependency's `authorization` header field alone was rebuilt 1,179 times, once per authenticated route), each with a fresh pydantic `TypeAdapter`. `backend/field_adapter_cache.py` (installed first thing in `backend/api.py`, guarded like the P9-PERF route-match cache, kill switch `SANGAM_FIELD_CACHE=0`) shares one stateless `TypeAdapter` per distinct (mode, config, annotation, metadata, attributes) definition — each field keeps its own `field_info` — and caches typed signatures per dependency callable. Measured interleaved A/B (5 fresh processes each, contended VM): import CPU median 5.35 s → 4.32 s (−19%), peak RSS 149.1 → 144.3 MB, spawn-to-`/health` wall median 6.34 s → 5.52 s; OpenAPI document byte-identical with the cache off vs on (2,367,112 bytes, same SHA-256), route count unchanged by the cache (1,294 on the P10-PERF branch base; 1,300 after the Phase 10 Wave 1 merges). Deferred route registration remains not done: the remaining import cost is the breadth itself (111 route modules and 182 SQLAlchemy tables at Phase 20 close), and deferring it would move the cost to the first request rather than remove it. P22-PERF (2026-12-14) stripped the alias attributes pydantic drops for a standalone field from the adapter cache key (849 → 649 adapters at import, kill switch `SANGAM_ADAPTER_ALIAS_CACHE=0`) and cached `get_path_param_names` by path (`SANGAM_PATH_PARAM_CACHE=0`); import CPU median 3.98 s → 3.91 s interleaved, OpenAPI byte-identical.
+Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart is slower (deferred imports land there, 2.5–4.2 s vs 1.5 s) — the expected trade. One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms). Phase 4 P4-G7 (2026-12-11) deferred the last three single-use heavy imports the same way — tenacity (skill retry loop), PIL (OpenRouter image decode), numpy (voice VAD) are function-local, pinned by `tests/test_p4_g7_cold_start.py`; spawn-to-first-`/health` median ~5.15 s → ~4.80 s on the build machine, remaining cost being 904-route registration breadth. Phase 10 P10-PERF (2026-12-13) attacked that breadth without deferring route registration: cProfile showed ~46% of the ~5.3 s CPU `import backend.main` was FastAPI building 2,836 route/dependency `ModelField`s for only 817 distinct field definitions (the auth dependency's `authorization` header field alone was rebuilt 1,179 times, once per authenticated route), each with a fresh pydantic `TypeAdapter`. `backend/field_adapter_cache.py` (installed first thing in `backend/api.py`, guarded like the P9-PERF route-match cache, kill switch `SANGAM_FIELD_CACHE=0`) shares one stateless `TypeAdapter` per distinct (mode, config, annotation, metadata, attributes) definition — each field keeps its own `field_info` — and caches typed signatures per dependency callable. Measured interleaved A/B (5 fresh processes each, contended VM): import CPU median 5.35 s → 4.32 s (−19%), peak RSS 149.1 → 144.3 MB, spawn-to-`/health` wall median 6.34 s → 5.52 s; OpenAPI document byte-identical with the cache off vs on (2,367,112 bytes, same SHA-256), route count unchanged by the cache (1,294 on the P10-PERF branch base; 1,300 after the Phase 10 Wave 1 merges). Deferred route registration remains not done: the remaining import cost is the breadth itself (111 route modules and 182 SQLAlchemy tables at Phase 21 close), and deferring it would move the cost to the first request rather than remove it.
 
 #### Robustness: corrupt database-stored JSON (stabilisation batch 6, 2026-12-06)
 
@@ -219,7 +237,8 @@ Database columns that hold JSON (`*_json`, `settings_json`, `tags`) are normally
 
 There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
 
-The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 14 revisions, single head `668a2ccbe121`) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 82-table metadata (35 tables live in route/feature modules, not `models.py`); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 66 revisions, single head `p22auto1a2b3` (Phase 22 P22-AUTO-AGENT automation run-lease columns; Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 182-table metadata (measured 2026-12-14 at Phase 20 close by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 65 revisions, single head `p19auto1a2b3` (Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 182-table metadata (measured 2026-12-14 at Phase 21 close by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
 
 ### 3.3 CORS Configuration
 
@@ -233,7 +252,7 @@ app.add_middleware(
 )
 ```
 
-The CORS middleware allows the frontend (running on port 5500) to call the backend (port 8001). Additional middleware stacks on top of CORS (request order): `RequestIDMiddleware` → `RequestLoggingMiddleware` → `SecurityHeadersMiddleware` (CSP, `X-Frame-Options`, HSTS in production) → `RateLimitMiddleware` → CORS → CSRF validation. LAN deployments add explicit origins via `SANGAM_EXTRA_ORIGINS`; `create_app()` deduplicates them and drops any entry containing `*` (2026-12-05, SG-0152) — a wildcard in the env var can never open CORS to every origin.
+The CORS middleware allows the frontend (running on port 5500) to call the backend (port 8001). Additional middleware stacks on top of CORS (request order): `RequestIDMiddleware` → `RequestLoggingMiddleware` → `SecurityHeadersMiddleware` (CSP, `X-Frame-Options`, HSTS in production) → `RateLimitMiddleware` → CORS → CSRF validation. Phase 14 P14-STRESS added the global request-body cap (`middleware/body_limit.py`, innermost: ordinary routes 8 MiB, recorded large tier 40 MiB for imports/chat/gateway/office content, multipart at the upload cap + overhead; plain-language 413, chunked counted while streaming). Phase 5 P5-B added selective JSON gzip (`middleware/json_gzip.py`: materialised/streaming JSON ≥1 KB, SSE byte-for-byte untouched) and a shared SSL context (`backend/http_client.py`: one cached `httpx.create_ssl_context()` for all outbound clients — per-client CA-bundle reload cost ~27 ms per construction and dominated `/api/models`). LAN deployments add explicit origins via `SANGAM_EXTRA_ORIGINS`; `create_app()` deduplicates them and drops any entry containing `*` (2026-12-05, SG-0152) — a wildcard in the env var can never open CORS to every origin.
 
 ### 3.4 Router Mounting
 
@@ -251,15 +270,18 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 
 **Route handlers** live in `api_routes/`, split by resource (mounted through the `api.py` facade):
 
-**Completeness:** this table lists all 59 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Three modules are helpers with no routes of their own. The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
+**Completeness:** this table lists all 111 modules in `mainfiles/backend/api_routes/` — enforced by `scripts/count_docs_numbers.py --check-arch` (every module listed, every listed module exists). Four modules are helpers with no routes of their own (`chat_audio.py`, `chat_media.py`, `common.py`, `memory_access.py`). The skills routes live on the shared skills router (`mainfiles/backend/skills/api_skills.py`, mounted at `/api/skills` — list, categories, execute, chain, packs, checks, lock, config-audit, discover, provenance); `skills_v2_routes.py` registers its endpoints onto that same router.
 
 | Module | Endpoints |
 |--------|-----------|
+| `agent_mcp_routes.py` | Per-agent MCP server (`POST /mcp/agents/{agent_id}` — outside `/api` by design, so no §13.2 row): MCP initialize + `tools/list` + `tools/call` over Streamable HTTP, tools gated by the agent's P3-21 TurnContract, calls journaled as `agent-mcp` runs (Phase 3 P3-33) |
 | `agent_runtime_routes.py` | Agent runtime plans, contracts, compaction, branches (`/agent/runtime/*`) |
+| `agent_templates_routes.py` | Agent persona templates + team templates + roster export/import (Phase 3 P3-13): curated template catalogue (`/agent-templates`, `/agent-templates/{slug}`, instantiate), ready-made team templates (`/team-templates`), portable JSON rosters (`/teams/export`, `/teams/import/dry-run`, `/teams/import` — import requires the dry-run preview token) |
 | `agents_routes.py` | Custom agents CRUD (`/agents`) + run (`/agents/{id}/run` SSE) + per-assistant knowledge sources (`/agents/{id}/knowledge-sources`, SG-0720: caller-owned files/projects/notebooks only, excerpts prepended to the run's system prompt) |
 | `analytics_routes.py` | Opt-in analytics (`/analytics/stats`, `/analytics/summary`, `/analytics/my-events`, `/analytics/chat-stream`) |
 | `artifacts_routes.py` | Typed artifacts CRUD (`/artifacts`) + versions |
-| `automations_routes.py` | Scheduled tasks (`/automations`) + scheduled briefings (`/automations/{id}/briefings`, SG-0724: deterministic monitored-updates digest delivered as a chat + delivery row, no model call) |
+| `automations_routes.py` | Scheduled tasks (`/automations`) + scheduled briefings (SG-0724); Phase 7 P7-10 programmable automations: check-first (model only on change), expiry, weekday/weekend schedules, run history (`/automations/{id}/runs`) |
+| `automation_integrations_routes.py` | Result-posting integrations (`/api/automation-integrations`): Slack / GitHub / webhook-out result posts for triggered runs, one attempt row per (integration, run), bounded retries (Phase 3 P3-29) |
 | `chat_audio.py` | Helpers for the chat-stream audio route (WAV validation, custom APIRoute) — no routes of its own |
 | `chat_media.py` | Helpers for generated tool images in chat (`generated_tool_image`, prune) — no routes of its own |
 | `chat_share_routes.py` | Chat sharing (`/chats/{chat_id}/share`, `/privacy/chat-shares`) |
@@ -269,53 +291,103 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `code_graph_routes.py` | Code-graph queries (`/code-graph/*`, `/knowledge/graph/check`) |
 | `common.py` | SSE framing helpers, upload MIME validation, shared routers |
 | `compare_routes.py` | Model compare (`/compare`) + Arena (`/arena/vote`, `/arena/leaderboard`) + analysis (`/compare/analyze`) |
+| `prompt_ide_routes.py` | Prompt IDE workbench + LLMOps annotations (`/api/prompt-ide/runs`, `/api/prompt-ide/annotations`, `/api/prompt-ide/dataset`, `/api/prompts/{prompt_id}/versions` — Phase 3 P3-32) |
+| `crew_routes.py` | Crew mode (Phase 3 P3-16): coordinator + workers in isolated git worktrees (`/crew/decompose`, `/crew/runs`, per-worker diff, review-notes, cancel) |
 | `connectors_routes.py` | Connector platform (`/connectors`, search/items/actions/permissions/health/audit) |
 | `data_analysis_routes.py` | Datasets + runs (`/data-analysis/*`) |
 | `deep_routes.py` | Council/debate/hive/hooks/worktrees/personas/lessons (`/teams/council/*`, `/teams/debate/*`) |
-| `devices_routes.py` | LAN pairing + devices (`/devices/*`) |
+| `durable_tasks_routes.py` | Durable task queue (`/durable-tasks/*`) — enqueue/claim/complete/fail/cancel/retry + document-progress checkpoints (Phase 3 P3-21) |
+| `devices_routes.py` | LAN pairing + devices (`/devices/*`); Phase 7 P7-2b adds request-bound QR pairing (`POST /devices/pairing/request`, public, secret/code + host approval) and same-origin frontend serving via LanGate |
 | `devqa_routes.py` | Dev & QA helpers (`/devqa/*`: node catalogue, workflow templates, spec checks, cassette replay) |
-| `diagrams_routes.py` | Diagram catalogue/brands/import/lint (`/diagrams/*`) |
+| `diagrams_routes.py` | Diagram catalogue/brands/import/lint (`/diagrams/*`) + IR import/export + type catalogue (`/diagrams/types`, `/diagrams/import-ir`, `/diagrams/export-svg`, `/diagrams/export-png`) (Phase 3 P3-10) |
+| `posters_routes.py` | Design-by-hand poster export (`/posters/export-svg`, `/posters/export-png` — PNG/JPG at 1x/2x/3x); posters save/load as `poster` artifacts (Phase 10 P10-DESIGN, Phase 11 P11-DESIGN) |
 | `document_capability_routes.py` | Document capabilities (`/documents/summarize`, extract-structured, compare, report, synthesize, segments) |
 | `engineering_routes.py` | Engineering pipelines (`/engineering/*`) |
 | `eval_routes.py` | Eval tasks + results (`/evals/*`) |
 | `extensions_routes.py` | Extensions (`/extensions`, enable/disable) |
+| `failure_modes_routes.py` | Failure-mode skills (`/projects/{project_id}/grill|glossary|diagnose|handoff`) — grill interview, per-project glossary, diagnosing-bugs run mode, handoff doc (Phase 3 P3-54) |
 | `features_routes.py` | Feature flags (`/features`, toggles) |
 | `files_routes.py` | Document upload (validation → storage → extraction → RAG index) |
-| `fit_routes.py` | Model Fit advisor (`/models/hardware`, catalogue, recommend, route, benchmark) |
+| `fit_routes.py` | Model Fit advisor (`/models/hardware`, catalogue, recommend, route, benchmark) + provider-model scoring (Phase 3 P3-19); Phase 7 P7-16 adds 10-engine local detection/linking, fit marks, HF quant inspect/download, llama.cpp lifecycle + local-files (`/models/hf/*`, `/models/llama-cpp/*`, `/models/local-files`) |
+| `figures_routes.py` | Isometric explainer figures (`/figures/*`) — built-in examples + figure-model validation/audit (Phase 3 P3-23) |
 | `gateway_routes.py` | Smart gateway (`/gateway/status`, config, sync) |
 | `goals_routes.py` | Goals + tasks (`/goals`, `/tasks`) |
-| `image_routes.py` | Image generation + analysis/edit (`/image/*`, incl. `/image/analyze`, `/image/edit`) |
+| `image_routes.py` | Image generation + analysis/edit (`/image/*`, incl. `/image/analyze`, `/image/edit`) + vision caption (`POST /image/caption`, Phase 3 P3-27) |
+| `image_overlays_routes.py` | Annotated SVG overlays on images (`/images/{id}/grid`, `/images/{id}/overlays/*`) — grid-grounded strokes, stepwise sessions, re-render (Phase 3 P3-24) |
 | `knowledge_routes.py` | Knowledge graph (`/knowledge/graph`, `/knowledge/search`, `/knowledge/retrieve`, `/knowledge/ingest-url`, crawl) |
+| `learnings_routes.py` | Learnings library (Phase 3 P3-15): file-backed recorded decisions (`/learnings`, context, decision check, overrides) + code-graph blast radius (`/code-graph/blast-radius`) |
 | `learn_routes.py` | Learning mode (`/learn/*`) |
 | `media_jobs_routes.py` | Media jobs (`/media-jobs`, approve/cancel/retry) |
 | `media_pipeline_routes.py` | Media pipeline: voice dub/chunked TTS/audiobook + diagram validate/verify/export (`/voice/dub`, `/voice/tts/chunked`, `/diagrams/*`) |
 | `media_routes.py` | Media upload/serve/claim (`/media/*`) |
+| `motion_routes.py` | Motion explainer studio (`/motion/engines`, `/motion/templates`) — engine status + scene templates (Phase 3 P3-41) |
 | `memory_access.py` | Memory visibility helpers (`visible_memory_filters`, `require_visible_memory`) — no routes of its own |
 | `memory_research_routes.py` | Memory observations (`/memory/observations*`) |
 | `memory_routes.py` | Typed memory CRUD + export/import/claim/forget (`/memory`) |
 | `memory_v2_routes.py` | Memory entities + transcripts (`/memory/entities*`, `/memory/transcripts`) |
 | `models_routes.py` | Model catalogue (`/models`, `/models/{provider}`) |
-| `notebooks_routes.py` | Notebooks + sources + timeline (`/notebooks/*`) |
+| `notebooks_routes.py` | Notebooks + sources + timeline (`/notebooks/*`) + transform library (`/transform-library`, `/saved-transforms/{id}/run`, Phase 3 P3-28) |
 | `notifications_routes.py` | Notifications inbox (`/notifications`, read/reconcile) |
 | `output_validation_routes.py` | Output validation (`POST /output/validate`) |
 | `permissions_routes.py` | Tool permissions (`/permissions/tools`) |
 | `project_plan_routes.py` | Project plans (`/projects/{id}/plan`) |
 | `projects_routes.py` | Projects (`/projects`) + live membership (`/projects/{id}/members`, SG-0732: viewer/editor roles, owner stays the single owner) + project tasks (`/projects/{id}/tasks`, SG-0093: owner-only create, members read; delete detaches tasks) |
 | `prompts_routes.py` | Personal prompt library (`/prompts`, SG-0722: save/categorise/search/reuse, use_count) |
-| `providers_routes.py` | Provider key CRUD, live model refresh, websearch, `/health`, provider status |
+| `providers_routes.py` | Provider key CRUD, live model refresh, websearch, `/health`, provider status + auto-assign role defaults (`POST /settings/providers/{id}/auto-assign`, Phase 3 P3-28) |
 | `quality_routes.py` | Quality checks (`/quality/preview`, check, humanize, report, lint, adhd-style) |
-| `routing_routes.py` | Model routing (`/routing/evaluate`, presets, performance, select, multimodal) |
-| `runs_routes.py` | Runs (`/runs`, `/runs/live`) |
-| `security_routes.py` | Security runs/catalog/allowlist (`/security/*`) |
+| `quality_loop_routes.py` | Agent quality loop (Phase 3 P3-63): capability graph, per-capability criteria, trace scoring, versioned eval datasets, compare-models, before/after measurements (`/quality-loop/*`) |
+| `routing_routes.py` | Model routing (`/routing/evaluate`, presets, performance, select, multimodal) + quota-aware health + fallback-chain preview (`GET /routing/health`, `POST /routing/fallback-chain`, Phase 3 P3-26) |
+| `run_guardrails_routes.py` | Run guardrails (Phase 3 P3-3): run budgets (`/run-budgets`), run triggers (`/run-triggers`), permission inbox (`/approvals/pending`, `/approvals/{id}/decide`), tool-call journal (`/runs/{run_id}/tool-journal`) |
+| `run_memory_routes.py` | Run-memory (Phase 3 P3-64): run summaries (`/runs/{run_id}/summary`), successful approaches (`/runs/approaches`, `/runs/{run_id}/reuse-approach`), embedding-consistency guard (`/memory/embedding-consistency`, `/memory/embedding-reembed`) |
+| `team_pipeline_routes.py` | Teams-first orchestration (Phase 3 P3-65): staged team pipeline (`/teams/pipeline`, `/teams/pipeline/{run_id}/verdicts`, `/teams/pipeline/{run_id}/goal`), goal artifacts (`/teams/pipeline/goals/*`), pre-flight danger scan (`/teams/pipeline/lookout`), skill-extraction proposals (`/teams/pipeline/skill-proposals/*`) |
+| `gotify_routes.py` | Gotify push notifications (Phase 3 P3-66): opt-in channel config (`/notifications/gotify`), test action (`/notifications/gotify/test`), delivery log (`/notifications/gotify/deliveries`) |
+| `hunt_campaign_routes.py` | Multi-agent pentest orchestration (Phase 3 P3-67): durable hunt campaigns (`/hunt-campaigns`, `/hunt-campaigns/{id}/advance`), persistent endpoint brain (`…/brain`), findings + batch triage (`…/findings`, `…/triage`), analytic chains (`…/chains`), dupcheck (`…/dupcheck`), learn (`…/learn`), report + render-check (`…/report`, `…/render-check`), binding dry-run plans (`…/dry-run-plans`, `…/dry-run-plans/{plan_id}/execute`), three-mode recall (`/memory/recall-with-mode`) |
+| `typed_decisions_routes.py` | Typed decisions with calibrated abstention (Phase 3 P3-68): engines (`/decisions/engines`), decision list/ask (`/decisions`, `/decisions/ask`), photo-vs-record (`/decisions/photo-vs-record`), user verdict (`/decisions/{id}/confirm`), calibration report (`/decisions/calibration`) |
+| `redteam_routes.py` | Red-team guardrail probing (Phase 3 P3-5): probe list (`/redteam/probes`), run corpus (`/redteam/run`) |
+| `runs_routes.py` | Runs (`/runs`, `/runs/live`, live run board `GET …/runs/{run_id}/board`, pre-run estimate `POST /runs/estimate`) (Phase 3 P3-11) |
+| `security_review_routes.py` | Defensive security review (Phase 3 P3-7): code scan (`/security-review/scan`), skill-router benchmark (`/security-review/routing-benchmark`); PoC-validated review (`/security-review/poc-run`, `/security-review/taxonomy`) (Phase 3 P3-14) |
+| `writing_routes.py` | Writing Studio (Phase 3 P3-6): invisible-char purge, BibTeX citations, tone rewrite, comment-only rewrite (`/writing/*`) + writing polish check/apply (Phase 3 P3-20) |
+| `security_routes.py` | Security runs/catalog/allowlist (`/security/*`) + browser judge, secret redaction and ultrafast mode (Phase 3 P3-17) |
+| `selfbuild_routes.py` | Self-build rule (`/selfbuild/*`) — record corrections, list trial helpers, apply/undo (Phase 3 P3-43) |
 | `settings_routes.py` | User settings (`GET/PUT /user/settings`) |
-| `skills_v2_routes.py` | Skill install/update/verify/scan/run on the shared `/skills` router (`/install`, `/install/dry-run`, `/verify`, `/{name}/scan`, `/{name}/run`, packs) |
+| `setup_presets_routes.py` | Declarative setup presets (`/presets/*`) — list, preview (real diff), apply (prior-value snapshot), undo (exact restore) (Phase 3 P3-45) |
+| `skills_v2_routes.py` | Skill install/update/verify/scan/run on the shared `/skills` router (`/install`, `/install/dry-run`, `/verify`, `/{name}/scan`, `/{name}/run`, packs) + validation-checklist validate (`POST /{name}/checklist/validate`, Phase 3 P3-22) |
 | `spec_routes.py` | Spec builder (`/spec/build`, `/spec/to-task`) |
+| `spec_workflow_routes.py` | Per-project spec workflow (Phase 3 P3-12): project specs (`/projects/{id}/specs`), convergence loop, bug-fix flow and idea assessment on the engineering chain (`/engineering/{id}/chain/converge`, `/chain/bugs`, `/chain/ideas`) |
 | `suggestions_routes.py` | Proactive suggestions (`/suggestions`, SG-0733: read-only computed view — workflow runs needing attention, unapproved eval tasks, open tasks) |
 | `teams_routes.py` | Multi-agent teams (`/teams`, `/teams/run`, `/teams/run/stream` SSE, `/teams/retry-agent`) |
+| `team_mailbox_routes.py` | Team mailbox + kanban board + live per-agent monitor (`/api/teams/{team_id}/mailbox`, `/api/teams/{team_id}/board`, `/api/teams/{team_id}/monitor`, `/api/crew/runs/{crew_id}/monitor` — Phase 3 P3-31) |
 | `voice_routes.py` | Voice TTS/STT/VAD/ask (`/voice/*`, incl. `/voice/vad`, `/voice/summarize`, `/voice/detect-language`, `/voice/ask`) |
-| `workflows_routes.py` | Workflows (`/workflows/*`: preview, CRUD, runs, pause/resume, run export `GET …/runs/{run_id}/export` as `sangam-workflow-run/1` JSON attachment). Pause/cancel re-read the run after recording the flag: a run that finished in the meantime returns 409 `run already finished (<status>)` instead of a 202 that looks like success (OPT-6, 2026-12-08). The `loop` node yields to the event loop every 1000 items so a long loop cannot starve control endpoints (OPT-6). |
+| `workflows_routes.py` | Workflows (`/workflows/*`: preview, CRUD, runs, pause/resume, run export `GET …/runs/{run_id}/export` as `sangam-workflow-run/1` JSON attachment). Phase 7 P7-15 graph canvas adds typed node catalogue, templates, playground step, rerun-plan and user-run graph-server lane (`/workflows/catalog|templates|playground/step|external/*`, `/workflows/{id}/runs/{run_id}/rerun-plan`). Pause/cancel re-read the run after recording the flag: a run that finished in the meantime returns 409 `run already finished (<status>)` instead of a 202 that looks like success (OPT-6, 2026-12-08). The `loop` node yields to the event loop every 1000 items so a long loop cannot starve control endpoints (OPT-6). |
 
-`api.py` re-exports every handler so `backend.main` mounts `router`/`public_router` from one stable import surface, and tests can patch `backend.api.*` as before.
+| `ambient_routes.py` | Ambient approval strip + templates (Phase F P3-72): approval feed/Always/inline answers (`/approvals/strip`, `/approvals/{id}/always`, `/approvals/questions`, `/approvals/{id}/answer`), repo-agent + routine templates (`/repo-agent-templates`, `/routine-templates`) |
+| `evidence_routes.py` | Evidence gates (Phase F P3-73): typed evidence validation (`/evidence/validate`, `/evidence/verification-template`), library tool catalog + practice fixtures (`/library/tool-catalog`, `/library/practice-fixtures`) |
+| `ops_routes.py` | Notification channels, backups, host resources (Phase F P3-74): multi-channel notifications (`/notifications/channels[/{channel}[/test|/deliveries]]`, secrets encrypted, masked only), backups (`/backups/run`, `/backups`) |
+| `review_routes.py` | Review mechanisms (Phase F P3-75): RAG diagnosis, citation validation, panel regroup, release brief, audit chain, skill proposals (proposal-only apply), scope-creep (`/review/*`) |
+| `account_security_routes.py` | Personal API tokens + TOTP 2FA (Phase 7 P7-2): scoped hashed revocable tokens (`/security/api-tokens`), TOTP enrol/verify/disable (`/security/totp/*`) |
+| `artifact_kv_routes.py` | Artifact KV storage (Phase 7 P7-11): owner-scoped key-value per artifact + atomic batch (`/artifacts/{id}/kv`, `/kv/entry`, `/kv/batch`) |
+| `budget_routes.py` | Budgets + usage ledger (Phase 7 P7-3): policy, preflight, all-modality analytics + CSV (`/budgets`, `/budgets/preflight`, `/budgets/usage[.csv]`) |
+| `calendar_routes.py` | Calendar core (Phase 7 P7-8): events/recurrence/exceptions, subscriptions, iCal import/export, reminders (`/calendar/*`) |
+| `chat_depth_routes.py` | Chat depth (Phase 7 P7-13): background turns + steer/cancel, fork tree, context meter, manual compaction, follow-up suggestions, deferred tool search (`/background-turns/*`, `/chats/{id}/tree|context|compact`, `/tools/search`) |
+| `context_efficiency_routes.py` | Context efficiency (Phase 7 P7-7): lossless-compression preview/stats, raw retrieve, exact-cache invalidate (`/context-efficiency/*`) |
+| `distribution_routes.py` | Personal distribution (Phase 7 P7-14): published pages, embed widgets, packages, annotation→eval loop (`/distribution/*`) + public token-gated page/embed (`/public/*`, public router) |
+| `email_routes.py` | Email (Phase 7 P7-9): IMAP accounts/sync, folders/messages/attachments, triage, reply drafts, explicit confirmed send (`/email/*`) |
+| `gateway_v1_routes.py` | ONE SANGAM KEY gateway (Phase 7 P7-4): OpenAI-compatible `/v1/models`, `/v1/models/{id}`, `/v1/chat/completions`, `/v1/embeddings` at app root (outside `/api`, so no §13.2 rows for `/v1/*`), PAT-auth + budget-checked; `/gateway/info` + `PUT /gateway/aliases` are the §13.2 rows |
+| `polish_routes.py` | Polish cluster (Phase 7 P7-17): notify ingress (`/notify`), public OpenSearch description (`/opensearch.xml`), focus search (`/search`, `/search/focus-presets`), group chats (`/group-chats/*`), podcast studio (`/podcasts/*`) |
+| `mcp_catalogue_routes.py` | Tool-server catalogue (Phase 8 P8-BIG-1): local curated catalogue, disabled-by-default adds, hash-pinned exact command/URL approval, launcher allowlist, encrypted env secrets never returned |
+| `chat_perfection_routes.py` | Chat perfection (Phase 8 P8-CHAT-1): version-preserving edit/restore, side/multi ask, append exchange, sandboxed code-run, folder export, avatar photo |
+| `tools_routes.py` | Programmatic + OpenAPI tools (Phase 7 P7-12): sandboxed programmatic tool calling (`/tools/programmatic/*`), OpenAPI tool-server import/test/call (`/tools/openapi/servers/*`) |
+| `preferences_routes.py` | Settings/theme/chat perfection (Phase 7 P7-11b): auto title/tags, ghost completion, profile, retrieval tuning/preview (`/chats/{id}/auto-title-tags`, `/composer/complete`, `/user/profile`, `/knowledge/retrieval-*`) |
+| `ledger_routes.py` | New-idea ledgers (Phase 7 P7-18): proof ledger + audit export, egress catalogue/events/preflight, calibrated abstention, self-improvement proposals (`/ledgers/*`) |
+| `conn2_routes.py` | Connector remainder (Phase 8 P8-CONN-2): local dictionary/thesaurus/tag/entity (`/writing/dictionary`, `/writing/wordlist`, `/writing/tag`, `/knowledge/entities/classify`), prediction-report scaffold (`/research/prediction-report`), URL seeder (`/knowledge/seed`), unified media history (`/media-history`), artifact → MCP live-data bindings (`/artifacts/{id}/mcp*`, owner-bound tools only) |
+| `declarative_ext_routes.py` | Declarative actions & filters (Phase 8 P8-EXT-1): owner message actions + inlet redact filters + valves (`GET/PUT /ext/actions-filters`, session-only writes), filter preview (`POST /ext/filters/preview`) |
+| `deferred_routes.py` | Deferred gaps (Phase 8 P8-GAP-2): quick notes + share-note + activity feed (`/quick-notes*`, `/activity`, public `/notes/shared/{token}`), CalDAV accounts/sync (`/caldav/accounts*`), opt-in telemetry export (`/telemetry/*`); external sends recorded in the egress ledger, secrets write-only |
+| `eval_depth_routes.py` | Eval/model depth (Phase 8 P8-EVAL-2): temperature fitting (`/eval-suites/{id}/temperature-fit`), per-skill CI gate, corpus import, visual-vs-text fixture benchmark, preview-template gallery, trained-model/LoRA registry (`/eval-depth/*`); no training or live benchmark claims |
+| `eval_suites_routes.py` | Eval suites (Phase 8 P8-EVAL-1): suites/cases/runs/judges/gates/calibration/proposals (`/eval-suites/*`), owner-scoped; model calls only on an approved suite with an explicit run request |
+| `life_routes.py` | Private life data (Phase 8 P8-LIFE-1): owner-scoped manual records — reminders/money/shopping/places/health (`/life/entries*`), deterministic summary + JSON export (`/life/summary`, `/life/export`), due-reminder notifications, safe calculator + unit converter (`/life/calculate`, `/life/convert`); no connected accounts or purchases |
+| `everyday_routes.py` | Everyday tools (Phase 17 P17-CAPABILITY): PDF merge/split/rotate/shrink, JSON/CSV/XML tidy+check, password maker, bill splitter — stateless, nothing stored — plus owner-scoped habits (`/everyday/*`); P18-EVERYDAY adds loan/GST/discount/currency-at-user-rate, dates/age, text tools, colour contrast, photo shrink-to-KB (metadata stripped); focus timer + QR client-side; no AI, no network |
+
+`api.py` re-exports every handler so `backend.main` mounts `router`/`public_router` from one stable import surface, and tests can patch `backend.api.*` as before. Where handler names collide across route modules (`get_run`/`list_runs`/`create_run`), the historically surviving unqualified binding is preserved and every shadowed handler is also exposed under a qualified alias (`runs_get_run`, `security_list_runs`, `data_analysis_create_run`, …) — Phase 6 P6-A; route registration is by decorator side effect and unaffected.
 
 ---
 
@@ -441,26 +513,26 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | Top-level destination | Opens | Contains |
 |-----------------------|-------|----------|
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
-| **Work** | `work.*` | 8 sections: Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA. |
-| **Create** | `create.*` | 8 sub-views: Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data. |
-| **Knowledge** | `knowledge.*` | 10 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4): Graph, Memories, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl. |
-| **Library** | `library.*` | 5 tabs: Skills, MCP Servers, Extensions, Prompts, Reference. |
+| **Work** | `work.*` | 11 sections (plain-language labels, Phase 8 P8-UI-1; ids unchanged): Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar (P7-8), Email (P7-9), Automations (P9-EXIST), Quality & checks. |
+| **Create** | `create.*` | 10 sub-views (P7-UI-2 de-nested Pipeline/Diagrams/Writing/Motion grouping; primary + More; P10-DESIGN added Poster): Documents, Image, Voice, Design, Poster, Media, Data, Diagrams, Writing, Motion. |
+| **Knowledge** | `knowledge.*` | 12 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings; P3-38 adds Watched folders): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl, Watched folders. |
+| **Library** | `library.*` | 5 tabs: Skills, Tool servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 19 custom sections (Provider API keys, Doctor, Usage, Model Fit, Evaluation tasks, …).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 33 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
-**Feature tabs — 25** (`features/tabs/features.js`, one registry; a feature tab
+**Feature tabs — 29** (`features/tabs/features.js`, one registry; a feature tab
 opened from inside a destination focuses that destination's section):
 
 | Destination | Feature tabs |
 |-------------|--------------|
-| Work (8) | Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA |
-| Create (8) | Documents, Diagrams, Image, Voice, Design, Media jobs, Pipeline, Data |
+| Work (11) | Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Automations, Quality & checks |
+| Create (9) | Documents, Diagrams, Image, Voice, Design, Poster, Media, Multi-step media, Data |
 | Knowledge (3) | Files, Research, Projects |
 | Settings (1) | Models |
-| Library (5) | Skills, MCP Servers, Extensions, Prompts, Reference |
+| Library (5) | Skills, Tool servers, Extensions, Prompts, Reference |
 
 **Knowledge vs Library, stated once** (D-REF-10): Knowledge is the user's own
 material — "Your own material — memories, files, research, projects,
@@ -473,11 +545,12 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 112 modules total (verified by
+feature owns its own DOM, state, and logic. 155 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
-below names the feature areas, not every file). FIN-2 added the 112th:
-`shared/saved_themes.js` (named saved themes + theme import/export +
-contrast probe).
+below names the feature areas, not every file). (History: FIN-2 added the
+112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
+`features/create/writing_studio.js`; Phase 7 brought the total to 137 —
+1 `app.js` + 3 `core/` + 99 `features/` + 27 `shared/` + 7 `vendor/`, measured 2026-12-12 at the P7-19 milestone.)
 
 **Core** (`js/core/`):
 | Module | Responsibility |
@@ -494,12 +567,12 @@ contrast probe).
 | `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
 | `toast.js` | Toast notifications |
 | `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
-| `settings_schema.js` | Typed settings schema (12 categories, 36 settings) |
+| `settings_schema.js` | Typed settings schema (12 categories, 135 settings) |
 | `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
 | `runlog.js` | Shared live execution log (agent steps, tool calls) |
 | `terminal.js` | Terminal viewer (`createTerminalViewer`): scrollable log region with per-line out/err kinds, ANSI + control-character stripping, error highlighting, search with match count, Copy visible, Clear, auto-scroll unless scrolled up, 2000-line cap with dropped-lines note; used by the Code Agent run log (2026-12-05) |
 | `focus_trap.js` | Focus trap utility for modals (a11y) |
-| `i18n.js` | `t()` + `setLang()` — English + Hindi UI strings |
+| `i18n.js` | `t()` + `setLang()` — all 22 scheduled Indian languages in the picker (12 + English full core catalogue, 10 core packs with English fallback; further i18n held by owner) |
 
 **Features** (`js/features/`):
 | Module | Responsibility |
@@ -529,11 +602,11 @@ contrast probe).
 | `palette/` | Command palette (Ctrl+P); commands are contributed through `features/palette/contributions.js` (`registerPaletteCommand`), never by editing `palette.js` — the built-in "Open Extensions" command is contributed from `builtin_contributions.js` |
 | `presets/` | UI presets (Minimal, Standard, Studio, etc.) |
 | `compare/` | Conversation/model comparison (side-by-side replies, arena leaderboard) |
-| `media/` | Media jobs: create long audio/video jobs and track them (Create › Media jobs) |
+| `media/` | Media: create long audio/video jobs and track them (Create › Media / Multi-step media) |
 | `notifications/` | Notifications bell + inbox (unread items, automation briefings linked) |
 | `runs/` | Runs + Artifacts tabs: live runs, run history, saved-outputs list |
 | `setup/` | First-run setup wizard (provider keys, Ollama, account) |
-| `work/` | Work destination sections (Agents, Code, Workflows, Runs, Artifacts, Security, Engineering, Dev & QA) |
+| `work/` | Work destination sections (Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Quality & checks) |
 | `workflows/` | Workflow builder: step-by-step workflows, replay, per-workflow runs |
 
 **Extension contract (SG-0172, 2026-12-06, v1.0.0 — `docs/extensions/CONTRACT.md`).** The versioned public surface for extensions is `backend/extensions/contract.py`: `CONTRACT_VERSION = "1.0.0"` plus the `PUBLIC_SURFACE` allowlist (`backend.extensions`, `backend.contracts`, `backend.tools.schemas`, `backend.tools.registry`, `backend.skills.registry`, `backend.feature_flags`); everything else under `backend.*` is internal. `GET /api/extensions` declares the contract version it speaks as the additive `contract_version` field. The worked example is `backend/extensions/examples/hello_extension.py` (a read-only greeting tool registered through the public surface only); the guard test `tests/test_extension_contract.py` AST-scans it and fails on a hidden internal import. There is no plugin marketplace and no dynamic loading from untrusted sources. **Custom shortcuts, palette extensions, theme tokens (SG-0175, 2026-12-06).** The 11 rebindable keyboard actions live in `shared/shortcuts.js` (canonical binding strings, reserved-binding denylist, duplicate rejection; the `customShortcuts` setting stores overrides as JSON, validated server-side in `schema_migration.py`); the palette extension point is `features/palette/contributions.js`; the 41 overridable theme tokens live in `shared/theme_tokens.js` (grouped: Accent 3, Surfaces 7, Text 4, Borders 3, Semantic 10, Code chrome 5, Corner radius 9 — Phase 2D FIN-1, expanded from the original 13; the `customThemeTokens` setting, applied as inline custom properties by `appearance.js`, with accent auto-derivation + WCAG AA contrast guard — see §4.5 and `docs/extensions/CONTRACT.md`). Both settings surfaces are custom sections in Settings (Shortcuts under General, Theme Studio under Appearance — the section id stays `theme-tokens`).
@@ -592,31 +665,33 @@ Components subscribe to signals they care about — when state changes, only dep
 
 Workspace draft and pending-action markers are DOM attributes, not store state: an editable surface calls `setWorkspaceDraftStatus(root, dirty)` (`shared/utils.js`), which sets `data-workspace-draft` on its mount and fires `sangam:workspace-draft-changed` so the tab strip shows the unsaved dot; a submitted request sets `data-workspace-pending-action` while it is in flight. `closeTabs()` (`features/tabs/tabs.js`) confirms before closing a tab with a draft, a registered client job, or a pending request, and distinguishes the two outcomes in its prompt: registered client jobs are stopped on confirm, while submitted server requests are left running. A surface whose work continues server-side after its response (for example a Media job after its 202) must keep the pending marker until the work reaches a terminal state, or the tab will close silently. The Pipeline does the same via `watchPipelineJob` (`features/media/studio.js`), which polls `GET /media-jobs/{id}` every 2s after a pipeline create (202) or an Approve until a terminal state (`succeeded`/`failed`); `awaiting_approval` keeps the marker while polling continues, and confirming the close never cancels the job (pipeline jobs are not registered in the client job store). When a Media job reaches its outcome, `watchJob` (`features/media/media.js`) announces it through both the `#mjCreateStatus` live region (`role=status`) and a toast, always naming the job id, kind and status ("tts job mj-one succeeded.", "tts job mj-one failed: \<error\>", "tts job mj-one is awaiting approval."); `awaiting_approval` is announced once while polling continues. Announcements come only from `watchJob`, never from a list reload. The Runs (`features/runs/runs.js`) announces live-run transitions the same way, in its persistent sr-only `#runsLiveStatus` region (`role=status`) plus a toast: `renderLive` diffs each 5s poll (and each local-job change) against the previous live list, so a run moving to needs-you, a local job reaching done/failed/stopped, and a server run leaving the live list (its durable status resolved with one `GET /runs/{id}` lookup; cancelled/finished fallback for runs with no durable row) are each announced once, naming run id and status, while a bare refresh announces nothing and focus never moves. A Media list refresh preserves keyboard focus: `loadJobs` stashes the focused row's job id and button index on `#mjList` before re-rendering, and `restoreListFocus()` restores focus by job id (same clamped index, then the create button as fallbacks) only when focus dropped to `document.body`.
 
+Chat composer drafts are preserved client-side (P4-G6, D-G01-1…4): `features/chat/draft_recovery.js` keeps an account- and API-scoped `localStorage` snapshot (legacy `sessionStorage` snapshots migrate on first read), **default ON** with an explicit Privacy & Data opt-out stored as a separate preference key; disabling deletes the snapshot and sign-out removes recoverable text while keeping the preference. The snapshot holds unsent per-chat drafts, extra Chat-workspace drafts, interrupted-reply transcripts, and *pending submitted drafts*: at submit, before the composer clears, the exact typed text is stored as pending for that chat/tab and cleared only when the turn completes successfully (including saved clarification); a plain provider/network error transitions it back into the composer, a reload mid-turn restores it into the composer (a partial reply also restores for Continue, and successful Continue clears the composer copy), and newer typed text is never overwritten — pending text is prepended. This is deliberately client-only: the server no-save contract is unchanged (failed/interrupted turns create no orphan chat/message rows and the last-failed-turn record contains no prompt), and no prompt text is sent to or stored by the server for preservation. Boundaries: text only (local `File` attachments cannot restore after reload); extra Chat tabs need workspace-memory recovery for unsent drafts, while submitted pending drafts save regardless.
+
 ### 4.5 Design System
 
-*(Rewritten 2026-12-08, Phase 2D batch FIN-9, Pass 1 — D-FIN9-2. The previous version of this section predated stabilisation batch 13: its token values, "no user-selectable accent swatches", "two themes" and font-size mapping all contradicted `style.css` / `settings_schema.js`. Values below are read from `style.css:15-278`.)*
+*(Rewritten 2026-12-08, Phase 2D batch FIN-9, Pass 1 — D-FIN9-2; token values, theme modes and defaults re-read from `style.css` / `settings_schema.js` 2026-12-14, P17-DOCS-REFS. Values below are read from `style.css:141-270`.)*
 
-Sangam uses a **Paper / Ink** design language — a monochrome "premium electronic paper" chrome for a high-end desktop productivity tool. Four theme modes (`theme` setting, default Dark): Dark (Ink), Light (Paper), System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`) — applied in `features/settings/appearance.js`, live with no reload; the header toggle cycles all four in stored-value order with a toast naming the new theme. The chrome is intentionally monochrome: the default accent is a warm amber, not a brand hue.
+Sangam uses a **Paper / Ink** design language — warm chalk-paper chrome matching the welcome artwork. Five theme modes (`theme` setting, default Light/Paper): Light (Paper), Dark (Ink), System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`), OLED black (`data-theme="oled"`) — applied in `features/settings/appearance.js`, live with no reload; the header toggle cycles all five with a toast naming the new theme. The default accent is marigold, not a brand hue.
 
-Appearance settings (Settings → Appearance; `shared/settings_schema.js`, mirrored in `backend/schema_migration.py`): `theme` (dark/light/system/contrast), `accentColor` (amber/blue/teal, default amber — the 3 fixed accents as one-click swatches; a free colour picker (Phase 2D FIN-3) writes the `--accent` token instead), `fontFamily` (Sangam/system/serif, default Sangam), `fontSize` 11–20 (default 14, applied as `--font-scale = size/15`), `density` (comfortable/compact, default comfortable — a third Roomy step was planned (D-FIN-6) but not implemented in Phase 2D and is carried as an open item; the setting is stored and applied as `body[data-density]` but no stylesheet rule reads the attribute yet, so the two steps do not change spacing today — see D-FIN9-F-2), `codeTheme` (auto/github/github-dark, default auto), `reduceMotion` (boolean), `customThemeTokens` (JSON map of token overrides, default `'{}'`), `savedThemes` (JSON string of named saved themes, default `'{"version":1,"themes":[]}'`).
+Appearance settings (Settings → Appearance; `shared/settings_schema.js`, mirrored in `backend/schema_migration.py`): `theme` (light/dark/system/contrast/oled, default light), `accentColor` (amber/blue/teal, default amber — the 3 fixed accents as one-click swatches; a free colour picker (Phase 2D FIN-3) writes the `--accent` token instead), `fontFamily` (Sangam/system/serif, default Sangam), `fontSize` 11–20 (default 14, applied as `--font-scale = size/15`), `density` (comfortable/compact/roomy, default comfortable — three wired steps applied app-wide via `body[data-density]` spacing re-scale, Phase 8/9; the Phase 2D stored-but-unconsumed note is superseded), `codeTheme` (auto/github/github-dark, default auto), `reduceMotion` (boolean), `customThemeTokens` (JSON map of token overrides, default `'{}'`), `savedThemes` (JSON string of named saved themes, default `'{"version":1,"themes":[]}'`).
 
 | Token | INK (dark) | PAPER (light) |
 |-------|------------|---------------|
-| `--bg-base` (page ground) | `#1E1D1B` | `#F4F1EA` |
-| `--bg-surface` (chrome) | `#242321` | `#F8F6F1` |
-| `--bg-elevated` (raised cards) | `#292825` | `#FBFAF6` |
-| `--bg-elevated-2` (wells/insets) | `#34322C` | `#E8E2D3` |
-| `--accent` | `#D99A62` | `#96501A` |
-| `--accent-soft` | `#E7B889` | `#7A4212` |
+| `--bg-base` (page ground) | `#1C1A17` | `#F3EDE0` |
+| `--bg-surface` (chrome) | `#23201B` | `#F8F3E8` |
+| `--bg-elevated` (raised cards) | `#2A2620` | `#FCF9F1` |
+| `--bg-elevated-2` (wells/insets) | `#353027` | `#E9DFCB` |
+| `--accent` | `#DFA66B` | `#8A4B12` |
+| `--accent-soft` | `#EBC08D` | `#74400F` |
 | `--on-accent` | `#241A12` | `#FFF9F0` |
-| `--text-primary` | `#ECE8DF` | `#201D17` |
-| `--text-secondary` | `#AAA397` | `#5F594F` |
-| `--text-tertiary` | `#A8A294` | `#5F594D` |
+| `--text-primary` | `#EFE7D8` | `#262019` |
+| `--text-secondary` | `#B4AA97` | `#5C5344` |
+| `--text-tertiary` | `#B0A58F` | `#5C5344` |
 | `--font-display` | Sora | Sora |
 | `--font-body` | Inter | Inter |
 | `--font-mono` | JetBrains Mono | JetBrains Mono |
 
-**Overridable tokens: 41** (Phase 2D FIN-1, expanded from the original 13 — `shared/theme_tokens.js`, contract `docs/extensions/CONTRACT.md`): Accent 3, Surfaces 7 (`--bg-base/surface/elevated/elevated-2/elevated-3/hover/active`), Text 4, Borders 3, Semantic 10 (5 base + 5 softs), Code chrome 5 (all `--code-block-*`), Corner radius 9. Overrides apply as inline custom properties on the document root and survive theme switches; the server validates the same rules and 422s invalid maps. An overridden `--accent` auto-derives `--accent-soft` (HSL lightness ±10 points away from the theme background, clamped [5%, 95%]) and `--on-accent` (`#FFFFFF` or `#000000`, whichever contrasts higher) unless explicitly overridden — the derived pair always clears WCAG AA (worst case 4.58:1); explicit overrides always win; opaque accents only. The editor is the visual Theme Studio (Phase 2D FIN-2, Settings → Appearance → Theme Studio): colour pickers with a hex field per colour token, px number + slider per radius token, plain-language labels, a live preview strip (button, card, chat bubble, code block, badge), named saved themes (per-account, up to 50, create/rename/delete/apply/duplicate), JSON import/export, and a labelled reset ladder (one token, one group, whole theme to its preset, everything to defaults — saved themes are kept). The `--accent` row lives in the Studio's dedicated Accent section (FIN-3): a free colour picker + hex/rgb input with the 3 fixed accents as one-click swatches; a saved theme also captures the optional `accent` preset name active at save time (FIN-3, D-FIN-3-4), and applying a theme without it leaves the current preset untouched. No arbitrary CSS injection is ever accepted (D-FIN-4); the syntax-highlight palette stays linked to the code theme (D-FIN-2); type/spacing/layout tokens stay internal. Two planned customisations did not land in Phase 2D and are carried as documented open items (D-FIN9-F-1, D-FIN9-F-3): the Roomy density step and the line-height choice.
+**Overridable tokens: 41** (Phase 2D FIN-1, expanded from the original 13 — `shared/theme_tokens.js`, contract `docs/extensions/CONTRACT.md`): Accent 3, Surfaces 7 (`--bg-base/surface/elevated/elevated-2/elevated-3/hover/active`), Text 4, Borders 3, Semantic 10 (5 base + 5 softs), Code chrome 5 (all `--code-block-*`), Corner radius 9. Overrides apply as inline custom properties on the document root and survive theme switches; the server validates the same rules and 422s invalid maps. An overridden `--accent` auto-derives `--accent-soft` (HSL lightness ±10 points away from the theme background, clamped [5%, 95%]) and `--on-accent` (`#FFFFFF` or `#000000`, whichever contrasts higher) unless explicitly overridden — the derived pair always clears WCAG AA (worst case 4.58:1); explicit overrides always win; opaque accents only. The editor is the visual Theme Studio (Phase 2D FIN-2, Settings → Appearance → Theme Studio): colour pickers with a hex field per colour token, px number + slider per radius token, plain-language labels, a live preview strip (button, card, chat bubble, code block, badge), named saved themes (per-account, up to 50, create/rename/delete/apply/duplicate), JSON import/export, and a labelled reset ladder (one token, one group, whole theme to its preset, everything to defaults — saved themes are kept). The `--accent` row lives in the Studio's dedicated Accent section (FIN-3): a free colour picker + hex/rgb input with the 3 fixed accents as one-click swatches; a saved theme also captures the optional `accent` preset name active at save time (FIN-3, D-FIN-3-4), and applying a theme without it leaves the current preset untouched. No arbitrary CSS injection is ever accepted (D-FIN-4); the syntax-highlight palette stays linked to the code theme (D-FIN-2); type/spacing/layout tokens stay internal. Roomy density has since landed (three wired steps, above); the line-height choice remains a documented open item (D-FIN9-F-3).
 
 Semantic surface aliases keep raised/sunken layering consistent across the chrome, cards, popovers and dialogs:
 
@@ -629,11 +704,11 @@ Semantic surface aliases keep raised/sunken layering consistent across the chrom
 
 Design rules:
 
-- **No pure `#FFF` / `#000`** — surfaces are warm off-whites (`#FEFDF9`) and deep charcoals; white/black are never used as surface fills.
+- **No pure `#FFF` / `#000` in Paper/Ink** — surfaces are warm chalk papers and deep ink charcoals; the one deliberate exception is the OLED-black mode's true-black ground (`#000`).
 - **Color is rare and semantic** — `--success` / `--warning` / `--danger` / `--info` / `--reasoning` exist only for status/state, never for chrome.
 - **Typography** — Sora (display), Inter (body), JetBrains Mono (code); the Settings font size (11–20, default 14) maps to a `--font-scale` multiplier (`size/15`) applied to messages, composer, suggestion cards and welcome copy.
 - **Interaction states** — every control defines default / hover / focus-visible / active / disabled; micro-interactions run at 120 ms (fast) / 200 ms (medium) on `cubic-bezier(.4,0,.2,1)`.
-- **Motion & contrast** — `prefers-reduced-motion` collapses animation; `forced-colors` keeps focus rings visible under Windows High Contrast. JS smooth scrolling honours the same preference through the shared `prefersReducedMotion()` helper (OS preference or the in-app reduce-motion setting), including chat autoscroll, which jumps instantly instead of animating while a reply streams.
+- **Motion & contrast** — `prefers-reduced-motion` collapses animation; `forced-colors` keeps focus rings visible under Windows High Contrast (P18-UI11: text fields get the same 3px focus ring as every other control — `input:focus` no longer suppresses it — and under forced colours focus plus selected/checked/pressed state are outlines, since shadows and background-only state are stripped). JS smooth scrolling honours the same preference through the shared `prefersReducedMotion()` helper (OS preference or the in-app reduce-motion setting), including chat autoscroll, which jumps instantly instead of animating while a reply streams.
 
 The full token reference lives in the design tokens section at the top of `frontend/css/style.css`.
 
@@ -796,7 +871,7 @@ Legacy ownership is inventoried, not guessed. `backend/legacy_inventory.py` open
 
 ### 6.7 Browser-run safety boundaries
 
-The browser agent (`backend/browser_agent.py`, driver `backend/browser_driver.mjs`, route `POST /api/security/runs/{run_id}/browser` plus the review/cancel/live/download routes in §13.2) is the only browser surface. Its safety boundaries, decided before any browser-automation capability is built, are:
+The browser agent (`backend/browser_agent.py`, driver `backend/browser_driver.mjs`, route `POST /api/security/runs/{run_id}/browser` plus the review/cancel/live/download/judge routes in §13.2) is the only browser surface. Its safety boundaries, decided before any browser-automation capability is built, are:
 
 - **Run gates first.** A run must be `executed`, and each mode needs its own approval flag on the run (`browser_automation_approved` / `browser_security_approved`); the two modes are never merged. Scope is re-checked at browser time and the run is owner-checked (404 for another account). The driver is synchronous, subprocess Node, 120 s timeout, at most 50 actions, and only `navigate` / `click` / `type` / `submit` / `extract` / `screenshot`; the route runs it via `asyncio.to_thread` so the event loop is not blocked while it runs. Pause/resume (stop-after-current-action holding state, resume in the same profile) and cancel are covered below.
 - **Form review + per-action confirmation (SG-0650/SG-0657, implemented 2026-12-05).** A consequential action is a `submit` (`{selector, purpose}` — `form` / `purchase` / `message`, the driver executes it as a click on the selector plus the scope re-check) or a `click` whose selector matches a pinned pattern list (`type=submit`, `submit`, `checkout`, `place-order`, `buy-now`, `purchase`, `pay-now`, `send-message`, `send`, … — purpose inferred; a consequential control whose selector matches none of the patterns is not gated, and its selector is still in the `browser.<mode>` audit row). Before submitting, the caller reviews the fill plan via `POST /api/security/runs/{run_id}/browser/review` (same gates as the browser POST, executes nothing): filled values are shown, password-field values are redacted, and the response carries a `review_id` + `plan_hash` binding the review to that exact submission plan (any change to a filled value or the submit needs a new review). The browser POST requires the matching, unexpired (15 min) review for a consequential list, else 403 before anything runs; only the hash is stored (in-process, never a filled value). A confirmed execution writes a `browser.submit_confirmed` audit row (purpose + selector, never values); the review writes `browser.form_reviewed`. `extract` accepts an optional `fields` schema (1–20 `{name: selector}`) and returns structured records (`fields` + `missing`, per-field 2000-char cap); schemaless `extract` still returns page/element text.
@@ -1246,7 +1321,7 @@ When a message is sent with `file_ids`, the backend uses **Retrieval-Augmented G
 
 **Key properties:**
 - ChromaDB runs in embedded mode — no external service required
-- Vector index stored on disk at `mainfiles/.chromadb/` (overridable via `CHROMA_DB_PATH`)
+- Vector index stored on disk at `mainfiles/.chromadb/` (overridable via `CHROMA_DB_PATH`; `TEST_MODE=1` without an explicit path uses a temp-dir store instead, so test/probe backends never write fixture data into the real index — P4-G8)
 - All RAG operations catch exceptions and log warnings; chat never breaks
 - Configurable chunk size (`CHUNK_SIZE`), overlap (`CHUNK_OVERLAP`), and top-k (`TOP_K`)
 - **Retrieval grade floor (Phase 2B batch OPT-4, 2026-12-07, D-OPT4-5).** `GET /knowledge/retrieve` grades evidence with `grade_results(results, threshold, query)` (`api_routes/knowledge_routes.py`): `strong` requires the top hybrid score ≥ threshold AND the top-scored result to cover a strict majority (> 0.5) of the query's content terms (`hybrid_retrieval.query_term_coverage`, same tokenizer as BM25). The hybrid score's keyword component is BM25 max-normalised per call, so one generic shared term maxed it and unrelated queries graded `strong` ("zebra-striped quantum widgets" 0.6365 on a teal-widgets doc); with the floor it grades `weak` while on-topic queries (coverage 1.0) still grade `strong` with unchanged scores. The floor changes only the grade label — ranking, returned results, and the corrective-retry inputs are untouched; stopwords-only queries skip the floor (grade by score); the `llm_grade` override path is untouched. The grade does not filter results.
@@ -1259,15 +1334,15 @@ The **Data workbench** (`mainfiles/frontend/js/features/create/data_analysis.js`
 
 ### 11.5 Document/artifact capability (2026-12-05, SG-0316–SG-0328, SG-0335–SG-0345, SG-0376)
 
-The document engine (`mainfiles/backend/document_capability.py`) is deterministic and provider-free: extractive summarization (TF-scored sentences, short/medium/long + bullets, every sentence verbatim from the source), schema-driven structured extraction (regex for email/date/money/percent/number + keyword-anchored text fields, validated JSON with evidence excerpts, absent fields null), document comparison (difflib similarity + common/only-in-A/only-in-B sentences + per-section Jaccard overlap), report generation (executive summary + per-document sourced sections + key-facts table + comparison for 2+ documents), and cross-file synthesis (keyword retrieval per file, answer with per-file citations). Provenance is section headings + PDF page numbers: `segment_document` splits PDFs per page (via `PdfReader`), DOCX by heading styles, and plain text by Markdown/numbered/ALL-CAPS headings; chunks carry `{page, section}` and citations read `filename · p.N · §Section` (SG-0324). Large documents are accepted to 2,000,000 characters, processed in 200,000-character chunks, and refused with 422 + a bounded preview above that (SG-0328). **Follow-up file retention (SG-0325, D-DOC-3):** within one conversation, attached files are reused on follow-ups with no new attachment regardless of provider/model — the old provider-prefix gate on the chat-stream fallback was removed; reuse is bounded to the 10 most recent user messages' attachments, owner-scoped and RAG-visible only, and recorded through provenance so the Inspector shows it. API: `POST /api/documents/summarize|extract-structured|compare|report|synthesize` and `GET /api/documents/{id}/segments`, all owner-scoped (another account's file is 404).
+The document engine (`mainfiles/backend/document_capability.py`) is deterministic and provider-free: extractive summarization (TF-scored sentences, short/medium/long + bullets, every sentence verbatim from the source), schema-driven structured extraction (regex for email/date/money/percent/number + keyword-anchored text fields, validated JSON with evidence excerpts, absent fields null), document comparison (similarity + common/only-in-A/only-in-B sentences + per-section Jaccard overlap; P18-PERF: exact difflib char ratio for small pairs, linear word-3-gram Dice above 16,000 combined chars because the char ratio hung >60 s at 100 KB — `similarity_method` states which, `SANGAM_DOC_COMPARE_EXACT=1` forces exact), report generation (executive summary + per-document sourced sections + key-facts table + comparison for 2+ documents), and cross-file synthesis (keyword retrieval per file, answer with per-file citations). Provenance is section headings + PDF page numbers: `segment_document` splits PDFs per page (via `PdfReader`), DOCX by heading styles, and plain text by Markdown/numbered/ALL-CAPS headings; chunks carry `{page, section}` and citations read `filename · p.N · §Section` (SG-0324). Large documents are accepted to 2,000,000 characters, processed in 200,000-character chunks, and refused with 422 + a bounded preview above that (SG-0328). P19-PERF: sentence pieces are capped at 2,000 chars (a break-less document previously hung summarisation and produced unbounded summaries/answers); section overlap is exact under a work budget and bounded-candidate above it (`section_overlap_method` states which, rows capped with a count); report executive summaries come from per-document summaries when the concatenation exceeds the cap, key facts are capped per kind with counts, synthesis enforces the cap, extraction precomputes lines and caches whole-text matches per field type, all six document routes run off the event loop, and `segment_document` enforces the PDF page/char caps and DOCX zip guard. **Follow-up file retention (SG-0325, D-DOC-3):** within one conversation, attached files are reused on follow-ups with no new attachment regardless of provider/model — the old provider-prefix gate on the chat-stream fallback was removed; reuse is bounded to the 10 most recent user messages' attachments, owner-scoped and RAG-visible only, and recorded through provenance so the Inspector shows it. API: `POST /api/documents/summarize|extract-structured|compare|report|synthesize` and `GET /api/documents/{id}/segments`, all owner-scoped (another account's file is 404).
 
-Artifacts gain a seventh type, `react`, executed in the existing sandboxed iframe (`sandbox="allow-scripts"`, no `allow-same-origin`) through a dependency-free bundled mini-React runtime (`mainfiles/frontend/js/shared/react_artifact.js`): a documented subset — one `App` functional component, JSX elements, `{expressions}`, `useState`, `onClick`, `.map`, conditionals, `className`/`style` — transpiled to `h()` calls in the browser; the backend rejects imports, fetch, effects, and DOM/window access with 422. Full React (other hooks, effects, libraries) is out of scope. The structured visualization pipeline is rows/CSV in → the existing `recommend_chart` (bar/line only) → chart artifact via `POST /api/artifacts/from-data` (SG-0338); data-analysis run outputs become artifacts via `POST /api/data-analysis/runs/{id}/artifact` — a chart artifact from the run's recommended chart, or a doc artifact with the run report when there is no chart (SG-0340). `POST /api/artifacts/{id}/regenerate` deterministically regenerates every artifact type (with caller-supplied source it re-derives from that source; without it, it re-validates and canonically re-serializes the current content), always creating a new version with a 409 guard on stale `expected_version`; model-driven regeneration stays out, blocked on live provider acceptance (SG-0345). External binary artifacts arrive via `POST /api/artifacts/import-external`: http(s) only, SSRF guard (hostname resolved, private/loopback/link-local/reserved/multicast addresses refused), ≤ 5 MB, content-type allowlist (png/jpeg/webp/gif/wav/mp3/pdf); bytes are stored as an owner-scoped `UploadedFile` and opened in Documents, never inlined into artifact text and never executed as code (SG-0376). Generated React artifacts also open in Documents (`chats_routes` allowlist). The single-owner-legacy residual is untouched: the imported file is owned by the importing account, and notebooks/artifacts still drop legacy sources on import with no migration and no nullable `user_id` (2026-12-04, migration plan §5).
+Artifacts gain a seventh type, `react`, executed in the existing sandboxed iframe (`sandbox="allow-scripts"`, no `allow-same-origin`) through a dependency-free bundled mini-React runtime (`mainfiles/frontend/js/shared/react_artifact.js`): a documented subset — one `App` functional component, JSX elements, `{expressions}`, `useState`, `onClick`, `.map`, conditionals, `className`/`style` — transpiled to `h()` calls in the browser; the backend rejects imports, fetch, effects, and DOM/window access with 422. Full React (other hooks, effects, libraries) is out of scope. The structured visualization pipeline is rows/CSV in → the existing `recommend_chart` (bar/line only) → chart artifact via `POST /api/artifacts/from-data` (SG-0338); data-analysis run outputs become artifacts via `POST /api/data-analysis/runs/{id}/artifact` — a chart artifact from the run's recommended chart, or a doc artifact with the run report when there is no chart (SG-0340). `POST /api/artifacts/{id}/regenerate` deterministically regenerates every artifact type (with caller-supplied source it re-derives from that source; without it, it re-validates and canonically re-serializes the current content), always creating a new version with a 409 guard on stale `expected_version`; model-driven regeneration stays out, blocked on live provider acceptance (SG-0345). External binary artifacts arrive via `POST /api/artifacts/import-external`: http(s) only, SSRF guard (hostname resolved once, private/loopback/link-local/reserved/multicast addresses refused, connection pinned to a validated address with TLS verified against the hostname — P15-STRESS; redirects refused), ≤ 5 MB, content-type allowlist (png/jpeg/webp/gif/wav/mp3/pdf); bytes are stored as an owner-scoped `UploadedFile` and opened in Documents, never inlined into artifact text and never executed as code (SG-0376). Generated React artifacts also open in Documents (`chats_routes` allowlist). The single-owner-legacy residual is untouched: the imported file is owned by the importing account, and notebooks/artifacts still drop legacy sources on import with no migration and no nullable `user_id` (2026-12-04, migration plan §5).
 
 ### 11.6 Workflow task controls + permission matrix (2026-12-05, SG-0634–SG-0645)
 
-Workflow runs are cross-workspace tasks (`mainfiles/backend/workflows.py`, routes in `api_routes/workflows_routes.py`). A run started from any tab surface executes in the background: `POST /workflows/{id}/run`, replay and resume return 202 with the run row and execute via Starlette `BackgroundTasks` (the media-job pattern), so a slow node never blocks the response; webhook runs stay synchronous because external callers need the result. The run row is created before the response, so the run is pollable from any workspace via `GET /workflows/{id}/runs/{run_id}` and the Activity feed (`GET /api/workflow-runs`, with a `?status=` filter — `awaiting_input` lists blocked runs). Node results + outputs persist after every node (the engine awaits an async-capable `on_node_done` callback), so the checkpoint is durable mid-run and live status reads the same rows restart recovery reads. **Controls (D-WF-4):** in-process pause/cancel flags (the media-job cancel pattern) are checked between nodes — a pause or cancel takes effect at the next node boundary and keeps completed outputs; `POST .../runs/{id}/pause` (running only) and `.../cancel` (running/paused) return 202. `POST .../runs/{id}/resume` resumes a `paused` / `awaiting_input` / `failed` / `interrupted` run from its checkpoint — succeeded nodes are reused, never re-executed; it accepts `human_input` (only the values the blocked node asked for) and an optional `input_patch`. `POST .../runs/{id}/redirect` is resume-with-patch for a paused/awaiting run (a running run must be paused first — redirecting mid-node would change the input of a node already executing). Resumes create a new run row linked via `replay_of`; replay still re-runs the whole workflow from its original input. **Restart recovery (D-WF-5):** on startup, runs left `running` are marked `interrupted` with their checkpoint preserved, and resume from there. **Audit trail (D-WF-6):** every lifecycle transition and human decision is a `WorkflowRunEvent` row (`workflow_run_events`: run/workflow/user, event, detail, timestamp) readable via `GET .../runs/{run_id}/events`; per-node outcomes live in `node_results_json`. **Summary (D-WF-8):** the run detail carries a derived `summary` (total/completed/failed/skipped/awaiting_input/pending + `blocked: {node_id, prompt}`), computed from node results + definition, never stored separately. All run endpoints are owner-scoped (another account gets 404); wrong-state transitions are 409 (pause/cancel/redirect) or 422 (resume). The frontend (`features/workflows/workflows.js`) polls a running run every 2 s, auto-refreshes the runs list while a run executes, and shows Pause/Resume/Cancel/Redirect + a human-input field + a redirect-input field per run state. The devqa resume endpoint (`POST /api/devqa/workflows/{id}/runs/{run_id}/resume`) is untouched: it replays from scratch with the limitation stated.
+Workflow runs are cross-workspace tasks (`mainfiles/backend/workflows.py`, routes in `api_routes/workflows_routes.py`). A run started from any tab surface executes in the background: `POST /workflows/{id}/run`, replay and resume return 202 with the run row and execute via Starlette `BackgroundTasks` (the media-job pattern), so a slow node never blocks the response; webhook runs stay synchronous because external callers need the result. The run row is created before the response, so the run is pollable from any workspace via `GET /workflows/{id}/runs/{run_id}` and the Activity feed (`GET /api/workflow-runs`, with a `?status=` filter — `awaiting_input` lists blocked runs). Node results + outputs persist after every node (the engine awaits an async-capable `on_node_done` callback), so the checkpoint is durable mid-run and live status reads the same rows restart recovery reads. **Controls (D-WF-4):** in-process pause/cancel flags (the media-job cancel pattern) are checked between nodes — a pause or cancel takes effect at the next node boundary and keeps completed outputs; `POST .../runs/{id}/pause` (running only) and `.../cancel` (running/paused) return 202. `POST .../runs/{id}/resume` resumes a `paused` / `awaiting_input` / `failed` / `interrupted` run from its checkpoint — succeeded nodes are reused, never re-executed; it accepts `human_input` (only the values the blocked node asked for) and an optional `input_patch`. `POST .../runs/{id}/redirect` is resume-with-patch for a paused/awaiting run (a running run must be paused first — redirecting mid-node would change the input of a node already executing). Resumes create a new run row linked via `replay_of`; replay still re-runs the whole workflow from its original input. **Restart recovery (D-WF-5):** on startup, runs left `running` are marked `interrupted` with their checkpoint preserved, and resume from there. **Audit trail (D-WF-6):** every lifecycle transition and human decision is a `WorkflowRunEvent` row (`workflow_run_events`: run/workflow/user, event, detail, timestamp) readable via `GET .../runs/{run_id}/events`; per-node outcomes live in `node_results_json`. **Summary (D-WF-8):** the run detail carries a derived `summary` (total/completed/failed/skipped/awaiting_input/pending + `blocked: {node_id, prompt}`), computed from node results + definition, never stored separately. All run endpoints are owner-scoped (another account gets 404); wrong-state transitions are 409 (pause/cancel/redirect) or 422 (resume). The frontend (`features/workflows/workflows.js`) polls a running run every 2 s, auto-refreshes the runs list while a run executes, and shows Pause/Resume/Cancel/Redirect + a human-input field + a redirect-input field per run state. **Step idempotency (P15-AUTO-AGENT):** every internal save step (note/calendar/task/email draft/inbox notify/memory/file append, sub-workflow children) carries a stable intent key — a hash of logical-run scope + step id + rendered payload — used as (part of) the row's primary key or existing dedup column (calendar `external_uid`, notification `dedup_key`, a tiny `.sangam-intents/` ledger for file appends), so a retry or resume that re-runs a step whose effect already landed recognises it instead of duplicating; a new run, replay, re-run-from-step, or edited step is a new intent and creates anew. Resume inherits the original run's scope (recorded in the resumed row's `idempotency_key` under a `sangam-resume-scope:` prefix); external `http_request`/webhook/ntfy steps send the key as an `Idempotency-Key` header (the author's own header wins) — dedupe there is the other server's choice, and model/image/voice spend and Gotify pushes stay honestly unpreventable. The devqa resume endpoint (`POST /api/devqa/workflows/{id}/runs/{run_id}/resume`) is untouched: it replays from scratch with the limitation stated. **Run idempotency (P19-AUTO-AGENT):** a partial unique index on `(workflow_id, idempotency_key)` covers exactly the dedupe-eligible rows (pending/running/paused/awaiting_input/succeeded/succeeded_with_errors/failed), excluding resume-scope keys (reused by every resume of one logical run) and cancelled/interrupted rows (a retry frees the key); a losing concurrent insert returns the winner's run instead of executing twice, user keys may not use the reserved `sangam-resume-scope:`/`sched:` prefixes, and a second partial index allows one live resume per parent run. Existing databases gain both indexes at startup in guarded savepoints (a legacy database with pre-existing duplicates keeps the check-then-insert fallback); Alembic revision `p19auto1a2b3` mirrors them.
 
-**Permission matrix (D-WF-9, SG-0638/0639):** `PERMISSION_MATRIX` in `permission_policy.py` maps every registered built-in tool to a tier — `ask` for mutating/irreversible tools (`write_file`, `edit_file`, `run_bash`, `execute_code`, `generate_image`), `allow` for read-only/pure-compute tools (`web_search`, `read_file`, `list_files`, `code_map`, `calculate_arithmetic`, `create_bar_chart`, `create_line_chart`), `deny` reserved to the blacklist rules — pinned by a drift test (matrix keys == registry tools). Persisted per-tool choices live in `tool_permissions` (`user_id`, `tool`, `choice` ∈ `ask` / `allow_always` / `deny_always`) with `GET /api/permissions/tools` + `PUT /api/permissions/tools/{tool}`; "allow once" is the per-call approval decision, not a stored choice. Precedence in `RiskPolicy.evaluate`: blacklist deny > stored `deny_always` > stored `allow_always` > stored `ask` > whitelist > policy default; a stored allow never skips a blacklist denial. `code_agent.run_agent` (which already takes `user_id` + `db`) loads the stored choice and passes it to `evaluate`; a missing session degrades to the matrix default, never to a grant.
+**Permission matrix (D-WF-9, SG-0638/0639):** `PERMISSION_MATRIX` in `permission_policy.py` maps every registered built-in tool to a tier — `ask` for mutating/irreversible tools (`write_file`, `edit_file`, `run_bash`, `execute_code`, `generate_image`), `allow` for read-only/pure-compute tools (`web_search`, `read_file`, `list_files`, `code_map`, `calculate_arithmetic`, `create_bar_chart`, `create_line_chart`), `deny` reserved to the blacklist rules — pinned by a drift test (matrix keys == registry tools). Persisted per-tool choices live in `tool_permissions` (`user_id`, `tool`, `choice` ∈ `ask` / `allow_always` / `deny_always`) with `GET /api/permissions/tools` + `PUT /api/permissions/tools/{tool}`; "allow once" is the per-call approval decision, not a stored choice. Precedence in `RiskPolicy.evaluate`: blacklist deny > stored `deny_always` > stored `allow_always` > stored `ask` > whitelist > policy default; a stored allow never skips a blacklist denial. `code_agent.run_agent` (which already takes `user_id` + `db`) loads the stored choice and passes it to `evaluate`; a missing session degrades to the matrix default, never to a grant. P18-AUTO-AGENT: the loop-intercepted tools (`ask_user` / `wait_timer` / `diary_write`) evaluate the same policy — a stored `deny_always` blocks all three, a stored ask gates `wait_timer`/`diary_write` (`ask_user`'s question is its own gate) — and approval gates are owned by the run's user, not the request context. One tool call's arguments are bounded (1 MiB serialised, 64 nesting levels; `tools/schemas.py`) before repair, hooks or handlers. The exactly-once journal treats a reused call id with a different tool/arguments as a new intent claiming a derived key, never as a replay of the first call.
 
 ### 11.7 Export/import + settings upgrade path (2026-12-05, SG-0097/SG-0168/SG-0169/SG-0171)
 
@@ -1285,8 +1360,16 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (246 test files: unit,
-`integration/`, `e2e/`, `manual/`). Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+The test suite is a single unified tree at `tests/` (479 `test_*.py` files: 473 top-level,
+4 in `integration/`, plus `manual/` and a fixture project, both excluded
+from collection by `norecursedirs`).
+Latest milestone (Phase 21 close,
+2026-12-14): **6,944 passed-equivalent / 0 genuine
+failures / 112 skipped** of 7,056 collected, reconciled in 24 sections
++ integration 42/42 (no single green full run claimed); smoke 155 PASS,
+tabs 406 PASS, browser release passed. The Phase 20 milestone
+(6,882 passed-equivalent of 6,994) is the prior record; the
+Phase 21 total above supersedes it. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -1298,7 +1381,7 @@ loggers, and stale e2e locators from OPT-7 labels plus the OPT-8 features cache
 + integration, all failures accounted for. Skipped count is unchanged at 108. No
 single green run is claimed. At Phase 2C batch REF-15 (final deep verification, 2026-12-08) the reconciled
 suite is **3,631 passed / 108 skipped / 0 unreconciled failures (3,739 collected)** — sixths + integration, logs
-`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). The backend package is importable via the path setup in
+`test-results/isolated-pytest-ref15-{s1,s2,s3,s4,s5,s6,s1r,s6r}.log`; the single in-split failure was the known OPT-3 timing artifact, re-proven 3/3 standalone. Caveat: splits S2–S5 ran on intermediate snapshots predating the last e2e-only fixes, so no single green run is claimed for REF-15 either (see `docs/planning/RESUME.md`, REF-15 section). At FIN-10 (final deep verification, 2026-12-08) the reconciled suite is **3,735 passed / 108 skipped / 75 subtests passed / 0 unreconciled failures (3,848 collected)** — sixths + integration, logs `~/workspace/sangam-final/logs/fin10/isolated-pytest-fin10-{s1..s6,int}.log`; the 5 in-split failures were all re-proven standalone 3/3 (known split-ordering/timing families, none a regression). No single green run is claimed (see `docs/planning/RESUME.md`, FIN-10 section). Later milestones supersede those counts: Phase 5 P5-D (2026-12-11) reconciled **5,619 passed-equivalent / 0 real failures / 112 skipped**; Phase 6 P6-G (2026-12-11) reconciled **5,656 passed-equivalent / 0 real failures / 112 skipped**. Phase 7 batches P7-1…P7-17 + P7-UI-1/2 each landed with their own new/neighbour tests and probes (evidence in `~/workspace/sangam-phase7/evidence/`); the Phase 7 milestone (P7-19) reconciled suite is **5,836 passed-equivalent / 0 real failures / 112 skipped** and Phase 8 closed at **5,944 passed-equivalent** (47 genuine failures found and fixed + delta-verified; see §15 / CHANGELOG). No single green full run is claimed for either. The backend package is importable via the path setup in
 `tests/conftest.py` (plus `PYTHONPATH=mainfiles` in CI).
 
 Representative modules:
@@ -1327,14 +1410,14 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 112 frontend JS files (1 `app.js` + 3 `core/` + 79 `features/` + 22 `shared/` + 7
+all 155 frontend JS files (1 `app.js` + 3 `core/` + 113 `features/` + 31 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
 **UI gates (stabilisation batch 10):** a UI change counts as done only when it
-passes the eight-item finish gate in `docs/planning/UI_FINISH_GATE.md` (item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2). Two
+passes the thirteen-item finish gate in `docs/planning/UI_FINISH_GATE.md` (item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2; items 11–13 added by Phase 3 P3-44). Two
 checkers enforce the checkable parts. `scripts/design-slop-check.py` is a
-deterministic static checker over the frontend (rules SLOP-01…SLOP-07:
+deterministic static checker over the frontend (rules SLOP-01…SLOP-09:
 hardcoded colours/spacing/px, static inline styles, `.style.display`
 assignments, purple-to-blue gradients, the deliberate 10px/12px card-radius
 split as a WARN); it exits 0 clean, 2 on findings, 1 on an unscannable target
@@ -1387,7 +1470,7 @@ The rollback plan for significant architecture changes is `docs/planning/ROLLBAC
 
 ```dotenv
 # --- Application ---
-APP_NAME=UniversalAI                          # App title in API responses
+APP_NAME=Sangam                              # App title in API responses (configurable)
 ENV=development                                # development | production (enables HSTS)
 APP_DEBUG=false                                # FastAPI debug (maps to settings.DEBUG)
 API_PREFIX=/api                                # URL prefix for all routes
@@ -1433,9 +1516,12 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/about` | Yes | About Sangam: version, changelog (parsed from repo-root CHANGELOG.md), allowlisted in-repo documents, support note (SG-0173) |
 | GET | `/api/about/doc/{name}` | Yes | Serve one allowlisted About document as plain text; 404 for any other name (SG-0173) |
 | GET | `/api/websearch?q=...` | Yes | Direct web search with an optional expected search provider |
+| GET | `/api/websearch/providers` | Yes | Web-search provider choices and key-presence status (booleans only) (Phase 8 P8-PREF-1) |
 | GET | `/api/models` | Yes | Selectable models with an optional `X-Sangam-Incomplete-Providers` header for interrupted catalog refreshes |
 | GET | `/api/models/{provider}` | Yes | Per-provider model listing |
 | POST | `/api/models/inaccessible/clear` | Yes | Reset inaccessible-model markers |
+| GET | `/api/models/local-engines` | Yes | Local engine status for the Cookbook (LM Studio / vLLM) — honest unavailable when no server answers (Phase F P3-76) |
+| POST | `/api/models/{engine}/serve` | Yes | Start a local engine serve via the Cookbook adapter; 503/422 honest failures, never a fake started state (Phase F P3-76) |
 | GET | `/api/analytics/stats` | Yes | Opt-in activity, Chat usage by provider and aggregate stream health for the signed-in account |
 | GET | `/api/analytics/summary` | Yes | Opt-in completed Chat requests, reported tokens, reply time and estimated cost in one date range |
 | POST | `/api/analytics/chat-stream` | Yes | Record opt-in counts of observed sequence gaps and slow visible reply updates without saving reply data. Stored → 204; not opted in (or a record failure) → 200 `{"recorded": false, "reason": "not_opted_in" | "record_failed"}` — the route never implies "recorded" when nothing was stored (Phase 2B batch OPT-7) |
@@ -1448,12 +1534,224 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/chat/stream` | Yes | Stream chat response (SSE) |
 | POST | `/api/chat/repair-structured-output` | Yes | One bounded repair attempt for a reply that failed structured-output validation (P1 validation + compute, SG-0348): re-runs the model once with the exact mismatches quoted, validates the new reply (format + optional arbitrary `json_schema`, invalid schema is 422), and returns 200 with the validation even when the repair still fails; a transport failure (provider error or empty reply) is a 502 envelope instead (stabilisation batch 7, D-STAB7-3). A previous reply that already validates returns as-is with attempts 0 |
 | GET | `/api/chat/last-failed-turn` | Yes | Read private generation details for the last failed first turn or follow-up in a visible conversation |
-| POST | `/api/agent/run` | Yes | Run agent loop (SSE streaming) |
+| PATCH | `/api/chats/{chat_id}/messages/{message_id}` | Yes | Edit assistant/code-block message preserving prior version (Phase 8 P8-CHAT-1) |
+| POST | `/api/chats/{chat_id}/messages/{message_id}/restore` | Yes | Restore a preserved reply version, undoably (Phase 8 P8-CHAT-1) |
+| POST | `/api/chats/{chat_id}/side-ask` | Yes | Ephemeral anchored side-chat answer (Phase 8 P8-CHAT-1) |
+| POST | `/api/chats/{chat_id}/multi-ask` | Yes | Ask 2–4 models in parallel for tabbed comparison (Phase 8 P8-CHAT-1) |
+| POST | `/api/chats/{chat_id}/append-exchange` | Yes | Explicitly add side/multi exchange to chat (Phase 8 P8-CHAT-1) |
+| POST | `/api/chat/code-run` | Yes | Run Python code block in sandbox with zero approved tools (Phase 8 P8-CHAT-1) |
+| GET | `/api/chat/export-folder` | Yes | Export a chat folder/group as zip (Phase 8 P8-CHAT-1) |
+| POST | `/api/agent/run` | Yes | Run agent loop (SSE streaming). `plan_first: true` (Phase 19 P19-PLAN, opt-in) first proposes numbered steps with no tools offered and waits for the user's plan decision before the tool loop starts; per-tool approval still applies |
+| POST | `/api/agent/plan/decide` | Yes | Decide a chat Agent Plan first plan (Phase 19 P19-PLAN): steps validated against the gate's recorded proposal (other account / unknown / already decided = uniform 404), per-step edit/note/skip applied, invalid annotations 422 with the plan left open; approve starts the loop with the annotated direction, reject ends the run with nothing done |
 | POST | `/api/agent/approve/{approval_id}` | Yes | Approve or deny a pending tool call opened by the signed-in account. The decision writes a durable `code_agent.approval` audit row (approval id + decision + owner only; audit failure never breaks the decision) |
 | POST | `/api/code-agent/run` | Yes | Run Code or Design with built-in approval requirements and additional saved or requested review settings (SSE). The stream opens with a `recipient` event (model + provider) before any step (SG-0139) |
 | GET | `/api/designs/{project_id}/{filename}` | Yes | Serve the saved Design file, only to the recorded owner (legacy ownerless projects stay readable by any authenticated account). A project owned by another account answers 404 "Not found", indistinguishable from a missing project (stabilisation batch 7, D-STAB7-4). `preview=1` embeds supported project assets. Adding `inline_assets=1` prepares the preview for the browser's sandboxed iframe with bearer authentication. HEAD checks availability. A regular GET preserves the original bytes. |
 | POST | `/api/designs/{project_id}/claim` | Yes | Claim a legacy (ownerless) Design project for the signed-in account. Returns the owner and whether the project was legacy. A project already owned by another account returns 404 "Design project not found" — indistinguishable from a missing project (stabilisation batch 7, D-STAB7-4) — and its owner is never changed. |
+| POST | `/api/code-agent/plan/decide` | Yes | Decide an annotated plan (Phase 17 P17-PLAN): steps read back from the owner's recorded plan-mode run (other account = 404), per-step edit/comment/skip applied, decision exactly-once and recorded as a `plan_decision` run step; approve returns the execution task (edited steps + guidance + skipped as do-not-do), reject returns none |
 | POST | `/api/code-agent/code-map` | Yes | Codebase AST graph query |
+| GET | `/api/code-agent/debt` | Yes | Read-only `shortcut:` debt scan (.py/.js/.ts/.tsx, rot-first, each with a `resolve_task`) (Phase 3 P3-56) |
+| GET | `/api/code-agent/workspace/tree` | Yes | Bounded workspace file tree with git status overlay; secret-like files listed, never previewed/diffed (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/workspace/preview` | Yes | Text preview of a contained workspace file; binary and secret-like files refused (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/workspace/scopes` | Yes | Monorepo scope discovery (package.json/pnpm/Cargo manifests) (Phase 8 P8-CODE-1) |
+| POST | `/api/code-agent/workspace/file` | Yes | Human coding: save a file you wrote yourself, path-contained, secret files refused, no model (Phase 9 P9-EXIST) |
+| POST | `/api/code-agent/workspace/run` | Yes | Human coding: run your own .py/.js file, bounded (Phase 9 P9-EXIST) |
+| GET | `/api/code-agent/git/status` | Yes | Typed argv-only git status (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/diff` | Yes | Typed git diff; secret-like files never diffed (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/log` | Yes | Typed git log (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/review` | Yes | Deterministic review gate: secrets, conflict markers, protected config, out-of-scope files (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/commit-draft` | Yes | Commit message draft from the working tree (Phase 8 P8-CODE-1) |
+| POST | `/api/code-agent/git/commit` | Yes | Explicit-path commit (never `-A`, hooks run, secrets refused) (Phase 8 P8-CODE-1) |
+| GET | `/api/code-agent/git/pr-draft` | Yes | Pull-request draft from branch diff (Phase 8 P8-CODE-1) |
+| POST | `/api/code-agent/git/pr` | Yes | Create PR via `gh` after explicit confirm (pushes branch; gh absent = honest error) (Phase 8 P8-CODE-1) |
+| GET | `/api/quick-notes` | Yes | Owner quick notes, pinned first, search, paged with total (Phase 8 P8-GAP-2; P19-EVERYDAY) |
+| GET | `/api/quick-notes/export` | Yes | Quick-notes JSON export, complete, share links never included (P19-EVERYDAY) |
+| POST | `/api/quick-notes/import` | Yes | Import a quick-notes export back, additive, duplicates/invalid skipped+counted, never shared (P19-EVERYDAY) |
+| POST | `/api/quick-notes` | Yes | Create quick note (Phase 8 P8-GAP-2) |
+| PATCH | `/api/quick-notes/{note_id}` | Yes | Edit/pin own quick note (Phase 8 P8-GAP-2) |
+| DELETE | `/api/quick-notes/{note_id}` | Yes | Delete own quick note (Phase 8 P8-GAP-2) |
+| POST | `/api/quick-notes/{note_id}/share` | Yes | Create hashed-token read-only share link, 1–90d expiry (Phase 8 P8-GAP-2) |
+| DELETE | `/api/quick-notes/{note_id}/share` | Yes | Revoke quick-note share link (Phase 8 P8-GAP-2) |
+| GET | `/api/notes/shared/{token}` | No | Public escaped read-only shared quick-note page, hashed token, expiry/revoke (Phase 8 P8-GAP-2) |
+| GET | `/api/activity` | Yes | Own activity feed: chats/notes/calendar/egress metadata only (Phase 8 P8-GAP-2) |
+| GET | `/api/caldav/accounts` | Yes | CalDAV accounts (password write-only, never returned) (Phase 8 P8-GAP-2) |
+| POST | `/api/caldav/accounts` | Yes | Add CalDAV collection, Fernet-encrypted password, SSRF guard (Phase 8 P8-GAP-2) |
+| DELETE | `/api/caldav/accounts/{account_id}` | Yes | Remove CalDAV account (Phase 8 P8-GAP-2) |
+| POST | `/api/caldav/accounts/{account_id}/sync` | Yes | Two-way CalDAV sync; ETag conflicts reported, never silently overwritten (Phase 8 P8-GAP-2) |
+| GET | `/api/telemetry/config` | Yes | OTEL/Langfuse export config (secret never returned) (Phase 8 P8-GAP-2) |
+| PUT | `/api/telemetry/config` | Yes | Opt-in telemetry export config, default off (Phase 8 P8-GAP-2) |
+| POST | `/api/telemetry/export` | Yes | Manual telemetry export of egress metadata only, no message text (Phase 8 P8-GAP-2) |
+| GET | `/api/eval-suites/presets` | Yes | Eval preset packs (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/presets/{preset_id}/import` | Yes | Import preset as unapproved suite (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites` | Yes | Create eval suite (unapproved) (Phase 8 P8-EVAL-1) |
+| GET | `/api/eval-suites` | Yes | List own eval suites (Phase 8 P8-EVAL-1) |
+| GET | `/api/eval-suites/{suite_id}` | Yes | Eval suite detail (Phase 8 P8-EVAL-1) |
+| PATCH | `/api/eval-suites/{suite_id}` | Yes | Edit eval suite (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/approve` | Yes | Approve suite for model spend (Phase 8 P8-EVAL-1) |
+| DELETE | `/api/eval-suites/{suite_id}` | Yes | Delete eval suite (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/cases` | Yes | Add eval case (version bump) (Phase 8 P8-EVAL-1) |
+| DELETE | `/api/eval-suites/{suite_id}/cases/{case_id}` | Yes | Delete eval case (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/import-jsonl` | Yes | Import cases from JSONL (Phase 8 P8-EVAL-1) |
+| GET | `/api/eval-suites/{suite_id}/export` | Yes | Export suite (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/cases/from-feedback` | Yes | Case from thumbs-down feedback (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/run` | Yes | Run models×cases matrix (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/score-offline` | Yes | Offline scoring, no model call (Phase 8 P8-EVAL-1) |
+| GET | `/api/eval-suites/{suite_id}/runs/{run_id}` | Yes | Eval run detail (Phase 8 P8-EVAL-1) |
+| GET | `/api/eval-suites/{suite_id}/runs/{run_id}/export` | Yes | Trace-shaped run export (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/baseline` | Yes | Pin regression baseline (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/gate` | Yes | Regression gate vs baseline (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/results/{result_id}/label` | Yes | Human pass/fail label (Phase 8 P8-EVAL-1) |
+| GET | `/api/eval-suites/{suite_id}/calibration` | Yes | Agreement/confusion/kappa calibration (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/proposals` | Yes | Create improvement proposal (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/proposals/draft-from-failures` | Yes | Draft proposal from failures (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/proposals/{proposal_id}/evaluate` | Yes | A/B evaluate proposal (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/proposals/{proposal_id}/approve` | Yes | Approve proposal (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/proposals/{proposal_id}/reject` | Yes | Reject proposal (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/proposals/{proposal_id}/apply` | Yes | Apply approved proposal with snapshot (Phase 8 P8-EVAL-1) |
+| POST | `/api/eval-suites/{suite_id}/proposals/{proposal_id}/rollback` | Yes | Exact proposal rollback (Phase 8 P8-EVAL-1) |
+| GET | `/api/agents/skill-usage` | Yes | Skill usage/stale across agents (Phase 8 P8-AGENT-1) |
+| POST | `/api/agents/route` | Yes | Suggest-only agent routing with reasons (Phase 8 P8-AGENT-1) |
+| POST | `/api/agents/import/dry-run` | Yes | Agent bundle import dry-run (Phase 8 P8-AGENT-1) |
+| POST | `/api/agents/import` | Yes | Import agent bundle (skills by reference, no code/MCP enable) (Phase 8 P8-AGENT-1) |
+| POST | `/api/agents/{agent_id}/duplicate` | Yes | Duplicate agent incl. knowledge sources (Phase 8 P8-AGENT-1) |
+| GET | `/api/agents/{agent_id}/export` | Yes | Export agent bundle (Phase 8 P8-AGENT-1) |
+| GET | `/api/agents/{agent_id}/versions` | Yes | Agent config version history (Phase 8 P8-AGENT-1) |
+| POST | `/api/agents/{agent_id}/versions/{version}/restore` | Yes | Restore config as new version (Phase 8 P8-AGENT-1) |
+| GET | `/api/agents/{agent_id}/stats` | Yes | Per-agent run quality stats (Phase 8 P8-AGENT-1) |
+| GET | `/api/ext/actions-filters` | Yes | Own declarative reply actions + inlet redact filters (Phase 8 P8-EXT-1) |
+| PUT | `/api/ext/actions-filters` | Yes | Save actions/filters (session-only, PAT blocked) (Phase 8 P8-EXT-1) |
+| POST | `/api/ext/filters/preview` | Yes | Preview redact filter on sample text (Phase 8 P8-EXT-1) |
+| POST | `/api/models/ollama/copy` | Yes | Copy local Ollama model (Phase 8 P8-EXT-1) |
+| POST | `/api/models/ollama/create` | Yes | Create Ollama model from existing (allowlisted params) (Phase 8 P8-EXT-1) |
+| GET | `/api/knowledge/kb-status` | Yes | Knowledge base index status incl. outdated-chunk count (Phase 8 P8-MEM-1; P22-RAG-EXTRACT) |
+| POST | `/api/knowledge/reindex` | Yes | Owner-scoped resumable reindex batches (`limit`/`after`/`only_outdated`, user chunk settings, safe swap) (Phase 8 P8-MEM-1; P22-RAG-EXTRACT) |
+| GET | `/api/memory/summary` | Yes | Memory summary by scope (Phase 8 P8-MEM-1) |
+| GET | `/api/memory/summary.md` | Yes | Living-page memory export (Markdown) (Phase 8 P8-MEM-1) |
+| GET | `/api/memory/audit` | Yes | Memory quality audit, stated formula (Phase 8 P8-MEM-1) |
+| POST | `/api/memory/check` | Yes | Deterministic contradiction check, abstains (Phase 8 P8-MEM-1) |
+| POST | `/api/memory/{memory_id}/review` | Yes | Approve/reject pending memory (Phase 8 P8-MEM-1) |
+| POST | `/api/memory/sweep` | Yes | Verbatim past-chat memory sweep, dry-run default (Phase 8 P8-MEM-1) |
+| GET | `/api/distribution/pages/{page_id}/diff` | Yes | Published snapshot vs current diff (Phase 8 P8-LIFE-1) |
+| POST | `/api/distribution/revoke-all` | Yes | Revoke all published pages (kill switch) (Phase 8 P8-LIFE-1) |
+| GET | `/api/distribution/embeds/{widget_id}/usage` | Yes | Embed usage history (Phase 8 P8-LIFE-1) |
+| GET | `/api/life/entries` | Yes | Own life entries (Phase 8 P8-LIFE-1) |
+| POST | `/api/life/entries` | Yes | Add life entry (Phase 8 P8-LIFE-1) |
+| PATCH | `/api/life/entries/{entry_id}` | Yes | Edit life entry (Phase 8 P8-LIFE-1) |
+| DELETE | `/api/life/entries/{entry_id}` | Yes | Delete life entry (Phase 8 P8-LIFE-1) |
+| GET | `/api/life/summary` | Yes | Life summary, currencies never summed (Phase 8 P8-LIFE-1) |
+| GET | `/api/life/export` | Yes | Life data JSON export, complete with total (Phase 8 P8-LIFE-1; P19-EVERYDAY) |
+| POST | `/api/life/import` | Yes | Import a life-data export back, additive, duplicates/invalid skipped+counted (P19-EVERYDAY) |
+| POST | `/api/life/reminders/notify-due` | Yes | Notify due reminders, deduped (Phase 8 P8-LIFE-1) |
+| POST | `/api/life/calculate` | Yes | Safe calculator (Phase 8 P8-LIFE-1) |
+| POST | `/api/life/convert` | Yes | Unit converter (Phase 8 P8-LIFE-1) |
+| POST | `/api/everyday/pdf` | Yes | PDF merge/split-by-pages/rotate/shrink, stateless download (P17-CAPABILITY) |
+| POST | `/api/everyday/format` | Yes | Tidy/check JSON/CSV/XML, CSV↔JSON, DOCTYPE refused (P17-CAPABILITY) |
+| POST | `/api/everyday/password` | Yes | Password maker, entropy stated, never stored (P17-CAPABILITY) |
+| POST | `/api/everyday/split` | Yes | Bill splitter with settle-up transfers, exact minor units (P17-CAPABILITY) |
+| GET | `/api/everyday/habits` | Yes | Own habits with streaks (P17-CAPABILITY) |
+| POST | `/api/everyday/habits` | Yes | Add habit (P17-CAPABILITY) |
+| POST | `/api/everyday/habits/{habit_id}/check` | Yes | Tick/un-tick a habit day (P17-CAPABILITY) |
+| DELETE | `/api/everyday/habits/{habit_id}` | Yes | Delete habit + check-ins (P17-CAPABILITY) |
+| POST | `/api/everyday/money` | Yes | Loan EMI/interest/GST/discount/currency at user's own rate, stateless (P18-EVERYDAY) |
+| POST | `/api/everyday/dates` | Yes | Days between/age/working days, add to a date, stateless (P18-EVERYDAY) |
+| POST | `/api/everyday/text` | Yes | Count/case/lines/link name/markdown table, stateless (P18-EVERYDAY) |
+| POST | `/api/everyday/colour` | Yes | Colour convert + WCAG contrast check, stateless (P18-EVERYDAY) |
+| POST | `/api/everyday/image` | Yes | Photo resize/convert/shrink-to-KB, metadata stripped, stateless download (P18-EVERYDAY) |
+| GET | `/api/workflows/{workflow_id}/versions` | Yes | Workflow version history (Phase 8 P8-LIFE-1) |
+| POST | `/api/workflows/{workflow_id}/versions/{version_id}/restore` | Yes | Restore workflow version (Phase 8 P8-LIFE-1) |
+| GET | `/api/workflows/{workflow_id}/bundle` | Yes | Checksummed workflow bundle export (Phase 8 P8-LIFE-1) |
+| POST | `/api/workflows/import-bundle` | Yes | Import workflow bundle (Phase 8 P8-LIFE-1) |
+| POST | `/api/workflows/{workflow_id}/bulk-run` | Yes | Bulk run up to 20 (Phase 8 P8-LIFE-1) |
+| GET | `/api/media-gen/status` | Yes | Video/music adapter status, honest unavailable (Phase 8 P8-MEDIA-1) |
+| POST | `/api/voice/notes` | Yes | Save voice note audio + transcript (Phase 8 P8-MEDIA-1) |
+| POST | `/api/image/remove-background` | Yes | Remove background (engine or labelled local) (Phase 8 P8-MEDIA-1) |
+| POST | `/api/image/compare` | Yes | Two-photo deterministic diff stats (Phase 8 P8-MEDIA-1) |
+| POST | `/api/learn/progress` | Yes | Save learner progress (Phase 8 P8-RESEARCH-1) |
+| GET | `/api/learn/progress` | Yes | Learner progress + resume list (Phase 8 P8-RESEARCH-1) |
+| POST | `/api/research/clarify` | Yes | Clarifying questions before searching (Phase 8 P8-RESEARCH-1) |
+| GET | `/api/research/focuses` | Yes | Research source focuses (Phase 8 P8-RESEARCH-1) |
+| POST | `/api/research/double-check` | Yes | Claim double-check with spans (Phase 8 P8-RESEARCH-1) |
+| GET | `/api/research/suggestions` | Yes | Own-history search suggestions (Phase 8 P8-RESEARCH-1) |
+| POST | `/api/security-review/export` | Yes | SARIF/GitHub annotation export (defensive) (Phase 8 P8-RESEARCH-1) |
+| POST | `/api/security-review/scope-check` | Yes | scope.yaml enforcement check (Phase 8 P8-RESEARCH-1) |
+| POST | `/api/security-review/evidence-report` | Yes | Evidence report from validated findings (Phase 8 P8-RESEARCH-1) |
+| GET | `/api/telemetry/contract` | Yes | Telemetry contract v1 (Phase 8 P8-MISC-1) |
+| POST | `/api/telemetry/conformance` | Yes | Telemetry conformance check (Phase 8 P8-MISC-1) |
+| GET | `/api/chat/code-execution/admin` | Yes | Code-execution admin status (Phase 8 P8-MISC-1) |
+| POST | `/api/code-agent/lsp` | Yes | LSP-lite queries (Phase 8 P8-MISC-1) |
+| POST | `/api/code-agent/ghost-text` | Yes | Ghost-text completion (Phase 8 P8-MISC-1) |
+| POST | `/api/code-agent/next-edit` | Yes | Next-edit suggestion, abstains (Phase 8 P8-MISC-1) |
+| POST | `/api/models/what-if` | Yes | Model what-if simulation (estimate) (Phase 8 P8-MISC-1) |
+| POST | `/api/models/cluster-fit` | Yes | Cluster fit estimate (Phase 8 P8-MISC-1) |
+| GET | `/api/models/storage-plan` | Yes | Storage planner (Phase 8 P8-MISC-1) |
+| POST | `/api/models/batch-inference` | Yes | Batch dataset inference (Phase 8 P8-MISC-1) |
+| GET | `/api/models/ollama/{model}/modelfile` | Yes | Ollama Modelfile show (Phase 8 P8-MISC-1) |
+| GET | `/api/system/subscription-clis` | Yes | Detect subscription CLIs (Phase 8 P8-MISC-1) |
+| POST | `/api/system/subscription-clis/{cli_id}/ask` | Yes | Confirm-gated subscription CLI ask (Phase 8 P8-MISC-1) |
+| GET | `/api/image/admin` | Yes | Image engines admin (Phase 8 P8-MISC-1) |
+| POST | `/api/knowledge/grounded-answer` | Yes | Source-grounded-only answer with abstention (Phase 8 P8-MISC-1) |
+| GET | `/api/briefing/today` | Yes | Daily brief: calendar+email, deterministic (Phase 8 P8-CHAT-2) |
+| GET | `/api/chats/{chat_id}/overview` | Yes | Conversation overview map (Phase 8 P8-CHAT-2) |
+| POST | `/api/chats/{chat_id}/lock` | Yes | Lock/unlock chat (Phase 8 P8-CHAT-2) |
+| POST | `/api/chats/{chat_id}/messages/{message_id}/favourite` | Yes | Favourite message (Phase 8 P8-CHAT-2) |
+| POST | `/api/chats/{chat_id}/messages/{message_id}/rewrite` | Yes | Rewrite reply in a style, version kept (Phase 8 P8-CHAT-2) |
+| POST | `/api/chats/{chat_id}/messages/{message_id}/drafts` | Yes | Multiple reply drafts, unsaved until applied (Phase 8 P8-CHAT-2) |
+| POST | `/api/chats/{chat_id}/message-pair` | Yes | Add manual message pair (Phase 8 P8-CHAT-2) |
+| POST | `/api/chats/{chat_id}/background-command` | Yes | Background command to chat, approval tiers (Phase 8 P8-CHAT-2) |
+| GET | `/api/chats/{chat_id}/background-command/{job_id}` | Yes | Background command status (Phase 8 P8-CHAT-2) |
+| POST | `/api/email/accounts/{account_id}/search` | Yes | Email server SEARCH (Phase 8 P8-CHAT-2) |
+| GET | `/api/version` | Yes | Ollama-compatible version (Sangam key required) (Phase 8 P8-CONN-1) |
+| GET | `/api/tags` | Yes | Ollama-compatible model list (Phase 8 P8-CONN-1) |
+| POST | `/api/generate` | Yes | Ollama-compatible generate; /api/chat also served (Phase 8 P8-CONN-1) |
+| POST | `/api/chat` | Yes | Ollama-compatible chat (Phase 8 P8-CONN-1) |
+| GET | `/api/code-agent/depth/panes` | Yes | Browser pane sessions (Phase 8 P8-CODE-2) |
+| POST | `/api/code-agent/depth/panes` | Yes | Open browser pane (throwaway profile) (Phase 8 P8-CODE-2) |
+| POST | `/api/code-agent/depth/panes/{pane_id}/act` | Yes | Record pane action (Phase 8 P8-CODE-2) |
+| POST | `/api/code-agent/depth/batch/plan` | Yes | Batch/headless plan (Phase 8 P8-CODE-2) |
+| GET | `/api/code-agent/depth/machines` | Yes | SSH machine registry (key-path only) (Phase 8 P8-CODE-2) |
+| POST | `/api/code-agent/depth/machines` | Yes | Add SSH machine, passwords refused (Phase 8 P8-CODE-2) |
+| POST | `/api/code-agent/depth/helpers` | Yes | Code-graph/deploy/CI helper shapes (Phase 8 P8-CODE-2) |
+| POST | `/api/eval-suites/{suite_id}/temperature-fit` | Yes | Temperature fitting ECE/Brier/NLL (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/skill-gate` | Yes | Per-skill security+eval CI gate (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/corpus/import` | Yes | External corpus import to unapproved suite (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/visual-benchmark` | Yes | Visual-vs-text retrieval harness (Phase 8 P8-EVAL-2) |
+| GET | `/api/eval-depth/image-templates` | Yes | Image prompt template gallery (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/image-templates/{template_id}/render` | Yes | Render template preview (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/trained-models/train` | Yes | Training request (honest 422, no GPU training) (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/trained-models` | Yes | Register trained model/LoRA (Phase 8 P8-EVAL-2) |
+| GET | `/api/eval-depth/trained-models` | Yes | List trained models (Phase 8 P8-EVAL-2) |
+| PATCH | `/api/eval-depth/trained-models/{model_id}` | Yes | Edit trained model (Phase 8 P8-EVAL-2) |
+| POST | `/api/eval-depth/trained-models/{model_id}/activate` | Yes | Activate/rollback trained model (Phase 8 P8-EVAL-2) |
+| DELETE | `/api/eval-depth/trained-models/{model_id}` | Yes | Delete trained model (Phase 8 P8-EVAL-2) |
+| GET | `/api/eval-depth/serving` | Yes | Trained-model serving view (Phase 8 P8-EVAL-2) |
+| GET | `/api/writing/dictionary` | Yes | Local dictionary/thesaurus lookup (Phase 8 P8-CONN-2) |
+| POST | `/api/writing/wordlist` | Yes | Own wordlist add (Phase 8 P8-CONN-2) |
+| POST | `/api/writing/tag` | Yes | Rule POS tagger (Phase 8 P8-CONN-2) |
+| POST | `/api/knowledge/entities/classify` | Yes | Entity typing (Phase 8 P8-CONN-2) |
+| POST | `/api/research/prediction-report` | Yes | Prediction report scaffold (Phase 8 P8-CONN-2) |
+| POST | `/api/knowledge/seed` | Yes | URL seeder discovery (Phase 8 P8-CONN-2) |
+| GET | `/api/media-history` | Yes | Unified media history (Phase 8 P8-CONN-2) |
+| GET | `/api/artifacts/{artifact_id}/mcp` | Yes | Artifact MCP bindings (Phase 8 P8-CONN-2) |
+| POST | `/api/artifacts/{artifact_id}/mcp/bindings` | Yes | Bind MCP tool to artifact (consent) (Phase 8 P8-CONN-2) |
+| POST | `/api/artifacts/{artifact_id}/mcp/call` | Yes | Artifact MCP call, bound tools only (Phase 8 P8-CONN-2) |
+| POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too (Phase 9 P9-EXIST) |
+| POST | `/api/artifacts/import-sheet` | Yes | Import a CSV/Excel file as an owner-scoped spreadsheet — formulas, formats, widths, all sheets (Phase 10 P10-SHEET) |
+| POST | `/api/artifacts/{artifact_id}/export` | Yes | Export document/sheet/slides locally (PDF/Word/Excel/PowerPoint/HTML/MD/TXT/CSV), unsaved draft too; drag-editor decks export positioned PowerPoint/PDF with speaker notes (Phase 9 P9-EXIST, Phase 10 P10-SLIDES); Word export can mark tracked changes (real w:ins/w:del) against a saved revision (P15-OFFICE) |
+| POST | `/api/connectors/{name}/import` | Yes | Cloud-picker import to Knowledge (Phase 8 P8-CONN-2) |
+| GET | `/api/agents/shared/{token}` | Yes | Shared agent card (sanitised) (Phase 8 P8-AGENT-2) |
+| GET | `/api/agents/skill-graph` | Yes | Skill graph (Phase 8 P8-AGENT-2) |
+| GET | `/api/agents/registry-freshness` | Yes | Local registry freshness (Phase 8 P8-AGENT-2) |
+| POST | `/api/agents/registry-freshness/refresh` | Yes | Reload local registry (Phase 8 P8-AGENT-2) |
+| GET | `/api/agents/model-skills` | Yes | Per-model skill bindings (Phase 8 P8-AGENT-2) |
+| PUT | `/api/agents/model-skills` | Yes | Save per-model skill binding (Phase 8 P8-AGENT-2) |
+| DELETE | `/api/agents/model-skills/{model_id}` | Yes | Delete per-model skill binding (Phase 8 P8-AGENT-2) |
+| POST | `/api/agents/route/dry-run` | Yes | Agent dry-route preview (Phase 8 P8-AGENT-2) |
+| POST | `/api/agents/code-review/two-axis` | Yes | Two-axis code review (Phase 8 P8-AGENT-2) |
+| POST | `/api/agents/{agent_id}/share` | Yes | Share agent by link / revoke (Phase 8 P8-AGENT-2) |
+| GET | `/api/agents/{agent_id}/diary` | Yes | Agent diary (Phase 8 P8-AGENT-2) |
+| POST | `/api/agents/{agent_id}/diary` | Yes | Add diary entry (Phase 8 P8-AGENT-2) |
+| DELETE | `/api/agents/{agent_id}/diary/{entry_id}` | Yes | Delete diary entry (Phase 8 P8-AGENT-2) |
+| GET | `/api/teams/council/lenses` | Yes | Council lens library (Phase 8 P8-AGENT-2) |
+| POST | `/api/teams/council/dry-route` | Yes | Council dry-route preview (Phase 8 P8-AGENT-2) |
 | GET | `/api/chats` | Yes | Search visible titles and messages with `q` and filter by archive, model, group, project, date, tag or cited source URL or ID. Pass `X-Sangam-History-Cursor` as the `before` parameter with the same filters to continue beyond the first 100 chats. |
 | POST | `/api/chats` | Yes | Create a chat owned by the signed-in account |
 | POST | `/api/chats/import` | Yes | Restore up to 50,000 messages from a version 1 Sangam JSON transcript up to 32 MiB into a new private chat with fresh IDs. A transcript whose export provenance says legacy imports ownerless (claimable via the chat claim endpoint); an owned-provenance transcript imports importer-owned and is audited (`chat.import`); an old transcript without provenance imports importer-owned, as before |
@@ -1486,18 +1784,22 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/files` | Yes | Upload a document and optionally link it to a project |
 | GET | `/api/files` | Yes | Search upload metadata with an optional owned project filter. `q` matches the filename OR the extracted file text (Phase 2B batch OPT-7). Paginate by offset or pass both `cursor_created_at` and `cursor_id` from the last row. |
 | GET | `/api/files/{id}/preview` | Yes | Read a bounded extracted-text preview |
+| GET | `/api/files/{file_id}/passage` | Yes | Exact chunk passage for a citation anchor (`chunk_index` or `element_id`) with neighbouring chunks; same visibility gate as preview, other-owner 404, out-of-range anchor honest 404 (Phase 4 P4-G1) |
 | GET | `/api/files/{id}/view` | Yes | Serve a rendered preview inline — PDF and images only (Phase 2B batch OPT-7); other types answer 400, never served inline |
 | GET | `/api/files/{id}/download` | Yes | Download the original bytes of an owned upload |
 | PATCH | `/api/files/{id}` | Yes | Rename an owned upload (Phase 2B batch OPT-7): the extension must stay the same, the disk file is renamed too, a no-op returns the current row; wrong owner or missing row answers 404 |
 | POST | `/api/files/{id}/move` | Yes | Move an owned upload between the caller's own projects (Phase 2B batch OPT-7): `project_id` null unlinks it from all of the caller's projects; a target project owned by another account answers 404 |
 | DELETE | `/api/files/{id}` | Yes | Delete an owned upload and its search chunks. Incomplete cleanup after a deletion commits returns `file_cleanup_pending`. The delete also detaches the deleter's own notebook sources backed by the file: `kind="file"` sources (`ref` is the file id) and, since the Phase 1 follow-up, `kind="url"` sources (`file_id` is the file id); a second account's sources are never touched. |
 | POST | `/api/files/{id}/claim` | Yes | Claim a legacy (ownerless) upload for the signed-in account. Returns the owner and whether the row was legacy. A row already owned by another account returns 404 "Uploaded file not found" — indistinguishable from a missing row (stabilisation batch 7, D-STAB7-4) — and its owner is never changed; the claim is recorded in the audit log (`file.claim`) as well as on the row. After the claim the row is visible, previewable, downloadable (when original bytes exist) and deletable only by the claimer. |
-| GET | `/api/projects` | Yes | List active or archived projects for the signed-in account, or projects shared with them (`?shared=true`, P1 workspace-features, SG-0732) |
+| GET | `/api/projects` | Yes | List active or archived projects for the signed-in account, or projects shared with them (`?shared=true`, P1 workspace-features, SG-0732); `q=` searches name/instructions (P15-CAPABILITY) |
 | POST | `/api/projects` | Yes | Create a project with optional Chat instructions, memory, default model and model-tool setting |
 | POST | `/api/projects/import` | Yes | Restore a version 1 or 2 snapshot into a new project. A conversation whose provenance says legacy, or names another account as owner, imports ownerless (visible to the project owner, never silently re-owned); a legacy v2 UploadedFile source restores ownerless, while a legacy Artifact/Notebook/NotebookSource is dropped with a warning count (`dropped_sources`) and an audit row (`project.import`); snapshots without provenance import importer-owned, as before |
 | GET | `/api/projects/{id}` | Yes | Read project settings and linked sources (owner or member; members see their role, P1 workspace-features, SG-0732) |
 | GET | `/api/projects/{id}/search` | Yes | Search project conversations, files, saved documents, notes and webpages |
 | GET | `/api/projects/{id}/export` | Yes | Download a project transcript and source manifest, optionally with saved source text, memory, source settings and the project plan. Each exported conversation carries ownership provenance (legacy flag + opaque owner id); v2 sources carry a legacy flag (files from the row owner, documents/notes/webpages are owner-filtered so never legacy) |
+| GET | `/api/projects/{id}/pack-preview` | Yes | Preview a "Pack project" export (Phase 3 P3-1, renamed P3-50): per-file token counts (cl100k_base), total tokens, excluded/redacted lists + per-file inclusion (included/excluded + reason) — shown before exporting |
+| GET | `/api/projects/{id}/pack` | Yes | Download a "Pack project" export (Phase 3 P3-1, renamed P3-50): the project's linked files, documents, notes and webpages as one AI-friendly Markdown or XML file, secret-scrubbed; `include`/`ignore` globs, `fail_on_secrets` (default strict), `max_tokens_per_part` (default 100,000) and `part` params; multi-part download without `?part=` is a 409 with the part list |
+| POST | `/api/projects/{project_id}/pack-to-chat` | Yes | Copy a pack to chat (Phase 3 P3-50): creates a chat in the project and appends one user message per part carrying the pack; owner-only, like chat creation; strict 422 creates no chat |
 | PUT | `/api/projects/{id}` | Yes | Update project settings with an optional expected settings revision (editor members may change name/instructions/default_model only, P1 workspace-features, SG-0732) |
 | PUT | `/api/projects/{id}/archive` | Yes | Archive or restore a project and keep its sources |
 | GET | `/api/projects/{id}/members` | Yes | List a project's members (owner + members, P1 workspace-features, SG-0732) |
@@ -1514,6 +1816,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/projects/{id}/plan` | Yes | Create a task or milestone |
 | PUT | `/api/projects/{id}/plan/{item_id}` | Yes | Update a task or milestone with an expected revision |
 | DELETE | `/api/projects/{id}/plan/{item_id}` | Yes | Delete a task or milestone with an expected revision |
+| POST | `/api/projects/{pid}/specs` | Yes | Create a project spec: advance constitution → spec → clarify → plan → tasks, publish each stage as a versioned spec artifact (Phase 3 P3-12) |
+| GET | `/api/projects/{pid}/specs` | Yes | List a project's specs with live chain state (Phase 3 P3-12) |
 | PUT | `/api/projects/{id}/files/{file_id}` | Yes | Add or remove a file reference |
 | PUT | `/api/projects/{id}/documents/{artifact_id}` | Yes | Add or remove a saved document reference |
 | GET | `/api/projects/{id}/note-options` | Yes | Find eligible notebook notes by title or notebook name |
@@ -1522,7 +1826,12 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/projects/{id}/webpages/{source_id}` | Yes | Add or remove a saved webpage reference |
 | POST | `/api/media/upload` | Yes | Upload an image or audio file as an account-owned attachment |
 | GET | `/api/media/{media_id}` | Yes | Serve stored media file, owner-required by default (Phase 5): an owned sidecar serves only to its owner, a legacy (ownerless) sidecar is not served here — it stays reachable through the chat attachment route, which checks the caller can see the referencing message. |
+| DELETE | `/api/media/{media_id}` | Yes | Delete one of the caller's own media files, bytes + sidecar (P16-LEFTOVERS; owner-required — another account's or legacy ownerless media is the same 404 as missing, claim legacy first). Enables real Undo for agent-created media such as edit_photo copies |
 | POST | `/api/media/{media_id}/claim` | Yes | Claim a legacy (ownerless) media sidecar for the signed-in account. Returns the owner and whether the sidecar was legacy. A sidecar already owned by another account returns 404 "Media not found" — indistinguishable from a missing sidecar (stabilisation batch 7, D-STAB7-4) — and its owner is never changed; the claim is recorded in the audit log (`media.claim`) as well as in the sidecar. After the claim the media is servable only by the claimer. A media id with no sidecar returns 404. |
+| GET | `/api/media/{media_id}/export` | Yes | Export one media attachment as a `sangam.media` v1 bundle (bytes + recipe, new id on import) (Phase 3 P3-36) |
+| POST | `/api/media/import` | Yes | Import a `sangam.media` v1 bundle; new id assigned, recipe restored verbatim (Phase 3 P3-36) |
+| POST | `/api/media/{media_id}/rerun` | Yes | Re-execute the stored recipe exactly (same prompt/model/seed/parameters) through the existing generation seam; new artifact linked via `source_media_id`; no recipe → 409, never invented (Phase 3 P3-36) |
+| POST | `/api/media/{media_id}/vary` | Yes | Edit the stored recipe (prompt/seed/parameters) and re-execute it; new artifact linked to the original (Phase 3 P3-36) |
 | POST | `/api/chat-generated-media/{media_id}/claim` | Yes | Claim a legacy chat-generated media blob for the signed-in account. Claimable only when the caller effectively owns every referencing chat (`Chat.owner_id`, else the owning user of its project); a blob referenced by another account's chat, or by chats of different owners, returns 404 "Chat-generated media not found" — indistinguishable from a missing blob (stabilisation batch 7, D-STAB7-4) — and stays legacy, while an unreferenced blob or one referenced only by an ownerless chat returns 409. The claim is recorded in the `chat_generated_media_ownership` table and in the audit log (`generated_media.claim`); the blob bytes are never altered. After the claim the blob's bytes serve only to the claimer. |
 | GET | `/api/user/settings` | Yes | Get all settings (Phase 2) |
 | PUT | `/api/user/settings` | Yes | Update settings |
@@ -1540,7 +1849,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/memory/entities/extract` | Yes | LLM extraction + entity/relation upsert, heuristic fallback without a model (Batch 4); the response names the provider recipient (`recipient`, null on the heuristic fallback) (SG-0139) |
 | POST | `/api/memory/transcripts` | Yes | Store a verbatim transcript message, no cap (Batch 4) |
 | GET | `/api/memory/transcripts` | Yes | List transcripts, newest first (Batch 4) |
-| PUT | `/api/memory/{id}` | Yes | Update the supplied fields of a visible memory |
+| PUT | `/api/memory/{id}` | Yes | Update the supplied fields of a visible memory, including kind and scope (project scope needs an owned project, chat scope a visible chat; P14-CAPABILITY) |
 | POST | `/api/memory/reflect` | Yes | Read-only reflection over visible account memories and entity timelines, with 503 when unavailable |
 | POST | `/api/notebooks` | Yes | Create a notebook (Batch 4) |
 | GET | `/api/notebooks` | Yes | List notebooks (Batch 4) |
@@ -1550,6 +1859,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/notebooks/{id}/sources` | Yes | Add a notebook source (file/url/note/chat) (Batch 4) |
 | GET | `/api/notebooks/{id}/sources` | Yes | List notebook sources (Batch 4) |
 | PUT | `/api/notebooks/{id}/sources/{source_id}/context` | Yes | Set a source context mode (Batch 4) |
+| GET | `/api/notebooks/{id}/transform-library` | Yes | Built-in content-transform library (Summarise, Extract timeline, FAQ, Key claims) (Phase 3 P3-28) |
+| POST | `/api/notebooks/{id}/transform-library/seed` | Yes | Seed the built-in transform library into the notebook (idempotent) (Phase 3 P3-28) |
+| POST | `/api/notebooks/{id}/saved-transforms/{transform_id}/run` | Yes | Run a saved transform on the notebook (transform + note + insights; 503 with no model) (Phase 3 P3-28) |
 | GET | `/api/notebooks/{id}/retrieve` | Yes | Retrieve notebook context honouring context modes (Batch 4) |
 | POST | `/api/notebooks/{id}/notes` | Yes | Add a notebook note (Batch 4) |
 | GET | `/api/notebooks/{id}/notes` | Yes | List notebook notes with outgoing links (Batch 4) |
@@ -1566,11 +1878,26 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/settings/providers/{id}/key/test` | Yes | Test a candidate provider key WITHOUT persisting it (REF-3 / D-REF-19d); a rejected key is never stored |
 | DELETE | `/api/settings/providers/{id}/key` | Yes | Remove the signed-in account's key, or a legacy (ownerless) key (audited `provider_key.delete` when a row is deleted) |
 | GET | `/api/settings/providers/{id}/models/refresh` | Yes | Re-fetch models for one provider using the signed-in account's key (400 when none); when the fetch returns zero models the key is probed (`providers/model_discovery.py::probe_provider_key`, per-shape auth-error code) and a rejected key returns success=false with `key_invalid: true` instead of a silent empty success |
+| POST | `/api/settings/providers/{provider_id}/auto-assign` | Yes | Test the provider key, then assign language/embedding role defaults on success only (Phase 3 P3-28) |
+| GET | `/api/settings/providers/{provider_id}/role-defaults` | Yes | Stored role defaults for one provider (404 when none assigned) (Phase 3 P3-28) |
 | GET | `/api/knowledge/graph` | Yes | Unified knowledge graph (Phase 3) |
+| GET | `/api/knowledge/graph/enrichers` | Yes | Registry of pluggable graph enrichers: small typed actions keyed by node type (file_imports, file_dependents, symbol_callers, symbol_callees, entity_related, entity_web_sources) with declared input/output types (Phase 3 P3-39) |
+| POST | `/api/knowledge/graph/enrich` | Yes | Run one enricher on one graph node; returns only the delta (new nodes/edges, each citing its source) — pure additions, never rewrites or deletes existing graph content; per-enricher failure → 200 with empty delta + `errors` (Phase 3 P3-39) |
+| GET | `/api/knowledge/graph/mind-map` | Yes | Mind-map view of a Knowledge collection: explorable concept graph (entities/topics + relationships) from the existing graph store, read-only (Phase 3 P3-62) |
+| GET | `/api/learnings` | Yes | List learnings (recorded decisions, gotchas, ruled-out approaches) with scope filters (Phase 3 P3-15) |
+| POST | `/api/learnings` | Yes | Save a learning as a file-backed Markdown record; defense scan refuses credentials (Phase 3 P3-15) |
+| GET | `/api/learnings/{learning_id}` | Yes | One learning with its overrides (Phase 3 P3-15) |
+| POST | `/api/learnings/{learning_id}/supersede` | Yes | Supersede a learning (derived, never rewrites the file) (Phase 3 P3-15) |
+| GET | `/api/learnings/context` | Yes | Learnings injected into the next run's context, scoped per-user / per-project / per-team (Phase 3 P3-15) |
+| POST | `/api/learnings/check` | Yes | Decision check: does a change contradict a recorded learning (deterministic glob/symbol + keyword match, no LLM in the gate) (Phase 3 P3-15) |
+| GET | `/api/learnings/overrides` | Yes | List recorded decision-check overrides (Phase 3 P3-15) |
+| POST | `/api/learnings/overrides` | Yes | Record an explicit override for one run (Phase 3 P3-15) |
 | GET | `/api/knowledge/search` | Yes | Search visible saved memories, document filenames and conversation text |
 | GET | `/api/knowledge/memory/{memory_id}` | Yes | Preview a saved memory visible to the current account |
 | GET | `/api/knowledge/retrieve` | Yes | Hybrid retrieval over documents (Phase 2) |
+| GET | `/api/knowledge/documents/{file_id}/structure` | Yes | Parsed document structure: sections + elements with `belongs_to` chains, table interpretations, LaTeX equations, image nodes with caption status (Phase 3 P3-25) |
 | POST | `/api/knowledge/ingest-url` | Yes | Ingest a public page as a document (Phase 2) |
+| POST | `/api/knowledge/extract` | Yes | Read one public page or document as clean structured content (title, Markdown, headings with anchors, classified links, images, spreadsheet-ready tables with CSV/records, structured lists, code blocks, JSON-LD/OpenGraph metadata, discovered feeds; feed/PDF/CSV/JSON URLs return entries/page text/tables/data); `save:true` stores it owner-scoped in Knowledge (P17-EXTRACT, deepened P18-EXTRACT) |
 | POST | `/api/workflows` | Yes | Create a DAG workflow (Phase 3) |
 | POST | `/api/workflows/preview` | Yes | Validate a draft workflow and list nodes in execution order |
 | GET | `/api/workflows` | Yes | List workflows (Phase 3) |
@@ -1590,10 +1917,25 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/permissions/tools` | Yes | Full permission matrix (tier per tool) + the account's stored choices (SG-0638/0639) |
 | PUT | `/api/permissions/tools/{tool}` | Yes | Set one stored per-tool choice (`ask` / `allow_always` / `deny_always`) (SG-0639) |
 | POST | `/api/workflows/{id}/runs/{run_id}/replay` | Yes | Replay a run with the same input (Phase 3) |
+| GET | `/api/workflows/{workflow_id}/app` | Yes | App Mode form definition for a workflow — inputs as a fillable form (Phase F P3-76) |
+| POST | `/api/workflows/{workflow_id}/app/run` | Yes | Run a workflow from its App Mode form (202) (Phase F P3-76) |
+| POST | `/api/workflows/{workflow_id}/runs/{run_id}/rerun-changed` | Yes | Partial re-execution: re-run only nodes whose fingerprint changed since the given run (202) (Phase F P3-76) |
+| POST | `/api/workflows/{workflow_id}/runs/{run_id}/rerun-from-step` | Yes | Re-run one step and everything downstream; succeeded upstream steps reused from checkpoint (202) (Phase 10 P10-AUTO) |
 | POST | `/api/workflows/{id}/webhook` | Yes | Webhook trigger, token-authenticated (Phase 3) |
+| GET | `/api/mcp-catalogue` | Yes | Local curated tool-server catalogue (no remote registry) (Phase 8 P8-BIG-1) |
+| GET | `/api/mcp-servers` | Yes | List caller's tool servers; secrets never returned (Phase 8 P8-BIG-1) |
+| POST | `/api/mcp-servers/from-catalogue` | Yes | Add catalogue tool server disabled pending exact-command approval (Phase 8 P8-BIG-1) |
+| POST | `/api/mcp-servers` | Yes | Add custom tool server disabled pending approval (Phase 8 P8-BIG-1) |
+| PUT | `/api/mcp-servers/{server_id}` | Yes | Edit tool server; command/URL change disables and disconnects (Phase 8 P8-BIG-1) |
+| POST | `/api/mcp-servers/{server_id}/enable` | Yes | Approve exact hash-pinned command/URL and enable/connect (Phase 8 P8-BIG-1) |
+| POST | `/api/mcp-servers/{server_id}/disable` | Yes | Disable and disconnect tool server (Phase 8 P8-BIG-1) |
+| DELETE | `/api/mcp-servers/{server_id}` | Yes | Delete tool server (Phase 8 P8-BIG-1) |
 | POST | `/api/media-jobs` | Yes | Create a media worker job, runs in background (Phase 4); the job result records the engine recipient (`recipient`, per-stage `recipient` + top-level `recipients` for pipelines) on every terminal path (SG-0139); video kinds (P1 vision cluster, SG-0696/0697): `video_frames` (ffprobe probe + timestamped frame inventory, frames saved as image media attachments) and `video_summary` (frames + audio-track transcript via staged STT + deterministic extractive summary; frames are merged into the result before transcription, so a no-engine failure still preserves them) |
 | GET | `/api/media-jobs` | Yes | List media jobs (Phase 4) |
+| GET | `/api/media-edit/capabilities` | Yes | Local no-AI video/audio editing availability + operation catalogue (P16-CAPABILITY): system ffmpeg/ffprobe presence and version, plain unavailable note when missing; `local_edit` media-job kind runs trim/join/GIF/extract/mute/speed/shrink/poster (video) and trim/join/clean/even-volume/cut-silence/speed/volume-fade (audio) on this computer — no engine recipient is recorded, options are whitelisted/bounded, MOV/MKV/FLAC uploads accepted |
 | GET | `/api/media-jobs/{id}` | Yes | Poll one media job (Phase 4) |
+| GET | `/api/motion/engines` | Yes | Motion explainer engine status: which render engine is available (Manim CE via `SANGAM_MOTION_ENGINE_PYTHON`, manimgx unavailable here, fake engine never API-selectable) + honest unavailability reason (Phase 3 P3-41) |
+| GET | `/api/motion/templates` | Yes | Motion explainer scene templates (Fourier, Projectile) with declared steps + timestamps (Phase 3 P3-41) |
 | POST | `/api/media-jobs/{id}/approve` | Yes | Resume a checkpoint-paused pipeline job; revision cap enforced (Batch 11) |
 | POST | `/api/media-jobs/{id}/cancel` | Yes | Request cooperative cancel of a media job; stops after the current stage/span, keeps partial results, status `cancelled` (P1 resilience, SG-0429) |
 | POST | `/api/media-jobs/{id}/retry` | Yes | Start a fresh attempt of a failed or cancelled media job as a new job with the same kind+input; the original row stays as the record, other statuses are 409, wrong owner is 404 (P1 continue-retry, SG-0379) |
@@ -1619,6 +1961,16 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/diagrams/validate` | Yes | Typed-IR validation: architecture/erd/sequence/workflow/timeline (Batch 11); Batch 12 adds architecture `unpinned-measured` parity, `self-loop`, duplicate message/transition ids, typed-id format, `bad-evidence-ref` shape |
 | POST | `/api/diagrams/verify` | Yes | Layout verifier: 4px grid, single accent, budgets, overlap (Batch 11); Batch 12 adds measured overlap (WxH px + suggested move), `clipped` (canvas bounds, default 800×600), `low-contrast` (WCAG ≥ 3.0), `canvas`/`background` params |
 | POST | `/api/diagrams/export` | Yes | Standalone HTML+SVG diagram export (Batch 11) |
+| GET | `/api/diagrams/types` | Yes | Renderable diagram-type catalogue — exactly the 5 types the IR renders (architecture, sequence, erd, workflow, timeline) with template ids (Phase 3 P3-10) |
+| POST | `/api/diagrams/import-ir` | Yes | Import Mermaid (flowchart/sequence), PlantUML (class/sequence), draw.io XML or Excalidraw JSON into the typed diagram IR — line-numbered fatal errors, `verify_layout` on every import, nothing imported silently (Phase 3 P3-10) |
+| POST | `/api/diagrams/export-svg` | Yes | Standalone SVG diagram export — no external refs, no `url()`, tokens resolved to concrete values (Phase 3 P3-10) |
+| POST | `/api/diagrams/export-png` | Yes | Standalone 2x PNG diagram export via Pillow (Phase 3 P3-10) |
+| POST | `/api/diagrams/story` | Yes | Diagram story (Phase D P3-70): dependency-first steps over architecture IR (cycle breaks recorded), narration, markdown, Manim scene code + storyboard passing the motion pipeline validators; honest 1920x1080 engine-required video block, no fake video |
+| POST | `/api/posters/export-svg` | Yes | Standalone SVG poster export — design JSON in, images embedded as data URIs, no external refs (Phase 10 P10-DESIGN) |
+| POST | `/api/posters/export-png` | Yes | PNG/JPG poster export at 1x/2x/3x via Pillow in the vendored fonts, from the same design JSON (`format: "jpg"` flattens transparency onto paper white; Phase 10 P10-DESIGN, Phase 11 P11-DESIGN) |
+| GET | `/api/figures/examples` | Yes | List built-in example figures (Phase 3 P3-23) |
+| GET | `/api/figures/examples/{slug}` | Yes | One built-in example figure (Phase 3 P3-23) |
+| POST | `/api/figures/validate` | Yes | Audit a figure model — intersections, readout/model agreement, label fit; returns the report (Phase 3 P3-23) |
 | POST | `/api/design-systems` | Yes | Create a design-system contract (tokens + evidence + version) (Batch 11) |
 | GET | `/api/design-systems` | Yes | List design-system contracts (Batch 11) |
 | POST | `/api/design-systems/{id}/critique` | Yes | Measured prototype critique: contrast, hairline, shadow, type (Batch 11) |
@@ -1626,6 +1978,14 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/media/graph/validate` | Yes | Node-graph validation: typed sockets, cycles, fixed registry (Batch 11) |
 | POST | `/api/media/graph/run` | Yes | Node-graph execution using existing engines, with account-owned image outputs |
 | POST | `/api/media/overlay` | Yes | Non-destructive SVG annotation overlay render (Batch 11) |
+| GET | `/api/images/{id}/grid` | Yes | Coordinate-grid spec for an image (grid_token binds media + dimensions) (Phase 3 P3-24) |
+| GET | `/api/images/{id}/grid.png` | Yes | The image with its coordinate grid rendered on it, for vision-model input (Phase 3 P3-24) |
+| GET | `/api/images/{id}/overlays` | Yes | Saved overlay strokes for an image (Phase 3 P3-24) |
+| POST | `/api/images/{id}/overlays` | Yes | Save overlay strokes for an image (validated; out-of-bounds / grid-ungrounded strokes rejected) (Phase 3 P3-24) |
+| POST | `/api/images/{id}/overlays/render` | Yes | Re-render an image + overlay as a standalone annotated SVG (Phase 3 P3-24) |
+| POST | `/api/images/{id}/overlays/sessions` | Yes | Start a stepwise overlay session (one stroke per turn, max 20) (Phase 3 P3-24) |
+| GET | `/api/images/{id}/overlays/sessions/{sid}` | Yes | One stepwise overlay session (Phase 3 P3-24) |
+| POST | `/api/images/{id}/overlays/sessions/{sid}/turn` | Yes | Add exactly one stroke to a stepwise overlay session (Phase 3 P3-24) |
 | POST | `/api/media/storyboard` | Yes | Scene plan -> still-image prompts; no video rendered (Batch 11) |
 | POST | `/api/image/mask` | Yes | PNG mask in/out with edge feathering; server never invents a mask (Batch 11) |
 | GET | `/api/connectors` | Yes | List OAuth connectors + status for the signed-in account (Phase 5); per-connector source/capabilities/permissions/granted permissions/backend (connector programme) |
@@ -1656,6 +2016,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/security/runs/{run_id}/browser/pause` | Yes | SG-0655 pause for an in-flight browser run (2026-12-06, D-BR2-4), owner-checked only: 200 {pause_requested: true} while a run is in flight (idempotent), 409 when none is in flight; stop after the current action, partial results kept, remaining actions held in the in-process paused session, profile cleanup skipped so resume continues in the same profile dir |
 | POST | `/api/security/runs/{run_id}/browser/resume` | Yes | SG-0655 resume (or abandon) a paused browser run (2026-12-06, D-BR2-4), owner-checked only: 409 when no paused session; runs the remaining actions in the same profile dir, optional body actions validated and appended after the remaining plan (bounded steering at a pause boundary); a combined list with a consequential action needs a matching review_id; {"abandon": true} drops the session + cleans the profile; a second pause stores a fresh session |
 | GET | `/api/security/runs/{run_id}/browser/barrier` | Yes | SG-0656 latest access barrier for a run (2026-12-06, D-BR2-5), owner-checked only: structured {kind, url, detected_at} from the latest browser.barrier_detected audit row (poc_reference JSON, summary fallback for older rows); {barrier: null} when none; durable via the audit row |
+| GET | `/api/security/runs/{run_id}/browser/judge` | Yes | Latest post-run browser judge verdict for a run (Phase 3 P3-17), owner-checked only: structured verdict from the latest `browser.judged` audit row (poc_reference JSON); {judge: null} when no browser invocation has been judged yet; unavailable verdicts (no model configured / unparseable model reply) report available: false with success null, never an invented verdict |
 | GET | `/api/security/runs/{run_id}/downloads` | Yes | List files saved by SG-0652 downloads for the run, owner-checked only (filename + size, no server paths) |
 | GET | `/api/security/runs/{run_id}/downloads/{filename}` | Yes | Serve one saved download to the run owner only, as octet-stream with no-store + nosniff |
 | GET | `/api/security/runs/{run_id}/browser/live` | Yes | SG-0654 snapshot live view: in-flight flag + mode + started_at, per-action `progress` from the driver's progress file while running (2026-12-05), plus on-disk PNG screenshots (filename + size + mtime + serve URL), owner-checked only, never extracted/typed text; while in flight also `cancel_requested` and `pause_requested` (SG-0655, 2026-12-06); a paused run reports `browser_paused` + `browser_paused_remaining` (D-BR2-4) |
@@ -1678,27 +2039,124 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/agents/{id}/knowledge-sources` | Yes | List a custom agent's attached knowledge sources (P1 workspace-features, SG-0720) |
 | POST | `/api/agents/{id}/knowledge-sources` | Yes | Attach a caller-owned file, project, or notebook to a custom agent (P1 workspace-features, SG-0720); idempotent re-attach returns the existing row |
 | DELETE | `/api/agents/{id}/knowledge-sources/{source_id}` | Yes | Detach a knowledge source from a custom agent (P1 workspace-features, SG-0720) |
+| POST | `/api/agents/{id}/delegate` | Yes | Delegate a task to a saved agent in the background (202; same loop/budgets/approvals, notification on finish) (Phase 8 P8-BIG-1) |
+| GET | `/api/delegated-runs` | Yes | List delegated background agent runs for the caller (Phase 8 P8-BIG-1) |
+| GET | `/api/agent-templates` | Yes | List curated agent templates, optionally filtered by division (Phase 3 P3-13) |
+| GET | `/api/agent-templates/{slug}` | Yes | One agent template with its composed system prompt (Phase 3 P3-13) |
+| POST | `/api/agent-templates/{slug}/instantiate` | Yes | Create a custom agent from a template; idempotent by agent name (Phase 3 P3-13) |
+| GET | `/api/team-templates` | Yes | List ready-made team templates (Phase 3 P3-13) |
+| GET | `/api/team-templates/{slug}` | Yes | One team template with its member template slugs (Phase 3 P3-13) |
+| POST | `/api/team-templates/{slug}/instantiate` | Yes | Create one custom agent per member template; skips members already owned (Phase 3 P3-13) |
 | GET | `/api/teams` | Yes | List agent teams |
 | POST | `/api/teams/run` | Yes | Run team (fan-out/fan-in) |
 | POST | `/api/teams/run/stream` | Yes | Stream team run (SSE per specialist, Phase 6.4a) |
 | POST | `/api/teams/retry-agent` | Yes | Retry single specialist |
 | POST | `/api/teams/stop-agent` | Yes | Stop one specialist in the caller's active team run |
+| POST | `/api/teams/export` | Yes | Export the caller's agents as a portable JSON roster (Phase 3 P3-13) |
+| POST | `/api/teams/import/dry-run` | Yes | Preview a roster import: would-create / already-exists / unknown + preview token; writes nothing (Phase 3 P3-13) |
+| POST | `/api/teams/import` | Yes | Import a roster; requires the dry-run preview token for exactly that roster, refuses unknown entries (Phase 3 P3-13) |
+| POST | `/api/teams/{team_id}/mailbox/messages` | Yes | Send an inter-agent message to a team member's inbox (owner-scoped; optional run link; synchronous delivery) (Phase 3 P3-31) |
+| GET | `/api/teams/{team_id}/mailbox/inbox` | Yes | List the caller's inbox for one agent in a team, unread first (Phase 3 P3-31) |
+| GET | `/api/teams/{team_id}/mailbox/outbox` | Yes | List the caller's outbox for one agent in a team (Phase 3 P3-31) |
+| POST | `/api/teams/{team_id}/mailbox/messages/{message_id}/read` | Yes | Mark one mailbox message read (Phase 3 P3-31) |
+| GET | `/api/teams/{team_id}/board` | Yes | Kanban board for a team: todo / doing / blocked / done cards with owners (Phase 3 P3-31) |
+| POST | `/api/teams/{team_id}/board/tasks` | Yes | Add a kanban card (team task, optionally run-linked) (Phase 3 P3-31) |
+| POST | `/api/teams/{team_id}/board/tasks/{task_id}/move` | Yes | Move a kanban card; refused with a reason when the move cannot hold (done on a running linked run, finished run back to doing, blocked straight to done) (Phase 3 P3-31) |
+| GET | `/api/teams/{team_id}/monitor` | Yes | Live per-agent monitor for a team: state, tokens, context %, model (Phase 3 P3-31) |
+| POST | `/api/teams/{team_id}/monitor/{agent_id}/switch-model` | Yes | Switch one team agent's model (catalog-validated, persisted per-agent override) (Phase 3 P3-31) |
+| POST | `/api/teams/{team_id}/monitor/{agent_id}/restart` | Yes | Restart one team agent as a new run through the existing team specialist seam (Phase 3 P3-31) |
 | GET | `/api/runs` | Yes | Agent run history |
 | POST | `/api/runs` | Yes | Record a completed agent run |
 | GET | `/api/runs/live` | Yes | Current account run records with an active-only filter for Activity |
 | GET | `/api/runs/{run_id}` | Yes | Run detail with steps |
+| POST | `/api/runs/{run_id}/cancel` | Yes | Cancel a running agent run (Phase 3 P3-3) |
+| POST | `/api/runs/{run_id}/resume` | Yes | Resume an interrupted or failed run as a new linked run; the old run keeps its checkpointed steps (Phase 3 P3-3) |
+| POST | `/api/runs/{run_id}/review` | Yes | Fresh-context review of a finished run (Phase 3 P3-37): a NEW reviewer run sees only the run's task + the files it changed + build output, never the build conversation; verdict (approve / approve_with_fixes / block / unknown — unknown never blocks) is appended as a `kind="review"` step and surfaced via `review_verdict` |
+| POST | `/api/runs/{run_id}/remember` | Yes | Remember step for a finished run (Phase 3 P3-37): deterministic, quote-backed lesson extraction (`Learning:` lines + recovered `error` steps) into the P3-15 learnings-as-files store with `source: run:<id>`, deduped by source run; disabled stores nothing |
+| POST | `/api/runs/{run_id}/verify` | Yes | Independent post-run verification (Phase 3 P3-43): scans the run's diff for deleted/skipped tests, silenced lint rules and weakened gates (every finding names rule/file/line/evidence) + GitHub combined-status CI check where reachable (unreachable CI is `unknown` and never blocks; a reachable CI failure forces FAIL); verdict recorded as a `kind="verification"` step, surfaced via `verification_verdict`; 422 when no diff exists — no vacuous verdict ever recorded; the scanner never reads the run's answer/done content, so the verdict is independent of the run's claims |
+| POST | `/api/runs/{run_id}/restore` | Yes | Restore a finished run to before it ran (Phase 4 P4-E1): scope code \| conversation \| both; code restores pre-run file bytes from the run-file snapshots (modified → pre-run bytes, created → deleted, deleted → recreated, over-cap skipped with reason, outside-workspace refused; shell edits are not snapshotted and the response says so), conversation rewinds via the P3-59 checkpoint; terminal runs only, owner-scoped, outcome recorded as a `restore` step |
+| POST | `/api/selfbuild/corrections` | Yes | Record a user correction for the self-build rule (Phase 3 P3-43): same correction twice (exact normalised-text match) proposes exactly one trial helper; nothing is created until Apply |
+| GET | `/api/selfbuild/helpers` | Yes | List the caller's self-build helpers, trial first (Phase 3 P3-43) |
+| POST | `/api/selfbuild/helpers/{helper_id}/apply` | Yes | Apply a trial helper — memory note → learning, saved prompt → `SavedPrompt` row, routine → disabled `RunTrigger` (`enabled=False`); no code path applies a helper without this endpoint (Phase 3 P3-43) |
+| POST | `/api/selfbuild/helpers/{helper_id}/undo` | Yes | Undo an applied helper (learning superseded with a neutral title, rows deleted); idempotent (Phase 3 P3-43) |
+| GET | `/api/presets` | Yes | List the declarative setup presets (Researcher / Coder / Writer) with the full change list per preset (Phase 3 P3-45) |
+| POST | `/api/presets/{name}/preview` | Yes | Dry-run a preset: real diff of what would change against live state (Phase 3 P3-45) |
+| POST | `/api/presets/{name}/apply` | Yes | Apply a preset as one reversible action (tools, default prompt, agent defaults, settings); idempotent; records a full prior-value snapshot in a per-user `setup_presets.json` store (Phase 3 P3-45) |
+| POST | `/api/presets/{name}/undo` | Yes | Undo an applied preset — restores the snapshot exactly; idempotent; user-edited prompt/agent rows are kept and reported as `retained_modified` (Phase 3 P3-45) |
+| GET | `/api/runs/{run_id}/tool-journal` | Yes | Tool-call journal for a run — exactly-once execution record (Phase 3 P3-3) |
+| GET | `/api/runs/{run_id}/board` | Yes | Live run board derived from the run's recorded steps — lifecycle or loop shape, stage cards with provider/cost/quality, waiting gate, replay timeline (Phase 3 P3-11) |
+| POST | `/api/runs/estimate` | Yes | Pre-run cost estimate + scored provider decision log from the real routing scores; unknown price/latency stays null, never invented (Phase 3 P3-11) |
+| POST | `/api/crew/decompose` | Yes | Decompose a task into sub-tasks for a crew run (Phase 3 P3-16) |
+| POST | `/api/crew/runs` | Yes | Start a crew run: coordinator + one worker run per sub-task, each in its own git worktree (Phase 3 P3-16) |
+| GET | `/api/crew/runs` | Yes | List crew runs (Phase 3 P3-16) |
+| GET | `/api/crew/runs/{crew_id}` | Yes | Crew run detail with per-worker status + merged synthesis (Phase 3 P3-16) |
+| GET | `/api/crew/runs/{crew_id}/workers/{worker_id}/diff` | Yes | One worker's diff (tracked + untracked, capped) (Phase 3 P3-16) |
+| POST | `/api/crew/runs/{crew_id}/review-notes` | Yes | Line-anchored review note on a worker diff, fed back into the agent loop (Phase 3 P3-16) |
+| POST | `/api/crew/runs/{crew_id}/cancel` | Yes | Cancel a crew run (Phase 3 P3-16) |
+| GET | `/api/crew/runs/{crew_id}/monitor` | Yes | Live per-worker monitor for a crew run, read off each worker's real `AgentRun` row (Phase 3 P3-31) |
+| POST | `/api/crew/runs/{crew_id}/monitor/{worker_id}/restart` | Yes | Restart one crew worker with notes through the existing crew rerun seam (Phase 3 P3-31) |
+| GET | `/api/redteam/probes` | Yes | List red-team guardrail probes by category — metadata only, no probe text and no canary value (Phase 3 P3-5) |
+| POST | `/api/redteam/run` | Yes | Run the red-team probe corpus against Sangam's guardrail + mock provider; returns the score report (Phase 3 P3-5) |
+| POST | `/api/writing/purge-invisible` | Yes | Strip invisible format characters from pasted text; returns cleaned text + removed count (Phase 3 P3-6) |
+| POST | `/api/writing/citation` | Yes | Generate a BibTeX citation from title/author/year/venue metadata (Phase 3 P3-6) |
+| POST | `/api/writing/rewrite` | Yes | Rewrite text in a tone preset via the configured provider (Phase 3 P3-6) |
+| POST | `/api/writing/rewrite-comments` | Yes | Rewrite code comments/docstrings only in a chosen persona; refuses with 422 if non-comment code changes (Phase 3 P3-6) |
+| POST | `/api/writing/polish` | Yes | Writing polish check (Phase 3 P3-20): offline grammar check over a draft; returns suggestions with spans + replacements (fix/review), engine + not_checked honesty fields; stateless, opt-in, English only |
+| POST | `/api/writing/polish/apply` | Yes | Apply accepted writing-polish suggestions to text; span-verified (mismatches skipped with a reason) (Phase 3 P3-20) |
+| POST | `/api/security-review/scan` | Yes | Scan pasted code for hardcoded secrets, injection sinks, unsafe deserialization and path traversal; findings carry severity + redacted evidence (Phase 3 P3-7) |
+| GET | `/api/security-review/routing-benchmark` | Yes | Run the skill-router regression benchmark; returns pass/fail counts (Phase 3 P3-7) |
+| POST | `/api/security-review/poc-run` | Yes | PoC-validated security review, recon → exploit → validate → report; only validated findings reported, with CVSS + OWASP + fix patch (Phase 3 P3-14) |
+| GET | `/api/security-review/taxonomy` | Yes | OWASP vulnerability taxonomy checklist, automated vs checklist-only (Phase 3 P3-14) |
+| POST | `/api/run-budgets` | Yes | Create a run budget: per-agent / per-project / global token and spend caps with hard stops (Phase 3 P3-3) |
+| GET | `/api/run-budgets` | Yes | List run budgets with their spend ledgers (Phase 3 P3-3) |
+| GET | `/api/run-budgets/{budget_id}` | Yes | Get one run budget (Phase 3 P3-3) |
+| PUT | `/api/run-budgets/{budget_id}` | Yes | Update a run budget (Phase 3 P3-3) |
+| DELETE | `/api/run-budgets/{budget_id}` | Yes | Delete a run budget (Phase 3 P3-3) |
+| POST | `/api/run-budgets/{budget_id}/reset` | Yes | Reset a budget's spend ledger to zero (Phase 3 P3-3) |
+| POST | `/api/run-triggers` | Yes | Create a scheduled (cron) or webhook trigger; the webhook token is shown once at creation (Phase 3 P3-3) |
+| GET | `/api/run-triggers` | Yes | List run triggers with enabled state and last/next fire (Phase 3 P3-3) |
+| GET | `/api/run-triggers/{trigger_id}` | Yes | Get one run trigger (Phase 3 P3-3) |
+| PUT | `/api/run-triggers/{trigger_id}` | Yes | Update a run trigger (Phase 3 P3-3) |
+| DELETE | `/api/run-triggers/{trigger_id}` | Yes | Delete a run trigger (Phase 3 P3-3) |
+| POST | `/api/run-triggers/{trigger_id}/fire` | Yes | Fire a trigger now (manual fire; never advances the cron schedule) (Phase 3 P3-3) |
+| POST | `/api/run-triggers/{trigger_id}/webhook` | Yes | Webhook fire for a trigger, token-authenticated (Phase 3 P3-3) |
+| GET | `/api/approvals/pending` | Yes | List pending permission approvals — the durable "Needs you" inbox (Phase 3 P3-3) |
+| POST | `/api/approvals/{approval_id}/decide` | Yes | Allow or deny a pending approval; a second decision is refused (Phase 3 P3-3) |
+| GET | `/api/approvals/strip` | Yes | Approval strip feed (Phase F P3-72): pending approvals + parked questions for the always-visible strip under the tab strip, polled on the live-runs interval |
+| POST | `/api/approvals/{approval_id}/always` | Yes | Approve + store a per-tool always-allow rule (Phase F P3-72); stage gates and questions are refused 422 — a gate is never blanket-approved; revoke via `PUT /permissions/tools` |
+| POST | `/api/approvals/questions` | Yes | Park up to 4 validated multi-choice questions on an owned run for inline answering (Phase F P3-72) |
+| POST | `/api/approvals/{approval_id}/answer` | Yes | Answer parked questions inline, exactly once; answers resume the waiting run via the edited-instruction channel (Phase F P3-72) |
+| GET | `/api/repo-agent-templates` | Yes | Nine ready-made repo-agent templates (Phase F P3-72): Night Shift, PR Reviewer, CI Fixer, Issue Triage, Deps & Security, Ship Log, Release Prep, Memory Gardener, Prod Watch — output waits for your click |
+| POST | `/api/repo-agent-templates/{slug}/instantiate` | Yes | Instantiate a repo-agent template with the always-ask policy that enforces output-waits-for-click (Phase F P3-72) |
+| GET | `/api/routine-templates` | Yes | Routine templates (Phase F P3-72): PR Triage and Weekly Recap Monday routines, created disabled |
+| POST | `/api/routine-templates/{slug}/instantiate` | Yes | Instantiate a routine template, disabled until the user enables it (Phase F P3-72) |
+| GET | `/api/insights/repeated-tasks` | Yes | Repeated-task miner (Phase F P3-72): deterministic clustering over own user messages + run titles, proposals only, never auto-create |
+| GET | `/api/insights/memory-effectiveness` | Yes | Memory-effectiveness ranking (Phase F P3-72): access count / recency / importance with the basis disclosed |
+| GET | `/api/insights/weekly-recap` | Yes | Weekly recap (Phase F P3-72): read-only 7-day aggregation over run/step logs; longest run by step count, labelled |
+| GET | `/api/teams/pipeline/{run_id}/lead-report` | Yes | Team lead report (Phase F P3-72): one consolidated report per team run — pipeline, verdicts, findings, unmet goals |
+| POST | `/api/voice/dictation-stats` | Yes | On-device dictation stats (Phase F P3-72): words, WPM, streak — counted locally, never sent anywhere |
+| GET | `/api/plan-usage` | Yes | Plan-usage pill feed (Phase F P3-72): provider plan limits where known; honest unknown renders nothing, never an invented number |
+| POST | `/api/evidence/validate` | Yes | Evidence-contract gate for agent answers (Phase F P3-73): typed record claim/basis/confidence (observed\|derived\|inferred)/authority/limitations/unknowns — uncited observed/derived claim refused, limitations always required, inferred requires unknowns |
+| POST | `/api/evidence/verification-template` | Yes | Showcase-verification template (Phase F P3-73): "verified" requires the original, the method, and a check count of at least 1, else refused |
+| GET | `/api/library/tool-catalog` | Yes | Generated tool catalog (Phase F P3-73): generated on-read from the live registry + result schemas + prompts + contracts with a content fingerprint; rendered searchable in Library Reference |
+| GET | `/api/library/practice-fixtures` | Yes | Recorded-session practice fixtures (Phase F P3-73): verified browser recordings as reproducible fixtures via the replay cassette, zero model calls; unverified refused |
 | GET | `/api/artifacts` | Yes | List artifacts with optional type, title and current-content filters |
 | POST | `/api/artifacts` | Yes | Create artifact |
 | GET | `/api/artifacts/{id}` | Yes | Get artifact |
 | PUT | `/api/artifacts/{id}` | Yes | Update artifact (new version) |
+| POST | `/api/artifacts/{id}/duplicate` | Yes | Save-as-new copy of the latest version as its own version 1; type/language kept, history/manifest/share links do not carry over; owner-scoped 404 (P14-CAPABILITY — a saved diagram is an artifact, no separate diagram entity) |
 | DELETE | `/api/artifacts/{id}` | Yes | Delete artifact |
 | GET | `/api/artifacts/{id}/versions` | Yes | Version history |
 | GET | `/api/artifacts/{id}/diff` | Yes | Compare source from two saved revisions of the same artifact |
+| GET | `/api/artifacts/{id}/changes` | Yes | Review changes between two saved document versions: readable added/removed/changed hunks with word segments (P15-OFFICE track-changes-lite; documents/specs only, owner-scoped 404) |
+| POST | `/api/artifacts/{id}/changes/apply` | Yes | Apply keep/undo decisions per change, returning reviewed text as a draft only — nothing saved, history never rewritten (P15-OFFICE) |
 | POST | `/api/artifacts/{id}/signed-url` | Yes | Create a 15-minute download link, optionally pinned to the saved revision |
 | GET | `/api/artifacts/download` | No | Download an artifact revision with a valid signed token |
 | POST | `/api/artifacts/retention/prune` | Yes | Delete stale artifacts, explicit only (Phase 1) |
 | POST | `/api/artifacts/from-data` | Yes | Structured visualization: rows in, chart artifact out (bar/line only) (SG-0338) |
 | POST | `/api/artifacts/{id}/regenerate` | Yes | Deterministic regeneration across all 7 artifact types (new version; 409 on stale expected_version; 404 for another account) (SG-0345) |
+| POST | `/api/artifacts/{id}/render-check` | Yes | Run the P3-53 render checker over an HTML artifact server-side (one headless-Chromium session across widths/rounds, `backend/render_snapshot.js` ported verbatim from the P3-53 probe) and return the per-width/per-rule report + `done`/`verdict`/`rounds`/`failing_rules`/`reason`; owner-only (404 for another account), 422 for non-HTML, 503 when no Chromium is available; the latest verdict is stored on the locked `json_store` (`history/artifact_render_check.json`) and surfaced on `GET /artifacts/{id}` only when it matches the current version; delete removes the record (Phase 3 P3-55 — closes the P3-53 open follow-up) |
+| POST | `/api/artifacts/{artifact_id}/reproduce` | Yes | Re-run an artifact's recorded reproduce manifest (prompt/model/seed/params/source version + deterministic rebuild inputs) via `regenerate_content` (read-only, no new version); reports `match` only on a byte-identical rebuild, otherwise `differs` with reason + diff summary; model-only recipes report `differs` ("needs a live provider"), never a match; no manifest → 422 (Phase 3 P3-48) |
 | POST | `/api/artifacts/import-external` | Yes | Import an external binary artifact: http(s) only, SSRF guard, ≤ 5 MB, allowlisted content types; stored as an owner-scoped upload (SG-0376) |
 | POST | `/api/spec/build` | Yes | Build spec from prompt (Phase 4) |
 | POST | `/api/spec/to-task` | Yes | Convert spec to task |
@@ -1710,6 +2168,13 @@ WEB_SEARCH_MAX_RESULTS=5
 | DELETE | `/api/automations/{id}` | Yes | Delete automation |
 | POST | `/api/automations/{id}/run` | Yes | Run now; the result names the provider recipient (`recipient`, or `recipient: null` + `recipient_note` when the action makes no provider call) and the run is recorded in the notification inbox + audit log (SG-0139/SG-0647) |
 | GET | `/api/automations/{id}/briefings` | Yes | List delivered briefings for a briefing automation (P1 workspace-features, SG-0724) |
+| POST | `/api/automation-integrations` | Yes | Create result-posting integration: Slack / GitHub / webhook-out; secret stored Fernet-encrypted, never returned (Phase 3 P3-29) |
+| GET | `/api/automation-integrations` | Yes | List the caller's result-posting integrations (`secret_set` only, never the secret) (Phase 3 P3-29) |
+| GET | `/api/automation-integrations/{integration_id}` | Yes | Get one integration (Phase 3 P3-29) |
+| PUT | `/api/automation-integrations/{integration_id}` | Yes | Update integration; omitted secret keeps the stored one (Phase 3 P3-29) |
+| DELETE | `/api/automation-integrations/{integration_id}` | Yes | Delete integration (Phase 3 P3-29) |
+| GET | `/api/automation-integrations/{integration_id}/attempts` | Yes | List recent post attempts for an integration (Phase 3 P3-29) |
+| POST | `/api/automation-integrations/{integration_id}/test` | Yes | Test post to the integration (no run; attempt row recorded) (Phase 3 P3-29) |
 | GET | `/api/notifications` | Yes | Scheduled-task notification inbox, owner-scoped, newest first (`unread_only`, `limit` 1–200) (SG-0647) |
 | POST | `/api/notifications/{note_id}/read` | Yes | Mark one of the caller's notifications read (SG-0647) |
 | POST | `/api/notifications/reconcile` | Yes | Backfill notifications for the caller's terminal runs / pre-batch automations that have none; re-running is a no-op (SG-0647) |
@@ -1718,11 +2183,20 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/compare/synthesize` | Yes | Ensemble synthesis (P1 multi-model-eval, SG-0713): one model combines 2–4 supplied replies; a failed synthesis (provider failure or empty reply) is a 502 envelope, never a stitched fallback (stabilisation batch 7, D-STAB7-3) |
 | POST | `/api/compare/review` | Yes | Independent review (P1 multi-model-eval, SG-0714): a second model critiques a reply; verdict parsed deterministically from the `Verdict:` first line (unparseable → uncertain); reviewer failure is a 502 |
 | POST | `/api/compare/analyze` | Yes | Deterministic comparative analysis (P1 validation + compute, SG-0230): per-reply stats, shared/unique claims, disagreements (numeric conflicts, opposite verdicts), cited-source comparison, deterministic summary — no model call, never a synthesis |
+| POST | `/api/prompt-ide/runs` | Yes | Run a workbench prompt against 2–3 models side by side through the existing compare seam; run persisted for reopening, token counts are estimates (chars/4), labelled as such (Phase 3 P3-32) |
+| GET | `/api/prompt-ide/runs` | Yes | List saved workbench comparison runs (Phase 3 P3-32) |
+| GET | `/api/prompt-ide/runs/{run_id}` | Yes | Get one saved workbench run with per-leg outputs (Phase 3 P3-32) |
+| POST | `/api/prompt-ide/annotations` | Yes | Rate one run output thumbs-up/down (+1/−1) with an optional note; re-rating upserts (Phase 3 P3-32) |
+| GET | `/api/prompt-ide/annotations` | Yes | List the caller's annotations (Phase 3 P3-32) |
+| DELETE | `/api/prompt-ide/annotations/{annotation_id}` | Yes | Delete one annotation (Phase 3 P3-32) |
+| GET | `/api/prompt-ide/dataset` | Yes | Rated-trace dataset view: good/bad/unrated/all + model + date filters (Phase 3 P3-32) |
 | POST | `/api/output/validate` | Yes | Validate an output against an arbitrary JSON Schema (P1 validation + compute, SG-0475): schema validated first, invalid schema is 422 with the exact schema errors |
 | POST | `/api/routing/evaluate` | Yes | Evaluate routing rules on a message |
 | GET | `/api/routing/presets` | Yes | Named task presets (P1 routing-cost-eval, SG-0716): coding/research/writing/learning capability needs + preference; vision (chat_image_input) and multimodal (chat_image_input + chat_audio_input) added by the P1 vision cluster (SG-0699) |
 | GET | `/api/routing/performance` | Yes | Recorded per-model latency/cost from the user's own runs (P1 routing-cost-eval, SG-0715) |
 | POST | `/api/routing/select` | Yes | Latency/cost-aware model selection (P1 routing-cost-eval, SG-0715/0716): capability match first, then latency/cost/context; over-cap candidates excluded, refusal when none fit; `required_capabilities` (P1 vision cluster, SG-0699) names ModelCapabilities flags, unioned with the preset's needs, 422 on an unknown flag |
+| GET | `/api/routing/health` | Yes | Per-provider health + quota state (failures, last 429, quota-exhausted flags, cooldowns) (Phase 3 P3-26) |
+| POST | `/api/routing/fallback-chain` | Yes | Dry-run preview of the fallback chain for a model alias (ordered providers, dedup, cap 4) (Phase 3 P3-26) |
 | POST | `/api/routing/multimodal` | Yes | Pre-flight check for a multimodal message against one model's recorded capabilities (P1 vision cluster, SG-0695): per-part support for text/image/audio/video + routable + missing flags; video has no model flag and is reported unsupported with the local frame-analysis reason |
 | POST | `/api/evals/tasks` | Yes | Create an evaluation task; starts UNAPPROVED (P1 routing-cost-eval, SG-0718) |
 | GET | `/api/evals/tasks` | Yes | List the user's evaluation tasks |
@@ -1736,6 +2210,9 @@ WEB_SEARCH_MAX_RESULTS=5
 | PUT | `/api/prompts/{id}` | Yes | Update a saved prompt (P1 workspace-features, SG-0722) |
 | DELETE | `/api/prompts/{id}` | Yes | Delete a saved prompt (P1 workspace-features, SG-0722) |
 | POST | `/api/prompts/{id}/use` | Yes | Record one "Use in chat" insertion and return the prompt body (P1 workspace-features, SG-0722) |
+| POST | `/api/prompts/{prompt_id}/versions` | Yes | Save a new version of a prompt: snapshots the current bytes first, so old versions stay byte-identical (Phase 3 P3-32) |
+| GET | `/api/prompts/{prompt_id}/versions` | Yes | List versions of a saved prompt (Phase 3 P3-32) |
+| GET | `/api/prompts/{prompt_id}/versions/{version}` | Yes | Get one prompt version (Phase 3 P3-32) |
 | GET | `/api/suggestions` | Yes | Proactive cross-task suggestions for the caller: workflow runs needing attention, unapproved eval tasks, open tasks (P1 workspace-features, SG-0733) |
 | POST | `/api/arena/vote` | Yes | Record an account's Arena vote and accept an optional retry key |
 | GET | `/api/arena/leaderboard` | Yes | Win rates by model |
@@ -1744,6 +2221,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/voice/voices` | Yes | Available voices |
 | GET | `/api/voice/status` | Yes | Voice engine availability and the per-request narration text limit |
 | POST | `/api/voice/vad` | Yes | Voice activity detection: deterministic energy/silence segmentation of a WAV recording, no engine needed (SG-0678) |
+| GET | `/api/voice/engine` | Yes | Local speech-engine status: configured base URL, reachable/unreachable, engine name/version when it answers (Phase 3 P3-9) |
+| POST | `/api/voice/engine/test` | Yes | Probe a local speech-engine base URL (loopback/private hosts only); returns reachable/unreachable + engine identity (Phase 3 P3-9) |
 | POST | `/api/voice/summarize` | Yes | Summarize a recording: staged STT + deterministic extractive summary of the transcript (SG-0683) |
 | POST | `/api/voice/summarize-text` | Yes | Summarize an existing transcript with the same extractive summarizer (SG-0683) |
 | POST | `/api/voice/detect-language` | Yes | Audio-language detection: engine-reported language first, local stopword detector over the transcript second, unknown when neither can say (SG-0684) |
@@ -1755,6 +2234,19 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/learn/outline` | Yes | Generate lesson outline; the response names the provider recipient (SG-0139) |
 | POST | `/api/learn/quiz` | Yes | Generate lesson quiz; the response names the provider recipient (SG-0139) |
 | POST | `/api/learn/grade` | Yes | Grade quiz answers + feedback (pure comparison — no provider call, no `recipient` field) (SG-0139) |
+| GET | `/api/learn/scopes` | Yes | @-mention scope picker: Library folders + Knowledge collections a lesson can be scoped to (Phase 3 P3-61) |
+| POST | `/api/learn/roundtable` | Yes | Multi-agent classroom roundtable: Teacher poses the question, Sceptic / Applier / Questioner discuss in fixed order, Teacher summarises; max 3 rounds, ~120-word turns (Phase 3 P3-61) |
+| POST | `/api/learn/slides` | Yes | Generate a slide deck from a lesson: teacher-emitted JSON, strictly parsed, capped at 10 slides (Phase 3 P3-61) |
+| POST | `/api/learn/scenario` | Yes | Generate a guided scenario: deterministic steps with choices, small state, terminal outcomes (Phase 3 P3-61) |
+| POST | `/api/learn/scenario/advance` | No | Advance a guided scenario one step: pure deterministic transition, no model call, no user data (Phase 3 P3-61) |
+| POST | `/api/learn/pbl` | Yes | Start a project-based learning session: teacher proposes goal, deliverables, 3–5 milestones with a check each (Phase 3 P3-61) |
+| GET | `/api/learn/pbl` | Yes | List the caller's PBL sessions (Phase 3 P3-61) |
+| GET | `/api/learn/pbl/{session_id}` | Yes | One PBL session with its milestones (Phase 3 P3-61) |
+| POST | `/api/learn/pbl/{session_id}/milestones/{milestone_id}/submit` | Yes | Submit text for one PBL milestone (Phase 3 P3-61) |
+| POST | `/api/learn/pbl/{session_id}/milestones/{milestone_id}/review` | Yes | Tutor reviews a milestone submission: verdict `done` / `needs-work` + hint (Phase 3 P3-61) |
+| POST | `/api/learn/interactive` | Yes | Deep Interactive exercise (five types, material-grounded, no code execution) (Phase F P3-76) |
+| GET | `/api/learn/teaching-profile` | Yes | The caller's per-owner teaching profile (Phase F P3-76) |
+| PUT | `/api/learn/teaching-profile` | Yes | Update the caller's teaching profile (Phase F P3-76) |
 | GET | `/api/auth/status` | No | Registration open? |
 | POST | `/api/auth/register` | No | Create account |
 | POST | `/api/auth/login` | No | Sign in |
@@ -1778,6 +2270,13 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/discover` | Yes | Repository skill discovery (loaded / discovered / unparseable + cooking workspace record) |
 | GET | `/api/skills/provenance` | Yes | Per-skill provenance review (source, author, license, attribution) |
 | GET | `/api/skills/{name}/checks` | Yes | Per-skill checks |
+| GET | `/api/skills/{name}/checklist` | Yes | One skill's validation checklist items, parsed from its SKILL.md (Phase 3 P3-22) |
+| GET | `/api/skills/{name}/changelog` | Yes | Versioned skill-save changelog (Phase D P3-71): every save over an existing SKILL.md archives the prior content under `.skill-history/` and appends an entry (seq/time/prior+new SHA-256/note/line-delta) — no silent overwrite remains |
+| GET | `/api/skills/template` | Yes | The template-skill SKILL.md (Phase 3 P3-52): spec-minimal frontmatter (exactly `name` + `description`), the starting point for every new Sangam skill |
+| POST | `/api/skills/scaffold` | Yes | Scaffold a new skill from the template (draft-only; Phase 3 P3-52) |
+| GET | `/api/skills/{name}/conformance` | Yes | Standalone spec-conformance verdict for one skill (name slug == dir, description 1–1024, instructions with Examples + Guidelines, ≤500 lines; non-spec extra keys = warning, never failure) (Phase 3 P3-52) |
+| POST | `/api/skills/documents/edit` | Yes | Run-merging find/replace edit for docx/pptx/xlsx documents; PDF edit refused with a regenerate-instead message (Phase 3 P3-52) |
+| POST | `/api/skills/{name}/checklist/validate` | Yes | Run a skill's validation checklist against supplied evidence; a missing item or a missing checklist fails the step (Phase 3 P3-22) |
 | POST | `/api/skills/install` | Yes | Hash-verified skill install + auto-scan |
 | POST | `/api/skills/install/dry-run` | Yes | Install preview (files + hashes, writes nothing) |
 | POST | `/api/skills/verify` | Yes | Recompute lockfile hashes (OK/MISMATCH per skill) |
@@ -1814,6 +2313,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/models/hardware` | Yes | Host CPU/RAM/VRAM detection; VRAM unknown unless nvidia-smi answers (Batch 7) |
 | GET | `/api/models/catalogue` | Yes | Built-in model catalogue estimates, embeddings marked non-runnable (Batch 7) |
 | POST | `/api/models/recommend` | Yes | Ranked fit/speed/quality/context recommendations (Batch 7); Batch 13 adds shown per-use-case weights, weighted scores, bandwidth speed estimate, measured-benchmark override |
+| GET | `/api/models/recommend` | Yes | Scriptable recommend-JSON (Phase 3 P3-19): same ranked fit/speed/quality/context payload as POST, via query params for curl/agents |
+| GET | `/api/models/advisor/providers` | Yes | Configured providers' models scored against this machine (Phase 3 P3-19): local Ollama models matched to the catalogue, cloud models marked remote, Ollama reachability probe |
 | POST | `/api/models/route` | Yes | smart-gateway strategy choice (priority / cost-optimized / headroom / quota-weighted / round-robin / fail-closed) with reasons + session pinning (Batch 13) |
 | POST | `/api/models/benchmark` | Yes | Timed generation via provider stream; local-only unless allow_remote=true (Batch 7) |
 | GET | `/api/models/benchmarks` | Yes | Stored benchmark results, newest first (Batch 7) |
@@ -1838,7 +2339,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/image/image-prompt` | Yes | Image-prompt (img2img) via engine edits (422 if unsupported) (Batch 7) |
 | POST | `/api/image/describe` | Yes | Describe an image via a vision chat model; 503 with no model (Batch 7) |
 | POST | `/api/image/analyze` | Yes | Deterministic local image analysis (P1 vision cluster, SG-0688/0689/0694): format, dimensions, brightness, contrast, dominant colours, EXIF subset, plus optional DOM UI inventory, diagram validation, chart CSV preview; facts about pixels only, never a description of what the image depicts |
-| POST | `/api/image/edit` | Yes | Instruction-driven local image editing (P1 vision cluster, SG-0692): rotate/flip/grayscale/crop/resize via Pillow, no engine; unmapped instructions are 422 (general instruction-driven editing is provider-dependent) |
+| POST | `/api/image/caption` | Yes | Caption one image via the configured vision model; returns the P3-25 node shape, `awaiting_vision_model` when no model is configured (Phase 3 P3-27) |
+| POST | `/api/image/edit` | Yes | Instruction-driven local image editing (P1 vision cluster, SG-0692): rotate/flip/grayscale/crop/resize plus P15-CREATIVE local finishing (brightness/contrast/colour/sharpness ±%, blur, aspect crop, convert jpg/png/webp, EXIF orientation, 40MP bound) via Pillow, no engine; unmapped instructions are 422 (general instruction-driven editing is provider-dependent) |
 | GET | `/api/code-graph/find-code` | Yes | symbol-search layer-style code search, lexical + PageRank re-rank (Deep-read Wave-2) |
 | GET | `/api/code-graph/file-api` | Yes | File-scoped code API (Deep-read Wave-2) |
 | GET | `/api/code-graph/find-all` | Yes | Find all symbols matching a pattern (Deep-read Wave-2) |
@@ -1846,31 +2348,65 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/code-graph/trace` | Yes | Trace calls in/out/both for a symbol (Deep-read Wave-2) |
 | GET | `/api/code-graph/affected` | Yes | Blast radius for a symbol (Deep-read Wave-2); Batch 13 adds an evidence block (sources + limitations) |
 | GET | `/api/code-graph/impact` | Yes | Cross-file impact analysis: callers, files touched, risk note, evidence (Batch 13) |
+| GET | `/api/code-graph/blast-radius` | Yes | Blast radius for an edited file from the code graph, shown right after an agent edit (Phase 3 P3-15) |
 | GET | `/api/code-graph/orphans` | Yes | Dead-code candidates (no caller, not exported, not main); candidates only, nothing deleted (Batch 13) |
 | POST | `/api/code-graph/explain-change` | Yes | Explain a unified diff via the graph: files, symbols, per-symbol impact (Batch 13) |
+| GET | `/api/code-graph/diagnosis` | Yes | Architecture diagnosis over the code graph (Phase D P3-70): deterministic, model-free — SCC dependency cycles with `file:line` edges, fan-in/out + instability, most-coupled pairs with evidence, symbol/file hotspots, layer breaks with source lines (segment/prefix layers, default frontend > api_routes > backend, `?layers=` override, unlayered listed never guessed), limitations counted from graph stats; embeds a one-page explainer (conclusion first, every claim cited to `file:line`, uncited claim refused) |
+| POST | `/api/code-graph/walkthrough` | Yes | PR walkthrough marked on the diagram (Phase D P3-70): impact-ordered steps over a unified diff, each naming its diagram component with marks beside the unchanged validated diagram; new files stepped with an honest note |
 | GET | `/api/code-graph/export` | Yes | Graph export, JSON or standalone HTML (Deep-read Wave-2) |
 | GET | `/api/code-graph/diagram` | Yes | Architecture diagram IR generated from the code graph (Deep-read Wave-2) |
 | GET | `/api/code-graph/files` | Yes | Lightweight file list for file-linking (OPT-1): ~16 KB, never blocks — `building` + empty list while the background build runs (Phase 2B) |
 | GET | `/api/code-graph/status` | Yes | Background-build state + progress: idle/building/ready/failed, files_done/files_total (OPT-1, Phase 2B) |
+| POST | `/api/code-graph/tour` | Yes | Guided tour: dependency-ordered walkthrough of the code graph, notes are the only LLM part (no model → honest structure-only state); stored as a Library document, re-generation records the previous document (Phase 3 P3-62) |
+| GET | `/api/code-graph/domains` | Yes | Domain view: structural graph grouped into business domains/flows/steps as a horizontal graph; every domain lists its supporting nodes/edges as evidence, empty domains never shown (Phase 3 P3-62) |
+| GET | `/api/code-graph/review` | Yes | Graph-reviewer integrity check: dangling edges, orphaned nodes, nodes with no source, stale fingerprints; gaps reported as gaps, never as proof of absence (Phase 3 P3-62) |
 | GET | `/api/knowledge/graph/check` | Yes | Fingerprint drift vs the cached code graph (Deep-read Wave-2) |
 | GET | `/api/devices/discovery` | Yes | mDNS LAN discovery; 403 unless LAN_ENABLED (Deep-read Wave-2) |
 | GET | `/api/system/doctor` | Yes | System health report with fix hints, never 500s (Deep-read Wave-2) |
 | GET | `/api/engineering/{spec_id}/chain` | Yes | the spec chain chain state for a spec (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/advance` | Yes | Advance the the spec chain chain stage (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/finish` | Yes | Finish chain; gated on package-referencing review verdicts (Deep-read Wave-2) |
+| POST | `/api/engineering/{pid}/chain/converge` | Yes | Convergence loop: re-run stored checks until converged, round cap 3, stall detection (Phase 3 P3-12) |
+| POST | `/api/projects/{project_id}/grill` | Yes | Start a grill interview (Phase 3 P3-54): one question per round over 7 design branches, hard cap 10 rounds (7 branches + up to 3 clarification follow-ups; a vague answer re-asks the same branch and counts against the cap) |
+| GET | `/api/projects/{project_id}/grill/{session_id}` | Yes | Grill session state (Phase 3 P3-54) |
+| POST | `/api/projects/{project_id}/grill/{session_id}/answer` | Yes | Answer a grill question (Phase 3 P3-54) |
+| POST | `/api/projects/{project_id}/grill/{session_id}/finish` | Yes | Finish a grill interview — writes GLOSSARY.md + ADR notes as versioned project artifacts, with cap-left-open branches listed as open items (Phase 3 P3-54) |
+| GET | `/api/projects/{project_id}/glossary` | Yes | Read the project's GLOSSARY.md (Phase 3 P3-54) |
+| PUT | `/api/projects/{project_id}/glossary` | Yes | Save the project's GLOSSARY.md (every save is a new version; the agent loop loads it every turn as a `[Project glossary]` system message) (Phase 3 P3-54) |
+| POST | `/api/projects/{project_id}/diagnose` | Yes | Start a diagnosing-bugs run (Phase 3 P3-54): strict phase order reproduce → minimise → hypothesise → instrument → fix → regression-test |
+| GET | `/api/projects/{project_id}/diagnose/{session_id}` | Yes | Diagnosing-bugs session state (Phase 3 P3-54) |
+| POST | `/api/projects/{project_id}/diagnose/{session_id}/advance` | Yes | Advance a diagnosing-bugs session; reproduce must record `reproduced: true` + failing output, fix before red is 409, completion needs a passing regression step (Phase 3 P3-54) |
+| POST | `/api/projects/{project_id}/handoff` | Yes | Write a structured handoff doc (goal / decisions / done / pending / glossary terms / next step) as a versioned project artifact, optionally derived from a run record (Phase 3 P3-54) |
+| GET | `/api/projects/{project_id}/handoff/latest` | Yes | Latest handoff's parsed resume context + resume prompt for a fresh run (Phase 3 P3-54) |
+| GET | `/api/engineering/{pid}/chain/converge` | Yes | Latest convergence round report (Phase 3 P3-12) |
+| POST | `/api/engineering/{pid}/chain/bugs` | Yes | Record a bug (assess) on a pipeline (Phase 3 P3-12) |
+| GET | `/api/engineering/{pid}/chain/bugs` | Yes | List a pipeline's bugs with latest status (Phase 3 P3-12) |
+| POST | `/api/engineering/{pid}/chain/bugs/{bug_id}/fix` | Yes | Record a bug fix attempt: runs its test command for real, 5-round cap (Phase 3 P3-12) |
+| POST | `/api/engineering/{pid}/chain/bugs/{bug_id}/verify` | Yes | Record a bug verdict: verified / partial / failed (Phase 3 P3-12) |
+| POST | `/api/engineering/{pid}/chain/ideas` | Yes | Record an idea (intake) on a pipeline (Phase 3 P3-12) |
+| GET | `/api/engineering/{pid}/chain/ideas` | Yes | List a pipeline's ideas with latest stage (Phase 3 P3-12) |
+| POST | `/api/engineering/{pid}/chain/ideas/{idea_id}/advance` | Yes | Advance an idea: research → define → shape → decide (go / needs-clarification / kill) (Phase 3 P3-12) |
 | POST | `/api/engineering/{spec_id}/chain/review-package` | Yes | Build a BASE/HEAD diff review package; 422 on empty diff (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/review/{axis}` | Yes | Spec or quality review over a review package (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/review/{axis}/fix` | Yes | Fix loop, 5-round cap, fresh context on rounds 4-5 (Deep-read Wave-2) |
 | POST | `/api/engineering/{spec_id}/chain/tasks/{task_id}/run` | Yes | Real per-task agent run + test ledger row (Deep-read Wave-2) |
-| GET | `/api/goals` | Yes | Goals with task counts (Deep-read Wave-2) |
+| GET | `/api/goals` | Yes | Goals with task counts; `q=` searches title/description (P15-CAPABILITY) (Deep-read Wave-2) |
 | POST | `/api/goals` | Yes | Create a goal (tree via parent_id) (Deep-read Wave-2) |
 | GET | `/api/goals/{goal_id}` | Yes | Goal tree: subgoals + tasks (Deep-read Wave-2) |
 | PATCH | `/api/goals/{goal_id}` | Yes | Update goal title/description/status (Deep-read Wave-2) |
+| DELETE | `/api/goals/{goal_id}` | Yes | Delete a goal; its tasks detach, not deleted (P10-AGENT) |
 | GET | `/api/goals/{goal_id}/tasks` | Yes | Tasks of a goal (Deep-read Wave-2) |
 | POST | `/api/goals/{goal_id}/tasks` | Yes | Create a task under a goal (Deep-read Wave-2) |
-| GET | `/api/tasks` | Yes | Open tasks (or all with ?open=false; ?goal_id= / ?project_id= scope, SG-0093) (Deep-read Wave-2) |
+| GET | `/api/tasks` | Yes | Open tasks (or all with ?open=false; ?goal_id= / ?project_id= scope, SG-0093); `q=` searches title/description (P15-CAPABILITY) (Deep-read Wave-2) |
 | GET | `/api/tasks/{task_id}` | Yes | One task (Deep-read Wave-2) |
 | PATCH | `/api/tasks/{task_id}` | Yes | Update task status/priority/work_ref/assignee (Deep-read Wave-2) |
+| DELETE | `/api/tasks/{task_id}` | Yes | Delete one task (P10-AGENT) |
+| POST | `/api/durable-tasks` | Yes | Enqueue a durable task (201 + task; kind general/document) (Phase 3 P3-21) |
+| GET | `/api/durable-tasks` | Yes | List the account's durable tasks (Phase 3 P3-21) |
+| GET | `/api/durable-tasks/{task_id}` | Yes | One durable task (Phase 3 P3-21) |
+| POST | `/api/durable-tasks/{task_id}/cancel` | Yes | Cancel a queued/claimed durable task (Phase 3 P3-21) |
+| POST | `/api/durable-tasks/{task_id}/retry` | Yes | Re-queue a failed durable task (Phase 3 P3-21) |
+| POST | `/api/durable-tasks/{task_id}/document-progress` | Yes | Save document-task section checkpoints into the task row (Phase 3 P3-21) |
 | POST | `/api/knowledge/crawl` | Yes | BFS deep crawl; requires approved:true, RunStore-mirrored (Deep-read Wave-2) |
 | GET | `/api/knowledge/crawls/{crawl_id}` | Yes | Deep-crawl job status/pages (Deep-read Wave-2) |
 | POST | `/api/knowledge/crawls/{crawl_id}/cancel` | Yes | Request cooperative cancel of a running crawl; stops before the next page fetch, keeps fetched pages, status `cancelled` (P1 resilience, SG-0429) |
@@ -1927,6 +2463,13 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/knowledge/code-map/refresh` | Yes | Refresh code memory if stale (Batch 9) |
 | POST | `/api/knowledge/code-map/change-impact` | Yes | Callers + tests + layers for a symbol (Batch 9) |
 | POST | `/api/knowledge/code-map/analysis` | Yes | Code-map analysis incl. hubs + surprising links (Batch 9) |
+| POST | `/api/knowledge/watched-folders` | Yes | Create a watched-folder source (stored path + name) and run the first sync; owner-scoped; duplicate path → 409; outside the workspace root → 422 (Phase 3 P3-38) |
+| GET | `/api/knowledge/watched-folders` | Yes | List the caller's watched-folder sources with per-source sync status (Phase 3 P3-38) |
+| GET | `/api/knowledge/watched-folders/{source_id}` | Yes | One watched-folder source with its mirrored-file list (Phase 3 P3-38) |
+| POST | `/api/knowledge/watched-folders/{source_id}/sync` | Yes | Sync now: SHA-256 scan, re-ingest only added/changed files via the existing Chroma pipeline, delete removed files (chunks + `UploadedFile` row); disabled source → 409 (Phase 3 P3-38) |
+| POST | `/api/knowledge/watched-folders/{source_id}/check` | Yes | Stale check without ingest: reports added/changed/removed counts and marks the source stale (Phase F P3-76) |
+| PATCH | `/api/knowledge/watched-folders/{source_id}` | Yes | Rename / enable / disable a watched-folder source (Phase 3 P3-38) |
+| DELETE | `/api/knowledge/watched-folders/{source_id}` | Yes | Delete a watched-folder source and remove its mirrored files (chunks + `UploadedFile` rows) so the content stops being retrievable (Phase 3 P3-38) |
 | GET | `/api/memory/observations` | Yes | Observation ledger list (Batch 9) |
 | GET | `/api/memory/observations-context` | Yes | Top observations as a chat context block (Batch 9) |
 | POST | `/api/memory/observations` | Yes | Mint an observation (defense-checked) (Batch 9) |
@@ -1940,11 +2483,15 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/memory/notes/{id}` | Yes | One Markdown memory note (Batch 9) |
 | POST | `/api/memory/notes/normalize` | Yes | Merge duplicate Markdown notes, with report (Batch 9) |
 | GET | `/api/research/search-provider` | Yes | Effective search provider and the account's web-search preference |
+| GET | `/api/research/source-plugins` | Yes | Registered research-source plugins with their status (Phase 3 P3-8; federated scholar MCP is a follow-up, listed as planned) |
 | POST | `/api/research/jobs` | Yes | Create a deep-research job (Batch 9) |
-| GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account |
+| GET | `/api/research/jobs` | Yes | List recent research jobs for the signed-in account (`q=` searches question, report, learnings and sources, P13/P14-CAPABILITY; `limit`/`offset` + `total`/`has_more` page older jobs, P15-CAPABILITY) |
 | GET | `/api/research/jobs/{id}` | Yes | Research job state (Batch 9) |
+| DELETE | `/api/research/jobs/{id}` | Yes | Delete own research job + ledger row (P13-CAPABILITY) |
+| POST | `/api/research/jobs/{id}/plan/decide` | Yes | Annotate a research plan before it runs (Phase 18 P18-PLAN): steps read back from the owner's stored plan (other account = 404), per-search edit/note/skip applied; approve makes the reviewed plan authoritative at run time (no planner replaces it, note joins that search, skipped never searched), reject blocks the run (409) until re-reviewed; already-ran job = 409 |
 | POST | `/api/research/jobs/{id}/run` | Yes | Run a research job (Batch 9) |
 | POST | `/api/research/jobs/{id}/report` | Yes | Cited report (422 on uncited claims) (Batch 9) |
+| POST | `/api/research/pixel-read` | Yes | Render a page to screenshot tiles and read them with the configured vision model; honest statuses when no model / render fails; requires `pixelRagEnabled` (Phase 3 P3-27) |
 | POST | `/api/research/jobs/{id}/slides` | Yes | Guarded slide/lesson outline from the report (Batch 9) |
 | GET | `/api/research/jobs/{id}/source-graph` | Yes | Source graph over the job's own sources (Batch 9) |
 | GET | `/api/notebooks/{id}/timeline` | Yes | Notebook source timeline (Batch 9) |
@@ -1974,6 +2521,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/{name}/trigger-eval` | Yes | Trigger-accuracy eval for a skill (Batch 10) |
 | POST | `/api/skills/{name}/eval-blind` | Yes | Blind A/B gate scored from supplied outputs (Batch 10) |
 | POST | `/api/skills/{name}/bootstrap` | Yes | Approval-gated bootstrap skill body (Batch 10) |
+| POST | `/api/skills/stack-suggest` | Yes | Suggest skills from Sangam's own registry for a workspace's detected stack (suggest-only; `project_path` must resolve inside the workspace root); each suggestion names only a real registry skill, with install action (`none`/`enable-pack`/`unavailable`) + dry-run preview + `unmapped_stack` (Phase 3 P3-57) |
+| POST | `/api/skills/stack-install` | Yes | One-click install of one suggested skill; pack enable is hash-verified against the registry manifest (refused 409 on mismatch) (Phase 3 P3-57) |
+| POST | `/api/skills/registry-audit` | Yes | (Re)build the SHA-256 registry manifest from the audited registry (Phase 3 P3-57) |
+| GET | `/api/skills/registry-audit` | Yes | Read the SHA-256 registry manifest statuses (`ok`/`mismatch`/`missing`/`unrecorded`) (Phase 3 P3-57) |
 
 | GET | `/api/devqa/node-catalogue` | Yes | Typed workflow node catalogue (Batch 12) |
 | GET | `/api/devqa/workflow-templates` | Yes | workflow depth-style starter graphs: chatbot / agent / workflow (Batch 12) |
@@ -2018,6 +2569,88 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/devqa/chat/folders/{folder_id}/chats` | Yes | Add a chat to a folder (Batch 12) |
 | POST | `/api/devqa/chat/presets/share` | Yes | Share a model preset (settings only, never keys/history) (Batch 12) |
 | GET | `/api/devqa/chat/presets` | Yes | List model presets (Batch 12) |
+| GET | `/api/quality-loop/capabilities` | Yes | List derived capabilities with their trace basis (Phase 3 P3-63) |
+| POST | `/api/quality-loop/capabilities/{capability}/criteria` | Yes | Save a new version of per-capability eval criteria (Phase 3 P3-63) |
+| GET | `/api/quality-loop/capabilities/{capability}/criteria` | Yes | Latest criteria version for a capability (Phase 3 P3-63) |
+| GET | `/api/quality-loop/runs/{run_id}/score` | Yes | Score a finished run's trace against its capability criteria, with per-check evidence; 409 for a running run (Phase 3 P3-63) |
+| POST | `/api/quality-loop/datasets` | Yes | Create a versioned eval dataset (Phase 3 P3-63) |
+| GET | `/api/quality-loop/datasets` | Yes | List eval datasets (Phase 3 P3-63) |
+| POST | `/api/quality-loop/datasets/{name}/collect` | Yes | Collect failed/low-scoring traces into a new dataset version (Phase 3 P3-63) |
+| GET | `/api/quality-loop/datasets/{name}/versions/{version}` | Yes | Read one pinned dataset version (Phase 3 P3-63) |
+| POST | `/api/quality-loop/datasets/{name}/versions/{version}/score` | Yes | Score a pinned dataset version (Phase 3 P3-63) |
+| GET | `/api/quality-loop/compare-models` | Yes | Re-score recorded calls per provider/model (recorded labels only; unlabelled calls counted and excluded) (Phase 3 P3-63) |
+| POST | `/api/quality-loop/measurements` | Yes | Record a before/after improve measurement pinned to a dataset version (Phase 3 P3-63) |
+| GET | `/api/quality-loop/measurements` | Yes | List improve measurements with their deltas (Phase 3 P3-63) |
+| GET | `/api/quality-loop/tools/costs` | Yes | Tool cost tiers + destructiveness declarations (Phase 3 P3-63) |
+| GET | `/api/runs/{run_id}/summary` | Yes | Two-level summary of a completed run: per-turn summaries feeding a run-level summary, extractive by default (Phase 3 P3-64) |
+| GET | `/api/runs/approaches` | Yes | Find successful approaches by task goal; each shows its source run, reuse count and last outcome (Phase 3 P3-64) |
+| POST | `/api/runs/{run_id}/reuse-approach` | Yes | Mark an approach reused on a run (Phase 3 P3-64) |
+| GET | `/api/memory/embedding-consistency` | Yes | Embedding-model consistency status: ok / never_recorded / model_changed (Phase 3 P3-64) |
+| POST | `/api/memory/embedding-reembed` | Yes | Record a re-embed pass, clearing the model-change block (Phase 3 P3-64) |
+| POST | `/api/teams/pipeline/lookout` | Yes | Pre-flight danger scan of a task briefing before an unattended team run: clear / caution / block (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/goals` | Yes | List durable goal artifacts (Phase 3 P3-65) |
+| POST | `/api/teams/pipeline/goals` | Yes | Create a goal artifact without starting a loop (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/goals/{artifact_id}` | Yes | Read one goal artifact with its checkpoints and evidence (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/goals/{artifact_id}/export` | Yes | Export a goal artifact for handoff (Phase 3 P3-65) |
+| POST | `/api/teams/pipeline/goals/import` | Yes | Import a goal artifact, resuming from its checkpoints (Phase 3 P3-65) |
+| PATCH | `/api/teams/pipeline/goals/{artifact_id}/checkpoints` | Yes | Update a goal artifact's checkpoints; done-without-evidence coerces to unverified (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/skill-proposals` | Yes | List skill-extraction proposals (Phase 3 P3-65) |
+| POST | `/api/teams/pipeline/skill-proposals/{proposal_id}/approve` | Yes | Approve a skill proposal; returns a draft only, writes no file (Phase 3 P3-65) |
+| POST | `/api/teams/pipeline` | Yes | Start a staged team run: plan → spec → execute → verify → fix loop (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/{run_id}/verdicts` | Yes | List structured reviewer verdicts for a team run (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/{run_id}/goal` | Yes | Read the goal artifact attached to a team run (Phase 3 P3-65) |
+| GET | `/api/teams/pipeline/{run_id}/skill-proposals` | Yes | List skill-extraction proposals from a team run (Phase 3 P3-65) |
+| GET | `/api/notifications/gotify` | Yes | Read the Gotify push-channel config (token masked) (Phase 3 P3-66) |
+| PUT | `/api/notifications/gotify` | Yes | Save the Gotify push-channel config: server URL + app token + per-event toggles (Phase 3 P3-66) |
+| DELETE | `/api/notifications/gotify` | Yes | Remove the Gotify push-channel config (Phase 3 P3-66) |
+| POST | `/api/notifications/gotify/test` | Yes | Send a test push via the configured Gotify server; reports the real outcome (Phase 3 P3-66) |
+| GET | `/api/notifications/gotify/deliveries` | Yes | List Gotify delivery attempts with honest outcomes (Phase 3 P3-66) |
+| GET | `/api/notifications/channels` | Yes | Multi-channel notifications (Phase F P3-74): Telegram/Discord/Slack/email channel configs on the Gotify model (encrypted secret, masked reads, per-event toggles OFF by default) |
+| GET | `/api/notifications/channels/{channel}` | Yes | Read one channel config, secret masked (Phase F P3-74) |
+| PUT | `/api/notifications/channels/{channel}` | Yes | Save one channel config + per-event matrix (runs/backups/scheduled_tasks/system); saving re-enables an auto-disabled channel (Phase F P3-74) |
+| DELETE | `/api/notifications/channels/{channel}` | Yes | Remove one channel config (Phase F P3-74) |
+| POST | `/api/notifications/channels/{channel}/test` | Yes | Send-test per channel; reports the real outcome; a successful test re-enables an auto-disabled channel (Phase F P3-74) |
+| GET | `/api/notifications/channels/{channel}/deliveries` | Yes | Channel delivery log with honest outcomes; a channel auto-disables after 3 consecutive failed deliveries, reason shown (Phase F P3-74) |
+| POST | `/api/backups/run` | Yes | Run a scheduled-backup snapshot now (Phase F P3-74): SQLite online backup + Chroma copy with a sha256 manifest, restore-into-scratch verification on every backup (verify failure = backup failure) |
+| GET | `/api/backups` | Yes | List backup runs with verification outcomes (Phase F P3-74) |
+| GET | `/api/backups/{backup_id}` | Yes | One backup run with its manifest and verification detail (Phase F P3-74) |
+| POST | `/api/backups/{backup_id}/verify` | Yes | Re-verify a backup: restore into scratch, integrity check, row-count compare, Chroma hash check (Phase F P3-74) |
+| GET | `/api/ops/resources` | Yes | Ops resource strip feed (Phase F P3-74): host CPU/memory/disk + DB health for the Runs page; honest "unavailable" when a metric cannot be read |
+| POST | `/api/review/rag-diagnosis` | Yes | RAG failure diagnostics (Phase F P3-75 A3): deterministic retrieval/ranking/chunking/generation classification with evidence numbers |
+| POST | `/api/review/citations/validate` | Yes | Exact-quote citation validator (Phase F P3-75 A2): a citation that does not quote its source exactly is refused |
+| POST | `/api/review/panel/regroup` | Yes | LLM panel regroup (Phase F P3-75 A4): anonymised shuffled rebuttals regrouped by finding, UPHOLD/REJECT/CONCEDE/MISSED, CONTESTED named, unreadable rebuttals named |
+| POST | `/api/review/release-brief` | Yes | Release radar brief (Phase F P3-75 A5): release-note impact ranking + patch-noise filtering; also a `dependency-brief` automation action (dry-run, no delivery) |
+| POST | `/api/review/audit-chain` | Yes | Hash-chained audit append/verify (Phase F P3-75 A6): SHA-256 chain, tamper-evident; invented trust scores confirmed SKIP |
+| POST | `/api/review/skill-proposal` | Yes | Self-improving skill proposal (Phase F P3-75 A7): binary-criteria scoring of current vs proposed, diff shown; proposal-only |
+| POST | `/api/review/skill-proposal/apply` | Yes | Apply a skill proposal (Phase F P3-75 A7): requires `approved=true`, goes through the versioned save; no silent-overwrite path |
+| POST | `/api/review/scope-creep` | Yes | Scope creep detector (Phase F P3-75 A8): diff vs stated intent → keep/split/justify |
+| POST | `/api/review/commit-history` | Yes | Commit archaeologist (Phase F P3-75 A9): read-only local git history — introducing commit, timeline, co-changes, authorship, revert/workaround/TODO/issue signals; path-safety checked |
+| POST | `/api/review/dependency-check` | Yes | Dependency doctor + upgrade advisor (Phase F P3-75 A10): manifest checks (stdlib pins, backports, unpinned, duplicates/conflicting) + upgrade verdict from version delta and note signals |
+| POST | `/api/review/stalled-projects` | Yes | Project graveyard audit (Phase F P3-75 A11): stalled-work audit over supplied/Sangam projects, cause signals, pulse ranking, one recommendation; no machine-wide scanning |
+| POST | `/api/writing/first-reader` | Yes | First reader pass (Phase F P3-75 A12): skim view + passage attention scaffold, report-only, labelled simulated, never rewrites |
+| POST | `/api/review/token-report` | Yes | Token/context optimisation report (Phase F P3-75 A13/A14): measured compact-table serialisation and anomaly-keeping compaction on Sangam fixtures; irregular data refused, JSON kept |
+| POST | `/api/review/dashboard` | Yes | Dashboard canvas (Phase F P3-75 A15): validated dashboard spec (chart/KPI/table panels) rendered as one script-free HTML artifact; no second canvas |
+| POST | `/api/hunt-campaigns` | Yes | Create a hunt campaign with an explicit scope record (own code / own systems / allowlisted target; anything else refused) (Phase 3 P3-67) |
+| GET | `/api/hunt-campaigns` | Yes | List hunt campaigns (Phase 3 P3-67) |
+| GET | `/api/hunt-campaigns/{campaign_id}` | Yes | Read one hunt campaign with its stage history (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/advance` | Yes | Advance a campaign to the next stage (invalid transitions rejected; resume from last completed stage) (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/brain` | Yes | Add an endpoint to the campaign brain (dedup by kind + identifier; out-of-scope rejected) (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/findings` | Yes | Add a finding to a campaign (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/triage` | Yes | Batch-triage all findings through the fixed 7-Question Gate (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/chains` | Yes | Build an analytic A→B chain over validated findings only (never executed) (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/dupcheck` | Yes | Dupcheck findings against campaign history and the P3-7 SecurityFinding table (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/learn` | Yes | Record approaches + outcomes at the learn stage (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/report` | Yes | Render the canonical campaign report (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/render-check` | Yes | Verify rendered report copies match the canonical source; fails on drift (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/dry-run-plans` | Yes | Create a binding dry-run plan for destructive campaign ops (changes nothing) (Phase 3 P3-67) |
+| POST | `/api/hunt-campaigns/{campaign_id}/dry-run-plans/{plan_id}/execute` | Yes | Execute exactly the stored dry-run plan, once (Phase 3 P3-67) |
+| POST | `/api/memory/recall-with-mode` | Yes | Knowledge recall through the three-mode ladder (semantic → SQLite FTS → local keyword) with the serving mode recorded (Phase 3 P3-67) |
+| GET | `/api/decisions/engines` | Yes | List decision engines and their status (provider-model / local, local honestly not-evaluated when unreachable) (Phase 3 P3-68) |
+| GET | `/api/decisions` | Yes | List typed decisions with their probabilities, thresholds and outcomes (Phase 3 P3-68) |
+| POST | `/api/decisions/ask` | Yes | Ask a typed decision (choice / yes-no / score) and route by the confidence threshold (Phase 3 P3-68) |
+| POST | `/api/decisions/photo-vs-record` | Yes | Two-photo reference-vs-target decision (match / mismatch / can't-tell) (Phase 3 P3-68) |
+| POST | `/api/decisions/{decision_id}/confirm` | Yes | Record the user's verdict on a decision (correct / incorrect) — the only way an outcome becomes known (Phase 3 P3-68) |
+| GET | `/api/decisions/calibration` | Yes | Calibration report over recorded decisions (counts only; accuracy null when no outcome is known) (Phase 3 P3-68) |
 
 #### Backward compatibility policy (SG-0602, 2026-12-05)
 
@@ -2036,7 +2669,222 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 
 - About: `GET /api/about` (version, changelog parsed live from repo-root `CHANGELOG.md`, the allowlisted in-repo documents, and a support note naming the in-app documentation plus the project repository `https://github.com/keshria-hacker/sangam` — no support e-mail or status URL exists, so none is claimed) and `GET /api/about/doc/{name}` (allowlist only: `changelog`, `credits`, `notice`, `architecture`). The Settings > General About section renders it, with documents opening in-app.
 - Telemetry: anonymous performance telemetry is opt-in and off by default. The persisted path (`analytics.record_event`) records only when the `FEATURE_ANALYTICS` flag is on AND the caller's `analyticsOptIn` is `true`, failing closed otherwise; the only persisted performance sample is the bounded `ChatStreamSample` schema (counts only, extra fields forbidden). The in-memory provider ledger (`contracts.TelemetryLedger`: provider, model, latency, token counts, cost, success, redacted error category, request correlation id — never message content, user identifiers, file contents or provider keys) is recorded at the single chat-stream USAGE site only when the caller's opt-in resolves true for that stream (`chat_stream_routes.telemetry_opted_in_for_user`, one shared helper with the persisted path). Inspection is local-only: `GET /analytics/my-events` returns the caller's own recorded events; nothing is ever sent to a network endpoint.
+| DELETE | `/api/artifacts/{artifact_id}/kv` | Yes | Clear artifact kv (Phase 7 P7-11) |
+| GET | `/api/artifacts/{artifact_id}/kv` | Yes | List artifact kv (Phase 7 P7-11) |
+| POST | `/api/artifacts/{artifact_id}/kv/batch` | Yes | Atomic batch: every op applies or none does (one transaction). (Phase 7 P7-11) |
+| DELETE | `/api/artifacts/{artifact_id}/kv/entry` | Yes | Delete artifact kv entry (Phase 7 P7-11) |
+| GET | `/api/artifacts/{artifact_id}/kv/entry` | Yes | Get artifact kv entry (Phase 7 P7-11) |
+| PUT | `/api/artifacts/{artifact_id}/kv/entry` | Yes | Set artifact kv entry (Phase 7 P7-11) |
+| GET | `/api/automations/{automation_id}/runs` | Yes | Run history with state diffs (P7-10), newest first, capped. |
+| GET | `/api/background-turns/{turn_id}` | Yes | Get background turn (Phase 7 P7-13) |
+| POST | `/api/background-turns/{turn_id}/cancel` | Yes | Cancel background turn (Phase 7 P7-13) |
+| POST | `/api/background-turns/{turn_id}/steer` | Yes | Steer background turn (Phase 7 P7-13) |
+| GET | `/api/budgets` | Yes | The caller's budget policy + current day/month spend. (Phase 7 P7-3) |
+| PUT | `/api/budgets` | Yes | Replace the caller's budget policy (all-null clears caps). (Phase 7 P7-3) |
+| POST | `/api/budgets/preflight` | Yes | Dry-run the worst-case estimate + cap check for one call. (Phase 7 P7-3) |
+| GET | `/api/budgets/usage` | Yes | All-modality ledger analytics for the caller (p95, cache, …). (Phase 7 P7-3) |
+| GET | `/api/budgets/usage.csv` | Yes | The caller's own ledger rows as CSV (bounded, newest last). (Phase 7 P7-3) |
+| GET | `/api/calendar/events` | Yes | Expanded occurrences overlapping [start, end) (default: next 30d); `q=` searches all time with `limit`/`offset`, exact `total`/`has_more` (P15-CAPABILITY). (Phase 7 P7-8) |
+| POST | `/api/calendar/events` | Yes | Create calendar event (Phase 7 P7-8) |
+| DELETE | `/api/calendar/events/{event_id}` | Yes | Delete calendar event (Phase 7 P7-8) |
+| GET | `/api/calendar/events/{event_id}` | Yes | Get calendar event (Phase 7 P7-8) |
+| PUT | `/api/calendar/events/{event_id}` | Yes | Update calendar event (Phase 7 P7-8) |
+| DELETE | `/api/calendar/events/{event_id}/exceptions` | Yes | Remove event exception (Phase 7 P7-8) |
+| POST | `/api/calendar/events/{event_id}/exceptions` | Yes | Skip one occurrence of a recurring event (adds an exdate). (Phase 7 P7-8) |
+| GET | `/api/calendar/export.ics` | Yes | Export calendar (Phase 7 P7-8) |
+| POST | `/api/calendar/import` | Yes | Import .ics text (JSON ``{ics_text}`` or a raw text/calendar body). (Phase 7 P7-8) |
+| POST | `/api/calendar/reminders/run` | Yes | Fire the caller's due reminders now (the loop does this minutely). (Phase 7 P7-8) |
+| GET | `/api/calendar/subscriptions` | Yes | List subscriptions (Phase 7 P7-8) |
+| POST | `/api/calendar/subscriptions` | Yes | Create subscription (Phase 7 P7-8) |
+| DELETE | `/api/calendar/subscriptions/{sub_id}` | Yes | Delete subscription (Phase 7 P7-8) |
+| POST | `/api/calendar/subscriptions/{sub_id}/sync` | Yes | Sync one subscription (Phase 7 P7-8) |
+| POST | `/api/chat/temporary/stream` | Yes | Stream one temporary-chat reply, persisting nothing (P7-1). |
+| POST | `/api/chats/import/preview` | Yes | Count what an import file holds, without writing anything (P7-1). |
+| GET | `/api/chats/{chat_id}/background-turns` | Yes | List background turns (Phase 7 P7-13) |
+| POST | `/api/chats/{chat_id}/background-turns` | Yes | Start (or queue behind the running turn) a detached reply. (Phase 7 P7-13) |
+| POST | `/api/chats/{chat_id}/compact` | Yes | Compact chat (Phase 7 P7-13) |
+| GET | `/api/chats/{chat_id}/context` | Yes | Chat context (Phase 7 P7-13) |
+| POST | `/api/chats/{chat_id}/follow-up-suggestions` | Yes | Follow up suggestions (Phase 7 P7-13) |
+| GET | `/api/chats/{chat_id}/tree` | Yes | Chat tree (Phase 7 P7-13) |
+| POST | `/api/context-efficiency/cache/invalidate` | Yes | Context efficiency cache invalidate (Phase 7 P7-7) |
+| POST | `/api/context-efficiency/preview` | Yes | Context efficiency preview (Phase 7 P7-7) |
+| GET | `/api/context-efficiency/raw/{raw_id}` | Yes | The retained original behind a ``[sangam:raw id=…]`` marker. (Phase 7 P7-7) |
+| GET | `/api/context-efficiency/stats` | Yes | Context efficiency stats (Phase 7 P7-7) |
+| POST | `/api/devices/pairing/request` | **No** (public/token-gated) | Request pairing (Phase 7 P7-2b) |
+| POST | `/api/distribution/annotations` | Yes | Thumbs + correction on one assistant reply (feeds the eval loop). (Phase 7 P7-14) |
+| GET | `/api/distribution/embeds` | Yes | List embeds (Phase 7 P7-14) |
+| POST | `/api/distribution/embeds` | Yes | Create embed (Phase 7 P7-14) |
+| DELETE | `/api/distribution/embeds/{widget_id}` | Yes | Revoke embed (Phase 7 P7-14) |
+| PUT | `/api/distribution/embeds/{widget_id}` | Yes | Update embed (Phase 7 P7-14) |
+| GET | `/api/distribution/eval-loop/datasets` | Yes | List datasets (Phase 7 P7-14) |
+| POST | `/api/distribution/eval-loop/datasets` | Yes | Collect thumbs/corrections into an (unapproved) eval dataset. (Phase 7 P7-14) |
+| DELETE | `/api/distribution/eval-loop/datasets/{dataset_id}` | Yes | Delete dataset (Phase 7 P7-14) |
+| GET | `/api/distribution/eval-loop/datasets/{dataset_id}` | Yes | Get dataset (Phase 7 P7-14) |
+| POST | `/api/distribution/eval-loop/datasets/{dataset_id}/approve` | Yes | Approve dataset (Phase 7 P7-14) |
+| PATCH | `/api/distribution/eval-loop/datasets/{dataset_id}/cases/{case_id}` | Yes | Patch case (Phase 7 P7-14) |
+| GET | `/api/distribution/eval-loop/datasets/{dataset_id}/results` | Yes | Dataset results (Phase 7 P7-14) |
+| POST | `/api/distribution/eval-loop/datasets/{dataset_id}/run` | Yes | Run an APPROVED dataset against models; deterministic scoring. (Phase 7 P7-14) |
+| POST | `/api/distribution/packages/export` | Yes | Export package (Phase 7 P7-14) |
+| POST | `/api/distribution/packages/import` | Yes | Import package (Phase 7 P7-14) |
+| GET | `/api/distribution/pages` | Yes | List pages (Phase 7 P7-14) |
+| POST | `/api/distribution/pages` | Yes | Publish page (Phase 7 P7-14) |
+| DELETE | `/api/distribution/pages/{page_id}` | Yes | Revoke page (Phase 7 P7-14) |
+| POST | `/api/distribution/pages/{page_id}/republish` | Yes | Fresh snapshot + fresh token (the old link dies immediately). (Phase 7 P7-14) |
+| GET | `/api/email/accounts` | Yes | List email accounts (Phase 7 P7-9) |
+| POST | `/api/email/accounts` | Yes | Create email account (Phase 7 P7-9) |
+| DELETE | `/api/email/accounts/{account_id}` | Yes | Delete email account (Phase 7 P7-9) |
+| PUT | `/api/email/accounts/{account_id}` | Yes | Update email account (Phase 7 P7-9) |
+| POST | `/api/email/accounts/{account_id}/sync` | Yes | Sync email account (Phase 7 P7-9) |
+| POST | `/api/email/accounts/{account_id}/test` | Yes | Test email account (Phase 7 P7-9) |
+| GET | `/api/email/drafts` | Yes | List email drafts; `q=` searches subject/body/recipients (Phase 7 P7-9, P14-CAPABILITY) |
+| POST | `/api/email/drafts` | Yes | Create email draft (Phase 7 P7-9) |
+| DELETE | `/api/email/drafts/{draft_id}` | Yes | Delete email draft (Phase 7 P7-9) |
+| PUT | `/api/email/drafts/{draft_id}` | Yes | Update email draft (Phase 7 P7-9) |
+| POST | `/api/email/drafts/{draft_id}/duplicate` | Yes | Copy a draft to reuse it; copy is a fresh draft, never sent, threading dropped (P13-CAPABILITY) |
+| POST | `/api/email/drafts/{draft_id}/send` | Yes | Explicit user send. Requires confirm=true (UI confirm dialog). (Phase 7 P7-9) |
+| GET | `/api/email/folders` | Yes | List email folders (Phase 7 P7-9) |
+| GET | `/api/email/messages` | Yes | List email messages (Phase 7 P7-9) |
+| GET | `/api/email/messages/{message_id}` | Yes | Get email message (Phase 7 P7-9) |
+| GET | `/api/email/messages/{message_id}/attachments/{attachment_id}` | Yes | Download email attachment (Phase 7 P7-9) |
+| POST | `/api/email/messages/{message_id}/flags` | Yes | Local seen/flagged state (not pushed back to IMAP in this batch). (Phase 7 P7-9) |
+| POST | `/api/email/messages/{message_id}/reply-draft` | Yes | Reply draft (optionally AI-written). NEVER sends. (Phase 7 P7-9) |
+| POST | `/api/email/messages/{message_id}/triage` | Yes | Triage email message (Phase 7 P7-9) |
+| POST | `/api/email/triage` | Yes | Triage email bulk (Phase 7 P7-9) |
+| PUT | `/api/gateway/aliases` | Yes | Gateway put aliases (Phase 7 P7-4) |
+| GET | `/api/gateway/info` | Yes | What Settings → Security → Your Sangam key renders. (Phase 7 P7-4) |
+| GET | `/api/group-chats` | Yes | List groups (Phase 7 P7-17) |
+| POST | `/api/group-chats` | Yes | Create group (Phase 7 P7-17) |
+| DELETE | `/api/group-chats/{group_id}` | Yes | Delete group (Phase 7 P7-17) |
+| GET | `/api/group-chats/{group_id}` | Yes | Get group (Phase 7 P7-17) |
+| PATCH | `/api/group-chats/{group_id}` | Yes | Patch group (Phase 7 P7-17) |
+| POST | `/api/group-chats/{group_id}/messages/{message_id}/redo` | Yes | Redo one speaker's reply; the old text stays in its versions. (Phase 7 P7-17) |
+| POST | `/api/group-chats/{group_id}/turn` | Yes | Send one user message; participants reply in speaking order. (Phase 7 P7-17) |
+| POST | `/api/models/hf/download` | Yes | Hf download (Phase 7 P7-16) |
+| GET | `/api/models/hf/downloads/{job_id}` | Yes | Hf download status (Phase 7 P7-16) |
+| POST | `/api/models/hf/downloads/{job_id}/cancel` | Yes | Hf download cancel (Phase 7 P7-16) |
+| POST | `/api/models/hf/inspect` | Yes | Hf inspect (Phase 7 P7-16) |
+| GET | `/api/models/llama-cpp/logs` | Yes | Llama cpp logs (Phase 7 P7-16) |
+| POST | `/api/models/llama-cpp/start` | Yes | Llama cpp start (Phase 7 P7-16) |
+| GET | `/api/models/llama-cpp/status` | Yes | Llama cpp status (Phase 7 P7-16) |
+| POST | `/api/models/llama-cpp/stop` | Yes | Llama cpp stop (Phase 7 P7-16) |
+| GET | `/api/models/local-files` | Yes | GGUF files Sangam downloaded (LOCAL_MODELS_DIR), with fit marks. (Phase 7 P7-16) |
+| POST | `/api/notebooks/{nb_id}/notes/{note_id}/rewrite` | Yes | AI-rewrite a note (or an exact selection of it) — P7-11. |
+| GET | `/api/notes` | Yes | The caller's notes across every notebook (P7-11 attach picker); `q=` title/content (wildcards literal), `offset` + `total`/`has_more` (P15-CAPABILITY). |
+| GET | `/api/notify` | Yes | The caller's externally-posted notifications, newest first. (Phase 7 P7-17) |
+| POST | `/api/notify` | Yes | Post one notification into the caller's inbox. (Phase 7 P7-17) |
+| GET | `/api/opensearch.xml` | **No** (public/token-gated) | Opensearch description (Phase 7 P7-17) |
+| GET | `/api/opensearch-suggest` | Session cookie if present | Browser search suggestions from caller chat titles only; anonymous empty (Phase 8 P8-BIG-1) |
+| GET | `/api/podcasts` | Yes | List podcasts (Phase 7 P7-17) |
+| POST | `/api/podcasts` | Yes | Create podcast (Phase 7 P7-17) |
+| GET | `/api/podcasts/profiles` | Yes | Podcast profiles (Phase 7 P7-17) |
+| DELETE | `/api/podcasts/{episode_id}` | Yes | Delete podcast (Phase 7 P7-17) |
+| GET | `/api/podcasts/{episode_id}` | Yes | Get podcast (Phase 7 P7-17) |
+| PATCH | `/api/podcasts/{episode_id}` | Yes | Patch podcast (Phase 7 P7-17) |
+| POST | `/api/podcasts/{episode_id}/lines/{index}/audio` | Yes | Render one script line (per-speaker voice check / redo lane). (Phase 7 P7-17) |
+| POST | `/api/podcasts/{episode_id}/render` | Yes | Render the whole episode to one audio file via the TTS lane. (Phase 7 P7-17) |
+| POST | `/api/podcasts/{episode_id}/script/generate` | Yes | Generate podcast script (Phase 7 P7-17) |
+| POST | `/api/prompts/render` | Yes | Render ``{{variables}}`` in an ad-hoc body (templates, preview). (Phase 7 P7-11) |
+| GET | `/api/public/embed.js` | **No** (public/token-gated) | Embed script (Phase 7 P7-14) |
+| POST | `/api/public/embed/{widget_id}/chat` | **No** (public/token-gated) | Embed chat (Phase 7 P7-14) |
+| GET | `/api/public/page` | **No** (public/token-gated) | Public page shell (Phase 7 P7-14) |
+| POST | `/api/public/page` | **No** (public/token-gated) | Public page content (Phase 7 P7-14) |
+| POST | `/api/routing/auto` | Yes | Preview what an auto/combo/alias model would pick right now (Phase 7 P7-6) |
+| GET | `/api/routing/quota` | Yes | Live provider-reported quota per linked provider (P7-6). |
+| POST | `/api/routing/quota/refresh` | Yes | Routing quota refresh (Phase 7 P7-6) |
+| GET | `/api/search` | Yes | Focused search route (Phase 7 P7-17) |
+| GET | `/api/search/focus-presets` | Yes | Search focus presets (Phase 7 P7-17) |
+| GET | `/api/security/api-tokens` | Yes | List api tokens (Phase 7 P7-2) |
+| POST | `/api/security/api-tokens` | Yes | Create api token (Phase 7 P7-2) |
+| DELETE | `/api/security/api-tokens/{token_id}` | Yes | Revoke api token (Phase 7 P7-2) |
+| GET | `/api/security/totp` | Yes | Totp status (Phase 7 P7-2) |
+| POST | `/api/security/totp/disable` | Yes | Totp disable (Phase 7 P7-2) |
+| POST | `/api/security/totp/enroll` | Yes | Totp enroll (Phase 7 P7-2) |
+| POST | `/api/security/totp/verify` | Yes | Totp verify (Phase 7 P7-2) |
+| POST | `/api/settings/providers/{provider_id}/keys` | Yes | Add another key to the caller's pool for a provider (P7-5). |
+| DELETE | `/api/settings/providers/{provider_id}/keys/{key_id}` | Yes | Remove one pool key (siblings keep serving). (Phase 7 P7-5) |
+| PATCH | `/api/settings/providers/{provider_id}/keys/{key_id}` | Yes | Edit one pool key: label/priority/enabled, replace its secret (Phase 7 P7-5) |
+| POST | `/api/settings/providers/{provider_id}/keys/{key_id}/reenable` | Yes | Manually re-enable a terminal/cooled/model-locked key (P7-5). |
+| GET | `/api/tools/openapi/servers` | Yes | List servers (Phase 7 P7-12) |
+| POST | `/api/tools/openapi/servers` | Yes | Import server (Phase 7 P7-12) |
+| DELETE | `/api/tools/openapi/servers/{server_id}` | Yes | Delete server (Phase 7 P7-12) |
+| PATCH | `/api/tools/openapi/servers/{server_id}` | Yes | Patch server (Phase 7 P7-12) |
+| POST | `/api/tools/openapi/servers/{server_id}/call` | Yes | Call server operation (Phase 7 P7-12) |
+| PATCH | `/api/tools/openapi/servers/{server_id}/operations/{operation_id}` | Yes | Patch operation (Phase 7 P7-12) |
+| POST | `/api/tools/openapi/servers/{server_id}/test` | Yes | Test server (Phase 7 P7-12) |
+| GET | `/api/tools/programmatic/catalog` | Yes | Programmatic catalog (Phase 7 P7-12) |
+| POST | `/api/tools/programmatic/run` | Yes | Programmatic run (Phase 7 P7-12) |
+| GET | `/api/tools/search` | Yes | Deferred tool search (Phase 7 P7-13) |
+| GET | `/api/workflows/catalog` | Yes | Typed node catalogue (46 entries: 45 builder steps + Subgraph, each with plain-language search keywords) the grouped, searchable canvas palette/forms render from. (Phase 7 P7-15, Phase 11 P11-PALETTE) |
+| PUT | `/api/workflows/external/config` | Yes | Save (or clear, with an empty URL) the caller's graph server. (Phase 7 P7-15) |
+| GET | `/api/workflows/external/jobs/{prompt_id}` | Yes | Poll one queued prompt on the caller's graph server. (Phase 7 P7-15) |
+| GET | `/api/workflows/external/status` | Yes | Honest state of the user-run graph-server lane. (Phase 7 P7-15) |
+| POST | `/api/workflows/external/submit` | Yes | Queue a prompt graph on the caller's own graph server. (Phase 7 P7-15) |
+| POST | `/api/workflows/external/test` | Yes | Probe a candidate graph-server URL without saving it. (Phase 7 P7-15) |
+| POST | `/api/workflows/playground/step` | Yes | Step a (possibly unsaved) graph by N nodes; persists nothing. (Phase 7 P7-15) |
+| GET | `/api/workflows/templates` | Yes | Starter templates gallery (definitions, not yet saved). (Phase 7 P7-15) |
+| POST | `/api/workflows/templates/{template_id}/instantiate` | Yes | Create a real workflow from a gallery template. (Phase 7 P7-15) |
+| POST | `/api/workflows/{workflow_id}/runs/{run_id}/rerun-plan` | Yes | Rerun plan (Phase 7 P7-15) |
+| POST | `/api/workflows/test-node` | Yes | Test one automation step with pin/mock data (Phase 9 P9-AUTO) |
+| POST | `/api/workflows/ai-assist` | Yes | AI drafts/edits/explains an automation; saved only on explicit user action, never auto-activated (Phase 9 P9-AUTO) |
+| POST | `/api/auth/change-password` | Yes | Change password; revokes other sessions (Phase 7 P7-11b) |
+| POST | `/api/chats/{chat_id}/auto-title-tags` | Yes | System-model title/tags, heuristic fallback; custom titles kept without force (Phase 7 P7-11b) |
+| POST | `/api/composer/complete` | Yes | Ghost completion, opt-in gated server-side (Phase 7 P7-11b) |
+| GET | `/api/user/profile` | Yes | Display name/bio/avatar profile (Phase 7 P7-11b) |
+| PUT | `/api/user/profile` | Yes | Update profile (Phase 7 P7-11b) |
+| GET | `/api/knowledge/retrieval-tuning` | Yes | Retrieval tuning settings (Phase 7 P7-11b) |
+| POST | `/api/knowledge/retrieval-preview` | Yes | Score sample docs with tuning values (Phase 7 P7-11b) |
+| GET | `/api/ledgers/proof/message/{message_id}` | Yes | Proof ledger for one answer (Phase 7 P7-18) |
+| GET | `/api/ledgers/proof/message/{message_id}/export` | Yes | Audit bundle export JSON/Markdown with integrity hash (Phase 7 P7-18) |
+| GET | `/api/ledgers/proof/run/{run_id}` | Yes | Proof ledger for one run (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/catalogue` | Yes | All network uses: trigger/what leaves/to whom/control (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/events` | Yes | Recent egress events, metadata only (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/summary` | Yes | Egress summary by destination/locality (Phase 7 P7-18) |
+| POST | `/api/ledgers/egress/preflight` | Yes | What would leave, to whom, before a run (Phase 7 P7-18) |
+| GET | `/api/ledgers/abstention/decisions` | Yes | Recorded abstention decisions (Phase 7 P7-18) |
+| GET | `/api/ledgers/abstention/calibration` | Yes | Calibration from user verdicts; honest-empty (Phase 7 P7-18) |
+| POST | `/api/ledgers/abstention/{decision_id}/verdict` | Yes | Judge one decision (Phase 7 P7-18) |
+| POST | `/api/ledgers/abstention/check` | Yes | Gate-check preview (Phase 7 P7-18) |
+| GET | `/api/ledgers/improvement/proposals` | Yes | Self-improvement proposals (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/mine` | Yes | Mine judged decisions for threshold proposals (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals` | Yes | Manual threshold proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/approve` | Yes | Approve proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/reject` | Yes | Reject proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/apply` | Yes | Apply approved proposal if pinned eval passes (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/rollback` | Yes | Roll back applied proposal (Phase 7 P7-18) |
 
+| GET | `/api/knowledge/retrieval-tuning` | Yes | Resolved retrieval tuning values (Phase 7 P7-11b) |
+| POST | `/api/knowledge/retrieval-preview` | Yes | Preview retrieval with candidate tuning (Phase 7 P7-11b) |
+| GET | `/api/ledgers/abstention/calibration` | Yes | Calibrated abstention calibration summary (Phase 7 P7-18) |
+| GET | `/api/ledgers/abstention/decisions` | Yes | Abstention decision records (Phase 7 P7-18) |
+| POST | `/api/ledgers/abstention/check` | Yes | Check a calibrated abstention decision (Phase 7 P7-18) |
+| POST | `/api/ledgers/abstention/{decision_id}/verdict` | Yes | Record a verdict on an abstention decision (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/catalogue` | Yes | Egress catalogue of data-leaving paths (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/events` | Yes | Egress ledger events (Phase 7 P7-18) |
+| GET | `/api/ledgers/egress/summary` | Yes | Egress ledger summary (Phase 7 P7-18) |
+| POST | `/api/ledgers/egress/preflight` | Yes | Egress preflight warnings for a planned send (Phase 7 P7-18) |
+| GET | `/api/ledgers/improvement/proposals` | Yes | Self-improvement proposals (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/mine` | Yes | Mine improvement proposals from records (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals` | Yes | Create an improvement proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/apply` | Yes | Apply an approved improvement proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/approve` | Yes | Approve an improvement proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/reject` | Yes | Reject an improvement proposal (Phase 7 P7-18) |
+| POST | `/api/ledgers/improvement/proposals/{proposal_id}/rollback` | Yes | Roll back an applied improvement proposal (Phase 7 P7-18) |
+| GET | `/api/ledgers/proof/message/{message_id}` | Yes | Proof ledger for one message (Phase 7 P7-18) |
+| GET | `/api/ledgers/proof/message/{message_id}/export` | Yes | Export a message proof ledger (Phase 7 P7-18) |
+| GET | `/api/ledgers/proof/run/{run_id}` | Yes | Proof ledger for one run (Phase 7 P7-18) |
+| GET | `/api/user/profile` | Yes | Display name / bio / avatar + username (Phase 7 P7-11b) |
+| PUT | `/api/user/profile` | Yes | Update profile, settings-backed (Phase 7 P7-11b) |
+| GET | `/api/user/personalization` | Yes | Personalization settings: variables, labels, folder defaults, task templates, custom CSS, language/location (Phase 8 P8-PREF-1) |
+| PUT | `/api/user/personalization` | Yes | Update personalization; custom CSS sanitized with removals named (Phase 8 P8-PREF-1) |
+| POST | `/api/user/personalization/preview` | Yes | Preview variable substitution and missing names (Phase 8 P8-PREF-1) |
+| GET | `/api/user/data-export` | Yes | Owner-scoped my-data JSON export with secret-like settings scrubbed (Phase 8 P8-PREF-1) |
+| POST | `/api/user/data-import` | Yes | Allowlisted my-data import with skipped keys reported (Phase 8 P8-PREF-1) |
+| POST | `/api/user/profile/avatar` | Yes | Upload validated avatar photo, owner-only (Phase 8 P8-CHAT-1) |
+| GET | `/api/user/profile/avatar` | Yes | Serve caller avatar photo (Phase 8 P8-CHAT-1) |
+| DELETE | `/api/user/profile/avatar` | Yes | Remove caller avatar photo (Phase 8 P8-CHAT-1) |
+| POST | `/api/auth/change-password` | Yes | Change the signed-in account password (Phase 7) |
+| POST | `/api/chats/{chat_id}/auto-title-tags` | Yes | System-model title + tags with heuristic fallback (Phase 7 P7-11b) |
+| POST | `/api/composer/complete` | Yes | Ghost Tab completion, model or heuristic (Phase 7 P7-11b) |
 ### 13.3 Database Schema
 
 ┌───────────────────┐       ┌───────────────────┐
@@ -2139,19 +2987,35 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 ```
 
 
-> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 82 tables.
+> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 182 tables.
 
 | Table | Defined in |
 | --- | --- |
+| `abstention_decisions` | `mainfiles/backend/ledgers.py` |
+| `account_budgets` | `mainfiles/backend/budgets.py` |
 | `agent_approvals` | `mainfiles/backend/hooks.py` |
 | `agent_runs` | `mainfiles/backend/models.py` |
 | `analytics_events` | `mainfiles/backend/models.py` |
+| `annotation_eval_cases` | `mainfiles/backend/distribution.py` |
+| `annotation_eval_datasets` | `mainfiles/backend/distribution.py` |
+| `annotation_eval_results` | `mainfiles/backend/distribution.py` |
+| `approach_reuses` | `mainfiles/backend/run_memory.py` |
 | `arena_results` | `mainfiles/backend/models.py` |
+| `artifact_kv_entries` | `mainfiles/backend/models.py` |
 | `artifact_versions` | `mainfiles/backend/models.py` |
 | `artifacts` | `mainfiles/backend/models.py` |
 | `auth_sessions` | `mainfiles/backend/models.py` |
+| `automation_integrations` | `mainfiles/backend/automation_integrations.py` |
+| `automation_runs` | `mainfiles/backend/models.py` |
 | `automations` | `mainfiles/backend/models.py` |
+| `background_turns` | `mainfiles/backend/models.py` |
+| `backup_runs` | `mainfiles/backend/backup_jobs.py` |
+| `blind_preferences` | `mainfiles/backend/models.py` |
 | `briefing_deliveries` | `mainfiles/backend/models.py` |
+| `caldav_accounts` | `mainfiles/backend/caldav_sync.py` |
+| `caldav_links` | `mainfiles/backend/caldav_sync.py` |
+| `calendar_events` | `mainfiles/backend/calendar_events.py` |
+| `calendar_subscriptions` | `mainfiles/backend/calendar_events.py` |
 | `chat_generated_media` | `mainfiles/backend/models.py` |
 | `chat_generated_media_ownership` | `mainfiles/backend/models.py` |
 | `chat_media_references` | `mainfiles/backend/models.py` |
@@ -2163,51 +3027,116 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `chats` | `mainfiles/backend/models.py` |
 | `crawl_jobs` | `mainfiles/backend/crawl_job.py` |
 | `crawl_pages` | `mainfiles/backend/crawl_job.py` |
+| `crawl_resume_states` | `mainfiles/backend/crawl_job.py` |
+| `crew_runs` | `mainfiles/backend/crew.py` |
+| `custom_agent_diary_entries` | `mainfiles/backend/models.py` |
 | `custom_agent_knowledge_sources` | `mainfiles/backend/models.py` |
+| `custom_agent_versions` | `mainfiles/backend/models.py` |
 | `custom_agents` | `mainfiles/backend/models.py` |
 | `data_analysis_datasets` | `mainfiles/backend/models.py` |
 | `data_analysis_runs` | `mainfiles/backend/models.py` |
+| `decision_records` | `mainfiles/backend/typed_decisions.py` |
 | `design_projects` | `mainfiles/backend/models.py` |
 | `diagram_brands` | `mainfiles/backend/diagrams.py` |
+| `durable_conversations` | `mainfiles/backend/durable_conversations.py` |
+| `durable_tasks` | `mainfiles/backend/durable_tasks.py` |
+| `egress_events` | `mainfiles/backend/ledgers.py` |
+| `email_accounts` | `mainfiles/backend/email_inbox.py` |
+| `email_attachments` | `mainfiles/backend/email_inbox.py` |
+| `email_drafts` | `mainfiles/backend/email_inbox.py` |
+| `email_messages` | `mainfiles/backend/email_inbox.py` |
+| `embed_usage` | `mainfiles/backend/distribution.py` |
+| `embed_widgets` | `mainfiles/backend/distribution.py` |
+| `embedding_consistency` | `mainfiles/backend/embedding_guard.py` |
 | `engineering_pipelines` | `mainfiles/backend/engineering_pipeline.py` |
 | `engineering_stages` | `mainfiles/backend/engineering_pipeline.py` |
 | `eval_results` | `mainfiles/backend/models.py` |
+| `eval_suite_cases` | `mainfiles/backend/eval_suites.py` |
+| `eval_suite_gates` | `mainfiles/backend/eval_suites.py` |
+| `eval_suite_proposals` | `mainfiles/backend/eval_suites.py` |
+| `eval_suite_results` | `mainfiles/backend/eval_suites.py` |
+| `eval_suite_runs` | `mainfiles/backend/eval_suites.py` |
+| `eval_suites` | `mainfiles/backend/eval_suites.py` |
 | `eval_tasks` | `mainfiles/backend/models.py` |
 | `goals` | `mainfiles/backend/goal_models.py` |
+| `gotify_channels` | `mainfiles/backend/gotify.py` |
+| `gotify_delivery_attempts` | `mainfiles/backend/gotify.py` |
+| `group_conversations` | `mainfiles/backend/polish_cluster.py` |
+| `group_messages` | `mainfiles/backend/polish_cluster.py` |
+| `habit_checkins` | `mainfiles/backend/everyday.py` |
+| `habits` | `mainfiles/backend/everyday.py` |
 | `hook_approvals` | `mainfiles/backend/hook_monitor.py` |
+| `hunt_brain_endpoints` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_campaign_findings` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_campaign_stages` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_campaigns` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_chains` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_dry_run_plans` | `mainfiles/backend/hunt_campaign.py` |
+| `hunt_learn_records` | `mainfiles/backend/hunt_campaign.py` |
+| `improvement_proposals` | `mainfiles/backend/ledgers.py` |
+| `integration_post_attempts` | `mainfiles/backend/automation_integrations.py` |
+| `learner_progress` | `mainfiles/backend/learn/progress.py` |
+| `ledger_state` | `mainfiles/backend/ledgers.py` |
+| `life_entries` | `mainfiles/backend/life_data.py` |
+| `mcp_servers` | `mainfiles/backend/mcp_catalogue.py` |
 | `media_jobs` | `mainfiles/backend/models.py` |
 | `memory_entities` | `mainfiles/backend/memory/graph.py` |
 | `memory_entity_aliases` | `mainfiles/backend/memory/graph.py` |
+| `memory_entity_links` | `mainfiles/backend/memory/entities.py` |
+| `memory_log` | `mainfiles/backend/memory/log.py` |
 | `memory_relations` | `mainfiles/backend/memory/graph.py` |
 | `memory_transcripts` | `mainfiles/backend/memory/transcripts.py` |
 | `messages` | `mainfiles/backend/models.py` |
 | `model_benchmarks` | `mainfiles/backend/model_fit.py` |
+| `model_skill_bindings` | `mainfiles/backend/models.py` |
 | `note_link_index` | `mainfiles/backend/note_graph.py` |
-| `notebook_insights` | `mainfiles/backend/api_routes/notebooks_routes.py` |
-| `notebook_notes` | `mainfiles/backend/api_routes/notebooks_routes.py` |
-| `notebook_saved_transforms` | `mainfiles/backend/api_routes/notebooks_routes.py` |
-| `notebook_sources` | `mainfiles/backend/api_routes/notebooks_routes.py` |
-| `notebook_transforms` | `mainfiles/backend/api_routes/notebooks_routes.py` |
-| `notebooks` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `notebook_insights` | `mainfiles/backend/models.py` |
+| `notebook_notes` | `mainfiles/backend/models.py` |
+| `notebook_saved_transforms` | `mainfiles/backend/models.py` |
+| `notebook_sources` | `mainfiles/backend/models.py` |
+| `notebook_transforms` | `mainfiles/backend/models.py` |
+| `notebooks` | `mainfiles/backend/models.py` |
 | `notifications` | `mainfiles/backend/models.py` |
+| `notify_channels` | `mainfiles/backend/notify_channels.py` |
+| `notify_delivery_attempts` | `mainfiles/backend/notify_channels.py` |
 | `observations` | `mainfiles/backend/memory/observations.py` |
+| `openapi_tool_servers` | `mainfiles/backend/models.py` |
 | `paired_devices` | `mainfiles/backend/lan_pairing.py` |
 | `password_reset_tokens` | `mainfiles/backend/models.py` |
+| `pbl_sessions` | `mainfiles/backend/learn/pbl.py` |
 | `pending_pairings` | `mainfiles/backend/lan_pairing.py` |
+| `personal_api_tokens` | `mainfiles/backend/account_security.py` |
 | `phone_approval_tokens` | `mainfiles/backend/phone_approval.py` |
 | `pipeline_chain_reviews` | `mainfiles/backend/spec_chain.py` |
 | `pipeline_review_packages` | `mainfiles/backend/spec_chain.py` |
 | `pipeline_task_runs` | `mainfiles/backend/spec_chain.py` |
+| `podcast_episodes` | `mainfiles/backend/polish_cluster.py` |
 | `project_documents` | `mainfiles/backend/models.py` |
 | `project_files` | `mainfiles/backend/models.py` |
 | `project_members` | `mainfiles/backend/models.py` |
-| `project_notes` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `project_notes` | `mainfiles/backend/models.py` |
 | `project_plan_items` | `mainfiles/backend/models.py` |
 | `project_saved_replies` | `mainfiles/backend/models.py` |
-| `project_webpages` | `mainfiles/backend/api_routes/notebooks_routes.py` |
+| `project_webpages` | `mainfiles/backend/models.py` |
 | `projects` | `mainfiles/backend/models.py` |
+| `prompt_versions` | `mainfiles/backend/models.py` |
 | `provider_keys` | `mainfiles/backend/models.py` |
+| `provider_model_lockouts` | `mainfiles/backend/models.py` |
+| `provider_role_defaults` | `mainfiles/backend/models.py` |
+| `published_pages` | `mainfiles/backend/distribution.py` |
+| `quality_criteria` | `mainfiles/backend/quality_loop.py` |
+| `quality_datasets` | `mainfiles/backend/quality_loop.py` |
+| `quality_measurements` | `mainfiles/backend/quality_loop.py` |
+| `quick_notes` | `mainfiles/backend/quick_notes.py` |
 | `research_jobs` | `mainfiles/backend/research/deep_research.py` |
+| `research_run_ledger` | `mainfiles/backend/research/deep_research.py` |
+| `run_annotations` | `mainfiles/backend/models.py` |
+| `run_approaches` | `mainfiles/backend/run_memory.py` |
+| `run_budgets` | `mainfiles/backend/run_guardrails.py` |
+| `run_file_snapshots` | `mainfiles/backend/run_file_snapshots.py` |
+| `run_resume_links` | `mainfiles/backend/run_guardrails.py` |
+| `run_summaries` | `mainfiles/backend/run_memory.py` |
+| `run_triggers` | `mainfiles/backend/run_guardrails.py` |
 | `saved_chat_artifacts` | `mainfiles/backend/models.py` |
 | `saved_chat_code` | `mainfiles/backend/models.py` |
 | `saved_prompts` | `mainfiles/backend/models.py` |
@@ -2217,16 +3146,36 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `security_findings` | `mainfiles/backend/security_guardrails.py` |
 | `security_runs` | `mainfiles/backend/security_guardrails.py` |
 | `spec_chain_artifacts` | `mainfiles/backend/spec_chain.py` |
+| `standing_answers` | `mainfiles/backend/memory/standing.py` |
 | `tasks` | `mainfiles/backend/goal_models.py` |
+| `team_agent_models` | `mainfiles/backend/team_mailbox.py` |
+| `team_goal_artifacts` | `mainfiles/backend/team_pipeline.py` |
+| `team_lookout_scans` | `mainfiles/backend/team_pipeline.py` |
+| `team_messages` | `mainfiles/backend/team_mailbox.py` |
+| `team_pipeline_runs` | `mainfiles/backend/team_pipeline.py` |
+| `team_skill_proposals` | `mainfiles/backend/team_pipeline.py` |
+| `team_tasks` | `mainfiles/backend/team_mailbox.py` |
+| `team_verdicts` | `mainfiles/backend/team_pipeline.py` |
+| `telemetry_configs` | `mainfiles/backend/telemetry_export.py` |
+| `tool_call_journal` | `mainfiles/backend/run_guardrails.py` |
 | `tool_permissions` | `mainfiles/backend/models.py` |
+| `totp_credentials` | `mainfiles/backend/account_security.py` |
+| `totp_recovery_codes` | `mainfiles/backend/account_security.py` |
+| `trained_models` | `mainfiles/backend/eval_depth.py` |
 | `uploaded_files` | `mainfiles/backend/models.py` |
+| `usage_ledger` | `mainfiles/backend/budgets.py` |
 | `user_preferences` | `mainfiles/backend/models.py` |
 | `users` | `mainfiles/backend/models.py` |
+| `watched_files` | `mainfiles/backend/kb_sync.py` |
+| `watched_folders` | `mainfiles/backend/kb_sync.py` |
+| `workbench_runs` | `mainfiles/backend/models.py` |
 | `workflow_run_events` | `mainfiles/backend/models.py` |
 | `workflow_runs` | `mainfiles/backend/models.py` |
+| `workflow_versions` | `mainfiles/backend/workflows.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 82 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 182 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+
 
 ### 13.4 Startup Sequence
 
@@ -2239,7 +3188,7 @@ The `start.py` launcher:
 6. **Start backend** — `uvicorn backend.main:app --host 127.0.0.1 --port 8001` with `mainfiles/` on `PYTHONPATH`, stdout piped through the launcher
 7. **Monitor** — watches both processes; terminates both on Ctrl+C
 
-This bootstrap behavior is intentional: first-time setup is friction-free, and the generated `MASTER_KEY` is required to encrypt provider API keys safely at rest.
+The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exists solely to surface a Windows AppLocker/Application-Control DLL block; off Windows it cost ~0.94 s and ~50 MB idle RSS for a check that can never fire there). This bootstrap behavior is intentional: first-time setup is friction-free, and the generated `MASTER_KEY` is required to encrypt provider API keys safely at rest.
 
 ### 13.5 Ports
 
@@ -2314,9 +3263,14 @@ This bootstrap behavior is intentional: first-time setup is friction-free, and t
 ```
 ---
 
-## 15. Recent Additions (Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
+
+### Drag Slide Editor (Phase 10 P10-SLIDES, `c2ffc0d5`)
+- `backend/slide_deck.py`: deck model — validated JSON (`sangam_slides: 1`) stored in the existing owner-scoped `slides` artifact (no new table/route); percent-positioned text/picture/shape/table blocks (picture crop fractions, table rows/header), layouts, paper/chalk/plain themes, speaker notes; markdown decks convert in and back out. Save path refuses a broken deck (422) before touching the saved version.
+- `backend/document_export.py`: deck PowerPoint (positioned boxes/shapes/pictures with native crop/tables/notes, theme background); document footnotes export as real Word footnotes / linked HTML notes / numbered PDF-text notes (P14-OFFICE) and landscape PDF (one 960x540 page per slide; JPEG embeds directly, 8-bit PNG decoded stdlib-only; remote pictures never fetched, skipped with a note). Other formats use the deck's markdown form. P21-OFFICE adds OpenDocument export (ODT/ODS/ODP, stdlib zip/XML via `backend/odf.py`; ODS in `spreadsheet.export_ods` with translated formulas + cached values; ODP positioned like PowerPoint) so files move both ways with LibreOffice, plus inline bold/italic/code/links in Word/HTML/ODT export and markdown speaker notes as real presentation notes; anything a format cannot carry is named in the export note. P22-OFFICE completes the ODS shape: charts embed as OpenDocument chart objects over the live cells (shared `_chart_layout` with the Excel exporter), the saved filter writes a database range with filter-hidden rows, print areas write print ranges, and `import_ods` reads charts/filter/print areas/column widths/frozen panes back; ODP picture crop writes native `fo:clip` measured in the picture's natural size (proven against LibreOffice rendering) and alt text travels into ODP/PPTX.
+- `frontend/js/features/create/slide_editor.js`: slide list with drag reorder (+ arrow buttons), draggable/resizable blocks, double-click text editing, picture upload resized in-browser, Present mode (keyboard/fullscreen). No AI needed.
 
 ### Teams Streaming
 - `backend/teams/streaming.py`: `stream_team_run()` yields SSE events per specialist
@@ -2375,3 +3329,435 @@ This bootstrap behavior is intentional: first-time setup is friction-free, and t
 - `scripts/check_frontend_modules.mjs`: Validates ES module imports/exports via V8
 - Run: `node --experimental-vm-modules scripts/check_frontend_modules.mjs`
 - Catches bugs that `node --check` misses (e.g. wrong relative import paths)
+
+### Phase 6 — Refine deeper (2026-12-11; complete)
+
+Phase 6 is a refinement pass, not a feature phase: counts stay 729/4/0 and no
+route, table, or migration was added (904 routes, 133 tables, 37 Alembic
+revisions, 124 frontend modules). Milestone verification (P6-G) reconciled
+5,656 passed-equivalent / 0 real failures / 112 skipped; smoke 154/0/1,
+tabs 368/0, gates 7, frontend 124/124, slop 0 FAIL, fresh-DB 30/30.
+White-box/black-box verification and click-to-run remain gated.
+
+- **P6-A backend quality:** `api.py` facade name collisions resolved with
+  qualified aliases (see §3.4); four dead `import httpx` leftovers removed;
+  the ~3,169-finding ruff backlog classified (convention/lazy-import/complexity/
+  style — kept deliberately, no mass churn).
+- **P6-B accessibility + UX micro-polish:** focus-ring contrast raised above
+  the 3:1 non-text minimum in both themes; graph-node/hint-link/tab-close hit
+  areas enlarged (26/27/24 px); checkboxes/radios 16 px with `accent-color`;
+  dimmed-but-operable text no longer opacity-reduced; automation card controls
+  named with their item; auth errors tied to fields (`aria-invalid` +
+  `aria-describedby`, focus to first); profile popup is a labelled dialog with
+  arrow keys; mode popover arrows/Home/End; Agents/Automations lists announce
+  specific loading (`role=status`) and load errors (`role=alert`); the
+  high-contrast token set completed (black page ground); Theme Studio warns on
+  the accent-vs-ground pair too. Physical screen-reader validation remains
+  not possible in this environment (unchanged).
+- **P6-C stress/edge resilience (error contracts):** memory-recall ladder
+  term-prefilters its pool, so exact-term memories stay findable past 10k rows
+  when the semantic rung serves nothing (owner filter applies to both fetches);
+  malformed provider streams fail honestly — final SSE frame flushed at EOF,
+  4 MiB/frame cap, mistyped Anthropic/Ollama/NVIDIA frames raise a named
+  `RuntimeError` instead of leaking `KeyError`/`JSONDecodeError`; a corrupt
+  (non-dict) settings blob reads as LAN-off (fail-closed) instead of 500ing
+  device-token checks; upload storage failure (disk full / not writable) is an
+  honest **507** naming storage, with no partial file or row left behind.
+  Known limits recorded, not hidden: projects list is unbounded by contract
+  (2,000 rows ≈ 569 KB), a 20,000-message chat page read is ~700–800 ms warm.
+- **P6-D performance margins:** launcher `pandas` import is Windows-only
+  (see §13.4); `tiktoken` is deferred to first token count in
+  `context_manager.py` (first chat turn pays ~0.05 s once; a fresh
+  `import backend.main` loads no tiktoken). Idle RSS and first-load wire
+  re-measured with no change needed; long cache headers for unversioned
+  vendor/font filenames were rejected (stale-code risk on upgrade).
+- **P6-E documentation accuracy:** this audit — naming drift fixed to Sangam
+  in current-facing docs and the `APP_NAME` code default (P6-F,
+  still configurable), stale counts corrected against
+  `scripts/count_docs_numbers.py`, §3.4 completed to all 88 route modules,
+  §13.3 regenerated at 133 tables, historical logs left historical.
+- **P6-F naming + P6-G milestone:** `APP_NAME` default aligned to Sangam;
+  profile dialog completed with `aria-modal`; reconciled verification as
+  above, with split-run artifacts proven standalone and no single green
+  full run claimed.
+
+### Phase 7 — Full extraction of the big ones (2026-12-12; P7-1…P7-18 + P7-11b + P7-UI-1/2 landed, P7-19 surfaces verified)
+
+Goal (Abhishek): **install only Sangam, use everything** — no other software
+needed for any feature. Target set (ideas only unless licence allows adapt,
+credits in `THIRD_PARTY_NOTICES.md` + ADAPTED_CODE_REGISTER.md, no
+names/branding in product): open-webui, odysseus, OmniRoute (MIT),
+locally-uncensored, LibreChat (MIT), AnythingLLM, Dify, ComfyUI (scoped:
+graph-authoring UX only), plus big chat products (ChatGPT/Codex/Claude/
+Gemini/Grok/Copilot) as feature research. Same-feature variants were
+compared and the best picked or combined. Single-person shape throughout;
+team/multi-user deprioritised (owner-scoping stays as security).
+Counts stay **729/4/0**; local only, no push. Current shape measured
+2026-12-14 at Phase 21 close (milestone-verified: suite 6,944
+passed-equivalent / 0 genuine / 112 skipped of 7,056 collected,
+reconciled in 24 sections + integration 42/42, no single green full run
+claimed; smoke 155 PASS, tabs 406 PASS; Phase 19 close was suite
+6,852 passed-equivalent of 6,964, Phase 18 close was suite
+6,794 passed-equivalent of 6,906, Phase 17 close was suite 6,728
+passed-equivalent of 6,840, Phase 16 close was suite 6,642
+passed-equivalent of 6,754, Phase 15 close 6,601 of 6,713,
+Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
+(`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
+1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
+**1,327 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
+(P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
+(P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
+(P15-OFFICE +2: document change review/apply) → 1306
+(P16-LEFTOVERS +1: owner-only media delete) → 1307
+(P16-CAPABILITY +1: local media-edit capabilities) → 1308
+(P17-PLAN +1: inline plan annotation decide) → 1309
+(P17-EXTRACT +1: structured web page read) → 1317
+(P17-CAPABILITY +8: everyday PDF/format/password/split/habits) → 1318
+(P18-PLAN +1: research plan annotation decide) → 1323
+(P18-EVERYDAY +5: everyday money/dates/text/colour/image) → 1324
+(P19-PLAN +1: chat Agent Plan first decide) → 1327
+(P19-EVERYDAY +3: life import, quick-notes export/import), 0 stale;
+`/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
+modules**, **182 tables**, **65 Alembic revisions** (single head
+`p19auto1a2b3`), **479 test files**, **155 frontend JS
+modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
+Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
+135 schema settings, 65 agent tools (P17 extract_web_page +
+everyday_tool), 46 automation step types (47-entry catalogue, P17
+web_extract), 20 artwork images / 68 variants, 179 named subset icons,
+46 indexed skills, first-load text wire 454,891 B gzipped at Phase 21
+close (budget <455,000 B, pinned by `tests/test_p12_perf.py` and
+`tests/test_p14_perf.py`). (Historical
+P7-19 part B
+surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
+frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
+preferences/ledgers 47 passed. No Phase 7 full-suite total is claimed
+here (part A separate). Remaining ~116 WEAKER/LACKS checklist rows +
+deferred items were closed in Phase 8 (CalDAV, OTEL/MCP Apps shapes,
+prompt/skill proposals landed; egress beyond chat remains catalogued, not
+recorded). Phase 8 (2026-12-12, complete) closed all 2,136 analysed rows
+(808 built · 777 already perfect · 504 closed with recorded reason · 0
+remaining; 27 flagged for the owner, 20 blocked) and did the inside-tabs UI
+perfection pass. Phase 9 "Refine more" is complete (UI/STRESS/BACKEND/PERF/FUNC/DOCS +
+I18N/WELCOME/FLOW/EXIST/AUTO/AGENT-LIVE/FIX; milestone at `a9d5d81c`
+6,073 passed-equivalent, delta-verified at close: smoke 155, tabs 406,
+fresh-DB 31/31, sweep 52/52+8/8). Welcome-first chalk Krishna artwork,
+paper theme, empty-scene backgrounds default / devotional secondary,
+all 22 scheduled languages (12 + English full core catalogue, 10 core packs; further i18n held by owner),
+n8n-class automation builder (ideas only), agent-does-everything-live
+(48 tools, any model), non-AI completeness. No packaging — Sangam runs
+from code. Phase 10 P10-AGENT deepens agent-live to **62 tools**: every
+artifact type (sheet/slides/chart/react/figure included), read/update/
+delete existing work, automation on/off, projects/goals/tasks; deletes
+and automation on/off join publish/spend behind the chat approval gate
+(email still has no send tool); weaker-model repair (malformed
+directives/arguments repaired syntactically, one bounded repair round
+on the structured fallback, validation errors teach the retry);
+id-taking tools are offered with their list companion; every mutating
+tool carries a server undo descriptor (delete / restore / honest
+cannot-undo, `tools/undo.py`) and long runs show elapsed progress.
+White-box/black-box verification and push remain gated on the owner's
+explicit instruction.
+Phase 10 P10-AUTO (automation builder depth, branch `p10-auto`):
+44 engine step types (+10: data_transform, date_time, file_list/
+file_append, calendar_list, note_search, email_list, email_draft
+draft-never-send, task_create/task_list — all owner-scoped),
+per-step retry with exponential backoff (attempt errors + delays in
+history), continue-on-error and error-branch wires
+(`on: "error"|"success"`), run-history step inspection
+(input/output/attempts/duration) + re-run-from-step, 16-template
+plain-language gallery (category + needs-AI flag; templates and
+imports start paused/manual), bundle export scrubbing literal
+credentials + plain-JSON import. n8n mechanisms ideas only (A122).
+Counts stay **729/4/0**; local only, no push. (Historical, measured at
+the Phase 7 consolidation, base `6ede22c9`: **1082 `/api` routes**,
+**158 tables**, **50 Alembic revisions** (single head `p717a1b2c3d4`),
+**362 test files**, **137 frontend JS modules**, Library 5, Settings
+12 categories × 29 custom sections — superseded by the Phase 10 Wave 1
+shape above.) P7-18 (new
+ideas: Proof/Egress ledgers, calibrated abstention extension,
+self-improvement loop) landed at `4120a6a0`. P7-19 milestone suite
+(part A, reconciled 16 isolated sections, 362 files exactly once):
+5,768 passed / 68 failed / 112 skipped as-run; 2 failures proven
+split-run artifacts standalone, the other 66 genuine (tool-selection
+leak, privacy wiring, design/docs drift, stale pins) fixed and every
+affected file re-run green — 5,836 passed-equivalent / 0 failed /
+112 skipped effective (file-level re-runs, not a fresh full run;
+evidence `~/workspace/sangam-phase7/evidence/P7-19-suite.md`).
+White-box/black-box, click-to-run and push remain gated.
+
+New subsystems, by batch (landed hashes on `integration/full-program`;
+per-batch evidence `~/workspace/sangam-phase7/evidence/P7-*.md`):
+
+- **P7-1 `7375b7f3` foreign chat import + temporary chat + message queue:**
+  ChatGPT/Claude/Gemini export parsers (visible branch only, skipped parts
+  counted), preview-before-import, no-save temporary stream, queue during
+  streaming.
+- **P7-2 `aeb8cf87` security foundation:** scoped personal API tokens
+  (hashed, revocable) + stdlib TOTP 2FA with recovery codes
+  (`account_security.py`, 3 tables) — prerequisite for LAN/API exposure.
+- **P7-2b `abe37d9b` mobile QR pairing:** same-origin frontend serving,
+  LanGate, request-bound host approval, cookie device token; phone on the
+  same LAN pairs by QR (`POST /api/devices/pairing/request`, public).
+- **P7-3 `db4b06cd` budgets + usage ledger:** soft/hard daily+monthly caps
+  enforced on sends, worst-case preflight, all-modality `usage_ledger`
+  with p95/cache/savings analytics + CSV (`budgets.py`).
+- **P7-4 `924d8f7c` ONE SANGAM KEY:** inbound OpenAI-compatible `/v1`
+  gateway (`/v1/models`, `/v1/chat/completions`, `/v1/embeddings`) over
+  Sangam models/agents/combos/aliases, PAT-auth, budget-checked; user adds
+  provider/local keys once inside Sangam and uses one Sangam key + base
+  URL everywhere (`gateway_v1_routes.py`; `GET /api/gateway/info`,
+  `PUT /api/gateway/aliases`).
+- **P7-5 `a72b937a` routing resilience:** multi-key pool per provider
+  (priority + LRU rotation), per-connection cooldown, per-model lockout,
+  terminal states with manual re-enable.
+- **P7-6 `b39d996b` auto models + quota telemetry:** selectable
+  `auto/cheap|fast|coding|thrifty`, combo strategies, model aliases,
+  routing decision shown, live provider quota (honest "unknown").
+- **P7-7 `d3f84cce` context efficiency:** lossless-only compression
+  (dedup, tabular JSON, command-aware truncation + raw-retrieve marker),
+  opt-in and fidelity-measured; exact-match response cache, prompt-cache
+  affinity, context-relay handoff on fallback. Lossy engines skipped.
+- **P7-8 `5c11634d` calendar core:** events/recurrence (DST-correct,
+  exdates), reminders, iCal import/subscribe/export, model tools
+  (`calendar_events.py`, stdlib only). CalDAV deferred.
+- **P7-9 `98cd3559` email:** IMAP inbox, triage, reply drafts, explicit
+  confirmed send — never auto-sends (`email_inbox.py`, stdlib only,
+  encrypted app passwords, SSRF-validated hosts).
+- **P7-10 `0e73a841` programmable automations:** check-first actions
+  (URL/file/internal), model only on change, persisted state, expiry,
+  weekday/weekend schedules, run history with state diffs.
+- **P7-11 `2de4a3b6` artifact KV + notes:** scoped artifact key-value
+  storage + JS bridge (atomic batch, caps), attach-note-to-chat, note
+  AI-rewrite, prompt `{{variables}}` rendering.
+- **P7-12 `f5a77f65` programmatic tools:** sandboxed Python calling
+  approved tools (AST allowlist, isolated process, rlimits) + OpenAPI
+  tool-server import (spec → approved operations).
+- **P7-13 `4dc69177` chat depth:** background turns (detached, steer,
+  cancel, queue), conversation fork tree, context meter, manual
+  compaction, follow-up suggestions, deferred tool search. OTEL/Langfuse
+  export and MCP Apps shape deferred honestly.
+- **P7-14 `e7371835` personal distribution:** published pages and embed
+  widgets (token-gated public routes, revocation kills the link),
+  export/import packages, annotation → dataset → approved eval loop.
+  Publish-as-API is the P7-4 gateway (agent-as-model).
+- **P7-15 `e496c958` graph canvas:** port-drag connect, typed config
+  forms, subgraphs, templates gallery, playground step, rerun-plan
+  preview over the existing workflow engine; user-run graph-server lane
+  (no bundled engine, no model zoo).
+- **P7-16 `6ede22c9` local engines:** 10-engine detection (fingerprint-
+  verified, never guessed), model linking, fit marks, HF quant
+  inspect → confirm → fit-checked download, llama.cpp serve lifecycle
+  for a binary already present. No bundled/installed engines.
+- **P7-17 `bceac74e` polish cluster:** topic-push/notify ingress,
+  OpenSearch description + focus search presets, conversational group
+  chat (speaking order, per-speaker redo), multi-speaker podcast studio.
+- **P7-11b `034e1d0c` Open WebUI depth:** 64 new preference keys (110
+  total, `preferences.py` + `preferences_routes.py`), composer triggers,
+  ghost completion, system-model title/tags, profile/password, retrieval
+  tuning. Checklist 209 rows; ~116 WEAKER/LACKS remain (next queue).
+- **P7-18 `4120a6a0` ledgers + abstention:** Proof Ledger, Egress Ledger
+  (chat turns recorded; other paths catalogued in Privacy), calibrated
+  abstention gates (RAG + memory-write), self-improvement threshold
+  proposals (`ledger_routes.py`, Alembic `p718a1b2c3d4`).
+- **P7-UI-1 `4ff9e8cc` + P7-UI-2 `73c9ec51` inside-tabs UI:** panel
+  hierarchy composition system, prose cut, density wired, Knowledge
+  landing/grouping (12 → 6 + More), Create de-nested, Settings
+  decomposed, card catalogues. UI inside tabs was the named weakness;
+  tab structure itself unchanged.
+- Merge fixes between batches: `eb35fad9`, `cc1096c0` (Alembic chain
+  linearised P7-1>5>2>10>8>3>9), `59a7afa9`, `577ab79c` (LanGate static
+  passthrough for `/v1`).
+
+Explicit skips honoured: SSO/RBAC empire, Postgres/Redis scaling,
+subscription-as-API/stealth/proxies, lossy compression, bundled engines,
+diffusion model zoo, marketplace hosting. Deferred honestly per batch
+evidence (CalDAV, OTEL export, OpenSearch suggestions, quick-notes/
+activity-feed/GitHub-KB-sync follow-ups, podcast music beds).
+
+### Spreadsheet grid + formulas (Phase 10 P10-SHEET)
+
+A `sheet` artifact's content is a JSON workbook (`{"sangam_sheet": 1,
+"sheets": [{name, cells: {A1: {v, fmt}}, col_widths, rows, cols}]}`) or
+legacy Phase 9 CSV text, which opens as a one-sheet workbook and is
+upgraded on first edit. Persistence, versions, drafts and owner scoping
+are the existing artifact flow — no new table. `backend/spreadsheet.py`
+owns the model, a hand-written tokenizer/parser/evaluator (arithmetic,
+comparisons, concatenation, cell/range/cross-sheet refs, SUM/AVERAGE/
+MIN/MAX/COUNT/COUNTA/IF/IFERROR/AND/OR/NOT/ROUND/ABS/SQRT/POWER/MOD/
+INT/LEN/UPPER/LOWER/TRIM/CONCAT/LEFT/RIGHT/MID/DATE/YEAR/MONTH/DAY/
+TODAY; errors are values — `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`,
+`#CIRC!` — and arbitrary code is never evaluated), number/currency (₹,
+Indian digit grouping)/percent/date formatting, structural edits with
+reference shifting (insert/delete row/column, fill with relative-ref
+adjustment), and CSV/XLSX import+export (XLSX keeps real formulas,
+formats, widths and every sheet via openpyxl; CSV writes computed
+values, formula-injection-guarded). The browser grid
+(`frontend/js/features/create/spreadsheet.js` + `spreadsheet_core.js`,
+a mirror of the Python engine kept in agreement by a shared test) is
+the sheet editor in Create › Documents: keyboard navigation, in-cell
+and formula-bar editing, copy/paste (internal copies adjust relative
+refs), fill handle + Ctrl+D/Ctrl+R, row/column insert/delete, column
+width drag, formats, multiple sheets with rename, undo, selection
+sum/average, and CSV/Excel import via `POST /api/artifacts/import-sheet`
+(owner-scoped, 5 MB cap). Document export of a workbook never emits
+raw JSON: XLSX/CSV go through the spreadsheet module, other formats
+render computed values. Works fully with no AI provider. Counts stay
+729/4/0. Phase 11 P11-OFFICE extends the sheet model with
+`freeze_rows`/`freeze_cols` and `charts` (see the Phase 11 wave-1
+bullet below). P10-STRESS abuse bounds: computed strings/integers and cell
+text are capped (power-tower and concat-doubling formulas are
+`#VALUE!`, never hangs, in both engines), XLSX imports check declared
+uncompressed size before expansion, CSV imports refuse over-cap files
+instead of truncating, poster PNG export budgets layer-overlay
+pixels, deck/markdown/PPTX/PDF-image exports are size-bounded, and
+workflow bundle scrubbing covers credentials inside URLs, header
+lines and JSON bodies.
+
+### Phase 10 — existence gaps (2026-12-13; complete)
+
+- **P10-DESIGN canvas/poster design-by-hand:** Create → Poster
+  (`features/design/poster-canvas.js`) — poster/social/print sizes +
+  custom, text/shape/image layers (own files or bundled chalk
+  artwork; no remote URLs), drag/resize/rotate, layer list + reorder,
+  theme-token colours/fonts stored as concrete values, undo/redo,
+  starter layouts, save/load as owner-scoped versioned `poster`
+  artifacts (design JSON content, validated/canonicalised on
+  create/update/regenerate and in the agent `create_artifact` tool),
+  standalone SVG + Pillow PNG/JPG (1×/2×/3×) export via
+  `backend/poster_design.py` + `posters_routes.py`. No AI needed;
+  no new table/migration. Counts stay **729/4/0**; i18n expansion
+  still held (new strings follow the feature-UI English house style).
+- **Phase 11 (2026-12-13; complete):** wave 1 — P11-ART adds Shiv ji,
+  Ganesh ji, Maa Durga, Maa Lakshmi and Vishnu Bhagawan chalk artwork
+  to the Devotional secondary set (19 manifest images, 64 responsive
+  variants; empty scenes stay the default, artwork stays lazy).
+  P11-DESIGN gives poster raster export the real vendored fonts
+  (Sora/Inter/JetBrains Mono + serif), wrap/line-spacing controls,
+  festival/birthday/sale/minimal starter layouts, 3× + JPG export and
+  an agent layout shortcut. P11-OFFICE adds sheet charts
+  (bar/line/pie, native Excel charts on XLSX export, best-effort
+  import), freeze panes, sort (formula references follow moved cells;
+  other-sheet references never move), view-only filter, print view +
+  print-ready sheet PDF, budget/marks/inventory templates, slide
+  section/quote/comparison/picture-left layouts, Sangam-artwork slide
+  insert, a two-slides-per-page PDF handout with speaker notes, and
+  letter/leave/notice/resume document templates with insert tools and
+  print page setup. P11-PALETTE rebuilds the automation step palette
+  as grouped (Start/Do/Think (AI)/Decide/Data/Send), collapsible,
+  plain-language searchable rows with recently-used, keyboard
+  navigation and drag-to-canvas. P11-STRESS-DOCS stress-hardens these
+  surfaces (bounded poster overlays/source images, stable sort,
+  formula-injection-guarded CSV/Excel text, bounded sparse-sheet
+  rectangle exports, honest malformed-XLSX/layout-shortcut errors).
+  Wave 2: P11-AUTO-AGENT timeout/partial-failure honesty
+  (`succeeded_with_errors`), resume/idempotency, trigger fingerprints,
+  wait-until, weaker-model argument repair, approval audit;
+  P11-PERF SQLite connection pooling (`SANGAM_DB_POOL=0` kill switch),
+  lazy highlight.js, gzip-9 (first-load 462,045 B gz, budget-pinned);
+  P11-UI4 modal welcome/login inert shell, artwork focal/clamp,
+  plain-first copy. No new routes/tables; counts stay **729/4/0**;
+  i18n held; milestone record in RESUME.md.
+- **Phase 12 (2026-12-13; complete):** daily-driver depth, no new
+  routes/tables/migrations (1,300 `/api` routes, 110 route modules,
+  180 tables, Alembic 61, 155 frontend JS, 29 feature tabs).
+  P12-OFFICE: opt-in multi-series sheet charts (`"multi": true`,
+  max 8 series, gaps never zero, pie/legacy single; grid/print/
+  HTML/PDF legends, native XLSX multi-series round-trip), saved
+  filter + print area on the sheet (structural-edit follow, print
+  hides filtered rows with a note, data exports keep every row,
+  XLSX auto-filter/print-area round-trip), document Contents
+  (editor outline + HTML `#part-N` anchors). P12-AUTO-AGENT:
+  `execute_definition` gains a non-consuming `stop_probe` polled
+  every 50 ms mid-step and in retry backoff — pause/cancel interrupt
+  promptly, the step stays `pending`/`interrupted` with
+  `may_have_applied` on side-effecting node types, resume re-runs
+  it; paused/awaiting cancel finalizes in the route; synchronous
+  runs commit + checkpoint live and honour their own run id;
+  email/chat trigger fingerprints key on newest creation stamp +
+  count (fire on new, not delete/read); argument repair renames
+  hyphen/camelCase spellings when unambiguous. P12-DESIGN: bundled
+  Noto Sans/Serif Devanagari subsets (SIL OFL 1.1, full licence
+  beside the files; TTF export + unicode-range-lazy woff2, never
+  first-load), per-run mixed-script raster rendering with
+  conjunct-safe breaking, snap/alignment guides, place-on-page,
+  fit-words-to-box. P12-UI5: roving-tabindex history (one Tab stop,
+  36 px rows), `content-visibility` on rows/messages, truthful
+  loopback offline banner, honest capped-count chips. P12-PERF:
+  Font Awesome subset on first load (182 icons, 23,310 B raw /
+  4,245 B gz; `ensureFullFontAwesome()` lazy-loads the full sheet
+  when message HTML names an fa-* class; drift-pinned generator
+  `scripts/subset_fontawesome.py`), first-load text wire 447,330 B
+  gz measured, budget-pinned <455,000 B; BM25 counts query terms
+  only (~1.9x, identical scores pinned). P12-STRESS: honest import
+  bounds (diagram 1,000 nodes/2M chars/64 MP export, extraction
+  2M chars/64 MB zip/64 MP OCR, calendar 2,000-event whole refusal
+  + non-iCalendar refusal, settings data-import caps, distribution
+  drops reported), deep-nesting JSON guards, backup-manifest path
+  safety, streaming long-history data export. P12-CAPABILITY:
+  search semantics through existing routes (notes SQL filter before
+  cap, calendar `q=` all-time, email syntax parse with 422 on
+  malformed dates, files `kind=`), multi-file upload with per-file
+  results, quick-notes edit/search/undo, calendar overflow/
+  duplicate, email load-more/bulk mark (never auto-sends), human
+  coding unsaved/truncated-save guards. Counts stay **729/4/0**;
+  i18n held; milestone record in RESUME.md.
+- **Phase 13 (2026-12-13; complete):** refine more (1,302 `/api`
+  routes, 110 route modules, 180 tables, Alembic 62 head
+  `p13perf1a2b3`, 155 frontend JS, 29 feature tabs).
+  P13-OFFICE: picked chart columns (`"cols"`, XLSX native series
+  round-trip), multi-column saved filter (list shape, P12 dict
+  still reads), multiple print areas (`print_area` re-derived as
+  first), sheet find & replace (typed values only, formulas never
+  rewritten). P13-PERF: covering indexes
+  `ix_messages_chat_history` (chat_id, created_at, id) +
+  `ix_chats_updated_id`, upgraded in place at startup; chat search
+  trigram FTS candidate filter verified by the exact LIKE
+  predicate (semantics byte-identical, `SANGAM_CHAT_FTS=0` kill
+  switch drops the derived index). P13-AUTO-AGENT: missed schedule
+  slots counted into run history (skipped, never burst-run),
+  unresolved template refs recorded per step, `workflow`
+  sub-workflow step (45 step types / 46-entry catalogue,
+  owner-scoped, disabled child stays off, cycles refused, nesting
+  cap 3), weaker-model argument repair (wrapper unwrap,
+  `"null"`-for-optional, `minItems`). P13-CAPABILITY: files sort,
+  research search/delete, email draft copy, calendar next
+  occurrence, memory edit with defense scan (routes +2).
+  P13-UI6: surface promotion only when no authored primary,
+  roving tabindex (calendar grid, Library switches, Settings
+  nav), plain connection copy. P13-STRESS: sheet-name hang, MIME
+  abuse skipped-and-counted, bounded user regex, bundle/history
+  credential scrub, template/loop caps, SSRF/backup/calendar
+  edges. Milestone genuine fixes: export same-timestamp tie order
+  (created_at, rowid), devqa catalogue `workflow` entry. Counts
+  stay **729/4/0**; i18n held; milestone record in RESUME.md.
+- **P10-UI round 3 (2026-12-13):** fresh-eyes audit of every surface
+  (29 features + 6 destinations + chat/welcome/auth, empty + filled +
+  error, desktop + mobile, keyboard). P0: Calendar/Email/pairing base
+  styles sat inside a `max-width:760px` block for want of one closing
+  brace (since P7-8) — desktop month grid collapsed to a vertical list;
+  brace restored, stray close removed, depth pinned by test. Surface
+  layer duplicate-title check now also matches the active sub-tab.
+  Comfort/overlap fixes (hub header, empty-in-grid, briefing checkbox
+  rows, 36px disclosure rows, calendar/slide/forgot-password targets),
+  plain names first on Saved outputs + Extensions (exact name kept one
+  line deeper), poster/sheet intro de-duplication, poster Open disabled
+  when nothing saved, phone poster canvas before open-row. No routes,
+  tables or counts change (729/4/0); i18n held; sidebar unchanged.
+- **P19-PLAN chat Agent Plan first (2026-12-14):** opt-in `plan_first`
+  on `POST /api/agent/run`. The planning call is offered no tools, so
+  nothing runs before approval; the run waits on an owner-scoped plan
+  gate (`POST /api/agent/plan/decide`, steps validated against the
+  recorded proposal, exactly-once, invalid annotations leave the plan
+  open). Approved annotations become authoritative direction for the
+  existing loop; per-tool approval is unchanged. Unparseable plan /
+  model acting first / cut-off reply / reject / review timeout all
+  end the run with nothing done. Routes 1,324; counts 729/4/0.
+
+P19-OFFICE: file extraction (`backend/document.py`) preserves office
+structure on import — DOCX body order with Markdown table rows,
+headers/footers/footnotes; PPTX tables/charts/groups/speaker notes;
+CSV/TSV delimiter and encoding sniffing with values as written;
+XLSX unpadded rows; aligned PDF tables reconstructed as Markdown.
+Caps stay bounded and truncation is stated in the extracted text.

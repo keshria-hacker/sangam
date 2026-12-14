@@ -1,5 +1,7 @@
 # ALL_IN_ONE_COVERAGE.md — Verified capability map (85 entries)
 
+> **Snapshot note (refreshed 2026-12-14, Phase 21 close):** the 85-row map below was re-verified 2026-12-07; Phases 3–21 added many capabilities that are not rows here (one Sangam key gateway, QR pairing, calendar/email/automations/budgets, ledgers, plain-language labels, welcome + Indian-language foundation, spreadsheet/slides/poster, 65 agent tools, 46 automation step types / 47-entry catalogue, local no-AI video/audio editing, everyday tools incl. loan/GST/dates/text/colour/photo-shrink, plan annotation incl. research-plan review, deeper local web extraction, chat Agent Plan first, office import fidelity, everyday export/import, database-enforced automation idempotency, LibreOffice ODT/ODS/ODP opening and export both ways, listing-page extraction depth, colour palettes/photo touches, long-document chunking made whole, calm loading announcements, photo colours/rounded-fit, transcript tidy). Current measured shape: 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 65, 155 frontend JS, 479 test files (473 top-level), 29 feature tabs, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 indexed skills, first-load 454,891 B gz. Rows whose evidence went stale were corrected in place (8, 12, 26, 31, 84) and Phase 10/12/13 addenda sit below the table (dated records, not current shape). Treat rows as the Dec-7 verified map plus those corrections, not an exhaustive current feature list — current state is `docs/planning/RESUME.md` (729/4/0) and `ARCHITECTURE.md`.
+
 **Date:** 2026-12-07 (re-verified row-by-row against the current tree — stabilisation batch 13, D-STAB13-5; originally 2026-10-26) · **Branch:** `integration/full-program`
 
 **Note on naming:** this map lists Sangam's own capabilities using internal slugs.
@@ -14,18 +16,20 @@ safe subset — the row states what is missing. "Excluded" means deliberately no
 built, with the reason in the row. An exclusion is an honest outcome, not a gap
 left unaccounted for.
 
-**Counts: shipped 59 · native-equivalent 23 · excluded 3 · total 85 · unaccounted 0.**
+**Counts: shipped 60 · native-equivalent 22 · excluded 3 · total 85 · unaccounted 0** (row 84 reclassified native-equivalent → shipped 2026-12-13, P10-DOCS: typed decisions with calibrated abstention shipped in Phase 3 P3-68; pin in `tests/test_coverage_audit_batch6.py` moved with this reason).
 
 **Dec-6 platform surfaces not in this map:** this map's scope is the Oct-2026 reference-derived capability set (85 rows, enforced by `tests/test_coverage_audit_batch6.py`). The Dec-6 platform surfaces — voice VAD/summarize/detect-language/ask, image analyze/edit, connectors, notifications, skills discovery/provenance, compare analysis, structured-output repair, output validation, goals/tasks — are documented in the README Dec-6 section and `ARCHITECTURE.md` §13.2, not by renumbering this map.
 
-**Destinations:** Chat (pinned, never closes) / Home / Work / Create / Knowledge /
+**Destinations:** Chat (pinned, never closes) / Overview / Work / Create / Knowledge /
 Library / Settings, plus independent feature tabs for every tool section
 (frontend `js/features/tabs/`), "+" new-tab picker, mount-once state.
 
-**Standing exclusions (apply to every row):** voice cloning, video generation,
+**Standing exclusions (apply to every row):** video generation,
 unrestricted exploitation, CAPTCHA/WAF bypass, DDoS, RAT, phishing, third-party
 targeting, deployment engines, arbitrary code execution, multi-user RBAC.
 Single-user, vanilla JS, SQLite, modular monolith throughout.
+**Flagged for the owner's decision (not built, not excluded forever):**
+voice cloning, FaceSwap, own-app analytics, OS tweaking.
 
 ## Definitive table
 
@@ -38,11 +42,11 @@ Single-user, vanilla JS, SQLite, modular monolith throughout.
 | 5 | design-systems | shipped | `media_pipeline/design.py` + `POST /design-systems[/{id}/critique\|/transform]`; stock search/staging not ported |
 | 6 | team-fanout | shipped | Teams fan-out/fan-in + SSE per-specialist + Stop/Retry + typed `ask`/`gate` nodes + worktree handoff (`worktrees.py`) |
 | 7 | science-pack | shipped | Science skill pack + validated frontmatter in registry + verify; 177-skill breadth not curated (content, not code) |
-| 8 | classroom | shipped | `learn_routes.py` (`/learn/outline`, `/learn/quiz`, `/learn/grade`) + guarded slide/lesson outline; no slide editor, no video |
+| 8 | classroom | shipped | `learn_routes.py` (`/learn/outline`, `/learn/quiz`, `/learn/grade`) + guarded slide/lesson outline; drag slide editor shipped Phase 10 P10-SLIDES (`slide_deck.py` + `slide_editor.js`, Present mode, positioned PPTX/PDF); no video |
 | 9 | code-memory | shipped | `research/code_memory.py` (refresh-if-stale, `change_impact`); no watcher daemon (on-demand, single-user) |
 | 10 | agent-steering-loop | shipped | `agent_runtime/loop.py` (steering queue, abort at step boundaries, parallel planning, compaction + branch resume) |
-| 11 | voice-studio | shipped | `voice/service.py` + `media_pipeline/audio.py`: chunked TTS, audiobook plan, timed dubbing; voice cloning excluded; dub without supplied segments is 422 |
-| 12 | model-routing | shipped | `gateway_config.py` + `providers/fallback_chain.py` strategies + session pinning; not a full provider gateway |
+| 11 | voice-studio | shipped | `voice/service.py` + `media_pipeline/audio.py`: chunked TTS, audiobook plan, timed dubbing; voice cloning not built (flagged for owner decision); dub without supplied segments is 422 |
+| 12 | model-routing | shipped | `gateway_config.py` + `providers/fallback_chain.py` strategies + session pinning; plus the ONE Sangam key gateway (`/v1/*`, `/v1/messages`, `/v1beta/*`, Phase 7 P7-4) |
 | 13 | chat-organisers | native-equivalent | Chat export, palette, `prompt_transform` starter graphs; eval harness now built (`api_routes/eval_routes.py`, `POST /evals/tasks` + approve/run, multi-model eval, Dec 6); multi-user excluded |
 | 14 | spec-chain | shipped | `spec_chain.py` (spec/plan/tasks/coverage) + `POST /devqa/spec/constitution/check` + `POST /devqa/spec/mvp-order`; clarify gate built (`CHAIN_STAGES` includes `clarify`, ≤5 questions written back into the spec); checklist artifacts not built |
 | 15 | knowledge-graph | shipped | `knowledge_graph.py` + `graph_provenance.py` (provenance labels, memory wings, rooms/drawers) + code-map hubs/surprising links |
@@ -56,12 +60,12 @@ Single-user, vanilla JS, SQLite, modular monolith throughout.
 | 23 | media-stages | shipped | `media_pipeline/stages.py` (stages, checkpoints, revision caps, honest `known:false` cost) + SRT/VTT/ASS + storyboard prompts; video output excluded |
 | 24 | human-input-nodes | shipped | Workflow `human_input` node (pause + exactly-once resume) + variable-pool validation + starter graphs |
 | 25 | crawl-helpers | shipped | `crawl_job.py` helpers (frontier ordering, scoring, filter chain, chunking, link graph) threaded into the live crawl job: `knowledge_routes.py` imports `run_crawl`, which calls `score_url`, `url_allowed_by_filters`, `parse_links`, `robots_allowed` |
-| 26 | node-catalogue | native-equivalent | Typed catalogue over the engine's closed node set; fan-out and sub-flow documented; no new executable nodes invented |
+| 26 | node-catalogue | native-equivalent | Typed catalogue over the engine's closed node set — 44 step types at Phase 10 P10-AUTO (retry/backoff, error-branch wires, re-run-from-step, 16 templates); fan-out and sub-flow documented |
 | 27 | browser-agent-gates | native-equivalent | Two separately gated modes with allowlist + per-mode approval + isolated profile; structured extract (SG-0651), review step (`browser_agent.store_browser_review`), pause/resume (SG-0655) built Dec 5–6; DOM-snapshot action and judge verification not built |
 | 28 | design-critique | shipped | Measured critique (computed WCAG contrast, hairline, tiny type, hard-offset shadows, overflow risk) + bolder/quieter/distill token transforms; raster metrics not ported |
 | 29 | skill-eval-gates | shipped | Declared `scripts.json` manifest + blind A/B publish gate + original `design-taste` skill |
 | 30 | security-workflow | shipped | Scope-file hard check, finding fingerprinting + dedup, CVSS guard, guided phases; WAF bypass excluded |
-| 31 | notebook-timeline | shipped | `GET /notebooks/{id}/timeline` + notebook-scoped deep-research; multi-speaker podcast not built |
+| 31 | notebook-timeline | shipped | `GET /notebooks/{id}/timeline` + notebook-scoped deep-research; multi-speaker podcast studio shipped Phase 7 P7-17 (`polish_cluster.py`, 1–4 speakers) |
 | 32 | model-fit | shipped | `model_fit.py`: weighted scores, bandwidth roofline estimate, measured-benchmark override, honest "not fit" labelling; rubric routing matrix not built |
 | 33 | markdown-notes | shipped | `memory/markdown_notes.py` (dated typed notes, browsable directory, normalize merge) |
 | 34 | debate-mode | native-equivalent | Position ledger, scenario branches, closing report + endpoints; thousand-agent simulation not built |
@@ -114,8 +118,81 @@ Single-user, vanilla JS, SQLite, modular monolith throughout.
 | 81 | chat-shares | native-equivalent | Same generic shapes; accounts/SSO/code environments excluded |
 | 82 | answering-engine-ref | native-equivalent | Search/research shape already covered by websearch + research jobs; catalogue row only |
 | 83 | webhook-inbox | native-equivalent | `/devqa/platform/notifications/*` with required webhook secret; no external push, no websocket |
-| 84 | decision-shape-ref | native-equivalent | Decision shape (options + probabilities + abstain) documented as future pattern; no weights run |
+| 84 | decision-shape-ref | shipped | Typed decisions with calibrated abstention (Phase 3 P3-68): `typed_decisions_routes.py` (`/api/decisions/ask`, 0.90 threshold, calibration report); catalogue reference row remains |
 | 85 | image-overlay | shipped | `media_pipeline/overlay.py` + `POST /media/overlay`: validated annotations, standalone SVG render, source untouched |
+
+## Phase 10 addendum (2026-12-13, P10-DOCS — not part of the 85-row count)
+
+Measured shape at Wave 1 close (HEAD `13fd0ac4`): 1,300 `/api` routes,
+110 route modules, 180 tables, 61 Alembic revisions, 403 test files,
+155 frontend JS modules, 29 feature tabs, Create 10 sub-views.
+
+- **Spreadsheet grid + formulas (P10-SHEET, P11-OFFICE):** editable grid,
+  safe formula engine (no code evaluation), CSV/Excel round-trip, charts
+  (native Excel charts on export), freeze panes, sort/filter, print view,
+  budget/marks/inventory templates. No AI needed.
+- **Drag slide editor (P10-SLIDES, P11-OFFICE):** positioned blocks,
+  Present mode, positioned PowerPoint/PDF export, section/quote/
+  comparison/picture-left layouts, Sangam-artwork insert, printable
+  two-slides-per-page handout with speaker notes. No AI needed.
+- **Poster canvas (P10-DESIGN, P11-DESIGN):** design by hand, SVG +
+  PNG/JPG (1×/2×/3×) export in the real vendored fonts, seven starter
+  layouts. Hindi/Devanagari lines render from bundled Noto Devanagari
+  (P12-DESIGN); honest limit: other scripts still fall back to a system
+  font in raster export.
+- **Artwork + palette (P11-ART, P11-PALETTE):** 19 chalk images / 64
+  responsive variants (empty scenes default, devotional secondary,
+  lazy); the automation step palette is grouped, collapsible and
+  plain-language searchable with recently-used and drag-to-canvas.
+- **Automation depth (P10-AUTO):** 44 engine step types (45-entry palette catalogue with the subgraph step), retry/backoff,
+  error-branch wires, re-run-from-step, 16 templates starting paused.
+  Hand-building needs no AI; AI drafting never auto-activates.
+- **Agent-live (P10-AGENT):** 62 tools, approval gate on every delete +
+  automation on/off, undo descriptor per mutating tool, weaker-model
+  repair. Email still has no send tool. Mock/fixture evidence only.
+- **Cold start (P10-PERF):** shared field TypeAdapter cache, import CPU
+  −19% measured; deferred route registration not done.
+- **Honest limits unchanged:** 4 Partials (SG-0095 by re-decision,
+  SG-0184/SG-0189 live-provider only, SG-0676 live voice engine BLOCKED);
+  i18n foundation held by owner (12 scheduled languages + English full
+  core catalogue, 10 core packs); flagged decisions (voice cloning,
+  FaceSwap, own-app analytics, OS tweaking) not built; no packaging;
+  white-box/black-box + push gated on the owner's instruction.
+
+## Phase 12 addendum (2026-12-13, P13-DOCS — not part of the 85-row count)
+
+Phase 11 and Phase 12 are complete. Measured shape at Phase 12 close
+(base `0e00e50c`): 1,300 `/api` routes, 110 route modules, 180 tables,
+61 Alembic revisions, 420 test files (418 collectable), 155 frontend JS
+modules, 29 feature tabs, Work 11 / Create 10 / Knowledge 12 / Library 5,
+Settings 12 categories x 33 custom sections, 133 schema settings, 62 agent
+tools, 44 automation step types (45-entry palette catalogue), 19 artwork
+images / 64 variants, first-load 447,330 B gzipped (budget <455,000 B).
+Phase 12 added daily-driver depth (multi-series sheet charts, saved
+filter/print area, document Contents, prompt automation pause/cancel,
+bundled Devanagari poster fonts, UI round 5, Font Awesome subset first
+load, honest import caps, notes/calendar/email/files/code capability).
+Counts stay 729/4/0; i18n held; flagged decisions not built.
+
+## Phase 13 addendum (2026-12-13, P14-DOCS — not part of the 85-row count)
+
+Phase 13 is complete. Measured shape at Phase 13 close (base
+`0f97c889`): 1,302 `/api` routes, 110 route modules, 180 tables,
+62 Alembic revisions (head `p13perf1a2b3`), 426 test files
+(424 collectable), 155 frontend JS modules, 29 feature tabs,
+Work 11 / Create 10 / Knowledge 12 / Library 5, Settings 12
+categories x 33 custom sections, 133 schema settings, 62 agent
+tools, 45 automation step types (46-entry palette catalogue),
+19 artwork images / 64 variants, first-load 447,656 B gzipped
+(budget <455,000 B). Phase 13 added office depth (picked chart
+columns, multi-column filter, multiple print areas, sheet find &
+replace), measured performance (covering indexes, exact-semantics
+chat-search FTS), automation/agent reliability (missed-run honesty,
+sub-workflow step), capability gaps (files/research/email/calendar/
+memory), UI round 6 and stress bounds. Milestone: 6,478
+passed-equivalent / 0 genuine / 112 skipped of 6,590 collected,
+smoke 155, tabs 406, fresh-DB 31/31. Counts stay 729/4/0; i18n
+held; flagged decisions not built; local only.
 
 ## Corrections log (audit trail)
 

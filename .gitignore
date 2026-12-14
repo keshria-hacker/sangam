@@ -116,6 +116,8 @@ package.json
 # ...except the frontend one: {"type": "module"} makes `node --check` treat
 # the browser JS as ES modules so CI catches module syntax errors.
 !mainfiles/frontend/package.json
+# P8-MISC-1 editor extension manifest (source shape, load unpacked).
+!mainfiles/extensions/editor/package.json
 
 # --- Cookies ---
 cookies.txt
@@ -133,6 +135,9 @@ mainfiles/extensions_state.json
 mainfiles/config/skills/.pack_state.json
 # Feature flag runtime overrides (user-local)
 mainfiles/feature_flags.json
+# P4-B2 (D-P4-B2-5): the lock sidecar is a 0-byte runtime file created
+# on demand and never deleted by design — never commit it.
+mainfiles/feature_flags.json.lock
 test-results:
 mainfiles/omniroute.json
 # --- Machine-local gateway and runtime outcome ledger ---

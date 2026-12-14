@@ -2,11 +2,19 @@
 
 **Date:** 2026-12-07 (rewritten from `mainfiles/frontend/css/style.css` — stabilisation batch 13, D-STAB13-10; the 2026-10-09 version predated the SG-0031 token migration and the batch-10 radius work)
 **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — the Theme Studio (FIN-2) and free accent picker (FIN-3) are live and documented as shipped below; finish gate 7 → 8 items; Roomy density + line-height choice recorded as carried open items, not implemented; density setting noted as stored-but-unconsumed. Pass 1 (same day) rewrote the token section from the FIN-1 41-token set + accent derivation and AA guard; responsive checker 29 → 30 surfaces; font scale 9–24px → 9–32px.)
+**Updated:** 2026-12-11 (Phase 6 P6-B/P6-E — focus-ring alpha raised for ≥3:1 non-text contrast in both themes, high-contrast token set completed with a black page ground, Theme Studio also warns on accent-vs-ground contrast; token values themselves still live in `style.css`).
+**Updated:** 2026-12-12 (Phase 9 P9-DOCS) — density now has three wired steps (compact / comfortable / roomy, `body[data-density]` in `style.css`); the FIN-9 "density stored-but-unconsumed / Roomy carried" note above is superseded. Line-height choice still not implemented.
+**Updated:** 2026-12-14 (Phase 15 design-reference batch) — root `DESIGN.md` now carries the semantic visual language agents read before UI work (roles, reasons, do/do-not, calm loading); this file remains the exact token/component record. Loading marks are the hand-drawn chalk arc + diya flame and staggered skeleton lines; generic spinners are gone from the UI.
+**Updated:** 2026-12-14 (Phase 17 P17-DOCS-REFS) — five theme modes (OLED black added), current Paper/Ink token values and `style.css` line references re-read from the tree; accent defaults are now light `#8A4B12` / dark `#DFA66B`.
+**Updated:** 2026-12-14 (Phase 18 P18-DOCS) — OLED `--bg-base` line reference re-read (`style.css:5197`); token values unchanged.
+**Updated:** 2026-12-14 (Phase 19 P19-DOCS) — OLED `--bg-base` line reference re-read after UI round 11 (`style.css:5211`); token values unchanged.
+**Updated:** 2026-12-14 (Phase 20 P20-DOCS) — OLED `--bg-base` line reference re-read after UI round 12 + milestone fix (`style.css:5213`); token values unchanged.
+**Updated:** 2026-12-14 (Phase 22 P22-DOCS) — token line references re-read against the Phase 21 tree (`style.css:149/219/5213`, `:81-92`, `:104`, `:129` all still exact; UI round 14 touched no token values); loading is now one calm announcement per surface (skeleton lines, panel busy, delayed screen-reader status), recorded in root `DESIGN.md`.
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens
 
-All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the shared scale, `[data-theme="light"]` for the light Paper theme, `[data-theme="dark"]` for the dark Ink theme). Theme names are Paper (light) / Ink (dark). Four modes: Dark, Light, System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`) — `mainfiles/frontend/js/features/settings/appearance.js`, setting `theme`, default Dark. The header toggle cycles all four in stored-value order with a toast naming the new theme.
+All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the shared scale, `[data-theme="light"]` for the light Paper theme, `[data-theme="dark"]` for the dark Ink theme). Theme names are Paper (light) / Ink (dark). Five modes: Light (Paper), Dark (Ink), System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`), OLED black (`data-theme="oled"`, true-black ground) — `mainfiles/frontend/js/features/settings/appearance.js`, setting `theme`, default Paper (light, Phase 9 P9-WELCOME). The header toggle cycles all five with a toast naming the new theme.
 
 ### Overridable tokens (41, Phase 2D FIN-1)
 
@@ -29,30 +37,30 @@ Validation: colours `#rgb` / `#rrggbb` / `#rrggbbaa` / `rgb()` / `rgba()` / `hsl
 The accent setting offers 3 fixed choices (amber / blue / teal, default amber — `accentColor`), now as one-click swatches in the Theme Studio's dedicated Accent section (Phase 2D FIN-3), plus a free accent colour picker (native colour input + hex/rgb text input) that writes the `--accent` token — so the FIN-1 auto-derivation and AA guard apply unchanged, and the section shows the derived soft/on-accent values with their measured contrast ratio live. The `--accent` row no longer appears in the token-group list (the Accent group keeps `--accent-soft` / `--on-accent`); the token set is unchanged at 41. A saved theme captures the optional `accent` preset name active at save time (FIN-3, D-FIN-3-4); a theme without it (every FIN-2 theme) leaves the current preset untouched on apply, and a custom accent already lives in `tokens['--accent']` and wins over the preset. When `--accent` is overridden and `--accent-soft` / `--on-accent` are not explicitly overridden, they are derived: `--accent-soft` shifts HSL lightness 10 points away from the theme background (darker in light, lighter in dark), same hue/saturation, clamped to [5%, 95%]; `--on-accent` is `#FFFFFF` or `#000000`, whichever contrasts higher — the better of the two always clears WCAG AA (4.5:1; worst case 4.58:1 over a 17-step RGB grid). An explicit `--accent-soft` / `--on-accent` always wins, and derivation applies only to fully-opaque accents. A parseable `--accent` also derives `--accent-rgb` (focus ring). Measured in real Chromium: light `#96501A` → soft `#6B3912`, on-accent `#FFFFFF` (house pair 5.80:1); dark `#D99A62` → soft `#E3B48B`, on-accent `#000000` (house pair 7.10:1). Explicit `--on-accent` overrides are accepted as-is — the guard guarantees derived pairs, it does not second-guess an explicit user choice. High-contrast mode ignores accent overrides (existing rule, kept).
 
 ### Colours
-- `--bg-base`: page ground — light `#F4F1EA` (`style.css:120`), dark `#1E1D1B` (`style.css:190`). The old `--bg` dark `#121315` / light `#ffffff` values from the Oct version no longer exist.
-- `--surface-page: var(--bg-base)` — page ground alias (`style.css:100`).
+- `--bg-base`: page ground — light `#F3EDE0` chalk paper (`style.css:149`), dark `#1C1A17` deep ink paper (`style.css:219`), OLED `#000` (`style.css:5213`). The old `--bg` dark `#121315` / light `#ffffff` values from the Oct version no longer exist.
+- `--surface-page: var(--bg-base)` — page ground alias (`style.css:129`).
 - `--surface`: Card/panel background; `--bg-elevated`: hover/focus states.
 - `--text-primary` / `--text-secondary` / `--text-tertiary`: text steps (the Oct `--text` / `--text-secondary` / `--text-tertiary` names are the same family; `--text-tertiary` was re-tuned in batch 10 for contrast).
 - `--border` / `--border-soft`: borders.
-- `--accent`: Primary action accent (amber, theme-aware). Light default `#96501A` — 5.38:1 on paper; the earlier `#B8651B` was 3.79:1 and failed WCAG AA. Small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself.
+- `--accent`: Primary action accent (marigold, theme-aware). Light default `#8A4B12` — 5.81:1 on chalk paper (computed from the token pair); dark default `#DFA66B` — 8.11:1 on ink paper. Earlier light values `#96501A` (5.38:1) and `#B8651B` (3.79:1, failed WCAG AA) are superseded. Small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself.
 - `--danger`: Error states (uses `--danger-rgb` for alpha; the dark `--danger` family was re-tuned in batch 10).
 - `--focus-ring`: Focus outline (2px, consistent).
 
 ### Typography
-- Font scale: 9px to 32px (whole numbers only) — `--text-micro:9px` … `--text-display:24px`, `--text-hero:32px` (`style.css:53-63`)
+- Font scale: 9px to 32px (whole numbers only) — `--text-micro:9px` … `--text-display:24px`, `--text-hero:32px` (`style.css:81-92`)
 - `--font-mono`: Monospace for code
 - System font stack for UI
-- Font family setting: Sangam (default) / system / serif; font size 11–20 (default 14), applied as `--font-scale = size/15`; density comfortable / compact — the setting is stored and applied as `body[data-density]`, but no stylesheet rule reads the attribute yet, so the two steps do not change spacing today (D-FIN9-F-2). A third Roomy step was planned (D-FIN-6) but not implemented in Phase 2D — carried as an open item, not silently dropped. No line-height choice exists yet either (plan §2.1 "if trivial in FIN-2, else carried" — carried, D-FIN-2-7: it needs a new setting + density interplay); code theme auto / github / github-dark (auto follows the effective theme)
+- Font family setting: Sangam (default) / system / serif; font size 11–20 (default 14), applied as `--font-scale = size/15`; density compact / comfortable / roomy — three wired steps applied app-wide via `body[data-density]` (Phase 8/9; the Phase 2D stored-but-unconsumed note is superseded). No line-height choice exists yet either (plan §2.1 "if trivial in FIN-2, else carried" — carried, D-FIN-2-7: it needs a new setting + density interplay); code theme auto / github / github-dark (auto follows the effective theme)
 
 ### Spacing & Radii
-- **2px grid, not 8px:** `--space-N` = N×2px (`--space-1:2px`, `style.css:75`; `--space-16:32px`). The Oct "Consistent 8px grid" line was wrong after the token migration.
-- Radii: `--radius-xs:6px`, `--radius-sm:8px`, `--radius-md:14px`, `--radius-lg:20px`, `--radius-xl:26px` (`style.css:20-24`), plus the batch-10 additions `--radius-4` (inline code/chip elements), `--radius-10` / `--radius-12` (card/panel surfaces), and `--radius-pill` (semantic pill/badge token). The 10px vs 12px card-radius split is deliberate (a WARN in the design-slop checker, not a bug to unify).
+- **2px grid, not 8px:** `--space-N` = N×2px (`--space-1:2px`, `style.css:104`; `--space-16:32px`). Density steps re-scale the grid via `body[data-density]`. The Oct "Consistent 8px grid" line was wrong after the token migration.
+- Radii: `--radius-xs:6px`, `--radius-sm:8px`, `--radius-md:14px`, `--radius-lg:20px`, `--radius-xl:26px` (`style.css:23-27`), plus the batch-10 additions `--radius-4` (inline code/chip elements), `--radius-10` / `--radius-12` (card/panel surfaces), and `--radius-pill` (semantic pill/badge token). The 10px vs 12px card-radius split is deliberate (a WARN in the design-slop checker, not a bug to unify).
 - Visibility toggles use the `.hidden` class, never inline `display` styles (the one exception is the `utils.js` show/hide helper, which must restore `table-row`/`table-cell`).
 
 ### Gates
 - Deterministic design-slop checker `scripts/design-slop-check.py` (rules SLOP-01…SLOP-09 — SLOP-08 gradient text and SLOP-09 diagram style added by the 2026-12-09 self-review polish round; exit 0 clean / 2 findings / 1 unscannable or stale waiver; waivers in `scripts/design-slop-waivers.json`, max 15 with a reason).
 - Rendered multi-viewport checker `tests/e2e/verify_responsive.py` (30 surfaces + project-delete dialog at 1280/768/390, dark + fresh-light render).
-- Ten-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10; item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2; items 9–10, rendered polish check + tinted-surface contrast, added by the polish round; max 3 rounds, waivers carry reasons).
+- Thirteen-item UI finish gate `docs/planning/UI_FINISH_GATE.md` (stabilisation batch 10; item 8, the Theme Studio contrast check, added by Phase 2D batch FIN-2; items 9–10, rendered polish check + tinted-surface contrast, added by the polish round; items 11–13 added by Phase 3 P3-44; max 3 rounds, waivers carry reasons).
 
 ## Components
 

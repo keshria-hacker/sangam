@@ -1,5 +1,5 @@
 # =============================================================================
-# Dockerfile — UniversalAI Backend
+# Dockerfile — Sangam Backend
 #
 # Multi-stage build:
 #   1. builder  — install Python dependencies (with build toolchain)

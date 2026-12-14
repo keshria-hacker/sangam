@@ -10,7 +10,7 @@ Do not open a public issue for a security concern. Report it privately via a Git
 
 ## Deployment note
 
-Sangam v1.0.0 is a local, single-user application. It uses a locally stored account session with **scrypt** password hashing (N=16384, r=8, p=1). Provider API keys added from Settings → Providers are **encrypted at rest** using **Fernet (AES-128-CBC with HMAC-SHA256)** with a `MASTER_KEY` from the environment. Sessions use **Bearer tokens** + **HTTP-only cookies** with **CSRF double-submit cookie protection**.
+Sangam v1.0.0 is a local-first application with owner-scoped local accounts (no multi-tenant RBAC, OAuth/SCIM, or admin role). It uses a locally stored account session with **scrypt** password hashing (N=16384, r=8, p=1). Provider API keys added from Settings → Providers are **encrypted at rest** using **Fernet (AES-128-CBC with HMAC-SHA256)** with a `MASTER_KEY` from the environment. Sessions use **Bearer tokens** + **HTTP-only cookies** with **CSRF double-submit cookie protection**.
 
 ### Do not expose this instance to the public internet without:
 - Setting `ENV=production`

@@ -1,13 +1,13 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-14 (Phase 21 close: 29 feature tabs, 1,327 `/api` routes, 111 route modules, 65 Alembic revisions, 182 tables). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
 and the provider-keys rollback rehearsal. The full design record is
 `docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md`; the architecture context is
 `ARCHITECTURE.md` §6.6/§3.2. The user-facing map of the app — rail destinations,
-the 24 feature tabs, destination sections, and Settings categories/sections —
+the 29 feature tabs, destination sections, and Settings categories/sections —
 is `ARCHITECTURE.md` §4.2 (Information-architecture map, Phase 2C REF-14).
 
 Sangam is a single-user, self-hosted app (SQLite + ChromaDB, no admin role).
@@ -157,8 +157,8 @@ reverse SQL, preconditions) is `docs/planning/ROLLBACK_PLAN.md` §1.1.
 - The live schema path is startup migration: `init_db` runs
   `Base.metadata.create_all`, then `_add_missing_columns` (ALTERs) and
   `_rebuild_provider_keys_pk`. Startup never runs Alembic.
-- The Alembic chain (`mainfiles/backend/migrations/versions/`, 14 revisions,
-  single head `668a2ccbe121`) is a verified mirror of the same schema (82 tables).
+- The Alembic chain (`mainfiles/backend/migrations/versions/`, 65 revisions,
+  single head `p19auto1a2b3`) is a verified mirror of the same schema (182 tables).
   `alembic upgrade head` on an empty database must produce exactly the
   `create_all` schema; `alembic stamp head` is the documented way to adopt
   Alembic tracking for a database built by `create_all`.

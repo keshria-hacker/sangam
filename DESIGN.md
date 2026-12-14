@@ -1,0 +1,168 @@
+# DESIGN.md — Sangam's visual language
+
+Read this before writing or changing Sangam UI. It records the *roles
+and reasons* behind the design, not only values: when a screen is not
+covered here, choose the option that keeps the same feeling. Exact
+token values live in `mainfiles/frontend/css/style.css`; the detailed
+token/component record is `docs/DESIGN.md`. If this file and the CSS
+disagree on a value, the CSS wins and this file should be corrected.
+
+## Visual theme and atmosphere
+
+Sangam feels like a calm paper notebook with hand-drawn chalk
+artwork: warm paper ground by default, ink-dark alternative, one
+marigold accent, generous whitespace, and quiet surfaces. The welcome
+screen carries the chalk Sri Krishna teaching the Bhagavad Gita;
+empty chalk scenes are the default backgrounds and devotional artwork
+is a secondary choice. The interface itself stays plain so the
+artwork can carry the soul.
+
+Minimalistic, clean, comfortable, and user friendly for everyone from
+beginner to developer. **Plain language first, developer depth one
+click deeper.** No AI slop: no purple/indigo gradients, glassmorphism,
+glow, decorative blobs, identical stat-card walls, emoji icons, or
+grey-on-white body text.
+
+## Colour roles
+
+- `--bg-base` is the paper/ink page ground. Panels sit on it; they do
+  not float above a gradient.
+- `--bg-surface`, `--bg-elevated*`, `--surface-raised`, and
+  `--surface-sunken` separate resting, raised, hover, and inset areas.
+  A panel inside a panel flattens into a group instead of nesting
+  another bordered box.
+- `--text-primary` carries the message, `--text-secondary` supports
+  it, `--text-tertiary` labels it. Body text is never decorative grey.
+- `--accent` (marigold) marks the one primary action and small moments
+  of warmth. It is not a background wash for whole screens.
+- `--success`, `--warning`, `--danger`, and `--info` mean what they
+  say. Destructive actions use danger colour and plain words.
+- Borders are hairlines that organise, not frames around everything.
+  Focus uses the visible `--focus-ring`, never colour alone.
+
+Contrast is WCAG AA in both themes, measured from computed styles.
+A custom accent is derived/guarded so text on it stays readable.
+
+## Typography
+
+One comfortable reading scale (`--text-micro` to `--text-hero`), real
+hierarchy, one hero figure per screen at most. Headings name the job
+in plain words; hints are captions beside their control, capped to a
+readable measure, not paragraphs narrating the page. Monospace is for
+code, keys, and exact values only. Numbers that people compare use
+tabular figures where the surface supports them.
+
+## Layout and spacing
+
+- The sidebar is law: brand, **New chat**, **Search chats**, history,
+  user profile. Destinations live in the top tabs, command palette,
+  and profile menu — never re-added to the sidebar.
+- One primary action per screen or form. Secondary actions stay
+  visibly secondary; destructive actions are separated and named.
+- Spacing follows the 2px token grid (`--space-N`). Comfortable hit
+  areas beat density; density settings may tighten or relax the whole
+  app, but a single screen never invents its own rhythm.
+- Repeated card walls are one keyboard Tab stop with arrow/Home/End
+  movement and per-item accessible names. Distinct toolbars keep
+  their own stops so actions are not hidden.
+- Empty states name the job and carry the one action that fills it.
+  Error states say what happened in plain words and offer the retry.
+
+## Components and states
+
+Buttons, inputs, selects, textareas, switches, tabs, modals, toasts,
+and confirmations come from the shared patterns in `docs/DESIGN.md`
+and the surface helpers — a new screen reuses them instead of
+inventing a local look. Every icon-only control has `title` and
+`aria-label`; toggles expose their state; tabs use roving tabindex;
+modals trap and restore focus. Disabled means truly unavailable, with
+the reason nearby when it is not obvious. A control must tell the
+truth about what will happen, including cost, sending, publishing,
+and deletion — those need approval, and email never auto-sends.
+
+Creative tools follow the same restraint: a limited, named colour
+palette before an infinite picker, a clear grid before freeform
+chaos, and plain buttons ("Brighter", "Pixel art") before jargon.
+
+## Icons
+
+Sangam has one icon family: the vendored Font Awesome subset
+(179 named icons on first load, full sheet lazy-loaded for message
+HTML and custom CSS). New icons join that family — never a second
+set, an emoji, or a one-off drawing that shouts beside its
+neighbours. Before adding or changing a glyph, look at the row it
+will sit in: weight and size are judged beside sibling icons and
+the text they support, at the size people actually see, on light
+and dark paper. If a supporting glyph draws the eye away from its
+action, quieten it before enlarging anything else.
+
+- **One weight per row.** Solid is the default. Regular is the
+  quiet weight, reserved for secondary rows that are regular as a
+  whole (the message-action row). Brands only for brand marks. A
+  glyph keeps one weight across Sangam unless a recorded exception
+  in `scripts/audit_icons.py` explains the sibling row that needs
+  the other.
+- **One name per concept.** Use the current canonical name
+  (`fa-xmark`, `fa-clock-rotate-left`); old aliases split searches
+  and duplicate subset rules.
+- **Size from text.** An icon is the size of the text beside it
+  unless a `--text-*` token rule says otherwise. No Font Awesome
+  size utilities, no inline `font-size` or `color` on a glyph:
+  colour is inherited from the control, so themes and states stay
+  truthful. A data-coloured dot passes its colour through a CSS
+  variable, like the knowledge chips.
+- **Named or hidden.** Decorative glyphs carry
+  `aria-hidden="true"`; the control carries the plain-language
+  name (`title` + `aria-label` on icon-only controls). An icon
+  never replaces a label a beginner needs.
+- Adding an icon means regenerating the subset
+  (`scripts/subset_fontawesome.py`) so the manifest pin stays
+  honest, and `scripts/audit_icons.py` must stay clean — it is
+  the family contract, checked, not remembered.
+
+## Motion and loading
+
+Motion explains change; it never decorates waiting. Transitions are
+short and calm, entrances rise a few pixels and settle, and nothing
+loops except a loading indicator. Loading prefers **skeleton lines**
+shaped like the coming content, the panel marked busy, and one
+quiet "Loading…" kept for screen readers only if the wait is
+real — fast loads stay silent and many sections loading together
+never pile up announcements (UI round 14). Where a mark is needed, it is the hand-drawn chalk arc and
+small diya flame — slow, uneven, quiet — not a generic spinner.
+Button and chip loading use the same small flame mark in place, so
+the layout does not jump. Progress that is known shows real progress;
+unknown waits say what is being waited for. All animation respects
+reduced motion (`prefers-reduced-motion` and the in-app setting): the
+mark becomes still and content appears without travel.
+
+## Responsive behaviour
+
+Desktop and mobile are the same product at different widths, not two
+designs. Artwork is auto-sized for both. At phone width the sidebar
+becomes a drawer, tab strips scroll with visible cues, panels stack,
+and no page scrolls sideways. Touch targets stay comfortable; hover
+is never the only way to reach an action. Weak laptops are
+first-class: first load stays lean, artwork lazy-loads, and non-AI
+creation (documents, diagrams, automation) works fully offline of
+any model.
+
+## Do and do not
+
+Do: reuse tokens and shared components; write the plain sentence
+first; keep one primary action; name controls for screen readers;
+show honest loading, empty, error, and offline states; verify in a
+real browser at desktop and mobile widths, empty and data-filled.
+
+Do not: add sidebar destinations; copy another product's look, name,
+or branding; use gradients/glow/glass as decoration; hide actions
+behind hover or roving toolbars; fake progress; auto-send, auto-
+publish, or auto-activate anything; or ship a screen that only works
+with a model, a key, or a strong laptop.
+
+## Known gaps
+
+Line-height choice is not implemented. Some editor toolbars keep many
+distinct Tab stops by decision. Live legs (real phone, real provider,
+physical screen reader) remain unproven until exercised on real
+devices — say so rather than claiming perfection from local probes.
