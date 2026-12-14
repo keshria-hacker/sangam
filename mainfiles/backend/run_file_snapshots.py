@@ -68,6 +68,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .config import settings
 from .database import Base
 from .durable_conversations import delete_conversation_checkpoint
+from .json_store import atomic_write_bytes
 
 logger = logging.getLogger("sangam.run_file_snapshots")
 
@@ -445,7 +446,10 @@ async def restore_run_files(
                 )
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(row.content or b"")
+            # Atomic (P18-STRESS): restore is the recovery path — a
+            # disk-full during it must leave the current file intact,
+            # not truncate it to a torn half-restore.
+            atomic_write_bytes(target, row.content or b"")
             restored.append(
                 {
                     "path": row.path,

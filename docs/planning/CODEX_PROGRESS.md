@@ -6386,3 +6386,20 @@ held; flagged untouched; local only, no push.
 ## Phase 17 — COMPLETE (2026-12-14)
 
 Base `4be7255a` → HEAD `60e81677` + docs commit, 1,209 commits total, local only, counts 729/4/0 verified from FEATURE_TRACEABILITY.json. Seven batches merged: UI10 `8bfde23e`, AUTO-AGENT `33f3fe06`, PERF-STRESS `fe4ed013`, PLAN `70b90116` (A128), EXTRACT `dd389722` (A129), CAPABILITY `b68adc6b`, DOCS-REFS `b003da3e`; merge seams `73bd8f1f`/`fc5e24e3`; milestone fixes `60e81677`. Milestone: 6,840 collected, raw 6,692/29/7/112 reconciled in sections (no single green full run claimed); 10 failures + 7 errors proven artifacts standalone; 19 genuine pin/drift fixed + delta-reproven; **effective 6,728 passed-equivalent / 0 genuine / 112 skipped**; smoke 155 PASS; tabs 406 PASS; slop 0 FAIL/1 WARN; arch exit 0; first-load 452,367 B gz. Shape 1,317 routes/111 modules/182 tables/Alembic 64/155 JS/455 test files/65 tools/46 step types/46 skills. Leftovers and gates as in RESUME Phase 17 section. Phase 18 next, non-stop.
+
+## Phase 18 P18-PERF-STRESS (2026-12-14; branch `phase18/perf`, base `a9fcd035`, not merged)
+
+Record: `docs/planning/phase18/P18-PERF-STRESS.md`. Document compare
+hang fixed (char SequenceMatcher 100 KB pair >60 s -> exact <=16k
+combined chars, word-3-gram Dice above, `similarity_method` +
+`SANGAM_DOC_COMPARE_EXACT=1`; 205 KB pair 0.092 s); section overlap
+exact-output inverted index; entity e-mail quadratic + unique O(n^2)
+fixed; MCP pump survives corrupt/deep/non-object lines and 300 KB
+tool results (8 MiB line cap), garbage shapes honest MCPError, send
+drain timed; atomic overwrite (json_store) for hunk-reject /
+snapshot-restore / note-merge disk-full safety, bounded note
+listing; code-graph cache LRU 8 (`SANGAM_CODE_GRAPH_CACHE_MAX`).
+Cold-start field-cache key A/B measured no win, reverted. Tests: new
+13 (10 failing-first); neighbours 64 + 69 passed. No
+routes/tables/frontend, first-load 452,367 B gz unchanged; counts
+729/4/0; i18n held; local only, no push.

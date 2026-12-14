@@ -10,7 +10,9 @@ fixture-verified only. Large documents are processed in bounded chunks
 """
 from __future__ import annotations
 
+import os
 import re
+from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -19,6 +21,14 @@ PROCESS_CHUNK_CHARS = 200_000
 MAX_SUMMARY_SENTENCES = 8
 MAX_COMPARE_ITEMS = 50
 MAX_FIELDS = 50
+# P18-PERF: char-level SequenceMatcher.ratio() is super-quadratic on
+# real text (measured 20 KB docs 0.88 s CPU, 100 KB docs >60 s), yet
+# the size cap allows 2M chars — comparing two ordinary long documents
+# hung the request. Small pairs keep the exact char ratio; larger
+# pairs use word-3-gram Dice (linear, order-aware: an edited sentence
+# loses only its own shingles). SANGAM_DOC_COMPARE_EXACT=1 forces the
+# old exact path at any size (kill switch / A-B measurement).
+_EXACT_SIMILARITY_MAX_CHARS = 16_000
 
 _STOPWORDS = frozenset("""
 a an the and or but if then else for of to in on at by with from as is are was were be been
@@ -29,7 +39,11 @@ she we they them his her their our your my me him us
 
 _SUMMARY_LENGTHS = {"short": 3, "medium": 5, "long": 8}
 
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# Lookbehind anchors the match at the local-part run start (P17-PERF
+# redaction fix; this copy was missed): without it a long run with no
+# "@" backtracks quadratically (50k chars = 2.9 s). Same matches.
+_EMAIL_RE = re.compile(
+    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _DATE_RE = re.compile(
     r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}|"
     r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
@@ -232,10 +246,14 @@ def summarize(text: str, style: str = "medium", format: str = "paragraph") -> di
 def extract_entities(text: str) -> dict:
     """Deterministic entity scan: dates, emails, money, percentages."""
     def unique(pattern: re.Pattern[str]) -> list[str]:
+        # First-seen order, set membership (P18-PERF: the list scan was
+        # O(n^2) — 10k unique e-mails cost 0.73 s CPU).
         seen: list[str] = []
+        known: set[str] = set()
         for match in pattern.findall(text or ""):
             value = match if isinstance(match, str) else match[0]
-            if value not in seen:
+            if value not in known:
+                known.add(value)
                 seen.append(value)
         return seen
 
@@ -331,6 +349,29 @@ def extract_structured(text: str, schema: dict) -> dict:
     }
 
 
+def _similarity(text_a: str, text_b: str) -> tuple[float, str]:
+    """(similarity 0..1, method). Exact char ratio for small pairs;
+    word-3-gram Dice for large ones (see _EXACT_SIMILARITY_MAX_CHARS).
+    Identical large documents score 1.0 and disjoint ones ~0 either
+    way; the method is reported so the number is never misread as the
+    exact char ratio."""
+    if (len(text_a) + len(text_b) <= _EXACT_SIMILARITY_MAX_CHARS
+            or os.environ.get("SANGAM_DOC_COMPARE_EXACT") == "1"):
+        return round(SequenceMatcher(None, text_a, text_b).ratio(), 3), "exact"
+    def shingles(text: str) -> Counter:
+        words = _words(text)
+        if len(words) < 3:
+            return Counter(words)
+        return Counter(zip(words, words[1:], words[2:], strict=False))
+
+    counts_a, counts_b = shingles(text_a), shingles(text_b)
+    total = sum(counts_a.values()) + sum(counts_b.values())
+    if not total:
+        return 0.0, "word-shingles"
+    shared = sum((counts_a & counts_b).values())
+    return round(2 * shared / total, 3), "word-shingles"
+
+
 def compare_documents(text_a: str, text_b: str, name_a: str = "A", name_b: str = "B") -> dict:
     """Diff two documents: similarity, common/unique sentences, section overlap."""
     if not (text_a or "").strip() or not (text_b or "").strip():
@@ -348,19 +389,43 @@ def compare_documents(text_a: str, text_b: str, name_a: str = "A", name_b: str =
     only_b = [by_lower_b[s] for s in sorted(set_b - set_a)]
     sections_a = split_sections(text_a)
     sections_b = split_sections(text_b)
+    # P18-PERF: word sets precomputed once (the old inner loop rebuilt
+    # every B section's set for every A section) and only B sections
+    # sharing a word are scored, via an inverted index — a zero-overlap
+    # section could never beat the initial best of 0.0 under the strict
+    # ">" rule, so results (including first-max tie-breaking, kept by
+    # scoring candidates in B order) are identical.
+    words_b_sets = [set(_words(other["text"])) for other in sections_b]
+    index_b: dict[str, list[int]] = {}
+    for idx, words_b in enumerate(words_b_sets):
+        for word in words_b:
+            index_b.setdefault(word, []).append(idx)
     section_overlap = []
+    best_by_word_set: dict[frozenset, dict] = {}
     for section in sections_a:
         words_a = set(_words(section["text"]))
-        best = {"title": None, "overlap": 0.0}
-        for other in sections_b:
-            words_b = set(_words(other["text"]))
-            union = words_a | words_b
-            jaccard = len(words_a & words_b) / len(union) if union else 0.0
-            if jaccard > best["overlap"]:
-                best = {"title": other["title"], "overlap": round(jaccard, 3)}
+        # Repeated/boilerplate sections share a word set and therefore
+        # a best match; compute it once (exact same result).
+        memo_key = frozenset(words_a)
+        best = best_by_word_set.get(memo_key)
+        if best is None:
+            shared_counts: Counter = Counter()
+            for word in words_a:
+                shared_counts.update(index_b.get(word, ()))
+            best = {"title": None, "overlap": 0.0}
+            for idx in sorted(shared_counts):
+                shared = shared_counts[idx]
+                union_size = len(words_a) + len(words_b_sets[idx]) - shared
+                jaccard = shared / union_size if union_size else 0.0
+                if jaccard > best["overlap"]:
+                    best = {"title": sections_b[idx]["title"],
+                            "overlap": round(jaccard, 3)}
+            best_by_word_set[memo_key] = best
         section_overlap.append({"section": section["title"], "best_match": best["title"], "overlap": best["overlap"]})
+    similarity, similarity_method = _similarity(text_a, text_b)
     return {
-        "similarity": round(SequenceMatcher(None, text_a, text_b).ratio(), 3),
+        "similarity": similarity,
+        "similarity_method": similarity_method,
         "common_sentences": common[:MAX_COMPARE_ITEMS],
         "only_in_a": only_a[:MAX_COMPARE_ITEMS],
         "only_in_b": only_b[:MAX_COMPARE_ITEMS],

@@ -118,6 +118,56 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
+def atomic_write_bytes(path: str | Path, data: bytes) -> None:
+    """Replace ``path`` with ``data`` atomically (P18-STRESS).
+
+    Plain ``write_bytes``/``write_text`` truncates the existing file
+    first, so a disk-full or crash mid-write destroys the only copy —
+    exactly when the user can least afford it. Here the new bytes go
+    to a unique tmp file in the same directory, are fsynced, then
+    ``os.replace`` swaps them in: readers and crashes see the old
+    complete file or the new one, never a torn one, and a failed
+    write leaves the original untouched (tmp cleaned up).
+
+    Semantics preserved from the plain writes this replaces: a
+    symlink target is written through (the link itself stays), an
+    existing file's permission bits carry over (an executable script
+    stays executable), and missing parent directories are created.
+    """
+    target = Path(path)
+    if target.is_symlink():
+        target = target.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mode = target.stat().st_mode & 0o7777
+    except OSError:
+        mode = None
+    tmp = target.with_name(
+        f".{target.name}.{os.getpid()}."
+        f"{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp"
+    )
+    try:
+        with tmp.open("wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if mode is not None:
+            with suppress(OSError):
+                tmp.chmod(mode)
+        tmp.replace(target)
+    finally:
+        with suppress(OSError):
+            tmp.unlink(missing_ok=True)
+    _fsync_dir(target.parent)
+
+
+def atomic_write_text(
+    path: str | Path, text: str, *, encoding: str = "utf-8"
+) -> None:
+    """Text twin of :func:`atomic_write_bytes`."""
+    atomic_write_bytes(path, text.encode(encoding))
+
+
 def atomic_update(
     path: str | Path, mutate: Callable[[Any], tuple[Any, Any]], default: Any = None
 ) -> tuple[Any, Any]:

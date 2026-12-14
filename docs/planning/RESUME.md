@@ -7255,3 +7255,31 @@ Milestone verification (reconciled, no single green full run claimed): collect-o
 Shape: 1,317 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 JS, 455 test files, 29 tabs, Settings 12×33/135 settings, 65 agent tools, 46 step types/47 catalogue, 20 artwork/68 variants, 179 icons, 46 skills, first-load 452,367 B gz (<455,000 budget). Counts verified from FEATURE_TRACEABILITY.json: 729 Implemented / 4 Partially / 0 Not.
 
 Honest leftovers: 4 Partials stay Partial (SG-0095 re-decision, SG-0184/SG-0189 live-provider, SG-0676 live voice); live legs unexercised (real providers/phone QR/mailbox/engines/OAuth — no keys/device); language held; flagged untouched (voice cloning incl. Chatterbox record-only, FaceSwap, own-app analytics, OS tweaking); plan annotation code-agent only; extraction no JS rendering; Instagram remaining teams unverified (needs post link/screenshots); local media editing needs system ffmpeg; deny_always wait/ask bypass + huge tool args uncapped carried. Gates: no push, no packaging, white-box/black-box not started. Phase 18 dispatches automatically under non-stop mode.
+## Phase 18 P18-PERF-STRESS (2026-12-14; branch `phase18/perf`, base `a9fcd035`, not merged)
+
+Record: `docs/planning/phase18/P18-PERF-STRESS.md`. Profile-first:
+cold import ~4.0-4.7 s CPU / RSS ~145 MB breadth-bound (field-cache
+key optimisation A/B'd, no CPU win, reverted — measured-not-landed);
+first-load untouched 452,367 B gz. Measured wins/fixes: document
+compare char-ratio hang (20 KB pair 0.88 s, 100 KB pair >60 s) ->
+exact <=16k combined chars, linear word-3-gram Dice above with
+`similarity_method` stated + `SANGAM_DOC_COMPARE_EXACT=1` kill switch
+(205 KB pair 0.092 s, 1.5 MB pair 0.60 s); section overlap
+precomputed/inverted-index/memo, output identical; entity e-mail
+regex quadratic (missed P17 copy, 50k run 2.9 s -> 0.004 s) +
+unique O(n^2) -> set; MCP stdio pump survives corrupt/deep/non-object
+lines and >64 KiB tool results (8 MiB line cap, real-subprocess
+300 KB proof), garbage shapes honest MCPError, send drain timed;
+atomic overwrite helper (tmp+fsync+replace, mode/symlink preserved)
+wired into hunk-reject, snapshot-restore, memory-note merge so
+disk-full cannot truncate the only copy; note listing bounded-head +
+corrupt-tolerant; code-graph cache bounded LRU 8 roots
+(`SANGAM_CODE_GRAPH_CACHE_MAX`, 0=unbounded kill switch). Tests: new
+`test_p18_perf_stress.py` 13 (10 failing-first); neighbours 64 + 69
+passed. No routes/tables/frontend; counts 729/4/0; i18n held;
+flagged untouched; local only, no push, coordinator merges.
+Leftovers: large-doc similarity is shingle Dice not exact char ratio
+(method stated, kill switch exists); compare route still on event
+loop (bounded now); httpx/rich eager via providers; MCP line cap
+8 MiB; other in-place overwrites (avatar/sidecar/contracts/config)
+not yet wired to the atomic helper.
