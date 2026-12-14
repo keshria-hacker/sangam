@@ -643,6 +643,18 @@ def _csv_shape(path: Path, extension: str) -> tuple[str, str]:
     """
     with path.open("rb") as fh:
         sample = fh.read(65_536)
+    if sample.startswith((b"\xff\xfe", b"\xfe\xff")):
+        # Excel's "Unicode text" save (P23-OFFICE).
+        text = sample.decode("utf-16", errors="replace")
+        lines = [line for line in text.splitlines() if line.strip()][:5]
+        best, best_score = ",", (0, 0)
+        for delimiter in (",", ";", "\t", "|"):
+            counts = [line.count(delimiter) for line in lines]
+            if counts and min(counts) > 0:
+                score = (min(counts), -(max(counts) - min(counts)))
+                if score > best_score:
+                    best, best_score = delimiter, score
+        return ("\t" if extension == "tsv" else best), "utf-16"
     encoding = "utf-8-sig"
     try:
         # Trim a possibly split multi-byte character at the cut.

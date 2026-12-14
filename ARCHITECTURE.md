@@ -3604,7 +3604,11 @@ sum/average, and CSV/Excel import via `POST /api/artifacts/import-sheet`
 (owner-scoped, 5 MB cap). Document export of a workbook never emits
 raw JSON: XLSX/CSV go through the spreadsheet module, other formats
 render computed values. Works fully with no AI provider. Counts stay
-729/4/0. Phase 11 P11-OFFICE extends the sheet model with
+729/4/0. P23-OFFICE adds optional cell `link` (http/https/mailto
+only) and `note` plus sheet `hidden` to the workbook JSON, carried
+through XLSX/ODS import+export in both engines; leading-zero codes
+stay text while aggregates still read them as numbers. Phase 11
+P11-OFFICE extends the sheet model with
 `freeze_rows`/`freeze_cols` and `charts` (see the Phase 11 wave-1
 bullet below). P10-STRESS abuse bounds: computed strings/integers and cell
 text are capped (power-tower and concat-doubling formulas are

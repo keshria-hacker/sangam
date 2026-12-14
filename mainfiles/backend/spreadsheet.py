@@ -2,7 +2,10 @@
 
 A sheet artifact's content is either legacy CSV text (Phase 9) or a JSON
 workbook: {"sangam_sheet": 1, "active": 0, "sheets": [{"name", "cells":
-{"A1": {"v": raw, "fmt": optional}}, "col_widths": {"A": px},
+{"A1": {"v": raw, "fmt": optional, "link": optional safe URL,
+"note": optional cell comment}}, "col_widths": {"A": px},
+"hidden": true when the sheet was hidden in the file it came from
+(P23-OFFICE: links, notes and hidden sheets survive import/export),
 "rows", "cols", "freeze_rows", "freeze_cols",
 "filter": [{"col", "text"}, ...] | None (every condition must match;
 the P12 single {"col", "text"} dict still reads), "print_areas":
@@ -70,6 +73,8 @@ MAX_FILTER_CHARS = 80
 MAX_FILTER_CONDITIONS = 8
 MAX_PRINT_AREAS = 8
 MAX_FREEZE = 50
+MAX_LINK_CHARS = 2_000
+MAX_NOTE_CHARS = 2_000
 # P11-STRESS: rectangle exports (CSV/HTML/PDF/Word/text) write every
 # cell in the used rectangle, so one filled cell in the far corner
 # (GR5000) would amplify a tiny workbook into a million-cell file.
@@ -87,6 +92,29 @@ def xml_safe(text: object) -> str:
 
 _REF_RE = re.compile(r"^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DATETIME_RE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$")
+
+
+def _datetime_text(value: datetime) -> str:
+    """A date-time cell as Sangam text; midnight stays a plain date."""
+    if value.time() == datetime.min.time():
+        return value.date().isoformat()
+    stamp = value.strftime("%Y-%m-%d %H:%M")
+    if value.second or value.microsecond:
+        stamp += value.strftime(":%S")
+    return stamp
+
+
+def _parse_datetime_text(text: str) -> datetime | None:
+    match = _DATETIME_RE.match(text.strip())
+    if not match:
+        return None
+    try:
+        return datetime.fromisoformat(
+            f"{match.group(1)}T{match.group(2)}")
+    except ValueError:
+        return None
 _NUM_RE = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
 
 
@@ -134,6 +162,26 @@ def _empty_sheet(name: str = "Sheet1") -> dict:
             "rows": DEFAULT_ROWS, "cols": DEFAULT_COLS,
             "freeze_rows": 0, "freeze_cols": 0, "charts": [],
             "filter": None, "print_areas": [], "print_area": None}
+
+
+_SAFE_LINK_RE = re.compile(r"^(https?://|mailto:)[^\s\"<>]+$",
+                           re.IGNORECASE)
+
+
+def _clean_link(raw: object) -> str | None:
+    """A cell link Sangam will carry: web/mail only, bounded.
+
+    A script or file link from an imported file is dropped, never
+    stored — the cell text itself always survives (P23-OFFICE)."""
+    text = str(raw or "").strip()
+    if len(text) > MAX_LINK_CHARS or not _SAFE_LINK_RE.match(text):
+        return None
+    return text
+
+
+def _clean_note(raw: object) -> str | None:
+    text = str(raw or "").strip()
+    return text[:MAX_NOTE_CHARS] or None
 
 
 def _clean_range(text: object) -> str | None:
@@ -280,8 +328,10 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
                 raise SpreadsheetError(f"Cell {ref} is outside the sheet.")
             if isinstance(cell, dict):
                 value, fmt = cell.get("v", ""), cell.get("fmt")
+                link = _clean_link(cell.get("link"))
+                note = _clean_note(cell.get("note"))
             else:
-                value, fmt = cell, None
+                value, fmt, link, note = cell, None, None, None
             value = "" if value is None else str(value)
             if len(value) > MAX_FORMULA_CHARS and value.startswith("="):
                 raise SpreadsheetError("A formula in this sheet is too long.")
@@ -289,11 +339,15 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
                 raise SpreadsheetError(
                     f"A cell in this sheet holds more than "
                     f"{MAX_CELL_CHARS:,} characters.")
-            if value == "" and not fmt:
+            if value == "" and not fmt and not link and not note:
                 continue
             entry: dict = {"v": value}
             if fmt in FORMATS and fmt != "general":
                 entry["fmt"] = fmt
+            if link:
+                entry["link"] = link
+            if note:
+                entry["note"] = note
             cells[make_ref(row, col)] = entry
             max_row, max_col = max(max_row, row), max(max_col, col)
         widths_in = raw.get("col_widths") or {}
@@ -329,6 +383,7 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
             "filter": _clean_filter(raw.get("filter")),
             "print_areas": print_areas,
             "print_area": print_areas[0] if print_areas else None,
+            **({"hidden": True} if raw.get("hidden") is True else {}),
         })
     active = data.get("active") if isinstance(data.get("active"), int) \
         and not isinstance(data.get("active"), bool) else 0
@@ -521,11 +576,18 @@ def _parse_formula(formula: str):
 
 
 # ---------------------------------------------------------------- evaluator
-def _literal(raw: str):
+def _literal(raw: str):  # noqa: PLR0911 — one return per accepted shape
     text = raw.strip()
     if text == "":
         return None
     if _NUM_RE.match(text):
+        # A leading zero marks a code, not a quantity (00123, -007,
+        # 00.50): it stays text exactly as written instead of being
+        # renumbered to 123 in the grid and every export. Formulas
+        # still read it as a number (_to_number / aggregates), so
+        # totals over such cells do not change (P23-OFFICE).
+        if re.match(r"^[+-]?0\d", text):
+            return raw
         if any(c in text for c in ".eE"):
             number = float(text)
             return number if math.isfinite(number) else raw
@@ -560,6 +622,24 @@ def _to_number(value):  # noqa: PLR0911 — one return per accepted shape
             raise _CellError("#VALUE!")
         return int(text)
     raise _CellError("#VALUE!")
+
+
+def _agg_number(value):
+    """The number an aggregate (SUM/COUNT/…) sees in a cell, or None.
+
+    Numeric text counts — a leading-zero code is text in the grid
+    (P23-OFFICE) but a total over it must not silently drop it.
+    Plain words, booleans and dates never count."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str) and _NUM_RE.match(value.strip()):
+        try:
+            return _to_number(value)
+        except _CellError:
+            return None
+    return None
 
 
 def _to_text(value) -> str:
@@ -711,24 +791,25 @@ class _Evaluator:
             except _CellError as exc:
                 state["error"] = (pos, exc)
                 break
-            numeric = isinstance(value, (int, float)) \
-                and not isinstance(value, bool)
+            number = _agg_number(value)
             prev_sum = state["sums"][-1] if state["sums"] else 0
             prev_count = state["counts"][-1] if state["counts"] else 0
             prev_nonempty = state["nonempties"][-1] \
                 if state["nonempties"] else 0
             prev_min = state["mins"][-1] if state["mins"] else None
             prev_max = state["maxs"][-1] if state["maxs"] else None
-            state["sums"].append(prev_sum + value if numeric else prev_sum)
-            state["counts"].append(prev_count + (1 if numeric else 0))
+            state["sums"].append(
+                prev_sum + number if number is not None else prev_sum)
+            state["counts"].append(
+                prev_count + (1 if number is not None else 0))
             state["nonempties"].append(
                 prev_nonempty + (1 if value is not None and value != "" else 0))
             state["mins"].append(
-                value if numeric and (prev_min is None or value < prev_min)
-                else prev_min)
+                number if number is not None
+                and (prev_min is None or number < prev_min) else prev_min)
             state["maxs"].append(
-                value if numeric and (prev_max is None or value > prev_max)
-                else prev_max)
+                number if number is not None
+                and (prev_max is None or number > prev_max) else prev_max)
             state["built_to"] = pos
         error = state["error"]
         if error is not None and end >= error[0]:
@@ -775,9 +856,8 @@ class _Evaluator:
             elif name == "CONCAT":
                 result = _guard("".join(_to_text(v) for v in values))
             else:
-                nums = [v for v in values
-                        if isinstance(v, (int, float))
-                        and not isinstance(v, bool)]
+                nums = [n for v in values
+                        if (n := _agg_number(v)) is not None]
                 if name == "SUM":
                     result = _guard(sum(nums))
                 elif name == "COUNT":
@@ -918,8 +998,8 @@ class _Evaluator:
         return out
 
     def numbers(self, args, sheet_idx) -> list:
-        return [v for v in self.flat(args, sheet_idx)
-                if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        return [n for v in self.flat(args, sheet_idx)
+                if (n := _agg_number(v)) is not None]
 
     def call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per spreadsheet function; a dispatch table would hide arity/laziness
         # Lazy forms first: IF / IFERROR must not evaluate the dead branch.
@@ -1352,7 +1432,10 @@ def fill_range(wb: dict, sheet_idx: int, source_ref: str, target_range: str) -> 
             entry = {"v": raw}
             if source.get("fmt"):
                 entry["fmt"] = source["fmt"]
-            if raw == "" and not entry.get("fmt"):
+            if source.get("link"):
+                entry["link"] = source["link"]
+            if raw == "" and not entry.get("fmt") \
+                    and not entry.get("link"):
                 sheet["cells"].pop(make_ref(row, col), None)
             else:
                 sheet["cells"][make_ref(row, col)] = entry
@@ -1468,7 +1551,7 @@ def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
                  else str(row - r1 + 1))
         labels.append(label or str(len(labels) + 1))
         for bucket, value in zip(series_values, row_values, strict=True):
-            bucket.append(value if _plottable(value) else None)
+            bucket.append(_agg_number(value) if _plottable(value) else None)
         if len(labels) >= MAX_CHART_POINTS:
             break
     series = [{"name": name, "values": vals}
@@ -1482,10 +1565,11 @@ def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
 def _plottable(value) -> bool:
     """A number a chart can draw: finite as a float (a 400-digit
     integer cell is valid data, just not plottable — P11-STRESS)."""
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
+    number = _agg_number(value)
+    if number is None:
         return False
     try:
-        return math.isfinite(value)
+        return math.isfinite(number)
     except OverflowError:
         return False
 
@@ -1697,17 +1781,24 @@ TEMPLATE_NAMES = ("budget", "marks", "inventory")
 
 
 # ------------------------------------------------------------- import/export
-def import_csv(data: bytes, sheet_name: str = "Sheet1") -> dict:
+def import_csv(data: bytes, sheet_name: str = "Sheet1") -> dict:  # noqa: PLR0912 — one branch per encoding/cap shape
     if len(data) > MAX_IMPORT_BYTES:
         raise SpreadsheetError(
             "That file is larger than 5 MB — split it and import again.")
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = data.decode("latin-1")
+    # Excel's "Unicode text" save is UTF-16 with a BOM and older
+    # Windows files are cp1252 (smart quotes, dashes, €) — both used
+    # to import as garbage or control characters (P23-OFFICE, the
+    # same decoding document extraction already used).
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = data.decode("utf-16", errors="replace")
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", errors="replace")
     sample = text[:4096]
     try:
-        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
     except csv.Error:
         dialect = csv.excel
     # Streamed, with honest caps (P10-STRESS): a file past the sheet
@@ -1818,22 +1909,41 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
     values_all = evaluate_workbook(wb)
     book = Workbook()
     book.remove(book.active)
+    # Excel needs at least one visible sheet; a workbook whose every
+    # sheet is hidden exports its first sheet visible.
+    any_visible = any(not s.get("hidden") for s in wb["sheets"])
     for sheet_idx, sheet in enumerate(wb["sheets"]):
         ws = book.create_sheet(sheet["name"])
+        if sheet.get("hidden") and (any_visible or sheet_idx > 0):
+            ws.sheet_state = "hidden"
         for letters, px in sheet["col_widths"].items():
             ws.column_dimensions[letters].width = max(8, px / 7)
         for ref, cell in sheet["cells"].items():
             raw, fmt = cell["v"], cell.get("fmt")
             target = ws[ref]
+            stamp = None if raw.startswith("=") else \
+                _parse_datetime_text(xml_safe(raw))
             if raw.startswith("="):
                 target.value = xml_safe(raw)
+            elif stamp is not None:
+                target.value = stamp
+                target.number_format = "yyyy-mm-dd hh:mm:ss"
             else:
                 value = _literal(xml_safe(raw))
                 target.value = value if not isinstance(value, str) or value else raw
                 if isinstance(value, str) and value[:1] in ("+", "-", "@"):
-                    target.value = "'" + value
-            if fmt in _XLSX_FORMATS:
+                    # quotePrefix is Excel's own "this is text" mark;
+                    # a literal apostrophe showed in the cell and
+                    # came back on re-import (P23-OFFICE).
+                    target.quotePrefix = True
+            if fmt in _XLSX_FORMATS and stamp is None:
                 target.number_format = _XLSX_FORMATS[fmt]
+            if cell.get("link"):
+                target.hyperlink = cell["link"]
+            if cell.get("note"):
+                from openpyxl.comments import Comment  # noqa: PLC0415
+                target.comment = Comment(xml_safe(cell["note"]),
+                                         "Sangam")
         freeze_rows, freeze_cols = sheet["freeze_rows"], sheet["freeze_cols"]
         if freeze_rows or freeze_cols:
             ws.freeze_panes = make_ref(freeze_rows + 1, freeze_cols + 1)
@@ -2089,7 +2199,12 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                 else ws.iter_rows())
         for row in rows:
             for cell in row:
-                if cell.value is None or cell.value == "":
+                link = _clean_link(getattr(
+                    getattr(cell, "hyperlink", None), "target", None))
+                note = _clean_note(getattr(
+                    getattr(cell, "comment", None), "text", None))
+                if (cell.value is None or cell.value == "") \
+                        and not link and not note:
                     continue
                 if cell.row > MAX_ROWS or cell.column > MAX_COLS:
                     # Filled data past Sangam's caps: refuse honestly
@@ -2101,10 +2216,16 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                         "import again.")
                 value = cell.value
                 fmt = _fmt_from_xlsx(cell.number_format)
-                if isinstance(value, bool):
+                if value is None or value == "":
+                    raw = ""
+                elif isinstance(value, bool):
                     raw = "TRUE" if value else "FALSE"
-                elif isinstance(value, (datetime, date)):
-                    raw, fmt = value.date().isoformat() if isinstance(value, datetime) else value.isoformat(), "date"
+                elif isinstance(value, datetime):
+                    # The time is part of the value: 15:30 used to
+                    # vanish, leaving only the date (P23-OFFICE).
+                    raw, fmt = _datetime_text(value), "date"
+                elif isinstance(value, date):
+                    raw, fmt = value.isoformat(), "date"
                 elif isinstance(value, (int, float)):
                     raw = str(int(value)) if float(value).is_integer() else repr(value)
                 else:
@@ -2112,6 +2233,10 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                 entry = {"v": raw}
                 if fmt:
                     entry["fmt"] = fmt
+                if link:
+                    entry["link"] = link
+                if note:
+                    entry["note"] = note
                 cells[make_ref(cell.row, cell.column)] = entry
         if len(cells) > MAX_CELLS_PER_SHEET:
             raise SpreadsheetError("This file has too many filled cells to import.")
@@ -2143,6 +2268,8 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                       "charts": _charts_from_xlsx(ws),
                       "filter": _filter_from_xlsx(ws),
                       "print_areas": print_areas})
+        if getattr(ws, "sheet_state", "visible") != "visible":
+            sheet["hidden"] = True
         sheets.append(sheet)
     if not sheets:
         raise SpreadsheetError("That Excel file has no sheets.")
@@ -2167,45 +2294,99 @@ def _ods_repeat(element, name: str) -> int:
         return 1
 
 
-def _ods_cell(cell) -> tuple[str, str | None] | None:  # noqa: PLR0911 — one return per cell type
-    """(raw, fmt) for one ODS cell, or None when empty.
+def _ods_cell_parts(cell) -> tuple[str | None, str | None]:
+    """(link, note) from a cell's text:a / office:annotation."""
+    link = note = None
+    for node in cell.iter():
+        local = _ods_local(node.tag)
+        if local == "a" and link is None:
+            link = _clean_link(_ods_attr(node, "href"))
+        elif local == "annotation" and note is None:
+            paras = ["".join(p.itertext()).strip()
+                     for p in node.iter()
+                     if _ods_local(p.tag) in ("p", "h")]
+            note = _clean_note("\n".join(p for p in paras if p))
+    return link, note
+
+
+def _ods_cell(cell):  # noqa: PLR0911 — one return per cell type
+    """(raw, fmt, link, note) for one ODS cell, or None when empty.
 
     A formula cell imports as its formula (translated to Sangam's
     syntax), exactly as XLSX import keeps Excel formulas; typed
-    values keep their type instead of their display text.
+    values keep their type instead of their display text. Links and
+    comments ride along (P23-OFFICE) and never leak into the text.
     """
     from .document import odf_formula_to_excel  # noqa: PLC0415 — lazy
 
     if _ods_local(cell.tag) == "covered-table-cell":
         return None  # merged-cell continuation
+    link, note = _ods_cell_parts(cell)
     value_type = _ods_attr(cell, "value-type")
     value = _ods_attr(cell, "value")
     fmt = {"percentage": "percent", "currency": "currency",
            "date": "date"}.get(value_type)
     formula = _ods_attr(cell, "formula")
     if formula:
-        return odf_formula_to_excel(formula), fmt
+        return odf_formula_to_excel(formula), fmt, link, note
     if value_type in ("float", "percentage", "currency") and value:
         try:
             number = float(value)
         except ValueError:
-            return value, fmt
+            return value, fmt, link, note
         raw = str(int(number)) if number.is_integer() \
             and abs(number) < 1e15 else repr(number)
-        return raw, fmt
+        return raw, fmt, link, note
     if value_type == "date" and _ods_attr(cell, "date-value"):
-        return _ods_attr(cell, "date-value")[:10], "date"
+        stamp = _ods_attr(cell, "date-value")
+        parsed = _parse_datetime_text(stamp)
+        if parsed is not None:
+            return _datetime_text(parsed), "date", link, note
+        return stamp[:10], "date", link, note
+    if value_type == "time" and _ods_attr(cell, "time-value"):
+        match = re.fullmatch(
+            r"PT(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?",
+            _ods_attr(cell, "time-value"))
+        if match:
+            hours = int(match.group(1) or 0)
+            minutes = int(match.group(2) or 0)
+            seconds = int(float(match.group(3) or 0))
+            raw = f"{hours:02d}:{minutes:02d}"
+            if seconds:
+                raw += f":{seconds:02d}"
+            return raw, None, link, note
     if value_type == "boolean":
         return ("TRUE" if _ods_attr(cell, "boolean-value") == "true"
-                else "FALSE"), None
+                else "FALSE"), None, link, note
     paras = []
-    for node in cell.iter():
-        if _ods_local(node.tag) in ("p", "h"):
-            text = "".join(node.itertext()).strip()
+
+    def collect(node, in_annotation=False):
+        local = _ods_local(node.tag)
+        in_annotation = in_annotation or local == "annotation"
+        if local in ("p", "h") and not in_annotation:
+            # Paragraph text without any annotation nested inside.
+            pieces = []
+
+            def text_of(child, skip=False):
+                skip = skip or _ods_local(child.tag) == "annotation"
+                if not skip and child.text:
+                    pieces.append(child.text)
+                for grand in child:
+                    text_of(grand, skip)
+                    if not skip and grand.tail:
+                        pieces.append(grand.tail)
+
+            text_of(node)
+            text = "".join(pieces).strip()
             if text:
                 paras.append(text)
-    if paras:
-        return "\n".join(paras), None
+            return
+        for child in node:
+            collect(child, in_annotation)
+
+    collect(cell)
+    if paras or link or note:
+        return "\n".join(paras), None, link, note
     return None
 
 
@@ -2331,14 +2512,29 @@ def _chart_from_ods(content: bytes, number: int) -> dict | None:  # noqa: PLR091
     return chart
 
 
+def _ods_hidden_table_styles(root) -> set[str]:
+    """Table styles that hide their sheet (table:display="false")."""
+    hidden = set()
+    for node in root.iter():
+        if _ods_local(node.tag) != "style" \
+                or _ods_attr(node, "family") != "table":
+            continue
+        for child in node:
+            if _ods_local(child.tag) == "table-properties" \
+                    and _ods_attr(child, "display") == "false":
+                hidden.add(_ods_attr(node, "name"))
+    return hidden
+
+
 def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915 — cells, widths and charts in one pass
                column_styles: dict | None = None,
-               chart_objects: dict | None = None) -> dict:
+               chart_objects: dict | None = None,
+               hidden_styles: set | None = None) -> dict:
     """One ODS table -> one Sangam sheet, caps enforced honestly."""
     cells: dict[str, dict] = {}
     state = {"row_idx": 0, "row_count": 0, "col_count": 0}
 
-    def add_row(row_el) -> None:
+    def add_row(row_el) -> None:  # noqa: PLR0912 — one branch per malformed shape
         entries = []  # (column, repeat, (raw, fmt) | None)
         column = 0
         for cell in row_el:
@@ -2370,11 +2566,15 @@ def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915 — cells, widths and
             for col, rep, entry in entries:
                 if not entry:
                     continue
-                raw, fmt = entry
+                raw, fmt, link, note = entry
                 for extra in range(rep):
                     item = {"v": raw}
                     if fmt:
                         item["fmt"] = fmt
+                    if link:
+                        item["link"] = link
+                    if note:
+                        item["note"] = note
                     cells[make_ref(state["row_idx"] + offset + 1,
                                    col + extra + 1)] = item
                     state["col_count"] = max(state["col_count"],
@@ -2444,6 +2644,8 @@ def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915 — cells, widths and
                   "print_areas": _ods_print_areas(table),
                   "rows": max(DEFAULT_ROWS, state["row_count"]),
                   "cols": max(DEFAULT_COLS, state["col_count"])})
+    if _ods_attr(table, "style-name") in (hidden_styles or set()):
+        sheet["hidden"] = True
     return sheet
 
 
@@ -2505,8 +2707,9 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
             f"That ODS file has more than {MAX_SHEETS} sheets — "
             "split it and import again.")
     column_styles = _ods_column_widths(root)
+    hidden_styles = _ods_hidden_table_styles(root)
     sheets = [_ods_sheet(table, f"Sheet{index + 1}",
-                         column_styles, chart_objects)
+                         column_styles, chart_objects, hidden_styles)
               for index, table in enumerate(tables)]
     by_name = {sheet["name"].lower(): sheet for sheet in sheets}
     # Saved filters: database ranges whose conditions all must
@@ -2699,18 +2902,45 @@ def excel_formula_to_odf(formula: str) -> str | None:
     return "of:=" + "".join(out)
 
 
-def _ods_cell_xml(raw: str, fmt: str, value: object,
-                  style: str | None) -> str:
+def _ods_cell_xml(raw: str, fmt: str, value: object,  # noqa: PLR0913,PLR0917,PLR0912 — one cell's full identity, one branch per type
+                  style: str | None, link: str | None = None,
+                  note: str | None = None) -> str:
     """One table:table-cell: typed value + display text, formula with
-    its cached result when the cell holds one."""
+    its cached result when the cell holds one. A link wraps the
+    display text in text:a and a note rides as an annotation, the
+    shapes LibreOffice writes (P23-OFFICE)."""
     from .odf import esc, esc_attr  # noqa: PLC0415 — lazy, same reason
+
+    def wrap(text: str) -> str:
+        shown = esc(xml_safe(text))
+        if link:
+            shown = (f'<text:a xlink:href="{esc_attr(link)}" '
+                     f'xlink:type="simple">{shown}</text:a>')
+        return shown
+
+    annotation = ""
+    if note:
+        paras = "".join(f"<text:p>{esc(xml_safe(line))}</text:p>"
+                        for line in note.split("\n"))
+        annotation = ("<office:annotation><dc:creator>Sangam"
+                      f"</dc:creator>{paras}</office:annotation>")
 
     attrs = f' table:style-name="{style}"' if style else ""
     formula = excel_formula_to_odf(raw) if raw.startswith("=") else None
+    stamp = None if formula else _parse_datetime_text(raw)
     if formula:
         attrs += f' table:formula="{esc_attr(formula)}"'
+    elif stamp is not None:
+        value = stamp
     else:
         value = _literal(raw)
+    if isinstance(value, datetime):
+        attrs += (' office:value-type="date" office:date-value="'
+                  + value.strftime("%Y-%m-%dT%H:%M:%S") + '"')
+        display = _datetime_text(value)
+        return (f"<table:table-cell{attrs}>"
+                f"<text:p>{wrap(display)}</text:p>{annotation}"
+                "</table:table-cell>")
     if isinstance(value, bool):
         attrs += (' office:value-type="boolean" office:boolean-value="'
                   + ("true" if value else "false") + '"')
@@ -2730,15 +2960,20 @@ def _ods_cell_xml(raw: str, fmt: str, value: object,
         attrs += ' office:value-type="error"'
         display = value
     elif raw == "" and not formula:
-        return f"<table:table-cell{attrs}/>"
+        if not annotation and not link:
+            return f"<table:table-cell{attrs}/>"
+        return (f"<table:table-cell{attrs}><text:p>{wrap('')}</text:p>"
+                f"{annotation}</table:table-cell>")
     else:
         text = raw if not formula else _to_text(value)
         attrs += ' office:value-type="string"'
-        paras = "".join(f"<text:p>{esc(xml_safe(line))}</text:p>"
+        paras = "".join(f"<text:p>{wrap(line)}</text:p>"
                         for line in text.split("\n"))
-        return f"<table:table-cell{attrs}>{paras}</table:table-cell>"
+        return (f"<table:table-cell{attrs}>{paras}{annotation}"
+                "</table:table-cell>")
     return (f"<table:table-cell{attrs}>"
-            f"<text:p>{esc(xml_safe(display))}</text:p></table:table-cell>")
+            f"<text:p>{wrap(display)}</text:p>{annotation}"
+            "</table:table-cell>")
 
 
 # Calm categorical colours for ODS chart series/slices (paper-friendly,
@@ -2990,7 +3225,8 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             xml = _ods_cell_xml(
                 xml_safe(cell["v"]), fmt,
                 values_all[sheet_idx].get(ref),
-                cell_style(fmt, row == 1))
+                cell_style(fmt, row == 1),
+                cell.get("link"), cell.get("note"))
             by_row.setdefault(row, []).append((col, xml))
         sheet_values = values_all[sheet_idx]
 
@@ -3076,9 +3312,23 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                                    *area.partition(":")[::2])
                 for area in sheet["print_areas"])
             print_attr = f' table:print-ranges="{esc_attr(ranges)}"'
+        # A hidden sheet stays hidden: table:display="false" on its
+        # table style is the shape LibreOffice writes (P23-OFFICE).
+        # Every sheet hidden would leave nothing to open, so the
+        # first sheet then stays visible, as in the Excel export.
+        table_style = ""
+        if sheet.get("hidden") and (
+                any(not s.get("hidden") for s in wb["sheets"])
+                or sheet_idx > 0):
+            style_name = f"ta-hidden-{sheet_idx}"
+            style_xml.append(
+                f'<style:style style:name="{style_name}" '
+                'style:family="table"><style:table-properties '
+                'table:display="false"/></style:style>')
+            table_style = f' table:style-name="{style_name}"'
         tables.append(
             f'<table:table table:name="{esc_attr(sheet["name"])}"'
-            f"{print_attr}>"
+            f"{table_style}{print_attr}>"
             + column_xml + "".join(rows_xml) + "</table:table>")
         if sheet.get("filter"):
             # The saved filter as a database range over the used

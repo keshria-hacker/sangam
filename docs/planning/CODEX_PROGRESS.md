@@ -7131,3 +7131,22 @@ skipped**; tabs 406 PASS, smoke 155 PASS, slop 0 FAIL/1 WARN,
 arch exit 0. Shape 1,327 routes/111 modules/182 tables/
 Alembic 66/155 JS/485 test files/65 tools. Leftovers and
 gates as in RESUME Phase 22 section. Phase 23 next, non-stop.
+
+## Phase 23 P23-OFFICE (2026-12-14; branch `phase23/office`, base `cfbe1150`)
+
+Imported sheets keep what they say, no new route/tool/table/
+Alembic: cell `link` (web/mail only) + `note` and sheet `hidden`
+join the workbook model (both engines preserve them; grid shows
+note dot/tooltip and `(hidden)` tab label); XLSX/ODS import and
+export carry links, comments, hidden sheets and date-time times
+(LibreOffice-verified round-trip); leading-zero codes stay text
+while aggregates/charts still read them as numbers; Excel text
+mark is `quotePrefix`, not a visible apostrophe; CSV import reads
+UTF-16/cp1252/pipe and CSV export labels what it cannot carry.
+Record `docs/planning/phase23/P23-OFFICE.md`. Tests: new
+`test_p23_office.py` 10 (8 failing-first) passed; neighbours
+283 passed + 2 embedding-env failures proven with
+`--cached-embeddings`; first-load budget passed (sheet JS lazy);
+modules 155/155; slop 0 FAIL/1 WARN; ruff no new findings.
+Counts 729/4/0, i18n held, flagged untouched, local only, no
+push, coordinator merges.

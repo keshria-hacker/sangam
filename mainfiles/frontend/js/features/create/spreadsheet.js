@@ -66,9 +66,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     const next = JSON.parse(serializeWorkbook(wb));
     const ref = makeRef(row, col);
     const entry = { v: raw };
-    const keepFmt = fmt ?? next.sheets[sheetIdx].cells[ref]?.fmt;
+    const before = next.sheets[sheetIdx].cells[ref];
+    const keepFmt = fmt ?? before?.fmt;
     if (keepFmt && keepFmt !== 'general') entry.fmt = keepFmt;
-    if (raw === '' && !entry.fmt) delete next.sheets[sheetIdx].cells[ref];
+    // Editing the words never drops the cell's link or note.
+    if (before?.link) entry.link = before.link;
+    if (before?.note) entry.note = before.note;
+    if (raw === '' && !entry.fmt && !entry.link && !entry.note) delete next.sheets[sheetIdx].cells[ref];
     else next.sheets[sheetIdx].cells[ref] = entry;
     next.sheets[sheetIdx].rows = Math.max(next.sheets[sheetIdx].rows, row);
     next.sheets[sheetIdx].cols = Math.max(next.sheets[sheetIdx].cols, col);
@@ -236,10 +240,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         const frozenStyle = frozen
           ? ` style="${row <= freezeRows ? `top:${31 + (row - 1) * 31}px;` : ''}${col <= freezeCols ? `left:${colLeft(col)}px;` : ''}"`
           : '';
+        const cellTitle = [cell?.note ? `Note: ${cell.note}` : '',
+          cell?.link || ''].filter(Boolean).join(' · ');
         html += `<td class="sheet-cell${selected ? ' sheet-selected' : ''}${active ? ' sheet-active' : ''}${frozen ? ' sheet-frozen' : ''}"
           role="gridcell" aria-selected="${active}" data-row="${row}" data-col="${col}"${frozenStyle}
+          ${cellTitle ? `title="${escapeHtml(cellTitle)}"` : ''}
           tabindex="${active ? '0' : '-1'}">
-          <span class="sheet-cell-text${numeric ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}">${escapeHtml(text)}</span>
+          <span class="sheet-cell-text${numeric ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}">${escapeHtml(text)}${cell?.note ? ' <span aria-label="has a note">•</span>' : ''}</span>
           ${active && !readOnly ? '<span class="sheet-fill-handle" title="Drag to fill" aria-hidden="true"></span>' : ''}
         </td>`;
       }
@@ -294,7 +301,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     tabsEl.innerHTML = wb.sheets.map((s, i) => `
       <button type="button" role="tab" class="sheet-tab${i === sheetIdx ? ' active' : ''}"
         aria-selected="${i === sheetIdx}" data-sheet-tab="${i}"
-        title="Double-click to rename">${escapeHtml(s.name)}</button>`).join('')
+        title="${s.hidden ? 'Hidden in the file it came from; double-click to rename' : 'Double-click to rename'}">${escapeHtml(s.name)}${s.hidden ? ' (hidden)' : ''}</button>`).join('')
       + (wb.sheets.length > 1 && !readOnly
         ? '<button type="button" class="btn-secondary btn-sm" data-sheet-act="delete-sheet">Delete sheet</button>' : '');
   }
@@ -519,7 +526,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         });
         const entry = { v: raw };
         if (cell.fmt) entry.fmt = cell.fmt;
-        if (raw === '' && !entry.fmt) delete target.cells[makeRef(row, col)];
+        if (cell.link) entry.link = cell.link;
+        if (cell.note) entry.note = cell.note;
+        if (raw === '' && !entry.fmt && !entry.link && !entry.note) delete target.cells[makeRef(row, col)];
         else target.cells[makeRef(row, col)] = entry;
         target.rows = Math.max(target.rows, row);
         target.cols = Math.max(target.cols, col);

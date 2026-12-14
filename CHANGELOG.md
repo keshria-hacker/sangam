@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 23 P23-OFFICE — imported sheets keep what they say (2026-12-14)
+
+- Opening an Excel or OpenDocument sheet now keeps cell links,
+  cell notes, hidden sheets (labelled in the tab bar) and the
+  time part of date-times — all of which used to vanish or come
+  back visible without a word. Saving back to Excel/ODS restores
+  them; verified against real LibreOffice.
+- Codes with leading zeros (00123) stay exactly as written
+  instead of turning into 123, while totals over them still add
+  up. Text starting with +, @ or - no longer gains a stray
+  apostrophe in Excel.
+- CSV files saved as UTF-16 ("Unicode text"), older Windows
+  encoding, or pipe-delimited now open correctly; a CSV export
+  says plainly when other sheets, links or notes could not fit
+  in it. Counts 729/4/0, local only.
+
 ### Phase 22 P22-OFFICE — ODS charts/filters/print areas, ODP crop (2026-12-14)
 
 - A spreadsheet saved as OpenDocument (.ods) now keeps its charts
