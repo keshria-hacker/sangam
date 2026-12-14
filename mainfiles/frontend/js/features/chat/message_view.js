@@ -2043,7 +2043,7 @@ function buildMessageNode(msg, {
       panel.querySelector('.quality-copy-btn')?.addEventListener('click', () => {
         navigator.clipboard.writeText(data.rewritten || '').then(() => {
           showToast({ type: 'success', title: 'Rewrite copied' });
-        }).catch(() => {});
+        }).catch(() => showToast({ type: 'error', title: 'Rewrite could not be copied' }));
       });
     } catch (err) {
       panel.innerHTML = `<p>Rewrite failed: ${escapeHtml(err?.message || String(err))}</p>`;

@@ -7663,3 +7663,38 @@ PDF tables not reconstructed; plan annotation chat-Agent deferred;
 cold start breadth-bound ~4s; compare route on event loop
 (bounded); MCP 8 MiB single-line cap. Next: Phase 19 dispatches
 automatically under non-stop mode.
+
+## Phase 19 P19-UI12 — UI round 12 (2026-12-14; branch `phase19/ui12`, base `cf2ca44a`, not merged, not pushed)
+
+Record: `docs/planning/phase19/P19-UI12.md`. Everything-functional
+unseen-states audit (filled/empty/error/loading/long/many/narrow/
+touch/dark/HC/keyboard/reduced-motion/offline), rounds 1–11 not
+repeated, UI11 leftovers closed. No P0. P1: share-link copy claimed
+success when the clipboard write failed (agent hub + quick notes;
+now failure toast shows the link), copy-rewrite/auto-copy silent,
+MCP disable/delete swallowed errors. P2: destructive deletes now
+confirm + report (diary entry — also named per item — email draft,
+watched folder incl. mirrored-files warning, tool server, CalDAV,
+forgotten memory; security allowlist/catalog error paths added);
+chat thinking elapsed seconds were inside the aria-live phase
+status (announced every second; now aria-hidden), dictation timer
+role=timer, pairing/authenticator QR canvas role=img; message
+actions invisible-but-tappable on wide touch (hover:none reveal,
+last in sheet — probe caught first placement overridden), settings
+Reset invisible tap target at default (pointer-events none until
+revealed); silent caps now say showing-first-N-of-M (diagnosis
+breaks/hotspots/pairs/edges, feed entries, poster pictures,
+inspector live runs + proof claims, generated outline, top
+memories); error states role=alert + Try again (knowledge sources,
+activity, CalDAV, security allowlist/catalog); last four
+"Request failed (NNN)" fallbacks plain. Pins `tests/test_p19_ui12.py`
+8 failing-first; isolated ui12+ui11+ui10+design-tokens+budget 32
+passed; modules 155/155, slop 0 FAIL/1 WARN, ruff clean, arch exit
+0. First-load 453,576 B gz (<455,000). Chromium probe (scratch DB,
+touch context, 360px, dark/HC/reduced-motion) 9/9, 0 page errors,
+no screenshots sent. Counts 729/4/0; i18n held; flagged untouched.
+Leftovers: live legs unproven; many Loading placeholders still
+without role=status where a status line already announces;
+developer-depth HTTP strings remain in code-agent/runs/automation
+internals (out of scope); reversible detach/disconnect stays
+one-click.

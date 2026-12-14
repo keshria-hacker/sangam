@@ -601,6 +601,7 @@ async function generateOutline(root) {
     wrap.classList.remove('hidden');
     wrap.innerHTML = `
       <h4>Outline for ${escapeHtml(topic)}</h4>
+      ${data.outline.length > 12 ? `<p class="settings-hint">The model suggested ${data.outline.length} sections; an outline can have up to 12, so Sangam kept the first 12. Edit or remove sections before using it.</p>` : ''}
       <div class="learn-outline-list">
         ${outline.map((section) => outlineRow(section)).join('')}
       </div>

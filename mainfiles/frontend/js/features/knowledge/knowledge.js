@@ -892,6 +892,7 @@ async function runArchitectureDiagnosis(bodyEl) {
         <strong>Dependency cycle</strong> <small>(${escapeHtml(String(c.size))} files)</small>
         <p>${(c.files || []).map((f) => `<code>${escapeHtml(f)}</code>`).join(' → ')}</p>
         ${(c.edges || []).slice(0, 6).map((e) => `<p class="settings-hint"><code>${escapeHtml(e.file)}:${escapeHtml(String(e.line ?? ''))}</code> imports <code>${escapeHtml(e.to_file)}</code></p>`).join('')}
+        ${(c.edges || []).length > 6 ? `<p class="settings-hint">…and ${(c.edges || []).length - 6} more import edges in this cycle.</p>` : ''}
       </li>`).join('');
     const breaks = (report.layer_breaks?.breaks || []).slice(0, 10).map((b) => `<li>
         <strong>Layer break</strong> <small>(${escapeHtml(b.from_layer)} → ${escapeHtml(b.to_layer)})</small>
@@ -908,7 +909,10 @@ async function runArchitectureDiagnosis(bodyEl) {
     panel.innerHTML = `<h4>Architecture diagnosis — ${escapeHtml(String(sum.cycles ?? 0))} cycle(s), ${escapeHtml(String(sum.layer_breaks ?? 0))} layer break(s)</h4>
       <p><strong>Conclusion:</strong> ${escapeHtml(report.explainer?.conclusion || '')}</p>
       <p class="settings-hint">${escapeHtml(String(sum.files ?? 0))} files · ${escapeHtml(String(sum.symbols ?? 0))} symbols · layers ${escapeHtml((report.layer_breaks?.layers || []).join(' > '))} · ${escapeHtml(report.limitations?.note || '')}</p>
-      <ul class="kn-review">${cycles}${breaks}${hotspots}${pairs || '<li>No coupling found in the resolved graph.</li>'}</ul>`;
+      <ul class="kn-review">${cycles}${breaks}${hotspots}${pairs || '<li>No coupling found in the resolved graph.</li>'}</ul>
+      ${(report.layer_breaks?.breaks || []).length > 10 ? `<p class="settings-hint">Showing the first 10 of ${(report.layer_breaks?.breaks || []).length} layer breaks.</p>` : ''}
+      ${(report.hotspots?.symbols || []).length > 8 ? `<p class="settings-hint">Showing the first 8 of ${(report.hotspots?.symbols || []).length} hotspots.</p>` : ''}
+      ${(report.coupling?.pairs || []).length > 8 ? `<p class="settings-hint">Showing the first 8 of ${(report.coupling?.pairs || []).length} coupled pairs.</p>` : ''}`;
   } catch (err) {
     teachError(bodyEl, 'diagnosis', err.message, runArchitectureDiagnosis);
   }
@@ -2292,6 +2296,7 @@ function wirePageIngestion(bodyEl) {
           ${warnings}
           ${entries ? `<ul class="kn-extract-outline">${entries}</ul>` : ''}
           ${outline ? `<ul class="kn-extract-outline">${outline}</ul>` : ''}
+          ${(data.entries || []).length > 20 ? `<p class="settings-hint">Showing the first 20 of ${(data.entries || []).length} entries.</p>` : ''}
           ${(data.headings || []).length > 30 ? `<p class="settings-hint">Outline shows the first 30 of ${(data.headings || []).length} headings. The full text below has everything.</p>` : ''}
           <p class="kn-extract-text"></p>
           <div class="kn-extract-actions">

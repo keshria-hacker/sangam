@@ -356,7 +356,7 @@ export async function renderSecuritySection(container) {
         const slot = area.querySelector('[data-totp-enroll-area]');
         slot.innerHTML = `
           <p class="settings-hint">Scan this with your authenticator app, or enter the secret manually. Then type the 6-digit code it shows.</p>
-          <div class="qr-wrap"><canvas data-totp-qr width="220" height="220" aria-label="Authenticator enrolment QR code"></canvas></div>
+          <div class="qr-wrap"><canvas data-totp-qr width="220" height="220" role="img" aria-label="Authenticator enrolment QR code"></canvas></div>
           <div class="provider-status-row">
             <span>Secret</span>
             <code data-totp-secret style="font-family:var(--font-mono);word-break:break-all;">${escapeHtml(enroll.secret)}</code>

@@ -29,7 +29,7 @@ async function postJson(url, body) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Request failed (${res.status})`);
+    throw new Error(err.detail || 'Something went wrong. Try again.');
   }
   return res.json().catch(() => ({}));
 }

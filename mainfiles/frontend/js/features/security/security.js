@@ -20,7 +20,7 @@ function errText(err) {
     const blocked = (err.detail.unvalidated || []).map((f) => f.title).join(', ');
     return `${err.detail.error || 'Report refused'}${blocked ? `: ${blocked}` : ''}`;
   }
-  return (err && (err.detail || err.message)) || 'Request failed';
+  return (err && (err.detail || err.message)) || 'Something went wrong. Try again.';
 }
 
 export async function renderSecurityPage(bodyEl) {
@@ -110,11 +110,20 @@ export async function renderSecurityPage(bodyEl) {
         <button type="button" class="btn" data-del-allow="${escapeHtml(t.id)}" aria-label="Delete allowlist target ${escapeHtml(t.host_pattern)}">Delete</button></li>`).join('')}</ul>`
         : '<p class="settings-hint">No allowlist targets yet. Nothing can run until you add one.</p>';
       allowEl.querySelectorAll('[data-del-allow]').forEach((b) => b.addEventListener('click', async () => {
-        await apiDelete(`/security/allowlist/${b.dataset.delAllow}`);
-        showToast({ message: 'Allowlist target deleted' });
-        await loadAllowlist();
+        try {
+          await apiDelete(`/security/allowlist/${b.dataset.delAllow}`);
+          showToast({ message: 'Allowlist target deleted' });
+          await loadAllowlist();
+        } catch (err) {
+          showToast({ type: 'error', title: 'Allowlist target could not be deleted',
+            message: errText(err) });
+        }
       }));
-    } catch (err) { allowEl.innerHTML = `<p class="settings-hint">${escapeHtml(errText(err))}</p>`; }
+    } catch (err) {
+      allowEl.innerHTML = `<p class="settings-hint" role="alert">${escapeHtml(errText(err))}
+        <button type="button" class="btn-secondary btn-sm" data-allow-retry>Try again</button></p>`;
+      allowEl.querySelector('[data-allow-retry]')?.addEventListener('click', loadAllowlist);
+    }
   }
 
   async function loadCatalog() {
@@ -126,10 +135,19 @@ export async function renderSecurityPage(bodyEl) {
         <button type="button" class="btn" data-tool-cat="${escapeHtml(t.name)}" data-enabled="${t.enabled ? 'false' : 'true'}" aria-label="${t.enabled ? 'Disable' : 'Enable'} ${escapeHtml(t.name)}">${t.enabled ? 'Disable' : 'Enable'}</button></li>`).join('')}</ul>
         <p class="settings-hint">Never offered here: ${(data.exclusions || []).join(', ')}.</p>`;
       catalogEl.querySelectorAll('[data-tool-cat]').forEach((b) => b.addEventListener('click', async () => {
-        await apiPost(`/security/catalog/${b.dataset.toolCat}/enable`, { enabled: b.dataset.enabled === 'true' });
-        await loadCatalog();
+        try {
+          await apiPost(`/security/catalog/${b.dataset.toolCat}/enable`, { enabled: b.dataset.enabled === 'true' });
+          await loadCatalog();
+        } catch (err) {
+          showToast({ type: 'error', title: 'That tool could not be changed',
+            message: errText(err) });
+        }
       }));
-    } catch (err) { catalogEl.innerHTML = `<p class="settings-hint">${escapeHtml(errText(err))}</p>`; }
+    } catch (err) {
+      catalogEl.innerHTML = `<p class="settings-hint" role="alert">${escapeHtml(errText(err))}
+        <button type="button" class="btn-secondary btn-sm" data-catalog-retry>Try again</button></p>`;
+      catalogEl.querySelector('[data-catalog-retry]')?.addEventListener('click', loadCatalog);
+    }
   }
 
   async function loadRuns() {

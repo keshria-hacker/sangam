@@ -227,13 +227,25 @@ async function openDiary(bodyEl, agent) {
           ${e.body ? `<span>${escapeHtml(e.body)}</span>` : ''}
         </div>
         <button class="btn-secondary btn-sm" data-diary-del="${escapeHtml(e.id)}"
-          aria-label="Delete diary entry">Delete</button></div>`).join('')
+          aria-label="Delete diary entry ${escapeHtml(e.title)}">Delete</button></div>`).join('')
         : '<p class="settings-hint">No diary entries yet. Runs add summaries here automatically.</p>';
       list.querySelectorAll('[data-diary-del]').forEach((btn) => {
         btn.addEventListener('click', async () => {
-          await apiFetch(`/agents/${encodeURIComponent(agent.id)}/diary/${encodeURIComponent(btn.dataset.diaryDel)}`,
-            { method: 'DELETE' });
-          refresh();
+          const title = btn.getAttribute('aria-label').replace('Delete diary entry ', '');
+          const ok = await showConfirmDialog({
+            title: 'Delete diary entry?',
+            message: `“${title}” will be permanently deleted.`,
+            confirmLabel: 'Delete',
+          });
+          if (!ok) return;
+          try {
+            await apiFetch(`/agents/${encodeURIComponent(agent.id)}/diary/${encodeURIComponent(btn.dataset.diaryDel)}`,
+              { method: 'DELETE' });
+            refresh();
+          } catch (err) {
+            showToast({ type: 'error', title: 'Diary entry could not be deleted',
+              message: err?.message || String(err) });
+          }
         });
       });
     } catch (err) {
@@ -942,9 +954,14 @@ async function loadMine(bodyEl) {
             body: JSON.stringify({ visibility: turningOn ? 'link' : 'private' }),
           })).json();
           if (turningOn && data.share_path) {
-            await navigator.clipboard.writeText(
-              `${window.location.origin}${data.share_path}`).catch(() => {});
-            showToast({ type: 'success', title: 'Share link copied' });
+            const link = `${window.location.origin}${data.share_path}`;
+            try {
+              await navigator.clipboard.writeText(link);
+              showToast({ type: 'success', title: 'Share link copied' });
+            } catch {
+              showToast({ type: 'error', title: 'Sharing is on, but the link could not be copied',
+                message: link });
+            }
           } else {
             showToast({ type: 'success', title: 'Sharing off — link revoked' });
           }
@@ -1304,7 +1321,9 @@ async function loadAgentKnowledge(container, agentId) {
         });
       }
     } catch (err) {
-      list.innerHTML = `<p class="settings-hint">Could not load knowledge sources: ${escapeHtml(err?.message || err)}</p>`;
+      list.innerHTML = `<p class="settings-hint" role="alert">Could not load knowledge sources: ${escapeHtml(err?.message || err)}</p>
+        <button type="button" class="btn-secondary btn-sm" data-knowledge-retry>Try again</button>`;
+      list.querySelector('[data-knowledge-retry]')?.addEventListener('click', refresh);
     }
   }
 
@@ -2167,6 +2186,7 @@ async function loadInsights(container) {
       <h4>Tasks you keep asking for</h4>${proposals}
       <p class="settings-hint">${escapeHtml(repeated.note || '')}</p>
       <h4>Memories that help most</h4>${memories}
+      ${(memory.memories || []).length > 5 ? `<p class="settings-hint">Showing the 5 memories that help most of ${(memory.memories || []).length}.</p>` : ''}
       <h4>Your week</h4>
       <p class="settings-hint">${recap.runs} run(s) · ${recap.tokens} tokens · $${Number(recap.cost_usd || 0).toFixed(2)} · ${recap.approvals_decided} approval(s) decided · ${recap.chats} chat(s), ${recap.messages} message(s)${recap.busiest_day ? ` · busiest day ${escapeHtml(recap.busiest_day.date)} (${recap.busiest_day.runs} runs)` : ''}${recap.top_model ? ` · top model ${escapeHtml(recap.top_model.model)}` : ''}</p>`;
   } catch (err) {

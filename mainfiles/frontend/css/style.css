@@ -3809,8 +3809,9 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
    on row hover/focus and whenever the row differs from its default (the
    changed-dot is visible). It carries a visible "Reset" label, not just
    an icon + title tooltip. */
-.sp-reset-btn{opacity:0;}
-.sp-setting-row:hover .sp-reset-btn,.sp-setting-row:focus-within .sp-reset-btn,.sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:1;}
+.sp-reset-btn{opacity:0;pointer-events:none;}
+.sp-setting-row:hover .sp-reset-btn,.sp-setting-row:focus-within .sp-reset-btn{opacity:1;pointer-events:auto;}
+.sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:1;pointer-events:auto;}
 .sp-reset-btn:hover{opacity:1;}
 .sp-multiselect{display:flex; flex-direction:column; gap:var(--space-3);}
 .sp-check{display:flex; align-items:center; gap:var(--space-4); font-size:var(--text-sm); color:var(--text-secondary); cursor:pointer;}
@@ -5791,3 +5792,9 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
    colour pickers 27px tall — both below the 32px comfort floor. */
 [data-cal="prev"],[data-cal="next"]{min-width:36px;}
 input[type="color"]{min-height:32px;}
+
+/* P19-UI12: hover-only controls are invisible-but-tappable on touch
+   (wide tablet included — the phone-width rules do not reach it).
+   Last in the sheet so it wins over the base opacity:0 rules. */
+@media (hover:none){.msg-actions,.chat-item-menu-btn{opacity:1;}
+.chat-item-menu-btn{width:40px;height:40px;}}
