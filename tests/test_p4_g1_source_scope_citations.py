@@ -347,7 +347,11 @@ async def _long_file(auth_client) -> tuple[str, int]:
               "move across the plain in long lines. ") * 40
     text = f"{filler}\n\nThe {MARKER_A} passage is the cited one.\n\n{filler}"
     file_id = await _upload_text(auth_client, "long.txt", text)
-    chunks = chunk_text(text)
+    # Ingest chunks with the user's retrieval tuning (defaults
+    # chunkSize 1200 chars / chunkOverlap 200 chars -> 300/50 approx
+    # tokens), not chunk_text's own 500/100 defaults; the passage
+    # anchor indexes the ingested chunks.
+    chunks = chunk_text(text, chunk_size=300, overlap=50)
     index = next(i for i, c in enumerate(chunks) if MARKER_A in c)
     assert index > 0, "marker must not be in the first chunk"
     return file_id, index

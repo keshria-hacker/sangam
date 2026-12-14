@@ -6972,3 +6972,29 @@ fallback too). New tests 12 (7 failing-first); neighbours
 34 + 88 passed. Counts 729/4/0; i18n held; flagged untouched;
 local only, no push. Record:
 `docs/planning/phase21/P21-PERF-STRESS.md`.
+
+## Phase 21 COMPLETE (2026-12-14)
+
+Seven batches merged on base `fd52bdd6` (merge head
+`1f77864e`): P21-OFFICE `223bf49f` (ODT/ODS/ODP export,
+LibreOffice-verified), P21-EXTRACT `7d1fb342` (chunking
+data-loss fix, Unicode BM25, rank-before-limit), P21-AUTO-AGENT
+`969e58ef` (dependent-stop, approval exactly-once/redaction,
+overlap guard), P21-UI14 `7561fcf4` (one calm loading summary
+per surface, connect-port keyboard), P21-CREATIVE-EVERYDAY
+`17262a4c` (photo colours/rounded/fit, transcript tidy,
+extract contacts), P21-PERF-STRESS `7bab8892` (param-analysis
+cache 3.97 -> 3.86 s CPU, quadratics, atomic cert pair),
+P21-DOCS `bb17490d` (docs vs measured Phase 20 tree).
+Milestone: suite reconciled 24 sections (2 timeouts completed
+in chunks) + integration 42/42, raw 6,932 passed / 12 failed /
+112 skipped = 7,056 collected; 11 artifacts standalone, 1
+genuine (passage re-chunk params drift) fixed + delta 29
+passed — 6,944 passed-equivalent / 0 genuine / 112 skipped;
+browser release tabs 406 + smoke 155 PASS; slop 0 FAIL/1
+WARN, arch 0, frontend 155/155, ruff tests clean. Shape:
+1,327 routes, 111 modules, 182 tables, Alembic 65, 155 JS,
+479 test files, 29 tabs, 65 tools, 46 step types, 135
+settings, 20 artwork/68 variants, 179 icons, 46 skills,
+first-load 454,891 B gz. Counts 729/4/0; i18n held; flagged
+untouched; local only, no push.

@@ -50,6 +50,37 @@ FILE_KINDS: dict[str, tuple[str, ...]] = {
 FILE_SORTS = ("newest", "oldest", "name", "name_desc", "largest", "smallest")
 
 
+async def _ingest_chunk_params(db: AsyncSession, user_id: str) -> dict:
+    """Chunking parameters ingest uses for this user (P7-11b tuning).
+
+    The passage viewer's deterministic re-chunk must use the same
+    parameters, or its chunk indices/neighbours/count drift from the
+    indexed chunks a citation anchor points at (P21 milestone: the
+    P21 chunker fix exposed the drift — ingest 300/50 vs re-chunk
+    500/100 put the marker in different chunks)."""
+    params: dict = {"chunk_size": 500, "overlap": 100}
+    try:
+        import json as _json
+
+        from ..models import UserPreference as _UP
+        from ..preferences import resolve_retrieval_tuning as _tuning
+
+        _pref = await db.get(_UP, user_id)
+        _blob = _json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
+        _t = _tuning(_blob if isinstance(_blob, dict) else {})
+        params["chunk_size"] = max(50, _t["chunkSize"] // 4)
+        params["overlap"] = min(params["chunk_size"] - 1, _t["chunkOverlap"] // 4)
+        if isinstance(_blob, dict):
+            _mode = str(_blob.get("chunkMode") or "paragraph")
+            _separator = str(_blob.get("chunkSeparator") or "")[:200]
+            if _mode != "paragraph" or _separator:
+                params["mode"] = _mode
+                params["separator"] = _separator
+    except Exception:  # noqa: BLE001 — chunking prefs never block upload/view
+        pass
+    return params
+
+
 @router.get("/files")
 async def list_files(
     response: Response,
@@ -181,7 +212,9 @@ async def file_passage(  # noqa: PLR0913, PLR0917 — FastAPI handler parameters
     record = await _load_visible_upload(db, file_id, user.id)
     indexed = await run_in_threadpool(
         get_indexed_chunk, record.id, chunk_index, element_id)
-    chunks = chunk_text(record.extracted_text) if record.extracted_text else []
+    _params = await _ingest_chunk_params(db, user.id)
+    chunks = (chunk_text(record.extracted_text, **_params)
+              if record.extracted_text else [])
     if indexed is not None:
         passage = indexed["text"]
         resolved_index = indexed["chunk_index"]
@@ -681,32 +714,11 @@ async def upload_file(request: Request, file: UploadFile, db: AsyncSession = Dep
         if extracted:
             # Index before exposing the row so a concurrent delete cannot race
             # a still-running index write. No database write lock is held here.
-            # P7-11b: user chunking settings (chars -> approx tokens).
-            _chunk_size, _chunk_overlap = 500, 100
-            _chunk_mode, _chunk_separator = "paragraph", ""
-            try:
-                import json as _json
-                from ..models import UserPreference as _UP
-                from ..preferences import resolve_retrieval_tuning as _tuning
-                _pref = await db.get(_UP, user.id)
-                _blob = _json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
-                _t = _tuning(_blob if isinstance(_blob, dict) else {})
-                _chunk_size = max(50, _t["chunkSize"] // 4)
-                _chunk_overlap = min(_chunk_size - 1, _t["chunkOverlap"] // 4)
-                if isinstance(_blob, dict):
-                    _chunk_mode = str(_blob.get("chunkMode") or "paragraph")
-                    _chunk_separator = str(_blob.get("chunkSeparator") or "")[:200]
-            except Exception:  # noqa: BLE001 — chunking prefs never block upload
-                pass
-            # Default chunk mode/separator ride index_document's own
-            # defaults; only a non-default choice is passed through.
-            _index_kwargs = {}
-            if _chunk_mode != "paragraph" or _chunk_separator:
-                _index_kwargs = {"mode": _chunk_mode,
-                                 "separator": _chunk_separator}
+            # P7-11b: user chunking settings (chars -> approx tokens),
+            # shared with the passage viewer's re-chunk.
+            _params = await _ingest_chunk_params(db, user.id)
             _chunks = await run_in_threadpool(
-                index_document, file_id, extracted, filename,
-                _chunk_size, _chunk_overlap, **_index_kwargs)
+                index_document, file_id, extracted, filename, **_params)
             # P7-3 ledger: local ONNX embedding is a known zero cost.
             if isinstance(_chunks, int) and _chunks > 0:
                 from ..budgets import record_usage as _record_usage

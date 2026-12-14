@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Phase 21 complete — OpenDocument both ways, knowledge whole, calm loading (2026-12-14)
+
+- Sangam work saves as OpenDocument (.odt/.ods/.odp) as well as
+  opening it; long documents are fully searchable (a chunking
+  bug hid everything past the first part of a long paragraph);
+  automations and approvals are harder to duplicate or leak;
+  loading is one calm announcement instead of many; photo
+  colours, rounded/fit photos, transcript tidy and contact
+  extraction work locally with no AI.
+- Milestone-verified: 6,944 passed-equivalent / 0 genuine /
+  112 skipped of 7,056 collected (24 reconciled sections +
+  integration 42/42; no single green full run claimed);
+  browser tabs 406 + smoke 155 PASS. Shape: 1,327 routes,
+  111 modules, 182 tables, Alembic 65, 155 frontend JS,
+  479 test files, 65 agent tools, 46 step types, first-load
+  454,891 B gzipped. Counts 729/4/0, local only.
+
 ### Phase 21 P21-OFFICE — OpenDocument export, formatting kept (2026-12-14)
 
 - Sangam files now save as OpenDocument too: documents as .odt,

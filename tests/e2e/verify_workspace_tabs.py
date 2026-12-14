@@ -3607,8 +3607,10 @@ def verify_workflow_drafts(page, url):
         config.fill('{"template":')
         expect(canvas).to_have_attribute('data-workspace-draft', 'true')
         expect(config).to_have_attribute('aria-invalid', 'true')
-        canvas.get_by_role('button', name='Node second').press('Enter')
-        canvas.get_by_role('button', name='Node first').press('Enter')
+        # P21-UI14: canvas nodes are focusable groups (the Connect
+        # port inside is the real button); Enter selects the node.
+        canvas.get_by_role('group', name=re.compile(r'^Node second')).press('Enter')
+        canvas.get_by_role('group', name=re.compile(r'^Node first')).press('Enter')
         canvas.get_by_text('Advanced: expressions, pinned sample data, JSON', exact=True).click()
         expect(config).to_have_value('{"template":')
         # REF-9 (D-REF-20): the canvas-discard confirm is the styled
