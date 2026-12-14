@@ -132,7 +132,8 @@ class UserRegexError(ValueError):
 
 
 def _user_regex_run(  # noqa: PLR0912, PLR0915 — two engines, one contract
-        pattern: str, text: str, *, find_all: bool, flags: int):
+        pattern: str, text: str, *, find_all: bool, flags: int,
+        spans: bool = False):
     """Run one bounded user regex; returns match data or raises.
 
     Prefers the ``regex`` engine's real timeout when it is installed;
@@ -161,7 +162,11 @@ def _user_regex_run(  # noqa: PLR0912, PLR0915 — two engines, one contract
             if find_all:
                 matches = []
                 for match in compiled.finditer(text, timeout=timeout):
-                    matches.append(match.groupdict())
+                    matches.append(
+                        {"text": match.group(0), "start": match.start(),
+                         "end": match.end(),
+                         "groups": list(match.groups())}
+                        if spans else match.groupdict())
                     if len(matches) > USER_REGEX_MAX_MATCHES:
                         raise UserRegexError(  # noqa: TRY301 — cap is the contract
                             f"pattern matched more than "
@@ -186,7 +191,11 @@ def _user_regex_run(  # noqa: PLR0912, PLR0915 — two engines, one contract
             if find_all:
                 matches = []
                 for match in compiled.finditer(text):
-                    matches.append(match.groupdict())
+                    matches.append(
+                        {"text": match.group(0), "start": match.start(),
+                         "end": match.end(),
+                         "groups": list(match.groups())}
+                        if spans else match.groupdict())
                     if len(matches) > USER_REGEX_MAX_MATCHES:
                         raise UserRegexError(  # noqa: TRY301 — cap is the contract
                             f"pattern matched more than "
@@ -238,3 +247,14 @@ def truncate_tool_result(result: object) -> str:
     import json
 
     return truncate_text(json.dumps(result, default=str), MAX_TOOL_RESULT_CHARS)
+
+
+def user_regex_matches(pattern: str, text: str, *, flags: int = 0):
+    """All matches as {text, start, end, groups} dicts (bounded).
+
+    P22-CREATIVE-EVERYDAY pattern tester: same timeout/caps as the
+    automation extract path, so a catastrophic pattern fails honestly
+    instead of hanging.
+    """
+    return _user_regex_run(pattern, text, find_all=True, flags=flags,
+                           spans=True)

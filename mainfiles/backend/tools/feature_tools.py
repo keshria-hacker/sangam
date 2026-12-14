@@ -906,7 +906,8 @@ edit_photo_tool = ToolDefinition(
         "flip horizontal/vertical, black and white, crop to square "
         "or W:H, resize to WxH, convert to jpg/png/webp, pixel art, "
         "sepia, invert colours, add white/black border, "
-        "rounded corners, fit square or 16:9 (no crop). "
+        "rounded corners, fit square or 16:9 (no crop), "
+        "add text \"your words\" (watermark, bottom-right). "
         "Give exactly one of media_id (a generated/uploaded image) or "
         "file_id (an uploaded file), plus the instruction in plain "
         "words. Saves an edited copy; the original is never changed. "
@@ -1727,9 +1728,12 @@ everyday_tool_tool = ToolDefinition(
         "counts, changes case, tidies lines, makes a link name or a "
         "markdown table, tidies a transcript, pulls out emails/"
         "links/phone numbers, encodes/decodes, fingerprints, "
-        "compares two texts, cleans text for reading aloud; "
-        "action=colour converts a colour and checks "
-        "contrast. Passwords and photos are never done in chat."),
+        "compares two texts, cleans text for reading aloud, "
+        "makes subtitles (.srt) from a transcript, tests a "
+        "pattern (regex in other, flags i/m/s/x in mode); "
+        "action=colour converts a colour, checks contrast and "
+        "shows colour-vision simulations. Passwords and photos "
+        "are never done in chat."),
     parameters={"type": "object", "properties": {
         "action": {"type": "string",
                    "enum": ["split_expense", "format_data", "money",
@@ -1757,7 +1761,8 @@ everyday_tool_tool = ToolDefinition(
                         "enum": ["count", "case", "lines", "slug",
                                  "markdown_table", "encode", "decode",
                                  "hash", "compare", "speakable",
-                                 "transcript", "extract"]},
+                                 "transcript", "extract",
+                                 "subtitles", "regex"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

@@ -58,6 +58,7 @@ export function renderVoiceStudio(bodyEl) {
           <button class="btn-secondary" id="vsTidyTranscript" type="button">Tidy transcript</button>
           <button class="btn-secondary" id="vsCopyTranscript" type="button">Copy transcript</button>
           <button class="btn-secondary" id="vsDownloadTranscript" type="button">Download transcript (.txt)</button>
+          <button class="btn-secondary" id="vsDownloadSubtitles" type="button">Download subtitles (.srt)</button>
         </div>
         <p class="settings-hint">Notetaker: this records your microphone. System audio is only capturable when you share a tab or screen and tick "share audio" in the browser picker — Sangam cannot hear your speakers on its own. The audio is deleted once the transcript is written; only the text stays.</p>
         <label class="settings-hint"><input type="checkbox" id="vsShareAudio"> Also capture shared tab/screen audio (browser will ask you to pick)</label>
@@ -349,6 +350,27 @@ export function renderVoiceStudio(bodyEl) {
     const link = document.createElement('a');
     link.href = url; link.download = 'transcript.txt'; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  // P22-CREATIVE-EVERYDAY: subtitles from the transcript, timed
+  // from its timestamps when present, estimated (and said so) when
+  // not. The transcript itself is never replaced.
+  bodyEl.querySelector('#vsDownloadSubtitles').addEventListener('click', async () => {
+    if (!output.value.trim()) { recStatus.textContent = 'Nothing to subtitle yet.'; return; }
+    try {
+      const res = await apiFetch('/everyday/text', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'subtitles', text: output.value }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      const url = URL.createObjectURL(new Blob([data.output], { type: 'text/plain' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = 'subtitles.srt'; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      recStatus.textContent = data.note;
+    } catch (err) {
+      recStatus.textContent = `Could not make subtitles. ${err.message}`;
+    }
   });
   void (async () => {
     const el = bodyEl.querySelector('#vsDictStats');

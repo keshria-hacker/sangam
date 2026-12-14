@@ -317,7 +317,7 @@ export async function renderImageTab(bodyEl) {
         </div>
         <p class="settings-hint">Remove background uses your provider when it offers it; otherwise it removes a solid backdrop colour locally — it is not AI segmentation. Erase an object with Inpaint: paint a mask over it and describe what should be there instead.</p>
         <div class="image-gen-row">
-          <input type="text" id="opsPrompt" class="provider-key-input" placeholder="Prompt (inpaint / outpaint / image-prompt / describe)" aria-label="Image operation prompt">
+          <input type="text" id="opsPrompt" class="provider-key-input" placeholder="Prompt, or words to write on the photo" aria-label="Image operation prompt">
         </div>
         <div class="image-gen-row">
           <select id="opsVaryStrength" class="provider-key-input" aria-label="Vary strength">
@@ -358,6 +358,7 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsRounded">Rounded corners</button>
           <button class="btn-secondary btn-sm" type="button" id="opsFitSquare">Fit square (no crop)</button>
           <button class="btn-secondary btn-sm" type="button" id="opsJpg">Smaller JPG</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsWatermark">Add text to photo</button>
         </div>
         <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
         <div class="image-gen-status hidden" id="opsStatus" role="status"></div>
@@ -699,6 +700,9 @@ export async function renderImageTab(bodyEl) {
   bindOperation('#opsRounded', 'edit', { fields: () => ({ instruction: 'rounded corners' }) });
   bindOperation('#opsFitSquare', 'edit', { fields: () => ({ instruction: 'fit square' }) });
   bindOperation('#opsJpg', 'edit', { fields: () => ({ instruction: 'convert to jpg quality 80' }) });
+  // P22-CREATIVE-EVERYDAY: name/date watermark from the prompt box.
+  bindOperation('#opsWatermark', 'edit', { requiresPrompt: true,
+    fields: ({ prompt }) => ({ instruction: `add text "${String(prompt || '').replace(/"/g, '')}"` }) });
 
   setTimeout(() => { if (promptEl.getClientRects().length) promptEl.focus(); }, 0);
 }

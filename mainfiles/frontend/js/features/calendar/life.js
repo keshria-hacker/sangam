@@ -432,6 +432,8 @@ export function renderEverydaySection(container) {
           <option value="speakable">Clean for reading aloud</option>
           <option value="transcript">Tidy a transcript</option>
           <option value="extract">Pull out emails, links &amp; phone numbers</option>
+          <option value="subtitles">Make subtitles (.srt)</option>
+          <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
           <option value="title">Title Case</option>
@@ -452,6 +454,7 @@ export function renderEverydaySection(container) {
           <option value="emails">Emails only</option>
           <option value="links">Links only</option>
           <option value="phones">Phone numbers only</option>
+          <option value="i">Pattern: ignore capital/lower case</option>
         </select>
         <button type="submit" class="btn-secondary btn-sm">Tidy text</button>
         <span data-ev-text-out role="status"></span>
@@ -459,7 +462,7 @@ export function renderEverydaySection(container) {
       <textarea name="text" rows="4" aria-label="Your text"
         placeholder="Paste text here"></textarea>
       <textarea name="other" rows="4" aria-label="Second text"
-        placeholder="Second text (only for Compare two texts)"></textarea>
+        placeholder="Second text (Compare), or the pattern to test"></textarea>
       <textarea data-ev-text-result rows="4" readonly aria-label="Text result"
         placeholder="Result appears here"></textarea>
     </form>
@@ -484,6 +487,7 @@ export function renderEverydaySection(container) {
       <input type="number" name="target_kb" placeholder="Under KB (forms)" aria-label="Target size in KB" step="1">
       <button type="submit" class="btn-primary btn-sm">Shrink &amp; download</button>
       <button type="button" class="btn-secondary btn-sm" data-ev-palette>Colours from this photo</button>
+      <button type="button" class="btn-secondary btn-sm" data-ev-details>Check photo details</button>
       <span data-ev-image-out role="status"></span>
     </form>
     <p class="settings-hint">For form uploads that ask for a small photo.
@@ -814,6 +818,12 @@ export function renderEverydaySection(container) {
         + (data.gradient
           ? ` Steps to the background: ${data.gradient.join(' ')}.`
           : '')
+        + (data.colour_vision
+          ? ` With red-green colour vision differences it reads `
+            + `${data.colour_vision.deuteranopia.contrast}:1 `
+            + `(${data.colour_vision.deuteranopia.readable
+              ? 'still readable' : 'hard to tell apart'}).`
+          : '')
         + (pal.complementary
           ? ` Colours that go with it: opposite ${pal.complementary}, `
             + `neighbours ${(pal.analogous || []).join(' ')}, `
@@ -859,6 +869,25 @@ export function renderEverydaySection(container) {
       out.textContent = 'Colours from this photo: '
         + data.colours.map((c) => `${c.hex} (${c.share_percent}%)`)
           .join(' · ') + '. The photo was not stored.';
+    } catch (err) { out.textContent = err.message; }
+  });
+
+  // P22-CREATIVE-EVERYDAY: check hidden photo details before
+  // sharing. Presence only — the values are never shown or stored.
+  $('[data-ev-details]').addEventListener('click', async () => {
+    const out = $('[data-ev-image-out]');
+    const file = $('[data-ev-image]').elements.file.files?.[0];
+    if (!file) { out.textContent = 'Choose a photo first.'; return; }
+    out.textContent = 'Checking photo…';
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('job', 'details');
+      const data = await apiPostForm('/everyday/image', form)
+        .then(jsonOrThrow);
+      out.textContent = `${data.format} photo, ${data.width}×`
+        + `${data.height}, ${Math.max(1, Math.round(data.size_bytes / 1024))} KB. `
+        + data.note;
     } catch (err) { out.textContent = err.message; }
   });
 
