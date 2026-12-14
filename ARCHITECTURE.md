@@ -3744,3 +3744,10 @@ lines and JSON bodies.
   existing loop; per-tool approval is unchanged. Unparseable plan /
   model acting first / cut-off reply / reject / review timeout all
   end the run with nothing done. Routes 1,324; counts 729/4/0.
+
+P19-OFFICE: file extraction (`backend/document.py`) preserves office
+structure on import — DOCX body order with Markdown table rows,
+headers/footers/footnotes; PPTX tables/charts/groups/speaker notes;
+CSV/TSV delimiter and encoding sniffing with values as written;
+XLSX unpadded rows; aligned PDF tables reconstructed as Markdown.
+Caps stay bounded and truncation is stated in the extracted text.

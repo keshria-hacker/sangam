@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Phase 19 P19-OFFICE — office files come in whole (2026-12-14)
+
+- A Word document now keeps its shape when you bring it in: tables
+  stay between the paragraphs around them with their rows intact,
+  and headers, footers and footnotes are kept instead of dropped.
+- A PowerPoint deck keeps its tables, chart numbers, grouped labels
+  and speaker notes (labelled as notes).
+- CSV files from Excel in other locales (semicolon, tab or pipe
+  separated, older Windows encoding) read correctly, codes like
+  00123 stay as written, and if a file is longer than Sangam reads,
+  it says so instead of silently stopping. Excel sheets no longer
+  arrive padded with hundreds of empty columns.
+- Tables in a PDF are rebuilt as proper rows when their columns
+  clearly line up; ordinary paragraphs are never turned into tables.
+
 ### Phase 18 P18-PLAN — plan annotation beyond code-agent (2026-12-14)
 
 - Research plans can be reviewed before anything runs: "Review

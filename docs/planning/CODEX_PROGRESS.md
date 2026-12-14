@@ -6546,3 +6546,14 @@ Record `docs/planning/phase19/P19-PLAN.md`. Tests: new 8 passed;
 neighbours 31 + re-run 24 passed; modules 155/155; slop 0/1; ruff
 199 = base. Routes 1,324, test files 462, first-load 453,733 B gz;
 counts 729/4/0; i18n held; local only, no push.
+
+## Phase 19 P19-OFFICE (2026-12-14; branch `phase19/office`, base `cf2ca44a`, not merged)
+
+Office import fidelity in `backend/document.py` (record:
+`docs/planning/phase19/P19-OFFICE.md`): DOCX order/table rows/merged/
+headers/footers/footnotes, PPTX table/chart/group/notes, CSV/TSV
+delimiter+encoding sniffing with values as written and honest caps,
+XLSX unpadded with row note, PDF aligned-table Markdown
+reconstruction. New tests 14 passed (11 failing-first); neighbours
+101 + 25 + 19 passed; ruff clean. Counts 729/4/0; i18n held;
+flagged untouched; local only, no push.
