@@ -98,14 +98,27 @@ def _claim(phone, code):
     return phone.post("/api/devices/pairing/claim", json={"code": code})
 
 
+def _request(phone, pairing):
+    r = phone.post("/api/devices/pairing/request", json={"code": pairing["code"]})
+    assert r.status_code == 200, r.text
+    return r
+
+
 def _pair_device(client, headers, phone, name="Phone"):
-    """start -> approve -> claim; returns (pairing, claim_body)."""
+    """P7-2b: start -> phone requests -> approve -> claim (cookie).
+    Returns (pairing, claim_body + token read from the phone's cookie
+    jar for Bearer-style assertions; the API body never carries it)."""
     pairing = _start(client, headers, name)
+    _request(phone, pairing)
     r = client.post(f"/api/devices/pairing/{pairing['pairing_id']}/approve", json={}, headers=headers)
     assert r.status_code == 200, r.text
     claim = _claim(phone, pairing["code"])
     assert claim.status_code == 200, claim.text
-    return pairing, claim.json()
+    body = claim.json()
+    assert "token" not in body
+    body["token"] = phone.cookies.get("sangam_session")
+    assert body["token"]
+    return pairing, body
 
 
 def _db_device(device_id):
@@ -155,15 +168,15 @@ def test_pairing_lifecycle(client, fresh_client):
     pairing = _start(client, headers)
     assert re.fullmatch(r"\d{6}", pairing["code"])
     assert pairing["status"] == "pending"
-    payload = json.loads(pairing["payload"])
-    assert payload["code"] == pairing["code"]
-    assert payload["url"].startswith("http://")
-    assert "fingerprint" in payload
+    # P7-2b: QR payload is a /pair URL with the secret in the fragment.
+    assert pairing["payload"] == pairing["pair_url"]
+    assert "/pair#s=" in pairing["pair_url"]
 
-    # Claim before approval: waits, does not grant.
+    # Claim before approval: 202 waiting, does not grant (and binds
+    # the request to this device for approval).
     r = _claim(fresh_client, pairing["code"])
-    assert r.status_code == 403
-    assert r.json()["detail"] == "waiting for host approval"
+    assert r.status_code == 202
+    assert r.json()["status"] == "waiting"
 
     # Approve -> claim succeeds exactly once, returning the raw token.
     r = client.post(f"/api/devices/pairing/{pairing['pairing_id']}/approve", json={}, headers=headers)
@@ -171,6 +184,8 @@ def test_pairing_lifecycle(client, fresh_client):
     claim = _claim(fresh_client, pairing["code"])
     assert claim.status_code == 200
     body = claim.json()
+    assert "token" not in body  # HttpOnly cookie only (P7-2b)
+    body["token"] = fresh_client.cookies.get("sangam_session")
     assert body["token"] and body["device_id"] and body["expires_at"]
 
     # Second claim with the same code fails (single-use).
@@ -203,8 +218,8 @@ def test_denied_code_claim_fails(client, fresh_client):
     r = client.post(f"/api/devices/pairing/{pairing['pairing_id']}/deny", json={}, headers=headers)
     assert r.status_code == 200
     claim = _claim(fresh_client, pairing["code"])
-    assert claim.status_code == 404
-    assert claim.json()["detail"] == "invalid or expired code"
+    assert claim.status_code == 403
+    assert claim.json()["detail"] == "pairing_denied"
 
 
 def test_expired_pairing_claim_fails(client, fresh_client):
@@ -213,6 +228,7 @@ def test_expired_pairing_claim_fails(client, fresh_client):
     headers = _auth_headers(client)
     _enable_lan(client, headers)
     pairing = _start(client, headers)
+    _request(fresh_client, pairing)
     client.post(f"/api/devices/pairing/{pairing['pairing_id']}/approve", json={}, headers=headers)
     lan_pairing.PAIRINGS[pairing["pairing_id"]].expires_at = datetime.now(UTC) - timedelta(seconds=1)
     claim = _claim(fresh_client, pairing["code"])
@@ -232,6 +248,7 @@ def test_claim_lockout(client, fresh_client):
     headers = _auth_headers(client)
     _enable_lan(client, headers)
     pairing = _start(client, headers)
+    _request(fresh_client, pairing)
     client.post(f"/api/devices/pairing/{pairing['pairing_id']}/approve", json={}, headers=headers)
     # 5 wrong codes -> each a generic 404 ...
     for i in range(5):
@@ -253,6 +270,10 @@ def test_pairing_status_host(client):
     r = client.get(f"/api/devices/pairing/{pairing['pairing_id']}", headers=headers)
     assert r.status_code == 200
     assert r.json()["status"] == "pending"
+    # Approve from pending is refused (P7-2b binding); phone requests first.
+    r = client.post(f"/api/devices/pairing/{pairing['pairing_id']}/approve", json={}, headers=headers)
+    assert r.status_code == 409
+    client.post("/api/devices/pairing/request", json={"code": pairing["code"]})
     client.post(f"/api/devices/pairing/{pairing['pairing_id']}/approve", json={}, headers=headers)
     r = client.get(f"/api/devices/pairing/{pairing['pairing_id']}", headers=headers)
     assert r.json()["status"] == "approved"
@@ -311,11 +332,12 @@ def test_host_session_survives_pairing(client, fresh_client):
     r = client.put("/api/user/settings", json={"settings": {**cur, "LAN_ENABLED": True}}, headers=cookie_headers)
     assert r.status_code == 200, r.text
     pairing = client.post("/api/devices/pairing/start", json={"device_name": "Phone"}, headers=cookie_headers).json()
+    _request(fresh_client, pairing)
     r = client.post(f"/api/devices/pairing/{pairing['pairing_id']}/approve", json={}, headers=cookie_headers)
     assert r.status_code == 200, r.text
     claim = _claim(fresh_client, pairing["code"])
     assert claim.status_code == 200
-    token = claim.json()["token"]
+    token = fresh_client.cookies.get("sangam_session")
     # The device token works...
     assert fresh_client.get("/api/devices", headers={"Authorization": f"Bearer {token}"}).status_code == 200
     # ...and the laptop's cookie session STILL works afterwards.
@@ -417,12 +439,14 @@ def test_pending_pairing_survives_restart(client, fresh_client):
     # ...but the code digits are NOT recoverable from the DB: only its
     # SHA-256 hash is stored (same pattern as device token hashes).
     assert match[0]["code"] is None
+    _request(fresh_client, pairing)
     r = restarted.post(f"/api/devices/pairing/{pairing['pairing_id']}/approve", json={}, headers=headers)
     assert r.status_code == 200, r.text
     # ...and the phone, which still holds the code from the QR, claims.
     claim = _claim(fresh_client, pairing["code"])
     assert claim.status_code == 200, claim.text
     body = claim.json()
+    body["token"] = fresh_client.cookies.get("sangam_session")
     token_headers = {"Authorization": f"Bearer {body['token']}"}
     assert fresh_client.get("/api/devices", headers=token_headers).status_code == 200
 
@@ -435,8 +459,8 @@ def test_claim_before_approval_still_waits_after_restart(client, fresh_client):
     # Correct code, host has not approved yet — even after a restart
     # the phone must wait, not be granted and not be told the code is bad.
     r = _claim(fresh_client, pairing["code"])
-    assert r.status_code == 403
-    assert r.json()["detail"] == "waiting for host approval"
+    assert r.status_code == 202
+    assert r.json()["status"] == "waiting"
 
 
 def test_expired_pending_pairing_still_fails_after_restart(client, fresh_client):
@@ -454,6 +478,7 @@ def test_claim_single_use_survives_restart(client, fresh_client):
     headers = _auth_headers(client)
     _enable_lan(client, headers)
     pairing = _start(client, headers, "Phone")
+    _request(fresh_client, pairing)
     client.post(f"/api/devices/pairing/{pairing['pairing_id']}/approve", json={}, headers=headers)
     _restarted_client()
     first = _claim(fresh_client, pairing["code"])

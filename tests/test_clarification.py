@@ -1479,7 +1479,7 @@ async def test_model_catalog_probes_local_and_cloud_concurrently(auth_client, mo
     monkeypatch.setattr("backend.api_routes.models_routes.read_model_details", AsyncMock(return_value={}))
     response = await asyncio.wait_for(auth_client.get("/api/models"), timeout=3)
     assert response.status_code == 200, response.text
-    assert [model["id"] for model in response.json()] == ["ollama::fixture", "groq::fixture"]
+    assert [m["id"] for m in response.json() if m["provider"] != "auto"] == ["ollama::fixture", "groq::fixture"]  # P7-6 auto entries appended
 
 
 async def test_model_catalog_exposes_partial_coverage_without_retaining_rejected_provider(auth_client, monkeypatch):
@@ -1513,7 +1513,7 @@ async def test_model_catalog_exposes_partial_coverage_without_retaining_rejected
     ))
     origin = {"Origin": "http://localhost:5500"}
     complete = await auth_client.get("/api/models", headers=origin)
-    assert complete.status_code == 200 and len(complete.json()) == 2
+    assert complete.status_code == 200 and len([m for m in complete.json() if m["provider"] != "auto"]) == 2
     assert "x-sangam-incomplete-providers" not in complete.headers
     assert providers.get_catalog_model(first_id) is not None
     stage = "partial"
@@ -1521,14 +1521,14 @@ async def test_model_catalog_exposes_partial_coverage_without_retaining_rejected
     assert partial.status_code == 200
     assert partial.headers["x-sangam-incomplete-providers"] == "openrouter"
     assert "x-sangam-incomplete-providers" in partial.headers["access-control-expose-headers"].lower()
-    assert {model["provider"] for model in partial.json()} == {"openrouter", "groq"}
+    assert {model["provider"] for model in partial.json()} == {"openrouter", "groq", "auto"}
     assert new_id in {model["id"] for model in partial.json()}
     assert providers.get_catalog_model(first_id) is not None
     stage = "rejected"
     rejected = await auth_client.get("/api/models", headers=origin)
     assert rejected.status_code == 200
     assert "x-sangam-incomplete-providers" not in rejected.headers
-    assert {model["provider"] for model in rejected.json()} == {"groq"}
+    assert {model["provider"] for model in rejected.json()} == {"groq", "auto"}
     assert providers.get_catalog_model(first_id) is None
 
 
@@ -1563,11 +1563,11 @@ async def test_model_catalog_cache_ignores_older_refresh(auth_client, monkeypatc
     try:
         await asyncio.wait_for(started.wait(), timeout=10)
         current = await auth_client.get("/api/models")
-        assert [model["id"] for model in current.json()] == [new_id]
+        assert [m["id"] for m in current.json() if m["provider"] != "auto"] == [new_id]
     finally:
         release.set()
         older = await first
-    assert [model["id"] for model in older.json()] == [old_id]
+    assert [m["id"] for m in older.json() if m["provider"] != "auto"] == [old_id]
     assert providers.get_catalog_model(new_id) is not None
     assert providers.get_catalog_model(old_id) is None
 
@@ -1592,7 +1592,9 @@ async def test_claude_adaptive_catalog_and_real_adapter_stream(auth_client, monk
     assert capabilities["max_output_tokens"] == 128_000
     assert capabilities["reasoning_efforts"] == ["low", "medium", "high", "extra_high", "max"]
     assert capabilities["temperature_adjustable"] is False
-    assert capabilities["tools"] is False
+    # P9-AGENT-LIVE: Claude native drives all offered tools, not
+    # charts only.
+    assert capabilities["tools"] is True
     assert capabilities["chart_tools"] is True
 
     payloads = []
@@ -1676,7 +1678,7 @@ async def test_claude_chart_continuation_stays_private(auth_client, monkeypatch,
     original_execute = providers.executor.execute_multiple
     executed = []
 
-    async def execute(calls):
+    async def execute(calls, **_kw):
         assert all(call.name == chart_tool for call in calls)
         executed.extend(calls)
         return await original_execute(calls)
@@ -1798,9 +1800,13 @@ async def test_claude_native_path_resumes_after_signed_chart_turn(auth_client, m
     requests = []
     monkeypatch.setattr(providers, "resolve_api_key", AsyncMock(return_value="fixture-key"))
     monkeypatch.setattr("backend.api_routes.chat_stream_routes.get_catalog_model", lambda _: None)
-    monkeypatch.setattr("litellm.acompletion", AsyncMock(
+    # Stub the litellm module itself: importing the real package can
+    # fail in this environment (proxy env breaks its module-level
+    # client), and the point is only that acompletion is never called.
+    from types import SimpleNamespace
+    monkeypatch.setitem(sys.modules, "litellm", SimpleNamespace(acompletion=AsyncMock(
         side_effect=AssertionError("LiteLLM fallback must not run for a native Claude turn"),
-    ))
+    )))
 
     def block_event(index, event, **kwargs):
         return {"type": f"content_block_{event}", "index": index, **kwargs}
@@ -2612,7 +2618,7 @@ async def test_parallel_comparison_uses_distinct_sessions_and_isolates_failures(
     entered = asyncio.Event()
     calls = {}
 
-    async def provider(model_id, messages, db, *, max_tokens, user_id=None):
+    async def provider(model_id, messages, db, *, max_tokens, user_id=None, **_kwargs):
         assert messages == [{"role": "user", "content": "Compare the same prompt."}]
         assert max_tokens == 500
         calls[model_id] = db
@@ -2655,7 +2661,7 @@ async def test_project_upload_stores_original_and_links_searchable_text(auth_cli
 
     upload_dir = tmp_path / "uploads"
     monkeypatch.setattr(files_routes.settings, "UPLOAD_DIR", upload_dir)
-    monkeypatch.setattr(files_routes, "index_document", lambda *_args: None)
+    monkeypatch.setattr(files_routes, "index_document", lambda *_args, **_kw: None)
     file_bytes = b"Project upload reference"
     payload = {"file": ("original.txt", file_bytes, "text/plain")}
 
@@ -2723,10 +2729,10 @@ async def test_project_memory_and_conversation_summaries_stay_scoped(auth_client
 
     async def track_recall(_query, **kwargs):
         recalled.append(kwargs)
-        return []
+        return [], {}
 
     monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
-    monkeypatch.setattr(chat_stream_routes, "recall", track_recall)
+    monkeypatch.setattr(chat_stream_routes, "recall_with_status", track_recall)
     monkeypatch.setattr(chat_stream_routes, "extract_from_turn_background",
                         lambda *_args, **kwargs: extracted.append(kwargs))
     monkeypatch.setattr(chat_stream_routes, "extract_from_turn_llm_background",
@@ -3036,8 +3042,15 @@ async def test_chat_adopts_existing_project_reply_document(auth_client):
 @pytest.mark.asyncio
 async def test_project_instructions_and_membership_are_scoped(auth_client, monkeypatch):
     from backend import llm
-    from backend.api_routes.notebooks_routes import Notebook, NotebookNote, NotebookSource
-    from backend.models import Artifact, Project, UploadedFile, User
+    from backend.models import (
+        Artifact,
+        Notebook,
+        NotebookNote,
+        NotebookSource,
+        Project,
+        UploadedFile,
+        User,
+    )
     from backend.response_events import ResponseEventBuilder
 
     model = "ollama::test-model"
@@ -3529,7 +3542,7 @@ async def test_original_upload_download_and_retrieval_are_scoped(auth_client, mo
     from docx import Document
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
-    monkeypatch.setattr(files_routes, "index_document", lambda *_: 0)
+    monkeypatch.setattr(files_routes, "index_document", lambda *_, **_kw: 0)
     text = "This document is visible to the uploader."
     document = Document()
     document.add_paragraph(text)
@@ -3616,7 +3629,7 @@ async def test_owned_upload_deletion_hides_data_until_cleanup_succeeds(auth_clie
     from backend.models import UploadedFile
 
     monkeypatch.setattr(settings, "UPLOAD_DIR", tmp_path / "uploads")
-    monkeypatch.setattr(files_routes, "index_document", lambda *_: 1)
+    monkeypatch.setattr(files_routes, "index_document", lambda *_, **_kw: 1)
     cleanups = []
 
     def delete_index(file_id):
@@ -3871,7 +3884,8 @@ async def test_message_history_index_upgrades_existing_sqlite_database(monkeypat
         await database.init_db()
         async with engine.connect() as conn:
             columns = await conn.execute(text("PRAGMA index_info(ix_messages_chat_history)"))
-            assert [row[2] for row in columns] == ["chat_id", "created_at"]
+            # P13-PERF covering index: (chat_id, created_at, id).
+            assert [row[2] for row in columns] == ["chat_id", "created_at", "id"]
             assert await conn.scalar(text("SELECT id FROM messages WHERE chat_id = 'c1'")) == "m1"
             uploaded = await conn.execute(text("SELECT filename, owner_id, deletion_pending FROM uploaded_files WHERE id = 'legacy'"))
             assert tuple(uploaded.one()) == ("preserved.txt", None, False)
@@ -3940,8 +3954,8 @@ async def test_saved_chat_instructions_are_scoped_and_conflict_safe(auth_client,
 
     monkeypatch.setattr(llm, "stream_response_events", stream_fixture)
     saved_memory = "Fixture long-term memory context"
-    recall = AsyncMock(return_value=[SimpleNamespace(id="fixture", content=saved_memory, kind="fact")])
-    monkeypatch.setattr(chat_stream_routes, "recall", recall)
+    recall = AsyncMock(return_value=([SimpleNamespace(id="fixture", content=saved_memory, kind="fact")], {}))
+    monkeypatch.setattr(chat_stream_routes, "recall_with_status", recall)
     observations = AsyncMock(return_value=("Fixture observation context", []))
     monkeypatch.setattr("backend.memory.observations.observation_context_block", observations)
     extraction = []
@@ -3983,8 +3997,8 @@ async def test_new_chats_respect_account_default_and_request_opt_out(auth_client
 
     model = "ollama::test-model"
     body = {"model": model, "messages": [{"role": "user", "content": "Explain the key design requirements."}]}
-    recall = AsyncMock(return_value=[])
-    monkeypatch.setattr(chat_stream_routes, "recall", recall)
+    recall = AsyncMock(return_value=([], {}))
+    monkeypatch.setattr(chat_stream_routes, "recall_with_status", recall)
 
     async def fixture(**request):
         builder = ResponseEventBuilder("ollama", model, request["message_id"])

@@ -380,7 +380,10 @@ def test_adhd_style_application_prepends_and_does_not_mutate():
 def test_chat_route_wires_adhd_and_llm_extraction_post_response():
     src = (_ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text(encoding="utf-8")
     assert "apply_adhd_style_to_messages" in src
-    assert "adhd_style_enabled" in src
+    # P3-58: the style decision now goes through concise_replies_active
+    # (per-chat override + user setting), which reads adhd_style_enabled.
+    assert "concise_replies_active" in src
+    assert "concise_state_strip" in src
     assert "graph_user_id" in src
     # LLM extraction is invoked after the post-response commit block,
     # i.e. after the "Memory++" fire-and-forget comment, not pre-stream.

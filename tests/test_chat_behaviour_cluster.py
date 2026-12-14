@@ -591,8 +591,8 @@ async def test_memory_injected_when_authorized(
     """SG-0363: with saved memory on, the recalled memory reaches the
     provider as a long-term-memory system message."""
     uid = await _user_id()
-    mock = AsyncMock(return_value=[_memory_record(uid)])
-    monkeypatch.setattr(csr, "recall", mock)
+    mock = AsyncMock(return_value=([_memory_record(uid)], {}))
+    monkeypatch.setattr(csr, "recall_with_status", mock)
     await _stream(auth_client, {
         "model": "ollama::test-model",
         "messages": [{"role": "user", "content": "What should I know about my preferences?"}],
@@ -608,8 +608,8 @@ async def test_memory_withheld_when_disabled_regenerate_or_project(
     the turn opts out, is a regeneration, belongs to a project chat,
     or the chat has saved memory off."""
     uid = await _user_id()
-    mock = AsyncMock(return_value=[_memory_record(uid)])
-    monkeypatch.setattr(csr, "recall", mock)
+    mock = AsyncMock(return_value=([_memory_record(uid)], {}))
+    monkeypatch.setattr(csr, "recall_with_status", mock)
 
     # Opt-out on the request.
     await _stream(auth_client, {

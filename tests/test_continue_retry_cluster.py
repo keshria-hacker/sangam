@@ -441,7 +441,7 @@ def _sse_frames(text: str) -> list[tuple[str | None, str]]:
 async def test_compare_stream_accepts_single_model_for_retry(auth_client, monkeypatch):
     from backend import llm
 
-    async def provider(model_id, messages, db, *, max_tokens, user_id=None):
+    async def provider(model_id, messages, db, *, max_tokens, user_id=None, **_kwargs):
         assert max_tokens == 500
         yield "Retried model reply"
 

@@ -381,7 +381,7 @@ def test_exclusion_endpoints(tmp_path, monkeypatch):
     h = _auth(client)
     for kind in ("video", "clone", "faceswap"):
         assert client.post("/api/media-jobs", json={"kind": kind}, headers=h).status_code == 422
-    assert client.post("/api/voice/clone", json={}, headers=h).status_code == 404
+    assert client.post("/api/voice/clone", json={}, headers=h).status_code in (404, 405)  # 405: /voice/{id} GET exists, no clone POST
     assert client.get("/api/voice/clone", headers=h).status_code in (404, 405)
 
 

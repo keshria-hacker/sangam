@@ -270,7 +270,8 @@ def test_install_lists_and_409_and_422(tmp_path, monkeypatch, mock_oauth_server)
     # Builtins are still listed with their declared permissions.
     github = next(c for c in r.json()["connectors"] if c["name"] == "github")
     assert github["source"] == "builtin" and github["permissions"] == ["read", "write"]
-    assert github["capabilities"] == []
+    # P8-CONN-2: builtins now declare live-backend capabilities.
+    assert github["capabilities"] == ["search", "read", "action"]
     # Re-install is a 409; a bad manifest is a 422 naming the reason.
     r = client.post("/api/connectors", json=_manifest(name, mock_oauth_server), headers=h)
     assert r.status_code == 409, r.text
@@ -303,7 +304,9 @@ def test_oauth_connect_via_local_mock_server(tmp_path, monkeypatch, mock_oauth_s
     r = client.get(f"/api/connectors/{name}/callback",
                    params={"code": "code-123", "state": state})
     assert r.status_code == 200, r.text
-    assert r.json() == {"connected": True, "connector": name}
+    # P4-B1 (P1-5): the callback now reports whether the connector's
+    # tools registered, so a silent tools failure is visible.
+    assert r.json() == {"connected": True, "connector": name, "tools_registered": True}
     assert len(_MockOAuthHandler.requests) == 1
     assert "code=code-123" in _MockOAuthHandler.requests[0]["body"]
     r = client.get("/api/connectors", headers=h)

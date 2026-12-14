@@ -398,8 +398,15 @@ def test_service_forwards_controls_and_strips_weights(monkeypatch):
     fake = FakeEngine()
     monkeypatch.setattr(svc, "_get_engine", lambda: fake)
 
-    def save_installation_image(data, name, mime, *, owner_id=None):
+    # P3-36: the service passes the built generation recipe through
+    # to save_media_file (re-run / vary replay) — the stub accepts it
+    # and pins that it carries this call's engine and prompt.
+    def save_installation_image(data, name, mime, *, owner_id=None, recipe=None):
         assert owner_id is None
+        assert recipe is not None, "service must forward the P3-36 recipe"
+        assert recipe.kind == "image"
+        assert recipe.model == "fake-local diffusion"
+        assert recipe.engine == "configured"
         return f"saved:{name}"
 
     monkeypatch.setattr("backend.api_routes.media_routes.save_media_file", save_installation_image)

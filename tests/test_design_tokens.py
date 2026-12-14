@@ -96,11 +96,12 @@ HEX_ALLOWLIST = {
 }
 
 # Literal rgba() scrims: theme-independent overlay dimming (dialog
-# backdrops, modal scrims, gallery scrim, image fade). All other rgba()
+# backdrops, modal scrims, gallery scrim, image fade, slide-present
+# backdrop P10-SLIDES). All other rgba()
 # literals must be token-derived (rgba(var(--...-rgb), ...)).
 RGBA_ALLOWLIST = {
     "rgba(0,0,0,.5)", "rgba(0,0,0,.55)", "rgba(0,0,0,.6)",
-    "rgba(10,10,12,.6)",
+    "rgba(10,10,12,.6)", "rgba(0,0,0,.94)",
 }
 
 # Border-radius literals allowed outside token blocks: pill (999px),
@@ -110,6 +111,10 @@ RGBA_ALLOWLIST = {
 RADIUS_ALLOWLIST = {
     "0", "1px", "2px", "3px", "4px", "7px", "10px", "11px", "12px",
     "13px", "14px", "18px", "50%", "999px",
+    # P16-UI9: the hand-drawn chalk-arc / diya-flame loading mark
+    # (P15 design refs) is an uneven blob shape, not a corner radius;
+    # these percentages are the shape itself and cannot be a token.
+    "38%", "45%", "46%", "48%", "52%", "54%", "55%", "62%", "/",
 }
 
 HEX_RE = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b")
@@ -276,6 +281,9 @@ def test_border_radius_outside_token_blocks_is_token_or_pinned():
                 value = raw_value.strip().rstrip(",")
                 if value.startswith("var(--radius"):
                     continue
+                # P7-UI-1: semantic panel alias of --radius-md.
+                if value.startswith("var(--panel-radius"):
+                    continue
                 if value in RADIUS_ALLOWLIST:
                     continue
                 violations.append(
@@ -295,7 +303,7 @@ def test_border_radius_outside_token_blocks_is_token_or_pinned():
 # tokens hold their clamp values verbatim.
 TYPE_SCALE = {
     "--text-micro": "9px",
-    "--text-label": "10px",
+    "--text-label": "11px",  # P11-UI4 comfort floor
     "--text-xs": "11px",
     "--text-meta": "12px",
     "--text-sm": "13px",
@@ -413,6 +421,12 @@ def test_spacing_outside_token_blocks_is_token():
             # a var() WITH a literal fallback would leave the literal in
             # `rest` and still fail the check below.
             rest = re.sub(r"var\(--[\w-]+\)", "", value)
+            # env(safe-area-inset-*) is a device inset, not design
+            # spacing (P7-2b mobile checklist) — strip it and the calc
+            # '+' that joins it to a token.
+            if "env(safe-area-inset-" in rest:
+                rest = re.sub(r"env\(safe-area-inset-[\w-]+\)", "", rest)
+                rest = rest.replace("+", " ")
             rest = rest.replace("!important", "")
             if prop == EM_SPACING_PROPERTY:
                 rest = re.sub(r"\d+(?:\.\d+)?em", "", rest)
@@ -430,10 +444,21 @@ def test_spacing_outside_token_blocks_is_token():
             # What remains may only be 0, auto, calc(var * -1), or a
             # viewport-relative vh/dvh value (welcome-screen vertical
             # rhythm — proportional by design, like em).
+            # D-POL-2 (R-28, Wave 1 re-pin): an integer multiple of a
+            # spacing token — calc(var(--space-*) * N) — is token-derived
+            # too; the value still comes entirely from the token scale.
+            space_multiple = bool(re.search(r"calc\(var\(--space-", value))
             rest2 = re.sub(r"calc\s*\(", "", rest).replace(")", "")
             rest2 = rest2.replace("*", "")
+            # P10-DESIGN: a spacing token divided by a component scale
+            # var (poster canvas zoom) is token-derived too — the value
+            # still comes entirely from the token scale.
+            if re.search(r"calc\(var\(--space-[\w-]+\)\s*/\s*var\(--[\w-]+\)\)", value):
+                rest2 = rest2.replace("/", " ")
             for token in rest2.replace(",", " ").split():
                 if token in {"0", "auto", "-1"}:
+                    continue
+                if space_multiple and re.fullmatch(r"\d+", token):
                     continue
                 if re.fullmatch(r"\d+(?:\.\d+)?(?:vh|dvh)", token):
                     continue
@@ -443,7 +468,7 @@ def test_spacing_outside_token_blocks_is_token():
                 )
     assert not violations, (
         "spacing literals outside token blocks (use var(--space-*), 0, "
-        "auto, or calc(var(--space-*) * -1)):\n" + "\n".join(violations)
+        "auto, calc(var(--space-*) * -1), or calc(var(--space-*) * N)):\n" + "\n".join(violations)
     )
 
 
@@ -451,9 +476,20 @@ def test_type_and_spacing_scale_values():
     lines = _read_lines()
     root = _shared_root_tokens(lines)
     assert root, "no shared :root block found"
-    text = "\n".join(lines)
     # Pin the :root definitions (name -> value) for the type scale.
-    definitions = dict(re.findall(r"(--[\w-]+)\s*:\s*([^;}{]+);", text))
+    # P7-UI-1: scope to the bare :root block — body[data-density]
+    # blocks deliberately rescale --space-* below it.
+    root_lines = []
+    for i, line in enumerate(lines):
+        if re.match(r"\s*:root\s*\{", line):
+            depth = 0
+            for j in range(i, len(lines)):
+                depth += lines[j].count("{") - lines[j].count("}")
+                root_lines.append(lines[j])
+                if depth == 0 and j > i:
+                    break
+            break
+    definitions = dict(re.findall(r"(--[\w-]+)\s*:\s*([^;}{]+);", "\n".join(root_lines)))
     for name, expected in TYPE_SCALE.items():
         assert name in definitions, f"missing type token {name} in :root"
         assert definitions[name].strip() == expected, (
@@ -468,6 +504,20 @@ def test_type_and_spacing_scale_values():
         expected = f"{n * 2}px"
         assert definitions.get(name, "").strip() == expected, (
             f"{name} is {definitions.get(name)!r}, expected {expected!r}"
+        )
+    # P7-UI-1: density actually rescales spacing — compact below the
+    # base grid, roomy above it (data-density was stored-but-unconsumed).
+    text = "\n".join(lines)
+    for density, bound in (("compact", 16), ("roomy", 16)):
+        m = re.search(
+            rf'body\[data-density="{density}"\]\{{(.*?)\}}', text, re.S)
+        assert m, f"no body[data-density={density!r}] block"
+        space8 = re.search(r"--space-8\s*:\s*(\d+)px", m.group(1))
+        assert space8, f"density {density} does not rescale --space-8"
+        value = int(space8.group(1))
+        assert (value < bound) if density == "compact" else (value > bound), (
+            f"density {density} --space-8 is {value}px, expected "
+            f"{'<' if density == 'compact' else '>'} {bound}px"
         )
 
 

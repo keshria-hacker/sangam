@@ -113,7 +113,7 @@ def verify_model_picker_recovery(page, url):
         expect(picker).to_contain_text('Alpha')
         failed_status = 'network'
         page.evaluate('refreshModels()')
-        expect(page.locator('#connPulse')).to_have_text('Backend connection failed')
+        expect(page.locator('#connPulse')).to_have_text('Not connected to Sangam')
         expect(beta_option).to_be_focused()
         failed = failed_status = False
         cloud_connected = False
@@ -328,7 +328,7 @@ def verify_team_specialist_retries(page, url):
         const {renderTeamsTab} = await import('/js/features/teams/teams.js');
         window.teamRetries = [];
         window.fetch = (url, options) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/teams')) return Promise.resolve(new Response('[{"id":"alpha","name":"Alpha"}]'));
             if (path.endsWith('/retry-agent')) return new Promise(resolve => {
                 teamRetries.push({payload: JSON.parse(options.body), resolve});
@@ -420,7 +420,7 @@ def verify_sidebar_archive_menu(page, url):
             id:'archived-chat', title:'Archived fixture', archived:true, updated_at:new Date().toISOString(),
         }];
         window.fetch = (url, options) => {
-            const path = new URL(url);
+            const path = new URL(url, window.location.href);
             if (path.pathname.endsWith('/archive')) return new Promise(resolve => {
                 archiveWrite = {payload:JSON.parse(options.body), finish:() => resolve(reply({}))};
             });
@@ -494,7 +494,7 @@ def verify_history_project_filters(page, url):
         window.$ = selector => document.querySelector(selector);
         window.projectRequests = [];
         window.fetch = (url, options) => new Promise(resolve => {
-            projectRequests.push({url:new URL(url), signal:options.signal, resolve});
+            projectRequests.push({url:new URL(url, window.location.href), signal:options.signal, resolve});
         });
         window.resolveProjectRequest = (index, result, status=200) =>
             projectRequests[index].resolve(new Response(JSON.stringify(result), {status}));
@@ -547,7 +547,7 @@ def verify_history_read_recovery(page, url):
         initSettingsAccount('history-first-account');
         window.historyRequests = [];
         window.fetch = (url, {signal}) => new Promise(resolve => {
-            historyRequests.push({url:new URL(url), signal, resolve});
+            historyRequests.push({url:new URL(url, window.location.href), signal, resolve});
         });
         window.finishHistory = (index, title, status = 200) => {
             const data = status === 200
@@ -623,7 +623,7 @@ def verify_history_pagination(page, url):
         const sidebar = await import('/js/features/sidebar/sidebar.js');
         window.pageRequests = [];
         window.fetch = (url, {signal}) => new Promise(resolve => {
-            pageRequests.push({url:new URL(url), signal, resolve});
+            pageRequests.push({url:new URL(url, window.location.href), signal, resolve});
         });
         window.finishPage = (index, items, cursor = '', status = 200) => {
             const data = status === 200
@@ -710,7 +710,7 @@ def verify_chat_history_ordering(page, url):
         chatState.setSelectedModel({id:'fixture::test-model',name:'Test model',provider:'fixture',capabilities:{tools:true}});
         window.historyLoads = {};
         window.fetch = url => new Promise(resolve => {
-            const id = new URL(url).pathname.split('/').pop();
+            const id = new URL(url, window.location.href).pathname.split('/').pop();
             if (id === 'files') {
                 window.finishUpload = () => resolve(new Response('{"file_id":"alpha-file","size_bytes":5}'));
                 return;
@@ -829,7 +829,7 @@ def verify_chat_history_ordering(page, url):
         setMode('council');
         window.crossChatWrites = [];
         window.fetch = (url, options = {}) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/council/deliberate')) return new Promise(resolve => {
                 window.councilModel = JSON.parse(options.body).model;
                 window.finishCouncil = () => resolve(new Response('{"verdict":"Old council verdict"}'));
@@ -862,7 +862,7 @@ def verify_chat_history_ordering(page, url):
         chatState.setAgentModeEnabled(true);
         const previousFetch = window.fetch;
         window.fetch = (url, options) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/agent/run')) return new Promise(resolve => {
                 window.finishAgent = () => resolve(new Response(
                     'data: {"kind":"answer","content":"Late agent answer"}\\n\\n'));
@@ -909,7 +909,9 @@ def verify_chat_history_ordering(page, url):
     composer.fill('Inactive Alpha draft')
     await_beta = "async () => { await sidebar.openChat('beta'); }"
     page.evaluate(await_beta)
-    expect(composer).to_have_value('')
+    # P4-G6 never-lose: the late Agent answer was discarded after the
+    # switch, so its exact prompt returns as Beta's composer draft.
+    expect(composer).to_have_value('Agent question in Beta')
     composer.click()
     page.once('dialog', lambda dialog: dialog.dismiss())
     with page.expect_event('dialog') as warning:
@@ -978,7 +980,7 @@ def verify_palette_search_ownership(page, url):
         window.palette = await import('/js/features/palette/palette.js');
         window.pendingSearch = new Map();
         window.fetch = (url) => {
-            const target = new URL(url);
+            const target = new URL(url, window.location.href);
             if (target.pathname === '/api/knowledge/memory/latest') {
                 return Promise.resolve(new Response(JSON.stringify({content:'A saved <b>literal detail</b>'})));
             }
@@ -1044,7 +1046,7 @@ def verify_palette_retry(page, url):
             window.palette = await import('/js/features/palette/palette.js');
             window.searchCalls = [];
             window.fetch = (url, {signal}) => new Promise(resolve => searchCalls.push({
-                path:new URL(url).pathname, signal, resolve,
+                path:new URL(url, window.location.href).pathname, signal, resolve,
             }));
             window.finishSearch = (index, response, status=200) => searchCalls[index]
                 .resolve(new Response(JSON.stringify(response), {status}));
@@ -1091,14 +1093,14 @@ def verify_ref8_one_search(page, url):
         window.palette = await import('/js/features/palette/palette.js');
         window.pendingSearch = new Map();
         window.fetch = (url) => {
-            const target = new URL(url);
+            const target = new URL(url, window.location.href);
             const key = target.pathname + ':' + (target.searchParams.get('q') || '');
             return new Promise(resolve => pendingSearch.set(key, resolve));
         };
         await palette.openPalette({searchContent: true});
     }''')
     search = page.get_by_role('combobox', name='Search everything')
-    expect(page.get_by_role('button', name='Everything', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='Search everything', exact=True)).to_have_attribute('aria-pressed', 'true')
     search.fill('Ref8 Test Doc')
     page.wait_for_function("pendingSearch.has('/api/knowledge/search:Ref8 Test Doc')")
     page.evaluate('''() => {
@@ -1151,7 +1153,7 @@ def verify_fin5_search_ranking(page, url):
         window.palette = await import('/js/features/palette/palette.js');
         window.pendingSearch = new Map();
         window.fetch = (url) => {
-            const target = new URL(url);
+            const target = new URL(url, window.location.href);
             const key = target.pathname + ':' + (target.searchParams.get('q') || '');
             return new Promise(resolve => pendingSearch.set(key, resolve));
         };
@@ -1242,7 +1244,7 @@ def verify_fin5_filters_zero_chats(page, url):
         window.$ = selector => document.querySelector(selector);
         window.sidebarRequests = [];
         window.fetch = (url, options) => new Promise(resolve => {
-            sidebarRequests.push({url:new URL(url), signal:options.signal, resolve});
+            sidebarRequests.push({url:new URL(url, window.location.href), signal:options.signal, resolve});
         });
         window.resolveSidebarRequest = (index, result, status=200) =>
             sidebarRequests[index].resolve(new Response(JSON.stringify(result), {status}));
@@ -1358,7 +1360,9 @@ def verify_offline_banner(page, url):
     page.context.set_offline(True)
     page.wait_for_timeout(100)
     expect(banner).to_be_visible()
-    expect(banner).to_have_text('You are offline — the backend is unreachable. Provider calls are paused until the connection returns.')
+    # P12-UI5: on loopback the banner tells the local truth (the
+    # translated LAN/phone copy stays in index.html for that case).
+    expect(banner).to_have_text('You are offline — online AI providers cannot be reached. Everything on this computer still works.')
     expect(banner).to_have_attribute('role', 'status')
     page.context.set_offline(False)
     page.wait_for_timeout(100)
@@ -1672,7 +1676,7 @@ def verify_conversation_scroll_restore(page, url):
         initChatEvents();
         window.openScrollFixture = openConversation;
         window.fetch = async (path) => {
-            const id = new URL(path).pathname.split('/').pop();
+            const id = new URL(path, window.location.href).pathname.split('/').pop();
             const messages = Array.from({length: 40}, (_, i) => ({
                 role: i % 2 ? 'assistant' : 'user', id: id + '-' + i, content: id + ' turn ' + i,
             }));
@@ -1755,15 +1759,15 @@ def verify_rich_chat_replies(page, url):
     page.get_by_text('Response outline', exact=True).click()
     page.get_by_role('button', name='Evidence', exact=True).press('Enter')
     expect(page.get_by_role('heading', name='Evidence')).to_be_focused()
-    expect(page.locator('.assistant-response ul ul li')).to_have_text('Nested')
-    instructions = page.locator('.assistant-response ol[start="3"]')
+    expect(page.locator('[data-test-id="assistant-response"] ul ul li')).to_have_text('Nested')
+    instructions = page.locator('[data-test-id="assistant-response"] ol[start="3"]')
     expect(instructions.locator(':scope > li')).to_have_count(2)
     expect(instructions.locator('strong')).to_have_text('mean value')
     expect(instructions.locator('em')).to_have_text('sampling rate')
     expect(instructions.locator('code')).to_have_text('1 < 2')
-    expect(page.locator('.assistant-response input[type=checkbox]')).to_be_checked()
-    expect(page.locator('.assistant-response blockquote')).to_contain_text('Quoted')
-    expect(page.locator('.assistant-response hr')).to_have_count(1)
+    expect(page.locator('[data-test-id="assistant-response"] input[type=checkbox]')).to_be_checked()
+    expect(page.locator('[data-test-id="assistant-response"] blockquote')).to_contain_text('Quoted')
+    expect(page.locator('[data-test-id="assistant-response"] hr')).to_have_count(1)
     expect(page.locator('.math-inline .katex')).to_have_count(2)
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 700})
@@ -1786,7 +1790,7 @@ def verify_rich_chat_replies(page, url):
     page.set_viewport_size(viewport)
     print('PASS: Wide display math scrolls using the keyboard at 320 pixels')
     print('PASS: Wide inline math scrolls using the keyboard at 320 pixels and Copy LaTeX buttons have distinct equation names')
-    reply_tables = page.locator('.assistant-response table')
+    reply_tables = page.locator('[data-test-id="assistant-response"] table')
     expect(reply_tables.nth(0).get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
     expect(reply_tables.nth(0).get_by_role('rowheader', name='Question')).to_have_attribute('scope', 'row')
     expect(reply_tables.nth(0).get_by_role('columnheader', name='Name')).to_have_attribute('scope', 'col')
@@ -1798,7 +1802,7 @@ def verify_rich_chat_replies(page, url):
     expect(notes).to_contain_text('With a continuation.')
     references = page.get_by_role('link', name='Footnote 1', exact=True)
     expect(references).to_have_count(2)
-    expect(page.locator('.assistant-response')).to_contain_text('missing[^missing]')
+    expect(page.locator('[data-test-id="assistant-response"]')).to_contain_text('missing[^missing]')
     expect(page.locator('p > code')).to_have_text('[^source]')
     references.first.press('Enter')
     expect(notes.locator('li')).to_be_focused()
@@ -1837,31 +1841,31 @@ def verify_rich_chat_replies(page, url):
     expect(code_view.locator('.code-line-number')).to_have_count(0)
     assert code_view.locator('code').text_content() == code + '\n'
     page.evaluate('''() => {
-        const text = document.querySelector('.assistant-response > p').firstChild;
+        const text = document.querySelector('[data-test-id="assistant-response"] > p').firstChild;
         window.getSelection().setBaseAndExtent(text, 0, text, 9);
     }''')
     copy_selection = page.get_by_role('button', name='Copy selection', exact=True)
     expect(copy_selection).to_have_count(1)
-    expect(page.locator('.msg.assistant').get_by_role('button', name='Copy selection')).to_be_visible()
+    expect(page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='Copy selection')).to_be_visible()
     copy_selection.click()
     expect(page.get_by_text('Selection copied', exact=True)).to_be_visible()
     assert page.evaluate('navigator.clipboard.readText()') == 'Paragraph'
     page.evaluate('''() => {
-        const text = document.querySelector('.msg.user .msg-content').firstChild;
+        const text = document.querySelector('[data-test-id="msg-user"] .msg-content').firstChild;
         window.getSelection().setBaseAndExtent(text, 0, text, 6);
     }''')
-    user_copy = page.locator('.msg.user').get_by_role('button', name='Copy selection')
+    user_copy = page.locator('[data-test-id="msg-user"]').get_by_role('button', name='Copy selection')
     expect(user_copy).to_be_visible()
     user_copy.press('Enter')
     assert page.evaluate('navigator.clipboard.readText()') == 'Second'
     page.evaluate('''() => {
-        const reply = document.querySelector('.assistant-response > p').firstChild;
-        const prompt = document.querySelector('.msg.user .msg-content').firstChild;
+        const reply = document.querySelector('[data-test-id="assistant-response"] > p').firstChild;
+        const prompt = document.querySelector('[data-test-id="msg-user"] .msg-content').firstChild;
         window.getSelection().setBaseAndExtent(reply, 0, prompt, 6);
     }''')
     expect(copy_selection).to_have_count(0)
     page.evaluate('window.getSelection().removeAllRanges()')
-    more = page.locator('.msg.assistant').get_by_role('button', name='More message actions')
+    more = page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='More message actions')
     more.press('Enter')
     page.get_by_role('button', name='Save as document').press('Escape')
     expect(more).to_be_focused()
@@ -1875,7 +1879,7 @@ def verify_rich_chat_replies(page, url):
     expect(page.locator('.citation-preview p')).to_have_text('<b>Inert excerpt</b>')
     expect(page.locator('.citation-preview p b')).to_have_count(0)
     expect(page.get_by_role('link', name='Open source Invalid link')).to_have_count(0)
-    context = page.locator('.msg-prompt-sources')
+    context = page.locator('[data-test-id="msg-prompt-sources"]')
     context.get_by_text('Context supplied to the model (2)', exact=True).press('Enter')
     expect(context.get_by_text('Attached file <i>Older file</i>')).to_be_visible()
     expect(context.locator('i')).to_have_count(0)
@@ -2156,7 +2160,7 @@ def verify_artifacts_workspace(page, url):
           const render = await getFeatureRenderer(feature.id);
           await render(document.getElementById('artifactsTest'));
         }''')
-        expect(page.get_by_role('heading', name='Artifacts')).to_be_visible()
+        expect(page.get_by_role('searchbox', name='Search saved outputs')).to_be_visible()
         viewport = page.viewport_size
         page.set_viewport_size({'width': 320, 'height': 800})
         first = page.get_by_role('button', name='Preview artifact Saved note')
@@ -2265,7 +2269,7 @@ def verify_artifacts_workspace(page, url):
         page.set_viewport_size(viewport)
         print('PASS: A narrow line chart scrolls by keyboard and brings the selected point into view')
         page.get_by_role('button', name='Next artifacts').click()
-        expect(page.get_by_role('region', name='Saved artifacts')).to_be_focused()
+        expect(page.get_by_role('region', name='Saved outputs')).to_be_focused()
         page.get_by_role('button', name='Preview artifact Second page').click()
         expect(page.get_by_text('<b>Inert HTML</b>', exact=True)).to_be_visible()
         expect(page.locator('[data-art-preview] b')).to_have_count(0)
@@ -2284,17 +2288,17 @@ def verify_artifacts_workspace(page, url):
         expect(link).to_be_focused()
         link.press('Escape')
         expect(share).to_be_focused()
-        query = page.get_by_role('searchbox', name='Search artifacts')
+        query = page.get_by_role('searchbox', name='Search saved outputs')
         query.fill('older')
         with page.expect_request(lambda req: req.url.endswith('/artifacts?limit=50&q=older')):
             query.press('Enter')
-        expect(page.get_by_role('region', name='Saved artifacts')).to_have_attribute('aria-busy', 'true')
+        expect(page.get_by_role('region', name='Saved outputs')).to_have_attribute('aria-busy', 'true')
         expect(first).to_be_disabled()
         query.fill('Trials')
-        page.get_by_role('combobox', name='Artifact type').select_option('chart')
+        page.get_by_role('combobox', name='Type', exact=True).select_option('chart')
         page.get_by_role('checkbox', name='Include saved content').check()
         query.press('Enter')
-        panel = page.get_by_role('region', name='Saved artifacts')
+        panel = page.get_by_role('region', name='Saved outputs')
         expect(panel.get_by_role('status').filter(has_text='Showing the previous results')).to_be_visible()
         expect(first).to_be_enabled()
         expect(page.get_by_role('button', name='Previous artifacts')).to_be_disabled()
@@ -2334,7 +2338,7 @@ def verify_artifact_write_protection(page, url):
         window.artifactReads = 0;
         window.artifactWrites = [];
         window.fetch = (url, options = {}) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (options.method === 'POST' || options.method === 'DELETE') {
                 return new Promise(resolve => artifactWrites.push({
                     path, body: options.body && JSON.parse(options.body),
@@ -2354,21 +2358,28 @@ def verify_artifact_write_protection(page, url):
             return Promise.resolve(response({runs:[],jobs:[],workflows:[]}));
         };
         tabs.initTabs();
+        // D-P4-A2-2: the Artifacts section lives in the Work destination
+        // tab now, so this minimal shell must register its renderer
+        // (like app.js) before opening it.
+        tabs.registerTabRenderer('work', async (bodyEl) => {
+            const {renderWorkPage} = await import('/js/features/work/work.js');
+            renderWorkPage(bodyEl);
+        });
         // REF-9 (D-REF-17): prune and the artifact list live in the
         // Artifacts tab now, not in Runs — open the canonical home.
         tabs.openToolTab('work.artifacts');
     }''')
-    prune = page.get_by_role('button', name='Delete stale artifacts')
-    days = page.get_by_role('spinbutton', name='Retention days for pruning artifacts')
+    prune = page.get_by_role('button', name='Delete old saved outputs')
+    days = page.get_by_role('spinbutton', name='Days before old saved outputs are deleted')
     remove = page.get_by_role('button', name='Delete artifact Fixture note')
-    panel = page.get_by_role('region', name='Saved artifacts', exact=True)
+    panel = page.get_by_role('region', name='Saved outputs', exact=True)
     preview = page.get_by_role('button', name='Preview artifact Fixture note')
     preview.click()
     expect(panel.get_by_text('An intact preview.', exact=True).first).to_be_visible()
     days.fill('30')
     # REF-9 (D-REF-20): destructive actions confirm through the styled
     # overlay, not a native dialog — read its text, click its buttons.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
 
     def confirm_overlay(expected, button):
         expect(overlay).to_be_visible()
@@ -2388,7 +2399,7 @@ def verify_artifact_write_protection(page, url):
     dismiss_overlay(['30 days', 'Permanently delete'])
     assert page.evaluate('artifactWrites.length') == 0
     prune.press('Enter')
-    confirm_overlay(['Permanently delete', '30 days'], 'Prune artifacts')
+    confirm_overlay(['Permanently delete', '30 days'], 'Delete them')
     page.wait_for_function('artifactWrites.length === 1')
     assert page.evaluate('artifactWrites[0].body') == {'days': 30}
     expect(remove).to_be_disabled()
@@ -2424,7 +2435,7 @@ def verify_artifact_write_protection(page, url):
     confirm_overlay(['Neighbor note'], 'Delete')
     page.wait_for_function('artifactWrites.length === 4')
     page.evaluate("artifactWrites[3].finish({ok:true})")
-    expect(panel.get_by_text('No artifacts yet.', exact=False)).to_be_visible()
+    expect(panel.get_by_text('Nothing saved yet.', exact=False)).to_be_visible()
     expect(panel).to_be_focused()
     expect(prune).to_be_enabled()
     expect(panel).not_to_have_attribute('data-workspace-pending-action', '')
@@ -2520,7 +2531,7 @@ def verify_ref9_canonical_lists(page, url):
     _ref9_open_shell(page, url, True)
     body = page.locator('#toolViewBody')
     page.evaluate("tabs.openToolTab('work.activity')")
-    expect(body.get_by_role('heading', name='Runs', exact=True)).to_be_visible(timeout=10000)
+    expect(body.get_by_role('tab', name='Activity')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(800)
     # Runs shows run history only — no mirrored artifact/media/workflow lists.
     assert body.locator('[data-artifact-panel]').count() == 0
@@ -2529,41 +2540,41 @@ def verify_ref9_canonical_lists(page, url):
     assert 'REF-9 probe document' not in body.inner_text()
     assert 'REF-9 probe agent run' in body.inner_text()
     assert 'REF-9 live agent run' in body.inner_text()
-    for label in ('See all artifacts in Artifacts', 'See media jobs in Media jobs', 'See workflow runs in Workflows'):
-        expect(body.get_by_role('button', name=label)).to_be_visible()
+    for label in ('See saved outputs', 'See media jobs', 'See workflow runs'):
+        expect(body.get_by_role('button', name=label, exact=True)).to_be_visible()
     # The links land in the canonical home showing the same state.
-    body.get_by_role('button', name='See all artifacts in Artifacts').click()
-    expect(body.get_by_role('tab', name='Artifacts')).to_have_attribute('aria-selected', 'true')
+    body.get_by_role('button', name='See saved outputs', exact=True).click()
+    expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('REF-9 probe document')
     page.evaluate("tabs.openToolTab('work.activity')")
-    body.get_by_role('button', name='See media jobs in Media jobs').click()
-    expect(body.get_by_role('tab', name='Track')).to_have_attribute('aria-selected', 'true')
+    body.get_by_role('button', name='See media jobs', exact=True).click()
+    # P7-UI-2: media jobs' canonical home is Create > Media gallery.
+    expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('Fixture image failure')
     page.evaluate("tabs.openToolTab('work.activity')")
-    body.get_by_role('button', name='See workflow runs in Workflows').click()
+    body.get_by_role('button', name='See workflow runs', exact=True).click()
     expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('REF-9 probe workflow')
     # Artifacts: each probe artifact listed exactly once, with prune here.
     page.evaluate("tabs.openToolTab('work.artifacts')")
-    expect(body.get_by_role('heading', name='Artifacts', exact=True)).to_be_visible(timeout=10000)
+    expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
     assert body.inner_text().count('REF-9 probe document') == 1
     assert body.inner_text().count('REF-9 probe diagram') == 1
-    expect(body.get_by_role('button', name='Delete stale artifacts')).to_be_visible()
-    # Media jobs: creation and tracking in one surface, jobs on Track.
+    expect(body.get_by_role('button', name='Delete old saved outputs')).to_be_visible()
+    # P7-UI-2 Media lane: prompt-first composer, gallery below (no
+    # inner Create/Track tab row).
     page.evaluate("tabs.openToolTab('create.media')")
-    expect(body.get_by_role('heading', name='Media jobs', exact=True)).to_be_visible(timeout=10000)
-    expect(body.get_by_role('tab', name='Create')).to_be_visible()
-    expect(body.get_by_role('tab', name='Track')).to_be_visible()
+    expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(body.get_by_role('heading', name='Gallery')).to_be_visible()
     assert 'Track all jobs in Work' not in body.inner_text()
-    body.get_by_role('tab', name='Track').click()
     page.wait_for_timeout(600)
     assert 'succeeded' in body.inner_text()
     assert 'Fixture image failure' in body.inner_text()
     # Workflows: runs live per workflow.
     page.evaluate("tabs.openToolTab('work.workflows')")
-    expect(body.get_by_role('heading', name='Workflows', exact=True)).to_be_visible(timeout=10000)
-    body.get_by_role('button', name='Runs').first.click()
+    expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    body.get_by_role('button', name='Activity').first.click()
     expect(body).to_contain_text('Workflow runs · REF-9 probe workflow', timeout=10000)
     # Documents: the grid is gone — a link to Artifacts, templates kept.
     page.evaluate("tabs.openToolTab('create.documents')")
@@ -2571,7 +2582,7 @@ def verify_ref9_canonical_lists(page, url):
     assert body.locator('#createGrid').count() == 0
     assert 'REF-9 probe document' not in body.inner_text()
     # D-POL-2 (R-52): the Documents link reads "See all artifacts" now.
-    expect(body.get_by_role('button', name='See all artifacts', exact=True)).to_be_visible()
+    expect(body.get_by_role('button', name='See saved outputs', exact=True)).to_be_visible()
     assert 'start from a template' in body.inner_text().lower()
     print('PASS: REF-9 canonical lists — each probe item once in its home, other surfaces link to it')
 
@@ -2583,7 +2594,7 @@ def verify_ref9_empty_states(page, url):
     _ref9_open_shell(page, url, False)
     body = page.locator('#toolViewBody')
     page.evaluate("tabs.openToolTab('work.activity')")
-    expect(body.get_by_role('heading', name='Runs', exact=True)).to_be_visible(timeout=10000)
+    expect(body.get_by_role('tab', name='Activity')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(800)
     assert 'No run history yet' in body.inner_text()
     assert 'Nothing has run yet.' not in body.inner_text()
@@ -2591,21 +2602,19 @@ def verify_ref9_empty_states(page, url):
     expect(body.get_by_role('button', name='Run your first agent')).to_be_visible()
     expect(body.get_by_role('button', name='Create your first workflow')).to_be_visible()
     page.evaluate("tabs.openToolTab('work.artifacts')")
-    expect(body.get_by_role('heading', name='Artifacts', exact=True)).to_be_visible(timeout=10000)
+    expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
-    assert 'No artifacts yet. Create one from the Create hub or an agent run.' in body.inner_text()
+    assert 'Nothing saved yet. Make something in Create, or ask an agent, and it will land here.' in body.inner_text()
     page.evaluate("tabs.openToolTab('create.media')")
-    expect(body.get_by_role('heading', name='Media jobs', exact=True)).to_be_visible(timeout=10000)
-    body.get_by_role('tab', name='Track').click()
+    expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
-    assert 'No media jobs yet — create one in the Create tab.' in body.inner_text()
+    assert 'No media jobs yet. Your results will collect here.' in body.inner_text()
     body.get_by_role('button', name='Create a media job').click()
-    expect(body.get_by_role('tab', name='Create')).to_have_attribute('aria-selected', 'true')
     expect(body.get_by_role('button', name='Create job')).to_be_visible()
     page.evaluate("tabs.openToolTab('work.workflows')")
-    expect(body.get_by_role('heading', name='Workflows', exact=True)).to_be_visible(timeout=10000)
+    expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
-    assert 'No workflows yet. Start from a ready-made template, or create one above.' in body.inner_text()
+    assert 'No workflows yet. Start from a ready-made template below, or create one from JSON.' in body.inner_text()
     page.evaluate("tabs.openToolTab('work.agents')")
     expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
     page.wait_for_timeout(600)
@@ -2617,7 +2626,7 @@ def verify_ref9_empty_states(page, url):
     page.wait_for_timeout(800)
     assert body.locator('#createGrid').count() == 0
     # D-POL-2 (R-52): the Documents link reads "See all artifacts" now.
-    expect(body.get_by_role('button', name='See all artifacts', exact=True)).to_be_visible()
+    expect(body.get_by_role('button', name='See saved outputs', exact=True)).to_be_visible()
     print('PASS: REF-9 empty states — each list teaches its one filling action, no stacked wordings')
 
 
@@ -2644,7 +2653,7 @@ def verify_ref9_one_confirmation(page, url):
     try:
         _ref9_open_shell(page, url, True)
         body = page.locator('#toolViewBody')
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def confirm_overlay(expected, button):
             expect(overlay).to_be_visible()
@@ -2661,7 +2670,7 @@ def verify_ref9_one_confirmation(page, url):
             overlay.get_by_role('button', name='Cancel').click()
 
         page.evaluate("tabs.openToolTab('work.artifacts')")
-        expect(body.get_by_role('heading', name='Artifacts', exact=True)).to_be_visible(timeout=10000)
+        expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
         dismiss_overlay(['REF-9 probe document', 'permanently removed'])
@@ -2669,9 +2678,9 @@ def verify_ref9_one_confirmation(page, url):
         page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
         confirm_overlay(['REF-9 probe document', 'permanently removed'], 'Delete')
         page.wait_for_function('ref9Calls.some(c => c.method === "DELETE" && c.path.includes("/artifacts/art-doc"))')
-        page.get_by_role('spinbutton', name='Retention days for pruning artifacts').fill('30')
-        page.get_by_role('button', name='Delete stale artifacts').click()
-        confirm_overlay(['30 days', 'Permanently delete'], 'Prune artifacts')
+        page.get_by_role('spinbutton', name='Days before old saved outputs are deleted').fill('30')
+        page.get_by_role('button', name='Delete old saved outputs').click()
+        confirm_overlay(['30 days', 'Permanently delete'], 'Delete them')
         page.wait_for_function('ref9Calls.some(c => c.method === "POST" && c.path.includes("retention/prune"))')
         assert page.evaluate('ref9Calls.find(c => c.path.includes("retention/prune")).body') == {'days': 30}
         page.evaluate("tabs.openToolTab('work.agents')")
@@ -2681,7 +2690,7 @@ def verify_ref9_one_confirmation(page, url):
         dismiss_overlay(['REF-9 probe agent', 'permanently removed'])
         assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/agents/")).length') == 0
         page.evaluate("tabs.openToolTab('work.workflows')")
-        expect(body.get_by_role('heading', name='Workflows', exact=True)).to_be_visible(timeout=10000)
+        expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete workflow').first.click()
         dismiss_overlay(['This workflow and its runs', 'permanently removed'])
@@ -2701,7 +2710,7 @@ def verify_files_recovery(page, url):
         const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
         window.fileCalls = [];
         window.fetch = (url, options) => new Promise(resolve => fileCalls.push({
-            url:new URL(url), method:options?.method, signal:options?.signal, resolve,
+            url:new URL(url, window.location.href), method:options?.method, signal:options?.signal, resolve,
         }));
         window.finishRead = (index, data, status=200) => fileCalls[index]
             .resolve(new Response(JSON.stringify(data), {status}));
@@ -2710,7 +2719,7 @@ def verify_files_recovery(page, url):
     files = page.locator('#files-test')
     status = files.get_by_role('status')
     page.evaluate("finishRead(1, {detail:'Projects unavailable'}, 503)")
-    expect(files.get_by_role('button', name='Retry loading projects')).to_be_visible()
+    expect(files.get_by_role('button', name='Refresh files')).to_be_visible()
     page.evaluate("finishRead(0, {detail:'Files unavailable'}, 503)")
     expect(status).to_contain_text('Files unavailable')
     filename = files.get_by_role('searchbox', name='Search files')
@@ -2745,35 +2754,41 @@ def verify_files_recovery(page, url):
     expect(row.locator('pre script')).to_have_count(0)
     row.locator('pre').press('ArrowDown')
     expect(row.locator('pre')).to_be_focused()
-    project_retry = files.get_by_role('button', name='Retry loading projects')
+    project_retry = files.get_by_role('button', name='Refresh files')
     project_retry.press('Enter')
     page.evaluate("finishRead(7, {projects:[{id:'project',name:'A'.repeat(80)}]})")
     scope = files.get_by_role('combobox', name='File scope')
     expect(scope).to_contain_text('A' * 80)
-    expect(files.get_by_role('button', name='Refresh project list')).to_be_focused()
-    files.get_by_text('Upload a file', exact=True).click()
+    expect(files.get_by_role('button', name='Refresh files')).to_be_focused()
+    files.get_by_text('Upload files', exact=True).click()  # P12-CAPABILITY multi-upload
     oversized = page.evaluate('''() => [...document.querySelectorAll('#files-test *')]
         .filter(el => el.getBoundingClientRect().right > innerWidth)
         .map(el => [el.tagName, el.getAttribute('class'), Math.round(el.getBoundingClientRect().right)])''')
     assert page.evaluate('document.documentElement.scrollWidth === innerWidth'), oversized
+    # D-P4-A2-7: Refresh files reloads the project options AND refreshes
+    # the file list, so its browse is fileCalls[8]; the scope change
+    # below is fileCalls[9].
+    page.wait_for_function('fileCalls.length === 9')
     scope.select_option('project')
-    assert page.evaluate("fileCalls[8].url.searchParams.get('project_id')") == 'project'
-    page.evaluate("finishRead(8, {files:[],has_more:false})")
+    page.wait_for_function('fileCalls.length === 10')
+    assert page.evaluate("fileCalls[9].url.searchParams.get('project_id')") == 'project'
+    page.evaluate("finishRead(9, {files:[],has_more:false})")
     expect(status).to_have_text('No results for "latest.txt".')
     destination = files.get_by_role('combobox', name='Upload destination')
     expect(destination).to_have_value('project')
-    document = files.get_by_label('Choose a document')
+    document = files.get_by_label('Choose files')
     document.set_input_files({'name': 'destination.txt', 'mimeType': 'text/plain', 'buffer': b'destination test'})
     scope.select_option('')
-    page.evaluate("finishRead(9, {files:[],has_more:false})")
+    page.wait_for_function('fileCalls.length === 11')
+    page.evaluate("finishRead(10, {files:[],has_more:false})")
     expect(destination).to_have_value('project')
-    button = files.get_by_role('button', name='Upload document')
+    button = files.get_by_role('button', name='Upload', exact=True)
     button.press('Enter')
-    assert page.evaluate("fileCalls[10].method === 'POST' && fileCalls[10].url.searchParams.get('project_id') === 'project'")
+    assert page.evaluate("fileCalls[11].method === 'POST' && fileCalls[11].url.searchParams.get('project_id') === 'project'")
     expect(destination).to_be_disabled()
-    page.evaluate("finishRead(10, {detail:'Project not found'}, 404)")
-    page.wait_for_function("fileCalls.length === 12")
-    page.evaluate("finishRead(11, {projects:[]})")
+    page.evaluate("finishRead(11, {detail:'Project not found'}, 404)")
+    page.wait_for_function("fileCalls.length === 13")
+    page.evaluate("finishRead(12, {projects:[]})")
     expect(destination).to_have_value('project')
     expect(destination).to_have_accessible_description('The selected project is unavailable. Choose an upload destination.')
     expect(button).to_be_disabled()
@@ -2781,41 +2796,41 @@ def verify_files_recovery(page, url):
     destination.select_option('')
     expect(button).to_be_enabled()
     button.press('Enter')
-    assert page.evaluate("fileCalls[12].method === 'POST' && !fileCalls[12].url.searchParams.has('project_id')")
-    page.evaluate("finishRead(12, {filename:'destination.txt'})")
-    page.wait_for_function('fileCalls.length === 14')
-    page.evaluate("finishRead(13, {files:[],has_more:false})")
+    assert page.evaluate("fileCalls[13].method === 'POST' && !fileCalls[13].url.searchParams.has('project_id')")
+    page.evaluate("finishRead(13, {filename:'destination.txt'})")
+    page.wait_for_function('fileCalls.length === 15')
+    page.evaluate("finishRead(14, {files:[],has_more:false})")
     expect(files.locator('[data-upload-status]')).to_have_text('destination.txt uploaded.')
     expect(document).to_be_focused()
     expect(document).to_have_value('')
 
     filename.fill('keyset')
     filename.press('Enter')
-    page.evaluate("""finishRead(14, {files:[{id:'first',filename:'keyset-first.txt',size_bytes:1,
+    page.evaluate("""finishRead(15, {files:[{id:'first',filename:'keyset-first.txt',size_bytes:1,
         created_at:'2026-08-01T00:00:00'}],has_more:true})""")
     next_files = files.get_by_role('button', name='Next files')
     previous_files = files.get_by_role('button', name='Previous files')
     expect(next_files).to_be_enabled()
     expect(files.get_by_role('list')).to_contain_text('keyset-first.txt')
     next_files.press('Enter')
-    page.evaluate("finishRead(15, {detail:'Page unavailable'}, 503)")
+    page.evaluate("finishRead(16, {detail:'Page unavailable'}, 503)")
     expect(files.get_by_role('list')).to_contain_text('keyset-first.txt')
     expect(status).to_contain_text('Page unavailable')
     files.get_by_role('button', name='Retry loading files').press('Enter')
-    assert page.evaluate('fileCalls[15].url.search === fileCalls[16].url.search')
-    page.evaluate("""finishRead(16, {files:[{id:'second',filename:'keyset-second.txt',size_bytes:1,
+    assert page.evaluate('fileCalls[16].url.search === fileCalls[17].url.search')
+    page.evaluate("""finishRead(17, {files:[{id:'second',filename:'keyset-second.txt',size_bytes:1,
         created_at:'2026-07-01T00:00:00'}],has_more:true})""")
     expect(status).to_have_text('Page 2 · 1 file')
     next_files.press('Enter')
-    assert page.evaluate("fileCalls[17].url.searchParams.get('cursor_id')") == 'second'
-    page.evaluate("finishRead(17, {files:[{id:'third',filename:'keyset-third.txt',size_bytes:1}],has_more:false})")
+    assert page.evaluate("fileCalls[18].url.searchParams.get('cursor_id')") == 'second'
+    page.evaluate("finishRead(18, {files:[{id:'third',filename:'keyset-third.txt',size_bytes:1}],has_more:false})")
     expect(files.get_by_role('listitem').locator('summary')).to_be_focused()
     previous_files.press('Enter')
-    assert page.evaluate('fileCalls[18].url.search === fileCalls[16].url.search')
-    page.evaluate('finishRead(18, {files:[],has_more:false})')
-    page.wait_for_function('fileCalls.length === 20')
-    assert page.evaluate("fileCalls[19].url.searchParams.get('offset')") == '0'
+    assert page.evaluate('fileCalls[19].url.search === fileCalls[17].url.search')
     page.evaluate('finishRead(19, {files:[],has_more:false})')
+    page.wait_for_function('fileCalls.length === 21')
+    assert page.evaluate("fileCalls[20].url.searchParams.get('offset')") == '0'
+    page.evaluate('finishRead(20, {files:[],has_more:false})')
     expect(status).to_have_text('No results for "keyset".')
     print('PASS: Files browses by stable cursors, keeps the last page on error, and backs up from an empty page')
     page.set_viewport_size(viewport)
@@ -2972,7 +2987,7 @@ def verify_project_member_drafts(page, url):
     prompts = []
     # REF-9 (D-REF-20): discards and workspace closes confirm through
     # the styled overlay, not a native dialog.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
 
     def cancel(expected):
         expect(overlay).to_be_visible()
@@ -2990,7 +3005,7 @@ def verify_project_member_drafts(page, url):
     upload = root.get_by_role('button', name='Upload to project')
     upload.press('Enter')
     page.wait_for_function('projectWrites.length === 1')
-    assert page.evaluate("new URL(projectWrites[0].url).searchParams.get('project_id')") == 'first'
+    assert page.evaluate("new URL(projectWrites[0].url, window.location.href).searchParams.get('project_id')") == 'first'
     page.evaluate("projectWrites[0].resolve(Response.json({detail:'Fixture upload error'}, {status:503}))")
     expect(root.locator('[data-project-upload] [role="status"]')).to_have_text('Fixture upload error')
     expect(upload).to_be_focused()
@@ -3028,6 +3043,12 @@ def verify_project_source_option_preserved(page, url):
     # on an empty value (no POST, no feedback) and the REF-6 smoke run
     # lost a webpage membership that way. The selection must survive the
     # reload, and Add must POST the kept id.
+    # Strengthened 2026-12-10 (close-out re-baseline): REF-15's
+    # keep/restore only repaired the value AFTER the fetch — the window
+    # during the fetch stayed open and the smoke lost the same
+    # membership again ("Choose a webpage first"). The options are now
+    # replaced only once the new values arrive, so the selection is
+    # kept THROUGHOUT the reload, not just restored after it.
     page.goto(url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
@@ -3077,10 +3098,12 @@ def verify_project_source_option_preserved(page, url):
     webpages = root.get_by_role('combobox', name='Add saved webpage')
     webpages.select_option('page-1')
     # Reload the options while a selection is made (the filter submit is
-    # the user-visible trigger); the select empties, then repopulates.
+    # the user-visible trigger); the selection is kept throughout the
+    # reload — it used to empty first and only be restored after the
+    # fetch, leaving a window where Add read an empty value.
     root.get_by_role('button', name='Find webpages').click()
     page.wait_for_function('webpageLoads.length === 2')
-    expect(webpages).to_have_value('')
+    expect(webpages).to_have_value('page-1')
     page.evaluate('''webpageLoads[1](Response.json({webpages: [
       {id:'page-1', url:'https://example.com/a', notebook:'nb'},
       {id:'page-2', url:'https://example.com/b', notebook:'nb'},
@@ -3301,9 +3324,9 @@ def verify_research_workspace(page, url):
     def route_research(route):
         request = route.request
         job = {'id': 'rj-example', 'question': 'Fixture question', 'status': 'done'}
-        if request.url.endswith('/jobs') and request.method == 'GET':
+        if request.url.split('?')[0].endswith('/jobs') and request.method == 'GET':
             route.fulfill(json={'jobs': [job, *created]})
-        elif request.url.endswith('/jobs') and request.method == 'POST':
+        elif request.url.split('?')[0].endswith('/jobs') and request.method == 'POST':
             created.append({'id': 'rj-draft', 'question': request.post_data_json['question'], 'status': 'queued'})
             route.fulfill(status=201, json=created[-1])
         elif request.url.endswith('/jobs/rj-draft/run') and request.method == 'POST':
@@ -3348,12 +3371,12 @@ def verify_research_workspace(page, url):
         with page.expect_request(run_route):
             run.click()
         page.wait_for_function("document.body.dataset.researchPending === '1'")
-        assert pending[0].request.post_data_json == {'expected_search_provider': 'duckduckgo'}
+        assert pending[0].request.post_data_json == {'expected_search_provider': 'duckduckgo', 'focus': 'web'}
         expect(form).to_have_attribute('data-workspace-pending-action', '')
         question.fill('Keep this newer question')
         search_setup['provider'] = 'brave'
         pending[0].fulfill(status=409, json={'detail': 'The web search provider changed.'})
-        expect(page.get_by_role('status')).to_contain_text('The web search provider changed.')
+        expect(page.locator('p[role="status"]')).to_contain_text('The web search provider changed.')
         expect(form.locator('[data-search-provider]')).to_contain_text('Brave Search receives your question')
         expect(question).to_have_value('Keep this newer question')
         expect(form).to_have_attribute('data-workspace-draft', 'true')
@@ -3362,9 +3385,9 @@ def verify_research_workspace(page, url):
         with page.expect_request(run_route):
             run.click()
         page.wait_for_function("document.body.dataset.researchPending === '2'")
-        assert pending[1].request.post_data_json == {'expected_search_provider': 'brave'}
+        assert pending[1].request.post_data_json == {'expected_search_provider': 'brave', 'focus': 'web'}
         pending[1].fulfill(json={**created[0], 'status': 'done'})
-        expect(page.get_by_role('status')).to_contain_text('done')
+        expect(page.locator('p[role="status"]')).to_contain_text('done')
         expect(form).to_have_attribute('data-workspace-draft', 'false')
         assert len(created) == 1
         print('PASS: Research discloses the provider, honors disabled web search and retries after a recipient change')
@@ -3383,7 +3406,7 @@ def verify_research_report_keyboard_scroll(page, url):
 
     def route_research(route):
         request = route.request
-        if request.url.endswith('/jobs') and request.method == 'GET':
+        if request.url.split('?')[0].endswith('/jobs') and request.method == 'GET':
             route.fulfill(json={'jobs': [{'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done'}]})
         elif request.url.endswith('/jobs/rj-report') and request.method == 'GET':
             route.fulfill(json={'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done',
@@ -3569,29 +3592,37 @@ def verify_workflow_drafts(page, url):
           await renderWorkflowsTab(document.getElementById('workflowTest'));
         }''')
         creator = page.locator('[data-workflow-create]')
+        # P8: JSON creation is an advanced disclosure, closed by default.
+        page.get_by_text('Create from JSON (advanced)', exact=True).click()
         page.get_by_role('textbox', name='Workflow name').fill('Keep this draft')
         expect(creator).to_have_attribute('data-workspace-draft', 'true')
         first = page.locator('[data-id="wf-one"]').get_by_role('button', name='Canvas')
         second = page.locator('[data-id="wf-two"]').get_by_role('button', name='Canvas')
         first.click()
         canvas = page.locator('#wfCanvas')
+        # P9-AUTO: plain fields first; JSON config is one click deeper
+        # in the Advanced disclosure (re-rendered closed on node switch).
+        canvas.get_by_text('Advanced: expressions, pinned sample data, JSON', exact=True).click()
         config = canvas.get_by_role('textbox', name='Config (JSON)')
         config.fill('{"template":')
         expect(canvas).to_have_attribute('data-workspace-draft', 'true')
         expect(config).to_have_attribute('aria-invalid', 'true')
-        canvas.get_by_role('button', name='Node second').press('Enter')
-        canvas.get_by_role('button', name='Node first').press('Enter')
+        # P21-UI14: canvas nodes are focusable groups (the Connect
+        # port inside is the real button); Enter selects the node.
+        canvas.get_by_role('group', name=re.compile(r'^Node second')).press('Enter')
+        canvas.get_by_role('group', name=re.compile(r'^Node first')).press('Enter')
+        canvas.get_by_text('Advanced: expressions, pinned sample data, JSON', exact=True).click()
         expect(config).to_have_value('{"template":')
         # REF-9 (D-REF-20): the canvas-discard confirm is the styled
         # overlay now — Cancel keeps the draft.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         second.click()
         expect(overlay).to_be_visible()
         overlay.get_by_role('button', name='Cancel').click()
         expect(config).to_have_value('{"template":')
         save = canvas.get_by_role('button', name='Save canvas')
         save.click()
-        expect(canvas.get_by_role('status')).to_contain_text('Fix the invalid node configuration')
+        expect(canvas.locator('#wfCanvasStatus')).to_contain_text('Fix the invalid node configuration')
         assert not pending
         config.fill('{"template":"First save"}')
         with page.expect_request(lambda request: request.method == 'PUT' and request.url.endswith('/wf-one')):
@@ -3600,7 +3631,7 @@ def verify_workflow_drafts(page, url):
         config.fill('{"template":"Newer edit"}')
         assert pending[0].request.post_data_json['definition']['nodes'][0]['config'] == {'template': 'First save'}
         pending[0].fulfill(json={'version': 2})
-        expect(canvas.get_by_role('status')).to_have_text('Saved (v2).')
+        expect(canvas.locator('#wfCanvasStatus')).to_have_text('Saved (v2).')
         expect(canvas).to_have_attribute('data-workspace-draft', 'true')
         expect(config).to_have_value('{"template":"Newer edit"}')
         with page.expect_request(lambda request: request.method == 'PUT' and request.url.endswith('/wf-one')):
@@ -3628,7 +3659,7 @@ def verify_workflow_drafts(page, url):
         expect(list_root).to_have_attribute('data-workspace-pending-action', '')
         assert pending_runs[0].request.post_data_json == {'input': {'name': 'First input'}}
         run_input.fill('{"name":"Newer input"}')
-        second_row.get_by_role('button', name='Runs').click()
+        second_row.get_by_role('button', name='Activity').click()
         second_history = page.get_by_role('region', name='Workflow runs · Second workflow')
         expect(second_history).to_contain_text('second-result: succeeded')
         pending_runs[0].fulfill(json={'status': 'succeeded'})
@@ -3640,7 +3671,7 @@ def verify_workflow_drafts(page, url):
         expect(second_history).to_contain_text('second-result: succeeded')
         expect(run_btn).to_be_enabled()
         print('PASS: Workflow runs keep newer input, prevent duplicate requests and preserve the selected history')
-        first_row.get_by_role('button', name='Runs').click()
+        first_row.get_by_role('button', name='Activity').click()
         first_history = page.get_by_role('region', name='Workflow runs · First workflow')
         replay = first_history.get_by_role('button', name='Replay')
         with page.expect_request('**/workflows/wf-one/runs/wfr-one/replay'):
@@ -3652,7 +3683,7 @@ def verify_workflow_drafts(page, url):
         expect(replay).to_be_enabled()
         with page.expect_request('**/workflows/wf-one/runs/wfr-one/replay'):
             replay.click()
-        second_row.get_by_role('button', name='Runs').click()
+        second_row.get_by_role('button', name='Activity').click()
         expect(second_history).to_contain_text('second-result: succeeded')
         pending_replays[1].fulfill(json={'status': 'succeeded'})
         expect(row_status).to_have_text('Replay succeeded.')
@@ -3727,7 +3758,7 @@ def verify_workflow_task_controls(page, url):
           await renderWorkflowsTab(document.getElementById('workflowTest'));
         }''')
         first_row = page.get_by_role('group', name='First workflow')
-        first_row.get_by_role('button', name='Runs').click()
+        first_row.get_by_role('button', name='Activity').click()
         history = page.get_by_role('region', name='Workflow runs · First workflow')
         expect(history).to_contain_text('1 completed · 0 failed · 0 skipped · 1 pending')
         expect(history).to_contain_text('Blocked on gate: Approve?')
@@ -3818,7 +3849,7 @@ def verify_design_draft_ownership(page, url):
         expect(design).to_have_attribute('data-workspace-draft', 'true')
         # REF-9 (D-REF-20): the design-discard confirm is the styled
         # overlay now — Cancel keeps the draft.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         design.get_by_role('button', name='New', exact=True).click()
         expect(overlay).to_be_visible()
         overlay.get_by_role('button', name='Cancel').click()
@@ -4218,6 +4249,7 @@ def verify_engineering_drafts(page, url):
         expect(second.get_by_role('textbox', name='Stage artifact')).to_have_value('Keep the second design draft')
         expect(body.locator('#engList')).to_have_attribute('data-workspace-draft', 'true')
 
+        body.locator('[data-eng-create] summary').click()
         title = body.get_by_role('textbox', name='Pipeline title')
         title.fill('A third pipeline')
         with page.expect_request(lambda req: req.url.endswith('/engineering') and req.method == 'POST'):
@@ -4259,11 +4291,12 @@ def verify_diagram_drafts(page, url):
         expect(source).to_have_attribute('data-workspace-draft', 'true')
         # REF-9 (D-REF-20): the diagram-replace confirm is the styled
         # overlay now — Cancel keeps the draft source.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         body.get_by_role('button', name='Fixture diagram').click()
         expect(overlay).to_be_visible()
         overlay.get_by_role('button', name='Cancel').click()
         expect(source).to_have_value('flowchart TD\n  Draft --> Preview')
+        body.get_by_text('Brand style', exact=True).click()  # P8: brand controls are a disclosure
         body.get_by_role('combobox', name='Brand').select_option('blue')
         with page.expect_request('**/diagrams/brands/apply'):
             body.get_by_role('button', name='Apply brand').click()
@@ -4303,7 +4336,7 @@ def verify_diagram_drafts(page, url):
         expect(text_view).to_contain_text('From Application (App) to User: Response, reply')
         expect(text_view).not_to_contain_text('Approve?')
         print('PASS: The Diagrams workspace lists sequence participants and messages, and the text view follows the edited source')
-        body.get_by_text('Advanced: brand style').click()
+        # Brand disclosure already open from the apply-brand step above.
         brand = body.get_by_role('textbox', name='Brand name')
         brand.fill('First brand')
         with page.expect_request(lambda req: req.url.endswith('/diagrams/brands') and req.method == 'POST'):
@@ -4339,7 +4372,7 @@ def verify_image_operation_draft(page, url):
           await renderImageTab(document.getElementById('imageTest'));
         }''')
         body = page.locator('#imageTest')
-        body.get_by_text('Advanced: edit an image').click()
+        body.get_by_text('Edit a photo — rotate, flip, resize (works without AI)').click()
         body.get_by_label('Source image').set_input_files({'name': 'fixture.png', 'mimeType': 'image/png', 'buffer': b'fixture'})
         prompt = body.get_by_role('textbox', name='Image operation prompt')
         prompt.fill('Describe the colors')
@@ -4389,7 +4422,7 @@ def verify_media_job_draft(page, url):
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         create.click()
-        expect(body.get_by_role('status')).to_have_text('Enter text or a prompt.')
+        expect(body.locator('#mjCreateStatus')).to_have_text('Enter text or a prompt.')
         assert requests == []
         input_field.fill('First media script')
         with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/media-jobs')):
@@ -4398,13 +4431,8 @@ def verify_media_job_draft(page, url):
         expect(body).to_have_attribute('data-workspace-pending-action', '')
         input_field.fill('Keep my second media script')
         requests[0].fulfill(json={'id': 'media-one', 'status': 'pending'})
-        # REF-15: REF-9 (D-REF-17) switches to the Track tab when a job
-        # is created ("a created job opens on the Track tab so the user
-        # watches it where it lives") — the Create form's button is on
-        # the Create sub-tab now, and this assertion failed identically
-        # at base cc3bfb17. Go back to Create; the draft and the
-        # re-enabled button are what this check asserts.
-        body.get_by_role('tab', name='Create').click()
+        # P7-UI-2: no inner Create/Track tabs — prompt-first composer
+        # with gallery below; draft + re-enabled button asserted here.
         expect(create).to_be_enabled()
         expect(input_field).to_have_value('Keep my second media script')
         expect(body).to_have_attribute('data-workspace-draft', 'true')
@@ -4915,6 +4943,9 @@ def verify_diagnostics_preview(page, url):
           {state: 'online', label: 'private-provider-account'},
           {state: 'local', label: 'local-machine-name'}, {state: 'offline'},
         ]));
+        if (path.endsWith('/system/doctor')) return Promise.resolve(Response.json({
+          checks: [{name: 'Engines', status: 'ok', detail: 'private-doctor-detail'}],
+        }));
         return realFetch(url, options);
       };
       const {renderDoctor} = await import('/js/features/home/home.js');
@@ -4936,6 +4967,7 @@ def verify_diagnostics_preview(page, url):
         assert not any(value in preview for value in (
             'person@example.test', 'private-provider-account', 'private-db.sqlite',
             'local-machine-name', 'https://host.invalid', 'private-endpoint',
+            'private-doctor-detail',
         ))
         assert page.evaluate('copiedDiagnostic') is None
         assert dialog.evaluate('(node) => node.scrollWidth <= node.clientWidth + 1')
@@ -4946,7 +4978,8 @@ def verify_diagnostics_preview(page, url):
             dialog.get_by_role('button', name='Download JSON').press('Enter')
         assert event.value.suggested_filename == 'sangam-diagnostics.json'
         assert event.value.path().read_text(encoding='utf-8') == preview
-        assert page.evaluate('doctorRequests') == ['/api/health', '/api/providers']
+        doctor_requests = page.evaluate('doctorRequests')
+        assert doctor_requests == ['/api/health', '/api/providers', '/api/system/doctor'], doctor_requests
         page.keyboard.press('Escape')
         expect(review).to_be_focused()
     finally:
@@ -5126,7 +5159,7 @@ def verify_live_activity(page, url):
             window.activityJobs = await import('/js/core/jobs.js');
             const original = window.setInterval;
             const originalClear = window.clearInterval;
-            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.setInterval = (callback, delay) => { if (delay === 5000) window.activityTick = callback; return 12345678; };
             window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
             try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
             finally { window.setInterval = original; }
@@ -5146,7 +5179,7 @@ def verify_live_activity(page, url):
         expect(live).not_to_contain_text('app.example.com')
         # REF-9 (D-REF-17): Runs links to the Workflows tab instead
         # of mirroring its runs list.
-        expect(page.get_by_role('button', name='See workflow runs in Workflows')).to_be_visible()
+        expect(page.get_by_role('button', name='See workflow runs', exact=True)).to_be_visible()
         page.evaluate('''() => {
             window.localActivity = activityJobs.startJob({kind:'research', title:'Local review'});
             activityJobs.updateJob(localActivity, {status:'needs-you', progress:0.5});
@@ -5180,7 +5213,7 @@ def verify_live_activity(page, url):
         # is gone — focus moves to the stable Refresh control.
         cancel = live.get_by_role('button', name='Cancel browser run Security browser run')
         expect(cancel).to_be_visible()
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/cancel')):
             cancel.click()
             expect(overlay).to_be_visible()
@@ -5211,7 +5244,10 @@ def verify_live_activity(page, url):
         expect(history).not_to_contain_text('fixture-hidden-input')
         history.get_by_role('button', name='Next runs').press('Enter')
         retry = history.get_by_role('button', name='Retry run history')
-        expect(history.get_by_role('status')).to_contain_text('Showing the previous results.')
+        # Scope to the history status: P3-65's quality score renders a
+        # second role=status inside the Run history region, so the bare
+        # get_by_role('status') is a strict-mode violation while it loads.
+        expect(history.locator('[data-history-status]')).to_contain_text('Showing the previous results.')
         expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
         expect(history.get_by_text('Reviewed <draft> · done', exact=True)).to_be_visible()
         expect(retry).to_be_focused()
@@ -5224,7 +5260,7 @@ def verify_live_activity(page, url):
         query = page.get_by_role('searchbox', name='Search run title')
         query.fill('missing')
         query.press('Enter')
-        expect(history.get_by_role('status')).to_contain_text('Showing the previous results.')
+        expect(history.locator('[data-history-status]')).to_contain_text('Showing the previous results.')
         expect(history.get_by_text('Completed Review', exact=True)).to_be_visible()
         expect(history.get_by_role('navigation', name='Run history pages')).to_be_hidden()
         expect(query).to_have_value('missing')
@@ -5321,7 +5357,7 @@ def verify_browser_br2_controls(page, url):
             window.activityJobs = await import('/js/core/jobs.js');
             const original = window.setInterval;
             const originalClear = window.clearInterval;
-            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.setInterval = (callback, delay) => { if (delay === 5000) window.activityTick = callback; return 12345678; };
             window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
             try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
             finally { window.setInterval = original; }
@@ -5389,7 +5425,7 @@ def verify_browser_br2_controls(page, url):
         # REF-9 (D-REF-20): the Abandon confirm is the styled overlay
         # now — confirming posts the abandon request.
         abandon = live.get_by_role('button', name='Abandon paused browser run Security browser run')
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
             abandon.click()
             expect(overlay).to_be_visible()
@@ -5526,7 +5562,7 @@ def verify_runs_live_announcements(page, url):
             window.activityJobs = await import('/js/core/jobs.js');
             const original = window.setInterval;
             const originalClear = window.clearInterval;
-            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.setInterval = (callback, delay) => { if (delay === 5000) window.activityTick = callback; return 12345678; };
             window.clearInterval = (id) => id === 12345678 ? (window.activityCleared = true) : originalClear(id);
             try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
             finally { window.setInterval = original; }
@@ -5605,7 +5641,7 @@ def verify_service_settings_actions(page, url):
         const {renderConnectorsSection, renderGatewaySection} = await import('/js/features/settings/sections.js');
         window.serviceCalls = [];
         window.fetch = (url, options = {}) => new Promise(resolve => serviceCalls.push({
-            path:new URL(url).pathname, method:options.method || 'GET',
+            path:new URL(url, window.location.href).pathname, method:options.method || 'GET',
             body:options.body && JSON.parse(options.body), resolve,
         }));
         window.finishService = (path, method, data, status=200) => serviceCalls
@@ -5691,7 +5727,7 @@ def verify_devices_drafts(page, url):
         const response = (data, status = 200) => new Response(JSON.stringify(data), {status});
         window.deviceWrites = [];
         window.fetch = (url, options = {}) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (options.method === 'POST' || options.method === 'DELETE') {
                 return new Promise(resolve => deviceWrites.push({
                     path, body: options.body && JSON.parse(options.body),
@@ -5725,11 +5761,11 @@ def verify_devices_drafts(page, url):
     page.wait_for_function('deviceWrites.length === 1')
     assert page.evaluate('deviceWrites[0].body') == {'device_name': 'Draft phone'}
     expect(start).to_be_disabled()
-    expect(section.get_by_role('button', name='Revoke', exact=True)).to_be_disabled()
+    expect(section.get_by_role('button', name='Revoke device Existing phone', exact=True)).to_be_disabled()
     prompts = []
     # REF-9 (D-REF-20): workspace closes confirm through the styled
     # overlay, not a native dialog.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
 
     def cancel_close():
         expect(overlay).to_be_visible()
@@ -5759,13 +5795,13 @@ def verify_devices_drafts(page, url):
     expect(name).to_have_value('Newer phone draft')
     # SG-0384 (D-SN-2): single-device revoke now confirms in-app, like
     # revoke-all below — Escape sends nothing, confirming sends DELETE.
-    section.get_by_role('button', name='Revoke', exact=True).click()
+    section.get_by_role('button', name='Revoke device Existing phone', exact=True).click()
     single_confirm = page.get_by_role('dialog', name='Revoke this device?')
     expect(single_confirm.get_by_role('button', name='Cancel')).to_be_focused()
     page.keyboard.press('Escape')
     expect(single_confirm).to_have_count(0)
     assert page.evaluate('deviceWrites.length') == 2
-    section.get_by_role('button', name='Revoke', exact=True).click()
+    section.get_by_role('button', name='Revoke device Existing phone', exact=True).click()
     single_confirm.get_by_role('button', name='Revoke', exact=True).click()
     page.wait_for_function('deviceWrites.length === 3')
     general.click()
@@ -5871,7 +5907,7 @@ def verify_destructive_confirmations_sn(page, url):
             await renderDevicesSection(document.getElementById('sn-devices'));
         }''')
         section = page.locator('[data-devices-section]')
-        revoke = section.get_by_role('button', name='Revoke', exact=True)
+        revoke = section.get_by_role('button', name='Revoke device Existing phone', exact=True)
         expect(revoke).to_be_visible()
         revoke.click()
         confirm = page.get_by_role('dialog', name='Revoke this device?')
@@ -5896,7 +5932,7 @@ def verify_destructive_confirmations_sn(page, url):
         keys = page.locator('#sn-keys')
         remove_key = keys.get_by_role('button', name='Remove key')
         expect(remove_key).to_be_visible()
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def dismiss_overlay(expected):
             expect(overlay).to_be_visible()
@@ -5950,7 +5986,7 @@ def verify_model_fit_recovery(page, url):
         const {renderModelFitSection} = await import('/js/features/create/fit.js');
         window.modelCalls = [];
         window.fetch = (url, options = {}) => new Promise(resolve => modelCalls.push({
-            path:new URL(url).pathname, method:options.method || 'GET',
+            path:new URL(url, window.location.href).pathname, method:options.method || 'GET',
             body:options.body && JSON.parse(options.body), resolve,
         }));
         window.finishModel = (index, data, status=200) => modelCalls[index]
@@ -5960,25 +5996,30 @@ def verify_model_fit_recovery(page, url):
     fit = page.locator('.fit-section')
     page.evaluate("finishModel(0, {detail:'Fixture unavailable'}, 503)")
     fit.get_by_role('button', name='Retry hardware check').press('Enter')
-    page.evaluate("finishModel(1, {cpu_count:4,cpu_model:'Fixture CPU',ram_gb:8})")
+    # P3-35 + P7-16: render auto-loads cookbook (1), local files (2)
+    # and llama.cpp status (3), so the hardware retry is index 4.
+    page.evaluate("finishModel(1, {recommendations:[]})")
+    page.evaluate("finishModel(2, {files:[]})")
+    page.evaluate("finishModel(3, {available:false,binary_reason:'fixture'})")
+    page.evaluate("finishModel(4, {cpu_count:4,cpu_model:'Fixture CPU',ram_gb:8})")
     expect(fit.locator('[data-fit-hardware]')).to_contain_text('RAM 8 GB · VRAM unknown')
     expect(fit.get_by_role('combobox', name='Use case')).to_be_focused()
     recommend = fit.get_by_role('button', name='Recommend models')
     recommend.press('Enter')
     fit.get_by_role('combobox', name='Use case').select_option('code')
     recommend.press('Enter')
-    assert page.evaluate('modelCalls[3].body.use_case') == 'code'
-    page.evaluate("finishModel(3, {recommendations:[]})")
-    page.evaluate("finishModel(2, {recommendations:[{name:'Earlier recommendation'}]})")
+    assert page.evaluate('modelCalls[6].body.use_case') == 'code'
+    page.evaluate("finishModel(6, {recommendations:[]})")
+    page.evaluate("finishModel(5, {recommendations:[{name:'Earlier recommendation'}]})")
     expect(fit.locator('[data-fit-recommend-status]')).to_have_text('No models match those filters.')
     expect(fit).not_to_contain_text('Earlier recommendation')
     benchmark_model = fit.get_by_role('textbox', name='Benchmark model')
     benchmark_model.fill('ollama:fixture')
     benchmark_model.press('Enter')
     expect(fit).to_have_attribute('data-workspace-pending-action', '')
-    assert page.evaluate('modelCalls[4].body') == {'model_id': 'ollama:fixture', 'allow_remote': False}
+    assert page.evaluate('modelCalls[7].body') == {'model_id': 'ollama:fixture', 'allow_remote': False}
     benchmark_model.fill('ollama:next')
-    page.evaluate("""finishModel(4, {model_id:'ollama:fixture',ttft_s:0.1,tok_per_s:12,
+    page.evaluate("""finishModel(7, {model_id:'ollama:fixture',ttft_s:0.1,tok_per_s:12,
         tokens:4,token_source:'provider-usage'})""")
     expect(fit.locator('[data-fit-bench-out]')).to_contain_text('ollama:fixture · First text 0.1s')
     expect(benchmark_model).to_have_value('ollama:next')
@@ -5989,16 +6030,16 @@ def verify_model_fit_recovery(page, url):
     pull = fit.get_by_role('button', name='Pull model')
     pull.press('Enter')
     expect(pull).to_be_disabled()
-    assert page.evaluate('modelCalls[5].body.model') == 'fixture:latest'
-    page.evaluate("finishModel(5, {id:'fixture-id',status:'pulling'}, 202)")
-    page.wait_for_function('modelCalls.length === 7')
-    page.evaluate("finishModel(6, {detail:'Fixture status unavailable'}, 503)")
+    assert page.evaluate('modelCalls[8].body.model') == 'fixture:latest'
+    page.evaluate("finishModel(8, {id:'fixture-id',status:'pulling'}, 202)")
+    page.wait_for_function('modelCalls.length === 10')
+    page.evaluate("finishModel(9, {detail:'Fixture status unavailable'}, 503)")
     expect(fit).to_have_attribute('data-workspace-pending-action', '')
     expect(fit.get_by_role('button', name='Delete model')).to_be_disabled()
     retry = fit.get_by_role('button', name='Retry download status')
     retry.press('Enter')
-    assert page.evaluate('modelCalls[7].path.endsWith("/pulls/fixture-id")')
-    page.evaluate("finishModel(7, {status:'success'})")
+    assert page.evaluate('modelCalls[10].path.endsWith("/pulls/fixture-id")')
+    page.evaluate("finishModel(10, {status:'success'})")
     expect(pull).to_be_focused()
     expect(fit.locator('[data-fit-ollama-out]')).to_have_text('fixture:latest downloaded.')
     expect(fit).not_to_have_attribute('data-workspace-pending-action', '')
@@ -6006,25 +6047,31 @@ def verify_model_fit_recovery(page, url):
     delete = fit.get_by_role('button', name='Delete model')
     # REF-9 (D-REF-20): the model-delete confirm is the styled overlay
     # now — Cancel sends nothing, Delete sends the DELETE.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     delete.press('Enter')
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
-    assert page.evaluate('modelCalls.length') == 8
+    assert page.evaluate('modelCalls.length') == 11
     delete.press('Enter')
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Delete').click()
-    assert page.evaluate('modelCalls[8].method') == 'DELETE'
-    page.evaluate("finishModel(8, {deleted:true})")
+    assert page.evaluate('modelCalls[11].method') == 'DELETE'
+    page.evaluate("finishModel(11, {deleted:true})")
     expect(fit.locator('[data-fit-ollama-out]')).to_have_text('Deleted fixture:latest.')
     print('PASS: Model Fit tracks submitted benchmarks, retries the existing download and confirms removal')
 
 
 def verify_writing_preview_ordering(page, url):
     page.goto(url)
+    # Shell mirrors index.html (tab-strip/tab/tab-list): without the
+    # classes the tool tab stretches to its 180px max-width while its
+    # content ends ~125px, so a centre click lands in the close
+    # button's enlarged hit area (P9-UI floor) and opens the close
+    # dialog instead of switching tabs — a harness geometry artifact,
+    # not the real flex tab-list layout.
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
-        <div id="tabStrip" role="tablist"><div id="mainTab" role="tab" data-tab-id="main">Chat</div>
-        <div id="toolTabList"></div><button id="tabAdd">+</button></div><div id="chatView"></div>
+        <div id="tabStrip" class="tab-strip" role="tablist"><div id="mainTab" class="tab" role="tab" data-tab-id="main">Chat</div>
+        <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div><div id="chatView"></div>
         <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
         <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
     page.evaluate('''async () => {
@@ -6032,7 +6079,7 @@ def verify_writing_preview_ordering(page, url):
         const {renderQualityPreview} = await import('/js/features/settings/sections.js');
         window.checkCalls = [];
         window.fetch = (url, options) => new Promise(resolve => {
-            checkCalls.push({ path:new URL(url).pathname, body:JSON.parse(options.body), signal:options.signal, resolve });
+            checkCalls.push({ path:new URL(url, window.location.href).pathname, body:JSON.parse(options.body), signal:options.signal, resolve });
         });
         window.finishCheck = (index, data, status=200) => checkCalls[index]
             .resolve(new Response(JSON.stringify(data), {status}));
@@ -6082,7 +6129,7 @@ def verify_writing_preview_ordering(page, url):
 
     # REF-9 (D-REF-20): the workspace-close confirm is the styled
     # overlay now — Cancel keeps the draft.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     page.locator('#toolViewClose').press('Enter')
     expect(overlay).to_be_visible()
     dialogs.append(overlay.inner_text())
@@ -6106,6 +6153,12 @@ def verify_privacy_overview(page, url):
         '/api/settings/providers': [
             {'label': 'Fixture Provider', 'linked': True, 'masked_key': 'fixture-masked-key-marker'},
         ],
+        '/api/ledgers/egress/catalogue': {'network_uses': [
+            {'label': 'Fixture chat', 'when': 'On send', 'what_leaves': 'prompt',
+             'destination': 'Fixture provider', 'locality': 'remote', 'control': 'provider choice'}]},
+        '/api/ledgers/egress/summary': {'events': 0, 'leaving_machine_events': 0, 'bytes_approx_total': 0},
+        '/api/ledgers/egress/events?limit=10': {'events': []},
+        '/api/ledgers/abstention/calibration': {'measured': False, 'note': 'No verdicts yet.', 'overall': {}},
         '/api/privacy/archive-review': {'conversations': [
             {'id': '000000004242', 'title': 'Archived <review>', 'project_name': 'Fixture Project',
              'archived_at': '2026-10-01T00:00:00+00:00', 'review_at': '2026-11-01T00:00:00+00:00'},
@@ -6157,15 +6210,28 @@ def verify_privacy_overview(page, url):
         page.get_by_role('button', name='Refresh overview').click()
         expect(page.locator('[data-privacy-memories]')).to_contain_text('3 saved memories on this installation')
         assert requests.count('/api/memory/stats') == 2
-        for label, prefix in [('Chat', 'chat'), ('Documents', 'document')]:
-            checkbox = page.get_by_role('checkbox', name=f'Recover {label} drafts on reload')
-            key_count = '''(prefix) => Object.keys(sessionStorage).filter(key =>
-                key.startsWith(`sangam:${prefix}-drafts:`) && key.endsWith(':privacy-fixture')).length'''
-            checkbox.check()
-            expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
-            assert page.evaluate(key_count, prefix) == 1
-            checkbox.uncheck()
-            assert page.evaluate(key_count, prefix) == 0
+        # P4-G6: Chat recovery is default-on in localStorage (the
+        # :preference key survives opt-out); Documents stays opt-in
+        # sessionStorage. Toggle each from its real initial state.
+        chat_box = page.get_by_role('checkbox', name='Recover Chat drafts on reload')
+        chat_keys = '''() => Object.keys(localStorage).filter(key =>
+            key.startsWith('sangam:chat-drafts:') && key.endsWith(':privacy-fixture')).length'''
+        expect(chat_box).to_be_checked()
+        assert page.evaluate(chat_keys) == 1
+        chat_box.uncheck()
+        expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
+        assert page.evaluate(chat_keys) == 0
+        chat_box.check()
+        expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
+        assert page.evaluate(chat_keys) == 1
+        doc_box = page.get_by_role('checkbox', name='Recover Documents drafts on reload')
+        doc_keys = '''() => Object.keys(sessionStorage).filter(key =>
+            key.startsWith('sangam:document-drafts:') && key.endsWith(':privacy-fixture')).length'''
+        doc_box.check()
+        expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
+        assert page.evaluate(doc_keys) == 1
+        doc_box.uncheck()
+        assert page.evaluate(doc_keys) == 0
         print('PASS: Privacy & Data recovers partial failures and controls account-scoped browser draft storage')
     finally:
         page.unroute(pattern, serve_privacy)
@@ -6181,7 +6247,7 @@ def verify_settings_memory_browser(page, url):
         window.memorySearches = [];
         window.memoryActions = {};
         window.fetch = (url, options = {}) => {
-            const {pathname, searchParams} = new URL(url);
+            const {pathname, searchParams} = new URL(url, window.location.href);
             if (options.method === 'DELETE' || options.method === 'POST') {
                 return new Promise(resolve => { memoryActions[options.method] = resolve; });
             }
@@ -6221,8 +6287,10 @@ def verify_settings_memory_browser(page, url):
     assert page.evaluate('memorySearches[3].query') == 'retry me'
     page.evaluate("memorySearches[3].finish('Recovered search')")
     expect(host.get_by_text('Recovered search')).to_be_visible()
-    forget = host.get_by_role('button', name='Forget this memory')
+    forget = host.get_by_role('button', name='Forget memory: Recovered search')
     forget.click()
+    # P19-UI12: forgetting asks first; confirm, then the write is tracked.
+    page.locator('.confirm-dialog').get_by_role('button', name='Forget', exact=True).click()
     expect(forget).to_be_disabled()
     tidy = host.get_by_role('button', name='Tidy up')
     tidy.click()
@@ -6281,7 +6349,7 @@ def verify_chat_message_actions(page, url):
     expect(alpha).to_contain_text('Revised alpha prompt')
     expect(beta).to_contain_text('beta prompt')
     expect(beta).to_contain_text('beta answer')
-    beta.locator('.regenerate-btn').click()
+    beta.locator('[data-test-id="regenerate-btn"]').click()
     assert page.evaluate('calls') == [
         ['alpha', 'edit', 'Revised alpha prompt'], ['beta', 'regenerate', 'beta answer'],
     ]
@@ -6351,11 +6419,11 @@ def verify_chat_feedback_matrix(page, url):
             ['a1b2c3d4e5f6', 'b2c3d4e5f6a7', 'c3d4e5f6a7b8', 'd4e5f6a7b8c9', 'e5f6a7b8c9d0', 'f6a7b8c9d0e1']):
         msg = msgs.nth(index)
         expect(msg.locator('.msg-actions')).to_have_count(1)
-        msg.locator('.msg-more-btn').click()
-        menu = msg.locator('.msg-more-menu')
+        msg.locator('[data-test-id="msg-more-btn"]').click()
+        menu = msg.locator('[data-test-id="msg-more-menu"]')
         expect(menu).to_be_visible()
-        up = menu.locator('.feedback-btn[data-value="up"]')
-        down = menu.locator('.feedback-btn[data-value="down"]')
+        up = menu.locator('[data-test-id="feedback-btn"][data-value="up"]')
+        down = menu.locator('[data-test-id="feedback-btn"][data-value="down"]')
         # (CSS locators, not get_by_role: the menu hides again once
         # the button is clicked, and a hidden button leaves the
         # accessibility tree, so the post-click class assertions
@@ -6376,7 +6444,7 @@ def verify_chat_feedback_matrix(page, url):
         expect(up).to_have_attribute('aria-pressed', 'true')
         expect(page.locator('#toastContainer')).to_contain_text('Thanks!')
         # Toggle-off: re-clicking the active thumb clears it.
-        msg.locator('.msg-more-btn').click()
+        msg.locator('[data-test-id="msg-more-btn"]').click()
         expect(menu).to_be_visible()
         before = len(feedback_calls)
         up.click()
@@ -6392,15 +6460,15 @@ def verify_chat_feedback_matrix(page, url):
     # the live tail) renders no feedback buttons at all, but keeps
     # Continue reply for recovery.
     interrupted = msgs.nth(7)
-    expect(interrupted.locator('.feedback-btn')).to_have_count(0)
-    expect(interrupted.locator('.continue-reply-btn')).to_be_visible()
-    expect(interrupted.locator('.msg-stopped')).to_contain_text('Stopped')
+    expect(interrupted.locator('[data-test-id="feedback-btn"]')).to_have_count(0)
+    expect(interrupted.locator('[data-test-id="continue-reply-btn"]')).to_be_visible()
+    expect(interrupted.locator('[data-test-id="msg-stopped"]')).to_contain_text('Stopped')
     print('PASS: interrupted reply without an id renders no feedback buttons')
     # A message rendered with saved feedback shows the active thumb
     # on load, without any click.
     liked = msgs.nth(6)
-    liked.locator('.msg-more-btn').click()
-    liked_up = liked.locator('.msg-more-menu .feedback-btn[data-value="up"]')
+    liked.locator('[data-test-id="msg-more-btn"]').click()
+    liked_up = liked.locator('[data-test-id="msg-more-menu"] [data-test-id="feedback-btn"][data-value="up"]')
     expect(liked_up).to_have_class(re.compile('feedback-active'))
     expect(liked_up).to_have_attribute('aria-pressed', 'true')
     print('PASS: saved feedback renders active on load; feedback matrix covers plain, artifact, code, research, tool-call and media replies')
@@ -6435,7 +6503,7 @@ def verify_chat_agent_stream(page, url):
         return {requests, results};
     }''')
     assert result == {'requests': ['alpha', 'beta'], 'results': ['alpha', '']}, result
-    expect(page.locator('#alpha .assistant-response')).to_have_text('alpha')
+    expect(page.locator('#alpha [data-test-id="assistant-response"]')).to_have_text('alpha')
     expect(page.locator('#beta')).to_contain_text('The Agent stream ended before completion.')
     print('PASS: Chat Agent sends its owning model and commits only a complete stream')
 
@@ -6493,7 +6561,7 @@ def verify_chat_clarification_retention(page, url):
         ];
         const frames = events.map(event => 'event: response_event\ndata: ' +
             JSON.stringify({...event, message_id:'000000000002'}) + '\n\n').join('');
-        window.fetch = async (url) => new Response(new URL(url).pathname.endsWith('/chat/stream')
+        window.fetch = async (url) => new Response(new URL(url, window.location.href).pathname.endsWith('/chat/stream')
             ? 'event: chat_id\ndata: 000000000001\n\n' + frames + 'data: [DONE]\n\n'
             : '[]');
         await workspace.runGeneration({content:'explain it', fileIds:[], regenerate:false});
@@ -6542,7 +6610,7 @@ def verify_streaming_code_view(page, url):
             controller.enqueue(encoder.encode('data: [DONE]\n\n'));
             controller.close();
         };
-        window.fetch = async url => new URL(url).pathname.endsWith('/chat/stream')
+        window.fetch = async url => new URL(url, window.location.href).pathname.endsWith('/chat/stream')
             ? new Response(new ReadableStream({start(stream) {
                 controller = stream;
                 codeFrame('message_start');
@@ -6553,7 +6621,7 @@ def verify_streaming_code_view(page, url):
             : new Response('[]');
         window.codeJob = workspace.runGeneration({content:'Show two code samples.', fileIds:[], regenerate:false});
     }''')
-    live = page.locator('#owner .assistant-response pre[data-stream-code]')
+    live = page.locator('#owner [data-test-id="assistant-response"] pre[data-stream-code]')
     expect(live).to_have_count(2)
     block = live.last
     expect(block).to_contain_text('$literal$')
@@ -6582,7 +6650,7 @@ def verify_streaming_code_view(page, url):
         endCodeReply();
         await codeJob;
     }''')
-    final_block = page.locator('#owner .assistant-response .code-block pre').last
+    final_block = page.locator('#owner [data-test-id="assistant-response"] .code-block pre').last
     expect(final_block).to_be_focused()
     assert final_block.evaluate('node => node.scrollLeft') == offset
     expect(final_block.locator('code')).to_contain_text('$literal$";')
@@ -6632,7 +6700,7 @@ def verify_streaming_evidence_view(page, url):
         };
         window.updateCitation = () => evidenceFrame('citation', {content:'Updated source excerpt',
             metadata:{citation:{index:1,title:'Sample source',url:'https://example.com/reference'}}});
-        window.fetch = async url => new URL(url).pathname.endsWith('/chat/stream')
+        window.fetch = async url => new URL(url, window.location.href).pathname.endsWith('/chat/stream')
             ? new Response(new ReadableStream({start(stream) {
                 controller = stream;
                 evidenceFrame('message_start');
@@ -6659,7 +6727,7 @@ def verify_streaming_evidence_view(page, url):
     second_tool = page.locator('.tool-call').filter(has_text='Check values')
     expect(first_tool.get_by_role('region', name='Tool input')).to_have_text('{ "month": "February" }')
     expect(second_tool.get_by_role('region', name='Tool input')).to_have_text('{"month":"March"}')
-    expect(first_tool.get_by_role('status')).to_have_text('Running…')
+    expect(first_tool.get_by_role('status')).to_have_text(re.compile(r'Running…( \d+s)?'))  # P10-AGENT elapsed progress
     first_tool.locator('summary').press('Enter')
     page.evaluate('completeTools()')
     expect(first_tool.get_by_role('status')).to_have_text('Completed')
@@ -6787,20 +6855,20 @@ def verify_reasoning_rewrite_finalisation(page, url):
     equation = reasoning.get_by_role('region', name=re.compile(r'Scrollable inline equation'))
     expect(equation).to_be_visible()
     assert equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
-    expect(page.locator('.msg.assistant .msg-body > article.assistant-response')).to_have_text('The trend is upward.')
+    expect(page.locator('[data-test-id="msg-assistant"] .msg-body > article[data-test-id="assistant-response"]')).to_have_text('The trend is upward.')
     print('PASS: streamed reasoning keeps its content, disclosure state and focus through final rendering, with its table and equation finalised')
     # Natural rewrite: the rewritten text gets the same final pass, and the
     # original reply stays untouched.
-    page.locator('.msg.assistant').get_by_role('button', name='More message actions').press('Enter')
-    page.locator('.msg.assistant').get_by_role('button', name='Rewrite this message in plainer, more natural phrasing').click()
+    page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='More message actions').press('Enter')
+    page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='Rewrite this message in plainer, more natural phrasing').click()
     panel = page.locator('.msg-quality-panel')
-    expect(panel.locator('.assistant-response')).to_contain_text('Plain version.')
+    expect(panel.locator('[data-test-id="assistant-response"]')).to_contain_text('Plain version.')
     expect(panel.get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
     rewrite_equation = panel.get_by_role('region', name=re.compile(r'Scrollable inline equation'))
     expect(rewrite_equation).to_be_visible()
     assert rewrite_equation.evaluate('(node) => node.scrollWidth > node.clientWidth')
     expect(panel.get_by_role('button', name='Copy rewrite')).to_be_visible()
-    expect(page.locator('.msg.assistant .msg-body > article.assistant-response')).to_have_text('The trend is upward.')
+    expect(page.locator('[data-test-id="msg-assistant"] .msg-body > article[data-test-id="assistant-response"]')).to_have_text('The trend is upward.')
     print('PASS: a Natural rewrite panel finalises its table and equation without changing the original reply')
 
 
@@ -6811,7 +6879,12 @@ def verify_compare_and_arena(page, url):
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
         window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
-            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            // Record the query string too: P3-35's blind-prefs fetch hits
+            // '/arena/leaderboard?blind=true', the same pathname as the
+            // leaderboard fetch. Without the query, finishCompare('/arena/
+            // leaderboard', ..., 503) resolves the blind-prefs call instead
+            // of the leaderboard call and the Retry button never appears.
+            compareCalls.push({path:new URL(url, window.location.href).pathname + new URL(url, window.location.href).search, body:options.body && JSON.parse(options.body), resolve});
             options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
         });
         window.finishCompare = (path, data, status=200, headers={}) => compareCalls
@@ -6928,7 +7001,7 @@ def verify_compare_analysis(page, url):
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
         window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
-            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            compareCalls.push({path:new URL(url, window.location.href).pathname, body:options.body && JSON.parse(options.body), resolve});
             options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
         });
         window.finishCompare = (path, data, status=200, headers={}) => compareCalls
@@ -7006,7 +7079,7 @@ def verify_compare_reply_cap_disclosed(page, url):
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
         window.fetch = (url, options = {}) => new Promise((resolve, reject) => {
-            compareCalls.push({path:new URL(url).pathname, body:options.body && JSON.parse(options.body), resolve});
+            compareCalls.push({path:new URL(url, window.location.href).pathname, body:options.body && JSON.parse(options.body), resolve});
             options.signal?.addEventListener('abort', () => reject(options.signal.reason), {once:true});
         });
         window.finishCompare = (path, data, status=200, headers={}) => compareCalls
@@ -7042,7 +7115,7 @@ def verify_analytics_leaderboard(page, url):
     page.evaluate('''async () => {
         const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
         window.fetch = async url => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
             if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [
                 {model: 'Alpha', wins: 3, losses: 1, win_rate: 0.75},
@@ -7071,7 +7144,7 @@ def verify_analytics_activity_text_view(page, url):
         const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
         window.__activityDays = days;
         window.fetch = async url => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
             if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [], total_votes: 0}));
             return new Response(JSON.stringify({enabled: true, days: 14, total_events: 0, per_day: window.__activityDays,
@@ -7183,7 +7256,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         def route_research(route):
             request = route.request
-            if request.url.endswith('/jobs') and request.method == 'GET':
+            if request.url.split('?')[0].endswith('/jobs') and request.method == 'GET':
                 route.fulfill(json={'jobs': [{'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done'}]})
             elif request.url.endswith('/jobs/rj-report') and request.method == 'GET':
                 route.fulfill(json={'id': 'rj-report', 'question': 'Wide report fixture', 'status': 'done',
@@ -7230,7 +7303,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         page.evaluate('''async (days) => {
             const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
             window.fetch = async url => {
-                const path = new URL(url).pathname;
+                const path = new URL(url, window.location.href).pathname;
                 if (path.endsWith('/features')) return new Response(JSON.stringify({features: {analytics: true}}));
                 if (path.endsWith('/arena/leaderboard')) return new Response(JSON.stringify({leaderboard: [
                     {model: 'CloudModelWithAVeryLongProviderIdentifierWithoutSpaces', wins: 3, losses: 1, win_rate: 0.75},
@@ -7369,12 +7442,9 @@ def verify_zoom_beyond_chat_projects(page, url):
             const {renderMediaTab} = await import('/js/features/media/media.js');
             await renderMediaTab(document.getElementById('mediaTest'));
         }''')
-        expect(page.get_by_role('heading', name='Media jobs')).to_be_visible()
-        # REF-9 (D-REF-17): the empty list lives in the Track tab, and
-        # its empty state names the Create tab that fills it.
-        page.get_by_role('tab', name='Track').click()
-        expect(page.get_by_text('No media jobs yet — create one in the Create tab.')).to_be_visible()
-        page.get_by_role('tab', name='Create').click()
+        # P7-UI-2: prompt-first composer + Gallery below, no inner tabs.
+        expect(page.get_by_role('heading', name='Gallery')).to_be_visible()
+        expect(page.get_by_text('No media jobs yet. Your results will collect here.')).to_be_visible()
         media_create = page.get_by_role('button', name='Create job')
         expect(media_create).to_be_visible()
         assert_fits_right(media_create, 'Media Create job button')
@@ -7393,7 +7463,7 @@ def verify_zoom_beyond_chat_projects(page, url):
                 const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
                 await renderFilesWorkspace(document.getElementById('filesTest'));
             }''')
-            expect(page.get_by_role('heading', name='Files')).to_be_visible()
+            expect(page.get_by_role('combobox', name='File scope')).to_be_visible()
             expect(page.locator('[data-file-status]')).to_have_text('No uploaded files.')
             files_search = page.get_by_role('button', name='Search files')
             expect(files_search).to_be_visible()
@@ -7477,7 +7547,7 @@ def verify_rich_workspace_previews(page, url):
         page.evaluate('''async (content) => {
             const {renderDocumentsView} = await import('/js/features/create/hub.js');
             window.fetch = async (url) => {
-                const path = new URL(url).pathname;
+                const path = new URL(url, window.location.href).pathname;
                 const artifact = {id:'rich-doc',type:'doc',title:'Rich document',version:1,content};
                 return new Response(JSON.stringify(path.endsWith('/artifacts') ? {artifacts:[artifact]} : artifact));
             };
@@ -7505,7 +7575,7 @@ def verify_rich_workspace_previews(page, url):
             compare.hidden = false;
             const models = [{id:'fixture::first',name:'First'}, {id:'fixture::second',name:'Second'}];
             window.fetch = async url => {
-                const path = new URL(url).pathname;
+                const path = new URL(url, window.location.href).pathname;
                 if (path.endsWith('/models')) return new Response(JSON.stringify(models));
                 if (path.endsWith('/leaderboard')) return new Response(JSON.stringify({leaderboard:[],total_votes:0}));
                 const frames = models.flatMap(({id}) => [
@@ -7554,7 +7624,7 @@ def verify_study_and_team_rich_results(page, url):
             const {renderLearnTab} = await import('/js/features/learn/learn.js');
             const {renderTeamsTab} = await import('/js/features/teams/teams.js');
             window.fetch = async url => {
-                const path = new URL(url).pathname;
+                const path = new URL(url, window.location.href).pathname;
                 const json = data => new Response(JSON.stringify(data));
                 if (path.endsWith('/learn/lesson')) return json({topic:'Tables',
                     lesson:content + '\n\n## Check yourself\nWhy?\nANSWER:\n```js\nconst value = 1;\n```'});
@@ -7644,7 +7714,7 @@ def verify_chat_comparison_metadata(page, url):
         };
         let laterFileAttempts = 0;
         window.fetch = async url => {
-            const path = new URL(url);
+            const path = new URL(url, window.location.href);
             if (path.pathname.includes('/attachments/')) {
                 const first = path.pathname === '/api/chats/100000000011/messages/100000000010/attachments/100000000001';
                 if (!first && path.pathname !== '/api/chats/100000000012/messages/100000000020/attachments/100000000002')
@@ -7749,7 +7819,7 @@ def verify_chat_comparison_citation_excerpts(page, url):
                 ]}]},
         };
         window.fetch = async (requestUrl) => {
-            const path = new URL(requestUrl).pathname;
+            const path = new URL(requestUrl, window.location.href).pathname;
             const id = path.split('/').at(-1);
             return new Response(JSON.stringify(id === 'chats'
                 ? Object.entries(chats).map(([id, {title}]) => ({id, title})) : chats[id]));
@@ -8169,13 +8239,14 @@ def verify_chat_draft_storage(page, url):
         sessionStorage.setItem(draftKey + 'account-b', '{malformed');
         recovery.initDraftRecovery('account-b');
     }''')
-    assert page.evaluate('recovery.getDraftRecoveryPreference()') == {'available': True, 'enabled': False}
+    # P4-G6: default-on; the malformed legacy session snapshot is ignored.
+    assert page.evaluate('recovery.getDraftRecoveryPreference()') == {'available': True, 'enabled': True}
     assert page.evaluate("recovery.setDraftRecoveryEnabled(true)")
     assert page.evaluate("recovery.saveRecoverableDrafts(new Map([[null, 'Second account draft']]))")
     assert page.evaluate("""recovery.saveRecoverableDrafts(new Map([['000000000001', 'Private workspace text']]),
         {tabId:'chat-workspace-1', chatId:'000000000001'})""")
-    assert not page.evaluate("recovery.saveRecoverableDrafts(new Map([[null, 'x'.repeat(200001)]]))")
-    assert page.evaluate("JSON.parse(sessionStorage.getItem(draftKey + 'account-b')).drafts") == [
+    assert not page.evaluate("recovery.saveRecoverableDrafts(new Map([[null, 'x'.repeat(1000001)]]))")  # P4-G6 bound
+    assert page.evaluate("JSON.parse(localStorage.getItem(draftKey + 'account-b')).drafts") == [
         [None, 'Second account draft'],
     ]
     assert page.evaluate("recovery.readWorkspaceDrafts('chat-workspace-1', '000000000002')") == []
@@ -8194,7 +8265,7 @@ def verify_chat_draft_storage(page, url):
     page.evaluate("recovery.discardWorkspaceChatDrafts('chat-workspace-1')")
     assert page.evaluate("recovery.readWorkspaceDrafts('chat-workspace-1', '000000000001')") == []
     assert page.evaluate("recovery.setDraftRecoveryEnabled(false)")
-    assert page.evaluate("sessionStorage.getItem(draftKey + 'account-b')") is None
+    assert page.evaluate("localStorage.getItem(draftKey + 'account-b')") is None
     assert page.evaluate("JSON.parse(sessionStorage.getItem(draftKey + 'account-a')).drafts") == [[None, 'Private draft']]
     print('PASS: Chat draft storage isolates accounts and workspaces, bounds snapshots and handles malformed data')
 
@@ -8229,7 +8300,7 @@ def verify_chat_tool_selection(page, url):
             message.role === 'user' ? {role:message.role, content:message.content} : message));
         window.toolRequests = [];
         window.fetch = async (url, options) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (!path.endsWith('/chat/stream')) return new Response('{}');
             const request = JSON.parse(options.body);
             toolRequests.push(request);
@@ -8299,7 +8370,8 @@ def verify_chat_tool_selection(page, url):
     workspace.get_by_role('button', name='Send message').click()
     page.wait_for_function('toolRequests.length === 3')
     expect(workspace.get_by_role('button', name='Stop generating')).to_be_hidden()
-    expect(restrict).not_to_be_checked()
+    # P4-G6: the failed send restores the draft with its reply options.
+    expect(restrict).to_be_checked()
     page.evaluate('window.failToolRequest = false')
     workspace.get_by_role('button', name='Retry', exact=True).press('Enter')
     page.wait_for_function('toolRequests.length === 4')
@@ -8351,7 +8423,7 @@ def verify_running_workspace_close(page, url):
     close = page.locator('#toolViewClose')
     # REF-9 (D-REF-20): the running-workspace close confirm is the
     # styled overlay now — Cancel keeps the job running, Close stops it.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     close.click()
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
@@ -8420,7 +8492,7 @@ def verify_code_workspace_recovery(page, url):
         prompts = []
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay, not a native dialog.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def cancel_close():
             expect(overlay).to_be_visible()
@@ -8535,7 +8607,7 @@ def verify_devqa_draft_protection(page, url):
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay. closeTab is async now, so the evaluate must not await
         # it — the overlay answer comes from the test afterwards.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def cancel_close():
             expect(overlay).to_be_visible()
@@ -8653,7 +8725,7 @@ def verify_security_allowlist_draft(page, url):
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay. closeTab is async now, so the evaluate must not await
         # it — the overlay answer comes from the test afterwards.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def cancel_close():
             expect(overlay).to_be_visible()
@@ -8711,40 +8783,43 @@ def verify_media_job_close(page, url):
           window.$ = selector => document.querySelector(selector);
           window.tabs = await import('/js/features/tabs/tabs.js');
           tabs.initTabs();
+          const { renderCreateHub } = await import('/js/features/create/hub.js');
+          tabs.registerTabRenderer('create', renderCreateHub);
           tabs.openToolTab('create.media');
         }''')
-        body = page.locator('#tabbody-feat-create\\.media')
+        body = page.locator('#tabbody-tool-create')
+        section = page.locator('[data-media-host="single"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
             create.click()
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         # The job is still running server-side after the 202, so the
         # pending marker must survive the submit, not just the POST.
         page.wait_for_timeout(2500)
         assert poll_count[0] >= 1
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         prompts = []
         # REF-9 (D-REF-20): closing a workspace confirms through the
         # styled overlay, not a native dialog.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         page.locator('#toolViewClose').click()
         expect(overlay).to_be_visible()
         prompts.append(overlay.inner_text())
         overlay.get_by_role('button', name='Cancel').click()
         assert 'submitted server requests running' in prompts[0]
-        expect(page.locator('#tabbody-feat-create\\.media')).to_have_count(1)
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(page.locator('#tabbody-tool-create')).to_have_count(1)
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         poll_status[0] = 'succeeded'
         page.wait_for_function(
-            "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
         # No dialog is expected now: nothing is dirty or pending, so
         # do NOT pre-register a dialog handler here — a leftover
         # handler would accept the next check's dialog instead.
         page.locator('#toolViewClose').click()
-        expect(page.locator('#tabbody-feat-create\\.media')).to_have_count(0)
+        expect(page.locator('#tabbody-tool-create')).to_have_count(0)
         print('PASS: closing a Media tab warns while its job runs, keeps the tab on cancel, and closes once the job finishes')
     finally:
         page.unroute(route_pattern, route_media)
@@ -8778,31 +8853,31 @@ def verify_media_job_completion_announced(page, url):
           window.$ = selector => document.querySelector(selector);
           window.tabs = await import('/js/features/tabs/tabs.js');
           tabs.initTabs();
+          const { renderCreateHub } = await import('/js/features/create/hub.js');
+          tabs.registerTabRenderer('create', renderCreateHub);
           tabs.openToolTab('create.media');
         }''')
-        body = page.locator('#tabbody-feat-create\\.media')
+        body = page.locator('#tabbody-tool-create')
+        section = page.locator('[data-media-host="single"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
             create.click()
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         page.wait_for_timeout(2500)
         assert poll_count[0] >= 1
         poll_status[0] = 'succeeded'
         page.wait_for_function(
-            "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
-        # REF-15: REF-9 switches to the Track tab on create, so the
-        # Create panel's live region is hidden and get_by_role('status')
-        # finds nothing — this failed identically at base cc3bfb17.
-        # Go back to Create to read the announcement (same staleness as
-        # verify_media_job_draft).
-        body.get_by_role('tab', name='Create').click()
-        status = body.get_by_role('status')
+        # P7-UI-2: composer + gallery on one surface; status visible.
+        # Media history has its own status region, so scope to the
+        # create-status live region by id.
+        status = body.locator('#mjCreateStatus')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('succeeded')
-        toast = page.locator('#toastContainer .toast.success', has_text='succeeded')
+        toast = page.locator('#toastContainer [data-test-id="toast"].success', has_text='succeeded')
         expect(toast).to_have_count(1)
         expect(toast).to_contain_text('mj-one')
         expect(body.locator('#mjList')).to_contain_text('succeeded')
@@ -8840,33 +8915,33 @@ def verify_media_job_failure_announced(page, url):
           window.$ = selector => document.querySelector(selector);
           window.tabs = await import('/js/features/tabs/tabs.js');
           tabs.initTabs();
+          const { renderCreateHub } = await import('/js/features/create/hub.js');
+          tabs.registerTabRenderer('create', renderCreateHub);
           tabs.openToolTab('create.media');
         }''')
-        body = page.locator('#tabbody-feat-create\\.media')
+        body = page.locator('#tabbody-tool-create')
+        section = page.locator('[data-media-host="single"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
             create.click()
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         page.wait_for_timeout(2500)
         assert poll_count[0] >= 1
         poll_status[0] = 'failed'
         poll_error[0] = 'Fixture transcription failed'
         page.wait_for_function(
-            "() => !document.querySelector('#tabbody-feat-create\\\\.media')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
-        # REF-15: REF-9 switches to the Track tab on create, so the
-        # Create panel's live region is hidden — go back to Create to
-        # read the announcement (same staleness as
-        # verify_media_job_completion_announced; fails identically at
-        # base cc3bfb17).
-        body.get_by_role('tab', name='Create').click()
-        status = body.get_by_role('status')
+        # P7-UI-2: composer + gallery on one surface; status visible.
+        # Media history has its own status region, so scope to the
+        # create-status live region by id.
+        status = body.locator('#mjCreateStatus')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('failed')
         expect(status).to_contain_text('Fixture transcription failed')
-        toast = page.locator('#toastContainer .toast.error', has_text='failed')
+        toast = page.locator('#toastContainer [data-test-id="toast"].error', has_text='failed')
         expect(toast).to_have_count(1)
         expect(toast).to_contain_text('Fixture transcription failed')
         expect(body.locator('#mjList')).to_contain_text('Error: Fixture transcription failed')
@@ -8903,37 +8978,38 @@ def verify_media_job_awaiting_approval_announced(page, url):
           window.$ = selector => document.querySelector(selector);
           window.tabs = await import('/js/features/tabs/tabs.js');
           tabs.initTabs();
+          const { renderCreateHub } = await import('/js/features/create/hub.js');
+          tabs.registerTabRenderer('create', renderCreateHub);
           tabs.openToolTab('create.media');
         }''')
-        body = page.locator('#tabbody-feat-create\\.media')
+        body = page.locator('#tabbody-tool-create')
+        section = page.locator('[data-media-host="single"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
             create.click()
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         page.wait_for_timeout(2500)
         assert poll_count[0] >= 1
         poll_status[0] = 'awaiting_approval'
         page.wait_for_function(
-            "() => document.querySelector('#tabbody-feat-create\\\\.media #mjCreateStatus')?.textContent.includes('awaiting approval')",
+            "() => document.querySelector('[data-media-host=\"single\"] #mjCreateStatus')?.textContent.includes('awaiting approval')",
             timeout=15000)
-        # REF-15: REF-9 switches to the Track tab on create, so the
-        # Create panel's live region is hidden — go back to Create to
-        # read the announcement (same staleness as the completion and
-        # failure announcement checks; fails identically at base).
-        body.get_by_role('tab', name='Create').click()
-        status = body.get_by_role('status')
+        # P7-UI-2: composer + gallery on one surface; status visible.
+        # Media history has its own status region, so scope to the
+        # create-status live region by id.
+        status = body.locator('#mjCreateStatus')
         expect(status).to_contain_text('mj-one')
         expect(status).to_contain_text('awaiting approval')
         expect(body.locator('#mjList')).to_contain_text('awaiting_approval')
         # Still pending: the paused job needs the user, and polling continues.
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         count_before = poll_count[0]
         page.wait_for_timeout(2500)
         assert poll_count[0] > count_before
         # Announced exactly once despite the repeated polls.
-        expect(page.locator('#toastContainer .toast.info', has_text='awaiting approval')).to_have_count(1)
+        expect(page.locator('#toastContainer [data-test-id="toast"].info', has_text='awaiting approval')).to_have_count(1)
         print('PASS: a media job paused for approval announces once, re-renders the paused state, stays pending, and keeps polling')
     finally:
         page.unroute(route_pattern, route_media)
@@ -8958,10 +9034,7 @@ def verify_media_job_refresh_keeps_focus(page, url):
           await renderMediaTab(document.getElementById('mediaTest'));
         }''')
         body = page.locator('#mediaTest')
-        # REF-15: REF-9 split the Media tab into Create/Track sub-tabs
-        # — the job list (and its Refresh buttons) lives on Track, and
-        # the tab opens on Create. This failed identically at base.
-        body.get_by_role('tab', name='Track').click()
+        # P7-UI-2: job list is the Gallery below the composer.
         old_refresh = body.get_by_role('button', name='Refresh image job mj-old')
         expect(old_refresh).to_be_visible()
         old_refresh.focus()
@@ -9139,9 +9212,11 @@ def verify_workflow_run_close(page, url):
           window.$ = selector => document.querySelector(selector);
           window.tabs = await import('/js/features/tabs/tabs.js');
           tabs.initTabs();
+          const { renderWorkPage } = await import('/js/features/work/work.js');
+          tabs.registerTabRenderer('work', renderWorkPage);
           tabs.openToolTab('work.workflows');
         }''')
-        body = page.locator('#tabbody-feat-work\\.workflows')
+        body = page.locator('#tabbody-tool-work')
         first_row = body.get_by_role('group', name='First workflow')
         run_btn = first_row.get_by_role('button', name='Run', exact=True)
         run_input = first_row.get_by_role('textbox', name='Run input JSON')
@@ -9154,7 +9229,7 @@ def verify_workflow_run_close(page, url):
         prompts = []
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay, not a native dialog.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def cancel_close():
             expect(overlay).to_be_visible()
@@ -9164,7 +9239,7 @@ def verify_workflow_run_close(page, url):
         page.locator('#toolViewClose').click()
         cancel_close()
         assert 'submitted server requests running' in prompts[0]
-        expect(page.locator('#tabbody-feat-work\\.workflows')).to_have_count(1)
+        expect(page.locator('#tabbody-tool-work')).to_have_count(1)
         pending_runs[0].fulfill(json={'status': 'succeeded'})
         expect(list_root).not_to_have_attribute('data-workspace-pending-action', '')
         expect(run_btn).to_be_enabled()
@@ -9172,7 +9247,7 @@ def verify_workflow_run_close(page, url):
         # do NOT pre-register a dialog handler here — a leftover
         # handler would accept the next check's dialog instead.
         page.locator('#toolViewClose').click()
-        expect(page.locator('#tabbody-feat-work\\.workflows')).to_have_count(0)
+        expect(page.locator('#tabbody-tool-work')).to_have_count(0)
         print('PASS: closing a Workflows tab warns while a run is submitted, keeps the tab on cancel, and closes once the run finishes')
     finally:
         page.unroute(route_pattern, route_workflows)
@@ -9293,7 +9368,7 @@ def verify_nested_workspaces(page, url):
     expect(code.locator('[data-spec-output]')).to_contain_text('Generated task')
     # REF-9 (D-REF-20): replacing the coding task draft confirms
     # through the styled overlay — Cancel keeps it, Replace swaps it.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     code.locator('[data-spec-run]').click()
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
@@ -9325,7 +9400,7 @@ def verify_notebook_ownership(page, url):
         window.notebookWrites = [];
         const reply = data => new Response(JSON.stringify(data));
         window.fetch = (url, options = {}) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (options.method === 'POST') return new Promise(resolve => {
                 notebookWrites.push({path, payload: JSON.parse(options.body), finish: () => resolve(reply({})),
                     fail: () => resolve(new Response('{"detail":"Fixture write failed"}', {status:503}))});
@@ -9663,7 +9738,7 @@ def verify_knowledge_state(page, url):
                 return Promise.resolve(Response.json({notebooks:[{id:'study-notebook'}]}));
             }
             if (path.includes('/files?offset=') || path.includes('/files?cursor_created_at=')) {
-                const params = new URL(path).searchParams;
+                const params = new URL(path, window.location.href).searchParams;
                 const later = params.get('cursor_id') === 'document-0'
                     && params.get('cursor_created_at') === '2026-01-01T00:00:00';
                 if (later && window.failLaterExportPage) {
@@ -9703,7 +9778,7 @@ def verify_knowledge_state(page, url):
                 // empty job list so the mount renders instead of erroring.
                 (path.endsWith('/research/jobs') && options?.method === 'POST') || path.endsWith('/research/jobs/rj-fixture/run')) {
                 const payload = options?.body ? JSON.parse(options.body) : null;
-                return new Promise(resolve => knowledgeWrites.push({path:new URL(path).pathname, payload, resolve}));
+                return new Promise(resolve => knowledgeWrites.push({path:new URL(path, window.location.href).pathname, payload, resolve}));
             }
             if (path.endsWith('/research/jobs')) return Promise.resolve(Response.json({jobs: []}));
             if (path.includes('/api/')) return Promise.resolve(new Response('{}'));
@@ -9904,7 +9979,7 @@ def verify_knowledge_state(page, url):
     expect(editor).not_to_have_attribute('data-workspace-pending-action', '')
     # REF-9 (D-REF-20): switching records with unsaved memory edits
     # confirms through the styled overlay — Cancel keeps the draft.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     # REF-6: the first edit switched to the Tools tab; the rows live in Memories.
     a.locator('[data-knsection="memories"]').click()
     a.locator('.kn-mem[data-id="memory-b"]').get_by_role('button', name='Edit memory').click()
@@ -9955,13 +10030,14 @@ def verify_knowledge_state(page, url):
     # REF-6: ingestion lives in the Files tab, fact extraction in Tools.
     a.locator('[data-knsection="files"]').click()
     ingest = a.locator('#knIngestForm')
-    url_field = ingest.get_by_role('textbox', name='URL to ingest')
+    url_field = ingest.get_by_role('textbox', name='Web page address to add')
     url_field.fill('https://example.com/first')
     expect(ingest).to_have_attribute('data-workspace-draft', 'true')
     url_field.press('Enter')
     expect(ingest).to_have_attribute('data-workspace-pending-action', '')
     url_field.fill('https://example.com/latest')
-    a.locator('[data-knsection="tools"]').click()
+    a.locator('[data-kn-more]').click()
+    a.locator('[data-knsection="tools"]').click()  # P7-UI-2 grouped
     extract = a.locator('#memv2ExtractForm')
     text = extract.get_by_role('textbox', name='Text to extract facts from')
     text.fill('Fixture research text')
@@ -9971,7 +10047,7 @@ def verify_knowledge_state(page, url):
         {'url': 'https://example.com/first'}, {'text': 'Fixture research text'},
     ]
     page.evaluate("knowledgeWrites[0].resolve(new Response(JSON.stringify({filename:'First page',chunks_indexed:2})))")
-    expect(a.locator('#knIngestStatus')).to_have_text('Ingested First page (2 chunks).')
+    expect(a.locator('#knIngestStatus')).to_have_text('Added First page to your knowledge.')
     # REF-6: to_have_value needs the input visible — back to the Files tab.
     a.locator('[data-knsection="files"]').click()
     expect(url_field).to_have_value('https://example.com/latest')
@@ -9980,7 +10056,8 @@ def verify_knowledge_state(page, url):
     page.evaluate("knowledgeWrites[1].resolve(new Response(JSON.stringify({model_used:false,saved:0})))")
     expect(a.locator('#memv2ExtractResults')).to_contain_text('No model is configured')
     # REF-6: to_have_value needs the field visible — back to the Tools tab.
-    a.locator('[data-knsection="tools"]').click()
+    a.locator('[data-kn-more]').click()
+    a.locator('[data-knsection="tools"]').click()  # P7-UI-2 grouped
     expect(text).to_have_value('Fixture research text')
     extract.get_by_role('button', name='Extract facts').press('Enter')
     page.evaluate('''knowledgeWrites[2].resolve(new Response(JSON.stringify({
@@ -10022,7 +10099,8 @@ def verify_knowledge_state(page, url):
     # is deleted). It drives the same POST /research/jobs + /run flow and
     # the same retry-saved-job behaviour; the question is a textarea, so
     # the test clicks Run research instead of pressing Enter.
-    a.locator('[data-knsection="research"]').click()
+    a.locator('[data-kn-more]').click()
+    a.locator('[data-knsection="research"]').click()  # P7-UI-2 grouped
     question = a.get_by_role('textbox', name='Research question')
     research = a.locator('[data-research-form]')
     # The status line is a sibling of the form, not inside it.
@@ -10034,7 +10112,10 @@ def verify_knowledge_state(page, url):
     question.fill('New draft while researching')
     page.evaluate("knowledgeWrites[5].resolve(new Response(JSON.stringify({id:'rj-fixture'})))")
     page.wait_for_function('knowledgeWrites.length === 7')
-    assert page.evaluate('knowledgeWrites[5].payload') == {'question': 'First research question', 'depth': 2}
+    # P3-40: the job-create payload carries the depth dial as depth_mode
+    # ('balanced' is the checked default) plus the domain scope — the old
+    # numeric `depth: 2` key no longer exists.
+    assert page.evaluate('knowledgeWrites[5].payload') == {'question': 'First research question', 'depth_mode': 'balanced', 'domains': []}
     assert page.evaluate('knowledgeWrites[6].path') == '/api/research/jobs/rj-fixture/run'
     assert page.evaluate('knowledgeWrites[6].payload.expected_search_provider') == 'tavily'
     expect(research).to_have_attribute('data-workspace-draft', 'true')
@@ -10122,7 +10203,7 @@ def verify_study_scenes(page, url):
     answer.fill('Scene answer in progress')
     # REF-9 (D-REF-20): returning to the full lesson with unfinished
     # answers confirms through the styled overlay — Cancel stays.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     root.get_by_role('button', name='Back to full lesson').press('Enter')
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
@@ -10166,7 +10247,7 @@ def verify_study_narration(page, url):
             {headers:{'Content-Type':'audio/wav'}},
         );
         window.fetch = async (url, options = {}) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             narrationCalls.push({path, body: options.body && JSON.parse(options.body)});
             if (path.endsWith('/learn/lesson')) return Response.json({
                 topic:'Context windows',
@@ -10309,9 +10390,17 @@ def verify_study_drafts(page, url):
     page.evaluate('''async () => {
         const {renderLearnTab} = await import('/js/features/learn/learn.js');
         window.studyCalls = [];
-        window.fetch = (url, options) => new Promise(resolve => {
-            studyCalls.push({path:new URL(url).pathname, payload:JSON.parse(options.body), resolve});
-        });
+        window.fetch = (url, options) => {
+            const path = new URL(url, window.location.href).pathname;
+            // Learner-progress sync is best-effort background traffic;
+            // resolve it at once so studyCalls stays the lesson flow.
+            if (path.endsWith('/learn/progress')) {
+                return Promise.resolve(Response.json({summary: {total: 0, completed: 0}}));
+            }
+            return new Promise(resolve => {
+                studyCalls.push({path, payload:JSON.parse(options.body), resolve});
+            });
+        };
         window.finishStudy = (index, data, status=200) => {
             studyCalls[index].resolve(new Response(JSON.stringify(data), {status}));
         };
@@ -10344,16 +10433,17 @@ def verify_study_drafts(page, url):
     a_answer.fill('Submitted Alpha answer')
     a.get_by_role('button', name='Check my answer').click()
     a_answer.fill('A newer answer draft')
-    assert page.evaluate('studyCalls[2].payload') == {
+    payload = page.evaluate('studyCalls[2].payload')
+    assert payload == {
         'topic': 'Alpha lesson', 'lesson': alpha_lesson, 'answer': 'Submitted Alpha answer',
-    }
+    }, payload
     page.evaluate("finishStudy(2, {feedback:'Alpha feedback'})")
     expect(a.locator('#learnFeedback')).to_contain_text('Alpha feedback')
     expect(a_answer).to_have_value('A newer answer draft')
     expect(a.get_by_role('button', name='Check my answer')).to_be_enabled()
     # REF-9 (D-REF-20): starting another lesson with unfinished
     # answers confirms through the styled overlay — Cancel keeps them.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     a.get_by_role('button', name='Start lesson').click()
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
@@ -10419,14 +10509,15 @@ def verify_skill_import_drafts(page, url):
     dialog.get_by_role('button', name='Fetch').click()
     expect(dialog.get_by_role('status')).to_have_text('Reading skill…')
     content.fill('# Keep draft\nThese are my newer notes.')
-    page.evaluate("skillReads[0].resolve(new Response('# Older response'))")
+    # Background progress/scope reads may precede the skill fetch.
+    page.evaluate("skillReads.find(r => r.url.includes('skill.md')).resolve(new Response('# Older response'))")
     expect(dialog.get_by_role('status')).to_have_text('Your newer input was kept.')
     expect(content).to_have_value('# Keep draft\nThese are my newer notes.')
     expect(dialog.locator('xpath=..')).to_have_attribute('data-workspace-draft', 'true')
     prompts = []
     # REF-9 (D-REF-20): discarding the skill draft confirms through
     # the styled overlay, not a native dialog — Cancel keeps the draft.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     content.press('Escape')
     expect(overlay).to_be_visible()
     prompts.append(overlay.inner_text())
@@ -10464,7 +10555,7 @@ def verify_library_version_edits(page, url):
         window.versionWrites = [];
         window.libraryReads = [];
         window.fetch = (url, options) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/pin')) return new Promise(resolve => {
                 versionWrites.push({path, method:options.method, body:options.body && JSON.parse(options.body), resolve});
             });
@@ -10494,12 +10585,13 @@ def verify_library_version_edits(page, url):
     advanced = library.get_by_text('Advanced skill tools', exact=True)
     advanced.click()
     alpha, beta = (library.locator(f'[data-pack="{name}"]') for name in ('alpha', 'beta'))
-    alpha_version, beta_version = (card.get_by_role('textbox', name='Pack pin version') for card in (alpha, beta))
+    alpha_version = alpha.get_by_role('textbox', name='Pin version for alpha pack')
+    beta_version = beta.get_by_role('textbox', name='Pin version for beta pack')
     alpha_version.fill('2.0')
-    alpha.get_by_role('button', name='Pin', exact=True).click()
+    alpha.get_by_role('button', name='Pin alpha pack version', exact=True).click()
     alpha_version.fill('3.0')
     beta_version.fill('4.0')
-    beta.get_by_role('button', name='Pin', exact=True).click()
+    beta.get_by_role('button', name='Pin beta pack version', exact=True).click()
     expect(host).to_have_attribute('data-workspace-pending-action', '')
     expect(host).to_have_attribute('data-workspace-draft', 'true')
     library.get_by_role('tab', name='Extensions').press('Enter')
@@ -10508,7 +10600,7 @@ def verify_library_version_edits(page, url):
     advanced.click()
     expect(alpha_version).to_have_value('3.0')
     expect(beta_version).to_have_value('4.0')
-    expect(alpha.get_by_role('button', name='Pin', exact=True)).to_be_disabled()
+    expect(alpha.get_by_role('button', name='Pin alpha pack version', exact=True)).to_be_disabled()
     page.evaluate("finishVersion(0)")
     expect(alpha.locator('[data-saved-version]')).to_have_text('2.0')
     expect(alpha_version).to_have_value('3.0')
@@ -10517,7 +10609,7 @@ def verify_library_version_edits(page, url):
     expect(beta.get_by_role('status')).to_contain_text('Could not save beta')
     expect(beta_version).to_have_value('4.0')
     expect(host).not_to_have_attribute('data-workspace-pending-action', '')
-    beta.get_by_role('button', name='Pin', exact=True).press('Enter')
+    beta.get_by_role('button', name='Pin beta pack version', exact=True).press('Enter')
     page.evaluate("finishVersion(2)")
     expect(beta.locator('[data-saved-version]')).to_have_text('4.0')
     assert page.evaluate("versionWrites.map(write => write.body.version)") == ['2.0', '4.0', '4.0']
@@ -10564,7 +10656,7 @@ def verify_routing_rule_edits(page, url):
         window.evaluationRequests = [];
         window.pendingRouteSaves = [];
         window.fetch = (url) => {
-            const path = new URL(url).pathname;
+            const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/routing/evaluate')) return new Promise(resolve => evaluationRequests.push(resolve));
             if (path.endsWith('/user/settings')) return new Promise(resolve => pendingRouteSaves.push(resolve));
             const data = path.endsWith('/models') ? [{id:'local::new', name:'New model'}] : {features:{}};
@@ -10684,14 +10776,14 @@ def verify_library_recovery(page, url):
     root = page.locator('#recover-library')
     skills_tab = root.get_by_role('tab', name='Skills')
     skills_tab.press('ArrowRight')
-    mcp_tab = root.get_by_role('tab', name='MCP Servers')
+    mcp_tab = root.get_by_role('tab', name='Tool servers')
     expect(mcp_tab).to_be_focused()
     # SG-0033 Library decision 2026-12-04: automatic activation — focus alone
     # selects the tab and shows its panel, no Space/Enter needed. (Work,
     # Agents and Create stay manual; their checks still pin that.)
     expect(mcp_tab).to_have_attribute('aria-selected', 'true')
     expect(skills_tab).to_have_attribute('aria-selected', 'false')
-    expect(root.get_by_role('tabpanel', name='MCP Servers')).to_be_visible()
+    expect(root.get_by_role('tabpanel', name='Tool servers')).to_be_visible()
     expect(root.locator('#libraryBody')).to_have_attribute('aria-busy', 'true')
     expect(root).not_to_contain_text('No MCP')
     mcp_tab.press('End')
@@ -10765,6 +10857,12 @@ def verify_library_isolation(page, url):
                     {name:'Server gamma',kind:'mcp_server',enabled:false}
                 ]}));
             }
+            if (String(url).endsWith('/mcp-servers')) {
+                return new Response(JSON.stringify({servers: []}));
+            }
+            if (String(url).endsWith('/mcp-catalogue')) {
+                return new Response(JSON.stringify({catalogue: []}));
+            }
             if (options.method === 'POST' && String(url).includes('/extensions/')) {
                 window.libraryToggleCalls = (window.libraryToggleCalls || 0) + 1;
                 await new Promise(resolve => { window.finishLibraryToggle = resolve; });
@@ -10779,24 +10877,28 @@ def verify_library_isolation(page, url):
     a.get_by_role('combobox', name='Filter by kind').select_option('tool')
     page.evaluate("async () => { await library.renderLibrarySection(document.querySelector('#library-b'), 'extensions'); }")
     expect(b.get_by_role('combobox', name='Filter by kind')).to_have_value('all')
-    expect(b.locator('.lib-row')).to_have_count(3)
+    expect(b.locator('.sg-card')).to_have_count(3)
     b.get_by_role('combobox', name='Filter by kind').select_option('skill')
     a.locator('[data-libtab="templates"]').click()
     a.locator('[data-libtab="extensions"]').click()
     expect(a.get_by_role('combobox', name='Filter by kind')).to_have_value('tool')
-    expect(a.locator('.lib-row')).to_have_count(1)
-    expect(a.locator('.lib-row')).to_contain_text('Tool alpha')
+    expect(a.locator('.sg-card')).to_have_count(1)
+    expect(a.locator('.sg-card')).to_contain_text('Tool alpha')
     b.get_by_role('combobox', name='Filter by kind').select_option('mcp_server')
     page.evaluate('''() => {
         window.holdLibraryLoad = true;
         window.libraryLoadPromise = library.renderLibrarySection(document.querySelector('#library-c'), 'extensions');
     }''')
     page.wait_for_function('typeof window.finishLibraryLoad === "function"')
+    # P8-BIG-1: the MCP section is the server catalogue; env-configured
+    # servers show as status rows there, and their on/off toggle lives
+    # in Extensions. Toggling in one mount syncs the other mounts and
+    # the MCP status row; a late completion keeps the selected section.
     a.locator('[data-libtab="mcp"]').click()
-    a.locator('[data-mcp]').click()
+    expect(a.locator('.lib-row', has_text='Server gamma')).to_contain_text('Off')
+    b.locator('[data-toggle-ext="Server gamma"]').check()
     page.wait_for_function('typeof window.finishLibraryToggle === "function"')
     expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_disabled()
-    expect(a.locator('[data-mcp]')).to_be_disabled()
     a.locator('[data-libtab="templates"]').click()
     page.evaluate('''async () => {
         finishLibraryToggle();
@@ -10804,7 +10906,6 @@ def verify_library_isolation(page, url):
         await new Promise(requestAnimationFrame);
     }''')
     expect(a).to_contain_text('Prompt templates')
-    expect(a.locator('[data-mcp]')).to_have_count(0)
     expect(b.get_by_role('combobox', name='Filter by kind')).to_have_value('mcp_server')
     expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_checked()
     expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_enabled()
@@ -10815,15 +10916,15 @@ def verify_library_isolation(page, url):
     }''')
     expect(page.locator('#library-c [data-toggle-ext="Server gamma"]')).to_be_checked()
     a.locator('[data-libtab="mcp"]').click()
-    expect(a.locator('[data-mcp]')).to_have_text('Disconnect')
+    expect(a.locator('.lib-row', has_text='Server gamma')).to_contain_text('Connected')
     page.evaluate('window.failLibraryToggle = true; window.finishLibraryToggle = null')
     b.locator('[data-toggle-ext="Server gamma"]').uncheck()
     page.wait_for_function('typeof window.finishLibraryToggle === "function"')
-    expect(a.locator('[data-mcp]')).to_be_disabled()
+    expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_disabled()
     page.evaluate('finishLibraryToggle()')
     expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_enabled()
     expect(b.locator('[data-toggle-ext="Server gamma"]')).to_be_checked()
-    expect(a.locator('[data-mcp]')).to_have_text('Disconnect')
+    expect(a.locator('.lib-row', has_text='Server gamma')).to_contain_text('Connected')
     assert page.evaluate('libraryToggleCalls') == 2
     print('PASS: Library filters are independent and late MCP toggle keeps the selected section')
     print('PASS: extension state and pending controls synchronize across mounts; failures roll back')
@@ -11086,7 +11187,7 @@ def verify_restoration(page, url):
     page.evaluate("tabs.switchTab('tool-work'); document.querySelector('#tabbody-tool-work').dataset.documentDirty = 'true'")
     # REF-9 (D-REF-20): closing workspaces confirms through the
     # styled overlay — Cancel keeps them, Close closes them.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
     for confirm_close in (False, True):
         create.click(button='right')
         page.get_by_role('menuitem', name='Close other tabs').click()
@@ -11249,7 +11350,7 @@ def verify_export_download_surfaces(page, url):
                                 'expires_in': 900})
         elif path == '/chats/chat-1/export?format=json':
             route.fulfill(content_type='application/json', body=json.dumps(chat_json))
-        elif path == '/chats/chat-1/export':
+        elif path == '/chats/chat-1/export?format=markdown':
             route.fulfill(content_type='text/markdown', body='# Export chat\n\nhello export\n')
         elif path == '/files/file-1/download':
             route.fulfill(content_type='text/plain', body='original file bytes')
@@ -11307,7 +11408,7 @@ def verify_export_download_surfaces(page, url):
             document.getElementById('exportTest').append(host);
             await render(host);
         }""")
-        expect(page.get_by_role('heading', name='Artifacts')).to_be_visible()
+        expect(page.get_by_role('button', name='Download artifact Saved note')).to_be_visible()
         page.evaluate("() => { window.openedUrls = []; window.open = (u) => { window.openedUrls.push(u); return null; }; }")
         page.get_by_role('button', name='Download artifact Saved note').click()
         page.wait_for_function('window.openedUrls.length === 1')
@@ -11327,7 +11428,7 @@ def verify_export_download_surfaces(page, url):
         expect(export_btn).to_be_visible()
         # REF-9 (D-REF-20): the export confirm is the styled overlay
         # now — confirming starts the download.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_download() as snapshot_dl:
             export_btn.click()
             expect(overlay).to_be_visible()
@@ -11513,41 +11614,46 @@ def verify_studio_pipeline_job_close(page, url):
           window.$ = selector => document.querySelector(selector);
           window.tabs = await import('/js/features/tabs/tabs.js');
           tabs.initTabs();
+          const { renderCreateHub } = await import('/js/features/create/hub.js');
+          tabs.registerTabRenderer('create', renderCreateHub);
           tabs.openToolTab('create.studio');
         }''')
-        body = page.locator('#tabbody-feat-create\\.studio')
+        body = page.locator('#tabbody-tool-create')
+        # P7-UI-2: Pipeline merged into the Media lane; the pending
+        # marker lives on the pipeline host inside the media panel.
+        section = page.locator('[data-media-host="pipeline"]')
         # D-POL-5 (R-20): the pipeline form sits above the jobs list now —
         # no longer hidden in a collapsed <details>.
         expect(body.get_by_role('button', name='Create pipeline job')).to_be_visible()
         body.get_by_role('textbox', name='Pipeline script or prompt').fill('Hello pipeline')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
             body.get_by_role('button', name='Create pipeline job').click()
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         # The job is still running server-side after the 202, so the
         # pending marker must survive the submit, not just the POST.
         page.wait_for_timeout(2500)
         assert poll_count[0] >= 1
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         prompts = []
         # REF-9 (D-REF-20): closing a workspace confirms through the
         # styled overlay, not a native dialog.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         page.locator('#toolViewClose').click()
         expect(overlay).to_be_visible()
         prompts.append(overlay.inner_text())
         overlay.get_by_role('button', name='Cancel').click()
         assert 'submitted server requests running' in prompts[0]
-        expect(page.locator('#tabbody-feat-create\\.studio')).to_have_count(1)
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(page.locator('#tabbody-tool-create')).to_have_count(1)
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         poll_status[0] = 'succeeded'
         page.wait_for_function(
-            "() => !document.querySelector('#tabbody-feat-create\\\\.studio')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-media-host=\"pipeline\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
         # No dialog is expected now: nothing is dirty or pending, so do
         # NOT pre-register a dialog handler here — a leftover handler
         # would accept the next check's dialog instead.
         page.locator('#toolViewClose').click()
-        expect(page.locator('#tabbody-feat-create\\.studio')).to_have_count(0)
+        expect(page.locator('#tabbody-tool-create')).to_have_count(0)
         print('PASS: closing a Studio tab warns while its pipeline job runs, keeps the tab on cancel, and closes once the job finishes')
     finally:
         page.unroute(route_pattern, route_media)
@@ -11663,7 +11769,7 @@ def verify_data_analysis_workspace(page, url):
             const {renderDataSection} = await import('/js/features/create/data_analysis.js');
             await renderDataSection(document.getElementById('daTest'));
         }''')
-        expect(page.get_by_role('heading', name='Data analysis')).to_be_visible()
+        expect(page.locator('#daCsv')).to_be_visible()
         page.locator('#daCsv').fill('city,population,area\nSpringfield,30750,12.5\n')
         page.locator('#daLoad').click()
         expect(page.locator('#daPreview')).to_contain_text('6000 rows')
@@ -11720,8 +11826,7 @@ def verify_data_analysis_workspace(page, url):
             tabs.registerTabRenderer('create', async (el) => renderCreateHub(el));
             tabs.showToolSection('create', 'data');
         }''')
-        expect(page.locator('[data-createsub="data"]')).to_be_visible()
-        expect(page.get_by_role('heading', name='Data analysis')).to_be_visible()
+        expect(page.locator('[data-createsub="data"]')).to_have_attribute('aria-selected', 'true')
         expect(page.locator('#daCsv')).to_be_visible()
         print('PASS: the Data section opens inside the Create hub')
     finally:
@@ -11829,8 +11934,10 @@ def verify_chat_import_picker_no_tab_draft(page, url):
 
 
 def verify_all_registered_tabs_open(page, url):
-    # SG-0017: every registered feature tab leads to functional content —
-    # an enabled tab button and a body with real content. A failed loader
+    # SG-0017: every registered feature leads to functional content — an
+    # enabled destination tab button, a body with real content, and the
+    # feature's own section active in that destination (D-P4-A2-2: one
+    # tab per destination, sections switch inside it). A failed loader
     # renders an in-tab error plus a Retry button (tabs.js renderTool),
     # never a dead tab.
     page.goto(url)
@@ -11841,16 +11948,54 @@ def verify_all_registered_tabs_open(page, url):
         tabs.initTabs();
         const {FEATURES} = await import('/js/features/tabs/features.js');
         window.__featureIds = FEATURES.map((f) => f.id);
+        window.__featureDests = FEATURES.map((f) => f.dest);
+        // D-P4-A2-2: the minimal shell never runs app.js, so the
+        // destination renderers are registered here (lazy wrappers,
+        // like app.js) — feature tabs were self-rendering from the
+        // registry, destination tabs are not.
+        tabs.registerTabRenderer('work', async (bodyEl) => {
+            const { renderWorkPage } = await import('/js/features/work/work.js');
+            renderWorkPage(bodyEl);
+        });
+        tabs.registerTabRenderer('create', async (bodyEl) => {
+            const { renderCreateHub } = await import('/js/features/create/hub.js');
+            renderCreateHub(bodyEl);
+        });
+        tabs.registerTabRenderer('knowledge', async (bodyEl) => {
+            const { renderKnowledgeTab } = await import('/js/features/knowledge/knowledge.js');
+            renderKnowledgeTab(bodyEl);
+        });
+        tabs.registerTabRenderer('library', async (bodyEl) => {
+            const { renderLibrary } = await import('/js/features/library/library.js');
+            renderLibrary(bodyEl);
+        });
+        tabs.registerTabRenderer('settings', async (bodyEl) => {
+            const { renderSettingsPage } = await import('/js/features/settings/settings_page.js');
+            renderSettingsPage(bodyEl);
+        });
     }''')
     feature_ids = page.evaluate('window.__featureIds')
+    feature_dests = page.evaluate('window.__featureDests')
     # REF-10 (D-REF-16-B / OQ-3): 23 -> 24 — Data analysis is a registry
     # tab now (create.data), so the SG-0017 audit covers it too.
     # D-TAB-4: 24 -> 25 — Reference catalogue moved Knowledge -> Library
     # as library.reference, so the SG-0017 audit covers it too.
-    assert len(feature_ids) == 25, feature_ids
+    # P7-8/P7-9: 25 -> 27 — work.calendar + work.email registered.
+    # P9-EXIST: 27 -> 28 — work.automations registered.
+    assert len(feature_ids) == 29, feature_ids  # P10-DESIGN poster tab
+    # Section ids match the feature suffix in every hub; the attribute
+    # carrying the section tab differs per destination (Settings hosts
+    # its sections instead of a tablist).
+    section_attr = {'work': 'data-worksection', 'create': 'data-createsub',
+                    'knowledge': 'data-knsection', 'library': 'data-libtab'}
     dead = []
-    for feature_id in feature_ids:
-        tab_id = f'feat-{feature_id}'
+    for feature_id, dest in zip(feature_ids, feature_dests, strict=True):
+        section = feature_id.split('.', 1)[1]
+        # P7-UI-2: create.studio deep-links into the Media lane
+        # (Pipeline mode); the active section tab is media.
+        if feature_id == 'create.studio':
+            section = 'media'
+        tab_id = f'tool-{dest}'
         page.evaluate('(id) => window.tabs.openToolTab(id)', feature_id)
         # Renderers are async: wait until the body has text (real content
         # or the in-tab load error) instead of asserting immediately.
@@ -11861,6 +12006,24 @@ def verify_all_registered_tabs_open(page, url):
         except Exception:
             dead.append(f'{feature_id}: body stayed empty')
             continue
+        # The feature's own section is the active one in the destination.
+        attr = section_attr.get(dest)
+        if attr:
+            try:
+                expect(page.locator(f'[{attr}="{section}"]')).to_have_attribute(
+                    'aria-selected', 'true', timeout=10000)
+            except Exception:
+                dead.append(f'{feature_id}: section {section} not active')
+        elif dest == 'settings':
+            # 'models' is the Settings deep-link, and its landing section
+            # is the model catalog (settings_page.js activator, D-P4-A2-2:
+            # the catalog is the feature's own renderer, so it is the
+            # section home); the section host renders synchronously with
+            # the category, its content loads async.
+            try:
+                expect(page.locator('[data-settings-section="model-catalog"]')).to_have_count(1, timeout=10000)
+            except Exception:
+                dead.append(f'{feature_id}: settings section model-catalog missing')
         # The tab button must exist and be enabled: tabs.js sets its
         # aria-controls to the body id.
         enabled = page.evaluate(
@@ -11871,7 +12034,7 @@ def verify_all_registered_tabs_open(page, url):
     assert not dead, dead
     # The main Chat tab is still there alongside the feature tabs.
     expect(page.locator('#mainTab')).to_be_visible()
-    print(f'PASS: all {len(feature_ids)} registered feature tabs open with functional content and enabled tab buttons')
+    print(f'PASS: all {len(feature_ids)} registered features open their destination tab at their section with functional content and enabled tab buttons')
 
 
 def verify_ref10_one_navigation(page, url):
@@ -11888,8 +12051,10 @@ def verify_ref10_one_navigation(page, url):
         tabs.initTabs();
         const { renderWorkPage } = await import('/js/features/work/work.js');
         const { renderKnowledgeTab } = await import('/js/features/knowledge/knowledge.js');
+        const { renderCreateHub } = await import('/js/features/create/hub.js');
         tabs.registerTabRenderer('work', renderWorkPage);
         tabs.registerTabRenderer('knowledge', renderKnowledgeTab);
+        tabs.registerTabRenderer('create', renderCreateHub);
     }''')
 
     def strip():
@@ -11918,39 +12083,42 @@ def verify_ref10_one_navigation(page, url):
     page.evaluate("tabs.showToolSection('work', 'activity')")
     expect(page.locator('[data-worksection="activity"]')).to_have_attribute('aria-selected', 'true')
     assert strip() == ['Chat', 'Work'], strip()
-    # A feature whose destination is NOT open still opens its own tab.
+    # D-P4-A2-2: a feature whose destination is NOT open opens the
+    # destination tab at its section — never a feature tab of its own.
     page.evaluate("tabs.openToolTab('knowledge.files')")
-    page.wait_for_function(
-        "() => (document.getElementById('tabbody-feat-knowledge.files')"
-        "?.textContent.trim().length || 0) > 0", timeout=20000)
-    assert strip() == ['Chat', 'Work', 'Files'], strip()
-    # The destination page is a different surface from any single feature,
-    # so opening it after its feature tab is not a duplicate.
+    page.wait_for_selector('[data-knsection="files"]', timeout=20000)
+    expect(page.locator('[data-knsection="files"]')).to_have_attribute('aria-selected', 'true')
+    assert strip() == ['Chat', 'Work', 'Knowledge'], strip()
+    assert page.locator('[data-tab-id="feat-knowledge.files"]').count() == 0
+    # Opening the destination after its feature focuses the same tab.
     page.evaluate("tabs.openToolTab('knowledge')")
-    page.wait_for_selector('[data-knsection="research"]', timeout=20000)
-    assert strip() == ['Chat', 'Work', 'Files', 'Knowledge'], strip()
+    # P7-UI-2: Research sits behind Knowledge's More group (hidden
+    # until selected) — attached is the right wait here.
+    page.wait_for_selector('[data-knsection="research"]', state='attached', timeout=20000)
+    assert strip() == ['Chat', 'Work', 'Knowledge'], strip()
     page.evaluate("tabs.openToolTab('knowledge.research')")
     expect(page.locator('[data-knsection="research"]')).to_have_attribute('aria-selected', 'true')
-    assert strip() == ['Chat', 'Work', 'Files', 'Knowledge'], strip()
+    assert strip() == ['Chat', 'Work', 'Knowledge'], strip()
     assert page.locator('[data-tab-id="feat-knowledge.research"]').count() == 0
-    # The promoted Data tab (D-REF-16-B) opens with real content, once.
+    # The promoted Data section (D-REF-16-B) opens with real content, once.
     page.evaluate("tabs.openToolTab('create.data')")
-    data_body = page.locator('#tabbody-feat-create\\.data')
-    expect(data_body).to_contain_text('Data analysis')
-    assert strip() == ['Chat', 'Work', 'Files', 'Knowledge', 'Data'], strip()
+    data_body = page.locator('#tabbody-tool-create')
+    expect(data_body.locator('#daCsv')).to_be_visible()
+    expect(page.locator('[data-createsub="data"]')).to_have_attribute('aria-selected', 'true')
+    assert strip() == ['Chat', 'Work', 'Knowledge', 'Create'], strip()
     page.evaluate("tabs.openToolTab('create.data')")
-    assert strip() == ['Chat', 'Work', 'Files', 'Knowledge', 'Data'], strip()
+    assert strip() == ['Chat', 'Work', 'Knowledge', 'Create'], strip()
     # Close controls state their meaning; split view is advertised where
     # the tab supports it (Work is split-capable at this width).
-    close_title = page.locator('[data-tab-id="feat-create.data"] .tab-close').get_attribute('title')
+    close_title = page.locator('[data-tab-id="tool-create"] .tab-close').get_attribute('title')
     assert close_title and 'closes this view' in close_title, close_title
     work_title = page.locator('[data-tab-id="tool-work"]').get_attribute('title')
     assert work_title and 'split the view' in work_title, work_title
-    expect(page.locator('#toolViewClose')).to_have_attribute('aria-label', 'Close Data tab')
+    expect(page.locator('#toolViewClose')).to_have_attribute('aria-label', 'Close Create tab')
     # Closing says what happened and where to reopen.
-    page.evaluate("tabs.closeTab('feat-create.data')")
-    expect(page.locator('#toastContainer')).to_contain_text('Closed Data.')
-    assert strip() == ['Chat', 'Work', 'Files', 'Knowledge'], strip()
+    page.evaluate("tabs.closeTab('tool-create')")
+    expect(page.locator('#toastContainer')).to_contain_text('Closed Create.')
+    assert strip() == ['Chat', 'Work', 'Knowledge'], strip()
     print('PASS: focus-never-duplicate across rail, feature, legacy and section entry points; close states its meaning')
 
 
@@ -11976,16 +12144,28 @@ def verify_app_shell_tabs_topbar(page, url):
         window.$ = (selector) => document.querySelector(selector);
         window.tabs = await import('/js/features/tabs/tabs.js');
         tabs.initTabs();
+        tabs.registerTabRenderer('create', async (bodyEl) => {
+            const { renderCreateHub } = await import('/js/features/create/hub.js');
+            renderCreateHub(bodyEl);
+        });
+        tabs.registerTabRenderer('knowledge', async (bodyEl) => {
+            const { renderKnowledgeTab } = await import('/js/features/knowledge/knowledge.js');
+            renderKnowledgeTab(bodyEl);
+        });
         tabs.openToolTab('create.media');
     }''')
-    body = page.locator('#tabbody-feat-create\\.media')
+    # D-P4-A2-2: create.media opens the Create destination tab at its
+    # Media jobs section; the strip tab is 'Create'.
+    body = page.locator('#tabbody-tool-create')
     expect(body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
     topbar = page.locator('.mobile-topbar')
     expect(topbar).to_be_visible()
     expect(topbar.get_by_role('button', name='Mobile menu')).to_be_visible()
     expect(topbar.get_by_role('button', name='Theme')).to_be_visible()
     expect(page.locator('#tabStrip')).to_be_visible()
-    expect(page.get_by_role('tab', name='Media jobs')).to_be_visible()
+    # 'Create' is also the Media jobs page's own sub-tab, so scope the
+    # strip-tab lookup to the tab list.
+    expect(page.locator('#toolTabList').get_by_role('tab', name='Create')).to_be_visible()
     # Switch back to Chat: the draft survives, the tool tab stays mounted.
     page.locator('#mainTab').click()
     expect(page.locator('#chatView textarea')).to_have_value('keep my draft')
@@ -11993,11 +12173,14 @@ def verify_app_shell_tabs_topbar(page, url):
     expect(page.locator('#tabStrip')).to_be_visible()
     expect(topbar.get_by_role('button', name='Theme')).to_be_visible()
     # Switch back to the tool tab: the media form is still there.
-    page.get_by_role('tab', name='Media jobs').click()
+    # Click the tab's title text, not the tab itself — the tab's centre
+    # falls on its close button (the 'Create' label is short), and
+    # clicking there closes the tab instead of switching to it.
+    page.locator('#toolTabList').get_by_role('tab', name='Create').locator('span').click()
     expect(body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
-    # A second tool tab: the top bar keeps the same controls there too.
+    # A second destination tab: the top bar keeps the same controls there too.
     page.evaluate("(id) => window.tabs.openToolTab(id)", 'knowledge.files')
-    files_body = page.locator('#tabbody-feat-knowledge\\.files')
+    files_body = page.locator('#tabbody-tool-knowledge')
     expect(files_body.locator('input[type="search"]').first).to_be_visible()
     expect(topbar.get_by_role('button', name='Mobile menu')).to_be_visible()
     expect(topbar.get_by_role('button', name='Theme')).to_be_visible()
@@ -12007,42 +12190,46 @@ def verify_app_shell_tabs_topbar(page, url):
 
 
 def verify_no_duplicate_nav_destinations(page, url):
-    # SG-0022: opening the same feature twice yields one tab (no duplicate
-    # tab buttons), and a single view has exactly one primary action per
-    # form (one Send in Chat, one Create per Studio form).
+    # SG-0022: opening the same destination's sections twice yields one
+    # tab (no duplicate tab buttons), and a single view has exactly one
+    # primary action per form (one Send in Chat, one Create per Studio
+    # form). D-P4-A2-2: media and studio are sections of one Create tab.
     page.goto(url)
     page.set_content(_TAB_SHELL)
     page.evaluate('''async () => {
         window.$ = (selector) => document.querySelector(selector);
         window.tabs = await import('/js/features/tabs/tabs.js');
         tabs.initTabs();
+        tabs.registerTabRenderer('create', async (bodyEl) => {
+            const { renderCreateHub } = await import('/js/features/create/hub.js');
+            renderCreateHub(bodyEl);
+        });
         tabs.openToolTab('create.media');
         tabs.openToolTab('create.media');
         tabs.openToolTab('create.studio');
         tabs.openToolTab('create.studio');
     }''')
-    media_tabs = page.evaluate(
-        "() => document.querySelectorAll(`[aria-controls='tabbody-feat-create.media']`).length")
-    studio_tabs = page.evaluate(
-        "() => document.querySelectorAll(`[aria-controls='tabbody-feat-create.studio']`).length")
-    assert media_tabs == 1, media_tabs
-    assert studio_tabs == 1, studio_tabs
+    create_tabs = page.evaluate(
+        "() => document.querySelectorAll(`[aria-controls='tabbody-tool-create']`).length")
+    assert create_tabs == 1, create_tabs
     # get_by_role reads the accessibility tree, which excludes the hidden
-    # (inactive) tab panel — switch to each tab (openToolTab reuses the
+    # (inactive) tab panel — switch to each section (openToolTab reuses the
     # existing tab) before counting its buttons. Clicking the tab-strip
     # button itself is ambiguous: its centre can be the close button.
     # Renders are async, so wait for each primary button before counting.
     page.evaluate("(id) => window.tabs.openToolTab(id)", 'create.media')
-    media_body = page.locator('#tabbody-feat-create\\.media')
+    media_body = page.locator('#tabbody-tool-create')
     expect(media_body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
     assert media_body.get_by_role('button', name='Create job', exact=True).count() == 1
     page.evaluate("(id) => window.tabs.openToolTab(id)", 'create.studio')
-    studio_body = page.locator('#tabbody-feat-create\\.studio')
+    studio_body = page.locator('#tabbody-tool-create')
     # D-POL-5 (R-20): the pipeline form is visible without opening a disclosure.
     expect(studio_body.get_by_role('button', name='Create pipeline job')).to_be_visible()
     assert studio_body.get_by_role('button', name='Create pipeline job').count() == 1
-    assert studio_body.get_by_role('button', name='Validate diagram').count() == 1
-    assert studio_body.get_by_role('button', name='Build subtitles').count() == 1
+    # P7-UI-2: diagram/subtitle tools sit in collapsed <details>, so
+    # role queries (accessibility tree) exclude them; count by id.
+    assert studio_body.locator('#studioValidate').count() == 1
+    assert studio_body.locator('#studioDubBtn').count() == 1
     print('PASS: reopening a feature yields one tab, and each form has exactly one primary action')
 
 
@@ -12069,12 +12256,14 @@ def verify_ink_paper_visual_language(page, url):
         # 3.79:1; the contrast fix predates this batch — the old
         # rgb(184, 101, 27) expectation was stale since the UI-polish
         # batch, proven failing identically on the pre-batch baseline).
-        ('light', {'bg': 'rgb(244, 241, 234)', 'surface': 'rgb(248, 246, 241)',
-                   'text': 'rgb(32, 29, 23)', 'accent': 'rgb(150, 80, 26)',
-                   'selected': 'rgba(150, 80, 26, 0.08)'}),
-        ('dark', {'bg': 'rgb(30, 29, 27)', 'surface': 'rgb(36, 35, 33)',
-                  'text': 'rgb(236, 232, 223)', 'accent': 'rgb(217, 154, 98)',
-                  'selected': 'rgba(217, 154, 98, 0.08)'}),
+        # P9-WELCOME: paper theme matching the chalk artwork is the
+        # default — warmer paper/surface, deeper ink, accent #8A4B12.
+        ('light', {'bg': 'rgb(243, 237, 224)', 'surface': 'rgb(248, 243, 232)',
+                   'text': 'rgb(38, 32, 25)', 'accent': 'rgb(138, 75, 18)',
+                   'selected': 'rgba(138, 75, 18, 0.08)'}),
+        ('dark', {'bg': 'rgb(28, 26, 23)', 'surface': 'rgb(35, 32, 27)',
+                  'text': 'rgb(239, 231, 216)', 'accent': 'rgb(223, 166, 107)',
+                  'selected': 'rgba(223, 166, 107, 0.08)'}),
     ):
         page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
         # body has a 200ms background/color transition: reading computed
@@ -12137,16 +12326,29 @@ def verify_responsive_workspace_sweep(page, url):
             window.$ = (selector) => document.querySelector(selector);
             window.tabs = await import('/js/features/tabs/tabs.js');
             tabs.initTabs();
+            tabs.registerTabRenderer('create', async (bodyEl) => {
+                const { renderCreateHub } = await import('/js/features/create/hub.js');
+                renderCreateHub(bodyEl);
+            });
+            tabs.registerTabRenderer('knowledge', async (bodyEl) => {
+                const { renderKnowledgeTab } = await import('/js/features/knowledge/knowledge.js');
+                renderKnowledgeTab(bodyEl);
+            });
+            tabs.registerTabRenderer('library', async (bodyEl) => {
+                const { renderLibrary } = await import('/js/features/library/library.js');
+                renderLibrary(bodyEl);
+            });
         }''')
         for width, features in ((768, ['create.media', 'knowledge.files']),
                                 (390, ['create.media', 'knowledge.files', 'knowledge.research', 'library.skills'])):
             page.set_viewport_size({'width': width, 'height': 844})
             for feature_id in features:
+                dest = feature_id.split('.', 1)[0]
                 page.evaluate('(id) => window.tabs.openToolTab(id)', feature_id)
-                body = page.locator(f'#tabbody-feat-{feature_id.replace(".", chr(92) + ".")}')
+                body = page.locator(f'#tabbody-tool-{dest}')
                 page.wait_for_function(
                     "(tabId) => (document.getElementById('tabbody-' + tabId)?.textContent.trim().length || 0) > 0",
-                    arg=f'feat-{feature_id}', timeout=20000)
+                    arg=f'tool-{dest}', timeout=20000)
                 expect(body).to_be_visible()
                 kind, name = primary[feature_id]
                 if kind == 'button':
@@ -12174,7 +12376,7 @@ def verify_responsive_workspace_sweep(page, url):
                         }
                     }
                     return bad;
-                }''', f'feat-{feature_id}')
+                }''', f'tool-{dest}')
                 assert not small, (width, feature_id, small)
             # The tab strip itself stays usable at this width. (chatView is
             # an empty div here, so assert the hidden class, not visibility.)
@@ -12195,10 +12397,14 @@ def verify_responsive_workspace_sweep(page, url):
             window.$ = (selector) => document.querySelector(selector);
             window.tabs = await import('/js/features/tabs/tabs.js');
             tabs.initTabs();
+            tabs.registerTabRenderer('create', async (bodyEl) => {
+                const { renderCreateHub } = await import('/js/features/create/hub.js');
+                renderCreateHub(bodyEl);
+            });
             tabs.openToolTab('create.media');
         }''')
         touch_page.wait_for_function(
-            "() => (document.getElementById('tabbody-feat-create.media')?.textContent.trim().length || 0) > 0",
+            "() => (document.getElementById('tabbody-tool-create')?.textContent.trim().length || 0) > 0",
             timeout=20000)
         touch_page.locator('#mainTab').tap()
         expect(touch_page.locator('#toolView')).to_have_class(re.compile('hidden'))
@@ -12304,9 +12510,9 @@ def verify_ui_polish_typography_reading(page, url):
               <button class="msg-action-btn">Edit</button><button class="msg-action-btn">Copy</button>
             </div>
           </div></div>
-          <div class="msg assistant"><div class="msg-body">
+          <div class="msg assistant" data-test-id="msg-assistant"><div class="msg-body">
             <div class="msg-meta"><span class="msg-author">Assistant</span><span class="msg-time">12:01</span></div>
-            <article class="assistant-response"><p>{long_para}</p><h2>Heading two</h2><p>Short paragraph.</p></article>
+            <article class="assistant-response" data-test-id="assistant-response"><p>{long_para}</p><h2>Heading two</h2><p>Short paragraph.</p></article>
             <div class="msg-actions always-visible" role="group" aria-label="Message actions">
               <button class="msg-action-btn">Copy</button><button class="msg-action-btn">Regenerate</button>
             </div>
@@ -12323,12 +12529,12 @@ def verify_ui_polish_typography_reading(page, url):
             page.set_viewport_size({'width': width, 'height': 800})
             m = page.evaluate('''() => {
               const cs = (el, p) => getComputedStyle(el)[p];
-              const content = document.querySelector('.msg.assistant .assistant-response p');
+              const content = document.querySelector('[data-test-id="msg-assistant"] [data-test-id="assistant-response"] p');
               const range = document.createRange();
               range.selectNodeContents(content);
               const lines = range.getClientRects().length;
               const col = document.querySelector('.chat-column');
-              const resp = document.querySelector('.assistant-response');
+              const resp = document.querySelector('[data-test-id="assistant-response"]');
               const ratio = (el) => parseFloat(cs(el, 'lineHeight')) / parseFloat(cs(el, 'fontSize'));
               return {
                 bodyFont: parseFloat(cs(document.body, 'fontSize')),
@@ -12337,7 +12543,7 @@ def verify_ui_polish_typography_reading(page, url):
                 msgLine: ratio(document.querySelector('.msg-content')),
                 respFont: parseFloat(cs(resp, 'fontSize')),
                 respLine: ratio(resp),
-                h2Font: parseFloat(cs(document.querySelector('.assistant-response h2'), 'fontSize')),
+                h2Font: parseFloat(cs(document.querySelector('[data-test-id="assistant-response"] h2'), 'fontSize')),
                 timeFont: parseFloat(cs(document.querySelector('.msg-time'), 'fontSize')),
                 actionFont: parseFloat(cs(document.querySelector('.msg-action-btn'), 'fontSize')),
                 gap: cs(document.querySelector('.messages'), 'gap'),
@@ -12410,11 +12616,11 @@ def verify_ui_polish_response_actions(page, url):
     expect(msgs).to_have_count(4)
     first, user, second, last = (msgs.nth(i) for i in range(4))
     # Regenerate/continue are gated to the last assistant message by CSS.
-    expect(first.locator('.regenerate-btn')).to_be_hidden()
-    expect(second.locator('.regenerate-btn')).to_be_hidden()
-    expect(last.locator('.regenerate-btn')).to_be_visible()
-    expect(last.locator('.continue-reply-btn')).to_be_visible()
-    expect(last.locator('.msg-stopped')).to_contain_text('Stopped')
+    expect(first.locator('[data-test-id="regenerate-btn"]')).to_be_hidden()
+    expect(second.locator('[data-test-id="regenerate-btn"]')).to_be_hidden()
+    expect(last.locator('[data-test-id="regenerate-btn"]')).to_be_visible()
+    expect(last.locator('[data-test-id="continue-reply-btn"]')).to_be_visible()
+    expect(last.locator('[data-test-id="msg-stopped"]')).to_contain_text('Stopped')
     # A complete message renders at most 4 primary actions; an interrupted
     # message adds exactly one more (Continue reply). The long tail lives
     # behind the More menu, hidden until opened. (The copy-selection button
@@ -12428,8 +12634,8 @@ def verify_ui_polish_response_actions(page, url):
     assert rendered_actions(last).count() == 5, rendered_actions(last).count()
     assert visible_actions(first).count() == 3, visible_actions(first).count()
     assert visible_actions(last).count() == 5, visible_actions(last).count()
-    more = last.locator('.msg-more-btn')
-    menu = last.locator('.msg-more-menu')
+    more = last.locator('[data-test-id="msg-more-btn"]')
+    menu = last.locator('[data-test-id="msg-more-menu"]')
     expect(menu).to_be_hidden()
     expect(menu.get_by_role('button', name='Save as document')).to_be_hidden()
     more.click()
@@ -12442,17 +12648,17 @@ def verify_ui_polish_response_actions(page, url):
     expect(more).to_be_focused()
     # While generating, regenerate/continue are hidden by CSS too.
     page.evaluate("document.getElementById('messages').setAttribute('data-generating', '')")
-    expect(last.locator('.regenerate-btn')).to_be_hidden()
-    expect(last.locator('.continue-reply-btn')).to_be_hidden()
+    expect(last.locator('[data-test-id="regenerate-btn"]')).to_be_hidden()
+    expect(last.locator('[data-test-id="continue-reply-btn"]')).to_be_hidden()
     page.evaluate("document.getElementById('messages').removeAttribute('data-generating')")
-    expect(last.locator('.regenerate-btn')).to_be_visible()
+    expect(last.locator('[data-test-id="regenerate-btn"]')).to_be_visible()
     # Quiet styling: 12px tertiary buttons on a transparent background.
     style = page.evaluate('''() => {
         const btn = document.querySelector('#messages .msg-action-btn');
         const cs = getComputedStyle(btn);
         return {fontSize: cs.fontSize, color: cs.color, background: cs.backgroundColor};
     }''')
-    assert style == {'fontSize': '12px', 'color': 'rgb(95, 89, 77)', 'background': 'rgba(0, 0, 0, 0)'}, style
+    assert style == {'fontSize': '12px', 'color': 'rgb(92, 83, 68)', 'background': 'rgba(0, 0, 0, 0)'}, style
     print('PASS: response actions are quiet, grouped behind More, and gated to the last message / not while generating')
 
 
@@ -12513,7 +12719,7 @@ def verify_ui_polish_rendering_parity(page, url):
           </header>
           <div id="chatScroll" class="chat-scroll">
             <div class="chat-column"><div class="messages"><div class="msg assistant"><div class="msg-body">
-              <article class="assistant-response"><p>The quick brown fox jumps over the lazy dog.</p></article>
+              <article class="assistant-response" data-test-id="assistant-response"><p>The quick brown fox jumps over the lazy dog.</p></article>
             </div></div></div></div>
           </div>
           <div class="composer"><textarea id="messageInput" aria-label="Message" placeholder="Message"></textarea><button id="sendBtn" class="send-btn">Send</button></div>
@@ -12536,7 +12742,7 @@ def verify_ui_polish_rendering_parity(page, url):
                 sidebarW: Math.round(box.width),
                 sidebarPosition: cs(sidebar, 'position'),
                 modelName: cs(document.querySelector('.model-name'), 'display'),
-                respFont: parseFloat(cs(document.querySelector('.assistant-response'), 'fontSize')),
+                respFont: parseFloat(cs(document.querySelector('[data-test-id="assistant-response"]'), 'fontSize')),
                 sendVisible: (() => { const b = document.getElementById('sendBtn').getBoundingClientRect();
                     return b.width > 0 && b.left >= 0 && b.right <= window.innerWidth; })(),
                 inputVisible: (() => { const b = document.getElementById('messageInput').getBoundingClientRect();
@@ -12854,48 +13060,78 @@ def verify_ui_polish_lazy_mounts(page, url):
         <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
         <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
         <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
-    page.evaluate('''async () => { window.tabs = await import('/js/features/tabs/tabs.js'); tabs.initTabs(); }''')
+    page.evaluate('''async () => {
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
+        // Lazy wrappers (like app.js): the module fetch happens at
+        // render time, so the delay route below still applies.
+        tabs.registerTabRenderer('library', async (bodyEl) => {
+            const { renderLibrary } = await import('/js/features/library/library.js');
+            renderLibrary(bodyEl);
+        });
+        tabs.registerTabRenderer('work', async (bodyEl) => {
+            const { renderWorkPage } = await import('/js/features/work/work.js');
+            renderWorkPage(bodyEl);
+        });
+    }''')
 
-    def panel(dest):
-        # Attribute selector: the panel id contains dots (feat-library.x),
-        # which would need CSS escaping in an #id selector.
-        return page.locator(f'[id="tabbody-feat-{dest}"]')
+    # D-P4-A2-2: a feature mounts as a section inside its destination
+    # tab, so the loading / busy state lives on the destination body and
+    # the section is identified by its section tab.
+    section_attr = {'library': 'data-libtab', 'work': 'data-worksection'}
 
-    def wait_mounted(dest, timeout_ms=5000):
+    def panel(feature):
+        dest = feature.split('.', 1)[0]
+        return page.locator(f'[id="tabbody-tool-{dest}"]')
+
+    def section_panel(feature):
+        dest, section = feature.split('.', 1)
+        controls = page.locator(f'[{section_attr[dest]}="{section}"]').get_attribute('aria-controls')
+        return page.locator(f'#{controls}')
+
+    def wait_mounted(feature, timeout_ms=5000):
+        dest, section = feature.split('.', 1)
         page.wait_for_function('''([id]) => {
           const el = document.getElementById(id);
           return el && !el.hasAttribute('aria-busy') && el.textContent.trim().length > 0;
-        }''', arg=[f'tabbody-feat-{dest}'], timeout=timeout_ms)
+        }''', arg=[f'tabbody-tool-{dest}'], timeout=timeout_ms)
+        page.wait_for_function('''([attr, section]) => {
+          const tab = document.querySelector(`[${attr}="${section}"]`);
+          return tab && tab.getAttribute('aria-selected') === 'true';
+        }''', arg=[section_attr[dest], section], timeout=timeout_ms)
 
     # A delayed module fetch must show the loading state + aria-busy first.
+    # D-P4-A2-2: the tab-level "Loading…" status is removed before the
+    # lazy destination renderer runs (tabs.js renderTool), so during the
+    # delayed fetch the observable loading state is aria-busy on the
+    # destination body with the body still empty.
     def delay_library(route):
         time.sleep(0.4)
         route.continue_()
     page.route('**/js/features/library/library.js', delay_library)
     started = time.time()
+    # Sample in the page (10ms interval): sampling aria-busy from Python
+    # costs a CDP round-trip per read, which under full-run load can miss
+    # the ~400ms busy window entirely and flake.
+    page.evaluate('''() => {
+        window.__lazySeen = {empty: false, busy: false};
+        window.__lazyPoll = setInterval(() => {
+            const el = document.getElementById('tabbody-tool-library');
+            if (!el) return;
+            if (el.textContent.trim() === '') window.__lazySeen.empty = true;
+            if (el.getAttribute('aria-busy') === 'true') window.__lazySeen.busy = true;
+        }, 10);
+    }''')
     page.evaluate("tabs.openToolTab('library.templates')")
-    loading_seen = False
-    busy_seen = False
-    for _ in range(80):
-        # Guard every read with count(): get_attribute/inner_text wait up
-        # to 30s for a missing element, which would stall this poll loop.
-        if panel('library.templates').count():
-            status = panel('library.templates').locator('[role="status"]')
-            if status.count() and 'Loading' in status.inner_text():
-                loading_seen = True
-            if panel('library.templates').get_attribute('aria-busy') == 'true':
-                busy_seen = True
-        if loading_seen and busy_seen:
-            break
-        page.wait_for_timeout(25)
-    assert loading_seen, 'loading state never appeared while library.js was delayed'
-    assert busy_seen, 'aria-busy never set while library.js was delayed'
     wait_mounted('library.templates')
+    seen = page.evaluate('''() => { clearInterval(window.__lazyPoll); return window.__lazySeen; }''')
+    assert seen['empty'], 'body never stayed empty while library.js was delayed'
+    assert seen['busy'], 'aria-busy never set while library.js was delayed'
     first_ms = int((time.time() - started) * 1000)
     assert first_ms < 1000, first_ms
     expect(panel('library.templates')).to_contain_text('Document templates')
     page.unroute('**/js/features/library/library.js')
-    print(f'PASS: first lazy mount shows Loading + aria-busy and lands in {first_ms}ms')
+    print(f'PASS: first lazy mount shows aria-busy with an empty body and lands in {first_ms}ms')
     # The remaining first mounts stay inside the budget.
     for dest in ('library.skills', 'library.mcp', 'library.extensions'):
         started = time.time()
@@ -12911,7 +13147,10 @@ def verify_ui_polish_lazy_mounts(page, url):
     page.wait_for_timeout(50)
     reshow_ms = int((time.time() - started) * 1000)
     assert reshow_ms < 100, reshow_ms
-    assert panel('library.templates').locator('[role="status"]').count() == 0
+    # The status count is scoped to the Templates section panel: other
+    # mounted Library sections carry their own [role="status"] live
+    # regions, which are not the mount loader.
+    assert section_panel('library.templates').locator('[role="status"]').count() == 0
     assert panel('library.templates').get_attribute('aria-busy') is None
     expect(panel('library.templates')).to_contain_text('Document templates')
     print(f'PASS: re-show of a mounted tab takes {reshow_ms}ms with no loading state')
@@ -12920,7 +13159,10 @@ def verify_ui_polish_lazy_mounts(page, url):
                lambda route: route.fulfill(status=500, body='fixture module error'))
     page.evaluate("tabs.openToolTab('work.agents')")
     agents = panel('work.agents')
-    expect(agents.get_by_role('alert')).to_contain_text('Could not load:')
+    # The Work hub's section error names the section (work.js
+    # loadSection: 'Could not load Agents: ...'), unlike the tab-level
+    # 'Could not load: ...' the old feature-tab path showed.
+    expect(agents.get_by_role('alert')).to_contain_text('Could not load Agents:')
     expect(agents.get_by_role('button', name='Retry Agents')).to_be_visible()
     page.unroute('**/js/features/agents/hub.js')
     agents.get_by_role('button', name='Retry Agents').click()
@@ -12956,20 +13198,23 @@ def verify_engineering_advance_close(page, url):
           window.$ = selector => document.querySelector(selector);
           window.tabs = await import('/js/features/tabs/tabs.js');
           tabs.initTabs();
+          const { renderWorkPage } = await import('/js/features/work/work.js');
+          tabs.registerTabRenderer('work', renderWorkPage);
           tabs.openToolTab('work.engineering');
         }''')
-        body = page.locator('#tabbody-feat-work\\.engineering')
+        body = page.locator('#tabbody-tool-work')
+        section = page.locator('[data-work-panel="engineering"]')
         first = body.locator('[data-pipe="eng-one"]')
         expect(first.get_by_role('button', name='Advance pipeline stage')).to_be_visible()
         with page.expect_request('**/engineering/eng-one/advance'):
             first.get_by_role('button', name='Advance pipeline stage').click()
-        expect(body).to_have_attribute('data-workspace-pending-action', '')
+        expect(section).to_have_attribute('data-workspace-pending-action', '')
         expect(first.locator('[data-eng-advance-status]')).to_have_text('Advancing to subagent…')
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
         prompts = []
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay, not a native dialog.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
 
         def cancel_close():
             expect(overlay).to_be_visible()
@@ -12979,16 +13224,16 @@ def verify_engineering_advance_close(page, url):
         page.locator('#toolViewClose').click()
         cancel_close()
         assert 'submitted server requests running' in prompts[0]
-        expect(page.locator('#tabbody-feat-work\\.engineering')).to_have_count(1)
+        expect(page.locator('#tabbody-tool-work')).to_have_count(1)
         pipelines[0]['next_stage'] = 'review-spec'
         running[0].fulfill(json={'stage': 'subagent'})
-        expect(body).not_to_have_attribute('data-workspace-pending-action', '')
+        expect(section).not_to_have_attribute('data-workspace-pending-action', '')
         expect(first.get_by_text('Advance to review-spec')).to_be_visible()
         expect(first.locator('[data-eng-advance-status]')).to_have_text('')
         # No dialog is expected now: nothing is dirty or pending, so
         # do NOT pre-register a dialog handler here.
         page.locator('#toolViewClose').click()
-        expect(page.locator('#tabbody-feat-work\\.engineering')).to_have_count(0)
+        expect(page.locator('#tabbody-tool-work')).to_have_count(0)
         print('PASS: closing an Engineering tab warns while a stage advance runs, names the stage, and closes once it finishes')
     finally:
         page.unroute(route_pattern, route_engineering)
@@ -13031,7 +13276,8 @@ def verify_knowledge_crawl_close(page, url):
     }''')
     body = page.locator('#toolViewBody .knowledge-view')
     # REF-6: the crawl form lives in the Crawl tab, not on the landing view.
-    body.locator('[data-knsection="crawl"]').click()
+    body.locator('[data-kn-more]').click()
+    body.locator('[data-knsection="crawl"]').click()  # P7-UI-2 grouped
     form = body.locator('#knCrawlForm')
     expect(form.get_by_role('textbox', name='Seed URL to crawl')).to_be_visible()
     # Without the approval tick nothing is sent.
@@ -13053,7 +13299,7 @@ def verify_knowledge_crawl_close(page, url):
     prompts = []
     # REF-9 (D-REF-20): workspace closes confirm through the styled
     # overlay, not a native dialog.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
 
     def cancel_close():
         expect(overlay).to_be_visible()
@@ -13103,11 +13349,13 @@ def verify_teams_debate_close(page, url):
             return Promise.resolve(new Response('{}'));
         };
         tabs.initTabs();
+        const { renderWorkPage } = await import('/js/features/work/work.js');
+        tabs.registerTabRenderer('work', renderWorkPage);
         // 'teams' is an alias for the Agents hub (features.js), so the
         // debate section is reached through the hub's Teams section tab.
         tabs.openToolTab('work.agents');
     }''')
-    agents = page.locator('#tabbody-feat-work\\.agents')
+    agents = page.locator('#tabbody-tool-work')
     agents.locator('[data-agentsub="teams"]').click()
     body = agents.get_by_role('tabpanel', name='Teams')
     form = body.locator('#teamsDebateForm')
@@ -13128,7 +13376,7 @@ def verify_teams_debate_close(page, url):
     prompts = []
     # REF-9 (D-REF-20): workspace closes confirm through the styled
     # overlay, not a native dialog.
-    overlay = page.locator('.confirm-overlay')
+    overlay = page.locator('[data-test-id="confirm-overlay"]')
 
     def cancel_close():
         expect(overlay).to_be_visible()
@@ -13147,7 +13395,7 @@ def verify_teams_debate_close(page, url):
     expect(body.locator('[data-debate-result]')).to_contain_text('A warning saves work.')
     expect(form).not_to_have_attribute('data-workspace-pending-action', '')
     page.locator('#toolViewClose').click()
-    expect(page.locator('#tabbody-feat-work\\.agents')).to_have_count(0)
+    expect(page.locator('#tabbody-tool-work')).to_have_count(0)
     print('PASS: closing a Teams tab warns while a debate runs and renders the synthesis when it finishes')
 
 
@@ -13334,7 +13582,7 @@ def verify_command_code_separation(page, url):
         const tool = document.querySelector('#messages .tool-call');
         return code !== tool && !code.contains(tool) && !tool.contains(code);
     }''')
-    expect(msg.locator('.assistant-response')).to_contain_text('It returns one.')
+    expect(msg.locator('[data-test-id="assistant-response"]')).to_contain_text('It returns one.')
     print('PASS: commands, code and output occupy separate regions in the Code tab and in chat messages')
 
 
@@ -13390,12 +13638,12 @@ def verify_response_action_parity(page, url):
     labels = ['plain', 'doc artifact', 'code', 'citation', 'tool-call', 'media', 'failed tool-call']
     for index, label in enumerate(labels):
         msg = msgs.nth(index)
-        expect(msg.locator('.copy-msg-btn'), f'Copy missing on {label}').to_have_count(1)
-        msg.locator('.msg-more-btn').click()
-        menu = msg.locator('.msg-more-menu')
+        expect(msg.locator('[data-test-id="copy-msg-btn"]'), f'Copy missing on {label}').to_have_count(1)
+        msg.locator('[data-test-id="msg-more-btn"]').click()
+        menu = msg.locator('[data-test-id="msg-more-menu"]')
         expect(menu).to_be_visible()
-        expect(menu.locator('.feedback-btn[data-value="up"]'), f'thumbs-up missing on {label}').to_be_visible()
-        expect(menu.locator('.feedback-btn[data-value="down"]'), f'thumbs-down missing on {label}').to_be_visible()
+        expect(menu.locator('[data-test-id="feedback-btn"][data-value="up"]'), f'thumbs-up missing on {label}').to_be_visible()
+        expect(menu.locator('[data-test-id="feedback-btn"][data-value="down"]'), f'thumbs-down missing on {label}').to_be_visible()
         page.keyboard.press('Escape')
         print(f'PASS: core actions (Copy, thumbs up/down) present on {label}')
     expect(msgs.nth(2).locator('.code-block .copy-code-btn[aria-label="Copy code"]')).to_have_count(1)
@@ -13461,10 +13709,10 @@ def verify_feedback_thumbs_down(page, url):
     for index, message_id in enumerate(
             ['a1b2c3d4e5f6', 'b2c3d4e5f6a7', 'c3d4e5f6a7b8', 'd4e5f6a7b8c9', 'e5f6a7b8c9d0', 'f6a7b8c9d0e1']):
         msg = msgs.nth(index)
-        msg.locator('.msg-more-btn').click()
-        menu = msg.locator('.msg-more-menu')
+        msg.locator('[data-test-id="msg-more-btn"]').click()
+        menu = msg.locator('[data-test-id="msg-more-menu"]')
         expect(menu).to_be_visible()
-        down = menu.locator('.feedback-btn[data-value="down"]')
+        down = menu.locator('[data-test-id="feedback-btn"][data-value="down"]')
         expect(down).to_be_visible()
         before = len(feedback_calls)
         down.click()
@@ -13479,7 +13727,7 @@ def verify_feedback_thumbs_down(page, url):
         expect(down).to_have_class(re.compile('feedback-active'))
         expect(down).to_have_attribute('aria-pressed', 'true')
         expect(page.locator('#toastContainer')).to_contain_text('Thanks!')
-        msg.locator('.msg-more-btn').click()
+        msg.locator('[data-test-id="msg-more-btn"]').click()
         expect(menu).to_be_visible()
         before = len(feedback_calls)
         down.click()
@@ -13493,10 +13741,10 @@ def verify_feedback_thumbs_down(page, url):
         print(f'PASS: thumbs-down posts and toggles off for {message_id}')
     # A message saved with feedback "down" renders active on load.
     saved = msgs.nth(6)
-    saved.locator('.msg-more-btn').click()
-    expect(saved.locator('.feedback-btn[data-value="down"]')).to_have_class(re.compile('feedback-active'))
-    expect(saved.locator('.feedback-btn[data-value="down"]')).to_have_attribute('aria-pressed', 'true')
-    expect(saved.locator('.feedback-btn[data-value="up"]')).not_to_have_class(re.compile('feedback-active'))
+    saved.locator('[data-test-id="msg-more-btn"]').click()
+    expect(saved.locator('[data-test-id="feedback-btn"][data-value="down"]')).to_have_class(re.compile('feedback-active'))
+    expect(saved.locator('[data-test-id="feedback-btn"][data-value="down"]')).to_have_attribute('aria-pressed', 'true')
+    expect(saved.locator('[data-test-id="feedback-btn"][data-value="up"]')).not_to_have_class(re.compile('feedback-active'))
     print('PASS: saved thumbs-down renders active on load')
 
 
@@ -13537,27 +13785,27 @@ def verify_feedback_states_matrix(page, url):
     msg = page.locator('#messages > .msg').first
     toasts = page.locator('#toastContainer')
     # (1) Copy success -> success toast.
-    msg.locator('.copy-msg-btn').click()
-    expect(toasts.locator('.toast.success')).to_contain_text('Message copied')
+    msg.locator('[data-test-id="copy-msg-btn"]').click()
+    expect(toasts.locator('[data-test-id="toast"].success')).to_contain_text('Message copied')
     print('PASS: copy success shows a success toast')
     # (2) Copy failure (clipboard rejects) -> error toast, distinct type.
     page.evaluate('''() => {
         window.__origWrite = navigator.clipboard.writeText.bind(navigator.clipboard);
         navigator.clipboard.writeText = async () => { throw new Error('denied'); };
     }''')
-    msg.locator('.copy-msg-btn').click()
-    expect(toasts.locator('.toast.error')).to_contain_text('Could not copy the message')
+    msg.locator('[data-test-id="copy-msg-btn"]').click()
+    expect(toasts.locator('[data-test-id="toast"].error')).to_contain_text('Could not copy the message')
     print('PASS: copy failure shows an error toast')
     page.evaluate('() => { navigator.clipboard.writeText = window.__origWrite; }')
     # (3) Feedback click -> thanks toast.
-    msg.locator('.msg-more-btn').click()
-    msg.locator('.feedback-btn[data-value="up"]').click()
+    msg.locator('[data-test-id="msg-more-btn"]').click()
+    msg.locator('[data-test-id="feedback-btn"][data-value="up"]').click()
     expect(toasts).to_contain_text('Thanks!')
     print('PASS: feedback click shows a thanks toast')
     # (6) Toast dismiss removes the toast.
-    first = toasts.locator('.toast').first
+    first = toasts.locator('[data-test-id="toast"]').first
     first.locator('.toast-close').click()
-    expect(toasts.locator('.toast')).to_have_count(2)
+    expect(toasts.locator('[data-test-id="toast"]')).to_have_count(2)
     print('PASS: dismissing a toast removes it')
     # (4)+(5) In-progress + failed action, on an Engineering advance:
     # held open it shows the status line and disables the controls;
@@ -13581,9 +13829,11 @@ def verify_feedback_states_matrix(page, url):
           window.$ = selector => document.querySelector(selector);
           window.tabs = await import('/js/features/tabs/tabs.js');
           tabs.initTabs();
+          const { renderWorkPage } = await import('/js/features/work/work.js');
+          tabs.registerTabRenderer('work', renderWorkPage);
           tabs.openToolTab('work.engineering');
         }''')
-        body = page.locator('#tabbody-feat-work\\.engineering')
+        body = page.locator('#tabbody-tool-work')
         first = body.locator('[data-pipe="eng-one"]')
         with page.expect_request('**/engineering/eng-one/advance'):
             first.get_by_role('button', name='Advance pipeline stage').click()
@@ -13591,7 +13841,7 @@ def verify_feedback_states_matrix(page, url):
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
         print('PASS: an in-progress action shows a status line and disables its controls')
         running[0].fulfill(status=500, json={'detail': 'Fixture advance failure'})
-        expect(page.locator('#toastContainer .toast.error')).to_contain_text('Advance failed')
+        expect(page.locator('#toastContainer [data-test-id="toast"].error')).to_contain_text('Advance failed')
         expect(first.locator('[data-eng-advance-status]')).to_have_text('')
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_enabled()
         print('PASS: a failed action shows an error toast, clears the status, and recovers its controls')
@@ -13654,14 +13904,14 @@ def verify_agents_knowledge_sources(page, url):
         root = page.locator('#hubTest')
         card = root.locator('.hub-card', has_text='Reviewer')
         expect(card).to_have_count(1)
-        card.get_by_role('button', name='Edit', exact=True).click()
+        card.get_by_role('button', name='Edit Reviewer', exact=True).click()
         expect(root.get_by_text('Knowledge sources', exact=True)).to_be_visible()
         expect(root).to_contain_text('No knowledge sources attached yet.')
         expect(root.locator('[data-knowledge-ref] option[value="file-1"]')).to_have_count(1)
         root.get_by_label('Source', exact=True).select_option('file-1')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/knowledge-sources')):
             root.get_by_role('button', name='Attach').click()
-        expect(page.locator('#toastContainer .toast.success')).to_contain_text('Knowledge source attached')
+        expect(page.locator('#toastContainer [data-test-id="toast"].success')).to_contain_text('Knowledge source attached')
         expect(root.locator('[data-knowledge-list]')).to_contain_text('file-1')
         print('PASS: the Agent Hub attaches a caller-owned file as a knowledge source')
         with page.expect_request(lambda req: req.method == 'DELETE' and 'knowledge-sources/ks-1' in req.url):
@@ -13759,11 +14009,11 @@ def verify_prompt_library(page, url):
         expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(1)
         print('PASS: the prompt library filters by category')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts/p-1/use')):
-            review_card.get_by_role('button', name='Use in chat').click()
+            review_card.get_by_role('button', name='Use prompt Review checklist in chat').click()
         print('PASS: "Use in chat" records a prompt use')
         # REF-9 (D-REF-20): the prompt delete confirms through the
         # styled overlay now.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_request(lambda req: req.method == 'DELETE' and req.url.endswith('/prompts/p-2')):
             root.locator('.lib-card', has_text='Triage note').get_by_role('button', name='Delete prompt').click()
             expect(overlay).to_be_visible()
@@ -13792,10 +14042,10 @@ def verify_prompt_library(page, url):
         }''')
         msg = page.locator('#messages > .msg')
         expect(msg).to_have_count(1)
-        msg.locator('.msg-more-btn').click()
+        msg.locator('[data-test-id="msg-more-btn"]').click()
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts')):
             msg.locator('.save-prompt-msg-btn').click()
-        expect(page.locator('#toastContainer .toast.success').last).to_contain_text('Saved to Prompt library')
+        expect(page.locator('#toastContainer [data-test-id="toast"].success').last).to_contain_text('Saved to Prompt library')
         assert calls[-1] == ('create', {'title': 'Ship it Friday',
                                         'body': 'Ship it Friday\nSecond line here.',
                                         'category': 'general'}), calls
@@ -13955,10 +14205,10 @@ def verify_custom_shortcuts(page, url):
             renderShortcutsSection(document.querySelector('#shortcutsTest'));
         }''')
         root = page.locator('#shortcutsTest')
-        expect(root.locator('[data-shortcut-capture]')).to_have_count(11)
+        expect(root.locator('[data-shortcut-capture]')).to_have_count(35)
         expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('Ctrl')
         expect(root.locator('[data-shortcut-capture="toggle-theme"]')).to_contain_text('T')
-        print('PASS: Shortcuts section lists all 11 rebindable actions with defaults')
+        print('PASS: Shortcuts section lists all 35 rebindable actions with defaults')
 
         # Rebind toggle-theme to Ctrl+Shift+Y via capture.
         root.locator('[data-shortcut-capture="toggle-theme"]').click()
@@ -14093,6 +14343,9 @@ def verify_theme_tokens(page, url):
             renderThemeTokensSection(document.querySelector('#tokensTest'));
         }''')
         root = page.locator('#tokensTest')
+        # P7-UI-2: preset gallery first; token editor collapsed.
+        expect(root.locator('[data-theme-preset="oled-black"]')).to_be_visible()
+        root.locator('[data-token-editor] > summary').click()
         expect(root.locator('[data-token-input]')).to_have_count(40)
         print('PASS: Theme tokens section lists 40 overridable token inputs (the --accent row lives in the Accent section)')
 
@@ -14291,6 +14544,9 @@ def verify_theme_tokens(page, url):
 
         # FIN-3 (D-FIN-3-4): a legacy theme (no accent field) applies
         # without touching the preset — Teal survives a mode switch.
+        # P7-UI-2: import/export + token editor are collapsed details.
+        root.locator('.studio-import-export summary').click()
+        root.locator('[data-token-editor] summary').click()
         root.locator('[data-import-paste]').fill(json.dumps({
             'kind': 'sangam-theme', 'version': 1, 'name': 'Legacy plain',
             'theme': 'dark', 'tokens': {}}))
@@ -14333,6 +14589,7 @@ def verify_theme_tokens(page, url):
 
         # Contrast warning (gate item 8, D-FIN-2-3): an explicit
         # low-contrast on-accent pair warns live instead of rejecting.
+        page.evaluate("document.querySelector('[data-token-editor]').open = true")
         on_accent = root.locator('[data-token-input="--on-accent"]')
         on_accent.fill('#2F6FB3')
         on_accent.dispatch_event('change')
@@ -14437,20 +14694,24 @@ def verify_scheduled_briefings(page, url):
         expect(deliveries).to_contain_text('Briefing: Morning brief')
         print('PASS: a briefing automation lists its deliveries with an open-chat action')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations/auto-1/run')):
-            card.get_by_role('button', name='Run now').click()
+            card.get_by_role('button', name='Run automation Morning brief now').click()
         print('PASS: Run now delivers a scheduled briefing')
         root.get_by_role('button', name='New automation').click()
         form = root.locator('#autoForm')
         form.locator('[name="name"]').fill('Evening brief')
         form.locator('[name="action"]').select_option('briefing')
-        expect(form.get_by_label('Open tasks')).to_be_visible()
-        expect(form.get_by_label('Workflow runs needing attention')).to_be_visible()
+        # P7-10 check-first select also carries these option labels;
+        # assert the briefing include checkboxes by role.
+        expect(form.get_by_role('checkbox', name='Today on your calendar')).to_be_visible()
+        expect(form.get_by_role('checkbox', name='Unread email')).to_be_visible()
+        expect(form.get_by_role('checkbox', name='Open tasks')).to_be_visible()
+        expect(form.get_by_role('checkbox', name='Workflow runs needing attention')).to_be_visible()
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations')):
             form.get_by_role('button', name='Create').click()
         expect(root.locator('.hub-card', has_text='Evening brief')).to_have_count(1)
         assert calls[-1][0] == 'create'
         assert calls[-1][1]['action'] == 'briefing'
-        assert calls[-1][1]['config']['include'] == ['tasks', 'workflows', 'files', 'chats'], calls
+        assert calls[-1][1]['config']['include'] == ['calendar', 'email', 'tasks', 'workflows', 'files', 'chats'], calls
         print('PASS: the automation form creates a briefing with all digest sections included')
     finally:
         page.unroute('**/api/**', route_automations)
@@ -14514,7 +14775,7 @@ def verify_project_members(page, url):
         print('PASS: the project Sharing section grants access by username')
         # REF-9 (D-REF-20): removing a member confirms through the
         # styled overlay now.
-        overlay = page.locator('.confirm-overlay')
+        overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_request(lambda req: req.method == 'DELETE' and 'members/user-2' in req.url):
             root.get_by_role('button', name='Remove teammate from this project').click()
             expect(overlay).to_be_visible()
@@ -14781,7 +15042,7 @@ def verify_runs_history_kind_filter(page, url):
         page.evaluate('''async () => {
             const {renderRunsTab} = await import('/js/features/runs/runs.js');
             const original = window.setInterval;
-            window.setInterval = (callback) => { window.activityTick = callback; return 12345678; };
+            window.setInterval = (callback, delay) => { if (delay === 5000) window.activityTick = callback; return 12345678; };
             try { window.disposeActivity = renderRunsTab(document.getElementById('activityTest')); }
             finally { window.setInterval = original; }
         }''')
@@ -14839,6 +15100,21 @@ def verify_agents_tasks_view(page, url):
     ]
     calls = []
 
+    def filtered_tasks(query):
+        # P19-EVERYDAY: status filtering is server-side; honour it.
+        from urllib.parse import parse_qs
+        params = {k: v[0] for k, v in parse_qs(query).items()}
+        rows = list(tasks)
+        if params.get('status'):
+            rows = [t for t in rows if t['status'] == params['status']]
+        elif params.get('open_only') == 'true':
+            rows = [t for t in rows if t['status'] not in ('done', 'cancelled')]
+        if params.get('goal_id'):
+            rows = [t for t in rows if t.get('goal_id') == params['goal_id']]
+        if params.get('q'):
+            rows = [t for t in rows if params['q'].lower() in t['title'].lower()]
+        return rows
+
     def route_tasks(route):
         raw = route.request.url.split('/api', 1)[1]
         path, _, query = raw.partition('?')
@@ -14860,7 +15136,8 @@ def verify_agents_tasks_view(page, url):
         elif path == '/projects':
             route.fulfill(json={'projects': [{'id': 'proj-1', 'name': 'Alpha'}]})
         elif path == '/tasks' and method == 'GET':
-            route.fulfill(json={'tasks': list(tasks)})
+            rows = filtered_tasks(query)
+            route.fulfill(json={'tasks': rows, 'total': len(rows)})
         elif path == '/tasks/task-1' and method == 'PATCH':
             body = route.request.post_data_json
             calls.append(('patch', body))
@@ -15482,8 +15759,18 @@ def verify_accessibility_audit(page, url):
     # screen-reader pass stays BLOCKED (out of reach here) and is not
     # claimed by this check.
     shell = url.rsplit('/', 1)[0] + '/index.html'
+    def dismiss_auth():
+        # P11-UI4: the welcome/login overlay is truly modal (inert shell)
+        # until sign-in completes; this audit walks the signed-in shell,
+        # so simulate that completion exactly as hideAuthOverlay does.
+        page.evaluate('''() => {
+          document.getElementById('authOverlay')?.classList.add('hidden');
+          document.querySelectorAll('.app-shell, .mobile-topbar, .skip-link')
+            .forEach((el) => el.removeAttribute('inert'));
+        }''')
     page.goto(shell)
     page.wait_for_timeout(2500)
+    dismiss_auth()
     audit = page.evaluate('''() => {
       const out = {unnamed: [], dialogs: [], ariaRefsBroken: [], smallTargets: [],
         h1: 0, headingSkips: [], liveRegions: [], positiveTabindex: 0,
@@ -15520,8 +15807,13 @@ def verify_accessibility_audit(page, url):
         // presentation, and widening its hit strip would steal pointer
         // hits from the chat list / main content at the boundary. It is
         // fully keyboard-operable instead (arrows/Home/End, see below).
-        if (el.getAttribute('role') !== 'separator' && r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
-          out.smallTargets.push(`${el.tagName}#${el.id || ''} ${Math.round(r.width)}x${Math.round(r.height)}`);
+        // A checkbox/radio inside its label: the label is the hit
+        // target (clicking the text toggles it), so measure that.
+        const label = (el.type === 'checkbox' || el.type === 'radio') ? el.closest('label') : null;
+        const lr = label ? label.getBoundingClientRect() : null;
+        const labelTargetOk = lr && lr.width >= 24 && lr.height >= 24;
+        if (!labelTargetOk && el.getAttribute('role') !== 'separator' && r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
+          out.smallTargets.push(`${el.tagName}#${el.id || ''} type=${el.type || ''} name=${name} class=${String(el.className).split(' ')[0]} ${Math.round(r.width)}x${Math.round(r.height)}`);
         }
       });
       document.querySelectorAll('[role="dialog"], [role="alertdialog"]').forEach(el => {
@@ -15587,6 +15879,7 @@ def verify_accessibility_audit(page, url):
     # navigation starting point at the handle instead).
     page.goto(shell)
     page.wait_for_timeout(1500)
+    dismiss_auth()
     page.keyboard.press('Tab')
     seen, reached_send, first_label = [], False, None
     for _ in range(80):
@@ -15626,6 +15919,7 @@ def verify_accessibility_audit(page, url):
         page.set_viewport_size({'width': width, 'height': 900})
         page.goto(shell)
         page.wait_for_timeout(1500)
+        dismiss_auth()
         overflow = page.evaluate('() => document.documentElement.scrollWidth - document.documentElement.clientWidth')
         assert overflow == 0, (width, overflow)
         print(f'PASS: no horizontal overflow at {width}px viewport')
@@ -15688,9 +15982,9 @@ def verify_accessibility_tree_main_flows(page, url):
     msgs = page.locator('#messages > .msg')
     expect(msgs).to_have_count(3)
     expect(page.get_by_role('article', name='Your message, 10:00')).to_be_visible()
-    user_content = page.locator('#messages .msg.user .msg-content')
+    user_content = page.locator('#messages [data-test-id="msg-user"] .msg-content')
     assert user_content.get_attribute('aria-live') is None, 'user content must not be a live region'
-    assistant_article = page.locator('#messages .msg.assistant .assistant-response').first
+    assistant_article = page.locator('#messages [data-test-id="msg-assistant"] [data-test-id="assistant-response"]').first
     assert assistant_article.get_attribute('aria-live') is None, 'assistant article must not be a live region'
     expect(page.locator('#messages').get_by_role('button', name='Copy message').first).to_be_visible()
     expect(page.locator('#messages').get_by_role('button', name='Edit message')).to_be_visible()
@@ -15720,7 +16014,7 @@ def verify_accessibility_tree_main_flows(page, url):
             signal: new AbortController().signal});
     }''')
     agent = page.locator('#agentRun .agent-mode-msg')
-    assert agent.locator('.assistant-response').get_attribute('aria-live') is None
+    assert agent.locator('[data-test-id="assistant-response"]').get_attribute('aria-live') is None
     agent_status = agent.locator('[data-agent-status]')
     expect(agent_status).to_have_attribute('role', 'status')
     expect(agent_status).to_have_text('Agent response complete')
@@ -15768,7 +16062,7 @@ def verify_accessibility_tree_main_flows(page, url):
         showToast({type: 'error', title: 'Audit failed', message: 'Fixture error', duration: 60000});
         showToast({type: 'info', title: 'Audit note', message: 'Fixture note', duration: 60000});
     }''')
-    toasts = page.locator('#toastContainer .toast')
+    toasts = page.locator('#toastContainer [data-test-id="toast"]')
     expect(toasts).to_have_count(2)
     expect(toasts.nth(0)).to_have_attribute('role', 'alert')
     assert toasts.nth(1).get_attribute('role') is None, 'info toasts stay polite via the container'
@@ -15862,64 +16156,112 @@ def main():
                 <div id="chatView"><textarea aria-label="Chat draft">keep my draft</textarea></div>
                 <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
                 <button id="toolViewClose">Close workspace</button><div id="toolViewBody"></div></div>''')
-            page.evaluate('''async () => { window.tabs = await import('/js/features/tabs/tabs.js'); tabs.initTabs(); }''')
+            page.evaluate('''async () => {
+                window.tabs = await import('/js/features/tabs/tabs.js');
+                tabs.initTabs();
+                // D-P4-A2-2: the minimal shell never runs app.js, so the
+                // destination renderers are registered here (lazy
+                // wrappers, like app.js) — the picker and every check
+                // below open destination tabs, not self-rendering
+                // feature tabs. Registrations persist in the module
+                // across checks on this page.
+                tabs.registerTabRenderer('work', async (bodyEl) => {
+                    const { renderWorkPage } = await import('/js/features/work/work.js');
+                    renderWorkPage(bodyEl);
+                });
+                tabs.registerTabRenderer('create', async (bodyEl) => {
+                    const { renderCreateHub } = await import('/js/features/create/hub.js');
+                    renderCreateHub(bodyEl);
+                });
+                tabs.registerTabRenderer('knowledge', async (bodyEl) => {
+                    const { renderKnowledgeTab } = await import('/js/features/knowledge/knowledge.js');
+                    renderKnowledgeTab(bodyEl);
+                });
+                tabs.registerTabRenderer('library', async (bodyEl) => {
+                    const { renderLibrary } = await import('/js/features/library/library.js');
+                    renderLibrary(bodyEl);
+                });
+                tabs.registerTabRenderer('settings', async (bodyEl) => {
+                    const { renderSettingsPage } = await import('/js/features/settings/settings_page.js');
+                    renderSettingsPage(bodyEl);
+                });
+            }''')
             add_tab = page.locator('#tabAdd')
             add_tab.press('ArrowDown')
-            picker = page.get_by_role('menu', name='Open a new tab')
-            first_item = picker.get_by_role('menuitem', name='New Chat tab')
-            expect(first_item).to_be_focused()
+            # P8-UI-1 grouped picker: a dialog with a search box first,
+            # then buttons (New Chat, Pages, current-workspace features,
+            # an "All features" expander for the rest) — not a menu.
+            picker = page.get_by_role('dialog', name='Open a new tab')
+            search = picker.get_by_role('searchbox', name='Search all features')
+            expect(search).to_be_focused()
             expect(add_tab).to_have_attribute('aria-expanded', 'true')
+            expect(add_tab).to_have_attribute('aria-haspopup', 'dialog')
             page.keyboard.press('ArrowDown')
-            # REF-10 (D-REF-16-G): the picker is new-chat, pages, features —
-            # the second item is now the Overview page, not Agents.
-            expect(picker.get_by_role('menuitem', name='Overview', exact=True)).to_be_focused()
+            first_item = picker.get_by_role('button', name='New Chat tab')
+            expect(first_item).to_be_focused()
+            page.keyboard.press('ArrowDown')
+            # The picker is new-chat, then Pages — the second button is
+            # the Overview page.
+            expect(picker.get_by_role('button', name='Overview', exact=True)).to_be_focused()
             page.keyboard.press('End')
-            # REF-10 (D-REF-16-G): the last item is now the last feature
-            # (Reference), not the last page (Settings).
-            # D-TAB-4: library.reference is the last registry entry now.
-            expect(picker.get_by_role('menuitem', name='Reference', exact=True)).to_be_focused()
+            # With no current workspace, other features sit behind the
+            # expander, so the last visible button is "All features".
+            expect(picker.get_by_role('button', name='All features', exact=True)).to_be_focused()
             page.keyboard.press('Home')
             expect(first_item).to_be_focused()
             page.keyboard.press('Escape')
             expect(picker).to_have_count(0)
             expect(add_tab).to_be_focused()
             add_tab.press('ArrowUp')
-            expect(picker.get_by_role('menuitem', name='Reference', exact=True)).to_be_focused()
+            expect(picker.get_by_role('button', name='All features', exact=True)).to_be_focused()
+            # Tab is trapped inside the dialog (search first, then rows):
+            # Shift+Tab from the last row stays in the picker.
             page.keyboard.press('Shift+Tab')
+            expect(picker.get_by_role('button', name='Settings', exact=True)).to_be_focused()
+            page.keyboard.press('Escape')
             expect(picker).to_have_count(0)
+            expect(add_tab).to_be_focused()
+            # Search reaches every feature, including ones behind the
+            # expander; Enter in the search box opens the first match.
             add_tab.press('Enter')
-            picker.get_by_role('menuitem', name='Prompts', exact=True).press('Enter')
-            expect(page.get_by_role('tab', name='Prompts')).to_be_focused()
+            expect(search).to_be_focused()
+            search.fill('Starter templates')  # Prompts desc; 'Prompts' alone also matches the Library page row
+            expect(picker.get_by_role('button', name='Prompts', exact=True)).to_be_visible()
+            search.press('Enter')
+            expect(page.get_by_role('tab', name='Library')).to_be_focused()
             expect(picker).to_have_count(0)
             print('PASS: the new-tab picker supports keyboard navigation and deliberate focus transfer')
-            for section, text in [('templates', 'Prompt templates'), ('mcp', 'No MCP servers configured.'),
-                                  ('extensions', 'No extensions.'), ('skills', 'No skills registered.'),
-                                  ('reference', 'Documented MCP servers')]:
+            # D-P4-A2-2 (F-P1-17): one tab per destination — the five Library
+            # sections switch inside the single Library tab, never five tabs.
+            for section, text in [('templates', 'Prompt templates'), ('mcp', 'No tool servers added yet.'),
+                                  ('extensions', 'No extensions match.'), ('skills', 'No skills registered.'),
+                                  ('reference', 'MCP servers and AI patterns')]:
                 page.evaluate('(section) => tabs.openToolTab(`library.${section}`)', section)
-                expect(page.locator(f'#tabbody-feat-library\\.{section}')).to_contain_text(text)
-            print('PASS: all five Library tabs render real section content')
+                expect(page.locator('#tabbody-tool-library')).to_contain_text(text)
+                expect(page.locator(f'[data-libtab="{section}"]')).to_have_attribute('aria-selected', 'true')
+            assert page.locator('[data-tab-id="tool-library"]').count() == 1
+            print('PASS: all five Library sections render real content inside one Library tab')
             page.evaluate("tabs.openToolTab('library.templates')")
-            assert page.locator('[data-tab-id="feat-library.templates"]').count() == 1
+            assert page.locator('[data-tab-id="tool-library"]').count() == 1
             page.locator('#mainTab').click()
             expect(page.get_by_role('textbox', name='Chat draft')).to_have_value('keep my draft')
             page.locator('#mainTab').focus()
             page.keyboard.press('ArrowRight')
-            expect(page.locator('[data-tab-id="feat-library.templates"]')).to_be_focused()
-            page.keyboard.press('ArrowRight')
-            expect(page.locator('[data-tab-id="feat-library.mcp"]')).to_be_focused()
+            expect(page.locator('[data-tab-id="tool-library"]')).to_be_focused()
             page.keyboard.press('Delete')
-            expect(page.locator('[data-tab-id="feat-library.mcp"]')).to_have_count(0)
+            expect(page.locator('[data-tab-id="tool-library"]')).to_have_count(0)
             expect(page.locator('#mainTab')).to_be_focused()
             page.keyboard.press('Delete')
             expect(page.locator('#mainTab')).to_have_count(1)
-            templates_tab = page.get_by_role('tab', name='Prompts', exact=True)
-            expect(templates_tab).to_have_attribute('aria-controls', 'tabbody-feat-library.templates')
-            templates_tab.click()
+            page.evaluate("tabs.openToolTab('library.templates')")
+            library_tab = page.get_by_role('tab', name='Library', exact=True)
+            expect(library_tab).to_have_attribute('aria-controls', 'tabbody-tool-library')
+            library_tab.click()
             # REF-10 (D-REF-16-D): the header close button names the visible
-            # tab ("Close Prompts tab"), not the generic "Close workspace".
+            # tab ("Close Library tab"), not the generic "Close workspace".
             # Locate by id: the strip × for the same tab shares the name.
             page.locator('#toolViewClose').press('Enter')
-            expect(templates_tab).to_have_count(0)
+            expect(library_tab).to_have_count(0)
             expect(page.get_by_role('tab', name='Chat', exact=True)).to_be_focused()
             print('PASS: singleton tabs, preserved Chat draft, consecutive arrow keys, Delete and pinned Chat')
             # Resolve simultaneous section requests in reverse order to expose shared selection races.
@@ -15956,9 +16298,14 @@ def main():
                     await Promise.race([second, timeout(30000, 'templates section load')]);
                     resolveOne('/extensions', {extensions: []});
                     await Promise.race([first, timeout(30000, 'mcp section load')]);
+                    // P8-BIG-1: the MCP section then loads its own servers
+                    // + catalogue; resolve those too or it stays "Loading".
+                    resolveOne('/mcp-servers', {servers: []});
+                    resolveOne('/mcp-catalogue', {catalogue: []});
+                    await new Promise(resolve => setTimeout(resolve, 50));
                 } finally { window.fetch = original; }
             }''')
-            expect(page.locator('#race-a')).to_contain_text('No MCP servers configured.')
+            expect(page.locator('#race-a')).to_contain_text('No tool servers added yet.')
             expect(page.locator('#race-b')).to_contain_text('Prompt templates')
             page.locator('#race-a').evaluate('(el) => el.remove()')
             page.locator('#race-b').evaluate('(el) => el.remove()')
@@ -16037,7 +16384,7 @@ def main():
             # REF-9 (D-REF-20): the workspace-close confirm is the
             # styled overlay — Cancel keeps the draft. closeTab is
             # async now, so the evaluate must not await it.
-            overlay = page.locator('.confirm-overlay')
+            overlay = page.locator('[data-test-id="confirm-overlay"]')
             page.evaluate("() => { void tabs.closeTab('tool-work'); }")
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Cancel').click()
@@ -16178,14 +16525,14 @@ def main():
             # REF-9 (D-REF-17): the hub's Documents view has no grid
             # any more — the editor opens by creating a blank document.
             create.get_by_role('button', name='New blank').click()
-            create.get_by_role('button', name='Document', exact=True).click()
+            create.get_by_role('menuitem', name='Document', exact=True).click()
             expect(create.locator('#ceContent')).to_be_visible()
             create.locator('#ceContent').fill('Keep when switching sections')
             documents_section = create.get_by_role('tab', name='Documents', exact=True)
             image_section = create.get_by_role('tab', name='Image', exact=True)
+            # P7-UI-2 de-nest: Diagrams lives under More; Documents ->
+            # Image is the first arrow step now.
             documents_section.press('ArrowRight')
-            expect(create.get_by_role('tab', name='Diagrams', exact=True)).to_be_focused()
-            page.keyboard.press('ArrowRight')
             expect(image_section).to_be_focused()
             expect(documents_section).to_have_attribute('aria-selected', 'true')
             # REF-9 (D-REF-20): leaving a dirty document for another
@@ -16224,7 +16571,7 @@ def main():
             create.locator('[data-createsub="documents"]').click()
             # REF-9 (D-REF-17): no grid — a blank document opens the editor.
             create.get_by_role('button', name='New blank').click()
-            create.get_by_role('button', name='Document', exact=True).click()
+            create.get_by_role('menuitem', name='Document', exact=True).click()
             expect(create.locator('#ceContent')).to_be_visible()
             create.locator('#ceContent').fill('Draft after quick section switch')
             page.evaluate('finishImageRender()')
@@ -16251,12 +16598,14 @@ def main():
             page.route(media_route, route_media_studio)
             try:
                 page.evaluate("tabs.openToolTab('create')")
-                create.locator('[data-createsub="studio"]').click()
-                studio = create.locator('[data-create-panel="studio"]')
+                create.locator('[data-createsub="media"]').click()
+                create.locator('[data-media-mode="pipeline"]').click()
+                studio = create.locator('[data-media-host="pipeline"]')
                 script = studio.get_by_role('textbox', name='Pipeline script or prompt')
                 script.fill('A benign audiobook story')
                 studio.locator('#studioKind').select_option('audiobook')
-                studio.get_by_role('checkbox', name='Pause for my approval between steps').check()
+                studio.get_by_role('checkbox', name='Pause for approval between steps').check()
+                studio.locator('summary', has_text='Subtitles for video').click()
                 subtitles = studio.get_by_role('textbox', name='Timed subtitle segments and script')
                 subtitles.fill('Unfinished subtitle source')
                 with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/media-jobs')):
@@ -16268,7 +16617,7 @@ def main():
                 create.locator('[data-createsub="documents"]').click()
                 expect(studio).to_be_hidden()
                 pipeline_requests[0].fulfill(json={'id': 'pipeline-fixture', 'status': 'pending'})
-                create.locator('[data-createsub="studio"]').click()
+                create.locator('[data-createsub="media"]').click()
                 expect(script).to_have_value('Keep a newer script')
                 expect(subtitles).to_have_value('Unfinished subtitle source')
                 expect(studio.get_by_role('button', name='Create pipeline job')).to_be_enabled()
@@ -16293,28 +16642,33 @@ def main():
             expect(page.get_by_role('alert')).to_contain_text('<img src=x')
             expect(page.locator('[role="alert"] img')).to_have_count(0)
             print('PASS: renderer errors are text, never executable markup')
+            # D-P4-A2-2: the retry-in-place check moves to the
+            # destination loader. The Create hub dispatches sections
+            # directly (its load error has no Retry button), while the
+            # tab loader retries in the same body and returns keyboard
+            # focus to it (tabs.js renderTool).
+            page.evaluate("() => { void tabs.closeTab('tool-work'); }")
+            expect(page.locator('#tabbody-tool-work')).to_have_count(0)
             page.evaluate('''async () => {
-                const {resolveFeature} = await import('/js/features/tabs/features.js');
-                const diagrams = resolveFeature('create.diagrams');
                 let attempts = 0;
-                diagrams.load = async () => {
+                tabs.registerTabRenderer('work', async (target) => {
                     if (!attempts++) throw new Error('Fixture module is temporarily unavailable.');
-                    return (target) => { target.textContent = 'Diagrams recovered'; };
-                };
-                tabs.openToolTab('create.diagrams');
-                window.retryMount = document.getElementById('tabbody-feat-create.diagrams');
+                    target.textContent = 'Work recovered';
+                });
+                tabs.openToolTab('work');
+                window.retryMount = document.getElementById('tabbody-tool-work');
             }''')
-            diagrams = page.get_by_role('tabpanel', name='Diagrams', exact=True)
-            expect(diagrams.get_by_role('alert')).to_contain_text('Fixture module is temporarily unavailable.')
-            diagrams.get_by_role('button', name='Retry Diagrams').press('Enter')
-            expect(diagrams).to_have_text('Diagrams recovered')
-            expect(diagrams).to_be_focused()
-            assert page.evaluate("retryMount === document.getElementById('tabbody-feat-create.diagrams')")
-            print('PASS: a failed feature loader can retry in the same workspace and retain keyboard focus')
+            work = page.locator('#tabbody-tool-work')
+            expect(work.get_by_role('alert')).to_contain_text('Fixture module is temporarily unavailable.')
+            work.get_by_role('button', name='Retry Work').press('Enter')
+            expect(work).to_have_text('Work recovered')
+            expect(work).to_be_focused()
+            assert page.evaluate("retryMount === document.getElementById('tabbody-tool-work')")
+            print('PASS: a failed destination loader can retry in the same workspace and retain keyboard focus')
             page.route('**/api/extensions', lambda route: route.fulfill(
                 status=503, content_type='application/json', body='{"detail":"Temporarily unavailable"}'))
             page.evaluate("tabs.openToolTab('library.mcp')")
-            expect(page.locator('#tabbody-feat-library\\.mcp')).to_contain_text('Could not load extensions:')
+            expect(page.locator('#tabbody-tool-library')).to_contain_text('Could not load extensions:')
             print('PASS: API failure displays an error instead of indefinite loading')
             # The 503 fixture is only for the check above: leave it routed
             # and every later /extensions load (e.g. the responsive sweep's

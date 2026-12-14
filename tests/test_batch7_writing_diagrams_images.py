@@ -140,12 +140,24 @@ def test_adhd_list_cap_7_to_5_plus_note():
     assert n >= 1
 
 
-def test_adhd_schema_no_longer_claims_answer_first_or_numbered_steps():
+def test_adhd_schema_concise_replies_label_and_list_cap():
+    # Coordinator fix (P3-61/62 merge, 2026-12-10): proven failing at
+    # base 621d4b73 — P3-58 rewrote this entry, so the old pin was
+    # stale in two ways. (1) It picked the first line containing
+    # "adhdFriendly", which is now the P3-58 comment ("The storage key
+    # stays 'adhdFriendly'..."), not the schema entry. (2) It pinned
+    # the pre-P3-58 wording "caps lists at 5" and forbade "numbered
+    # steps" — but P3-58 deliberately made numbered steps part of the
+    # Concise replies discipline (comment + description both say so),
+    # and reworded the cap as "lists capped at 5". This test now pins
+    # the shipped truth: the UI label carries no ADHD framing, and the
+    # description still states the list cap.
     schema = (_ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text(encoding="utf-8")
-    line = next(line for line in schema.splitlines() if "adhdFriendly" in line)
+    line = next(line for line in schema.splitlines() if "{ key: 'adhdFriendly'" in line)
     assert "Answer-first" not in line
-    assert "numbered steps" not in line
-    assert "caps lists at 5" in line
+    assert "ADHD-friendly" not in line
+    assert "Concise replies" in line
+    assert "lists capped at 5" in line
 
 
 def test_adhd_style_endpoint_is_honest_about_wiring(client):

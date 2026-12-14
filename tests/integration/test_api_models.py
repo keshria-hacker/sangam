@@ -115,7 +115,7 @@ class ProviderModelIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(fixture['capabilities']['reasoning'])
         self.assertEqual(fixture['capabilities']['reasoning_efforts'], ['high'])
         self.assertTrue(fixture['capabilities']['chat_image_input'])
-        self.assertEqual(fixture['capabilities']['sampling_parameters'], ['top_p', 'top_k', 'repeat_penalty'])
+        self.assertEqual(fixture['capabilities']['sampling_parameters'], ['top_p', 'top_k', 'repeat_penalty', 'seed'])  # seed: P8-MISC-1
 
     async def test_provider_settings_list(self):
         """GET /api/settings/providers returns provider configs."""
@@ -160,7 +160,8 @@ class ProviderModelIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.headers.get("X-Sangam-Incomplete-Providers"),
                                      None if expected_complete else "ollama")
-                    ids = [model["id"] for model in response.json()]
+                    # P7-6: auto entries appended when a real model exists.
+                    ids = [m["id"] for m in response.json() if m["provider"] != "auto"]
                     self.assertEqual(ids, ["ollama::ollama/fixture-model"] if mode == "installed" else [])
 
     async def test_model_catalog_exposes_verified_provider_metadata(self):
