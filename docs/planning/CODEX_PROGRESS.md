@@ -1,6 +1,6 @@
 # Sangam persistent implementation checkpoint
 
-Updated 2026-12-14 (Asia/Calcutta; Phase 18 COMPLETE — 6,794 passed-equivalent / 0 genuine / 112 skipped of 6,906 collected, reconciled in sections, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,323 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 frontend JS, 461 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 453,383 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 18 section at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
+Updated 2026-12-14 (Asia/Calcutta; Phase 19 COMPLETE — 6,852 passed-equivalent / 0 genuine / 112 skipped of 6,964 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 65, 155 frontend JS, 467 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 453,988 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 19 section at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
 
 ## Working history
 
@@ -6793,3 +6793,21 @@ wrong-shape instincts store degrades instead of crashing. New
 tests 14 failing-first; neighbours 118 + 152 passed. Counts
 729/4/0; i18n held; flagged untouched; local only, no push.
 Record: `docs/planning/phase20/P20-PERF-STRESS.md`.
+## Phase 20 P20-DOCS (2026-12-14; branch `phase20/docs`, base `2acee703`)
+
+Docs-only, coordinator merges. Shape re-measured: 1,327 routes,
+111 modules, 182 tables, Alembic 65 head `p19auto1a2b3`, 155 JS,
+467 test files (465 collectable), 29 tabs, 135 settings, 65
+tools, 46/47 steps, 20 artwork/68 variants, 179 icons, 46
+skills, first-load 453,988 B gz (gzip walk reproduces the
+milestone figure exactly). Stale current claims fixed (ARCH §15
+span/shape intro, CODEX head, runbook §6 Alembic, UI refresh,
+ALL_IN_ONE Phases 3–19, DESIGN line 5213, notices/register
+A1–A129 through Phase 19 + native row, credits skill count,
+CHANGELOG entry); history untouched; README/RESUME/TEST_EVIDENCE
+verified already Phase 19. @leadgenman remaining teams still
+UNVERIFIED, nothing invented, no new credit. Record
+`docs/planning/phase20/P20-DOCS.md`. Evidence: isolated doc pins
+147 passed/1 skipped + first-load budget 1 passed, checkers
+exit 0. Counts 729/4/0; i18n held; flagged untouched; local
+only, no push.

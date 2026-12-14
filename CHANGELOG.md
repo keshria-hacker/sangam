@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 20 P20-DOCS — docs accuracy audit (2026-12-14; base `2acee703`)
+
+- Docs-only sweep against the measured Phase 19 tree (1,327
+  routes, 111 modules, 182 tables, Alembic 65, 155 JS, 467 test
+  files, 29 tabs, 65 tools, 46/47 steps, 135 settings, 20
+  artwork / 68 variants, 179 icons, 46 skills, first-load
+  453,988 B gz): corrected stale current-state claims the
+  Phase 19 milestone left behind (ARCH §15 span + shape intro,
+  CODEX head, runbook §6 Alembic 65/`p19auto1a2b3`, UI refresh
+  line, ALL_IN_ONE Phases 3–19, DESIGN line 5213, notices +
+  register A1–A129 through Phase 19 with the A128 extension,
+  credits skill count); dated history untouched. The
+  @leadgenman post's remaining teams stay UNVERIFIED, nothing
+  invented. Evidence: isolated doc pins 147 passed / 1 skipped
+  + first-load budget 1 passed, checkers exit 0. Counts
+  729/4/0; i18n held; flagged untouched; local only, no push.
+  Record: `docs/planning/phase20/P20-DOCS.md`.
+
 ### Phase 19 complete — plan first, office fidelity, honest feedback (2026-12-14)
 
 - Chat Agent gained "Plan first": the agent shows its steps for
