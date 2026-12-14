@@ -1538,7 +1538,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/chats/{chat_id}/append-exchange` | Yes | Explicitly add side/multi exchange to chat (Phase 8 P8-CHAT-1) |
 | POST | `/api/chat/code-run` | Yes | Run Python code block in sandbox with zero approved tools (Phase 8 P8-CHAT-1) |
 | GET | `/api/chat/export-folder` | Yes | Export a chat folder/group as zip (Phase 8 P8-CHAT-1) |
-| POST | `/api/agent/run` | Yes | Run agent loop (SSE streaming) |
+| POST | `/api/agent/run` | Yes | Run agent loop (SSE streaming). `plan_first: true` (Phase 19 P19-PLAN, opt-in) first proposes numbered steps with no tools offered and waits for the user's plan decision before the tool loop starts; per-tool approval still applies |
+| POST | `/api/agent/plan/decide` | Yes | Decide a chat Agent Plan first plan (Phase 19 P19-PLAN): steps validated against the gate's recorded proposal (other account / unknown / already decided = uniform 404), per-step edit/note/skip applied, invalid annotations 422 with the plan left open; approve starts the loop with the annotated direction, reject ends the run with nothing done |
 | POST | `/api/agent/approve/{approval_id}` | Yes | Approve or deny a pending tool call opened by the signed-in account. The decision writes a durable `code_agent.approval` audit row (approval id + decision + owner only; audit failure never breaks the decision) |
 | POST | `/api/code-agent/run` | Yes | Run Code or Design with built-in approval requirements and additional saved or requested review settings (SSE). The stream opens with a `recipient` event (model + provider) before any step (SG-0139) |
 | GET | `/api/designs/{project_id}/{filename}` | Yes | Serve the saved Design file, only to the recorded owner (legacy ownerless projects stay readable by any authenticated account). A project owned by another account answers 404 "Not found", indistinguishable from a missing project (stabilisation batch 7, D-STAB7-4). `preview=1` embeds supported project assets. Adding `inline_assets=1` prepares the preview for the browser's sandboxed iframe with bearer authentication. HEAD checks availability. A regular GET preserves the original bytes. |
@@ -3394,7 +3395,7 @@ passed-equivalent of 6,754, Phase 15 close 6,601 of 6,713,
 Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1323 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1324 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
@@ -3405,10 +3406,11 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P17-EXTRACT +1: structured web page read) → 1317
 (P17-CAPABILITY +8: everyday PDF/format/password/split/habits) → 1318
 (P18-PLAN +1: research plan annotation decide) → 1323
-(P18-EVERYDAY +5: everyday money/dates/text/colour/image), 0 stale;
+(P18-EVERYDAY +5: everyday money/dates/text/colour/image) → 1324
+(P19-PLAN +1: chat Agent Plan first decide), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **182 tables**, **64 Alembic revisions** (single head
-`p17cap1a2b3c`), **461 test files**, **155 frontend JS
+`p17cap1a2b3c`), **462 test files**, **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +
@@ -3733,3 +3735,12 @@ lines and JSON bodies.
   line deeper), poster/sheet intro de-duplication, poster Open disabled
   when nothing saved, phone poster canvas before open-row. No routes,
   tables or counts change (729/4/0); i18n held; sidebar unchanged.
+- **P19-PLAN chat Agent Plan first (2026-12-14):** opt-in `plan_first`
+  on `POST /api/agent/run`. The planning call is offered no tools, so
+  nothing runs before approval; the run waits on an owner-scoped plan
+  gate (`POST /api/agent/plan/decide`, steps validated against the
+  recorded proposal, exactly-once, invalid annotations leave the plan
+  open). Approved annotations become authoritative direction for the
+  existing loop; per-tool approval is unchanged. Unparseable plan /
+  model acting first / cut-off reply / reject / review timeout all
+  end the run with nothing done. Routes 1,324; counts 729/4/0.

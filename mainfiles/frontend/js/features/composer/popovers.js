@@ -38,6 +38,12 @@ export const MODES = [
 ];
 
 let currentMode = 'chat';
+// P19-PLAN: opt-in "Plan first" for Agent mode — the agent shows
+// numbered steps for approval before changing anything. Session
+// state like the mode itself; applies only while Agent mode is on.
+let agentPlanFirst = false;
+export function getAgentPlanFirst() { return agentPlanFirst; }
+export function setAgentPlanFirst(value) { agentPlanFirst = Boolean(value); }
 let tunePresetPrefix = null;
 let pinnedSampling = {};
 let skipModelTools = false;
@@ -802,7 +808,15 @@ export function initPopovers() {
           <span><strong>${m.label}</strong><small>${unavailable || m.desc}</small></span>
           ${m.id === currentMode ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : ''}
         </button>`;
-      }).join('');
+      }).join('') + `
+        <label class="popover-check">
+          <input type="checkbox" data-agent-plan-first aria-label="Plan first" aria-describedby="planFirstHint"${agentPlanFirst ? ' checked' : ''}>
+          <i class="fa-solid fa-list-check" aria-hidden="true"></i>
+          <span><strong>Plan first</strong><small id="planFirstHint">In Agent mode, show the steps for your approval before changing anything.</small></span>
+        </label>`;
+      modePop.querySelector('[data-agent-plan-first]')?.addEventListener('change', (event) => {
+        setAgentPlanFirst(event.target.checked);
+      });
       modePop.classList.remove('hidden');
       modeBtn.setAttribute('aria-expanded', 'true');
       if (e.detail === 0) {

@@ -7663,3 +7663,47 @@ PDF tables not reconstructed; plan annotation chat-Agent deferred;
 cold start breadth-bound ~4s; compare route on event loop
 (bounded); MCP 8 MiB single-line cap. Next: Phase 19 dispatches
 automatically under non-stop mode.
+## Phase 19 P19-PLAN — chat Agent "Plan first" (2026-12-14; branch `phase19/plan`, base `cf2ca44a`)
+
+Phase 18 deferred chat Agent plan mode (no plan mode; writes ask
+per-tool). Decided on merits and implemented in full: opt-in
+"Plan first" checkbox in the Mode popover (Agent mode only, session
+state, off by default). `plan_first` on `POST /api/agent/run`: the
+planning call is offered NO tools, so nothing runs — read or write —
+before approval; the run yields a `plan` step and waits on an
+owner-scoped gate (600 s default, ≤1800 s) while chat shows the
+review card (shared `ca-plan-*` styles; edit/note/skip, Approve and
+start / Approve with changes and start / Reject plan).
+`POST /api/agent/plan/decide` validates against the gate's recorded
+steps (never client steps), exactly-once, other account/unknown/
+already-decided uniform 404, invalid annotations 422 with the plan
+left open; decision audited (status only) and recorded as a
+`plan_decision` run step (both checkpointed). Approved annotations
+become authoritative direction via the existing `apply_annotations`
+(edited steps + guidance + skipped do-not-do); per-tool approval
+unchanged — plan approval pre-approves no tool call. Plain
+approve/deny (inbox) resolves a plan as proposed/rejected. Honest
+failure with nothing done and never silently unplanned: unparseable
+plan, model acting during planning, cut-off/filtered reply,
+provider error, reject, review timeout (card expires). Plan is made
+from the request alone (no pre-exploration, unlike Code Agent plan
+mode — deliberate: stronger no-touch guarantee, one bounded call;
+recorded in `docs/planning/phase19/P19-PLAN.md`). No new source;
+P17/P18 annotation mechanism, credit A128 stands. Counts 729/4/0;
+i18n held; flagged untouched; local only, no push, coordinator merges.
+
+Verification: failing-first `tests/test_p19_plan.py` 8 passed
+(approve-with-changes + per-tool approval still asked, reject /
+unparseable / act-first / timeout execute nothing, owner-scope +
+exactly-once, route default, frontend labels). Neighbours P17+P18
+plan + drift + permission matrix 31 passed with the drift pin moved
+1,323 → 1,324 (row added); re-run P19 + drift + P18 auto-agent 24
+passed. Frontend modules 155/155; node --check clean; slop 0 FAIL /
+1 WARN; ruff touched 199 = base, new tests clean. Shape: routes
+1,324, test files 462, tables 182, Alembic 64, JS 155, first-load
+453,733 B gz (+401; card lazy in agent_mode.js).
+
+Honest leftovers: no live-model/browser probe (mock evidence only);
+Plan first is session state, not a saved setting; inbox approves/
+rejects but does not annotate; plan without prior exploration as
+decided above.

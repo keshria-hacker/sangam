@@ -22,7 +22,7 @@ import { FILE_ICON_MAP } from '../../shared/constants.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { applyI18n } from '../../shared/i18n.js';
 import {
-  CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getMode, getModelToolSelection, getModelToolsSkipped,
+  CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getAgentPlanFirst, getMode, getModelToolSelection, getModelToolsSkipped,
   getPinnedSampling, getSearchDepth, isChatPreset, isToolEnabled, modeUnavailableReason, replyLimitForModel, resetMessageTools,
   samplingForModel, setMode, setModelToolSelection, setToolEnabled, syncPinnedToolControl, wireWorkspaceTune,
 } from '../composer/popovers.js';
@@ -2890,6 +2890,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           messagesEl: elements.messages,
           scrollToBottom,
           signal: controller.signal,
+          // P19-PLAN: opt-in Plan first (Mode popover checkbox).
+          planFirst: getAgentPlanFirst(),
         });
         if (answer && !controller.signal.aborted && getChatHistoryLoad() === history) {
           const asstMsg = { role: 'assistant', content: answer, created_at: new Date().toISOString() };

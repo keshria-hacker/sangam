@@ -6532,3 +6532,17 @@ passed-equivalent / 0 genuine / 112 skipped. Smoke 155, tabs 406,
 arch/slop/modules/icons/skills gates clean. Counts 729/4/0;
 i18n held; flagged untouched; local only, no push. Full record:
 RESUME.md Phase 18 section.
+## Phase 19 P19-PLAN (2026-12-14; branch `phase19/plan`, base `cf2ca44a`)
+
+Chat Agent "Plan first" implemented (Phase 18 deferral closed):
+opt-in Mode-popover checkbox; `plan_first` on `/api/agent/run`;
+planning call offered no tools; owner-scoped plan gate + review
+card in chat (edit/note/skip/reject/approve);
+`POST /api/agent/plan/decide` validates against recorded steps,
+exactly-once, uniform 404, 422 leaves plan open; approved direction
+authoritative, per-tool approval unchanged; unparseable/act-first/
+cut-off/reject/timeout do nothing, never silently unplanned.
+Record `docs/planning/phase19/P19-PLAN.md`. Tests: new 8 passed;
+neighbours 31 + re-run 24 passed; modules 155/155; slop 0/1; ruff
+199 = base. Routes 1,324, test files 462, first-load 453,733 B gz;
+counts 729/4/0; i18n held; local only, no push.

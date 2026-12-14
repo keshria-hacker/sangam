@@ -526,6 +526,11 @@ class ChatAgentIn(BaseModel):
     model: str | None = None
     max_steps: int = 8
     tools: list[str] | None = None
+    # P19-PLAN: opt-in "Plan first" — the model proposes numbered
+    # steps with no tools offered, the user reviews them in chat
+    # (edit / note / skip / reject / approve via /agent/plan/decide),
+    # and only then does the tool loop start. Off by default.
+    plan_first: bool = False
 
 
 async def _resolve_agent_model(model_id, db, user_id=None):
@@ -637,14 +642,18 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
                                         max_iterations=max_steps,
                                         run_id=run_id,
                                         max_tokens=_max_tokens,
+                                        plan_first=payload.plan_first,
                                         on_usage_detail=lambda snap: latest_usage.update(snap)):
                 data = step_to_dict(step)
                 append_step(steps, data)
                 # P3-3: checkpoint the durable run every 5 steps and
                 # on error/approval steps (never the composer prompt —
-                # D-P33-1).
+                # D-P33-1). P19-PLAN: also on the plan and its
+                # decision, so the recorded run shows what was
+                # approved before anything ran.
                 if (len(steps) - checkpoint_at >= 5
-                        or data["kind"] in ("error", "approval_needed")):
+                        or data["kind"] in ("error", "approval_needed",
+                                            "plan", "plan_decision")):
                     checkpoint_at = len(steps)
                     from backend.run_history import checkpoint_run
 
@@ -805,6 +814,56 @@ async def approve_tool_call(approval_id: str, payload: ApprovalIn,
     except Exception:  # noqa: BLE001 — audit must never break the decision
         pass
     return {"ok": True, "approved": payload.approved}
+
+
+class ChatPlanDecideIn(BaseModel):
+    approval_id: str
+    decision: str  # approve | reject
+    annotations: list[PlanAnnotationIn] = Field(
+        default_factory=list, max_length=30)
+
+
+@router.post("/agent/plan/decide")
+async def chat_agent_plan_decide(payload: ChatPlanDecideIn,
+                                 db: AsyncSession = Depends(get_db),
+                                 user=Depends(get_current_user)):
+    """Decide a chat Agent "Plan first" plan (Phase 19 P19-PLAN).
+
+    The run is waiting on the plan gate; the steps validated against
+    are the ones recorded on that gate when the model proposed them,
+    never client-supplied steps. Another account's plan, an unknown
+    id, and an already-decided plan are one uniform 404; invalid
+    annotations are a 422 and leave the plan open to fix and retry.
+    Approving starts the tool loop with the annotated plan as
+    direction; per-tool approval still applies. Rejecting ends the
+    run with nothing done.
+    """
+    from fastapi import HTTPException  # noqa: PLC0415 — local raise sites
+
+    from ..code_agent import resolve_plan_decision  # noqa: PLC0415, TID252
+    try:
+        result = resolve_plan_decision(
+            (payload.approval_id or "").strip(), payload.decision,
+            [a.model_dump() for a in payload.annotations],
+            owner_id=user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    # Audit the decision like a tool approval (status only — never
+    # step text or notes, which may contain sensitive values).
+    try:
+        from ..security_guardrails import audit_row  # noqa: PLC0415, TID252
+        db.add(audit_row(
+            run_id=f"approval:{payload.approval_id}", user_id=user.id,
+            action="code_agent.plan_decision",
+            summary=f"Chat plan {result['status']} by {user.id}.",
+        ))
+        await db.commit()
+    except Exception:  # noqa: BLE001 — audit must never break the decision
+        pass
+    return {"ok": True, "status": result["status"],
+            "steps": result["steps"]}
 
 
 # ------------------------------------------------- P8-CODE-1 workspace/git

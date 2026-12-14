@@ -58,7 +58,7 @@ from backend.agent_runtime import ponytail
 from .agent_runtime.behaviour_contract import BEHAVIOUR_CONTRACT
 from .agent_runtime.lifecycle import AUDIT_SYSTEM, REUSE_FIRST, REVIEW_SYSTEM
 from .hooks import transition_approval_row
-from .plan_annotation import parse_plan_steps
+from .plan_annotation import apply_annotations, parse_plan_steps
 from .resource_limits import truncate_tool_result
 from .run_board import (
     EDITED_PREFIX,
@@ -159,6 +159,22 @@ Rules:
    emit a fenced sangam-tool JSON block:
    {"tool": "<name>", "arguments": {...}} and Sangam will run it.
 """
+
+# P19-PLAN: chat Agent "Plan first". The planning call is offered NO
+# tools at all, so nothing can run — read or write — before the user
+# approves the steps. A standalone prompt (not CHAT_AGENT_SYSTEM,
+# which teaches the sangam-tool fallback directive) keeps a weak
+# model from trying to act instead of planning.
+CHAT_PLAN_FIRST_SYSTEM = """You are Sangam's Agent, planning before acting.
+The user asked you to show a plan first and approve it before anything
+is done. You have no tools in this step and must not try to do the
+task yet.
+
+Reply with a short introduction, then a '## Plan' heading followed by
+the steps as a numbered list, one step per line, each step a single
+concrete action in plain language. Keep it to at most 10 steps. The
+user will review, edit, add notes to, or skip individual steps before
+you start."""
 
 CODE_AGENT_TOOLS = ["list_files", "read_file", "write_file", "edit_file",
                     "run_bash", "execute_code", "web_search", "code_map",
@@ -508,7 +524,12 @@ def create_approval_gate(approval_id: str, *, owner_id: str | None = None) -> di
     from .auth import tool_owner_id
 
     gate = {"event": asyncio.Event(), "decision": None, "reason": None,
-            "owner_id": owner_id if owner_id is not None else tool_owner_id.get()}
+            "owner_id": owner_id if owner_id is not None else tool_owner_id.get(),
+            # P19-PLAN: a chat Agent plan gate carries its recorded
+            # steps + task so the decide endpoint validates annotations
+            # against what the model actually proposed, never against
+            # client-supplied steps. None for ordinary tool approvals.
+            "plan_steps": None, "plan_task": None, "plan_result": None}
     _approval_gates[approval_id] = gate
     return gate
 
@@ -532,6 +553,34 @@ def resolve_approval(approval_id: str, approved: bool,
     gate["edited_instruction"] = edited_instruction
     gate["event"].set()
     return True
+
+
+def resolve_plan_decision(approval_id: str, decision: str,
+                          annotations: list[dict] | None, *,
+                          owner_id: str | None = None) -> dict | None:
+    """Decide a waiting chat Agent plan (P19-PLAN).
+
+    Returns the ``apply_annotations`` result, or None when there is no
+    such plan gate for this owner (unknown id, another account, an
+    ordinary tool approval, or already decided — one uniform answer).
+    Invalid annotations raise ValueError and do NOT consume the gate,
+    so the user can fix them and decide again. The steps validated
+    against are the ones recorded on the gate when the plan was
+    proposed, never steps supplied by the client.
+    """
+    gate = _approval_gates.get(approval_id)
+    if gate is None or gate["owner_id"] != owner_id \
+            or not gate.get("plan_steps"):
+        return None
+    result = apply_annotations(
+        task=str(gate.get("plan_task") or ""),
+        steps=gate["plan_steps"], decision=decision,
+        annotations=annotations)
+    _approval_gates.pop(approval_id)
+    gate["decision"] = result["status"] != "rejected"
+    gate["plan_result"] = result
+    gate["event"].set()
+    return result
 
 
 async def run_agent(task: str, model_id: str, db: Any,
@@ -613,7 +662,16 @@ async def run_agent(task: str, model_id: str, db: Any,
                     # P8-AGENT-2: async (title, body) -> dict diary
                     # writer for the running saved agent, or None.
                     # diary_write without it is an honest error.
-                    diary_writer: Any = None):
+                    diary_writer: Any = None,
+                    # P19-PLAN: chat Agent "Plan first" (opt-in, off
+                    # by default so every other surface is unchanged).
+                    # The model first proposes numbered steps with no
+                    # tools offered; the run waits on the plan gate
+                    # for the user's edit/note/skip/reject/approve,
+                    # then executes the approved direction with the
+                    # usual per-tool approvals untouched.
+                    plan_first: bool = False,
+                    plan_approval_timeout: float = 600.0):
     """Generalized agent loop. Yields AgentStep events for SSE streaming.
 
     Batch 5: at the START of the loop, skills are matched deterministically
@@ -898,6 +956,152 @@ async def run_agent(task: str, model_id: str, db: Any,
         except Exception:  # noqa: BLE001 — checkpointing never breaks the run
             logger.warning("conversation checkpoint failed for run %s",
                            run_id, exc_info=True)
+
+    # P19-PLAN: chat Agent "Plan first". One planning call with NO
+    # tools offered — nothing can run, read or write, before the user
+    # approves — then the run waits on the plan gate. An unparseable
+    # plan, a model that tries to act instead of planning, a cut-off
+    # reply, a rejection, or a review timeout all end the run with
+    # nothing done; the run never silently proceeds unplanned. On
+    # approval the annotated plan becomes authoritative direction for
+    # the loop below, and per-tool approval applies exactly as usual
+    # (plan approval pre-approves no tool call).
+    if plan_first:
+        # `asyncio`/`uuid` are locals elsewhere in this loop (function-
+        # level imports in the intercepted-tools branch), so alias here.
+        import asyncio as _plan_asyncio  # noqa: PLC0415
+        import uuid as _plan_uuid  # noqa: PLC0415
+        yield AgentStep(kind="thought", content=(
+            "Plan first: asking the model for a plan. Nothing will be "
+            "changed until you approve it."))
+        _plan_tools_note = (
+            "\n\nTools you will have after approval: "
+            + ", ".join(allowed_tools) + "."
+            if allowed_tools else
+            "\n\nYou will have no tools after approval; the steps are "
+            "what you will write in your answer.")
+        try:
+            if provider_adapter is not None:
+                _plan_resp = await provider_adapter.complete_with_tools(
+                    model_id,
+                    [{"role": "system",
+                      "content": CHAT_PLAN_FIRST_SYSTEM + _plan_tools_note},
+                     {"role": "user", "content": task}],
+                    [])
+            else:
+                _plan_resp = await _llm_with_tools(
+                    model_id,
+                    [{"role": "system",
+                      "content": CHAT_PLAN_FIRST_SYSTEM + _plan_tools_note},
+                     {"role": "user", "content": task}],
+                    [], db, user_id=user_id)
+        except Exception as exc:  # noqa: BLE001 — honest plan failure
+            yield AgentStep(kind="error", content=(
+                f"Plan first could not get a plan: {exc}. "
+                "Nothing was done."))
+            return
+        meter.add(extract_usage(_plan_resp))
+        if on_usage_detail:
+            try:
+                on_usage_detail(meter.snapshot())
+            except Exception:  # noqa: BLE001, SIM105 — usage never breaks a run
+                pass
+        _plan_choices = _field(_plan_resp, "choices") or []
+        _plan_msg = (_field(_plan_choices[0], "message", {}) or {}
+                     if isinstance(_plan_choices, list) and _plan_choices
+                     else {})
+        _plan_calls = _field(_plan_msg, "tool_calls") or []
+        _plan_text = _field(_plan_msg, "content") or ""
+        if isinstance(_plan_text, list):
+            _plan_text = "".join(
+                str(_field(part, "text") or "")
+                if not isinstance(part, str) else part
+                for part in _plan_text)
+        elif not isinstance(_plan_text, str):
+            _plan_text = str(_plan_text)
+        _plan_finish = (_field(_plan_choices[0], "finish_reason")
+                        if isinstance(_plan_choices, list)
+                        and _plan_choices else None)
+        if _plan_calls:
+            yield AgentStep(kind="error", content=(
+                "Plan first: the model tried to use a tool before "
+                "showing a plan, so the run stopped and nothing was "
+                "done. Try again, or turn Plan first off."))
+            return
+        if _plan_finish in ("length", "content_filter"):
+            yield AgentStep(kind="error", content=(
+                "Plan first: the model's plan was cut off ("
+                + ("output length limit" if _plan_finish == "length"
+                   else "content filter")
+                + "), so it is incomplete and nothing was done. "
+                "Try again or pick another model."))
+            return
+        _plan_steps = parse_plan_steps(_plan_text)
+        if not _plan_steps:
+            yield AgentStep(kind="error", content=(
+                "Plan first: the model did not give a numbered plan "
+                "that could be reviewed, so nothing was done. Try "
+                "again, pick another model, or turn Plan first off."))
+            return
+        _plan_gate_id = f"plan-{_plan_uuid.uuid4().hex[:12]}"
+        _plan_gate = create_approval_gate(_plan_gate_id, owner_id=user_id)
+        _plan_gate["plan_steps"] = _plan_steps
+        _plan_gate["plan_task"] = task
+        yield AgentStep(
+            kind="plan",
+            content=(f"Plan ready — {len(_plan_steps)} step(s) to "
+                     "review. Edit, add a note, or skip any step, "
+                     "then approve to start. Nothing has been done "
+                     "yet."),
+            tool_args={"steps": _plan_steps, "task": task,
+                       "surface": "chat-agent"},
+            approval_id=_plan_gate_id)
+        _plan_timeout = max(0.05, min(float(plan_approval_timeout or 600),
+                                      1800.0))
+        try:
+            await _plan_asyncio.wait_for(_plan_gate["event"].wait(),
+                                   timeout=_plan_timeout)
+        except TimeoutError:
+            _approval_gates.pop(_plan_gate_id, None)
+            yield AgentStep(
+                kind="error",
+                content=("Plan review timed out, so nothing was done. "
+                         "Send the request again when you are ready."),
+                approval_id=_plan_gate_id)
+            return
+        except (_plan_asyncio.CancelledError, GeneratorExit):
+            _approval_gates.pop(_plan_gate_id, None)
+            raise
+        _plan_result = _plan_gate.get("plan_result")
+        if _plan_result is None:
+            # Decided through the plain approve/deny path (e.g. the
+            # approvals inbox): approve = the plan as proposed,
+            # deny = rejected. No annotations ride that path.
+            _plan_result = apply_annotations(
+                task=task, steps=_plan_steps,
+                decision="approve" if _plan_gate.get("decision")
+                else "reject",
+                annotations=[])
+        yield AgentStep(
+            kind="plan_decision",
+            content=("Plan "
+                     + _plan_result["status"].replace("_", " ")
+                     + " by the user."),
+            tool_args={"status": _plan_result["status"],
+                       "steps": _plan_result["steps"],
+                       "surface": "chat-agent"})
+        if _plan_result["status"] == "rejected":
+            yield AgentStep(kind="answer", content=(
+                "Plan rejected — nothing was done. Tell me what you "
+                "would like instead, or send the request again "
+                "without Plan first."))
+            return
+        messages.append({"role": "assistant", "content": _plan_text})
+        messages.append({"role": "user", "content": (
+            _plan_result["execution_task"]
+            + "\n\nTool approvals still apply exactly as usual: "
+              "approving this plan did not pre-approve any tool "
+              "call, and writes still ask first.")})
 
     _loaded_tools: list[str] = []
     for _ in range(max_iterations):
