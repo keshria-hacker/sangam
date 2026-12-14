@@ -241,8 +241,8 @@ export async function renderHome(bodyEl) {
           <i class="fa-solid ${s.kind === 'workflow_attention' ? 'fa-diagram-project' : s.kind === 'eval_awaiting_approval' ? 'fa-clipboard-check' : 'fa-list-check'}" aria-hidden="true"></i>
           <span class="home-row-title">${escapeHtml(s.title)}</span>
           <span class="home-row-meta">${escapeHtml(s.detail || '')}</span>
-          <button type="button" class="btn-secondary btn-sm" data-suggestion-open>Open</button>
-          <button type="button" class="btn-secondary btn-sm" data-suggestion-dismiss aria-label="Dismiss suggestion">Dismiss</button>
+          <button type="button" class="btn-secondary btn-sm" data-suggestion-open aria-label="Open ${escapeHtml(s.title)}">Open</button>
+          <button type="button" class="btn-secondary btn-sm" data-suggestion-dismiss aria-label="Dismiss suggestion ${escapeHtml(s.title)}">Dismiss</button>
         </div>`).join('');
       suggestionsEl.querySelectorAll('[data-suggestion]').forEach((row) => {
         const suggestion = visible.find((s) => s.id === row.dataset.suggestion);

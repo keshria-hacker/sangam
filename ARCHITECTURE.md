@@ -706,7 +706,7 @@ Design rules:
 - **Color is rare and semantic** — `--success` / `--warning` / `--danger` / `--info` / `--reasoning` exist only for status/state, never for chrome.
 - **Typography** — Sora (display), Inter (body), JetBrains Mono (code); the Settings font size (11–20, default 14) maps to a `--font-scale` multiplier (`size/15`) applied to messages, composer, suggestion cards and welcome copy.
 - **Interaction states** — every control defines default / hover / focus-visible / active / disabled; micro-interactions run at 120 ms (fast) / 200 ms (medium) on `cubic-bezier(.4,0,.2,1)`.
-- **Motion & contrast** — `prefers-reduced-motion` collapses animation; `forced-colors` keeps focus rings visible under Windows High Contrast. JS smooth scrolling honours the same preference through the shared `prefersReducedMotion()` helper (OS preference or the in-app reduce-motion setting), including chat autoscroll, which jumps instantly instead of animating while a reply streams.
+- **Motion & contrast** — `prefers-reduced-motion` collapses animation; `forced-colors` keeps focus rings visible under Windows High Contrast (P18-UI11: text fields get the same 3px focus ring as every other control — `input:focus` no longer suppresses it — and under forced colours focus plus selected/checked/pressed state are outlines, since shadows and background-only state are stripped). JS smooth scrolling honours the same preference through the shared `prefersReducedMotion()` helper (OS preference or the in-app reduce-motion setting), including chat autoscroll, which jumps instantly instead of animating while a reply streams.
 
 The full token reference lives in the design tokens section at the top of `frontend/css/style.css`.
 

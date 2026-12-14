@@ -380,8 +380,8 @@ export async function renderWritingStudio(bodyEl) {
           ? `<p class="settings-hint">Suggested fix: ${s.replacement === '' ? 'remove it' : `“${escapeHtml(s.replacement)}”`}</p>`
           : '<p class="settings-hint">No automatic fix — review this yourself.</p>'}
         <div class="writing-actions">
-          <button class="btn-secondary btn-sm" type="button" data-polish-accept="${escapeHtml(s.id)}">Accept</button>
-          <button class="btn-secondary btn-sm" type="button" data-polish-reject="${escapeHtml(s.id)}">Reject</button>
+          <button class="btn-secondary btn-sm" type="button" data-polish-accept="${escapeHtml(s.id)}" aria-label="Accept suggestion for ${escapeHtml(s.quote)}">Accept</button>
+          <button class="btn-secondary btn-sm" type="button" data-polish-reject="${escapeHtml(s.id)}" aria-label="Reject suggestion for ${escapeHtml(s.quote)}">Reject</button>
         </div>
       </div>`).join('');
     list.querySelectorAll('[data-polish-accept]').forEach((btn) => {

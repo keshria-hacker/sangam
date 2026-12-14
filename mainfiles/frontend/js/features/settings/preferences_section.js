@@ -45,9 +45,10 @@ export async function renderProfileSection(container) {
       ${models.map((m) => `<option value="${escapeHtml(m.id)}" ${getSetting('defaultModel') === m.id ? 'selected' : ''}>${escapeHtml(m.name || m.id)}</option>`).join('')}
     </select>`)}
     <div data-pinned-models>
-      ${models.slice(0, 40).map((m) => `<label class="settings-check">
+      ${models.filter((m, i) => i < 40 || pinned.includes(m.id)).map((m) => `<label class="settings-check">
         <input type="checkbox" data-pin-model="${escapeHtml(m.id)}" ${pinned.includes(m.id) ? 'checked' : ''}>
         Pin ${escapeHtml(m.name || m.id)}</label>`).join('') || '<p class="settings-note">No models connected yet.</p>'}
+      ${models.length > 40 ? `<p class="settings-note">Showing the first 40 of ${models.length} models, plus any you already pinned. Pin from the model list in chat for the rest.</p>` : ''}
     </div>`;
   container.querySelector('[data-profile-save]').addEventListener('click', async () => {
     try {

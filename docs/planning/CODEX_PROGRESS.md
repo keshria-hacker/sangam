@@ -6386,3 +6386,23 @@ held; flagged untouched; local only, no push.
 ## Phase 17 — COMPLETE (2026-12-14)
 
 Base `4be7255a` → HEAD `60e81677` + docs commit, 1,209 commits total, local only, counts 729/4/0 verified from FEATURE_TRACEABILITY.json. Seven batches merged: UI10 `8bfde23e`, AUTO-AGENT `33f3fe06`, PERF-STRESS `fe4ed013`, PLAN `70b90116` (A128), EXTRACT `dd389722` (A129), CAPABILITY `b68adc6b`, DOCS-REFS `b003da3e`; merge seams `73bd8f1f`/`fc5e24e3`; milestone fixes `60e81677`. Milestone: 6,840 collected, raw 6,692/29/7/112 reconciled in sections (no single green full run claimed); 10 failures + 7 errors proven artifacts standalone; 19 genuine pin/drift fixed + delta-reproven; **effective 6,728 passed-equivalent / 0 genuine / 112 skipped**; smoke 155 PASS; tabs 406 PASS; slop 0 FAIL/1 WARN; arch exit 0; first-load 452,367 B gz. Shape 1,317 routes/111 modules/182 tables/Alembic 64/155 JS/455 test files/65 tools/46 step types/46 skills. Leftovers and gates as in RESUME Phase 17 section. Phase 18 next, non-stop.
+
+## Phase 18 P18-UI11 — UI round 11 (2026-12-14, branch phase18/ui11, base a9fcd035)
+
+Unseen-states audit (long/many/narrow/dark/high-contrast/keyboard).
+P1: input focus ring restored (outline:none outranked global
+:focus-visible), forced-colours focus+selected outlines, gallery
+hover-only actions + click-only image fixed, focus timer per-second
+aria-live removed, learnings native prompts replaced with inline
+form + per-list error/retry. P2: silent caps say showing N of M
+(life/mindmap/domain/outline/run steps/pinned/gallery), split-bill
+unread lines named, QR blank download refused + canvas named, copy
+feedback, plain password strength, PDF irrelevant fields disabled,
+habits/teach/prompt-ide status+alert+retry, plain generic errors in
+shared http, toast pause on hover/focus, life/habit delete confirm,
+plan approve disabled-with-reason, per-item button names, quiz
+correct/not-correct words. Pins test_p18_ui11 8; isolated neighbours
+74 passed; modules 155/155; slop 0 FAIL/1 WARN; Chromium probe
+(scratch DB) 19/19, 0 page errors; first-load 453,332 B gz
+(<455,000). Counts 729/4/0; i18n held; flagged untouched; local
+only, coordinator merges.

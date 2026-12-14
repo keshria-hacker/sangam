@@ -7255,3 +7255,59 @@ Milestone verification (reconciled, no single green full run claimed): collect-o
 Shape: 1,317 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 JS, 455 test files, 29 tabs, Settings 12×33/135 settings, 65 agent tools, 46 step types/47 catalogue, 20 artwork/68 variants, 179 icons, 46 skills, first-load 452,367 B gz (<455,000 budget). Counts verified from FEATURE_TRACEABILITY.json: 729 Implemented / 4 Partially / 0 Not.
 
 Honest leftovers: 4 Partials stay Partial (SG-0095 re-decision, SG-0184/SG-0189 live-provider, SG-0676 live voice); live legs unexercised (real providers/phone QR/mailbox/engines/OAuth — no keys/device); language held; flagged untouched (voice cloning incl. Chatterbox record-only, FaceSwap, own-app analytics, OS tweaking); plan annotation code-agent only; extraction no JS rendering; Instagram remaining teams unverified (needs post link/screenshots); local media editing needs system ffmpeg; deny_always wait/ask bypass + huge tool args uncapped carried. Gates: no push, no packaging, white-box/black-box not started. Phase 18 dispatches automatically under non-stop mode.
+
+## Phase 18 P18-UI11 — UI round 11 (2026-12-14; branch `phase18/ui11`, base `a9fcd035`, not merged, not pushed)
+
+Fresh-eyes audit vs root DESIGN.md hunting unseen states (long
+content, many items, narrow widths, dark/high-contrast, keyboard
+journeys). No P0. P1: text-field keyboard focus was border-colour
+only (`input:focus{outline:none}` outranked the global
+`:focus-visible` ring) — 3px ring restored for input/select/
+textarea; forced-colours covered only send/stop buttons while
+shadows/background-only state are stripped — focus +
+selected/checked/pressed are outlines, disabled is GrayText;
+gallery actions hover-only (keyboard focus invisible, touch
+unreachable) and the image click-only — focus-within + hover:none
+reveal, image is a named keyboard button, actions named per image;
+focus timer `aria-live` announced every second — `role=timer`, done
+announced by the status line; superseding a learning used two
+native browser prompt boxes — inline labelled form in the card,
+named per learning, helpers named, each list fails alone with
+Try again (one failure left the others on "Loading…" forever),
+empty copy pointed "above" at a form below. P2: silent truncation
+now says showing-first-N-of-M (life 100, mind map 60, domain
+supporting nodes — summary count also lied, extract outline 30,
+run steps 100, pinned models 40 with already-pinned always shown,
+gallery 60); split-bill unread lines named instead of vanishing
+from the total; QR canvas named (empty state too) and blank
+download refused; copy buttons answer (empty/success/failure);
+password strength in plain words before bits; "Go" renamed;
+irrelevant PDF pages/angle fields disabled per job; everyday
+textareas fill width and calendar-io controls shrink at narrow
+widths; habits/teach-views/prompt-ide loading `role=status`,
+errors `role=alert` + Try again, teach errors use plain view names;
+generic server wording mapped to plain words in shared http
+(specific route detail still wins, status kept on the error);
+toasts pause on hover/focus instead of vanishing mid-read;
+life-entry and habit delete ask first (shared confirm); plan
+Approve disabled with reason when every step is skipped or a step
+is emptied; per-item buttons named (agent knowledge/approvals/
+always-allow, polish accept/reject, home suggestions, eval
+approve/run/open, device pairing/revoke, API token revoke, model
+alias remove, preset preview/undo, saved-run reopen); quiz result
+says correct/not correct in words, not only ✓/✗. Dark theme audit:
+hardcoded colours are deliberate paper surfaces (diagram/QR/HTML
+frame), left alone. Pins `tests/test_p18_ui11.py` 8; isolated
+runner ui11+ui10+ui9+ui8+capability+plan+learnings+design-tokens+
+first-load budget 74 passed. Modules 155/155 parse+link,
+design-slop 0 FAIL / 1 pre-existing WARN. Real Chromium probe
+(scratch DB, desktop + 360px mobile + forced-colours emulation):
+19/19 PASS, 0 page errors. First-load 453,332 B gz (<455,000;
+shared CSS/http/toast additions +965 B). Counts 729/4/0; i18n
+held; flagged untouched; screenshots internal only (none taken).
+Leftovers: live legs (real phone/provider/screen reader/Windows
+HC device) unproven as ever; diagnosis view still caps
+cycles/breaks/hotspots/pairs lists without a showing note (totals
+in the heading for cycles/breaks); HTTP-status fallback strings at
+individual call sites remain developer-depth where a specific
+detail is absent.

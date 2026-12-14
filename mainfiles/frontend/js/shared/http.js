@@ -95,7 +95,31 @@ async function handleResponse(response, authorization, signal) {
         && authorization === `Bearer ${activeToken}`) {
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     }
-    const message = typeof detail?.message === 'string' ? detail.message : detail;
+    // P18-UI11: generic server wording reaches beginners verbatim
+    // ("Request validation failed", "Internal Server Error", a bare
+    // status text). Say it plainly; a specific detail from the route
+    // still wins. The status stays on the error for developer depth.
+    const GENERIC = {
+      400: 'That request could not be understood. Check it and try again.',
+      403: 'You do not have permission to do that.',
+      404: 'That could not be found. It may have been deleted.',
+      409: 'That changed while you were working. Reload and try again.',
+      413: 'That is too large to send.',
+      422: 'Some of that could not be accepted. Check the fields and try again.',
+      429: 'Too many requests just now. Wait a moment and try again.',
+      500: 'Something went wrong in Sangam. Try again.',
+      502: 'Sangam could not reach a service it needs. Try again.',
+      503: 'Sangam is not ready for that yet. Try again in a moment.',
+    };
+    const raw = typeof detail?.message === 'string' ? detail.message : detail;
+    const generic = typeof raw !== 'string' || !raw.trim()
+      || ['Request validation failed', 'Internal Server Error',
+        'Internal server error', 'Not found', 'Not Found',
+        'Method Not Allowed', response.statusText].includes(raw.trim());
+    const message = generic
+      ? (GENERIC[response.status]
+        || `Something went wrong (error ${response.status}). Try again.`)
+      : raw;
     if (response.status === 401 && ['device_revoked', 'device_expired', 'lan_disabled'].includes(detail)) {
       window.dispatchEvent(new CustomEvent('sangam:device-auth', { detail }));
     }

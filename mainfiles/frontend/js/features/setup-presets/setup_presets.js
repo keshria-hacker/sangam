@@ -97,8 +97,8 @@ export async function renderSetupPresets(body) {
         <div class="lib-card-meta-list">${list}</div>
         <div data-preview-region></div>
         <div class="lib-card-foot">
-          <button class="btn-secondary btn-sm" type="button" data-preview="${escapeHtml(preset.name)}">Preview</button>
-          <button class="btn-secondary btn-sm" type="button" data-undo="${escapeHtml(preset.name)}"
+          <button class="btn-secondary btn-sm" type="button" data-preview="${escapeHtml(preset.name)}" aria-label="Preview preset ${escapeHtml(preset.label)}">Preview</button>
+          <button class="btn-secondary btn-sm" type="button" data-undo="${escapeHtml(preset.name)}" aria-label="Undo preset ${escapeHtml(preset.label)}"
                   ${preset.name === applied ? '' : 'hidden'}>Undo</button>
         </div>
       </div>`;

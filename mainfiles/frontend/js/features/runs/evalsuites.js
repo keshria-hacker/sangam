@@ -84,7 +84,7 @@ export async function renderEvalSuites(container) {
       </label>
       <button type="submit" class="btn-secondary">Create suite</button>
     </form>
-    ${suites.length ? `<ul>${suites.map((s) => `<li><strong>${escapeHtml(String(s.name))}</strong> · v${Number(s.version) || 0} · ${Number(s.case_count) || 0} case(s) · ${s.approved ? 'approved for runs' : 'not approved'} · mode ${escapeHtml(String(s.improvement_mode))} <button type="button" class="btn-secondary" data-eval-open="${escapeHtml(s.id)}">Open</button></li>`).join('')}</ul>`
+    ${suites.length ? `<ul>${suites.map((s) => `<li><strong>${escapeHtml(String(s.name))}</strong> · v${Number(s.version) || 0} · ${Number(s.case_count) || 0} case(s) · ${s.approved ? 'approved for runs' : 'not approved'} · mode ${escapeHtml(String(s.improvement_mode))} <button type="button" class="btn-secondary" data-eval-open="${escapeHtml(s.id)}" aria-label="Open test suite ${escapeHtml(String(s.name))}">Open</button></li>`).join('')}</ul>`
       : '<p class="settings-hint">No suites yet. Import a preset above or create your own.</p>'}
     <div data-eval-detail role="region" aria-label="Suite detail"></div>
     <div data-eval-depth role="region" aria-label="Calibration, imports, templates and trained models"></div>`;

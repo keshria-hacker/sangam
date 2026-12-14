@@ -677,9 +677,9 @@ async function refreshEvalTasks(bodyEl) {
     view.innerHTML = tasks.length ? tasks.map((t) => `
       <div class="route-row" data-eval-task="${escapeHtml(t.id)}">
         <span><strong>${escapeHtml(t.name)}</strong> — ${escapeHtml(t.approved ? 'approved' : 'awaiting approval')} · ${t.result_count} runs</span>
-        ${t.approved ? '' : `<button class="btn-secondary btn-sm" data-eval-approve type="button">Approve</button>`}
+        ${t.approved ? '' : `<button class="btn-secondary btn-sm" data-eval-approve type="button" aria-label="Approve evaluation task ${escapeHtml(t.name)}">Approve</button>`}
         <select class="provider-key-input" data-eval-model aria-label="Model to run ${escapeHtml(t.name)}">${modelOptions}</select>
-        <button class="btn-secondary btn-sm" data-eval-run type="button" ${t.approved && catalog.length ? '' : 'disabled'}>Run</button>
+        <button class="btn-secondary btn-sm" data-eval-run type="button" aria-label="Run evaluation task ${escapeHtml(t.name)}" ${t.approved && catalog.length ? '' : 'disabled'}>Run</button>
       </div>`).join('') : '<p class="settings-hint">No evaluation tasks yet.</p>';
     const byModel = summary.by_model || [];
     if (!resultsView.isConnected) return;

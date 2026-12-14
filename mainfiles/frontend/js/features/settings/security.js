@@ -98,7 +98,7 @@ export async function renderSecuritySection(container) {
           ${row.expires_at ? `<span class="settings-hint">expires ${escapeHtml(fmtDate(row.expires_at))}</span>` : ''}
           ${row.revoked_at
             ? '<span class="settings-hint">revoked</span>'
-            : `<button class="btn-secondary btn-sm" type="button" data-token-revoke="${escapeHtml(row.id)}">Revoke</button>`}
+            : `<button class="btn-secondary btn-sm" type="button" data-token-revoke="${escapeHtml(row.id)}" aria-label="Revoke API token ${escapeHtml(row.name)}">Revoke</button>`}
         </li>`).join('')}</ul>`
         : '<p class="settings-hint">No API tokens yet.</p>'}
       </div>
@@ -202,7 +202,7 @@ export async function renderSecuritySection(container) {
     const aliasRows = Object.entries(aliases).map(([alias, target]) => `
       <li><code style="font-family:var(--font-mono);">${escapeHtml(alias)}</code>
         <span class="settings-hint">→ ${escapeHtml(target)}</span>
-        <button class="btn-secondary btn-sm" type="button" data-alias-remove="${escapeHtml(alias)}">Remove</button></li>`).join('');
+        <button class="btn-secondary btn-sm" type="button" data-alias-remove="${escapeHtml(alias)}" aria-label="Remove model alias ${escapeHtml(alias)}">Remove</button></li>`).join('');
     const curlExample = (key) => `curl ${gateway.chat_completions_url} \\
   -H "Authorization: Bearer ${key}" \\
   -H "Content-Type: application/json" \\

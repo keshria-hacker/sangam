@@ -719,7 +719,7 @@ async function generateQuiz(root) {
           ${result.results.map((r, i) => `
             <div class="learn-quiz-r ${r.correct ? 'correct' : 'wrong'}">
               <p><strong>Q${i + 1}.</strong> ${escapeHtml(r.question)}</p>
-              <p>Your answer: ${escapeHtml(r.your_answer)} ${r.correct ? '✓' : '✗'}</p>
+              <p>Your answer: ${escapeHtml(r.your_answer)} — <strong>${r.correct ? 'correct ✓' : 'not correct ✗'}</strong></p>
               ${!r.correct ? `<p>Correct: ${escapeHtml(r.correct_answer)}</p>` : ''}
               ${r.explanation ? `<p class="settings-hint">${escapeHtml(r.explanation)}</p>` : ''}
             </div>`).join('')}`;

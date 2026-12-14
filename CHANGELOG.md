@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 18 P18-UI11 — UI round 11 (2026-12-14)
+
+- Unseen-states pass (long content, many items, narrow widths,
+  dark/high-contrast): keyboard focus on text fields is a real ring
+  again, Windows high-contrast keeps focus and selected state
+  visible, gallery actions work by keyboard and touch and the image
+  itself opens by keyboard, the focus timer stops announcing every
+  second, superseding a learning is an inline form (no browser
+  prompt boxes), lists that cap say "showing the first N of M"
+  (life entries, mind map, domain nodes, page outline, run steps,
+  pinned models, gallery), a split-bill line that cannot be read is
+  named instead of dropped from the total, QR download refuses a
+  blank picture, copy buttons answer back, teach/habit/saved-run
+  errors offer Try again, generic server errors use plain words,
+  toasts pause while read, life/habit delete asks first, plan
+  approval explains itself when every step is skipped, and per-item
+  buttons (devices, tokens, approvals, suggestions...) are named.
+
 ### Phase 17 complete (2026-12-14)
 
 - Daily-driver deepening, no-AI first: inline plan annotation
