@@ -80,6 +80,16 @@
   toasts pause while read, life/habit delete asks first, plan
   approval explains itself when every step is skipped, and per-item
   buttons (devices, tokens, approvals, suggestions...) are named.
+### Phase 18 P18-PERF-STRESS (2026-12-14)
+
+- Comparing two long documents no longer hangs (exact similarity for
+  small pairs, fast word-based similarity for large ones, method
+  stated); entity scanning no longer stalls on long text; tool
+  servers (MCP) that send corrupt or very large replies no longer
+  kill every pending request; rejecting a hunk, restoring files and
+  merging memory notes are now crash/disk-full safe (the current
+  file is never truncated by a failed write); the code-map cache is
+  bounded so memory stays flat on a weak laptop.
 
 ### Phase 17 complete (2026-12-14)
 

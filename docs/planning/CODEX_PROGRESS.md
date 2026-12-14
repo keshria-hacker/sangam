@@ -6485,3 +6485,19 @@ correct/not-correct words. Pins test_p18_ui11 8; isolated neighbours
 (scratch DB) 19/19, 0 page errors; first-load 453,332 B gz
 (<455,000). Counts 729/4/0; i18n held; flagged untouched; local
 only, coordinator merges.
+## Phase 18 P18-PERF-STRESS (2026-12-14; branch `phase18/perf`, base `a9fcd035`, not merged)
+
+Record: `docs/planning/phase18/P18-PERF-STRESS.md`. Document compare
+hang fixed (char SequenceMatcher 100 KB pair >60 s -> exact <=16k
+combined chars, word-3-gram Dice above, `similarity_method` +
+`SANGAM_DOC_COMPARE_EXACT=1`; 205 KB pair 0.092 s); section overlap
+exact-output inverted index; entity e-mail quadratic + unique O(n^2)
+fixed; MCP pump survives corrupt/deep/non-object lines and 300 KB
+tool results (8 MiB line cap), garbage shapes honest MCPError, send
+drain timed; atomic overwrite (json_store) for hunk-reject /
+snapshot-restore / note-merge disk-full safety, bounded note
+listing; code-graph cache LRU 8 (`SANGAM_CODE_GRAPH_CACHE_MAX`).
+Cold-start field-cache key A/B measured no win, reverted. Tests: new
+13 (10 failing-first); neighbours 64 + 69 passed. No
+routes/tables/frontend, first-load 452,367 B gz unchanged; counts
+729/4/0; i18n held; local only, no push.

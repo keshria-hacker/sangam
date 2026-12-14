@@ -623,11 +623,42 @@ def check_freshness(root: Path | str | None, graph: dict | None) -> dict:
 
 
 # ------------------------------------------------------------------ cache
+# P18-PERF (RSS): one graph per root was kept forever — a long-lived
+# server asked about many roots (each up to 500 files of symbols)
+# grew without bound on a weak laptop. Bounded LRU: an evicted root
+# simply rebuilds on next use, exactly like a cold start.
+# SANGAM_CODE_GRAPH_CACHE_MAX overrides the bound (0 = unbounded,
+# the old behaviour, as a kill switch).
 _CACHE: dict[str, dict] = {}
+_CACHE_LOCK = threading.Lock()
 
 
 def _cache_key(root: Path) -> str:
     return f"{CACHE_NAMESPACE}::{root.resolve()}"
+
+
+def _cache_max() -> int:
+    try:
+        return int(os.environ.get("SANGAM_CODE_GRAPH_CACHE_MAX", "8"))
+    except ValueError:
+        return 8
+
+
+def _cache_put(key: str, graph: dict) -> None:
+    with _CACHE_LOCK:
+        _CACHE.pop(key, None)
+        _CACHE[key] = graph
+        limit = _cache_max()
+        if limit > 0:
+            while len(_CACHE) > limit:
+                _CACHE.pop(next(iter(_CACHE)))
+
+
+def _cache_touch(key: str) -> None:
+    with _CACHE_LOCK:
+        graph = _CACHE.pop(key, None)
+        if graph is not None:
+            _CACHE[key] = graph
 
 
 def ensure_fresh_graph(root: Path | str | None = None, max_files: int = 500):
@@ -642,10 +673,11 @@ def ensure_fresh_graph(root: Path | str | None = None, max_files: int = 500):
             graph = build_graph(root, max_files=max_files)
         except Exception as exc:  # noqa: BLE001
             return None, f"code graph build failed and no cached graph exists: {exc}"
-        _CACHE[key] = graph
+        _cache_put(key, graph)
         return graph, None
     drift = check_freshness(root, cached)
     if drift.get("fresh"):
+        _cache_touch(key)
         return cached, None
     try:
         graph = build_graph(root, max_files=max_files)
@@ -654,7 +686,7 @@ def ensure_fresh_graph(root: Path | str | None = None, max_files: int = 500):
                         f"graph ({len(drift['added'])} added, "
                         f"{len(drift['removed'])} removed, "
                         f"{len(drift['changed'])} changed)")
-    _CACHE[key] = graph
+    _cache_put(key, graph)
     return graph, None
 
 
@@ -742,7 +774,7 @@ def request_background_build(root: Path | str | None = None,
                         {"status": "failed", "finished_at": time.time(),
                          "error": str(exc)})
                 return
-            _CACHE[key] = graph
+            _cache_put(key, graph)
             with _BUILD_LOCK:
                 _BUILD_STATE[key].update(
                     {"status": "ready", "finished_at": time.time(),

@@ -33,6 +33,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from .json_store import atomic_write_text
 from .run_file_snapshots import RunFileSnapshot, _resolve_in_workspace, _workspace_root
 
 CONTEXT_LINES = 3
@@ -241,7 +242,9 @@ async def apply_hunk_reject(db: Any, *, run_id: str, user_id: str, path: str,  #
         return {"ok": False, "stale": False,
                 "error": f"Cannot review hunks for {path}: {_STATE_REASONS['outside_workspace']}."}
     try:
-        target.write_text(new_text, encoding="utf-8")
+        # Atomic (P18-STRESS): a disk-full mid-reject must not truncate
+        # the user's current file.
+        atomic_write_text(target, new_text)
     except OSError as exc:
         return {"ok": False, "stale": False, "error": f"Write failed: {exc}"}
     remaining = len(compute_hunks(old_text, new_text, path))
