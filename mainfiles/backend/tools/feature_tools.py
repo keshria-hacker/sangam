@@ -905,7 +905,8 @@ edit_photo_tool = ToolDefinition(
         "brightness/contrast/colour/sharpness ±N%, rotate N degrees, "
         "flip horizontal/vertical, black and white, crop to square "
         "or W:H, resize to WxH, convert to jpg/png/webp, pixel art, "
-        "sepia, invert colours, add white/black border. "
+        "sepia, invert colours, add white/black border, "
+        "rounded corners, fit square or 16:9 (no crop). "
         "Give exactly one of media_id (a generated/uploaded image) or "
         "file_id (an uploaded file), plus the instruction in plain "
         "words. Saves an edited copy; the original is never changed. "
@@ -1724,7 +1725,10 @@ everyday_tool_tool = ToolDefinition(
         "rate the user gives (no live rates); action=dates does days "
         "between/age/working days and add-to-a-date; action=text "
         "counts, changes case, tidies lines, makes a link name or a "
-        "markdown table; action=colour converts a colour and checks "
+        "markdown table, tidies a transcript, pulls out emails/"
+        "links/phone numbers, encodes/decodes, fingerprints, "
+        "compares two texts, cleans text for reading aloud; "
+        "action=colour converts a colour and checks "
         "contrast. Passwords and photos are never done in chat."),
     parameters={"type": "object", "properties": {
         "action": {"type": "string",
@@ -1752,7 +1756,8 @@ everyday_tool_tool = ToolDefinition(
         "text_action": {"type": "string",
                         "enum": ["count", "case", "lines", "slug",
                                  "markdown_table", "encode", "decode",
-                                 "hash", "compare", "speakable"]},
+                                 "hash", "compare", "speakable",
+                                 "transcript", "extract"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

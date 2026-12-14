@@ -428,6 +428,71 @@ def border_local(image_bytes: bytes, colour: str = "white",
     return _encode_png(out), f"local {colour} border {int(width)}px"
 
 
+def rounded_corners_local(image_bytes: bytes,
+                          radius: int = 24) -> tuple[list[GeneratedImage], str]:
+    """Round the corners locally (P21-CREATIVE-EVERYDAY, P20 leftover).
+
+    Corners become see-through, so the result is a PNG that sits
+    cleanly on a poster or page of any colour. Existing transparency
+    is kept (the new mask multiplies the old alpha).
+    """
+    from PIL import Image, ImageChops, ImageDraw  # noqa: PLC0415
+
+    img = _open_image(image_bytes).convert("RGBA")
+    limit = min(img.size) // 2
+    if not 1 <= int(radius) <= max(1, limit):
+        raise UnsupportedOp(
+            f"Corner radius must be between 1 and {max(1, limit)} "
+            f"pixels for this image ({img.width}x{img.height}).")
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (0, 0, img.width - 1, img.height - 1), radius=int(radius),
+        fill=255)
+    img.putalpha(ImageChops.multiply(img.getchannel("A"), mask))
+    return _encode_png(img), \
+        f"local rounded corners {int(radius)}px (corners see-through)"
+
+
+def fit_aspect_local(image_bytes: bytes, ratio_w: int,
+                     ratio_h: int) -> tuple[list[GeneratedImage], str]:
+    """Fit the whole photo into a shape without cropping (P21).
+
+    The crop-to-square job cuts people out; this keeps every pixel
+    and fills the extra space with a blurred copy of the photo
+    itself, the way social apps frame a picture. Deterministic
+    Pillow work — no AI outpainting, and the method string says so.
+    """
+    from PIL import Image, ImageEnhance, ImageFilter  # noqa: PLC0415
+
+    if ratio_w < 1 or ratio_h < 1 or ratio_w > 100 or ratio_h > 100:
+        raise UnsupportedOp("Fit ratio parts must be between 1 and 100.")
+    img = _open_rgb(image_bytes)
+    w, h = img.size
+    if w * ratio_h > h * ratio_w:
+        canvas_w, canvas_h = w, max(1, round(w * ratio_h / ratio_w))
+    else:
+        canvas_w, canvas_h = max(1, round(h * ratio_w / ratio_h)), h
+    _check_pixel_cap(canvas_w, canvas_h)
+    if (canvas_w, canvas_h) == (w, h):
+        return _encode_png(img), \
+            f"local fit {ratio_w}:{ratio_h} (already that shape, no crop)"
+    # Background: the photo scaled to cover the canvas, blurred and
+    # slightly darkened so the real photo stands out from its fill.
+    scale = max(canvas_w / w, canvas_h / h)
+    cover = img.resize((max(canvas_w, round(w * scale)),
+                        max(canvas_h, round(h * scale))), Image.LANCZOS)
+    left = (cover.width - canvas_w) // 2
+    top = (cover.height - canvas_h) // 2
+    background = cover.crop(
+        (left, top, left + canvas_w, top + canvas_h)).filter(
+        ImageFilter.GaussianBlur(max(4, max(canvas_w, canvas_h) // 40)))
+    background = ImageEnhance.Brightness(background).enhance(0.85)
+    background.paste(img, ((canvas_w - w) // 2, (canvas_h - h) // 2))
+    return _encode_png(background), (
+        f"local fit {ratio_w}:{ratio_h} ({canvas_w}x{canvas_h}, "
+        "no crop, blurred fill from the photo itself)")
+
+
 def pixel_art_local(image_bytes: bytes, grid: int = 64,
                     colours: int = 16) -> tuple[list[GeneratedImage], str]:
     """Turn a picture into crisp pixel art on this device.
@@ -502,6 +567,13 @@ _INVERT_RE = _re.compile(
 _BORDER_RE = _re.compile(
     r"^\s*add\s+(?:a\s+)?(?P<colour>white|black)?\s*border"
     r"(?:\s+(?P<width>\d+)(?:\s*px)?)?\s*$")
+# P21-CREATIVE-EVERYDAY: rounded corners + fit-without-crop.
+_ROUNDED_RE = _re.compile(
+    r"^\s*(?:make\s+(?:the\s+)?)?rounded\s+corners?"
+    r"(?:\s+(?P<radius>\d+)(?:\s*px)?)?\s*$")
+_FIT_RE = _re.compile(
+    r"^\s*fit(?:\s+to)?\s+(?:(?P<square>square)"
+    r"|(?P<w>\d+)\s*:\s*(?P<h>\d+))(?:\s+no\s+crop)?\s*$")
 
 _PRESETS = {
     "brighter": ("brightness", 20), "darker": ("brightness", -20),
@@ -596,6 +668,16 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
                 "Border width must be between 1 and 500 pixels.")
         return "border", {"colour": match.group("colour") or "white",
                           "width": width}
+    match = _ROUNDED_RE.match(text)
+    if match:
+        return "rounded_corners", {
+            "radius": int(match.group("radius") or 24)}
+    match = _FIT_RE.match(text)
+    if match:
+        if match.group("square"):
+            return "fit_aspect", {"ratio_w": 1, "ratio_h": 1}
+        return "fit_aspect", {"ratio_w": int(match.group("w")),
+                              "ratio_h": int(match.group("h"))}
     raise UnsupportedOp(
         "This edit needs a generation provider (general instruction-driven "
         "editing is provider-dependent). Supported locally: rotate N degrees, "
@@ -604,7 +686,8 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "colour, sharpen, blur a little, brightness/contrast/colour/"
         "sharpness ±N%, convert to jpg/png/webp, pixel art "
         "[32|64|128] [8|16|32 colours], sepia, invert colours, "
-        "add white/black border [width].")
+        "add white/black border [width], rounded corners [radius], "
+        "fit square or 16:9 (no crop).")
 
 
 _LOCAL_EDIT_OPS = {
@@ -621,6 +704,8 @@ _LOCAL_EDIT_OPS = {
     "sepia": sepia_local,
     "invert": invert_local,
     "border": border_local,
+    "rounded_corners": rounded_corners_local,
+    "fit_aspect": fit_aspect_local,
 }
 
 

@@ -430,6 +430,8 @@ export function renderEverydaySection(container) {
           <option value="hash">Fingerprint (hash)</option>
           <option value="compare">Compare two texts</option>
           <option value="speakable">Clean for reading aloud</option>
+          <option value="transcript">Tidy a transcript</option>
+          <option value="extract">Pull out emails, links &amp; phone numbers</option>
         </select>
         <select name="mode" aria-label="How">
           <option value="title">Title Case</option>
@@ -446,6 +448,10 @@ export function renderEverydaySection(container) {
           <option value="sha256">SHA-256</option>
           <option value="sha1">SHA-1</option>
           <option value="md5">MD5</option>
+          <option value="all">Emails, links &amp; phones</option>
+          <option value="emails">Emails only</option>
+          <option value="links">Links only</option>
+          <option value="phones">Phone numbers only</option>
         </select>
         <button type="submit" class="btn-secondary btn-sm">Tidy text</button>
         <span data-ev-text-out role="status"></span>
@@ -477,6 +483,7 @@ export function renderEverydaySection(container) {
       <input type="number" name="max_width" placeholder="Max width px" aria-label="Maximum width" step="1">
       <input type="number" name="target_kb" placeholder="Under KB (forms)" aria-label="Target size in KB" step="1">
       <button type="submit" class="btn-primary btn-sm">Shrink &amp; download</button>
+      <button type="button" class="btn-secondary btn-sm" data-ev-palette>Colours from this photo</button>
       <span data-ev-image-out role="status"></span>
     </form>
     <p class="settings-hint">For form uploads that ask for a small photo.
@@ -804,6 +811,9 @@ export function renderEverydaySection(container) {
         + (data.passes_aa ? 'readable (passes AA).'
           : data.passes_aa_large ? 'only for large headings.'
           : 'too faint to read.')
+        + (data.gradient
+          ? ` Steps to the background: ${data.gradient.join(' ')}.`
+          : '')
         + (pal.complementary
           ? ` Colours that go with it: opposite ${pal.complementary}, `
             + `neighbours ${(pal.analogous || []).join(' ')}, `
@@ -830,6 +840,25 @@ export function renderEverydaySection(container) {
       out.textContent = response.headers.get('X-Sangam-Under-Target') === '1'
         ? `Done: ${kb} KB, downloaded.`
         : `Done: ${kb} KB, downloaded.`;
+    } catch (err) { out.textContent = err.message; }
+  });
+
+  // P21-CREATIVE-EVERYDAY: main colours of the chosen photo, for
+  // matching a poster/design to it. Same stateless upload, JSON back.
+  $('[data-ev-palette]').addEventListener('click', async () => {
+    const out = $('[data-ev-image-out]');
+    const file = $('[data-ev-image]').elements.file.files?.[0];
+    if (!file) { out.textContent = 'Choose a photo first.'; return; }
+    out.textContent = 'Picking colours…';
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('job', 'palette');
+      const data = await apiPostForm('/everyday/image', form)
+        .then(jsonOrThrow);
+      out.textContent = 'Colours from this photo: '
+        + data.colours.map((c) => `${c.hex} (${c.share_percent}%)`)
+          .join(' · ') + '. The photo was not stored.';
     } catch (err) { out.textContent = err.message; }
   });
 

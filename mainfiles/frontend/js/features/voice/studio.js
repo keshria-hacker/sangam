@@ -55,6 +55,7 @@ export function renderVoiceStudio(bodyEl) {
         </div>
         <textarea id="vsSttOut" rows="4" aria-label="Transcription" placeholder="Transcription appears here — you can fix words before copying…"></textarea>
         <div class="vs-controls">
+          <button class="btn-secondary" id="vsTidyTranscript" type="button">Tidy transcript</button>
           <button class="btn-secondary" id="vsCopyTranscript" type="button">Copy transcript</button>
           <button class="btn-secondary" id="vsDownloadTranscript" type="button">Download transcript (.txt)</button>
         </div>
@@ -314,6 +315,24 @@ export function renderVoiceStudio(bodyEl) {
       resetRecordButton();
       recStatus.textContent = 'Could not start recording.';
       finishJob(session.job, 'failed', error.message);
+    }
+  });
+  // P21-CREATIVE-EVERYDAY: tidy the transcript on this device
+  // (filler sounds, stutters, timestamps, capitalisation). The text
+  // is replaced only on success; failure leaves it untouched.
+  bodyEl.querySelector('#vsTidyTranscript').addEventListener('click', async () => {
+    if (!output.value.trim()) { recStatus.textContent = 'Nothing to tidy yet.'; return; }
+    try {
+      const res = await apiFetch('/everyday/text', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'transcript', text: output.value }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      output.value = data.output;
+      recStatus.textContent = `Transcript tidied: ${data.fillers_removed} filler sound(s) and ${data.repeats_removed} repeat(s) removed. Check names and numbers.`;
+    } catch (err) {
+      recStatus.textContent = `Could not tidy the transcript. ${err.message}`;
     }
   });
   // P15-CREATIVE: transcript is editable; copy/download what is shown.

@@ -6835,3 +6835,22 @@ Shape: 1,327 routes, 111 modules, 182 tables, Alembic 65,
 first-load 454,520 B gz. Counts 729/4/0; i18n held; flagged
 untouched; local only, no push. Full record: RESUME.md
 Phase 20 COMPLETE section.
+
+## Phase 21 P21-CREATIVE-EVERYDAY (2026-12-14; branch `phase21/creative`, base `fd52bdd6`)
+
+Design/voice/code/everyday depth, no-AI first, no new route/tool/
+table/Alembic: colours from a photo (median-cut palette + shares +
+best text colour, `POST /everyday/image` job=palette, panel-only);
+colour gradient steps + halfway mix; local photo rounded corners
+(see-through PNG, P20 leftover) + fit square/16:9 without crop
+(blurred self-fill, labelled); transcript tidy (timestamps/fillers/
+stutters removed, counts shown, words never rewritten) with voice
+studio "Tidy transcript"; extract emails/links/phone numbers from
+messy text (deduped, order numbers excluded, caps stated) via
+`POST /everyday/text` + everyday_tool text actions. Record
+`docs/planning/phase21/P21-CREATIVE-EVERYDAY.md`. Tests: new
+`test_p21_creative_everyday.py` 5 failing-first -> passed;
+neighbours P20+P18+P15+P16-media+schemas+voice 51 passed; slop 0/1;
+check-arch 0; ruff at base +1 TID252 import name. Counts 729/4/0,
+i18n held, flagged untouched (voice cloning not built), local only,
+no push, coordinator merges.

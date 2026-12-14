@@ -747,11 +747,129 @@ def _speakable(text: str) -> dict:
                     "Speaking time assumes about 150 words a minute."}
 
 
+# P21-CREATIVE-EVERYDAY: transcript tidy (speech-to-text cleanup) and
+# pulling emails/links/phone numbers out of messy text. Deterministic,
+# local; words are never swapped for other words by a model.
+_FILLERS = ("um", "uh", "erm", "hmm", "uhm")
+
+
+def _transcript(text: str) -> dict:
+    words_before = len(text.split())
+    out = re.sub(r"[\[(]\d{1,2}:\d{2}(?::\d{2})?[\])]", " ", text)
+    fillers = 0
+
+    def _drop_filler(match: re.Match) -> str:
+        nonlocal fillers
+        fillers += 1
+        return " "
+
+    out = re.sub(r"(?i)\b(?:" + "|".join(_FILLERS) + r")\b[,.]?\s*",
+                 _drop_filler, out)
+    repeats = 0
+
+    def _drop_repeat(match: re.Match) -> str:
+        nonlocal repeats
+        repeats += 1
+        return match.group(1)
+
+    out = re.sub(r"(?i)\b(\w+)(?:\s+\1\b)+", _drop_repeat, out)
+    out = re.sub(r"[ \t]+", " ", out)
+    out = re.sub(r" +([,.!?;:])", r"\1", out)
+    out = re.sub(r"\bi\b", "I", out)
+    out = re.sub(r"(^|[.!?]\s+)([a-z])",
+                 lambda m: m.group(1) + m.group(2).upper(), out.strip())
+    if out and out[-1].isalnum():
+        out += "."
+    if not out:
+        raise EverydayError("Nothing readable in that transcript.")
+    return {"ok": True, "action": "transcript", "output": out,
+            "fillers_removed": fillers, "repeats_removed": repeats,
+            "words_before": words_before,
+            "words_after": len(out.split()),
+            "note": "Tidied on this device: timestamps, filler sounds "
+                    "(um, uh) and stuttered repeats removed, sentences "
+                    "capitalised. Your words were not rewritten — "
+                    "check names and numbers before sending."}
+
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_LINK_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"']+")
+_PHONE_RE = re.compile(r"\+?\d[\d\s-]{7,}\d")
+_EXTRACT_CAP = 500
+
+
+def _extract(text: str, mode: str) -> dict:  # noqa: PLR0912 — kind table
+    if mode not in ("", "all", "emails", "links", "phones"):
+        raise EverydayError(
+            "Choose emails, links, phone numbers, or all of them.")
+    want = ("emails", "links", "phones") if mode in ("", "all") \
+        else (mode,)
+    found: dict[str, list[str]] = {"emails": [], "links": [],
+                                   "phones": []}
+    seen: dict[str, set[str]] = {k: set() for k in found}
+    rest = text
+    if "emails" in want:
+        for match in _EMAIL_RE.findall(text):
+            key = match.lower()
+            if key not in seen["emails"]:
+                seen["emails"].add(key)
+                found["emails"].append(key)
+    if "links" in want:
+        for match in _LINK_RE.findall(text):
+            link = match.rstrip(".,;:!?)]}")
+            if link.lower() not in seen["links"]:
+                seen["links"].add(link.lower())
+                found["links"].append(link)
+    if "phones" in want:
+        # Scan what is left after emails/links, so digits inside a
+        # link are never mistaken for a phone number.
+        rest = _LINK_RE.sub(" ", _EMAIL_RE.sub(" ", text))
+        for match in _PHONE_RE.findall(rest):
+            digits = re.sub(r"\D", "", match)
+            # A phone number, not an order number or a year range:
+            # 10 digits, or 11-15 with a leading + country code.
+            if not (len(digits) == 10
+                    or (match.strip().startswith("+")
+                        and 11 <= len(digits) <= 15)):
+                continue
+            number = ("+" if match.strip().startswith("+") else "") \
+                + digits
+            if digits not in seen["phones"] and \
+                    not any(digits.endswith(s) or s.endswith(digits)
+                            for s in seen["phones"]):
+                seen["phones"].add(digits)
+                found["phones"].append(number)
+    truncated = any(len(v) > _EXTRACT_CAP for v in found.values())
+    for key in found:
+        found[key] = found[key][:_EXTRACT_CAP]
+    labels = {"emails": "Emails", "links": "Links",
+              "phones": "Phone numbers"}
+    lines = []
+    for key in want:
+        if found[key]:
+            lines.append(f"{labels[key]}:")
+            lines.extend(found[key])
+    total = sum(len(found[k]) for k in want)
+    note = (f"Found {total} item(s) by pattern on this device — "
+            "check each one; a pattern cannot prove an address or "
+            "number is real.") if total else \
+        "No emails, links or phone numbers found in that text."
+    if truncated:
+        note += f" Shown part is cut at {_EXTRACT_CAP} of each kind."
+    return {"ok": True, "action": "extract", **found,
+            "output": "\n".join(lines), "truncated": truncated,
+            "note": note}
+
+
 def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         action: str, text: str, mode: str, other: str) -> dict:
     """P20 code/everyday text jobs + voice prep (see text_tool)."""
     if action == "speakable":
         return _speakable(text)
+    if action == "transcript":
+        return _transcript(text)
+    if action == "extract":
+        return _extract(text, mode)
     if action in ("encode", "decode"):
         if mode not in ("base64", "url", "hex"):
             raise EverydayError(
@@ -917,12 +1035,14 @@ def text_tool(action: str, text: str = "", mode: str = "",
         lines += ["| " + " | ".join(cell(c) for c in row) + " |"
                   for row in rows[1:]]
         return {"ok": True, "action": action, "output": "\n".join(lines)}
-    if action in ("speakable", "encode", "decode", "hash", "compare"):
+    if action in ("speakable", "encode", "decode", "hash", "compare",
+                  "transcript", "extract"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
-        "table, encode, decode, fingerprint, compare, or clean "
-        "for reading.")
+        "table, encode, decode, fingerprint, compare, clean "
+        "for reading, tidy a transcript, or pull out emails, "
+        "links and phone numbers.")
 
 
 # ---------------------------------------------------- P18: colour
@@ -995,6 +1115,11 @@ def colour_tool(colour: str, background: str = "#ffffff") -> dict:
     on_black = (lum + 0.05) / 0.05
     on_white = 1.05 / (lum + 0.05)
     best_text = "#000000" if on_black >= on_white else "#ffffff"
+    # P21-CREATIVE-EVERYDAY: even steps from the colour to the
+    # background (poster bands, a fade, the exact halfway mix).
+    gradient = [_hex(tuple(round(c + (b - c) * step / 4)
+                            for c, b in zip(rgb, bg, strict=True)))  # type: ignore[arg-type]
+                for step in range(5)]
     return {
         "ok": True,
         "hex": _hex(rgb),
@@ -1006,6 +1131,8 @@ def colour_tool(colour: str, background: str = "#ffffff") -> dict:
         "passes_aa": contrast >= 4.5,
         "passes_aa_large": contrast >= 3.0,
         "palette": palette,
+        "gradient": gradient,
+        "mix": gradient[2],
         "best_text_colour": best_text,
         "best_text_contrast": round(max(on_black, on_white), 2),
         "note": "Readable text needs at least 4.5:1 (3:1 for large "
@@ -1099,3 +1226,65 @@ def image_tool(data: bytes, fmt: str = "jpg", max_width: int = 0,
     mime = {"jpg": "image/jpeg", "png": "image/png",
             "webp": "image/webp"}[fmt]
     return out, mime, info
+
+
+def photo_palette(data: bytes, count: int = 6) -> dict:
+    """P21-CREATIVE-EVERYDAY: the main colours of a photo, for design.
+
+    "Make my poster match this photo" — the dominant colours with
+    their share of the picture and the readable text colour for each,
+    computed on this device (median-cut on a small copy; see-through
+    pixels do not count). The photo is never stored.
+    """
+    from PIL import Image, ImageOps  # noqa: PLC0415 — lazy Pillow
+    if not 2 <= int(count) <= 12:
+        raise EverydayError("Ask for 2 to 12 colours from the photo.")
+    if not data:
+        raise EverydayError("Choose a photo first.")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise EverydayError(
+            f"That photo is over {MAX_IMAGE_BYTES // (1024 * 1024)} MB "
+            "— too large for this tool.")
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception as exc:  # noqa: BLE001 — plain words
+        raise EverydayError(
+            "That file could not be read as a photo. Try a JPG, PNG "
+            "or WebP picture.") from exc
+    if img.width * img.height > MAX_IMAGE_PIXELS:
+        raise EverydayError("That photo has too many pixels for this tool.")
+    img = ImageOps.exif_transpose(img).convert("RGBA")
+    width, height = img.size
+    img.thumbnail((200, 200))
+    opaque = [px[:3] for px in img.getdata() if px[3] >= 128]
+    if not opaque:
+        raise EverydayError(
+            "That picture is fully see-through, so it has no colours "
+            "to pick.")
+    strip = Image.new("RGB", (len(opaque), 1))
+    strip.putdata(opaque)
+    quantized = strip.quantize(colors=int(count),
+                               method=Image.MEDIANCUT)
+    palette = quantized.getpalette() or []
+    histogram = quantized.histogram()
+    total = len(opaque)
+    colours = []
+    for index, pixels in sorted(enumerate(histogram),
+                                key=lambda pair: -pair[1]):
+        if not pixels:
+            continue
+        rgb = tuple(palette[index * 3:index * 3 + 3])
+        lum = _luminance(rgb)  # type: ignore[arg-type]
+        colours.append({
+            "hex": _hex(rgb),  # type: ignore[arg-type]
+            "rgb": f"rgb({rgb[0]}, {rgb[1]}, {rgb[2]})",
+            "share_percent": round(100 * pixels / total, 1),
+            "best_text_colour": "#000000"
+            if (lum + 0.05) / 0.05 >= 1.05 / (lum + 0.05)
+            else "#ffffff"})
+    return {"ok": True, "colours": colours, "width": width,
+            "height": height,
+            "note": "Main colours picked on this device from a small "
+                    "copy of the photo; shares are approximate. "
+                    "The photo was not stored."}
