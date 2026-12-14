@@ -1,6 +1,6 @@
 # Test evidence — how to verify the suite claim
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-13 (Phase 10 P10-DOCS) — latest milestone claims: Phase 6 P6-G 5,656, Phase 7 P7-19 5,836, Phase 8 5,944 and Phase 9 6,073 passed-equivalent / 0 real failures (reconciled splits, no single green run claimed — see CHANGELOG/RESUME for each reconciliation). Phase 10 Wave 1 batches each landed with their own new/neighbour tests and probes; no Phase 10 full-suite total is claimed yet. This doc explains
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-14 (Phase 18 P18-DOCS) — latest milestone claim: Phase 17 close 6,728 passed-equivalent / 0 genuine / 112 skipped of 6,840 collected (reconciled in sections, no single green full run claimed; smoke 155 PASS, tabs 406 PASS — see RESUME Phase 17 section). Earlier milestone totals below are the dated record. This doc explains
 the layout of `test-results/`, the reconciled-runs method, and where the current
 evidence lives — so a new contributor can verify the suite claim from docs
 alone instead of trusting a number in `RESUME.md`.

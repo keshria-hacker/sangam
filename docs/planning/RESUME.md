@@ -6,6 +6,8 @@ This is the starting document for the next AI agent. It states what is verified,
 
 ## Current repository state
 
+> Superseded pointer (2026-12-14, P18-DOCS): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 17 COMPLETE section at the end (shape 1,317 routes / 111 modules / 182 tables / Alembic 64 / 155 JS / 455 test files / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 452,367 B gz; counts 729/4/0).
+
 | Item | Verified state |
 | --- | --- |
 | Working branch | `integration/full-program` |
@@ -7255,3 +7257,31 @@ Milestone verification (reconciled, no single green full run claimed): collect-o
 Shape: 1,317 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 JS, 455 test files, 29 tabs, Settings 12×33/135 settings, 65 agent tools, 46 step types/47 catalogue, 20 artwork/68 variants, 179 icons, 46 skills, first-load 452,367 B gz (<455,000 budget). Counts verified from FEATURE_TRACEABILITY.json: 729 Implemented / 4 Partially / 0 Not.
 
 Honest leftovers: 4 Partials stay Partial (SG-0095 re-decision, SG-0184/SG-0189 live-provider, SG-0676 live voice); live legs unexercised (real providers/phone QR/mailbox/engines/OAuth — no keys/device); language held; flagged untouched (voice cloning incl. Chatterbox record-only, FaceSwap, own-app analytics, OS tweaking); plan annotation code-agent only; extraction no JS rendering; Instagram remaining teams unverified (needs post link/screenshots); local media editing needs system ffmpeg; deny_always wait/ask bypass + huge tool args uncapped carried. Gates: no push, no packaging, white-box/black-box not started. Phase 18 dispatches automatically under non-stop mode.
+
+## Phase 18 P18-DOCS (2026-12-14; branch `phase18/docs`, base `a9fcd035`)
+
+Record: `docs/planning/phase18/P18-DOCS.md`. Docs-only batch, not
+merged by this batch (coordinator merges). Shape re-measured at
+Phase 17 close: 1,317 routes, 111 modules (4 helpers), 182
+tables, Alembic 64 head `p17cap1a2b3c`, 155 JS, 455 test files
+(453 collectable), 29 tabs, Settings 12x33 / 135 settings, 65
+tools, 46 step types / 47 catalogue / 16 templates, 20 artwork /
+68 variants, 179 subset icons, 46 indexed skills, first-load
+452,367 B gz. Stale current-state claims fixed in README (65
+tools, 47 palette steps), ARCHITECTURE (§15 Phase 17 span, 111
+modules/4 helpers, 182-table intro + duplicate comment, Phase 17
+shape intro, 65 result schemas, §12.1 milestone sentence),
+ALL_IN_ONE snapshot, operator runbook, STUDIO_AUDIT pointer,
+TEST_EVIDENCE milestone, UI refresh lines, docs/DESIGN OLED line
+ref, THIRD_PARTY_NOTICES (179 icons, A1-A129, Phase 17 native
+row), THIRD_PARTY_CREDITS (46/47 skills), adapted register head
++ 95 inventoried names re-scanned, CODEX head, RESUME superseded
+pointer, CHANGELOG shape line. History untouched. Reference
+honesty: @leadgenman remaining teams (UI/office/growth/safety)
+re-checked via web search 2026-12-14 — no transcription of this
+post found, other "30 skills" lists not imported, contents stay
+UNVERIFIED, no names invented, no new credit (A126-A129 stand).
+Evidence: isolated runner doc pins 33 passed / 1 skipped +
+first-load/settings 115 passed; count/icons/skills/inventory
+checkers exit 0. Counts 729/4/0; i18n held; flagged untouched;
+local only, no push.

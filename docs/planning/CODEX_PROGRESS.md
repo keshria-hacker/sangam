@@ -1,6 +1,6 @@
 # Sangam persistent implementation checkpoint
 
-Updated 2026-12-13 (Asia/Calcutta; Phase 13 COMPLETE at `0f97c889` — 6,478 passed-equivalent / 0 genuine / 112 skipped of 6,590, smoke 155, tabs 406, fresh-DB 31/31; shape 1,302 `/api` routes, 110 route modules, 180 tables, Alembic 62, 155 frontend JS, 426 test files, 29 feature tabs, 62 agent tools, 45 automation step types / 46-entry catalogue, first-load 447,656 B gz; P14-DOCS docs audit at that base, coordinator consolidates Phase 14. The dated sections below are the historical record; the latest state is at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
+Updated 2026-12-14 (Asia/Calcutta; Phase 17 COMPLETE — 6,728 passed-equivalent / 0 genuine / 112 skipped of 6,840 collected, reconciled in sections, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,317 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 frontend JS, 455 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 452,367 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 17 section at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
 
 ## Working history
 
@@ -6386,3 +6386,21 @@ held; flagged untouched; local only, no push.
 ## Phase 17 — COMPLETE (2026-12-14)
 
 Base `4be7255a` → HEAD `60e81677` + docs commit, 1,209 commits total, local only, counts 729/4/0 verified from FEATURE_TRACEABILITY.json. Seven batches merged: UI10 `8bfde23e`, AUTO-AGENT `33f3fe06`, PERF-STRESS `fe4ed013`, PLAN `70b90116` (A128), EXTRACT `dd389722` (A129), CAPABILITY `b68adc6b`, DOCS-REFS `b003da3e`; merge seams `73bd8f1f`/`fc5e24e3`; milestone fixes `60e81677`. Milestone: 6,840 collected, raw 6,692/29/7/112 reconciled in sections (no single green full run claimed); 10 failures + 7 errors proven artifacts standalone; 19 genuine pin/drift fixed + delta-reproven; **effective 6,728 passed-equivalent / 0 genuine / 112 skipped**; smoke 155 PASS; tabs 406 PASS; slop 0 FAIL/1 WARN; arch exit 0; first-load 452,367 B gz. Shape 1,317 routes/111 modules/182 tables/Alembic 64/155 JS/455 test files/65 tools/46 step types/46 skills. Leftovers and gates as in RESUME Phase 17 section. Phase 18 next, non-stop.
+
+## Phase 18 P18-DOCS (2026-12-14; branch `phase18/docs`, base `a9fcd035`)
+
+Docs-only, coordinator merges. Shape re-measured: 1,317 routes,
+111 modules, 182 tables, Alembic 64, 155 JS, 455 test files, 29
+tabs, 135 settings, 65 tools, 46/47 steps, 20 artwork/68
+variants, 179 icons, 46 skills, first-load 452,367 B gz. Stale
+current claims fixed (README tools/steps, ARCH §15/modules/
+tables/shape/schemas, ALL_IN_ONE, runbook, TEST_EVIDENCE, UI
+refresh lines, DESIGN line ref, notices icons/A-range/native
+row, credits skill count, register head/95 names, CODEX head,
+RESUME pointer, CHANGELOG shape); history untouched.
+@leadgenman remaining teams re-checked, still UNVERIFIED from
+public sources; other lists not imported, nothing invented, no
+new credit. Record `docs/planning/phase18/P18-DOCS.md`.
+Evidence: isolated doc pins 33 passed/1 skipped, first-load +
+settings 115 passed, checkers exit 0. Counts 729/4/0; i18n held;
+flagged untouched; local only, no push.
