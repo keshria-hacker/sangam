@@ -7131,3 +7131,21 @@ skipped**; tabs 406 PASS, smoke 155 PASS, slop 0 FAIL/1 WARN,
 arch exit 0. Shape 1,327 routes/111 modules/182 tables/
 Alembic 66/155 JS/485 test files/65 tools. Leftovers and
 gates as in RESUME Phase 22 section. Phase 23 next, non-stop.
+
+## Phase 23 P23-CREATIVE-EVERYDAY (2026-12-14; branch `phase23/creative`, base `cfbe1150`)
+
+Creative/everyday/voice/code depth, no-AI first, no new route/tool/
+table/Alembic: unit converter in plain words ("5 km to miles",
+temperature/data-note honest, `text_tool` action `units`); duotone
+(ink/paper/marigold) + vignette photo finishing in the instruction
+vocabulary with Image-tab buttons; WebVTT subtitles (mode `vtt`)
+and `subtitle_shift` (move .srt cues earlier/later, drops counted);
+`add_working` working-days date maths (weekends skipped, holidays
+stated unknown); readability estimate in word count (labelled
+estimate, none invented for empty). Record
+`docs/planning/phase23/P23-CREATIVE-EVERYDAY.md`. Tests: new
+`test_p23_creative_everyday.py` 6 failing-first -> passed;
+neighbours P22+P21+P20+P18 30 passed, P16+schemas+voice+perf 42
+passed; modules 155/155, slop 0/1, arch exit 0, ruff at base 201.
+Counts 729/4/0, i18n held, flagged untouched (voice cloning not
+built), local only, no push, coordinator merges.

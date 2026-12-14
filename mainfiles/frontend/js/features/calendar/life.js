@@ -408,6 +408,7 @@ export function renderEverydaySection(container) {
       <select name="date_action" aria-label="Date job">
         <option value="between">Days between / age</option>
         <option value="add">Add days to a date</option>
+        <option value="add_working">Add working days (skip weekends)</option>
       </select>
       <input type="date" name="start" aria-label="Start date" required>
       <input type="date" name="end" aria-label="End date">
@@ -433,6 +434,8 @@ export function renderEverydaySection(container) {
           <option value="transcript">Tidy a transcript</option>
           <option value="extract">Pull out emails, links &amp; phone numbers</option>
           <option value="subtitles">Make subtitles (.srt)</option>
+          <option value="subtitle_shift">Move subtitles earlier/later</option>
+          <option value="units">Convert units (5 km to miles)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
@@ -455,6 +458,7 @@ export function renderEverydaySection(container) {
           <option value="links">Links only</option>
           <option value="phones">Phone numbers only</option>
           <option value="i">Pattern: ignore capital/lower case</option>
+          <option value="vtt">Subtitles: WebVTT (.vtt) instead</option>
         </select>
         <button type="submit" class="btn-secondary btn-sm">Tidy text</button>
         <span data-ev-text-out role="status"></span>
@@ -462,7 +466,7 @@ export function renderEverydaySection(container) {
       <textarea name="text" rows="4" aria-label="Your text"
         placeholder="Paste text here"></textarea>
       <textarea name="other" rows="4" aria-label="Second text"
-        placeholder="Second text (Compare), or the pattern to test"></textarea>
+        placeholder="Second text (Compare), the pattern to test, or seconds to move subtitles (+2.5)"></textarea>
       <textarea data-ev-text-result rows="4" readonly aria-label="Text result"
         placeholder="Result appears here"></textarea>
     </form>
@@ -795,7 +799,10 @@ export function renderEverydaySection(container) {
       } else {
         out.textContent = `${data.words} words, ${data.characters} characters, `
           + `${data.sentences} sentences, about ${data.reading_minutes} `
-          + 'minutes to read.';
+          + 'minutes to read.'
+          + (data.reading_ease != null
+            ? ` Reading ease ${data.reading_ease}/100 — ${data.readability}`
+            : '');
       }
     } catch (err) { out.textContent = err.message; }
   });
