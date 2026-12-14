@@ -13,6 +13,7 @@
 import { apiGet, apiPost, apiPatch, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 
 const TIER_LABEL = {
   safe: 'Safe (read-only)',
@@ -218,7 +219,14 @@ function wire(host, body) {
         out.textContent = `Error: ${err?.message || err}`;
       }
     });
-    row.querySelector('[data-server-delete]')?.addEventListener('click', async () => {
+    row.querySelector('[data-server-delete]')?.addEventListener('click', async (event) => {
+      const name = event.currentTarget.getAttribute('aria-label').replace('Delete tool server ', '');
+      const ok = await showConfirmDialog({
+        title: 'Delete this tool server?',
+        message: `“${name}” and its operations will be permanently removed.`,
+        confirmLabel: 'Delete',
+      });
+      if (!ok) return;
       try {
         await apiDelete(`/tools/openapi/servers/${id}`);
         showToast({ type: 'success', title: 'Tool server deleted' });

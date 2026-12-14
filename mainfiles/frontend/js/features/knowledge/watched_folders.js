@@ -10,6 +10,7 @@
 // configured). Folders must live inside the workspace root.
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/http.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 
 async function asJson(value) {
   if (value && typeof value.json === 'function') return value.json();
@@ -177,6 +178,13 @@ export async function renderWatchedFoldersWorkspace(body) {
     }
     if (deleteBtn) {
       const id = deleteBtn.dataset.wfDelete;
+      const name = deleteBtn.getAttribute('aria-label').replace('Delete watched folder ', '');
+      const ok = await showConfirmDialog({
+        title: 'Delete watched folder?',
+        message: `“${name}” stops being watched and its mirrored files are removed from Knowledge. The original folder on disk is not touched.`,
+        confirmLabel: 'Delete',
+      });
+      if (!ok) return;
       statusEl.textContent = 'Deleting watched folder…';
       try {
         const { files_removed } = await asJson(await apiDelete(`/knowledge/watched-folders/${id}`));

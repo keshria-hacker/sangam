@@ -925,7 +925,8 @@ export async function renderPosterSection(bodyEl) {
               <img src="${getApiBaseUrl()}/files/${encodeURIComponent(f.id)}/view" alt="" loading="lazy">
               <span>${escapeHtml(f.filename)}</span>
             </button>`).join('')}
-        </div>`
+        </div>
+        ${pictures.length > 24 ? `<p class="settings-hint">Showing the first 24 of ${pictures.length} pictures. Upload a picture above if the one you want is not here.</p>` : ''}`
         : '<p class="settings-hint">No pictures in your files yet. Use Add image above, or upload in Knowledge → Files.</p>';
       syncRovingTabStops(box, '[data-poster-file]');
       box.querySelectorAll('[data-poster-file]').forEach((btn) => {

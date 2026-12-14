@@ -2401,7 +2401,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (getSetting('hapticFeedback') === true) navigator.vibrate?.(30);
     if (getSetting('autoCopyResponse') === true) {
       void copyReplyText(last.content).then(() =>
-        showToast({ type: 'success', title: 'Reply copied' })).catch(() => {});
+        showToast({ type: 'success', title: 'Reply copied' }))
+        .catch(() => showToast({ type: 'error', title: 'Reply could not be copied' }));
     }
     if (getSetting('notificationSound') === true && document.hidden) {
       try {
@@ -3363,7 +3364,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         var phaseEl = typingNode.querySelector(".msg-phase-status");
         if (phaseEl) {
           var es = phaseEl.querySelector(".msg-thinking-elapsed");
-          if (!es) { es = document.createElement("span"); es.className = "msg-thinking-elapsed"; phaseEl.appendChild(es); }
+          if (!es) { es = document.createElement("span"); es.className = "msg-thinking-elapsed"; es.setAttribute("aria-hidden", "true"); phaseEl.appendChild(es); }
           es.textContent = elapsed + "s";
         }
       }, 1000);

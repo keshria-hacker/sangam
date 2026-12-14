@@ -1136,7 +1136,12 @@ function renderMcp(wrap, state) {
         refreshMine();
       }));
       mine.querySelectorAll('[data-mcp-disable]').forEach((b) => b.addEventListener('click', async () => {
-        await mcpJson(apiPost(`/mcp-servers/${b.dataset.mcpDisable}/disable`, {})).catch(() => {});
+        try {
+          await mcpJson(apiPost(`/mcp-servers/${b.dataset.mcpDisable}/disable`, {}));
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not turn that server off',
+            message: err?.message || String(err) });
+        }
         refreshMine();
       }));
       mine.querySelectorAll('[data-mcp-delete]').forEach((b) => b.addEventListener('click', async () => {
@@ -1147,7 +1152,12 @@ function renderMcp(wrap, state) {
           confirmLabel: 'Remove',
         });
         if (!ok) return;
-        await apiDelete(`/mcp-servers/${srv.id}`).catch(() => {});
+        try {
+          await apiDelete(`/mcp-servers/${srv.id}`);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not remove that server',
+            message: err?.message || String(err) });
+        }
         refreshMine();
       }));
     } catch (err) {

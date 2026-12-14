@@ -258,7 +258,8 @@ async function loadLiveRuns() {
       ? runs.slice(0, 5).map((r) => `
         <div class="insp-ev-item"><strong>${escapeHtml(r.title || r.kind || 'run')}</strong>
           <span>${escapeHtml(r.state || '')} · ${escapeHtml(r.kind || '')}</span></div>`).join('')
-      : '<p class="settings-hint">No live runs right now.</p>') +
+      : '<p class="settings-hint">No live runs right now.</p>')
+      + (runs.length > 5 ? `<p class="settings-hint">Showing 5 of ${runs.length} live runs.</p>` : '') +
       `<button type="button" class="btn-secondary" data-insp-open-runs>Open Activity</button>`;
     section.querySelector('[data-insp-open-runs]')?.addEventListener('click', async () => {
       const { openToolTab } = await import('../tabs/tabs.js');
@@ -395,7 +396,7 @@ async function loadProofLedger(message) {
         <span>${escapeHtml(c.claim)}</span></div>`).join('');
     host.innerHTML = `<h5>Proof ledger</h5>
       <p class="settings-hint">${summary.supported || 0} supported · ${summary.weak || 0} weak · ${summary.unsupported || 0} unsupported claims · ${ledger.memories_recalled || 0} memories recalled</p>
-      ${claims}${egress}
+      ${claims}${(ledger.claims || []).length > 12 ? `<p class="settings-hint">Showing the first 12 of ${(ledger.claims || []).length} claims. Export the audit bundle for all of them.</p>` : ''}${egress}
       <p class="settings-hint">${escapeHtml(ledger.method_note || '')}</p>
       <button type="button" class="btn-secondary" data-proof-export="json">Export audit bundle (JSON)</button>
       <button type="button" class="btn-secondary" data-proof-export="md">Export audit bundle (Markdown)</button>`;

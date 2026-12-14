@@ -97,9 +97,15 @@ export async function renderEverydaySection(container) {
                 await apiPatch(`/quick-notes/${id}`, { pinned: !note.pinned });
               } else if (btn.dataset.act === 'share') {
                 const res = await (await apiPost(`/quick-notes/${id}/share`, { days: 7 })).json();
-                await navigator.clipboard?.writeText(new URL(res.url, location.origin).href).catch(() => {});
-                showToast({ type: 'success', title: 'Share link copied',
-                  message: 'Anyone with the link can read this note for 7 days.' });
+                const link = new URL(res.url, location.origin).href;
+                try {
+                  await navigator.clipboard.writeText(link);
+                  showToast({ type: 'success', title: 'Share link copied',
+                    message: 'Anyone with the link can read this note for 7 days.' });
+                } catch {
+                  showToast({ type: 'error', title: 'Sharing is on, but the link could not be copied',
+                    message: link });
+                }
               } else if (btn.dataset.act === 'revoke') {
                 await apiFetch(`/quick-notes/${id}/share`, { method: 'DELETE' });
               } else if (btn.dataset.act === 'delete') {
@@ -162,7 +168,11 @@ export async function renderEverydaySection(container) {
       q('[data-activity]').innerHTML = items.length
         ? `<ul>${items.map((i) => `<li>${escapeHtml(i.kind)} · ${escapeHtml(i.title)} <span class="settings-hint">${escapeHtml((i.at || '').slice(0, 16).replace('T', ' '))}</span></li>`).join('')}</ul>`
         : '<p class="settings-hint">Nothing yet.</p>';
-    } catch { q('[data-activity]').innerHTML = '<p class="settings-hint">Activity unavailable.</p>'; }
+    } catch {
+      q('[data-activity]').innerHTML = `<p class="settings-hint" role="alert">Activity could not be loaded just now.
+        <button type="button" class="btn-secondary btn-sm" data-activity-retry>Try again</button></p>`;
+      q('[data-activity-retry]')?.addEventListener('click', () => loadActivity());
+    }
   }
 
   async function loadSync() {
@@ -198,10 +208,26 @@ export async function renderEverydaySection(container) {
         await loadSync(); await loadActivity();
       }));
       host.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-        await apiFetch(`/caldav/accounts/${b.dataset.del}`, { method: 'DELETE' });
-        await loadSync();
+        const name = b.getAttribute('aria-label').replace('Remove CalDAV account ', '');
+        const ok = await showConfirmDialog({
+          title: 'Remove this CalDAV account?',
+          message: `“${name}” will stop syncing. Events already in Sangam stay.`,
+          confirmLabel: 'Remove',
+        });
+        if (!ok) return;
+        try {
+          await apiFetch(`/caldav/accounts/${b.dataset.del}`, { method: 'DELETE' });
+          await loadSync();
+        } catch (e) {
+          showToast({ type: 'error', title: 'CalDAV account could not be removed',
+            message: e?.message || String(e) });
+        }
       }));
-    } catch { host.innerHTML = '<p class="settings-hint">CalDAV unavailable.</p>'; }
+    } catch {
+      host.innerHTML = `<p class="settings-hint" role="alert">CalDAV could not be loaded just now.
+        <button type="button" class="btn-secondary btn-sm" data-caldav-retry>Try again</button></p>`;
+      host.querySelector('[data-caldav-retry]')?.addEventListener('click', () => loadSync());
+    }
 
     const tel = q('[data-telemetry]');
     try {

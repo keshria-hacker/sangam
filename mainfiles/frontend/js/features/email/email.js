@@ -405,9 +405,21 @@ export async function renderEmailPage(bodyEl) {
     });
     wrap.querySelectorAll('[data-draft-delete]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        await apiFetch(`/email/drafts/${encodeURIComponent(btn.dataset.draftDelete)}`,
-          { method: 'DELETE' });
-        await loadDrafts();
+        const subject = btn.getAttribute('aria-label').replace('Delete draft ', '');
+        const ok = await showConfirmDialog({
+          title: 'Delete this draft?',
+          message: `“${subject}” will be permanently deleted. Nothing is sent.`,
+          confirmLabel: 'Delete',
+        });
+        if (!ok) return;
+        try {
+          await apiFetch(`/email/drafts/${encodeURIComponent(btn.dataset.draftDelete)}`,
+            { method: 'DELETE' });
+          await loadDrafts();
+        } catch (err) {
+          showToast({ type: 'error', title: 'Draft could not be deleted',
+            message: err?.message || String(err) });
+        }
       });
     });
   }

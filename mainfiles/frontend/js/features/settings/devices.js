@@ -482,7 +482,7 @@ export async function renderDevicesSection(container) {
         const fingerprint = data.fingerprint || '';
         pairCard.innerHTML = `
           <div class="pair-card">
-            <div class="qr-wrap"><canvas data-qr-canvas width="220" height="220" aria-label="Pairing QR code"></canvas></div>
+            <div class="qr-wrap"><canvas data-qr-canvas width="220" height="220" role="img" aria-label="Pairing QR code"></canvas></div>
             <p class="settings-hint">Scan this QR code with the phone camera — Sangam opens on the phone.
               Or open <code>${escapeHtml(data.lan_url)}/pair</code> on the phone and type the code:</p>
             <div class="pair-code" data-pair-code>${escapeHtml(data.code)}</div>

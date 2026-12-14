@@ -26,7 +26,7 @@ function fmtDate(iso) {
 
 async function jsonOrThrow(response) {
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || `Request failed (${response.status})`);
+  if (!response.ok) throw new Error(data.detail || 'Something went wrong. Try again.');
   return data;
 }
 

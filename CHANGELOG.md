@@ -16,6 +16,25 @@
   arrive padded with hundreds of empty columns.
 - Tables in a PDF are rebuilt as proper rows when their columns
   clearly line up; ordinary paragraphs are never turned into tables.
+### Phase 19 P19-UI12 — UI round 12 (2026-12-14)
+
+- Honest feedback everywhere: a share link that could not be
+  copied no longer claims it was (the link is shown instead),
+  copy failures answer, and turning a server off or removing it
+  reports failure instead of pretending.
+- Deleting a diary entry, email draft, watched folder, tool
+  server, CalDAV account, or a memory now asks first and says
+  plainly if it could not be done.
+- Screen readers hear "Thinking…" once, not the elapsed seconds
+  every second; the dictation timer and QR codes have usable
+  names. On touch screens message actions are visible instead of
+  invisible-but-tappable, and the settings Reset button cannot be
+  tapped while invisible.
+- Long lists say what they show ("Showing the first 10 of …"):
+  diagnosis findings, feed entries, poster pictures, live runs,
+  proof claims, generated outlines, top memories. Failed lists
+  offer Try again, and the last "Request failed (NNN)" messages
+  now use plain words. Counts 729/4/0, local only.
 
 ### Phase 18 P18-PLAN — plan annotation beyond code-agent (2026-12-14)
 

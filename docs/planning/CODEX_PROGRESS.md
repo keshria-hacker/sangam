@@ -6576,3 +6576,19 @@ Evidence: new 10 passed; neighbours 92 + 33 standalone (disk-full
 artifacts); alembic/agent-live/guardrails 130 passed; ruff
 283 vs 285 base. Full record:
 `docs/planning/phase19/P19-AUTO-AGENT.md`.
+
+## Phase 19 P19-UI12 — UI round 12 (2026-12-14, branch phase19/ui12, base cf2ca44a)
+
+Record `docs/planning/phase19/P19-UI12.md`. Unseen-states audit;
+fake share-copy success fixed (agent + quick note, link shown on
+clipboard failure), copy-rewrite/auto-copy answer, MCP
+disable/delete report failure, destructive deletes confirm+report
+(diary/draft/watched-folder/tool-server/CalDAV/memory; security
+allowlist/catalog error paths), thinking elapsed out of aria-live,
+dictation timer + QR canvas roles, hover:none reveal for message
+actions/chat menu (probe-caught cascade fix), invisible Reset not
+tappable, showing-first-N-of-M for diagnosis/feed/poster/inspector/
+outline/memories caps, alert+retry error states, plain fallbacks.
+Pins test_p19_ui12 8 failing-first; neighbours 32 passed; modules
+155/155, slop 0/1, first-load 453,576 B gz; Chromium probe 9/9.
+Counts 729/4/0; i18n held; flagged untouched; local only, no push.
