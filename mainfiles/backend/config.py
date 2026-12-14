@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_MB: int = 25
     ALLOWED_UPLOAD_EXTENSIONS: set[str] = {
         "pdf", "docx", "txt", "csv", "xlsx", "pptx", "json", "html", "xml",
+        # P20-OFFICE: OpenDocument files (LibreOffice et al.) extract
+        # with the stdlib zip/XML reader in document.py.
+        "odt", "ods", "odp",
         "py", "java", "js", "c", "cpp", "cs", "go", "rs", "php", "sql", "r", "md",
         # OPT-7 (D-OPT7-1): common images are Files too, with a rendered
         # viewer (GET /files/{id}/view). /api/media/upload stays the

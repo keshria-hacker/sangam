@@ -6661,3 +6661,27 @@ settings, 65 tools, 46/47 steps, 20 artwork/68 variants, 179
 icons, 46 skills, first-load 453,988 B gz. Counts 729/4/0;
 i18n held; flagged untouched; local only, no push. Full
 record: RESUME.md Phase 19 COMPLETE section.
+
+## P20-OFFICE (2026-12-14, branch phase20/office, base 2acee703)
+
+Closed the P19-OFFICE leftovers. ODT/ODS/ODP are accepted uploads
+(config, exact libmagic MIME, Files kinds, kb sync, chat/Files
+accept lists, icons, palette) and extract via a stdlib zip/XML
+reader in document.py — headings/lists/tables in order, ODT
+header/footer + text boxes, footnotes/endnotes/comments labelled,
+deleted tracked-change text never leaks, ODS typed cells + padding
+repeats bounded with honest cap notes, ODP pages + speaker notes.
+ODS also imports as an editable workbook (typed values, formulas
+translated by one shared translator, caps refused honestly,
+extensionless sniffed by mimetype member). DOCX text boxes (once —
+VML fallback skipped; tables/headers too), endnotes and comments
+(author/date) extracted. XLSX formula cells with no cached value
+show the formula (second load only when sheet XML has formulas).
+Evidence: new tests/test_p20_office.py 16 passed (14/15
+failing-first); office/sheet neighbours 82 passed + label needle
+fixed/re-proven 17 passed; document/kb/files 143 passed, 8 RAG
+embedding environment failures re-proven passing with
+--cached-embeddings; ruff no new findings, diff-check and
+node --check clean. Counts 729/4/0; i18n held; flagged untouched;
+local only, no push/merge. Record:
+docs/planning/phase20/P20-OFFICE.md.

@@ -92,8 +92,8 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="fill-right" title="Copy the left cell right (Ctrl+R)">Fill right</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="undo" title="Undo (Ctrl+Z)">Undo</button>
         <label class="btn-secondary btn-sm sheet-import-label">
-          Import CSV or Excel
-          <input type="file" class="sheet-import" accept=".csv,.tsv,.xlsx" hidden>
+          Import CSV, Excel or ODS
+          <input type="file" class="sheet-import" accept=".csv,.tsv,.xlsx,.ods" hidden>
         </label>
       </div>
       <div class="sheet-toolbar sheet-toolbar-2" role="toolbar" aria-label="Charts, sort and print">

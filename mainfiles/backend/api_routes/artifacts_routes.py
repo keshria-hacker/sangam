@@ -1027,9 +1027,10 @@ _SHEET_IMPORT_MAX_BYTES = 5 * 1024 * 1024
 async def import_sheet(file: UploadFile = File(...),
                        db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
-    """Import a CSV or Excel file as a spreadsheet the caller owns.
+    """Import a CSV, Excel or ODS file as a spreadsheet the caller owns.
     Formulas, formats, column widths and every sheet come across from
-    .xlsx; CSV becomes one sheet. Local and provider-free."""
+    .xlsx; ODS keeps formulas, typed values and every sheet; CSV
+    becomes one sheet. Local and provider-free."""
     from ..spreadsheet import SpreadsheetError, import_sheet_file, serialize_workbook
 
     data = await file.read(_SHEET_IMPORT_MAX_BYTES + 1)

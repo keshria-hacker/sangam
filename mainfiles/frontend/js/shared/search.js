@@ -26,7 +26,8 @@ export function searchNoResults(query) {
 /** True when a query is long enough to send to a search backend. */
 
 const DOCUMENT_EXTENSIONS = [
-  'pdf', 'docx', 'doc', 'txt', 'md', 'csv', 'xlsx', 'pptx', 'json', 'html',
+  'pdf', 'docx', 'doc', 'txt', 'md', 'csv', 'xlsx', 'pptx', 'odt', 'ods',
+  'odp', 'json', 'html',
   'xml', 'py', 'java', 'js', 'c', 'cpp', 'cs', 'go', 'rs', 'php', 'sql', 'r',
   'png', 'jpg', 'jpeg', 'gif', 'webp',
 ];

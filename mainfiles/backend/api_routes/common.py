@@ -265,6 +265,11 @@ ALLOWED_MIME_TYPES = {
     "csv": ["text/csv"],
     "xlsx": ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
     "pptx": ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    # P20-OFFICE: OpenDocument — libmagic reads the stored mimetype
+    # member, so these are exact, not a generic zip allowance.
+    "odt": ["application/vnd.oasis.opendocument.text"],
+    "ods": ["application/vnd.oasis.opendocument.spreadsheet"],
+    "odp": ["application/vnd.oasis.opendocument.presentation"],
     "json": ["application/json"],
     "html": ["text/html"],
     "xml": ["application/xml", "text/xml"],

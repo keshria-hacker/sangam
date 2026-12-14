@@ -38,11 +38,12 @@ logger = logging.getLogger(__name__)
 # Extensions are the upload allow-list's own set, grouped the way a
 # person looks for a file ("show me my photos"), not by MIME type.
 FILE_KINDS: dict[str, tuple[str, ...]] = {
-    "documents": ("pdf", "docx", "txt", "md", "pptx", "html", "xml"),
+    "documents": ("pdf", "docx", "txt", "md", "pptx", "html", "xml",
+                  "odt", "odp"),
     "images": ("png", "jpg", "jpeg", "gif", "webp"),
     "code": ("py", "java", "js", "c", "cpp", "cs", "go", "rs", "php",
              "sql", "r"),
-    "data": ("csv", "xlsx", "json"),
+    "data": ("csv", "xlsx", "json", "ods"),
 }
 
 
