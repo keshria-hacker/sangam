@@ -61,9 +61,15 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "password", "passwd", "secret", "token", "authorization",
     "credential", "credentials", "auth", "cookie", "session",
     "bearer", "otp", "pin",
+    # P23-AUTO-AGENT: key-material names a model/API uses that carry
+    # no secret/token word — encryption_key, signing_key, ssh_key.
+    # Segment matching keeps "monkey"/"keyboard" readable.
+    "private", "signing", "encryption", "master", "ssh", "pgp",
+    "gpg",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
-                      "refreshtoken", "clientsecret")
+                      "refreshtoken", "clientsecret", "signingkey",
+                      "encryptionkey", "masterkey")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -91,6 +97,12 @@ def _is_secret_key(key: str) -> bool:
 
 
 def _scrub_preview_text(text: str) -> str:
+    # P23-AUTO-AGENT: a bare provider-shaped key in a plain string
+    # ("deploy sk-…") matched no labelled pattern and rode into the
+    # tray; the canonical redactor set knows those shapes.
+    from ..response_events import redact_secrets  # noqa: PLC0415, TID252
+
+    text = redact_secrets(text)
     text = _URL_USERINFO_RE.sub(r"\1[redacted]\3", text)
     for pattern in _SECRET_IN_TEXT_RES:
         if pattern.groups == 3:
@@ -104,17 +116,26 @@ def _scrub_preview_text(text: str) -> str:
     return text
 
 
-def _redact_preview(value, key: str = "", depth: int = 0):
+def _redact_preview(value, key: str = "", depth: int = 0):  # noqa: PLR0911 - one return per value shape
     if key and _is_secret_key(key):
         return "[redacted]"
     if depth > 6:
         return "[...]"
     if isinstance(value, dict):
-        return {k: _redact_preview(v, str(k), depth + 1)
+        # P23-AUTO-AGENT: dict keys are preview text too — a secret
+        # used as a key leaked verbatim.
+        return {_scrub_preview_text(str(k))[:200]:
+                _redact_preview(v, str(k), depth + 1)
                 for k, v in list(value.items())[:50]}
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, (list, tuple, set, frozenset)):
+        # P23-AUTO-AGENT: a set fell through to str() at preview
+        # time, unscrubbed.
         return [_redact_preview(v, "", depth + 1)
                 for v in list(value)[:50]]
+    if isinstance(value, (bytes, bytearray)):
+        # Raw bytes in a preview are never readable judgement
+        # material; name the size instead of leaking the content.
+        return f"[{len(value)} bytes]"
     if isinstance(value, str):
         return _scrub_preview_text(value)[:500]
     return value

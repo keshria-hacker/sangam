@@ -7176,3 +7176,34 @@ first-load 454,972 B gz. Leftovers: no-fragment-window
 two-accent/casing forms, ≥150-word shell teaser unwarned, resume
 per-browser not per-device, no JS rendering, live leg
 unexercised.
+## Phase 23 P23-AUTO-AGENT (2026-12-14)
+
+Branch `phase23/auto`, base `cfbe1150`, not merged. Automation +
+agent reliability unseen-states hunt, failing-first (6 failed / 1
+email-guard passed pre-fix): approval tray preview leaked bare
+provider-shaped keys, encryption/signing/ssh key fields, and
+set/bytes/dict-key shapes (now canonical redactor + segment names +
+shape handling, ordinary values stay readable); workflow history/
+bundle scrubbing missed nested credential objects and
+session/private/signing names (nested objects under a secret name
+redact/blank whole and are named in `scrubbed`; pin/otp
+segment-bounded so `pinned_output` stays); template refs could not
+address hyphenated node ids/input keys or list items (literal
+`{{...}}` reached the step — hyphen segments + numeric list index,
+unresolved-refs and save-time check share the lookup); code node
+silently dropped kwargs and `**` unpacking (wrong result as
+success — honoured/merged, bad keyword fails honestly) and
+bytes/complex/non-finite results crashed run finalize (step fails
+plainly; skill `number` rejects nan/inf/1e999); automation check
+excerpt/diff/detail/state stored observed secrets verbatim (canonical
+scrub at the record boundary, change hash still raw); email/chat
+event trigger missed same-stamp same-count replacements
+(newest-row id hash tie-break; replacement fires, deletion silent,
+pre-P23 fingerprints re-baseline). No new routes/tools/tables/
+Alembic (66 stays), no frontend change. Email still has NO send
+tool; AI drafts never auto-activate. Counts 729/4/0; i18n held;
+flagged untouched; local only, no push. Evidence: isolated new +
+P17–P22 auto/agent 76 passed; P10/P11/P13-stress/P7-10/phase3/
+task-controls/redaction 94 passed + 1 pin delta-verified; ruff new file clean, touched
+backend at base backlog count (216). Record:
+`docs/planning/phase23/P23-AUTO-AGENT.md`.

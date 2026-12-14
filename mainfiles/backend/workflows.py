@@ -119,6 +119,7 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
+import math
 
 import asyncio
 import json
@@ -252,10 +253,18 @@ def _coerce_skill_output(node_id: str, value: Any, output_type: str) -> Any:
             return int(as_float)
     if output_type == "number":
         try:
-            return float(stripped)
+            number = float(stripped)
         except (TypeError, ValueError) as exc:
             raise WorkflowError(
                 f"skill node {node_id}: output {text!r} is not a number") from exc
+        # P23-AUTO-AGENT: "nan"/"inf"/"1e999" coerced to non-finite
+        # numbers that compare silently and cannot be stored as
+        # JSON in run history — the node fails honestly instead.
+        if not math.isfinite(number):
+            raise WorkflowError(
+                f"skill node {node_id}: output {text!r} is not a "
+                "finite number")
+        return number
     if output_type == "boolean":
         lowered = stripped.lower()
         if lowered in ("true", "1", "yes"):
@@ -288,7 +297,11 @@ SAFE_BUILTINS = {"len": len, "str": str, "int": int, "float": float,
 DEFAULT_TIMEOUT_SECONDS = 30
 MAX_RETRIES = 5  # P10-AUTO: was 2; backoff keeps this bounded
 
-_TEMPLATE_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}")
+# P23-AUTO-AGENT: hyphen is part of a segment — node ids and input
+# keys like "my-step"/"user-name" are valid (and what an AI draft
+# commonly emits), but the old pattern never matched them, so the
+# literal {{...}} text reached the step.
+_TEMPLATE_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}")
 
 
 class WorkflowError(ValueError):
@@ -413,13 +426,28 @@ def validate_definition(definition: dict) -> list[str]:
 
 
 def _lookup(path: str, context: dict) -> Any:
+    found, value = _lookup_present(path, context)
+    return value if found else ""
+
+
+def _lookup_present(path: str, context: dict) -> tuple[bool, Any]:
+    """(present, value) for a dotted path; list items by index.
+
+    P23-AUTO-AGENT: ``{{nodes.a.items.1}}`` resolved to "" — a list
+    output could not be addressed at all. A numeric segment indexes
+    a list (in range only); dict keys keep priority, so a dict with
+    a "1" key still reads its own value.
+    """
     cur: Any = context
     for part in path.split("."):
         if isinstance(cur, dict) and part in cur:
             cur = cur[part]
+        elif isinstance(cur, list) and part.isdigit() \
+                and int(part) < len(cur):
+            cur = cur[int(part)]
         else:
-            return ""
-    return cur
+            return False, None
+    return True, cur
 
 
 def render_template(template: str, run_input: dict, node_outputs: dict,
@@ -490,13 +518,8 @@ def _unresolved_template_refs(node: dict, run_input: dict,
     for ref in sorted(set(_TEMPLATE_RE.findall(blob))):
         if ref.split(".")[0] in ("item", "item_index"):
             continue
-        cur: Any = context
-        for part in ref.split("."):
-            if isinstance(cur, dict) and part in cur:
-                cur = cur[part]
-            else:
-                unresolved.append(ref)
-                break
+        if not _lookup_present(ref, context)[0]:
+            unresolved.append(ref)
     return unresolved
 
 
@@ -1341,12 +1364,36 @@ def _eval_expr(tree: _ast.AST, variables: dict) -> Any:
     if isinstance(tree, ( _ast.List, _ast.Tuple)):
         return [_eval_expr(e, variables) for e in tree.elts]
     if isinstance(tree, _ast.Dict):
-        return {_eval_expr(k, variables): _eval_expr(v, variables)
-                for k, v in zip(tree.keys, tree.values) if k is not None}
+        # P23-AUTO-AGENT: {**x, 'b': 2} silently dropped x - the
+        # unpacking key is None in the AST and was filtered out.
+        merged: dict = {}
+        for key_node, value_node in zip(tree.keys, tree.values,
+                                       strict=True):
+            if key_node is None:
+                unpacked = _eval_expr(value_node, variables)
+                if not isinstance(unpacked, dict):
+                    raise WorkflowError(
+                        "code node: ** needs an object to unpack")
+                merged.update(unpacked)
+            else:
+                merged[_eval_expr(key_node, variables)] = \
+                    _eval_expr(value_node, variables)
+        return merged
     if isinstance(tree, _ast.Subscript):
         return _eval_expr(tree.value, variables)[_eval_expr(tree.slice, variables)]
     if isinstance(tree, _ast.Call) and isinstance(tree.func, _ast.Name) and tree.func.id in SAFE_BUILTINS:
-        return SAFE_BUILTINS[tree.func.id](*[_eval_expr(a, variables) for a in tree.args])
+        # P23-AUTO-AGENT: keyword arguments were silently dropped -
+        # sorted(xs, reverse=True) returned ascending, a wrong
+        # result presented as success. Honour them; a bad keyword
+        # raises TypeError, wrapped as WorkflowError by the caller.
+        kwargs = {}
+        for keyword in tree.keywords:
+            if keyword.arg is None:
+                raise WorkflowError(
+                    "code node: ** arguments are not allowed here")
+            kwargs[keyword.arg] = _eval_expr(keyword.value, variables)
+        return SAFE_BUILTINS[tree.func.id](
+            *[_eval_expr(a, variables) for a in tree.args], **kwargs)
     raise WorkflowError("code node: expression form not allowed")
 
 
@@ -1357,7 +1404,7 @@ def eval_code_expression(expression: str, variables: dict) -> Any:
     except (SyntaxError, ValueError, RecursionError) as exc:
         raise WorkflowError(f"code node: invalid expression: {exc}") from exc
     try:
-        return _eval_expr(tree, variables)
+        result = _eval_expr(tree, variables)
     except WorkflowError:
         raise
     except (ArithmeticError, TypeError, KeyError, IndexError,
@@ -1366,6 +1413,16 @@ def eval_code_expression(expression: str, variables: dict) -> Any:
         # dict key escaped as raw exceptions; the contract is
         # WorkflowError on anything the expression cannot do.
         raise WorkflowError(f"code node: {exc}") from exc
+    # P23-AUTO-AGENT: bytes/complex/non-finite results cannot be
+    # stored in run history as JSON — the run crashed at finalize
+    # instead of the step failing honestly with a plain reason.
+    try:
+        json.dumps(result, allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise WorkflowError(
+            "code node: the result cannot be stored (use text, "
+            "numbers, lists or objects)") from exc
+    return result
 
 
 def _coerce_scalar(value: Any) -> Any:
@@ -3459,7 +3516,8 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
         newest = (await db.execute(
             select(EmailMessageRow).where(
                 EmailMessageRow.user_id == user_id)
-            .order_by(EmailMessageRow.created_at.desc())
+            .order_by(EmailMessageRow.created_at.desc(),
+                      EmailMessageRow.id.desc())
             .limit(1))).scalars().first()
         payload = {"unread": row[0],
                    "subject": newest.subject if newest else "",
@@ -3468,8 +3526,17 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
                  if isinstance(newest_created, datetime)
                  else str(newest_created or ""))
         # Total count breaks same-instant ties; reading mail
-        # changes neither stamp nor total.
-        return f"email:{stamp}|{total or 0}", payload
+        # changes neither stamp nor total. P23-AUTO-AGENT: the
+        # newest row's id (hashed) breaks the remaining tie - one
+        # row deleted and a new one arriving with the same stamp
+        # and count never moved the fingerprint, so the new mail
+        # was missed. _trigger_should_fire decides what a changed
+        # id means (replacement fires, deletion stays silent).
+        newest_id = (hashlib.sha256(
+            str(newest.id).encode()).hexdigest()[:12]
+            if newest else "")
+        suffix = f"|{newest_id}" if newest_id else ""
+        return f"email:{stamp}|{total or 0}{suffix}", payload
     if kind == "calendar":
         from .calendar_events import CalendarEvent
 
@@ -3498,7 +3565,19 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
         )).one()
         stamp = (row[1].isoformat() if isinstance(row[1], datetime)
                  else str(row[1] or ""))
-        return f"chat:{stamp}|{row[0]}", {"messages": row[0]}
+        # P23-AUTO-AGENT: newest-row id tie-break, as for email.
+        newest_id_row = (await db.execute(
+            select(Message.id)
+            .join(Chat, Chat.id == Message.chat_id)
+            .where(Chat.owner_id == user_id, Message.role == "user")
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(1))).scalar_one_or_none()
+        newest_id = (hashlib.sha256(
+            str(newest_id_row).encode()).hexdigest()[:12]
+            if newest_id_row else "")
+        suffix = f"|{newest_id}" if newest_id else ""
+        return (f"chat:{stamp}|{row[0]}{suffix}",
+                {"messages": row[0]})
     if kind == "file":
         path = _workspace_path(str(config.get("path") or ""))
         if path.is_dir():
@@ -3530,24 +3609,40 @@ def _trigger_should_fire(kind: str, previous: str,
     if kind in ("email", "chat"):
         def _stamp(value: str):
             text = value.split(":", 1)[1] if ":" in value else ""
-            stamp_text, _, count_text = text.partition("|")
+            parts = text.split("|")
+            stamp_text = parts[0] if parts else ""
             if not stamp_text:
                 return None
             try:
                 parsed = datetime.fromisoformat(stamp_text)
-                count = int(count_text) if count_text else 0
+                count = int(parts[1]) if len(parts) > 1 and parts[1] else 0
             except ValueError:
                 return "unparseable"
             if not parsed.tzinfo:
                 parsed = parsed.replace(tzinfo=UTC)
-            return (parsed, count)
+            # P23-AUTO-AGENT: third segment is the newest row's id
+            # hash; absent in pre-P23 stored fingerprints.
+            row_id = parts[2] if len(parts) > 2 and parts[2] else None
+            return (parsed, count, row_id)
 
         before, after = _stamp(previous), _stamp(fingerprint)
         if before == "unparseable" or after == "unparseable":
             return False
         if after is None:
             return False
-        return before is None or after > before
+        if before is None:
+            return True
+        if after[0] != before[0]:
+            return after[0] > before[0]
+        if after[1] != before[1]:
+            # Same instant: count up is an arrival, count down a
+            # deletion.
+            return after[1] > before[1]
+        # Same stamp, same count: a different newest row means one
+        # was deleted and a genuinely new one arrived in the same
+        # instant. A missing id on either side is a format change:
+        # re-baseline silently rather than firing on upgrade.
+        return bool(before[2] and after[2] and before[2] != after[2])
     if kind == "file":
         return fingerprint != "file:missing"
     return True
@@ -4402,9 +4497,15 @@ BUNDLE_FORMAT = "sangam-workflow-bundle"
 # header, an api_key field) must never ride along in an exported
 # bundle. Saved credentials are referenced by integration_id — an
 # opaque id, not a secret — and stay; the importer re-links their own.
+# P23-AUTO-AGENT: session/private/signing/encryption key names were
+# missing, so a bundle could carry them while claiming no secrets
+# were included. ``pin``/``otp`` are segment-bounded so
+# ``pinned_output``/``shipping`` stay readable.
 _SECRET_KEY_RE = re.compile(
     r"(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
-    r"password|passwd|secret|cookie|bearer|auth|token|credential)",
+    r"password|passwd|secret|cookie|bearer|auth|token|credential|"
+    r"session|private[_-]?key|signing[_-]?key|encryption[_-]?key|"
+    r"master[_-]?key|(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # Literal credentials hide inside plain strings too (P10-STRESS): a
 # URL query (?api_key=...), a header line in a list ("Authorization:
@@ -4490,6 +4591,14 @@ def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
                     and item.strip() and "{{" not in item:
                 out[key] = ""
                 scrubbed.append(child)
+            elif _SECRET_KEY_RE.search(str(key)) \
+                    and isinstance(item, (dict, list)) and item:
+                # P23-AUTO-AGENT: a nested credential object
+                # (credentials: {pass: …}) recursed past the check —
+                # "pass" matches no secret name — and rode along.
+                # The whole object goes; the importer refills it.
+                out[key] = {} if isinstance(item, dict) else []
+                scrubbed.append(child)
             else:
                 out[key] = _scrub_secrets(item, child, scrubbed)
         return out
@@ -4516,8 +4625,11 @@ def _redact_for_history(value: Any) -> Any:
         return {
             key: ("[redacted]"
                   if _SECRET_KEY_RE.search(str(key))
-                  and isinstance(item, (str, int, float))
-                  and str(item).strip()
+                  and ((isinstance(item, (str, int, float))
+                        and str(item).strip())
+                       # P23-AUTO-AGENT: nested credential objects
+                       # redact whole, like the bundle scrub.
+                       or (isinstance(item, (dict, list)) and item))
                   else _redact_for_history(item))
             for key, item in value.items()}
     if isinstance(value, list):
