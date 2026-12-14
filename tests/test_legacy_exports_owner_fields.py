@@ -522,8 +522,7 @@ def test_project_v2_import_legacy_sources(client):
     rows = _audit_rows(project_id, "project.import")
     assert len(rows) == 1 and "dropped legacy sources" in rows[0][1]
     # The dropped document/note/webpage rows do not exist at all.
-    from backend.api_routes.notebooks_routes import NotebookNote, NotebookSource
-    from backend.models import Artifact
+    from backend.models import Artifact, NotebookNote, NotebookSource
     from sqlalchemy import select
 
     async def _counts():

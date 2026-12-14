@@ -261,13 +261,28 @@ LIVE_MATRIX: dict[str, dict] = {
         "chat_model": None,  # first listed model, or SANGAM_LIVE_MODEL_OLLAMA
         "reasoning_model": None,
         "reasoning_effort": "medium",
-        # Native Ollama path forwards top_p/top_k/repeat_penalty for an
-        # override model; no fixed model to probe by default.
+        # Native Ollama path forwards top_p/top_k/repeat_penalty/seed
+        # (P8-MISC-1 deterministic seed) for an override model; no
+        # fixed model to probe by default.
         "sampling_model": None,
-        "sampling_fields": ("top_p", "top_k", "repeat_penalty"),
+        "sampling_fields": ("top_p", "top_k", "repeat_penalty", "seed"),
         "sampling_effort": None,
         "tool_model": None,
         "requirements": ["SG-0040", "SG-0042", "SG-0045"],
+    },
+    "azure": {
+        "label": "Azure OpenAI",
+        "env_key": "AZURE_OPENAI_API_KEY",
+        "local": False,
+        # Deployments are operator-named; no fixed probe model.
+        "chat_model": None,
+        "reasoning_model": None,
+        "reasoning_effort": "medium",
+        "sampling_model": None,
+        "sampling_fields": (),
+        "sampling_effort": None,
+        "tool_model": None,
+        "requirements": ["SG-0040", "SG-0045"],
     },
     "gateway": {
         "label": "Smart Gateway",
@@ -319,6 +334,7 @@ _SAMPLING_VALUES = {
     "frequency_penalty": 0.5,
     "presence_penalty": 0.2,
     "repeat_penalty": 1.0,
+    "seed": 42,
 }
 _LIVE_TIMEOUT_S = 90
 
@@ -789,7 +805,10 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
 
     def test_matrix_covers_registry(self):
         _ensure_initialized()
-        self.assertEqual(set(registry.all_provider_ids()), set(LIVE_MATRIX))
+        # "mock" is the deterministic fixture provider, not a live
+        # provider — it has no live matrix row by design (P7-19).
+        self.assertEqual(set(registry.all_provider_ids()) - {"mock"},
+                         set(LIVE_MATRIX))
 
     def test_matrix_env_keys_match_registry(self):
         _ensure_initialized()
@@ -847,7 +866,7 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
         self.assertIn(entry["chat_model"], CURATED_MODELS)
         self.assertIn(entry["reasoning_effort"], gemini_reasoning_options(entry["reasoning_model"]))
 
-        for provider_id in ("openrouter", "ollama", "gateway"):
+        for provider_id in ("openrouter", "ollama", "gateway", "azure"):
             self.assertIsNone(LIVE_MATRIX[provider_id]["chat_model"], provider_id)
             self.assertIsNone(LIVE_MATRIX[provider_id]["reasoning_model"], provider_id)
 
@@ -903,7 +922,7 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
         self.assertIsNone(entry["sampling_model"])
         self.assertEqual(tuple(entry["sampling_fields"]), OLLAMA_SAMPLING_PARAMETERS)
 
-        for provider_id in ("anthropic", "nvidia", "together", "gemini", "gateway"):
+        for provider_id in ("anthropic", "nvidia", "together", "gemini", "gateway", "azure"):
             entry = LIVE_MATRIX[provider_id]
             self.assertIsNone(entry["sampling_model"], provider_id)
             self.assertEqual(entry["sampling_fields"], (), provider_id)
@@ -937,7 +956,7 @@ class TestLiveHarnessSelfTests(unittest.TestCase):
             mistral_chat_capabilities("mistral-large", ModelCapabilities()).tools
         )
         self.assertIsNone(LIVE_MATRIX["mistral"]["tool_model"])
-        for provider_id in ("openrouter", "ollama", "gateway"):
+        for provider_id in ("openrouter", "ollama", "gateway", "azure"):
             self.assertIsNone(LIVE_MATRIX[provider_id]["tool_model"], provider_id)
             self.assertIsNone(LIVE_MATRIX[provider_id]["chat_model"], provider_id)
 

@@ -82,8 +82,24 @@ def test_serve_frontend_gzips_text_assets():
         assert resp.getheader("Content-Encoding") == "gzip"
         assert resp.getheader("Vary") == "Accept-Encoding"
         assert gzip.decompress(body) == (FRONTEND / "css" / "style.css").read_bytes()
-        # gzip -6 lands within a few hundred bytes of gzip -9 (41,030 B).
-        assert len(body) < 45_000, f"style.css gzipped to {len(body)} B"
+        # gzip -6 lands within a few hundred bytes of gzip -9 (41,030 B at
+        # OPT-8; 46,403 B after the polish round grew style.css; 50,557 B
+        # measured 2026-12-10 after the P3-58/61/62 CSS growth; 52,403 B
+        # measured 2026-12-11 after the Phase 4 CSS growth; 53,117 B
+        # measured 2026-12-11 after the Phase 5 P5-A CSS growth; 58,928 B
+        # measured 2026-12-12 after Phase 7 CSS growth (calendar/email/
+        # preferences/polish surfaces); 63,239 B measured 2026-12-12
+        # after Phase 8 CSS growth (inside-tab surfaces, grouped nav,
+        # chat panel) and P8-FIX-3's duplicate-rule/reduced-motion
+        # trim; 70,144 B measured 2026-12-13 at the Phase 10
+        # milestone after Phase 9/10 CSS growth (welcome/paper theme,
+        # sheet/slides/poster surfaces) — the bound moves with the
+        # measured size, as before: it is a tripwire against a second
+        # stylesheet, not a contract on the exact byte count;
+        # 72,451 B measured 2026-12-14 at Phase 17 milestone after
+        # Phase 15-17 CSS growth — first-load total still 452,367 B
+        # gz, inside the 455,000 B budget).
+        assert len(body) < 74_000, f"style.css gzipped to {len(body)} B"
 
 
 def test_serve_frontend_gzips_mermaid_below_1mb():
@@ -134,13 +150,16 @@ def test_serve_frontend_honours_if_modified_since():
 
 def test_serve_frontend_small_files_not_compressed():
     # Files under 1 KB are not worth the CPU: served identity.
-    # (js/shared/offline.js is 731 B; manifest.json is 1,032 B, so it
+    # (js/features/settings/open.js is 497 B. The old fixture,
+    # js/shared/offline.js, grew past 1 KB in P12-UI5 and now
     # correctly compresses — do not use it as the small fixture.)
     with _LiveServer() as port:
-        resp, body = _get(port, "/js/shared/offline.js", {"Accept-Encoding": "gzip"})
+        resp, body = _get(port, "/js/features/settings/open.js",
+                          {"Accept-Encoding": "gzip"})
         assert resp.status == 200
         assert resp.getheader("Content-Encoding") is None
-        assert body == (FRONTEND / "js" / "shared" / "offline.js").read_bytes()
+        assert body == (FRONTEND / "js" / "features" / "settings"
+                        / "open.js").read_bytes()
 
 
 # ---------------------------------------------------------------------------
@@ -154,9 +173,10 @@ def test_index_html_has_no_eager_mermaid_or_katex():
     assert "katex.min.js" not in text
     assert "auto-render.min.js" not in text
     assert "katex.min.css" not in text
+    # P11-PERF: highlight.js joined the lazy set (ensureHighlight).
+    assert "highlight.min.js" not in text
     # The eager libs that must stay eager are still there.
     assert "js/vendor/marked.min.js" in text
-    assert "js/vendor/highlight.min.js" in text
     assert "js/vendor/purify.min.js" in text
 
 
@@ -164,12 +184,15 @@ def test_lazy_loaders_reference_vendored_files():
     text = MARKDOWN_JS.read_text(encoding="utf-8")
     assert "export function ensureMermaid()" in text
     assert "export function ensureKaTeX()" in text
+    assert "export function ensureHighlight()" in text
     assert "await ensureMermaid()" in text  # renderMermaidSvg loads on use
     assert "ensureKaTeX()" in text  # enhanceMath upgrades on use
+    assert "ensureHighlight()" in text  # enhanceCodeBlocks upgrades on use
     for rel in (
         "js/vendor/mermaid.min.js",
         "js/vendor/katex/katex.min.js",
         "js/vendor/katex/katex.min.css",
+        "js/vendor/highlight.min.js",
     ):
         assert (FRONTEND / rel).is_file(), f"lazy loader target missing: {rel}"
 
@@ -229,8 +252,10 @@ def test_shared_features_module_contract():
 
 
 def test_former_features_callers_use_the_shared_getter():
+    # app.js dropped out in the sidebar-minimal round: it bootstraps
+    # modules and never reads features itself; gating lives in the
+    # feature modules. tabs.js stays: it re-exports the shared getter.
     expected = {
-        "js/app.js": "getFeatures",
         "js/features/tabs/tabs.js": "getFeatures",
         "js/features/analytics/stream_metrics.js": "getFeatures",
         "js/features/home/home.js": "getFeatures",
@@ -250,8 +275,9 @@ def test_former_features_callers_use_the_shared_getter():
 
 
 def test_toggle_posts_seed_the_shared_cache():
+    # nav.js dropped out in the sidebar-minimal round: it has no feature
+    # toggles anymore (tab actions go through openToolTab, not toggles).
     for rel in (
-        "js/core/nav.js",
         "js/features/presets/presets.js",
         "js/features/settings/sections.js",
     ):

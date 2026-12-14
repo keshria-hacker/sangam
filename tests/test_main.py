@@ -52,7 +52,7 @@ class LifespanTests(unittest.TestCase):
             mock_settings.UPLOAD_DIR = MagicMock()
             mock_settings.UPLOAD_DIR.mkdir = MagicMock()
             mock_settings.ENV = "development"  # ensure no HSTS
-            mock_settings.APP_NAME = "UniversalAI"
+            mock_settings.APP_NAME = "Sangam"
             mock_settings.DEBUG = False
             mock_settings.API_PREFIX = "/api"
             mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -81,7 +81,7 @@ class LifespanTests(unittest.TestCase):
             mock_settings.UPLOAD_DIR = MagicMock()
             mock_settings.UPLOAD_DIR.mkdir = MagicMock()
             mock_settings.ENV = "development"
-            mock_settings.APP_NAME = "UniversalAI"
+            mock_settings.APP_NAME = "Sangam"
             mock_settings.DEBUG = False
             mock_settings.API_PREFIX = "/api"
             mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -240,7 +240,7 @@ class SecurityHeadersTests(unittest.TestCase):
         # We need to patch the module-level settings object BEFORE importing main
         mock_settings = MagicMock()
         mock_settings.ENV = "production"
-        mock_settings.APP_NAME = "UniversalAI"
+        mock_settings.APP_NAME = "Sangam"
         mock_settings.DEBUG = False
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -264,7 +264,7 @@ class SecurityHeadersTests(unittest.TestCase):
         """Test security headers in development does NOT include HSTS."""
         mock_settings = MagicMock()
         mock_settings.ENV = "development"
-        mock_settings.APP_NAME = "UniversalAI"
+        mock_settings.APP_NAME = "Sangam"
         mock_settings.DEBUG = False
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -286,7 +286,7 @@ class SecurityHeadersTests(unittest.TestCase):
         """Test other security headers are always present."""
         mock_settings = MagicMock()
         mock_settings.ENV = "development"
-        mock_settings.APP_NAME = "UniversalAI"
+        mock_settings.APP_NAME = "Sangam"
         mock_settings.DEBUG = False
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -507,7 +507,7 @@ class LifespanTestsNew(unittest.TestCase):
         mock_settings.UPLOAD_DIR = MagicMock()
         mock_settings.UPLOAD_DIR.mkdir = MagicMock()
         mock_settings.ENV = "development"
-        mock_settings.APP_NAME = "UniversalAI"
+        mock_settings.APP_NAME = "Sangam"
         mock_settings.DEBUG = False
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -540,7 +540,7 @@ class LifespanTestsNew(unittest.TestCase):
         mock_settings.UPLOAD_DIR = MagicMock()
         mock_settings.UPLOAD_DIR.mkdir = MagicMock()
         mock_settings.ENV = "development"
-        mock_settings.APP_NAME = "UniversalAI"
+        mock_settings.APP_NAME = "Sangam"
         mock_settings.DEBUG = False
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -573,7 +573,7 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         # Need to patch the settings before importing main
         mock_settings = MagicMock()
         mock_settings.ENV = "production"
-        mock_settings.APP_NAME = "UniversalAI"
+        mock_settings.APP_NAME = "Sangam"
         mock_settings.DEBUG = False
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -600,7 +600,7 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         """Development mode does not include HSTS header."""
         mock_settings = MagicMock()
         mock_settings.ENV = "development"
-        mock_settings.APP_NAME = "UniversalAI"
+        mock_settings.APP_NAME = "Sangam"
         mock_settings.DEBUG = False
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -623,7 +623,7 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         """CSP header is set correctly."""
         mock_settings = MagicMock()
         mock_settings.ENV = "development"
-        mock_settings.APP_NAME = "UniversalAI"
+        mock_settings.APP_NAME = "Sangam"
         mock_settings.DEBUG = False
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -648,7 +648,7 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
         """Other security headers are set."""
         mock_settings = MagicMock()
         mock_settings.ENV = "development"
-        mock_settings.APP_NAME = "UniversalAI"
+        mock_settings.APP_NAME = "Sangam"
         mock_settings.DEBUG = False
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]
@@ -857,7 +857,7 @@ class MiddlewareOrderTests(unittest.TestCase):
         # Create app with patched settings
         mock_settings = MagicMock()
         mock_settings.ENV = "development"
-        mock_settings.APP_NAME = "UniversalAI"
+        mock_settings.APP_NAME = "Sangam"
         mock_settings.DEBUG = False
         mock_settings.API_PREFIX = "/api"
         mock_settings.ALLOWED_ORIGINS = ["http://localhost:5500"]

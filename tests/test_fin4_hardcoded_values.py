@@ -2,10 +2,10 @@
 
 Pins the per-literal outcome of the FIN-4 audit of
 ``mainfiles/frontend/css/style.css``: 11 waived hex literals outside the token
-definitions (2 tokenised to ``var(--text-primary)`` in FIN-4); the 95
+definitions (2 tokenised to ``var(--text-primary)`` in FIN-4); the 93
 ``rgb()/rgba()`` occurrences with the 8 numeric scrims outside token
 blocks; and the SLOP-07 card-radius split
-(``--radius-10`` 14 sites / ``--radius-12`` 11 sites, KEEP per D-STAB10-3).
+(``--radius-10`` 14 sites / ``--radius-12`` 10 sites, KEEP per D-STAB10-3).
 
 Non-vacuity: on the stashed pre-FIN-4 baseline the two tokenisation
 assertions fail (the baseline has ``color:#fff`` on ``.file-chip-icon``
@@ -16,6 +16,35 @@ scrim value fails the pin, then reverted. Pins re-based in the FIN-9
 final pass (D-FIN9-F-9): FIN-2's Studio CSS insertion shifted every
 pinned line after style.css:302 and FIN-3's 6 swatch hex values took
 the total 117 -> 123 (the swatch block is a token block, lines 319-324).
+Pins re-based again in Phase 3 Wave 1 (2026-12-09, coordinator): the
+polish round + sidebar-minimal moved every pinned line (Studio/preview
+CSS insertions, the collapsed-rail rule deleted with the sidebar
+collapse removal, a focus rule consolidated) and the swatch block moved
+to lines 346-351; the rgb total fell 95 -> 93 when the polish round
+consolidated one focus rule (2 token-derived rgba removed), and the
+--radius-12 count fell 11 -> 10 with the deleted collapsed-rail rule.
+No new hardcoded value was introduced — every change is a line shift,
+a tokenisation, or a deleted rule (verified against the FIN-10..HEAD
+diff).
+Pins re-based again in Phase 3 Wave 2 (2026-12-10, coordinator): P3-11
+inserted 12 token-only lines into style.css at line ~569, shifting every
+pinned line and token range after it by +12 (verified: every waived
+literal and scrim present with identical content at its new line; the
+two token ranges after the insertion re-based the same way).
+Pins re-based again in the Phase 3 close-out re-baseline (2026-12-10):
+P3-58/P3-61/P3-62 CSS insertions shifted pinned lines after ~1600
+(diagram block +5, accent blocks and scrims after it +16, preview
+frames +34, QR +100) and moved the two token blocks after 1600 —
+high-contrast (1607,1613)->(1612,1618), accent overrides
+(1731,1748)->(1747,1758). Every waived literal and scrim verified
+present with identical content at its new line; hex total still 123,
+rgba total still 93 — no new hardcoded value was introduced.
+Pins re-based again at the Phase 4 milestone (2026-12-11): the
+P4-A1/A2/A3/A4 CSS edits shifted every token block, waived literal
+and scrim (token ranges are now the exact brace spans, verified by
+brace matching); P4-A2's comment had added two hex literals, reworded
+out in the same fix. Hex total still 123, rgba total still 93 — no
+new hardcoded value was introduced.
 """
 import re
 from pathlib import Path
@@ -28,7 +57,75 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # Token-definition blocks (line ranges, 1-based, inclusive): :root,
 # light, dark, high-contrast, accent/font overrides, accent swatch block.
 # Everything else is a usage site.
-TOKEN_RANGES = [(15, 110), (112, 181), (182, 278), (319, 324), (1536, 1542), (1660, 1677)]
+# P3-23/P3-24 (2026-12-10): re-based — P3-24 inserted 21 token-only
+# lines after old line 1097 (image overlays) and P3-23 inserted 154
+# token-only lines after old line 2178 (isometric figures); every
+# waived literal and scrim verified present with identical content
+# at its new line, no new hex/rgba added (hex total still 123).
+# P3-36 (2026-12-10): re-based again — P3-36 inserted 17 token-only
+# lines after old line 670 (recipe detail panel styles, var() tokens
+# only, no hex/rgba added — hex total still 123, rgba total still 93);
+# lines after 670 move +17, INCLUDING the two token ranges after it
+# ((1590,1596)->(1607,1613), (1714,1731)->(1731,1748), contents
+# verified identical). Every waived literal and scrim verified present
+# with identical content at its new line (coordinator check,
+# 2026-12-10).
+# Close-out re-baseline (2026-12-10): P3-58/P3-61/P3-62 CSS insertions
+# moved the two token blocks after 1600 again — high-contrast
+# (1607,1613)->(1612,1618), accent overrides (1731,1748)->(1747,1758);
+# contents verified identical, hex total still 123.
+# Phase 4 milestone re-baseline (2026-12-11): the P4-A1/A2/A3/A4 CSS
+# edits shifted every token block — ranges are now the exact brace
+# spans (:root 15-108, light 111-178, dark 181-252, swatch 352-357,
+# high-contrast 1648-1654, accent/font overrides 1793-1810), verified
+# by brace matching; every waived literal and scrim verified present
+# with identical content at its new line (hex total still 123 once
+# P4-A2's comment hex pair was reworded out, rgba total still 93).
+# P4-G4 re-baseline (2026-12-11): post-milestone CSS insertions
+# (quota strip, md-image rules) shifted the high-contrast block
+# (1648,1654)->(1651,1657) and accent/font overrides
+# (1793,1810)->(1804,1821); contents verified identical, hex total
+# still 123, rgba total still 93 — no new hardcoded value.
+# P5-D re-baseline (2026-12-11): P5-A CSS insertions shifted the
+# high-contrast block (1651,1657)->(1653,1659) and accent/font
+# overrides (1804,1821)->(1809,1826); contents verified identical,
+# hex total still 123, rgba total still 93 — no new hardcoded value.
+# P6-B re-baseline (2026-12-11): checkbox rule split (+1 line at 283)
+# and tab-close hit-area rule (+1 at 1048) shifted later blocks;
+# the high-contrast block gained the missing tokens (+2 lines,
+# 10 hex + 1 rgba, all inside the token block) so hex 123->133,
+# rgba 93->94. Waived literals/scrims verified identical at their
+# new lines.
+# P7-19 re-baseline: + teal swatch line, accent token blocks, OLED theme line.
+# P8-FIX-3 re-baseline (2026-12-12): Phase 8 token growth expanded the
+# :root/light/dark blocks and moved every later block (ranges below are
+# the exact brace spans, verified by scanning: hex total still 138,
+# rgba total still 94, and the only hex/rgba outside these ranges are
+# the waived literals/scrims below — no new hardcoded value). The
+# accent-swatch lines are token definitions (--swatch-color), as before.
+# P10 milestone re-baseline (2026-12-13): Phase 9/10 CSS insertions
+# (welcome/paper theme tokens, sheet/slides/poster surfaces) shifted
+# every block; ranges below are the exact brace spans verified by
+# scanning. Hex total still 138 and the same 11 waived literals;
+# rgba total 94 -> 95 for the one new numeric scrim (slide-present
+# backdrop rgba(0,0,0,.94), P10-SLIDES — theme-independent dimming,
+# same waiver family as the dialog scrims). --radius-10 sites
+# 19 -> 22 (P10 sheet/slides/poster cards, token not literal).
+# P12 milestone re-baseline: Phase 12 CSS insertions shifted the
+# high-contrast block (1685-1693 -> 1692-1700), accent/font blocks
+# (1864-1882 -> 1882-1899) and the OLED token line (5103 -> 5142);
+# ranges are the exact brace spans verified by scanning. Hex total
+# still 138, rgba total still 95, same 11 waived literals / 9 scrims.
+# P14 milestone re-base: P14-UI7 (+4 lines before the gallery) and
+# P14-OFFICE slide-table (+3 at the slides block) shifted every range
+# after line 311; each range verified as the same brace span / swatch
+# block at its new lines. Hex total still 138, rgba total still 95.
+# P15 design-reference re-base: calm chalk-flame loading CSS (+7 token-only
+# lines at the auth loader) shifts later pins by 7; literals unchanged.
+# P15 milestone re-base: P15-OFFICE review-changes CSS (+16 token-only
+# lines at 4177) shifted the OLED token line and every waived literal /
+# scrim after it by +16; values identical, hex/rgba totals unchanged.
+TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (387, 392), (462, 467), (1718, 1726), (1908, 1925), (5213, 5213)]  # P19 milestone re-base: P19 CSS insertion shifted OLED block; hex 138, rgba 95 unchanged
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -60,18 +157,61 @@ def _contrast(a, b):
 
 # --- FIN-4 per-literal table -------------------------------------------------
 # Waived (D-FIN-4-1...D-FIN-4-5): (line, literal) that must stay exactly so.
-WAIVED_HEX = [
-    (597, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1577, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1577, "#222"),   # D-FIN-4-1 diagram text
-    (1585, "#222"),   # D-FIN-4-1 diagram text fill (recovered by the pin test itself; FIN-9's recomputation had dropped this line)
-    (1586, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1586, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1587, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1588, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (3600, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (3601, "#fff"),   # D-FIN-4-2 React preview frame
-    (3869, "#fff"),   # D-FIN-4-3 QR quiet zone
+# P3-11 (2026-12-10): all waived lines re-based +12 — P3-11 inserted
+# 12 token-only lines into style.css at line ~569 (approval-gate
+# fieldset + run board); every waived literal verified present with
+# identical content at its new line number, no new hex/rgba added.
+# P3-23/P3-24 (2026-12-10): re-based again — lines after old 1097 move
+# +21 (P3-24 overlays), lines after old 2178 move +175 (both batches);
+# every waived literal verified present with identical content at its
+# new line (coordinator check, 2026-12-10).
+# P3-31 (2026-12-10): re-based again — P3-31 inserted 17 token-only
+# lines after old line 3086 (team mailbox/board/monitor styles, var()
+# tokens only, no hex/rgba added — hex total still 123, rgba total
+# still 93); lines after 3086 move +17. Every waived literal verified
+# present with identical content at its new line (coordinator check,
+# 2026-12-10).
+# Close-out re-baseline (2026-12-10): P3-58/P3-61/P3-62 CSS insertions
+# shifted the diagram block +5 (1648->1653), the preview frames +34
+# (3882->3916, 3883->3917) and the QR quiet zone +100 (4137->4237);
+# every literal verified present with identical content at its new
+# line, hex total still 123.
+# Phase 4 milestone re-baseline (2026-12-11): P4 CSS insertions moved
+# the gallery glyph +28 (653->681), the diagram block +36
+# (1653->1689, 1661->1697, 1662->1698, 1663->1699, 1664->1700), the
+# preview frames +67 (3916->3983, 3917->3984) and the QR quiet zone
+# +71 (4237->4308); every literal verified present with identical
+# content at its new line, hex total still 123.
+# P4-G4 re-baseline: gallery +3 (681->684), diagram +3
+# (1689->1692, 1697->1700, 1698->1701, 1699->1702, 1700->1703),
+# preview frames +11 (3983->3994, 3984->3995), QR +11 (4308->4319);
+# every literal verified present with identical content at its new
+# line, hex total still 123.
+# P7-19 milestone re-baseline: Phase 7 CSS insertions moved every
+# waived literal; each verified present with identical content at its
+# new line. Hex total 133 -> 138: the P7-11b OLED theme token line
+# (5 hex, inside TOKEN_RANGES now). Accent/swatch token blocks added
+# to TOKEN_RANGES (their hex was already counted).
+# P5-D re-baseline: P5-A CSS insertions moved gallery +2 (684->686),
+# diagram +2 (1692->1694, 1700->1702, 1701->1703, 1702->1704,
+# 1703->1705), preview frames +6 (3994->4000, 3995->4001), QR +7
+# (4319->4326); every literal verified identical at its new line,
+# hex total still 123.
+# P8-FIX-3: same 11 literals, same content, Phase 8 line shifts only
+# (verified by scan; preview/QR lines also -1 for a duplicate-rule
+# deletion in the same fix).
+WAIVED_HEX = [  # P19 milestone re-base: same 11 literals, shifted lines
+    (736, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1761, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1761, "#222"),   # D-FIN-4-1 diagram text
+    (1769, "#222"),   # D-FIN-4-1 diagram text fill
+    (1770, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1770, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1771, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1772, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (4298, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4299, "#fff"),   # D-FIN-4-2 React preview frame
+    (4791, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -96,11 +236,11 @@ def test_tokenised_sites_use_text_primary():
     assert "#fff" not in m.group(0)
 
 
-def test_hex_total_is_123_after_tokenisation():
+def test_hex_total_is_138_after_tokenisation():
     # 119 at base (plan §1.3, re-measured) minus the 2 tokenised literals
     # plus FIN-3's 6 swatch hex values inside the token block.
     total = sum(len(HEX_RE.findall(line)) for line in _lines())
-    assert total == 123, f"{total} hex literals (expected 123)"
+    assert total == 138, f"{total} hex literals (expected 138)"  # P6-B: +10 HC tokens; P7-11b: +5 OLED
 
 
 def test_no_hex_outside_token_blocks_except_waived():
@@ -115,21 +255,40 @@ def test_no_hex_outside_token_blocks_except_waived():
 # --- rgb()/rgba() audit -------------------------------------------------------
 # Numeric scrims outside token blocks (D-FIN-4-4/D-FIN-4-5): a scrim must
 # darken in both themes, so no theme token applies. (line, literal)
-WAIVED_SCRIMS = [
-    (593, "rgba(0,0,0,.6)"),    # gallery gradient
-    (597, "rgba(0,0,0,.5)"),    # gallery icon button
-    (920, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1034, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2361, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
-    (2539, "rgba(10,10,12,.6)"),  # modal overlay
-    (2671, "rgba(10,10,12,.6)"),  # confirm overlay
-    (2681, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+# Close-out re-baseline (2026-12-10): P3-58/P3-61/P3-62 CSS insertions
+# shifted the four scrims after line 2500 by +16 (2586->2602,
+# 2764->2780, 2896->2912, 2906->2922); values identical, rgba total
+# still 93.
+# Phase 4 milestone re-baseline (2026-12-11): P4 CSS insertions moved
+# every scrim (649->677, 653->681, 966->997, 1081->1117, 2602->2648,
+# 2780->2828, 2912->2966, 2922->2976); values identical, rgba total
+# still 93.
+# P4-G4 re-baseline: scrims moved 677->680, 681->684, 997->1000,
+# 1117->1120, 2648->2659, 2828->2839, 2966->2977, 2976->2987;
+# values identical, rgba total still 93.
+# P5-D re-baseline: P5-A CSS insertions moved scrims 680->682,
+# 684->686, 1000->1002, 1120->1122, 2659->2664, 2839->2844,
+# 2977->2982, 2987->2992; values identical, rgba total still 93.
+# P8-FIX-3: same 8 scrims, same values, Phase 8 line shifts only.
+WAIVED_SCRIMS = [  # P19 milestone re-base: same 9 scrims, shifted lines
+    (731, "rgba(0,0,0,.6)"),    # gallery gradient
+    (736, "rgba(0,0,0,.5)"),    # gallery icon button
+    (1063, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1184, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2792, "rgba(0,0,0,.55)"),  # file-preview dialog backdrop
+    (2972, "rgba(10,10,12,.6)"),  # modal overlay
+    (3113, "rgba(10,10,12,.6)"),  # confirm overlay
+    (3123, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (4289, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
 ]
 
 
 def test_rgb_total_is_95():
+    # Was 95 at FIN-4; the polish round consolidated one focus rule
+    # (background + inset box-shadow rgba -> a single box-shadow rgba),
+    # removing 2 token-derived rgba() occurrences. No scrim changed.
     total = sum(len(RGBA_RE.findall(line)) for line in _lines())
-    assert total == 95, f"{total} rgb()/rgba() occurrences (expected 95)"
+    assert total == 95, f"{total} rgb()/rgba() occurrences (expected 95)"  # P6-B: HC focus ring; P10: slide-present scrim
 
 
 def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():
@@ -154,7 +313,7 @@ def _file_icon_colours():
 
 def _light_text_primary():
     lines = _lines()
-    for i in range(112, 182):  # light theme block
+    for i in range(141, 209):  # light theme block (P10 milestone span)
         m = re.search(r"--text-primary:(#[0-9A-Fa-f]{6})", lines[i - 1])
         if m:
             return m.group(1)
@@ -193,7 +352,10 @@ def test_graph_selected_ring_contrast_in_light_mode():
 # --- SLOP-07 distribution pin --------------------------------------------------
 def test_card_radius_split_distribution_is_pinned():
     # D-FIN-4-8 (KEEP, D-STAB10-3): --radius-10 at 14 usage sites,
-    # --radius-12 at 11. A unification must update this pin deliberately.
+    # --radius-12 at 10. A unification must update this pin deliberately.
+    # (Was 11: the 11th site was the collapsed-rail .chat-item rule,
+    # deleted with the sidebar collapse removal in the 2026-12-09
+    # sidebar-minimal round.)
     text = CSS.read_text()
-    assert text.count("var(--radius-10)") == 14
-    assert text.count("var(--radius-12)") == 11
+    assert text.count("var(--radius-10)") == 27  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1; P15: +1 review card; P17: +1 plan review card
+    assert text.count("var(--radius-12)") == 13  # P7-19: +3 tokenised P7 surfaces

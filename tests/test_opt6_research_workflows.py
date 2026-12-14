@@ -433,16 +433,22 @@ def _auth_other(client, username="wf_opt6_other"):
 def test_intro_copy_lists_real_node_types():
     from backend.workflows import NODE_TYPES
 
-    assert len(NODE_TYPES) == 16, sorted(NODE_TYPES)
+    assert len(NODE_TYPES) == 46, sorted(NODE_TYPES)  # P9 34 + P10 10 + P13 workflow + P17 web_extract
     js = (_ROOT / "mainfiles/frontend/js/features/workflows/workflows.js").read_text()
-    intro = re.search(r"Typed DAG nodes.*?</p>", js, re.DOTALL).group(0)
-    for node_type in sorted(NODE_TYPES):
-        assert node_type in intro, f"{node_type} missing from intro copy"
+    # P9-AUTO restructured the intro: plain-language step-by-step copy
+    # (no AI needed) and the node library lives in the canvas palette
+    # instead of a "Nodes (17): ..." list. Same honesty contract —
+    # every real type is placeable, no invented type in the palette
+    # (subgraph is the one palette-only composite, not an engine type).
+    intro = re.search(r"Build automations step by step.*?</p>", js, re.DOTALL).group(0)
+    assert "no AI" in intro
     assert "No arbitrary code nodes" not in intro
-    assert "restricted expressions" in intro
     palette = re.search(r"const CANVAS_NODE_TYPES = \{(.*?)\n\};", js, re.DOTALL).group(1)
-    for node_type in ("human_input", "skill"):
-        assert f"{node_type}:" in palette, f"{node_type} missing from canvas palette"
+    palette_types = set(re.findall(r"^  (\w+):", palette, re.MULTILINE))
+    assert palette_types >= NODE_TYPES, (
+        f"missing from canvas palette: {sorted(NODE_TYPES - palette_types)}")
+    assert palette_types - NODE_TYPES == {"subgraph"}, (
+        f"invented palette types: {sorted(palette_types - NODE_TYPES)}")
 
 
 # --- async mid-flight harness ----------------------------------------------
@@ -542,6 +548,30 @@ class _SlowClient:
         type(self).calls += 1
         await asyncio.sleep(4)
         return MagicMock(status_code=200, content=b"slow page")
+
+    def stream(self, *_a, **_k):
+        # P9-BACKEND capped fetch streams (client.stream + aiter_bytes);
+        # the delay lives in __aenter__ so the run stays mid-flight.
+        client = self
+
+        class _StreamResp:
+            status_code = 200
+            headers: dict = {}
+            content = b"slow page"
+
+            async def aiter_bytes(self):
+                yield self.content
+
+        class _Stream:
+            async def __aenter__(self):
+                type(client).calls += 1
+                await asyncio.sleep(4)
+                return _StreamResp()
+
+            async def __aexit__(self, *a):
+                return False
+
+        return _Stream()
 
 
 def _patch_fetch(monkeypatch, client_cls):
@@ -701,7 +731,14 @@ async def test_pause_lands_mid_loop(aclient, monkeypatch):
     assert r.status_code == 202, r.text
     paused = await _apoll_run(aclient, wid, run_id, h, want=("paused",))
     assert paused["status"] == "paused"
-    assert paused["node_results"]["b"]["status"] == "succeeded"
+    # P12-AUTO-AGENT mid-step pause: if the flag lands while the loop
+    # is still running, b is pending+interrupted (re-runs on resume);
+    # on a fast machine the loop finishes first and b succeeded with
+    # the pause landing at c. Both are correct — which one happens
+    # is a race, so assert the invariant (c never ran), not the race.
+    b = paused["node_results"]["b"]
+    assert b["status"] == "succeeded" or (
+        b["status"] == "pending" and b.get("interrupted") is True)
     assert paused["node_results"]["c"]["status"] == "pending"
     await asyncio.wait_for(task, timeout=20.0)
 
@@ -720,7 +757,10 @@ async def test_double_pause_posts_are_idempotent(aclient, monkeypatch):
     assert r2.status_code == 202, r2.text
     paused = await _apoll_run(aclient, wid, run_id, h, want=("paused",))
     assert paused["status"] == "paused"
-    assert paused["summary"]["pending"] == 1
+    # P12-AUTO-AGENT: the pause interrupts slow node b, so b and c
+    # are both pending (b marked interrupted, re-runs on resume).
+    assert paused["summary"]["pending"] == 2
+    assert paused["node_results"]["b"]["interrupted"] is True
     events = (await aclient.get(
         f"/api/workflows/{wid}/runs/{run_id}/events", headers=h)).json()["events"]
     assert [e["event"] for e in events] == [

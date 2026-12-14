@@ -242,19 +242,17 @@ def test_reading_legacy_rows_claims_nothing(client):
 def _seed_owned_project_sources(project_id, alice_id):
     """An owned document, note and webpage, plus a legacy file, all
     linked to one project — the export-side setup for decision (c)."""
-    from backend.api_routes.notebooks_routes import (
-        Notebook,
-        NotebookNote,
-        NotebookSource,
-        ProjectNote,
-        ProjectWebpage,
-    )
     from backend.models import (
         Artifact,
         ArtifactVersion,
+        Notebook,
+        NotebookNote,
+        NotebookSource,
         Project,
         ProjectDocument,
         ProjectFile,
+        ProjectNote,
+        ProjectWebpage,
         UploadedFile,
     )
 
@@ -325,14 +323,15 @@ def test_project_export_never_marks_documents_notes_webpages_legacy(client):
 
 
 def _table_counts():
-    from backend.api_routes.notebooks_routes import (
+    from backend.models import (
+        Artifact,
         Notebook,
         NotebookNote,
         NotebookSource,
+        ProjectDocument,
         ProjectNote,
         ProjectWebpage,
     )
-    from backend.models import Artifact, ProjectDocument
     from sqlalchemy import select
 
     async def _run():

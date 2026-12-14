@@ -246,7 +246,7 @@ def _blob_exists(media_id):
 def _chat_source_rows(ref=None, user_id=None):
     """(id, kind, ref, user_id) for kind="chat" NotebookSource rows,
     optionally filtered by chat ref and/or adder."""
-    from backend.api_routes.notebooks_routes import NotebookSource
+    from backend.models import NotebookSource
     from sqlalchemy import select
 
     async def _run():
@@ -264,7 +264,7 @@ def _chat_source_rows(ref=None, user_id=None):
 
 
 def _source_rows(notebook_id=None):
-    from backend.api_routes.notebooks_routes import NotebookSource
+    from backend.models import NotebookSource
     from sqlalchemy import select
 
     async def _run():

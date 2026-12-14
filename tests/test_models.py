@@ -146,13 +146,25 @@ class ModelSelectionTests(unittest.TestCase):
                         self._rows = rows
                     def __iter__(self):
                         return iter(self._rows)
+                    def all(self):  # P7-5 list_pool_rows uses .all()
+                        return list(self._rows)
                 return R(self._rows)
 
         class FakeKey:
+            # P7-5 pool shape: health columns (api_key property
+            # decrypts on the real model, so plaintext here).
             def __init__(self, provider_id, api_key):
+                self.id = "fakekey00001"
                 self.provider_id = provider_id
                 self.api_key = api_key
                 self.user_id = "aaaaaaaaaaaa"
+                self.label = ""
+                self.priority = 0
+                self.enabled = True
+                self.terminal_reason = None
+                self.cooldown_until = None
+                self.last_used_at = None
+                self.created_at = None
 
         class FakeDB:
             async def execute(self, *_a, **_k):

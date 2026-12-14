@@ -32,12 +32,27 @@ from backend.security_guardrails import (  # noqa: E402
 
 
 def test_no_email_send_or_payment_integration():
-    """D-S9: no SMTP/send-mail or payment integration exists to gate.
+    """D-S9: the only SMTP send path is the P3-74 notify channel; no
+    payment integration exists to gate.
 
-    If a send/payment integration is ever added, this test fails and the
-    matrix must gain a gate entry for it first.
+    The email notify channel (``notify_channels.py``, P3-74) is the one
+    sanctioned send path: user-configured SMTP, encrypted secret,
+    per-event toggles OFF by default, delivery log — recorded in the
+    matrix E-mail row. Any other send/payment integration fails here
+    until the matrix gains a gate entry for it first.
     """
     backend = _ROOT / "mainfiles" / "backend"
+    # P7-9 email: email_inbox.py is the sanctioned IMAP/SMTP client
+    # (user-configured account, encrypted secret) and email_routes.py
+    # exposes the user-triggered draft send — both reviewed P7-19.
+    # No agent tool can send (draft-only tool, by design).
+    allowed = {"mainfiles/backend/notify_channels.py: smtplib",
+               "mainfiles/backend/email_inbox.py: smtplib",
+               "mainfiles/backend/api_routes/email_routes.py: send_email",
+               # P7-10 programmatic tools: "smtplib." is a DENYLIST
+               # marker blocking imports in generated tool code,
+               # not an email-send integration.
+               "mainfiles/backend/programmatic_tools.py: smtplib"}
     suspicious = []
     for path in backend.rglob("*.py"):
         text = path.read_text(encoding="utf-8", errors="ignore")
@@ -45,7 +60,7 @@ def test_no_email_send_or_payment_integration():
                        "stripe.Charge", "paypal"):
             if marker in text:
                 suspicious.append(f"{path.relative_to(_ROOT)}: {marker}")
-    assert suspicious == []
+    assert sorted(suspicious) == sorted(allowed)
 
 
 def test_filesystem_traversal_rejected():

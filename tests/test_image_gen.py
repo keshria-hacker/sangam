@@ -244,7 +244,8 @@ def openrouter_image_fixture(monkeypatch, real_pil):
 
     import backend.image_gen.openrouter as hosted_images
     import httpx
-    monkeypatch.setattr(hosted_images, "Image", real_pil)
+    # No Image patch: openrouter imports PIL lazily (P4-G7 cold start),
+    # and real_pil already swapped the real Pillow into sys.modules.
 
     class Provider:
         image_format = "PNG"

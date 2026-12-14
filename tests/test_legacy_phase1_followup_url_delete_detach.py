@@ -155,7 +155,7 @@ def _file_owner(file_id):
 
 
 def _source_rows(file_id=None):
-    from backend.api_routes.notebooks_routes import NotebookSource
+    from backend.models import NotebookSource
     from sqlalchemy import select
 
     async def _run():
@@ -170,7 +170,7 @@ def _source_rows(file_id=None):
 
 
 def _project_webpage_links(project_id):
-    from backend.api_routes.notebooks_routes import ProjectWebpage
+    from backend.models import ProjectWebpage
     from sqlalchemy import select
 
     async def _run():

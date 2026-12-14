@@ -5,9 +5,11 @@
 - Project import/export round-trips identically (bulk-insert import
   preserves every message, in order, with fresh ids).
 - Startup completes and serves ``/health`` within budget: the app
-  imports without the heavy libs (litellm/chromadb/pandas) in a fresh
-  subprocess, and a lifespan + first-``/health`` pass is fast because
-  the router materialisation is warmed in lifespan.
+  imports without the heavy libs (litellm/chromadb/pandas/openai) in a
+  fresh subprocess, and a lifespan + first-``/health`` pass is fast
+  because the router materialisation is warmed in a background thread
+  and ``/health`` is registered before the included routers (P4-E4
+  D-P4-E4-1), with the first ``/api`` call still serving on demand.
 """
 from __future__ import annotations
 
@@ -112,9 +114,14 @@ async def test_chat_send_reads_user_preferences_once(auth_client, monkeypatch):
           f"{len(pref_reads)} user_preferences SELECT(s)")
     assert len(pref_reads) == 1, [s.split("\n")[0][:100] for s in pref_reads]
     # 17 statements before the fix (6 prefs); 13 measured after (1 pref
-    # + 1 provider_keys that appears on some runs). Bound at 14 so the
-    # provider_keys variance cannot flake the test.
-    assert len(statements) <= 14, [s.split("\n")[0][:100] for s in statements]
+    # + 1 provider_keys that appears on some runs). Phase 7 added 4
+    # intentional statements to a turn (P7-19 milestone, enumerated
+    # from the listener): egress_events INSERT + ledger_state SELECT +
+    # abstention_decisions INSERT (P7-18 ledgers) and a messages COUNT
+    # (P7-11b auto title/tags gate) = 17 measured. Bound at 18 so the
+    # provider_keys variance cannot flake the test; the pref_reads == 1
+    # assertion above is the OPT-3 contract.
+    assert len(statements) <= 18, [s.split("\n")[0][:100] for s in statements]
 
 
 @pytest.mark.asyncio
@@ -174,12 +181,13 @@ async def test_project_import_export_round_trip_identical(auth_client):
 
 @pytest.mark.asyncio
 async def test_startup_serves_health_within_budget(tmp_path):
-    """OPT-3 (D-OPT3-2/D-OPT3-3): lifespan warms the routers, /health is fast.
-
-    After lifespan (which warms FastAPI's lazy router materialisation),
-    the first /health must answer in well under the ~1.9 s the first
-    request paid before the fix. The bound is deliberately lenient for
-    loaded CI; the measured value in-process is ~0.01–0.1 s.
+    """OPT-3 (D-OPT3-2/D-OPT3-3) as amended by P4-E4 (D-P4-E4-1): lifespan no
+    longer blocks on router warm-up — the warm-up runs in a background
+    thread, and /health is registered before the included routers, so
+    the first /health after lifespan answers fast. The first /api call
+    must still work (materialisation on demand, serialised by
+    FastAPI's per-router lock). Bounds are deliberately lenient for
+    loaded CI; the measured in-process value is ~0.01–0.1 s.
     """
     import os
 
@@ -203,10 +211,18 @@ async def test_startup_serves_health_within_budget(tmp_path):
             second = await ac.get("/health")
             second_ms = (time.perf_counter() - t0) * 1000
             assert second.status_code == 200, second.text
+            # D-P4-E4-1: the first /api call after lifespan still serves
+            # even if the background warm-up has not finished yet.
+            t0 = time.perf_counter()
+            api_first = await ac.get("/api/auth/status")
+            api_first_ms = (time.perf_counter() - t0) * 1000
+            assert api_first.status_code == 200, api_first.text
     print(f"\nLifespan: {lifespan_ms:.0f} ms; first /health: {first_ms:.1f} ms; "
-          f"second /health: {second_ms:.1f} ms")
+          f"second /health: {second_ms:.1f} ms; first /api/auth/status: "
+          f"{api_first_ms:.1f} ms")
     assert first_ms <= 5000, first_ms
     assert second_ms <= 5000, second_ms
+    assert api_first_ms <= 15000, api_first_ms
     await engine.dispose()
 
 
@@ -256,6 +272,9 @@ def test_app_import_defers_heavy_libraries(tmp_path):
     other tests already imported in this process. The heavy libs must
     not be in sys.modules after the import, and the import itself must
     complete well inside the old ~9–14 s budget.
+    P4-E4 (D-P4-E4-2): the ``openai`` SDK joins the deferred set —
+    only the Gemini / OpenAI-compatible providers need it, at live
+    completion time, never at startup.
     """
     # The subprocess must import from the same tree this test file lives
     # in — under the isolated runner that is the snapshot copy, not the
@@ -271,7 +290,7 @@ def test_app_import_defers_heavy_libraries(tmp_path):
         "t0=time.perf_counter()\n"
         "import backend.main\n"
         "print(f\"import_s={time.perf_counter()-t0:.2f}\")\n"
-        "for m in ('litellm','chromadb','pandas'):\n"
+        "for m in ('litellm','chromadb','pandas','openai'):\n"
         "    print(f'{m}={m in sys.modules}')\n"
     )
     proc = subprocess.run(
@@ -284,6 +303,7 @@ def test_app_import_defers_heavy_libraries(tmp_path):
     assert "litellm=False" in proc.stdout, proc.stdout
     assert "chromadb=False" in proc.stdout, proc.stdout
     assert "pandas=False" in proc.stdout, proc.stdout
+    assert "openai=False" in proc.stdout, proc.stdout
     import_s = float(
         next(line.split("=", 1)[1] for line in proc.stdout.splitlines()
              if line.startswith("import_s="))
