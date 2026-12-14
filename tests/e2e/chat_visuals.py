@@ -51,12 +51,12 @@ def verify_chat_visuals(page, artifacts: Path, *, update: bool) -> None:
     }''')
     page.locator(f'#chatHistory [data-chat-id="{saved_chat}"]').click()
     composer = page.locator('#messageInput')
-    expect(page.locator('#messages .msg.assistant .assistant-response')).to_have_text(
+    expect(page.locator('#messages [data-test-id="msg-assistant"] [data-test-id="assistant-response"]')).to_have_text(
         'Start with the index. Review the key records. Then write a short summary.', timeout=30000,
     )
-    expect(page.locator('#chatHistory .chat-item')).to_have_count(1)
+    expect(page.locator('#chatHistory [data-test-id="chat-item"]')).to_have_count(1)
     page.get_by_role('button', name='Dismiss notification').evaluate_all('(buttons) => buttons.forEach((button) => button.click())')
-    expect(page.locator('#toastContainer .toast')).to_have_count(0)
+    expect(page.locator('#toastContainer [data-test-id="toast"]')).to_have_count(0)
     # Retain the geometry of elapsed time and timestamps while hiding changing digits.
     page.add_style_tag(content='.msg-time, .msg-response-time { visibility: hidden; }')
     composer.fill('Which step should I start with?')

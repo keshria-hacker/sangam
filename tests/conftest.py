@@ -5,6 +5,7 @@ Provides async app client, test database, auth token, and mock HTTP fixtures
 for integration tests against the FastAPI application.
 """
 import asyncio
+import os
 import sys
 import types
 from collections.abc import AsyncGenerator
@@ -14,6 +15,23 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+
+# P4-B1 (P1-1, MASTER_KEY sibling): ``backend.config.settings`` snapshots
+# MASTER_KEY once at import, so the key must exist in the env BEFORE any
+# test module's module-level ``backend`` import. conftest is imported
+# before test modules in the pytest process, so a setdefault here covers
+# files that never set it themselves (previously whichever file first
+# imported ``backend.*`` decided whether provider-key encryption worked
+# for the whole combined run). A session fixture cannot do this — it runs
+# after module-level imports. Deliberately NOT setting the mock-provider
+# flags here: they must stay toggleable per test, and the provider
+# registry now reconciles the mock against the live env on every call.
+# Only fills when the runner/user did not already set a key.
+if not os.environ.get("MASTER_KEY"):
+    from cryptography.fernet import Fernet as _P4B1_Fernet
+
+    os.environ["MASTER_KEY"] = _P4B1_Fernet.generate_key().decode()
+    del _P4B1_Fernet
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mainfiles"))

@@ -1,5 +1,5 @@
 # =============================================================================
-# UniversalAI Backend — requirements.txt
+# Sangam Backend — requirements.txt
 # Scope: MVP v1.0 (chat, multi-provider routing, streaming, document upload,
 # history). RAG/vector DB (v2), agents/vision/OCR (v3) are left out — add
 # them when you actually build those phases.
@@ -56,3 +56,6 @@ loguru==0.7.3                  # structured logging
 pyyaml==6.0.1
 psutil==6.1.1              # optional — frees stale ports on start
 cryptography==42.0.8           # Fernet encryption for API keys at rest
+playwright==1.64.0              # P3-55: server-side render check (backend/render_browser.py)
+                                # drives headless Chromium for POST /api/artifacts/{id}/render-check;
+                                # also needs the Chromium binary (`playwright install chromium`)

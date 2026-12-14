@@ -51,7 +51,11 @@ MAX_WAIVERS waivers may exist; the test suite pins the exact count.
 
 Exit codes (impeccable's shape): 0 clean (WARNs allowed), 2 FAIL
 findings, 1 unscannable target / stale waiver / waiver-cap breach.
+`--report-unused-ignores` lists the waivers that match nothing and
+exits 1 when any exist (0 when none) — the named entry point to the
+stale-waiver rule above.
 Usage: scripts/design-slop-check.py [--json] [--root <repo root>]
+       [--report-unused-ignores]
 """
 from __future__ import annotations
 
@@ -366,12 +370,30 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Deterministic design-slop checker.")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--root", default=".", help="repo root (default: cwd)")
+    # D-P344-4: impeccable's --report-unused-ignores, the named entry
+    # point to the existing stale-waiver rule — lists the waivers that
+    # match nothing and exits 1 when any exist (0 when none), the same
+    # semantics as the default stale-waiver failure.
+    ap.add_argument("--report-unused-ignores", action="store_true",
+                    help="list waivers that match no finding and exit 1 if any exist")
     args = ap.parse_args(argv)
     root = Path(args.root)
     fails, warns, stale, error = run(root)
     if error:
         print(f"design-slop-check: ERROR: {error}", file=sys.stderr)
         return 1
+    if args.report_unused_ignores:
+        if args.json:
+            print(json.dumps({"unused_waivers": [
+                {"rule": w.rule, "file": w.file, "match": w.match,
+                 "reason": w.reason} for w in stale]}, indent=1))
+        elif stale:
+            for w in stale:
+                print(f"design-slop-check: unused ignore: "
+                      f"{w.rule} {w.file} match={w.match!r} ({w.reason})")
+        else:
+            print("design-slop-check: 0 unused ignores")
+        return 1 if stale else 0
     if stale:
         for w in stale:
             print(f"design-slop-check: ERROR: stale waiver (matches nothing): "

@@ -77,7 +77,7 @@ async function waitForResponse(page: any, timeout: number = 60000) {
   // Wait for the last message to complete - look for assistant message
   await page.waitForFunction(
     () => {
-      const messages = document.querySelectorAll('#messages .msg.assistant, #messages .msg[role="article"]');
+      const messages = document.querySelectorAll('#messages [data-test-id="msg-assistant"], #messages .msg[role="article"]');
       if (messages.length === 0) return false;
       const lastMessage = messages[messages.length - 1];
       // Check if it's an assistant message (not currently streaming)
@@ -92,7 +92,7 @@ async function waitForResponse(page: any, timeout: number = 60000) {
 
 async function getLastAssistantMessage(page: any): Promise<string> {
   const messageText = await page.evaluate(() => {
-    const messages = document.querySelectorAll('#messages .msg.assistant');
+    const messages = document.querySelectorAll('#messages [data-test-id="msg-assistant"]');
     if (messages.length === 0) return '';
     const lastMessage = messages[messages.length - 1];
     return lastMessage.textContent || lastMessage.innerText || '';
@@ -102,7 +102,7 @@ async function getLastAssistantMessage(page: any): Promise<string> {
 
 async function checkForToolCalls(page: any): Promise<{ toolCalls: boolean; toolNames: string[] }> {
   const toolInfo = await page.evaluate(() => {
-    const messages = document.querySelectorAll('#messages .msg.assistant');
+    const messages = document.querySelectorAll('#messages [data-test-id="msg-assistant"]');
     if (messages.length === 0) return { toolCalls: false, toolNames: [] };
     const lastMessage = messages[messages.length - 1];
     const text = lastMessage.textContent || lastMessage.innerText || '';

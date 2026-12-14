@@ -90,7 +90,7 @@ test('Media: create job, observe failure without an engine', async ({ page }) =>
   await page.locator('[data-createsub="media"]').click();
   await page.waitForTimeout(3000);
 
-  await expect(page.getByRole('heading', { name: 'Media jobs', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New media job', exact: true })).toBeVisible();
   await page.fill('#mjText', 'Hello from the media job test');
   await page.locator('#mjCreateBtn').click();
   await expect(page.locator('#mjCreateStatus')).toContainText('created', { timeout: 20000 });
