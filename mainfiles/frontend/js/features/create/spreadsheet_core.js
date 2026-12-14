@@ -22,6 +22,26 @@ function guard(value) {
 const REF_RE = /^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const NUM_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+// P23-OFFICE, mirroring backend/spreadsheet.py: cell links (web/mail
+// only) and notes survive import/export; a leading zero marks a code
+// that stays text while aggregates still read it as a number.
+const SAFE_LINK_RE = /^(https?:\/\/|mailto:)[^\s"<>]+$/i;
+function cleanLink(raw) {
+  const text = String(raw || '').trim();
+  return text.length <= 2000 && SAFE_LINK_RE.test(text) ? text : null;
+}
+function cleanNote(raw) {
+  const text = String(raw || '').trim();
+  return text ? text.slice(0, 2000) : null;
+}
+function aggNumber(value) {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && NUM_RE.test(value.trim())) {
+    const n = Number(value.trim());
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
 
 export function colToLetters(col) {
   let out = '';
@@ -161,9 +181,13 @@ export function normalizeWorkbook(data) {
       if (row < 1 || row > MAX_ROWS || col > MAX_COLS) continue;
       const value = cell && typeof cell === 'object' ? String(cell.v ?? '') : String(cell ?? '');
       const fmt = cell && typeof cell === 'object' ? cell.fmt : null;
-      if (value === '' && !fmt) continue;
+      const link = cell && typeof cell === 'object' ? cleanLink(cell.link) : null;
+      const note = cell && typeof cell === 'object' ? cleanNote(cell.note) : null;
+      if (value === '' && !fmt && !link && !note) continue;
       const entry = { v: value };
       if (SHEET_FORMATS.includes(fmt) && fmt !== 'general') entry.fmt = fmt;
+      if (link) entry.link = link;
+      if (note) entry.note = note;
       cells[makeRef(row, col)] = entry;
       maxRow = Math.max(maxRow, row); maxCol = Math.max(maxCol, col);
     }
@@ -187,6 +211,7 @@ export function normalizeWorkbook(data) {
       filter: cleanFilter(raw?.filter),
       print_areas: printAreas,
       print_area: printAreas[0] || null,
+      ...(raw?.hidden === true ? { hidden: true } : {}),
     };
   });
   const active = Number.isInteger(data.active) ? data.active : 0;
@@ -197,10 +222,10 @@ export function serializeWorkbook(wb) {
   return JSON.stringify(normalizeWorkbook(wb));
 }
 
-/** Small CSV reader (quoted cells, "" escapes, , ; or tab). */
+/** Small CSV reader (quoted cells, "" escapes, , ; tab or |). */
 export function parseCsv(text) {
   const firstLine = text.split(/\r?\n/, 1)[0] || '';
-  const delim = ['\t', ';', ','].sort(
+  const delim = ['\t', ';', ',', '|'].sort(
     (a, b) => firstLine.split(b).length - firstLine.split(a).length)[0];
   const rows = [];
   let row = []; let cell = ''; let quoted = false;
@@ -375,7 +400,10 @@ class Parser {
 function literal(raw) {
   const text = String(raw).trim();
   if (text === '') return null;
-  if (NUM_RE.test(text)) return Number(text);
+  if (NUM_RE.test(text)) {
+    if (/^[+-]?0\d/.test(text)) return raw; // a code, not a quantity
+    return Number(text);
+  }
   if (/^(TRUE|FALSE)$/i.test(text)) return text.toUpperCase() === 'TRUE';
   if (DATE_RE.test(text)) {
     const d = new Date(`${text}T00:00:00Z`);
@@ -452,16 +480,16 @@ class Evaluator {
         if (err instanceof CellError) { state.error = { pos, err }; break; }
         throw err;
       }
-      const numeric = typeof value === 'number';
+      const number = aggNumber(value);
       const last = (arr, dflt) => (arr.length ? arr[arr.length - 1] : dflt);
-      state.sums.push(last(state.sums, 0) + (numeric ? value : 0));
-      state.counts.push(last(state.counts, 0) + (numeric ? 1 : 0));
+      state.sums.push(last(state.sums, 0) + (number !== null ? number : 0));
+      state.counts.push(last(state.counts, 0) + (number !== null ? 1 : 0));
       state.nonempties.push(last(state.nonempties, 0)
         + (value !== null && value !== '' ? 1 : 0));
       const prevMin = last(state.mins, null);
       const prevMax = last(state.maxs, null);
-      state.mins.push(numeric && (prevMin === null || value < prevMin) ? value : prevMin);
-      state.maxs.push(numeric && (prevMax === null || value > prevMax) ? value : prevMax);
+      state.mins.push(number !== null && (prevMin === null || number < prevMin) ? number : prevMin);
+      state.maxs.push(number !== null && (prevMax === null || number > prevMax) ? number : prevMax);
       state.builtTo = pos;
     }
     if (state.error && end >= state.error.pos) throw state.error.err;
@@ -499,7 +527,7 @@ class Evaluator {
       } else if (name === 'CONCAT') {
         result = guard(values.map(valueToText).join(''));
       } else {
-        const nums = values.filter((v) => typeof v === 'number');
+        const nums = values.map(aggNumber).filter((v) => v !== null);
         if (name === 'SUM') result = guard(nums.reduce((a, b) => a + b, 0));
         else if (name === 'COUNT') result = nums.length;
         else if (!nums.length) {
@@ -673,7 +701,7 @@ class Evaluator {
       if (name === 'COUNTA') {
         return this.flat(args, sheetIdx).filter((v) => v !== null && v !== '').length;
       }
-      const nums = this.flat(args, sheetIdx).filter((v) => typeof v === 'number');
+      const nums = this.flat(args, sheetIdx).map(aggNumber).filter((v) => v !== null);
       if (name === 'SUM') return guard(nums.reduce((a, b) => a + b, 0));
       if (name === 'COUNT') return nums.length;
       if (!nums.length) throw new CellError(name === 'AVERAGE' ? '#DIV/0!' : '#VALUE!');
@@ -961,7 +989,8 @@ export function fillRange(wb, sheetIdx, sourceRef, targetRange) {
       }));
       const entry = { v: raw };
       if (source.fmt) entry.fmt = source.fmt;
-      if (raw === '' && !entry.fmt) delete sheet.cells[makeRef(row, col)];
+      if (source.link) entry.link = source.link;
+      if (raw === '' && !entry.fmt && !entry.link) delete sheet.cells[makeRef(row, col)];
       else sheet.cells[makeRef(row, col)] = entry;
     }
   }
@@ -1026,7 +1055,7 @@ export function chartData(wb, sheetIdx, chart) {
       ? Array.from({ length: Math.min(b.col, a.col + 8) - a.col },
         (_, i) => a.col + 1 + i)
       : [b.col];
-  const plottable = (v) => typeof v === 'number' && Number.isFinite(v);
+  const plottable = (v) => aggNumber(v) !== null && Number.isFinite(aggNumber(v));
   const first = seriesCols.map((c) => values[makeRef(a.row, c)]);
   const heading = multi || picked.length
     ? first.some((v) => !plottable(v) && valueToText(v))
@@ -1047,7 +1076,7 @@ export function chartData(wb, sheetIdx, chart) {
     const label = b.col > a.col
       ? valueToText(values[makeRef(row, a.col)]) : String(row - a.row + 1);
     labels.push(label || String(labels.length + 1));
-    rowValues.forEach((v, i) => buckets[i].push(plottable(v) ? v : null));
+    rowValues.forEach((v, i) => buckets[i].push(plottable(v) ? aggNumber(v) : null));
     if (labels.length >= 100) break;
   }
   const series = names.map((name, i) => ({ name, values: buckets[i] }));
