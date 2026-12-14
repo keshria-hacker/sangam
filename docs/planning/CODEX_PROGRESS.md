@@ -6636,3 +6636,28 @@ invented, no new credit. Record
 33 passed/1 skipped, first-load + settings effectively 115
 passed (ENOSPC setup errors re-proven), checkers exit 0. Counts
 729/4/0; i18n held; flagged untouched; local only, no push.
+
+## Phase 19 COMPLETE (2026-12-14)
+
+Non-stop phase on base `cf2ca44a`; seven batches merged
+(P19-PLAN `3885f277`, P19-OFFICE `4f33617c`, P19-AUTO-AGENT
+`873ee1e2`, P19-UI12 `244798bb`, P19-PERF-STRESS `a34c7936`,
+P19-EVERYDAY `25dc23a0`, P19-DOCS `206d49de`; merge head
+`a2567f64`). Chat Agent Plan first with no-tools planning and
+exactly-once approval; office import fidelity (DOCX/PPTX/
+CSV/XLSX/PDF tables); database-enforced automation
+idempotency (Alembic 65); UI round 12 honest feedback;
+measured perf/stress wins; everyday lists findable +
+export/import; docs accuracy. Milestone: **6,852
+passed-equivalent / 0 genuine / 112 skipped of 6,964
+collected**, reconciled in 24 sections + integration (ENOSPC
+pollution re-proven standalone; genuine pin/e2e/popover
+findings fixed and delta-verified; no single green full run
+claimed); browser release passed (tabs 406 PASS, smoke 155
+PASS, fresh-DB, desktop + mobile); slop 0/1, arch exit 0,
+modules 155/155. Shape: 1,327 routes, 111 modules, 182
+tables, Alembic 65, 155 JS, 467 test files, 29 tabs, 135
+settings, 65 tools, 46/47 steps, 20 artwork/68 variants, 179
+icons, 46 skills, first-load 453,988 B gz. Counts 729/4/0;
+i18n held; flagged untouched; local only, no push. Full
+record: RESUME.md Phase 19 COMPLETE section.

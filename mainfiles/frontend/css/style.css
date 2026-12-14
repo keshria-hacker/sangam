@@ -3875,6 +3875,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-12); padding:var(--space-4);
   box-shadow:var(--shadow-3); z-index:var(--z-overlay-low);}
 .workspace-tune-panel{left:auto; right:0; min-width:0; width:min(340px, 100%); max-width:none; max-height:min(65dvh, 420px); overflow:auto;}
+#modePopover,
 #tunePopover,
 #toolsPopover{max-height:min(65dvh,440px);overflow:auto;overscroll-behavior:contain;}
 .tune-help{padding:var(--space-3) var(--space-4);color:var(--text-secondary);font-size:var(--text-sm);}

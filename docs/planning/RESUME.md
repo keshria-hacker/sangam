@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-14, Asia/Calcutta (Phase 18 COMPLETE: 6,794 passed-equivalent / 0 genuine / 112 skipped of 6,906 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,323 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 frontend JS, 461 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 453,383 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. The dated sections below are the historical record; the latest state is the Phase 18 section at the end of this file.)
+Updated 2026-12-14, Asia/Calcutta (Phase 19 COMPLETE: 6,852 passed-equivalent / 0 genuine / 112 skipped of 6,964 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, browser release passed; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 65, 155 frontend JS, 467 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 453,988 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. The dated sections below are the historical record; the latest state is the Phase 19 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P18-DOCS; refreshed P19-DOCS): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 18 COMPLETE section at the end (shape 1,323 routes / 111 modules / 182 tables / Alembic 64 / 155 JS / 461 test files / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 453,383 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P19 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 19 COMPLETE section at the end (shape 1,327 routes / 111 modules / 182 tables / Alembic 65 / 155 JS / 467 test files / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 453,988 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -7879,3 +7879,77 @@ skipped; first-load + settings effectively 115 passed (6
 /dev/shm ENOSPC setup errors re-proven, API class 7 passed);
 checkers exit 0 (arch/icons/skills 46/reference 95). Counts
 729/4/0; i18n held; flagged untouched; local only, no push.
+
+## Phase 19 COMPLETE (2026-12-14; non-stop mode, base `cf2ca44a`)
+
+Seven batches landed and merged into `integration/full-program`
+(merge head `a2567f64`, milestone fixes + this record on top;
+887 commits ahead of old origin after the milestone commit;
+counts **729/4/0**, local only, no push, no packaging,
+white-box/black-box not started, flagged decisions untouched,
+language work held):
+
+- **P19-PLAN `3885f277`** — chat Agent "Plan first": opt-in,
+  planning call offered no tools, review card with
+  edit/note/skip, exactly-once decide, plan approval
+  pre-approves nothing. Closes the Phase 18 deferral.
+- **P19-OFFICE `4f33617c`** — office import fidelity, no-AI:
+  DOCX order/tables/footnotes, PPTX tables/chart data/notes,
+  CSV/TSV sniffing with values as written, XLSX real width,
+  aligned PDF tables reconstructed (prose never a table).
+- **P19-AUTO-AGENT `873ee1e2`** — database-enforced workflow
+  idempotency + one-live-resume (Alembic `p19auto1a2b3`, 65),
+  deny-always honoured in chat gate, planned-executor id
+  collisions, honest error/token accounting.
+- **P19-UI12 `244798bb`** — UI round 12 unseen states: honest
+  copy/delete feedback, confirm-before-delete, screen-reader
+  and touch fixes, caps stated, plain error words.
+- **P19-PERF-STRESS `a34c7936`** — measured: summarize hang
+  >50s→0.049s, compare overlap 7.67s→0.14s, extract rescan
+  2.6s→0.17s, document routes off the event loop, atomic
+  overwrites, segmentation caps enforced.
+- **P19-EVERYDAY `25dc23a0`** — life lists + quick notes
+  searchable/paged with exact totals and confirm-first
+  export/import; goals/tasks/drafts paged, server-side task
+  status filter.
+- **P19-DOCS `206d49de`** — docs accuracy audit at Phase 18
+  close; current claims moved to Phase 19 close by the
+  milestone.
+
+**Milestone verification:** full isolated suite reconciled in
+24 sections + integration — **6,852 passed-equivalent / 0
+genuine failures / 112 skipped of 6,964 collected** (collect
+count matches exactly; no single green full run claimed).
+Parallel section runs hit `/tmp`+`/dev/shm` ENOSPC; every
+polluted failure was re-proven standalone. Genuine milestone
+findings, all fixed and delta-verified: fin4 CSS pin re-base
+(same literals, shifted lines), duplication audit regenerated
+(Alembic 65), p18_ui11 cap-note pin updated to the exact-total
+wording, e2e memory-forget now confirms first, e2e task mock
+honours server-side status filter, and the Mode popover gained
+the same max-height/scroll as Tune/Tools (Plan first row had
+pushed it off-viewport). Known artifacts proven standalone:
+mock-provider registry leak (batch4 memory), browser-pause
+thread timing, delegate egress race. **Browser release
+passed: workspace tabs 406 PASS + app smoke 155 PASS**
+(fresh-DB isolated backend, desktop + mobile, 0 SKIP).
+Design-slop 0 FAIL / 1 deliberate WARN; arch check exit 0;
+frontend 155/155 parse + link; icons/skills/reference
+inventory clean. Shape at close: **1,327 `/api` routes, 111
+route modules, 182 tables, Alembic 65 (`p19auto1a2b3`), 155
+frontend JS, 467 test files, 29 feature tabs, Settings
+12×33/135, 65 agent tools, 46 automation step types /
+47-entry catalogue, 20 artwork images / 68 variants, 179
+icons, 46 skills, first-load 453,988 B gz** (<455,000).
+
+**Honest leftovers:** live legs unexercised (real providers,
+phone QR/TLS, mailbox, local engines, OAuth accounts,
+video/music generation, physical screen reader); 4 Partials
+stay Partial (SG-0095, SG-0184, SG-0189, SG-0676); extraction
+has no JS rendering and single-space-cell PDF tables are not
+reconstructed; DOCX text boxes/endnotes/comments not
+extracted; ODT/ODS/ODP uploads not accepted; cold start
+breadth-bound ~4s; MCP 8 MiB single-line cap; import dedupe
+is content-based; Instagram remaining teams still UNVERIFIED
+(no names invented). Next phase dispatches automatically
+under non-stop mode; gates stand.

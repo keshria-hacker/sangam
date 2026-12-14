@@ -66,7 +66,7 @@ def test_everyday_tools_truthful_states():
     # Habits loading/error, life cap note, delete confirmations.
     assert 'role="status">Loading habits' in life
     assert "data-ev-habits-retry" in life
-    assert "Showing your 100 newest entries." in life
+    assert "Showing ${data.entries.length} of ${total} entries." in life  # P19-EVERYDAY: exact total + show-more replaces fixed cap note
     assert life.count("showConfirmDialog") >= 2
     # Irrelevant PDF fields greyed out; generic error plain.
     assert "syncPdfFields" in life

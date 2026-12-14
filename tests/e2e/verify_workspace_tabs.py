@@ -6287,6 +6287,8 @@ def verify_settings_memory_browser(page, url):
     expect(host.get_by_text('Recovered search')).to_be_visible()
     forget = host.get_by_role('button', name='Forget memory: Recovered search')
     forget.click()
+    # P19-UI12: forgetting asks first; confirm, then the write is tracked.
+    page.locator('.confirm-dialog').get_by_role('button', name='Forget', exact=True).click()
     expect(forget).to_be_disabled()
     tidy = host.get_by_role('button', name='Tidy up')
     tidy.click()
@@ -15117,7 +15119,19 @@ def verify_agents_tasks_view(page, url):
         elif path == '/projects':
             route.fulfill(json={'projects': [{'id': 'proj-1', 'name': 'Alpha'}]})
         elif path == '/tasks' and method == 'GET':
-            route.fulfill(json={'tasks': list(tasks)})
+            # P19-EVERYDAY: status filtering is server-side; honour it.
+            from urllib.parse import parse_qs
+            params = {k: v[0] for k, v in parse_qs(query).items()}
+            rows = list(tasks)
+            if params.get('status'):
+                rows = [t for t in rows if t['status'] == params['status']]
+            elif params.get('open_only') == 'true':
+                rows = [t for t in rows if t['status'] not in ('done', 'cancelled')]
+            if params.get('goal_id'):
+                rows = [t for t in rows if t.get('goal_id') == params['goal_id']]
+            if params.get('q'):
+                rows = [t for t in rows if params['q'].lower() in t['title'].lower()]
+            route.fulfill(json={'tasks': rows, 'total': len(rows)})
         elif path == '/tasks/task-1' and method == 'PATCH':
             body = route.request.post_data_json
             calls.append(('patch', body))

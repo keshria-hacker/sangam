@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Phase 19 complete — plan first, office fidelity, honest feedback (2026-12-14)
+
+- Chat Agent gained "Plan first": the agent shows its steps for
+  your approval (edit, note, or skip each one) before changing
+  anything, and approving a plan never pre-approves a risky
+  action.
+- Office files come in whole (Word/PowerPoint/CSV/Excel/PDF
+  tables), everyday lists are searchable with exact counts and
+  export/import, automations can no longer run twice from a
+  double click or retry, large documents no longer hang, and
+  copy/delete actions always tell the truth.
+- Verified: 6,852 tests passed-equivalent (0 genuine failures,
+  112 skipped, reconciled in sections), browser checks 406 +
+  155 PASS. Counts 729/4/0, local only.
+
 ### Phase 19 P19-OFFICE — office files come in whole (2026-12-14)
 
 - A Word document now keeps its shape when you bring it in: tables

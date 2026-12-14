@@ -109,7 +109,7 @@ surfaces; several have no dedicated frontend yet — the table says so in one pl
 Real-time two-way voice conversation (`SG-0676`) stays Partially implemented: no
 live real-time voice engine is installed or reachable here. The 4 Partial rows are
 SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only) and
-SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,323 `/api` routes).
+SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,327 `/api` routes).
 
 **Welcome, languages, no-AI use:** first screen is a welcome page (chalk Sri Krishna
 artwork, Namaste + daily shloka; empty-scene backgrounds by default, devotional
@@ -212,7 +212,16 @@ measured perf/stress; shape 1,323 `/api` routes, 111 route
 modules, 182 tables, Alembic 64, 155 frontend JS, 461 test files,
 65 agent tools, 46 step types, first-load 453,383 B gzipped;
 milestone-verified 6,794 passed-equivalent / 0 genuine / 112
-skipped of 6,906 collected, reconciled in sections). The gated final white-box/black-box verification still awaits
+skipped of 6,906 collected, reconciled in sections) and Phase 19 is complete (chat Agent
+"Plan first" approval, office import fidelity, automation/agent
+reliability incl. database-enforced idempotency, UI round 12 honest
+feedback, measured perf/stress, everyday lists findable +
+export/import; shape 1,327 `/api` routes, 111 route modules, 182
+tables, Alembic 65, 155 frontend JS, 467 test files, 65 agent
+tools, 46 step types, first-load 453,988 B gzipped;
+milestone-verified 6,852 passed-equivalent / 0 genuine / 112
+skipped of 6,964 collected, reconciled in sections; smoke 155
+PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
