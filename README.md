@@ -69,7 +69,7 @@ research, implementation checkpoints, test results, and current handoff.
 | **Research** | Deep-research jobs with cited reports (uncited claims are refused, 422), source graph, workspace packs, incremental code-memory refresh |
 | **Knowledge** | Typed memory plus entities/time windows, observation ledger with verbatim evidence, Markdown note store, hybrid retrieval (vector + BM25, corrective loop), unified graph with provenance |
 | **Projects** | Separate Chat defaults, memory, linked sources, reusable reply Documents, milestones and resume checkpoints. Version 2 snapshots carry saved source text and project plans. |
-| **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
+| **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing); LibreOffice ODT/ODS/ODP files open too (ODS as an editable workbook) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
 | **Workflows** | Plain-language automation builder: 47 steps in a grouped, searchable palette (46 engine step types plus the subgraph step) (try "sleep", "picture", "mail"), DAG canvas, `human_input` pause/resume, variable-pool validation, cycle detection, per-step retry with backoff, continue-on-error and rescue-path wires, run-history inspection + re-run from a step, 16 templates (start paused), credential-scrubbing export/import. Hand-building needs no AI; AI drafting never auto-activates |
 | **QA & Security** | Writing lint with deterministic rules, cassette-to-test, suite tags, JS rules; own-systems security runs behind hard scopes and per-run approval; platform health checks (read-only) |
 | **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, personal API tokens + TOTP 2FA, opt-in LAN/QR pairing with device tokens + revocation |
@@ -79,7 +79,7 @@ research, implementation checkpoints, test results, and current handoff.
 
 ### 🧩 Skills
 Sandboxed, lockfile-verified, stack-aware skill registry with curated packs
-(engineering, writing, science, diagrams, document creation). Skill scripts run behind
+(agent-loop, diagramming, document creation, engineering, science, spec-driven, taste-quality). Skill scripts run behind
 the same approval gate as the code agent. Installable via Library; packs can be pinned.
 
 ### 🖥️ Model Fit Advisor
@@ -218,10 +218,19 @@ reliability incl. database-enforced idempotency, UI round 12 honest
 feedback, measured perf/stress, everyday lists findable +
 export/import; shape 1,327 `/api` routes, 111 route modules, 182
 tables, Alembic 65, 155 frontend JS, 467 test files, 65 agent
-tools, 46 step types, first-load 454,520 B gzipped;
+tools, 46 step types, first-load 453,988 B gzipped;
 milestone-verified 6,852 passed-equivalent / 0 genuine / 112
 skipped of 6,964 collected, reconciled in sections; smoke 155
-PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
+PASS, tabs 406 PASS) and Phase 20 is complete (LibreOffice
+ODT/ODS/ODP files open in Sangam, Word comments/endnotes kept,
+extraction keeps every post on listing pages, automation
+schedules fire on the right days, UI round 13, colour palettes
+and photo touches, spreadsheet slowness fixed; shape 1,327
+`/api` routes, 111 route modules, 182 tables, Alembic 65, 155
+frontend JS, 473 test files, 65 agent tools, 46 step types,
+first-load 454,520 B gzipped; milestone-verified 6,882
+passed-equivalent / 0 genuine / 112 skipped of 6,994 collected,
+reconciled in sections; smoke 155 PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
@@ -251,7 +260,7 @@ open; use the "+" picker or the command palette to open any feature as an indepe
 
 | Format | Support |
 |---|:---:|
-| PDF, DOCX, XLSX, PPTX, CSV, TXT/Markdown, JSON, HTML/XML, source code | ✅ |
+| PDF, DOCX, XLSX, PPTX, ODT, ODS, ODP, CSV, TXT/Markdown, JSON, HTML/XML, source code | ✅ |
 
 **RAG pipeline:** extracted → chunked → embedded → retrieved → only the useful parts
 of the document reach the model's context.
