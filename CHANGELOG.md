@@ -65,6 +65,44 @@
   totals and Show-more buttons; task status filtering happens on
   the server. Drafts are still never auto-sent.
 
+### Phase 19 P19-DOCS — docs accuracy audit (2026-12-14; base `cf2ca44a`)
+
+- Docs-only sweep against the measured Phase 18 tree (1,323
+  routes, 111 modules, 182 tables, Alembic 64, 155 JS, 461 test
+  files, 29 tabs, 65 tools, 46 step types / 47 catalogue, 135
+  settings, 20 artwork / 68 variants, 179 icons, 46 skills,
+  first-load 453,383 B gz — the milestone gallery fix moved it
+  from the P18-UI11 figure of 453,332 B): corrected stale
+  current-state claims in README (1,323 routes, Phase 18 version
+  story), ARCHITECTURE (§15 span, §12.1 461 files + Phase 18
+  milestone, Phase 18 shape intro), ALL_IN_ONE snapshot,
+  operator runbook + studio-audit pointers, TEST_EVIDENCE latest
+  milestone, UI refresh line, docs/DESIGN OLED line ref
+  (`style.css:5211`), THIRD_PARTY_NOTICES (A1–A129 through
+  Phase 18 + Phase 18 native-work row), adapted-code register
+  head, CODEX head pointer, RESUME first-load figures, and the
+  missing Phase 18 complete entry below. History sections
+  untouched. The @leadgenman post's remaining teams stay
+  UNVERIFIED — no names invented (record:
+  `docs/planning/phase19/P19-DOCS.md`). Counts 729/4/0; i18n
+  held; flagged untouched; local only, no push.
+
+### Phase 18 complete (2026-12-14)
+
+- Research-plan review before anything runs, deeper structured
+  web extraction (tables, metadata, feeds, document URLs),
+  everyday no-AI tools (loan/EMI, GST, dates/age, text, colour
+  contrast, photo shrinker), automation/agent reliability (no
+  fake success), UI round 11 unseen-states pass, measured
+  perf/stress hardening (document compare no longer hangs), and
+  docs accuracy. Verification: 6,794 passed-equivalent / 0
+  genuine / 112 skipped of 6,906 collected (reconciled in
+  sections), smoke 155 PASS, tabs 406 PASS. Shape: 1,323 `/api`
+  routes, 111 route modules, 182 tables, Alembic 64, 155
+  frontend JS, 461 test files, 29 tabs, 65 agent tools, 46 step
+  types / 47-entry catalogue, 135 settings, 20 artwork / 68
+  variants, 179 icons, 46 skills, first-load 453,383 B gz.
+  Counts 729/4/0, local only.
 
 ### Phase 18 P18-PLAN — plan annotation beyond code-agent (2026-12-14)
 

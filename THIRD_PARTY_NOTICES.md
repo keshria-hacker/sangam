@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A129
-through Phase 17, reimplemented natively, with source, licence and notice
+through Phase 18, reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -457,4 +457,6 @@ within third-party archives.
 
 | Phase 17 remaining batches (P17-CAPABILITY everyday tools, P17-UI10, P17-AUTO-AGENT, P17-PERF-STRESS) | Sangam-original work, no new upstream source: everyday PDF/format/password/QR/split/habits/focus tools built on already-credited dependencies and assets (pypdf §2, SangamQR/Nayuki reference tables §1/§5, stdlib `secrets`); UI keyboard/plain-language pass and automation/agent reliability + measured perf fixes are native refinement of existing surfaces. No code, asset, name or branding taken. Record: `docs/planning/phase17/P17-CAPABILITY.md`. | No new licence obligation. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A129 through Phase 17).
+| Phase 18 remaining batches (P18-EVERYDAY, P18-AUTO-AGENT, P18-UI11, P18-PERF-STRESS, P18-DOCS) | Sangam-original work, no new upstream source: everyday money/dates/text/colour/photo tools on already-credited dependencies (Pillow §2) and stdlib maths, automation/agent reliability fixes, UI unseen-states pass, measured perf/stress hardening, and docs accuracy are native refinement of existing surfaces. P18-PLAN extends credit A128 and P18-EXTRACT extends credit A129 (rows above); no new credit row. No code, asset, name or branding taken. | No new licence obligation. |
+
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A129 through Phase 18).

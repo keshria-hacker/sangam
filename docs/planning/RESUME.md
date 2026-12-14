@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-14, Asia/Calcutta (Phase 18 COMPLETE: 6,794 passed-equivalent / 0 genuine / 112 skipped of 6,906 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,323 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 frontend JS, 461 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 453,332 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. The dated sections below are the historical record; the latest state is the Phase 18 section at the end of this file.)
+Updated 2026-12-14, Asia/Calcutta (Phase 18 COMPLETE: 6,794 passed-equivalent / 0 genuine / 112 skipped of 6,906 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,323 `/api` routes, 111 route modules, 182 tables, Alembic 64, 155 frontend JS, 461 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 453,383 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. Autonomous non-stop building per Abhishek 2026-12-13 ~17:35 IST — do not stop to ask choices; gates stand. Standing rule reinforced 2026-12-14 ~02:26 IST: all given projects/links are the builder toolkit for building Sangam — verify, adapt, credit, no branding inside; applies every phase. The dated sections below are the historical record; the latest state is the Phase 18 section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P18-DOCS): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 18 COMPLETE section at the end (shape 1,323 routes / 111 modules / 182 tables / Alembic 64 / 155 JS / 461 test files / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 452,367 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P18-DOCS; refreshed P19-DOCS): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 18 COMPLETE section at the end (shape 1,323 routes / 111 modules / 182 tables / Alembic 64 / 155 JS / 461 test files / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 453,383 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -7854,3 +7854,28 @@ baseline. Counts 729/4/0; i18n held; flagged untouched; local only,
 no push, coordinator merges. Leftovers: content-based import dedupe
 (identical twins import as one), summary reads all owner entries,
 projects list still unbounded, no bulk multi-select yet.
+
+## Phase 19 P19-DOCS (2026-12-14; branch `phase19/docs`, base `cf2ca44a`)
+
+Docs-only accuracy audit against the measured Phase 18 tree
+(record: `docs/planning/phase19/P19-DOCS.md`). Shape re-measured:
+1,323 routes, 111 modules, 182 tables, Alembic 64 head
+`p17cap1a2b3c`, 155 JS, 461 test files (459 collectable), 29
+tabs, Settings 12×33/135, 65 tools, 46/47 steps, 16 templates,
+20 artwork/68 variants, 179 icons, 46 skills, 41 tokens, 25
+diagram types, first-load **453,383 B gz** (<455,000; gzip walk
+validated against the Phase 17 tree at 452,367 B — the Phase 18
+records' 453,332 B was the pre-milestone-fix figure, kept as
+dated history there and corrected in every current claim).
+Stale current-state claims fixed across README, ARCHITECTURE
+(§15 span/§12.1/shape intro), ALL_IN_ONE, runbook, studio audit,
+TEST_EVIDENCE, UI_SIMPLIFICATION, docs/DESIGN (OLED line 5211),
+notices (A1–A129 through Phase 18 + native-work row), register
+head, CODEX head, RESUME head/pointer, CHANGELOG (Phase 18
+complete entry was missing). History untouched; Phase 18 docs
+fixes not repeated. Instagram remaining teams still UNVERIFIED,
+no names invented. Evidence: isolated doc pins 33 passed/1
+skipped; first-load + settings effectively 115 passed (6
+/dev/shm ENOSPC setup errors re-proven, API class 7 passed);
+checkers exit 0 (arch/icons/skills 46/reference 95). Counts
+729/4/0; i18n held; flagged untouched; local only, no push.
