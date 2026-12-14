@@ -1,0 +1,1198 @@
+"""run_guardrails.py — P3-3: run guardrails, resumable runs, triggers.
+
+Idea-level adaptations (no code copied, no names/branding in Sangam):
+* #81 LibreChat — resumable/background runs: run state persisted so a
+  run survives disconnect/reload and can be reviewed, cancelled,
+  resumed or recovered.
+* #21 munder-difflin — per-agent token caps + a circuit breaker for
+  loops, error storms and runaway spend; an "Ask me" approval queue.
+* #40 gstack — a pre-execution destructive-command guard with
+  allow / ask / hard-block tiers in front of the agent loop.
+* #44 paperclip — scheduled routines (cron/webhook/API triggers with
+  concurrency + catch-up policies), per-agent/project budgets with
+  warning thresholds and hard stops, approval gates.
+* #63 invisible_dots — a permission ask-inbox that survives restart,
+  and a persisted tool-call journal for exactly-once execution.
+
+Explicitly NOT built here: persistence of the unsent composer prompt
+(the pinned no-save contract is still undecided by Abhishek — this
+module persists RUN state only, never the composer); #63's anti-bot
+undetectability mechanism (Sangam's browser automation stays the
+user's own contained browser, SG-0658).
+
+Tables defined here (not in models.py — the hooks.AgentApproval
+precedent) register on the shared Base metadata, so init_db's
+``Base.metadata.create_all`` creates them once this module is
+imported (code_agent and the guardrail routes import it).
+"""
+from __future__ import annotations
+
+import hashlib
+import inspect
+import json
+import logging
+import re
+import secrets
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .database import Base
+from .permission_policy import DESTRUCTIVE_BASH_PATTERNS
+from .token_hash import hash_token
+
+logger = logging.getLogger("sangam.run_guardrails")
+
+# ---------------------------------------------------------------------------
+# (c) Destructive-command guard — allow / ask / block classification
+# ---------------------------------------------------------------------------
+# The block tier REUSES permission_policy.DESTRUCTIVE_BASH_PATTERNS
+# (single source of truth — a rule change there reaches both the
+# policy check and this classifier). The extra block patterns below
+# are guard-specific additions for commands the policy table does
+# not cover; the ask tier is new: risky-but-recoverable commands
+# that must force an approval even under the "automatic" policy
+# (today a non-blacklisted destructive command runs silently under
+# "automatic" — this classifier closes that hole).
+
+_EXTRA_BLOCK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
+    (
+        "shell-guard/chmod-root",
+        re.compile(r"\bchmod\b[^;&|]*-R[^;&|]*"
+                   r"(^|[\s'\"])(/|/\*)(\s|;|$|'|\")"),
+        "Recursive permission changes on / break the host. Scope the "
+        "change to a workspace path.",
+    ),
+    (
+        "shell-guard/shutdown",
+        re.compile(r"\b(shutdown|reboot|poweroff|halt)\b"),
+        "Shutting down or rebooting the host is irreversible from the "
+        "agent. Do it by hand outside Sangam if you really mean it.",
+    ),
+    (
+        "shell-guard/pipe-to-shell",
+        re.compile(r"\b(curl|wget)\b[^;&|]*\|\s*(sh|bash|zsh)\b"),
+        "Piping a download straight into a shell runs unreviewed code. "
+        "Download the file first, read it, then run it deliberately.",
+    ),
+    (
+        "shell-guard/rm-home-glob",
+        re.compile(r"\brm\b[^;&|]*-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\b[^;&|]*"
+                   r"(^|[\s'\"])(\$HOME|\~)(/\*)?(\s|;|$|'|\")"),
+        "Recursive forced delete of the home directory is irreversible. "
+        "Scope the delete to a workspace path.",
+    ),
+]
+
+_ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
+    (
+        "shell-guard/rm-scoped",
+        re.compile(r"\brm\b[^;&|]*-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\b"),
+        "Recursive forced delete — confirm the path is the one you mean.",
+    ),
+    (
+        "shell-guard/git-force-push",
+        re.compile(r"\bgit\s+push\b[^;&|]*--force\b"),
+        "Force-push rewrites shared history — confirm the branch and "
+        "that nobody else's work is on it.",
+    ),
+    (
+        "shell-guard/git-reset-hard",
+        re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f[a-z]*)"),
+        "This discards uncommitted work — confirm there is nothing to keep.",
+    ),
+    (
+        "shell-guard/git-clean",
+        re.compile(r"\bgit\s+clean\b[^;&|]*-[a-z]*f[a-z]*"),
+        "git clean deletes untracked files — confirm the list first.",
+    ),
+    (
+        "shell-guard/chmod-recursive",
+        re.compile(r"\bchmod\b[^;&|]*-R\b"),
+        "Recursive permission changes are hard to undo — confirm the scope.",
+    ),
+    (
+        "shell-guard/sudo",
+        re.compile(r"(^|[\s;&|])sudo\b"),
+        "Elevated privileges — confirm the command is the one you mean.",
+    ),
+    (
+        "shell-guard/kill",
+        re.compile(r"\b(kill|pkill|killall)\b"),
+        "Killing processes can stop work in progress — confirm the target.",
+    ),
+    (
+        "shell-guard/docker-destructive",
+        re.compile(r"\bdocker\b[^;&|]*\b(rm|rmi|system\s+prune|volume\s+rm)\b"),
+        "Removing containers, images or volumes is hard to undo — confirm.",
+    ),
+]
+
+# Commands the classifier never flags, even when an ask pattern would
+# match a substring (e.g. `kill` inside a longer word is already
+# excluded by the \b anchors, but an explicit allowlist keeps the
+# common safe cases obvious and testable).
+_SAFE_PREFIXES = ("echo ", "printf ", "ls ", "pwd", "cat ", "head ", "tail ",
+                  "grep ", "find ", "wc ", "date ", "whoami ")
+
+
+@dataclass(frozen=True)
+class ShellVerdict:
+    """One classification of a shell command string."""
+
+    tier: str  # "allow" | "ask" | "block"
+    rule_id: str | None = None
+    reason: str = ""
+    recovery_hint: str | None = None
+
+    def __bool__(self) -> bool:
+        return self.tier == "allow"
+
+
+def classify_shell_command(command: str) -> ShellVerdict:
+    """Classify a shell command before the agent loop runs it.
+
+    Block wins over ask; the first matching rule in each tier decides
+    (rules are ordered most-specific first). An empty command is
+    allowed — there is nothing to run. Matching is deliberately
+    syntactic (regex over the command text), the same discipline as
+    the policy blacklist: a classifier that tried to understand the
+    shell would be a second shell.
+    """
+    text = (command or "").strip()
+    if not text:
+        return ShellVerdict(tier="allow", reason="Empty command.")
+    for rule_id, pattern, hint in DESTRUCTIVE_BASH_PATTERNS:
+        if pattern.search(text):
+            return ShellVerdict(
+                tier="block", rule_id=rule_id,
+                reason=f"Destructive command blocked by rule {rule_id}.",
+                recovery_hint=hint)
+    for rule_id, pattern, hint in _EXTRA_BLOCK_PATTERNS:
+        if pattern.search(text):
+            return ShellVerdict(
+                tier="block", rule_id=rule_id,
+                reason=f"Destructive command blocked by rule {rule_id}.",
+                recovery_hint=hint)
+    for rule_id, pattern, hint in _ASK_PATTERNS:
+        if pattern.search(text):
+            return ShellVerdict(
+                tier="ask", rule_id=rule_id,
+                reason=f"Risky command needs approval (rule {rule_id}).",
+                recovery_hint=hint)
+    return ShellVerdict(tier="allow", reason="No destructive pattern matched.")
+
+
+# ---------------------------------------------------------------------------
+# (b) Circuit breaker — token cap + error storm + loop trip
+# ---------------------------------------------------------------------------
+
+@dataclass
+class CircuitBreaker:
+    """Per-run trip state for the agent loop (pure, no I/O).
+
+    * ``max_tokens`` — 0 means no cap; otherwise the run stops once
+      the meter's cumulative total reaches it.
+    * ``max_cost_usd`` — 0 means no cap; enforced only when the cost
+      is known (``cost_usd`` None means unknown, never fabricated).
+    * ``error_storm_limit`` — consecutive tool/LLM errors that trip
+      the breaker (default 5, matching the loop detector's threshold).
+    * Loop detection reuses ``hooks.LoopDetector`` (5 identical
+      consecutive calls) — the breaker owns the *decision*, the
+      detector owns the *counting*.
+    A trip carries a plain-language reason for the run record and
+    the user; the loop must stop, never auto-retry with a new
+    strategy.
+    """
+
+    max_tokens: int = 0
+    max_cost_usd: float = 0.0
+    error_storm_limit: int = 5
+    loop_threshold: int = 5
+    consecutive_errors: int = 0
+    _loop_detector: Any = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if self._loop_detector is None:
+            from .hooks import LoopDetector
+
+            self._loop_detector = LoopDetector(threshold=self.loop_threshold)
+
+    def record_tool_call(self, tool_name: str, args: dict | None) -> str | None:
+        """Record one tool call; returns a trip reason when the loop trips."""
+        if self._loop_detector.record(tool_name, args):
+            return (f"Loop detected: {tool_name} with identical arguments "
+                    f"was called {self.loop_threshold} times in a row. "
+                    "Stopping and awaiting user direction instead of "
+                    "retrying.")
+        return None
+
+    def record_error(self) -> str | None:
+        """Record one consecutive error; returns a trip reason at the limit."""
+        self.consecutive_errors += 1
+        if self.consecutive_errors >= self.error_storm_limit:
+            return (f"Error storm: {self.consecutive_errors} consecutive "
+                    "errors. Stopping the run instead of retrying into "
+                    "the same failure.")
+        return None
+
+    def record_success(self) -> None:
+        """A successful step resets the error streak (not the loop count)."""
+        self.consecutive_errors = 0
+
+    def check_budgets(self, total_tokens: int,
+                      cost_usd: float | None) -> str | None:
+        """Token/spend ceiling check. Returns a trip reason or None."""
+        if self.max_tokens > 0 and total_tokens >= self.max_tokens:
+            return (f"Token cap reached: {total_tokens} tokens used "
+                    f"(cap {self.max_tokens}). Stopping the run.")
+        if self.max_cost_usd > 0 and cost_usd is not None \
+                and cost_usd > self.max_cost_usd:
+            return (f"Spend cap reached: ${cost_usd:.2f} spent "
+                    f"(cap ${self.max_cost_usd:.2f}). Stopping the run.")
+        return None
+
+
+# ---------------------------------------------------------------------------
+# (d) Budgets — per-agent / per-project / global, with a spend ledger
+# ---------------------------------------------------------------------------
+
+BUDGET_SCOPES = ("agent", "project", "global")
+
+
+class RunBudget(Base):
+    """One spend budget scoped to an agent, a project, or the account.
+
+    ``scope_id`` is the agent id / project id, or "" for the global
+    scope. Caps of 0 mean "no cap" on that axis. ``spent_*`` is the
+    ledger: accumulated at run close (see ``record_run_spend``), never
+    estimated. ``warn_fraction`` (0..1) is the spend ratio that raises
+    a warning step; ``hard_stop`` True stops the run at the cap, False
+    only warns and keeps going (the warning is still recorded).
+    """
+
+    __tablename__ = "run_budgets"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, index=True)
+    scope: Mapped[str] = mapped_column(Text)  # agent | project | global
+    scope_id: Mapped[str] = mapped_column(Text, default="")
+    token_cap: Mapped[int] = mapped_column(default=0)
+    cost_cap_usd: Mapped[float] = mapped_column(default=0.0)
+    warn_fraction: Mapped[float] = mapped_column(default=0.8)
+    hard_stop: Mapped[bool] = mapped_column(default=True)
+    spent_tokens: Mapped[int] = mapped_column(default=0)
+    spent_cost_usd: Mapped[float] = mapped_column(default=0.0)
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC))
+
+
+def _budget_key(scope: str, scope_id: str | None) -> tuple[str, str]:
+    if scope not in BUDGET_SCOPES:
+        raise ValueError(f"unknown budget scope: {scope!r}")
+    return scope, (scope_id or "" if scope != "global" else "")
+
+
+@dataclass(frozen=True)
+class BudgetVerdict:
+    """Outcome of checking one budget before a run starts."""
+
+    allowed: bool
+    reason: str = ""
+    warning: str | None = None
+    budget_id: str | None = None
+    # P3-71: the worst-case estimate the verdict was computed against
+    # (None when the caller supplied no estimate / price unknown).
+    estimated_tokens: int | None = None
+    estimated_cost_usd: float | None = None
+
+
+# P3-71 worst-case planning ceiling for one model call's output. The
+# agent loop sets no per-call output cap of its own (provider default
+# applies), so a worst-case estimate needs a stated ceiling: 4096
+# output tokens per step. It is a planning bound, not a promise about
+# any provider — callers with a real ceiling pass their own.
+WORST_CASE_OUTPUT_TOKENS_PER_STEP = 4096
+
+
+def worst_case_estimate(prompt_text: str, *, steps: int = 1,
+                        model_id: str | None = None,
+                        output_tokens_per_step: int =
+                        WORST_CASE_OUTPUT_TOKENS_PER_STEP) -> dict:
+    """Worst-case token/cost estimate for a run, before any model call.
+
+    Input: the prompt (task + system + attached context) is re-sent
+    every step as history grows, so worst-case input is the prompt's
+    token estimate (house approximation: 4 chars/token) times the
+    step count. Output: ``steps`` times the per-step ceiling. Cost
+    uses the model's real per-token prices
+    (``providers.pricing.model_prices``); an unknown price yields
+    ``estimated_cost_usd=None`` — never an invented rate — and the
+    token axis still enforces.
+    """
+    steps = max(1, int(steps))
+    prompt_tokens = max(1, (len(prompt_text or "") + 3) // 4)
+    input_tokens = prompt_tokens * steps
+    output_tokens = max(0, int(output_tokens_per_step)) * steps
+    cost = None
+    if model_id:
+        try:
+            from .providers.pricing import model_prices  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+            prices = model_prices(model_id)
+        except Exception:  # noqa: BLE001 — pricing is best-effort
+            prices = None
+        if prices is not None:
+            cost = round(prices[0] * input_tokens
+                         + prices[1] * output_tokens, 10)
+    return {"estimated_tokens": input_tokens + output_tokens,
+            "estimated_input_tokens": input_tokens,
+            "estimated_output_tokens": output_tokens,
+            "estimated_cost_usd": cost,
+            "steps": steps}
+
+
+async def _guardrail_rows(db: Any, stmt: Any) -> list:
+    """Execute a select and return its mapped rows as a list.
+
+    Tolerates both real AsyncSessions (sync ``scalars()`` / ``all()``)
+    and bare AsyncMock sessions (async ``scalars()`` / ``all()``), which
+    pre-existing tests pass in. A lookup that cannot run at all returns
+    ``[]`` — every caller treats "no row" as "no constraint", so a failed
+    guardrail lookup must never break the run it guards. The safe
+    direction is fail-open for budgets (the run proceeds) and fail-closed
+    for trigger ticks (nothing fires), and both follow from ``[]``.
+    """
+    try:
+        result = await db.execute(stmt)
+        scalars = result.scalars()
+        if inspect.isawaitable(scalars):
+            scalars = await scalars
+        rows = scalars.all()
+        if inspect.isawaitable(rows):
+            rows = await rows
+        return list(rows)
+    except Exception:  # noqa: BLE001 — guardrail lookups never break runs
+        logger.warning("guardrail lookup failed", exc_info=True)
+        return []
+
+
+async def check_budget(db: Any, user_id: str, scope: str,
+                       scope_id: str | None = None,
+                       estimated_tokens: int | None = None,
+                       estimated_cost_usd: float | None = None,
+                       ) -> BudgetVerdict:
+    """Pre-run hard-stop check for one budget scope.
+
+    No budget row, or a row with no caps, allows the run. A row whose
+    ledger already reached a cap denies it when ``hard_stop`` is set
+    (warn-only rows allow with a warning). The caller checks the
+    agent scope and the global scope; project scope is checked by
+    the trigger/automation path when a project id is supplied.
+
+    P3-71 worst-case refusal: when the caller supplies a worst-case
+    estimate (see ``worst_case_estimate``), a hard-stop budget also
+    refuses BEFORE the run when spent + estimate would cross the
+    cap — the call is refused before it can spend, not stopped after
+    the ledger crosses. Warn-only budgets allow with a warning that
+    names the estimate. An estimate of None on an axis (unknown
+    price) cannot prove a crossing on that axis and does not refuse.
+    """
+    from sqlalchemy import select
+
+    scope, key = _budget_key(scope, scope_id)
+    rows = await _guardrail_rows(
+        db,
+        select(RunBudget).where(
+            RunBudget.user_id == user_id,
+            RunBudget.scope == scope,
+            RunBudget.scope_id == key,
+        ),
+    )
+    row = rows[0] if rows else None
+    if row is None:
+        return BudgetVerdict(allowed=True,
+                             estimated_tokens=estimated_tokens,
+                             estimated_cost_usd=estimated_cost_usd)
+    # P3-71: worst-case crossing — spent + estimate over the cap.
+    est_over_token = (
+        estimated_tokens is not None and row.token_cap > 0
+        and row.spent_tokens + max(0, int(estimated_tokens)) > row.token_cap
+        and row.spent_tokens < row.token_cap)
+    est_over_cost = (
+        estimated_cost_usd is not None and row.cost_cap_usd > 0
+        and row.spent_cost_usd + max(0.0, float(estimated_cost_usd))
+        > row.cost_cap_usd
+        and row.spent_cost_usd < row.cost_cap_usd)
+    if est_over_token or est_over_cost:
+        which = "token cap" if est_over_token else "spend cap"
+        estimate_text = (
+            f"worst-case estimate {estimated_tokens} tokens"
+            + (f" / ${estimated_cost_usd:.4f}"
+               if estimated_cost_usd is not None else "")
+            + f" would cross the {which} for {scope} {key or 'account'} "
+            f"({row.spent_tokens} tokens, ${row.spent_cost_usd:.2f} "
+            f"already spent; caps {row.token_cap} tokens / "
+            f"${row.cost_cap_usd:.2f})")
+        if row.hard_stop:
+            return BudgetVerdict(
+                allowed=False, budget_id=row.id,
+                reason=f"Budget hard stop: {estimate_text}. Refused "
+                       "before the model call.",
+                estimated_tokens=estimated_tokens,
+                estimated_cost_usd=estimated_cost_usd)
+        return BudgetVerdict(
+            allowed=True, budget_id=row.id,
+            warning=f"Budget {row.id} is warn-only; {estimate_text}.",
+            estimated_tokens=estimated_tokens,
+            estimated_cost_usd=estimated_cost_usd)
+    over_token = row.token_cap > 0 and row.spent_tokens >= row.token_cap
+    over_cost = row.cost_cap_usd > 0 and row.spent_cost_usd >= row.cost_cap_usd
+    if not (over_token or over_cost):
+        ratio = 0.0
+        if row.token_cap > 0:
+            ratio = max(ratio, row.spent_tokens / row.token_cap)
+        if row.cost_cap_usd > 0:
+            ratio = max(ratio, row.spent_cost_usd / row.cost_cap_usd)
+        if 0 < row.warn_fraction <= ratio:
+            return BudgetVerdict(
+                allowed=True, budget_id=row.id,
+                warning=(f"Budget {row.id} is at {ratio:.0%} of its cap "
+                         f"({row.spent_tokens} tokens, "
+                         f"${row.spent_cost_usd:.2f} spent)."))
+        return BudgetVerdict(allowed=True, budget_id=row.id)
+    if not row.hard_stop:
+        return BudgetVerdict(
+            allowed=True, budget_id=row.id,
+            warning=(f"Budget {row.id} is over its cap but is warn-only; "
+                     "the run proceeds."))
+    which = ("token cap" if over_token else "spend cap")
+    return BudgetVerdict(
+        allowed=False, budget_id=row.id,
+        reason=(f"Budget hard stop: {which} reached for {scope} "
+                f"{key or 'account'} ({row.spent_tokens} tokens, "
+                f"${row.spent_cost_usd:.2f} spent)."))
+
+
+async def record_run_spend(user_id: str, scope: str,
+                           scope_id: str | None, tokens: int,
+                           cost_usd: float) -> bool:
+    """Accumulate one finished run's spend into its budget ledger.
+
+    Own session (the caller's session may be mid-stream); best-effort
+    — a ledger failure is logged, never raised. Returns True when a
+    row was updated.
+    """
+    from sqlalchemy import select
+
+    from .database import AsyncSessionLocal
+
+    if tokens <= 0 and cost_usd <= 0:
+        return False
+    try:
+        scope, key = _budget_key(scope, scope_id)
+    except ValueError:
+        return False
+    try:
+        async with AsyncSessionLocal() as db:
+            rows = await _guardrail_rows(
+                db,
+                select(RunBudget).where(
+                    RunBudget.user_id == user_id,
+                    RunBudget.scope == scope,
+                    RunBudget.scope_id == key,
+                ),
+            )
+            row = rows[0] if rows else None
+            if row is None:
+                return False
+            row.spent_tokens = max(0, row.spent_tokens + max(0, int(tokens)))
+            row.spent_cost_usd = max(
+                0.0, row.spent_cost_usd + max(0.0, float(cost_usd)))
+            await db.commit()
+            return True
+    except Exception:  # noqa: BLE001 — the ledger never breaks the run
+        logger.warning("could not record run spend for %s %s",
+                       scope, key, exc_info=True)
+        return False
+
+
+async def tightest_token_cap(db: Any, user_id: str, agent_id: str | None = None,
+                             project_id: str | None = None) -> int:
+    """Smallest positive token cap across the applicable budgets, else 0.
+
+    The agent loop takes the tightest cap so no single budget can be
+    overshot by a run that another budget would have allowed.
+    """
+    from sqlalchemy import select
+
+    caps: list[int] = []
+    wanted = [("global", "")]
+    if agent_id:
+        wanted.append(("agent", agent_id))
+    if project_id:
+        wanted.append(("project", project_id))
+    for scope, key in wanted:
+        rows = await _guardrail_rows(
+            db,
+            select(RunBudget).where(
+                RunBudget.user_id == user_id,
+                RunBudget.scope == scope,
+                RunBudget.scope_id == key,
+            ),
+        )
+        row = rows[0] if rows else None
+        if row is not None and row.token_cap > 0:
+            caps.append(int(row.token_cap))
+    return min(caps) if caps else 0
+
+
+# ---------------------------------------------------------------------------
+# (e) Tool-call journal — exactly-once execution
+# ---------------------------------------------------------------------------
+
+JOURNAL_STATUSES = ("started", "completed", "failed")
+
+
+class ToolCallJournal(Base):
+    """One journaled tool call, keyed by an idempotency key.
+
+    ``key`` is ``{run_id}:{tool_call_id}`` — unique per call, so a
+    recovery that finds a ``completed`` entry returns the stored
+    result instead of re-executing, and a recovery that finds a
+    ``started`` entry knows the call may have run and must NOT be
+    re-executed blindly. ``args_hash`` is a SHA-256 of the canonical
+    arguments JSON (never the arguments themselves — no secret
+    material in the journal).
+    """
+
+    __tablename__ = "tool_call_journal"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    run_id: Mapped[str] = mapped_column(Text, index=True)
+    user_id: Mapped[str] = mapped_column(Text, index=True)
+    tool: Mapped[str] = mapped_column(Text)
+    args_hash: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(Text, default="started")
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC))
+    completed_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+
+def journal_key(run_id: str, tool_call_id: str) -> str:
+    return f"{run_id}:{tool_call_id}"
+
+
+def args_hash(args: dict | None) -> str:
+    canonical = json.dumps(args or {}, sort_keys=True, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+async def journal_claim(db: Any, *, key: str, run_id: str, user_id: str,
+                        tool: str, args: dict | None) -> dict:
+    """Claim a tool call before executing it.
+
+    Returns ``{"first": True, "key": ...}`` on the first claim, or
+    ``{"first": False, "status": ..., "result_json": ...}`` when the
+    key was already claimed for the SAME call — the caller must then
+    NOT execute and must use the stored result (``completed``) or
+    report the call as interrupted with an unknown result
+    (``started``/``failed`` with no result). The claim commits
+    immediately so a crash after the claim still leaves the journal
+    entry behind.
+
+    P18-AUTO-AGENT: weak models reuse one call id for different
+    calls. The same key with a different tool/arguments is a new
+    intent, not a replay — it claims under a derived key (returned
+    as ``key``; callers must complete that row) instead of returning
+    the first call's result or refusing as "interrupted".
+    """
+    digest = args_hash(args)
+    current = key
+    while True:
+        existing = await db.get(ToolCallJournal, current)
+        if existing is not None:
+            if existing.tool == tool and (
+                    not existing.args_hash
+                    or existing.args_hash == digest):
+                # "key" rides along only when derived, so the
+                # ordinary claim shape is unchanged.
+                replay = {"first": False, "status": existing.status,
+                          "result_json": existing.result_json}
+                if current != key:
+                    replay["key"] = current
+                return replay
+            suffix = hashlib.sha256(
+                f"{tool}:{digest}".encode()).hexdigest()[:16]
+            derived = f"{current}#{suffix}"
+            if derived == current:  # pragma: no cover — hash suffix
+                return {"first": False, "status": existing.status,
+                        "result_json": existing.result_json}
+            current = derived
+            continue
+        db.add(ToolCallJournal(
+            key=current, run_id=run_id, user_id=user_id, tool=tool,
+            args_hash=digest, status="started"))
+        try:
+            await db.commit()
+        except Exception:  # noqa: BLE001 — a racing claim loses cleanly
+            await db.rollback()
+            raced = await db.get(ToolCallJournal, current)
+            if raced is not None:
+                continue  # re-judge the raced row (replay or derive)
+            raise
+        claim = {"first": True}
+        if current != key:
+            claim["key"] = current
+        return claim
+
+
+async def journal_complete(db: Any, *, key: str, status: str,
+                           result: dict | None = None) -> bool:
+    """Mark a claimed call completed/failed with its result preview.
+
+    ``result`` is stored truncated (2 000 chars) — a preview for the
+    recovery path, never a full transcript. Unknown keys and bad
+    statuses are a no-op returning False.
+    """
+    if status not in JOURNAL_STATUSES or status == "started":
+        return False
+    try:
+        row = await db.get(ToolCallJournal, key)
+        if row is None:
+            return False
+        row.status = status
+        if result is not None:
+            row.result_json = json.dumps(result, default=str)[:2000]
+        row.completed_at = datetime.now(UTC)
+        await db.commit()
+        return True
+    except Exception:  # noqa: BLE001 — journaling never breaks the run
+        logger.warning("could not complete journal entry %s", key, exc_info=True)
+        try:
+            await db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
+
+# ---------------------------------------------------------------------------
+# (a) Resume links — a resumed run is a NEW run linked to the old one
+# ---------------------------------------------------------------------------
+
+class RunResumeLink(Base):
+    """One resume edge: ``new_run_id`` was started as the resume of
+    ``old_run_id``. The old run is never mutated back to live; its
+    steps stay as the checkpoint the new run started from."""
+
+    __tablename__ = "run_resume_links"
+
+    new_run_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    old_run_id: Mapped[str] = mapped_column(Text, index=True)
+    user_id: Mapped[str] = mapped_column(Text, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC))
+
+
+async def record_resume_link(new_run_id: str, old_run_id: str,
+                             user_id: str) -> bool:
+    """Record a resume edge (own session, best-effort). The old run
+    must belong to the same user; an edge that already exists, or an
+    old run that is missing/foreign, is a no-op returning False."""
+
+    from .database import AsyncSessionLocal
+    from .models import AgentRun
+
+    try:
+        async with AsyncSessionLocal() as db:
+            old = await db.get(AgentRun, old_run_id)
+            if old is None or old.user_id != user_id:
+                return False
+            if await db.get(RunResumeLink, new_run_id) is not None:
+                return False
+            db.add(RunResumeLink(
+                new_run_id=new_run_id, old_run_id=old_run_id,
+                user_id=user_id))
+            await db.commit()
+            return True
+    except Exception:  # noqa: BLE001 — the link never breaks the run
+        logger.warning("could not record resume link %s -> %s",
+                       old_run_id, new_run_id, exc_info=True)
+        return False
+
+
+# ---------------------------------------------------------------------------
+# (d) Scheduled routines — triggers with concurrency + catch-up policies
+# ---------------------------------------------------------------------------
+
+TRIGGER_KINDS = ("cron", "webhook", "api")
+CONCURRENCY_POLICIES = ("skip", "queue", "parallel")
+CATCHUP_POLICIES = ("skip", "once", "all")
+MAX_CATCHUP_FIRES = 5
+
+
+class RunTrigger(Base):
+    """One scheduled routine trigger.
+
+    ``kind`` is cron (fires on a schedule), webhook (fires on an
+    authenticated POST) or api (fires on an authenticated manual
+    call). ``target_kind`` is ``automation`` (run an existing
+    Automation via ``execute_automation``) or ``agent_task`` (run an
+    inline agent task from ``config_json``). ``enabled`` defaults to
+    False — a trigger never fires until the user turns it on, and the
+    scheduler itself is env-gated off by default, so there are no
+    silent background runs. ``webhook_token_hash`` stores only the
+    hash; the raw token is returned once at creation.
+    """
+
+    __tablename__ = "run_triggers"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, index=True)
+    name: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)  # cron | webhook | api
+    target_kind: Mapped[str] = mapped_column(Text, default="automation")
+    target_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    config_json: Mapped[str] = mapped_column(Text, default="{}")
+    cron_expr: Mapped[str | None] = mapped_column(Text, nullable=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    concurrency_policy: Mapped[str] = mapped_column(Text, default="skip")
+    catchup_policy: Mapped[str] = mapped_column(Text, default="skip")
+    webhook_token_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_fired_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    next_fire_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC))
+
+
+def new_webhook_token() -> tuple[str, str]:
+    """Return (raw token, hash) for a webhook trigger. The raw token
+    is shown once at creation and never stored."""
+    raw = secrets.token_urlsafe(32)
+    return raw, hash_token(raw)
+
+
+def _cron_field_matches(field: str, value: int, minimum: int,
+                        maximum: int) -> bool:
+    """One cron field against one value: ``*``, ``*/n``, ``a-b``,
+    ``a,b`` and plain numbers. Anything unparseable never matches
+    (fail closed — a bad expression fires nothing)."""
+    field = field.strip()
+    if field == "*":
+        return True
+    for part in field.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if part.startswith("*/"):
+            try:
+                step = int(part[2:])
+            except ValueError:
+                continue
+            if step > 0 and (value - minimum) % step == 0:
+                return True
+            continue
+        if "-" in part:
+            try:
+                lo, hi = (int(x) for x in part.split("-", 1))
+            except ValueError:
+                continue
+            if lo <= value <= hi:
+                return True
+            continue
+        try:
+            if int(part) == value:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def cron_matches(expr: str, when: datetime) -> bool:
+    """True when a 5-field cron expression fires at ``when`` (UTC).
+
+    Fields: minute hour day-of-month month day-of-week (0/7 = Sunday).
+    Day-of-month and day-of-week follow the standard cron OR rule:
+    when both are restricted, either matching fires.
+    """
+    parts = (expr or "").strip().split()
+    if len(parts) != 5:
+        return False
+    minute, hour, dom, month, dow = parts
+    if not _cron_field_matches(minute, when.minute, 0, 59):
+        return False
+    if not _cron_field_matches(hour, when.hour, 0, 23):
+        return False
+    if not _cron_field_matches(month, when.month, 1, 12):
+        return False
+    dom_restricted = dom.strip() != "*"
+    dow_restricted = dow.strip() != "*"
+    dow_value = (when.weekday() + 1) % 7  # Monday=0 -> 1; Sunday -> 0
+    dom_ok = _cron_field_matches(dom, when.day, 1, 31)
+    dow_ok = _cron_field_matches(dow, dow_value, 0, 7) or (
+        dow.strip() == "7" and dow_value == 0)
+    if dom_restricted and dow_restricted:
+        if not (dom_ok or dow_ok):
+            return False
+    elif dom_restricted:
+        if not dom_ok:
+            return False
+    elif dow_restricted:
+        if not dow_ok:
+            return False
+    return True
+
+
+def next_cron_fire(expr: str, after: datetime) -> datetime | None:
+    """Next minute after ``after`` (exclusive) matching ``expr``.
+
+    Scans minute by minute up to 8 days out (covers weekly
+    schedules); returns None when nothing matches in that window,
+    which also means a malformed expression never schedules a fire.
+    """
+    candidate = (after + timedelta(minutes=1)).replace(second=0, microsecond=0)
+    for _ in range(8 * 24 * 60):
+        if cron_matches(expr, candidate):
+            return candidate
+        candidate += timedelta(minutes=1)
+    return None
+
+
+def validate_trigger(kind: str, cron_expr: str | None, target_kind: str,
+                     concurrency_policy: str,
+                     catchup_policy: str) -> str | None:
+    """Return an error message or None when the trigger definition is valid."""
+    if kind not in TRIGGER_KINDS:
+        return f"Invalid trigger kind: {kind}. Use: {', '.join(TRIGGER_KINDS)}."
+    if target_kind not in ("automation", "agent_task"):
+        return f"Invalid target kind: {target_kind}. Use automation or agent_task."
+    if concurrency_policy not in CONCURRENCY_POLICIES:
+        return (f"Invalid concurrency policy: {concurrency_policy}. Use: "
+                f"{', '.join(CONCURRENCY_POLICIES)}.")
+    if catchup_policy not in CATCHUP_POLICIES:
+        return (f"Invalid catch-up policy: {catchup_policy}. Use: "
+                f"{', '.join(CATCHUP_POLICIES)}.")
+    if kind == "cron":
+        if not cron_expr or len(cron_expr.strip().split()) != 5:
+            return "Cron triggers need a 5-field cron expression."
+        if next_cron_fire(cron_expr, datetime.now(UTC)) is None:
+            return "Cron expression never fires in the next 8 days."
+    return None
+
+
+def _as_aware(value: datetime | None) -> datetime | None:
+    """Coerce a datetime from the DB to aware UTC.
+
+    SQLite stores datetimes without tzinfo, so rows read back naive
+    even though they were written aware; comparing a naive value
+    with an aware ``now`` raises TypeError. Naive values are UTC
+    (every writer in this module uses UTC).
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
+
+
+async def fire_due_triggers(db: Any, now: datetime | None = None) -> list[dict]:
+    """Fire every enabled cron trigger whose time has come.
+
+    Pure over the DB (no clock hidden inside except the default
+    ``now``): find due triggers, apply the concurrency policy
+    (``skip`` drops the fire when a run from this trigger is still
+    running; ``queue`` allows one queued fire; ``parallel`` always
+    fires), apply the catch-up policy for missed fires (``skip``
+    drops them, ``once`` fires a single catch-up, ``all`` fires up
+    to ``MAX_CATCHUP_FIRES``), execute the target, and advance
+    ``last_fired_at`` / ``next_fire_at`` in the same commit as the
+    run record so a fire is never lost or double-counted. Returns
+    one result dict per trigger considered.
+    """
+    from sqlalchemy import select
+
+    from .models import AgentRun
+
+    now = now or datetime.now(UTC)
+    rows = await _guardrail_rows(
+        db,
+        select(RunTrigger).where(
+            RunTrigger.enabled.is_(True),
+            RunTrigger.kind == "cron",
+            RunTrigger.next_fire_at.is_not(None),
+            RunTrigger.next_fire_at <= now,
+        ),
+    )
+    results: list[dict] = []
+    for trigger in rows:
+        # SQLite returns datetimes naive; coerce before comparing.
+        trigger.next_fire_at = _as_aware(trigger.next_fire_at)
+        result = await _fire_trigger_once(
+            db, trigger, now, AgentRun,
+            reason="due",
+        )
+        results.append(result)
+    return results
+
+
+async def fire_trigger_now(db: Any, trigger: RunTrigger,
+                           now: datetime | None = None) -> dict:
+    """Fire one trigger explicitly (manual API call or webhook hit).
+
+    Unlike the due tick, an explicit fire never advances the cron
+    schedule — it records ``last_fired_at`` only, so the next
+    scheduled slot still fires on time. Concurrency policy still
+    applies (a ``skip`` trigger with a run in flight declines).
+    """
+    from .models import AgentRun
+
+    return await _fire_trigger_once(
+        db, trigger, now or datetime.now(UTC), AgentRun,
+        reason="manual", advance_schedule=False)
+
+
+async def _trigger_is_running(db: Any, trigger_id: str) -> bool:
+    """True when a run created by this trigger is still ``running``."""
+    from sqlalchemy import select
+
+    from .models import AgentRun
+
+    # Trigger-created runs carry the trigger id in the title prefix
+    # (see _fire_trigger_once) — the durable, queryable link, since
+    # AgentRun has no trigger column.
+    rows = await _guardrail_rows(
+        db,
+        select(AgentRun).where(
+            AgentRun.status == "running",
+            AgentRun.title.like(f"[trigger:{trigger_id}]%"),
+        ).limit(1),
+    )
+    return bool(rows)
+
+
+async def _fire_trigger_once(db: Any, trigger: RunTrigger, now: datetime,
+                             AgentRun: Any, reason: str,
+                             advance_schedule: bool = True) -> dict:
+    """Execute one trigger fire (due, webhook or manual) with its policies.
+
+    P3-29: the trigger row's scalars are captured up front — the
+    target's session work (rollback + commit in ``execute_automation``)
+    can expire the row, and reading an attribute off it afterwards
+    raises MissingGreenlet outside any try (a failing automation used
+    to 500 the fire route this way). Nothing below the fire loop
+    touches the row's attributes.
+    """
+    trigger_id = trigger.id
+    trigger_kind = trigger.kind
+    trigger_cron = trigger.cron_expr
+    # Concurrency: skip drops the fire when a previous run from this
+    # trigger is still running. Queue/parallel proceed (queue is
+    # honoured by the single-fire-per-tick shape: at most one fire
+    # per tick per trigger, so a queue never grows unboundedly).
+    if trigger.concurrency_policy == "skip":
+        if await _trigger_is_running(db, trigger_id):
+            return {"trigger_id": trigger_id, "fired": False,
+                    "reason": "skipped: previous run still running"}
+    # Catch-up: how many fires are owed for missed schedule slots.
+    fires = 1
+    next_fire = _as_aware(trigger.next_fire_at)
+    if trigger_kind == "cron" and next_fire is not None:
+        missed = 0
+        probe = next_fire
+        while probe is not None and probe <= now and missed < MAX_CATCHUP_FIRES:
+            missed += 1
+            probe = (next_cron_fire(trigger_cron or "", probe)
+                     if trigger_cron else None)
+        if trigger.catchup_policy == "skip":
+            fires = 1
+        elif trigger.catchup_policy == "once":
+            fires = 1
+        elif trigger.catchup_policy == "all":
+            fires = max(1, missed)
+    fired_runs: list[str] = []
+    error: str | None = None
+    for _ in range(fires):
+        try:
+            run_id = await _execute_trigger_target(db, trigger, now)
+            fired_runs.append(run_id)
+        except Exception as exc:  # noqa: BLE001 — one bad fire never kills the tick
+            error = str(exc)[:300]
+            logger.warning("trigger %s fire failed: %s", trigger_id, exc)
+            break
+    # Advance the schedule from the fire time (not from the stale
+    # next_fire_at): a missed-slot fire never re-fires the same slot.
+    # Manual/webhook fires do not advance the schedule — only the
+    # due tick reschedules, so an explicit fire never skips a slot.
+    trigger.last_fired_at = now
+    if advance_schedule and trigger_kind == "cron" and trigger_cron:
+        trigger.next_fire_at = next_cron_fire(trigger_cron, now)
+    await db.commit()
+    return {"trigger_id": trigger_id, "fired": bool(fired_runs),
+            "runs": fired_runs, "reason": reason,
+            **({"error": error} if error else {})}
+
+
+async def _execute_trigger_target(db: Any, trigger: RunTrigger,
+                                  now: datetime) -> str:
+    """Run a trigger's target and return the created run id.
+
+    Automation targets reuse ``execute_automation`` (the same path as
+    a manual run-now). Inline agent-task targets run the agent loop
+    directly, bounded to 5 iterations like the automation agent
+    action, and are recorded in the durable run history with the
+    trigger prefix in the title so the concurrency check can find
+    them. Project-scope budgets are checked here when the trigger
+    config carries a ``project_id``.
+    """
+    import json as _json
+
+    from .run_history import RunOutcome, begin_run, close_run
+
+    # P3-29: capture the trigger scalars up front (same expired-row
+    # reason as _fire_trigger_once — see there): the target's session
+    # work can expire the row, so the notify hook and the run
+    # recording below use these, never the row's attributes.
+    trigger_id = trigger.id
+    trigger_user_id = trigger.user_id
+    config = {}
+    try:
+        config = _json.loads(trigger.config_json or "{}")
+    except (ValueError, TypeError):
+        config = {}
+    project_id = config.get("project_id") if isinstance(config, dict) else None
+    if project_id:
+        verdict = await check_budget(db, trigger_user_id, "project", project_id)
+        if not verdict.allowed:
+            raise RuntimeError(f"Trigger blocked: {verdict.reason}")
+    prefix = f"[trigger:{trigger_id}] "
+    if trigger.target_kind == "automation":
+
+        from .automations import execute_automation
+        from .automation_integrations import notify_trigger_run_finished
+        from .models import Automation
+
+        auto = None
+        if trigger.target_id:
+            auto = await db.get(Automation, trigger.target_id)
+        if auto is None or auto.user_id != trigger_user_id:
+            raise RuntimeError("Trigger target automation not found.")
+        # P3-29: a finished trigger run posts its result back to the
+        # account's matching integrations (D-P329-6). Automation runs
+        # have no AgentRun row, so tokens/cost are honestly 0 here.
+        # The notify never raises; a failed automation still reports
+        # its failure, then the error propagates as before.
+        try:
+            result = await execute_automation(auto, db)
+        except Exception as exc:
+            failed_run_id = str(getattr(exc, "run_id", "") or "")
+            if failed_run_id:
+                await notify_trigger_run_finished(
+                    trigger_id=trigger_id, user_id=trigger_user_id,
+                    run_id=failed_run_id, status="error")
+            raise
+        # P21-AUTO-AGENT: an already-running refusal is not a done
+        # run — surface it as the fire's failure, honestly.
+        if result.get("status") == "already_running":
+            raise RuntimeError(
+                str(result.get("error") or result.get("detail")
+                    or "Automation did not run."))
+        run_id = str(result.get("run_id") or "")
+        await notify_trigger_run_finished(
+            trigger_id=trigger_id, user_id=trigger_user_id,
+            run_id=run_id, status="done")
+        return run_id
+    # Inline agent task.
+    from .code_agent import run_agent
+    from .llm import default_model_id
+
+    task = (config.get("task") or "").strip()
+    if not task:
+        raise RuntimeError("Trigger agent task is empty.")
+    model_id = (config.get("model") or "").strip()
+    if not model_id:
+        model_id = await default_model_id(db, user_id=trigger_user_id) or ""
+    if not model_id:
+        raise RuntimeError("No model available for trigger agent run.")
+    run_id = await begin_run(
+        user_id=trigger_user_id, kind="agent",
+        title=f"{prefix}{task[:150]}", model=model_id)
+    steps: list[dict] = []
+    status = "done"
+    error: str | None = None
+    latest_usage: dict = {}
+    try:
+        async for step in run_agent(
+                task, model_id, db, user_id=trigger_user_id,
+                max_iterations=5, run_id=run_id,
+                on_usage_detail=lambda snap: latest_usage.update(snap)):
+            from .run_history import append_step
+
+            append_step(steps, {"kind": step.kind, "content": step.content,
+                                **({"tool": step.tool_name} if step.tool_name else {}),
+                                **({"approval_id": step.approval_id} if step.approval_id else {})})
+            if step.kind == "error":
+                status = "error"
+                error = step.content
+    except Exception as exc:  # noqa: BLE001 — the run record keeps the failure
+        status = "error"
+        error = str(exc)
+    finally:
+        await close_run(run_id, trigger_user_id,
+                        RunOutcome(status=status, error=error, steps=steps),
+                        latest_usage)
+        # P3-29: post the finished run's result back to the matching
+        # integrations (D-P329-6). Never raises; a failed post is a
+        # recorded attempt, not a failed run. Skipped when begin_run
+        # failed (no run id to report).
+        if run_id:
+            from .automation_integrations import notify_trigger_run_finished
+
+            await notify_trigger_run_finished(
+                trigger_id=trigger_id, user_id=trigger_user_id,
+                run_id=run_id, status=status,
+                tokens=int(latest_usage.get("total_tokens") or 0),
+                cost_usd=float(latest_usage.get("cost_usd") or 0.0))
+    return run_id or ""
+
+
+async def start_run_trigger_scheduler(app=None) -> None:
+    """Opt-in trigger scheduler loop (SANGAM_RUN_TRIGGERS=1).
+
+    Every 60 s, fires due cron triggers via ``fire_due_triggers``.
+    Off by default: without the env flag the loop returns at once,
+    so a stock Sangam never runs anything on a schedule the user did
+    not ask for. Mirrors the workflow scheduler's opt-in shape.
+    """
+    import asyncio
+    import os
+
+    if os.environ.get("SANGAM_RUN_TRIGGERS") != "1":
+        return
+    while True:
+        await asyncio.sleep(60)
+        try:
+            from .database import AsyncSessionLocal
+
+            async with AsyncSessionLocal() as db:
+                fired = await fire_due_triggers(db)
+                if fired:
+                    logger.info("Run triggers fired: %s",
+                                [(r["trigger_id"], r["fired"]) for r in fired])
+                # P7-10: automations' own schedules fire in the same
+                # opt-in loop (check-first; model only on change).
+                from .automations import fire_due_automations
+
+                autos = await fire_due_automations(db)
+                if autos:
+                    logger.info("Automations fired: %s",
+                                [(r["automation_id"], r["status"])
+                                 for r in autos])
+        except Exception:  # noqa: BLE001 — the scheduler never crashes the app
+            logger.warning("run-trigger tick failed", exc_info=True)

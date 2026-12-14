@@ -12,6 +12,8 @@ from .adhd import (
     adhd_style_enabled,
     adhd_style_text,
     apply_adhd_style_to_messages,
+    build_state_strip,
+    concise_replies_active,
     pre_send_check,
     restate_state,
 )
@@ -63,6 +65,8 @@ __all__ = [
     "adhd_style_text",
     "apply_adhd_style_to_messages",
     "apply_quality",
+    "build_state_strip",
+    "concise_replies_active",
     "detect_slop",
     "detect_structure",
     "natural_rewrite",

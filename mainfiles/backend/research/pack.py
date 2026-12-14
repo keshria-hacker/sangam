@@ -24,13 +24,12 @@ lossless (modulo the documented per-file truncation).
 """
 from __future__ import annotations
 
-import fnmatch
 from pathlib import Path
 
 from ..memory.defense import scan_text, secret_filename
 
 SKIP_DIRS = {"__pycache__", ".venv", "node_modules", ".git", "dist",
-             "build", ".next", ".git", "venv", ".tox", ".pytest_cache"}
+             "build", ".next", "venv", ".tox", ".pytest_cache"}
 SKIP_SUFFIXES = {".pyc", ".pyo", ".so", ".dll", ".exe", ".o", ".a",
                  ".zip", ".tar", ".gz", ".png", ".jpg", ".jpeg", ".gif",
                  ".ico", ".pdf", ".mp3", ".mp4", ".woff", ".woff2", ".ttf"}

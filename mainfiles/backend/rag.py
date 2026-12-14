@@ -29,9 +29,11 @@ RAG never takes down a chat request.
 #
 
 import importlib
+import json
 import logging
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -81,12 +83,29 @@ TOP_K = 5
 # KEYWORD_POOL_LIMIT.
 KEYWORD_POOL_LIMIT = 500
 
+# P22-RAG-EXTRACT: which chunker produced a chunk, stamped into
+# chunk metadata at index time. Version 1 is everything indexed
+# before the stamp existed (no metadata key) — including chunks
+# made by the pre-P21 chunker that silently dropped the tail of
+# oversized paragraphs. Bump when chunking changes in a way that
+# makes old chunks worth refreshing; kb-status then reports those
+# files as outdated and the reindex path can refresh only them.
+CHUNKER_VERSION = 2
+
 # Directory where chromadb stores its persistent index.
 # Placed alongside the uploads directory, which is sibling of this file's
 # parent (backend/ → backend/../.chromadb).
 # Override via the CHROMA_DB_PATH env var (useful in tests).
 _env_path = os.environ.get("CHROMA_DB_PATH")
-CHROMA_DB_DIR = Path(_env_path) if _env_path else (Path(__file__).resolve().parent.parent / ".chromadb")
+if _env_path:
+    CHROMA_DB_DIR = Path(_env_path)
+elif os.environ.get("TEST_MODE") == "1":
+    # P4-G8: test/probe backends booted from mainfiles/ must never write
+    # fixture memories into the real store (38 bench/e2e records had to
+    # be cleaned out of it). Explicit CHROMA_DB_PATH still wins above.
+    CHROMA_DB_DIR = Path(tempfile.gettempdir()) / "sangam-test-chromadb"
+else:
+    CHROMA_DB_DIR = Path(__file__).resolve().parent.parent / ".chromadb"
 
 # ---------------------------------------------------------------------------
 # Lazy-init singleton client / collection
@@ -97,6 +116,31 @@ CHROMA_DB_DIR = Path(_env_path) if _env_path else (Path(__file__).resolve().pare
 # than the | union syntax which requires class types.
 _client: Any = None
 _collection: Any = None
+
+# P17-PERF: chunk-count cache for list_chunk_file_ids (kb-status
+# re-scanned the whole index per call: 30k chunks = 908 ms measured;
+# a $in-filtered scan was slower when the caller owns most files).
+# The cache is served only when (a) no in-process mutation has
+# happened since the scan — index_document / delete_document_chunks /
+# reset_vector_index bump the generation BEFORE mutating — and
+# (b) collection.count() still equals the scanned total, which
+# catches external changes that move the total. An external
+# same-total swap is the documented residual (single-process app;
+# SANGAM_KB_COUNTS_CACHE=0 is the kill switch).
+_chunk_counts_generation = 0
+# (generation, total, counts, outdated file_ids) — P22 summary shape.
+_chunk_counts_cache: tuple[int, int, dict[str, int], frozenset] | None = None
+
+
+def _bump_chunk_counts_generation() -> None:
+    global _chunk_counts_generation  # noqa: PLW0603 — module singleton, _collection precedent
+    _chunk_counts_generation += 1
+
+
+def _reset_chunk_counts_cache_for_testing() -> None:
+    global _chunk_counts_cache  # noqa: PLW0603 — module singleton, _collection precedent
+    _chunk_counts_cache = None
+    _bump_chunk_counts_generation()
 
 
 def _get_client() -> Any:
@@ -137,10 +181,175 @@ def _get_collection() -> Any:
 # Chunking
 # ---------------------------------------------------------------------------
 
+CHUNK_MODES = ("paragraph", "sentence", "heading", "separator")
+
+
+def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
+    """Split text into accrual units for a chunk mode (P8-MEM-1).
+
+    None means "use the paragraph path" (default mode, or an invalid
+    separator pattern — a bad user regex falls back, never raises).
+    """
+    if mode == "sentence":
+        # P21-EXTRACT: abbreviation-aware ("Dr. Smith", "D.C. He"
+        # stay whole) instead of splitting on every period+space.
+        from .hybrid_retrieval import split_sentences  # noqa: PLC0415
+
+        return split_sentences(text) or None
+    if mode == "heading":
+        # Topic sections: each markdown heading starts a unit and
+        # stays with its body; preamble before the first heading is
+        # its own unit. P21-EXTRACT: "#" lines inside fenced code
+        # blocks are comments, not headings.
+        units: list[str] = []
+        current: list[str] = []
+        in_fence = False
+        for line in text.strip().splitlines():
+            if line.lstrip().startswith(("```", "~~~")):
+                in_fence = not in_fence
+            if not in_fence and re.match(r"#{1,6}\s+", line) and current:
+                units.append("\n".join(current).strip())
+                current = []
+            current.append(line)
+        if current:
+            units.append("\n".join(current).strip())
+        return [u for u in units if u] or None
+    if mode == "separator" and separator:
+        try:
+            pattern = re.compile(separator[:200])
+        except re.error:
+            return None
+        parts = pattern.split(text)
+        units = [p.strip() for p in parts if p and p.strip()]
+        # P21-EXTRACT: no silent 5,000-unit cap dropping the tail of
+        # the document from the index; accrual bounds chunk size.
+        return units or None
+    return None
+
+
+def _split_oversized(  # noqa: PLR0912 — boundary preference ladder
+        unit: str, target_chars: int, overlap_chars: int) -> list[str]:
+    """Split one oversized unit into <=target pieces with overlap.
+
+    P21-EXTRACT: cuts prefer sentence/word boundaries in the back
+    half of the window (a hard mid-word cut only when the text has
+    no boundary at all, e.g. a base64 blob), and the overlap carry
+    starts on a word boundary so no chunk begins mid-word. Every
+    character of the unit lands in some piece — the old paragraph
+    path kept only the first window plus an overlap slice and
+    silently discarded the rest of the paragraph.
+    """
+    pieces: list[str] = []
+    start = 0
+    while len(unit) - start > target_chars:
+        window_end = start + target_chars
+        cut = window_end
+        # Sentence boundary, skipping abbreviation periods
+        # ("Prof. Jones" is not a cut point).
+        from .hybrid_retrieval import _SENTENCE_ABBREVS  # noqa: PLC0415
+
+        boundary = unit.rfind("\n", start, window_end)
+        probe = window_end
+        while True:
+            dot = unit.rfind(". ", start, probe)
+            if dot < 0:
+                break
+            word = unit[start:dot].rsplit(None, 1)[-1].casefold() \
+                if unit[start:dot].split() else ""
+            if word.rstrip(".") not in _SENTENCE_ABBREVS and len(word) > 1:
+                boundary = max(boundary, dot)
+                break
+            probe = dot
+        if boundary > start + target_chars // 2:
+            cut = boundary + 1
+        else:
+            space = unit.rfind(" ", start, window_end)
+            # Do not end a piece on an abbreviation ("... met
+            # Prof.") when an earlier word boundary exists.
+            while space > start + target_chars // 2:
+                word = unit[start:space].rsplit(None, 1)[-1].casefold()
+                if not (word.endswith(".") and (
+                        word.rstrip(".") in _SENTENCE_ABBREVS
+                        or len(word) == 2)):
+                    break
+                space = unit.rfind(" ", start, space)
+            if space > start + target_chars // 2:
+                cut = space
+        piece = unit[start:cut].strip()
+        if piece:
+            pieces.append(piece)
+        nxt = max(start + 1, cut - overlap_chars)
+        if overlap_chars:
+            # Snap back to a word start so the overlap carry never
+            # begins mid-word ("gton D.C. ...").
+            space = unit.rfind(" ", start, nxt)
+            if space >= start:
+                nxt = space + 1
+        start = nxt if nxt > start else cut
+    tail = unit[start:].strip()
+    if tail:
+        pieces.append(tail)
+    return pieces
+
+
+def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
+        units: list[str], chunk_size: int, overlap: int,
+        *, tail_carry: bool = False) -> list[str]:
+    """Accrue units into ~chunk_size-token chunks with overlap carry."""
+    target_chars = chunk_size * 4
+    overlap_chars = overlap * 4
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+    for unit in units:
+        if len(unit) > target_chars:
+            # Oversized unit: flush, then boundary-split it whole —
+            # never stuff it into one giant chunk, never drop its
+            # tail (P21-EXTRACT; the paragraph path did both).
+            if current:
+                chunks.append("\n\n".join(current))
+                current, current_len = [], 0
+            pieces = _split_oversized(unit, target_chars, overlap_chars)
+            chunks.extend(pieces[:-1])
+            if pieces:
+                current, current_len = [pieces[-1]], len(pieces[-1])
+            continue
+        unit_len = len(unit) + 2
+        if current_len + unit_len > target_chars and current:
+            chunks.append("\n\n".join(current))
+            carry: list[str] = []
+            carry_len = 0
+            for prev in reversed(current):
+                if carry_len + len(prev) + 2 <= overlap_chars:
+                    carry.insert(0, prev)
+                    carry_len += len(prev) + 2
+                else:
+                    break
+            if tail_carry and not carry and overlap_chars and current:
+                # No whole unit fits the overlap: carry the tail of
+                # the last unit (word-snapped) so the next chunk
+                # still opens with its context instead of cold.
+                tail = current[-1][-overlap_chars:]
+                space = tail.find(" ")
+                if 0 <= space < len(tail) - 1:
+                    tail = tail[space + 1:]
+                if tail.strip():
+                    carry, carry_len = [tail.strip()], len(tail.strip())
+            current, current_len = carry, carry_len
+        if unit:
+            current.append(unit)
+            current_len += unit_len
+    if current:
+        chunks.append("\n\n".join(current))
+    return [c for c in chunks if c.strip()]
+
+
 def chunk_text(
     text: str,
     chunk_size: int = CHUNK_SIZE,
     overlap: int = CHUNK_OVERLAP,
+    mode: str = "paragraph",
+    separator: str = "",
 ) -> list[str]:
     """
     Split *text* into overlapping chunks of approximately *chunk_size* tokens.
@@ -168,62 +377,35 @@ def chunk_text(
     text = text.strip()
     if not text:
         return []
+    # P8-MEM-1 chunk modes; paragraph (default) keeps the exact
+    # historical path below.
+    if mode in CHUNK_MODES and mode != "paragraph":
+        units = _chunk_units(text, mode, separator)
+        if units:
+            return _accrue_units(units, chunk_size, overlap,
+                                 tail_carry=(mode == "sentence"))
 
-    target_chars = chunk_size * 4
-    overlap_chars = overlap * 4
-
-    # Split on paragraph boundaries first (double newline).
+    # Split on paragraph boundaries first (double newline), then
+    # accrue with the same machinery as the other modes.
+    # P21-EXTRACT: this path used to hard-split a lone oversized
+    # paragraph keeping only its first window + overlap slice
+    # (everything after ~2,000 chars of a long paragraph never
+    # reached the index), and stuffed an oversized paragraph whole
+    # into one giant chunk when a small paragraph preceded it.
     raw_paras = re.split(r"\n\s*\n", text)
     paragraphs = [p.strip() for p in raw_paras if p.strip()]
     if not paragraphs:
         return []
-
-    # ---- Accrue paragraphs into chunks with overlap carry-over ----
-    chunks: list[str] = []
-    current: list[str] = []      # paragraphs in the current chunk
-    current_len = 0               # char count of current (incl. "\n\n" sep)
-
-    for para in paragraphs:
-        para_len = len(para) + 2  # +2 for the "\n\n" that will join them
-
-        # Lone oversized paragraph → hard-split at target_chars.
-        if para_len > target_chars and not current:
-            chunks.append(para[:target_chars].strip())
-            carry = para[target_chars - overlap_chars:target_chars].strip()
-            if carry:
-                current, current_len = [carry], len(carry)
-            continue
-
-        # Does this paragraph push us over the limit?
-        if current_len + para_len > target_chars and current:
-            chunks.append("\n\n".join(current))
-
-            # Carry the tail of the just-finished chunk as overlap.
-            overlap_paras: list[str] = []
-            o_len = 0
-            for p in reversed(current):
-                pl = len(p) + 2
-                if o_len + pl <= overlap_chars:
-                    overlap_paras.insert(0, p)
-                    o_len += pl
-                else:
-                    break
-            current, current_len = overlap_paras, o_len
-
-        current.append(para)
-        current_len += para_len
-
-    if current:
-        chunks.append("\n\n".join(current))
-
-    return [c for c in chunks if c.strip()]
+    return _accrue_units(paragraphs, chunk_size, overlap, tail_carry=True)
 
 
 # ---------------------------------------------------------------------------
 # Indexing
 # ---------------------------------------------------------------------------
 
-def index_document(file_id: str, text: str, filename: str) -> int:
+def index_document(file_id: str, text: str, filename: str,
+                   chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP,
+                   mode: str = "paragraph", separator: str = "") -> int:
     """
     Chunk, embed, and store *text* in the vector index.
 
@@ -244,38 +426,108 @@ def index_document(file_id: str, text: str, filename: str) -> int:
         back to full-text stuffing).
     """
     try:
-        chunks = chunk_text(text)
+        chunks = chunk_text(text, chunk_size=chunk_size, overlap=overlap,
+                            mode=mode, separator=separator)
         if not chunks:
             return 0
 
         collection = _get_collection()
         ids = [f"{file_id}_{i}" for i in range(len(chunks))]
-        metadatas: list[dict[str, Any]] = [
-            {"file_id": file_id, "filename": filename, "chunk_index": i}
-            for i in range(len(chunks))
-        ]
+        # P3-25 (#88 RAG-Anything, ADAPT): belongs_to hierarchy at
+        # ingest. Each text chunk is tagged with its section and its
+        # document -> section chain, and table / equation / image
+        # elements are indexed as first-class element chunks alongside
+        # the text (same add, same file_id filter). Plain-text docs
+        # produce zero element chunks, so existing counts are unchanged.
+        from backend.multimodal_rag import (  # noqa: PLC0415 — lazy: multimodal_rag imports rag helpers
+            assign_chunk_sections,
+            element_chunks_for,
+            parse_document_structure,
+        )
 
-        # Re-indexing a file is a normal operation (for example after a
-        # replaced upload).  Remove stale chunks first so the existing
-        # collection API can safely add the replacement IDs.
-        collection.delete(where={"file_id": file_id})
+        structure = parse_document_structure(text, file_id, filename)
+        sections = assign_chunk_sections(text, chunks, structure)
+        metadatas: list[dict[str, Any]] = []
+        _search_from = 0
+        for i in range(len(chunks)):
+            sec = sections[i]
+            # P8-MEM-1 citation depth: char offsets of this chunk in
+            # the source text (sequential find; -1 when the chunk is
+            # a re-joined accrual that does not appear verbatim —
+            # honest, never a guessed offset).
+            _at = text.find(chunks[i][:120], _search_from)
+            if _at < 0:
+                _at = text.find(chunks[i][:120])
+            _char_start = _at
+            _char_end = _at + len(chunks[i]) if _at >= 0 else -1
+            if _at >= 0:
+                _search_from = _at + 1
+            chain = [
+                {"id": f"doc:{file_id}", "kind": "document",
+                 "label": filename},
+                {"id": sec["section_id"], "kind": "section",
+                 "label": sec["section_title"]},
+            ]
+            metadatas.append({
+                "file_id": file_id, "filename": filename, "chunk_index": i,
+                "element_kind": "text",
+                "section_id": sec["section_id"],
+                "section_title": sec["section_title"],
+                "belongs_to": json.dumps(chain),
+                "char_start": _char_start,
+                "char_end": _char_end,
+                "chunk_mode": mode if mode in CHUNK_MODES else "paragraph",
+                "chunker_version": CHUNKER_VERSION,
+            })
+        element_chunks = element_chunks_for(file_id, text, filename)
+        all_ids = ids + [e["id"] for e in element_chunks]
+        all_docs = chunks + [e["text"] for e in element_chunks]
+        all_metas = metadatas + [
+            {**e["metadata"], "chunker_version": CHUNKER_VERSION}
+            for e in element_chunks]
+
+        # P22-RAG-EXTRACT safe swap: the old order deleted every old
+        # chunk first, then added the new ones — any embedding/store
+        # failure in between left the file with NO chunks (search
+        # silently lost the document until a successful reindex).
+        # Now: read the existing ids first (a failure here aborts
+        # before anything mutates), upsert the new chunks over the
+        # same ids, and only then delete ids the new chunking no
+        # longer produces. A failed upsert keeps the old chunks; a
+        # failed stale-cleanup is reported (-1) with the new chunks
+        # already in place, and retrying is idempotent.
+        existing_ids: list[str] = []
+        offset = 0
+        while True:
+            batch = collection.get(
+                where={"file_id": file_id}, include=["metadatas"],
+                limit=1000, offset=offset) or {}
+            batch_ids = batch.get("ids") or []
+            existing_ids.extend(batch_ids)
+            if len(batch_ids) < 1000:
+                break
+            offset += len(batch_ids)
+        _bump_chunk_counts_generation()  # P17-PERF: before mutating
         # OPT-4 (D-OPT4-1): precomputed embeddings — the collection's
         # default EF would rebuild the ONNX session per add. Falls
-        # back to a plain add (collection's own EF embeds) when the
-        # tuned embedding fails.
-        from backend.embeddings import add_embedded  # noqa: PLC0415 — lazy (OPT-3): embeddings imports chromadb
+        # back to a plain upsert (collection's own EF embeds) when
+        # the tuned embedding fails.
+        from backend.embeddings import upsert_embedded  # noqa: PLC0415 — lazy (OPT-3): embeddings imports chromadb
 
-        add_embedded(
+        upsert_embedded(
             collection,
-            ids=ids,
-            documents=chunks,
-            metadatas=metadatas,
+            ids=all_ids,
+            documents=all_docs,
+            metadatas=all_metas,
         )
+        stale_ids = [cid for cid in existing_ids if cid not in set(all_ids)]
+        for start in range(0, len(stale_ids), 1000):
+            collection.delete(ids=stale_ids[start:start + 1000])
 
         logger.info(
-            "Indexed %d chunks for file %s (%s)", len(chunks), file_id, filename
+            "Indexed %d chunks for file %s (%s)", len(all_ids), file_id, filename
         )
-        return len(chunks)
+        return len(all_ids)
     except Exception:
         logger.exception("index_document(%s) failed", file_id)
         return -1
@@ -359,6 +611,16 @@ def retrieve_relevant_chunks(
 # Hybrid retrieval (Phase 2)
 # ---------------------------------------------------------------------------
 
+def _candidate_id(meta: dict[str, Any], i: int) -> str:
+    """Stable fusion key for a chunk. Element chunks carry no
+    ``chunk_index`` (P3-25) — keying them ``{file_id}_None`` would
+    collapse every element of one file into a single fused entry —
+    so element chunks key on their ``element_id`` instead."""
+    if meta.get("element_id"):
+        return f"{meta.get('file_id', '')}_{meta.get('element_id')}"
+    return f"{meta.get('file_id', '')}_{meta.get('chunk_index', i)}"
+
+
 def retrieve_hybrid_chunks(
     query: str,
     file_ids: list[str],
@@ -403,12 +665,25 @@ def retrieve_hybrid_chunks(
                 continue
             meta = metas[i] if i < len(metas) else {}
             vector_candidates.append({
-                "id": f"{meta.get('file_id', '')}_{meta.get('chunk_index', i)}",
+                "id": _candidate_id(meta, i),
                 "text": doc,
                 "filename": meta.get("filename", ""),
                 "file_id": meta.get("file_id", ""),
                 "chunk_index": meta.get("chunk_index"),
                 "vector_score": dists[i] if i < len(dists) else None,
+                # P3-25 (#88 RAG-Anything): multimodal metadata rides
+                # through so the multimodal wrapper can enrich results
+                # (chain, section, interpretation). Absent on legacy
+                # chunks — the wrapper flags those context-incomplete.
+                "element_kind": meta.get("element_kind", "text"),
+                "element_id": meta.get("element_id"),
+                "section_id": meta.get("section_id"),
+                "section_title": meta.get("section_title"),
+                "belongs_to": meta.get("belongs_to"),
+                "interpretation": meta.get("interpretation"),
+                "caption": meta.get("caption"),
+                "char_start": meta.get("char_start", -1),
+                "char_end": meta.get("char_end", -1),
             })
         if not vector_candidates:
             return []
@@ -452,11 +727,19 @@ def retrieve_hybrid_chunks(
                     continue
                 meta = pool_metas[i] if i < len(pool_metas) else {}
                 keyword_candidates.append({
-                    "id": f"{meta.get('file_id', '')}_{meta.get('chunk_index', i)}",
+                    "id": _candidate_id(meta, i),
                     "text": doc,
                     "filename": meta.get("filename", ""),
                     "file_id": meta.get("file_id", ""),
                     "chunk_index": meta.get("chunk_index"),
+                    # P3-25: same multimodal passthrough as the vector side.
+                    "element_kind": meta.get("element_kind", "text"),
+                    "element_id": meta.get("element_id"),
+                    "section_id": meta.get("section_id"),
+                    "section_title": meta.get("section_title"),
+                    "belongs_to": meta.get("belongs_to"),
+                    "interpretation": meta.get("interpretation"),
+                    "caption": meta.get("caption"),
                 })
         except Exception:
             logger.exception("hybrid keyword pool fetch failed; vector-only")
@@ -474,17 +757,32 @@ def retrieve_hybrid_chunks(
 # Cleanup
 # ---------------------------------------------------------------------------
 
-def list_chunk_file_ids() -> dict[str, int] | None:
-    """Map every ``file_id`` present in the vector index to its chunk count.
+def chunk_index_summary() -> dict[str, Any] | None:
+    """Chunk counts per file plus which files carry outdated chunks.
 
-    Metadata-only, paginated ``collection.get`` — the orphan-chunk sweep
-    (``scripts/prune_orphan_chunks.py``) uses it to find chunk file_ids
-    with no ``uploaded_files`` row. Returns ``None`` when the store is
-    unreachable (the caller must fail loudly, not report "0 orphans").
+    ``{"counts": {file_id: n}, "outdated": {file_id, ...}}`` — a file
+    is outdated when any of its chunks was made by an older chunker
+    (``chunker_version`` missing or below :data:`CHUNKER_VERSION`),
+    which is exactly the set a refresh-only reindex should touch.
+    Metadata-only, paginated ``collection.get``. Returns ``None``
+    when the store is unreachable (the caller must fail loudly, not
+    report "0 indexed").
+
+    P17-PERF: repeat calls serve the generation+count-guarded cache
+    above instead of re-scanning; a fresh process always scans.
     """
+    global _chunk_counts_cache  # noqa: PLW0603 — module singleton, _collection precedent
     try:
         collection = _get_collection()
+        cache_on = os.environ.get("SANGAM_KB_COUNTS_CACHE") != "0"
+        if cache_on and _chunk_counts_cache is not None:
+            generation, total, cached, cached_outdated = _chunk_counts_cache
+            if generation == _chunk_counts_generation \
+                    and collection.count() == total:
+                return {"counts": dict(cached),
+                        "outdated": set(cached_outdated)}
         counts: dict[str, int] = {}
+        outdated: set[str] = set()
         offset = 0
         page = 1000
         while True:
@@ -496,17 +794,34 @@ def list_chunk_file_ids() -> dict[str, int] | None:
                 fid = (meta or {}).get("file_id")
                 if fid:
                     counts[fid] = counts.get(fid, 0) + 1
+                    version = (meta or {}).get("chunker_version")
+                    if not isinstance(version, int) \
+                            or version < CHUNKER_VERSION:
+                        outdated.add(fid)
             if len(metas) < page:
                 break
             offset += len(metas)
-        return counts
+        if cache_on:
+            _chunk_counts_cache = (
+                _chunk_counts_generation, collection.count(),
+                dict(counts), frozenset(outdated))
+        return {"counts": counts, "outdated": outdated}
     except Exception:
-        logger.exception("list_chunk_file_ids failed")
+        logger.exception("chunk_index_summary failed")
         return None
+
+
+def list_chunk_file_ids() -> dict[str, int] | None:
+    """Map every ``file_id`` present in the vector index to its chunk
+    count (the orphan-chunk sweep's view; see
+    :func:`chunk_index_summary`). ``None`` when unreachable."""
+    summary = chunk_index_summary()
+    return None if summary is None else summary["counts"]
 
 
 def delete_document_chunks(file_id: str) -> bool:
     """Remove all chunks belonging to *file_id* from the vector index."""
+    _bump_chunk_counts_generation()  # P17-PERF: before mutating
     try:
         _get_collection().delete(where={"file_id": file_id})
         logger.info("Deleted chunks for file %s", file_id)
@@ -519,6 +834,7 @@ def delete_document_chunks(file_id: str) -> bool:
 def reset_vector_index() -> None:
     """Drop and recreate the collection (useful in tests)."""
     global _collection
+    _reset_chunk_counts_cache_for_testing()  # P17-PERF
     # OPT-3: lazy import via _lazy (see the module header note).
     chromadb = _lazy("chromadb")
 
@@ -541,6 +857,7 @@ def close_client() -> None:
     global _client, _collection
     _client = None
     _collection = None
+    _reset_chunk_counts_cache_for_testing()  # P17-PERF
     # chromadb caches its underlying System per (path, settings) for the
     # lifetime of the process.  Leaving that entry alive keeps an open
     # SQLite handle: on Windows the tmpdir cleanup then silently fails
@@ -553,3 +870,266 @@ def close_client() -> None:
         SharedSystemClient.clear_system_cache()
     except Exception:
         logger.debug("could not clear chromadb system cache", exc_info=True)
+
+
+# ---------------------------------------------------------------------------
+# Corrective retrieval + typed refusal (Phase F P3-75, #37 A1/A2)
+# ---------------------------------------------------------------------------
+
+def grade_chunks(query: str, chunks: list[dict[str, Any]],
+                 threshold: float = 0.35) -> tuple[str, float]:
+    """Same rule as the knowledge route's grader (knowledge_routes
+    grade_results: score threshold + query-term coverage floor),
+    implemented here over hybrid_retrieval to avoid a route import."""
+    from .hybrid_retrieval import GRADE_MIN_COVERAGE, query_term_coverage
+
+    if not chunks:
+        return "weak", 0.0
+    top_chunk = max(chunks, key=lambda c: float(c.get("score") or 0.0))
+    top = float(top_chunk.get("score") or 0.0)
+    if top < threshold:
+        return "weak", top
+    text = top_chunk.get("text") or (
+        top_chunk.get("citation") or {}).get("excerpt") or ""
+    if query_term_coverage(query, text) <= GRADE_MIN_COVERAGE:
+        return "weak", top
+    return "strong", top
+
+
+def retrieve_corrective_chunks(
+        query: str, file_ids: list[str], top_k: int = TOP_K,
+        explicit_file_ids: Any = None) -> dict[str, Any]:
+    """Hybrid retrieval that grades itself and retries once with a
+    rewritten (content-terms) query when weak. Returns
+    {chunks, grade, top_score, retried, answered, explicit}. `answered`
+    is the typed-refusal gate: False when evidence is still weak after
+    the retry — the caller must refuse/insufficient-evidence rather
+    than ground an answer in weak chunks. Falls back to vector-only
+    chunks (graded by coverage) if hybrid retrieval returns nothing.
+
+    P4-G5: `explicit_file_ids` are files the user attached or picked
+    for this question — explicit selection is intent, so their chunks
+    are never withheld by the grade (a generic "what do the documents
+    say?" over a picked file grades weak on term coverage yet must
+    still ground the answer). The grade itself is reported honestly
+    and still drives the rewrite retry; when the grade is weak only
+    the explicit chunks are returned and ambient chunks (sources the
+    system chose) stay withheld behind the refusal. With no explicit
+    ids the behaviour is exactly the pre-P4-G5 ambient gate."""
+    from .hybrid_retrieval import tokenize
+
+    explicit = {str(fid) for fid in (explicit_file_ids or []) if fid}
+
+    def is_explicit(chunk: dict[str, Any]) -> bool:
+        return str(chunk.get("file_id") or "") in explicit
+
+    def rewrite_query(q: str) -> str:
+        terms = tokenize(q)
+        return " ".join(terms) if terms else q
+
+    def settle(chunks: list[dict[str, Any]], grade: str, top: float,
+               retried: bool) -> dict[str, Any]:
+        if grade == "strong":
+            return {"chunks": chunks, "grade": grade, "top_score": top,
+                    "retried": retried, "answered": True,
+                    "explicit": any(is_explicit(c) for c in chunks)}
+        picked = [c for c in chunks if is_explicit(c)]
+        if picked:
+            # Weak grade, but the user picked these files: ground on
+            # them; ambient chunks in the same pool stay withheld.
+            return {"chunks": picked, "grade": grade, "top_score": top,
+                    "retried": retried, "answered": True,
+                    "explicit": True}
+        return {"chunks": chunks, "grade": grade, "top_score": top,
+                "retried": retried, "answered": False,
+                "explicit": False}
+
+    chunks = retrieve_hybrid_chunks(query, file_ids, top_k=top_k)
+    retried = False
+    if chunks:
+        grade, top = grade_chunks(query, chunks)
+        if grade == "weak":
+            rewritten = rewrite_query(query)
+            if rewritten and rewritten != query:
+                retry = retrieve_hybrid_chunks(rewritten, file_ids,
+                                               top_k=top_k)
+                retried = True
+                if retry:
+                    retry_grade, retry_top = grade_chunks(query, retry)
+                    # A still-weak retry must not trade the user's
+                    # picked chunks for ambient ones with a higher
+                    # score: only adopt it when it grades strong, or
+                    # when it keeps the explicit chunks (or there
+                    # were none to keep).
+                    keeps_picked = (
+                        any(is_explicit(c) for c in retry)
+                        or not any(is_explicit(c) for c in chunks))
+                    if retry_grade == "strong" or (
+                            retry_top > top and keeps_picked):
+                        chunks, grade, top = retry, retry_grade, retry_top
+        return settle(chunks, grade, top, retried)
+    # Hybrid empty (index/keyword failure): vector-only fallback, still
+    # graded — coverage floor decides answered, score is distance-based
+    # so it is not compared against the hybrid threshold.
+    vector = retrieve_relevant_chunks(query, file_ids, top_k=top_k)
+    if not vector:
+        return {"chunks": [], "grade": "weak", "top_score": 0.0,
+                "retried": False, "answered": False, "explicit": False}
+    from .hybrid_retrieval import GRADE_MIN_COVERAGE, query_term_coverage
+
+    best = max(query_term_coverage(query, c.get("text") or "")
+               for c in vector)
+    strong = best > GRADE_MIN_COVERAGE
+    return settle(vector, "strong" if strong else "weak",
+                  round(best, 3), False)
+
+
+def validate_citations(citations: list[dict[str, Any]],
+                       chunks: list[dict[str, Any]]) -> dict[str, Any]:
+    """Exact-quote citation check: every citation's quote must appear
+    verbatim in a retrieved chunk (optionally the named file/chunk).
+    Any invalid or missing citation makes the answer a refusal."""
+    if not citations:
+        return {"valid": False, "answered": False,
+                "reason": "no citations — an uncited answer is a refusal"}
+    checked = []
+    for cit in citations:
+        quote = str(cit.get("quote") or "").strip()
+        pool = chunks
+        if cit.get("file_id"):
+            pool = [c for c in chunks
+                    if str(c.get("file_id") or "") == str(cit["file_id"])]
+        ok = bool(quote) and any(quote in (c.get("text") or "")
+                                 for c in pool)
+        checked.append({**cit, "exact": ok})
+    valid = all(c["exact"] for c in checked)
+    return {"valid": valid, "answered": valid, "citations": checked,
+            "reason": "" if valid else
+            "a citation quote does not match the retrieved evidence verbatim"}
+
+
+def get_indexed_chunk(
+    file_id: str,
+    chunk_index: int | None = None,
+    element_id: str | None = None,
+) -> dict[str, Any] | None:
+    """P4-G1 (G-08, D-P4G1-5): the exact indexed chunk a citation
+    points at, with its neighbouring text chunks for context.
+
+    Text chunks are addressed by their ingest id ``{file_id}_{i}``;
+    element chunks (P3-25) by ``element_id`` metadata. Returns
+    ``{text, chunk_index, before, after}`` or ``None`` when the index
+    has no such chunk (never a guessed passage)."""
+    if not file_id or (chunk_index is None and not element_id):
+        return None
+    try:
+        collection = _get_collection()
+        if element_id:
+            found = collection.get(
+                where={"$and": [{"file_id": file_id},
+                                {"element_id": element_id}]},
+                include=["documents", "metadatas"],
+            ) or {}
+            docs = found.get("documents") or []
+            metas = found.get("metadatas") or []
+            if not docs or not docs[0]:
+                return None
+            meta = metas[0] if metas else {}
+            return {"text": docs[0],
+                    "chunk_index": meta.get("chunk_index"),
+                    "before": "", "after": ""}
+        ids = [f"{file_id}_{chunk_index}"]
+        if chunk_index > 0:
+            ids.append(f"{file_id}_{chunk_index - 1}")
+        ids.append(f"{file_id}_{chunk_index + 1}")
+        found = collection.get(ids=ids, include=["documents"]) or {}
+        by_id = dict(zip(found.get("ids") or [],
+                         found.get("documents") or [], strict=False))
+        text = by_id.get(f"{file_id}_{chunk_index}")
+        if not text:
+            return None
+        return {
+            "text": text,
+            "chunk_index": chunk_index,
+            "before": by_id.get(f"{file_id}_{chunk_index - 1}", "") or "",
+            "after": by_id.get(f"{file_id}_{chunk_index + 1}", "") or "",
+        }
+    except Exception:
+        logger.exception(
+            "get_indexed_chunk failed (file_id=%r, chunk_index=%r)",
+            file_id, chunk_index)
+        return None
+
+
+def retrieve_keyword_chunks(
+    query: str,
+    file_ids: list[str],
+    top_k: int = TOP_K,
+) -> list[dict[str, Any]]:
+    """Keyword-only (BM25) retrieval — the C09 query-mode leg.
+
+    No embedding is computed: exact-term evidence only, ranked by
+    BM25 over the term-matching pool, citations quote-backed like
+    the hybrid path. Empty on any failure (never raises).
+    """
+    if not query or not file_ids or top_k <= 0:
+        return []
+    try:
+        from .hybrid_retrieval import (
+            bm25_scores,
+            keyword_where_document,
+            make_citation,
+        )
+
+        collection = _get_collection()
+        clause = keyword_where_document(query)
+        pool: dict[str, Any] = {}
+        if clause is not None:
+            try:
+                pool = collection.get(
+                    where={"file_id": {"$in": file_ids}},
+                    where_document=clause, limit=KEYWORD_POOL_LIMIT,
+                    include=["documents", "metadatas"]) or {}
+            except Exception:
+                pool = {}
+        if not (pool.get("ids") or []):
+            pool = collection.get(
+                where={"file_id": {"$in": file_ids}},
+                limit=KEYWORD_POOL_LIMIT,
+                include=["documents", "metadatas"]) or {}
+        docs = pool.get("documents") or []
+        metas = pool.get("metadatas") or []
+        candidates: list[dict[str, Any]] = []
+        for i, doc in enumerate(docs):
+            if not doc:
+                continue
+            meta = metas[i] if i < len(metas) else {}
+            candidates.append({
+                "id": _candidate_id(meta, i), "text": doc,
+                "filename": meta.get("filename", ""),
+                "file_id": meta.get("file_id", ""),
+                "chunk_index": meta.get("chunk_index"),
+                "element_kind": meta.get("element_kind", "text"),
+                "element_id": meta.get("element_id"),
+                "section_title": meta.get("section_title"),
+                "char_start": meta.get("char_start", -1),
+                "char_end": meta.get("char_end", -1),
+                "source": "keyword",
+            })
+        if not candidates:
+            return []
+        scores = bm25_scores(query, [c["text"] for c in candidates])
+        top = max(scores) if scores else 0.0
+        ranked = sorted(
+            (dict(c, keyword_score=s,
+                  score=round(s / top, 4) if top > 0 else 0.0)
+             for c, s in zip(candidates, scores, strict=True) if s > 0),
+            key=lambda c: c["keyword_score"], reverse=True)[:top_k]
+        for cand in ranked:
+            cand["citation"] = make_citation(cand, query=query)
+        return ranked
+    except Exception:
+        logger.exception(
+            "retrieve_keyword_chunks failed (query=%r, file_ids=%r)",
+            query, file_ids)
+        return []

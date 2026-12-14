@@ -24,3 +24,8 @@ Write the document you wish you had received.
   review happened unless it did. Mark guesses as guesses.
 - Keep it compact: a handoff longer than the work it describes has
   failed. Aim for one screen of text.
+- Always emit every section (Goal, Decisions, Done, Pending, Glossary
+  terms, Next step) — a handoff that omits Pending is malformed, and a
+  fresh run resumes from the parsed sections, not from the thread.
+  Carry the project's glossary terms into the handoff so the resuming
+  run uses the same words (D-P54-2).

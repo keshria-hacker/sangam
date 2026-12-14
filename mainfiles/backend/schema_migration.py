@@ -39,7 +39,8 @@ SETTINGS_VERSION_KEY = "settingsVersion"
 # key -> {"type", "default", "options" (select/multiselect), "min"/"max" (number)}
 # Mirrors SETTINGS_SCHEMA in mainfiles/frontend/js/shared/settings_schema.js.
 SETTINGS_TABLE: dict[str, dict] = {
-    "language": {"type": "select", "default": "en", "options": ["en", "hi"]},
+    "language": {"type": "select", "default": "en", "options": ['en', 'hi', 'bn', 'ta', 'te', 'mr', 'gu', 'kn', 'ml', 'pa', 'or', 'as', 'ur', 'sa', 'ne', 'sd', 'kok', 'mai', 'doi', 'sat', 'ks', 'mni', 'brx', 'ar', 'es']},
+    "replyLanguage": {"type": "select", "default": "auto", "options": ['auto', 'follow', 'en', 'hi', 'bn', 'ta', 'te', 'mr', 'gu', 'kn', 'ml', 'pa', 'or', 'as', 'ur', 'sa', 'ne', 'sd', 'kok', 'mai', 'doi', 'sat', 'ks', 'mni', 'brx', 'ar', 'es']},
     # SG-0175 (D-EXT-5/D-EXT-7): JSON-string settings whose *content* is
     # validated too (see validate_custom_shortcuts /
     # validate_custom_theme_tokens below, mirroring the frontend modules
@@ -51,10 +52,14 @@ SETTINGS_TABLE: dict[str, dict] = {
     # content validated by validate_saved_themes below, mirroring
     # shared/saved_themes.js. The drift test pins the two sides.
     "savedThemes": {"type": "string", "default": '{"version":1,"themes":[]}'},
-    "theme": {"type": "select", "default": "dark",
-              "options": ["dark", "light", "system", "contrast"]},
+    # P3-46: saved per-surface tweak values, same JSON-string pattern —
+    # content validated by validate_surface_tweaks below, mirroring
+    # shared/tweaks.js. The drift test pins the two sides.
+    "surfaceTweaks": {"type": "string", "default": "{}"},
+    "theme": {"type": "select", "default": "light",
+              "options": ["light", "dark", "system", "contrast", "oled"]},  # P9 paper-first, mirrors settings_schema.js
     "density": {"type": "select", "default": "comfortable",
-                "options": ["comfortable", "compact"]},
+                "options": ["comfortable", "compact", "roomy"]},
     "accentColor": {"type": "select", "default": "amber",
                     "options": ["amber", "blue", "teal"]},
     "fontFamily": {"type": "select", "default": "default",
@@ -72,19 +77,41 @@ SETTINGS_TABLE: dict[str, dict] = {
                          "options": ["auto", "512", "1024", "2048", "4096", "8192"]},
     "routingRules": {"type": "string", "default": "[]"},
     "modelCombos": {"type": "string", "default": "[]"},
+    "modelAliases": {"type": "string", "default": "{}"},
+    # P7-4: gateway model aliases (JSON object string, edited in
+    # Settings → Security → Your Sangam key, not as raw JSON).
+    "gatewayAliases": {"type": "string", "default": "{}"},
     "routingCostCapUsd": {"type": "number", "default": 0, "min": 0, "max": 100},
+    # P7-7 context efficiency: compression + exact response cache are
+    # opt-in (off); prompt-cache affinity + context relay default on
+    # (neither changes reply semantics).
+    "contextCompression": {"type": "boolean", "default": False},
+    "responseCache": {"type": "boolean", "default": False},
+    "responseCacheTtlMinutes": {"type": "number", "default": 60, "min": 1, "max": 10080},
+    "promptCacheAffinity": {"type": "boolean", "default": True},
+    "contextRelay": {"type": "boolean", "default": True},
     "showThinking": {"type": "select", "default": "collapse",
                      "options": ["expand", "collapse", "hide"]},
     "agentMaxSteps": {"type": "number", "default": 8, "min": 1, "max": 15},
     "requireApproval": {"type": "multiselect", "default": ["write_file", "run_bash"],
                         "options": ["write_file", "run_bash", "read_file", "mcp_write"]},
+    # P3-68: typed-decision confidence threshold (default 0.90, 0.50–0.99).
+    "decisionConfidenceThreshold": {"type": "number", "default": 0.9,
+                                    "min": 0.5, "max": 0.99},
     "notifyOnDone": {"type": "boolean", "default": True},
     "memoryAutoExtract": {"type": "boolean", "default": True},
+    "memoryReviewBeforeUse": {"type": "boolean", "default": False},
     "webSearchEnabled": {"type": "boolean", "default": True},
     "webSearchMaxResults": {"type": "number", "default": 5, "min": 1, "max": 10},
+    # P3-27: pixel RAG — read thin pages as screenshot tiles (off by default).
+    "pixelRagEnabled": {"type": "boolean", "default": False},
     "voiceAutoSpeak": {"type": "boolean", "default": False},
     "voiceId": {"type": "string", "default": ""},
     "voiceSpeed": {"type": "number", "default": 1.0, "min": 0.5, "max": 2.0},
+    # P3-9: local speech engine base URL (VoiceStudio local-API shape).
+    "voiceEngineBaseUrl": {"type": "string", "default": ""},
+    # P7-15: user-run graph server base URL (local hosts only).
+    "graphServerBaseUrl": {"type": "string", "default": ""},
     "outputStyle": {"type": "select", "default": "normal",
                     "options": ["normal", "concise", "verbose", "formal",
                                 "teacher", "adhd", "no-slop"]},
@@ -96,8 +123,98 @@ SETTINGS_TABLE: dict[str, dict] = {
                   "options": ["beginner", "general", "expert"]},
     "newChatUsesSavedMemory": {"type": "boolean", "default": True},
     "analyticsOptIn": {"type": "boolean", "default": False},
+    # P16-LEFTOVERS: files/email fast-search (FTS) Settings toggles;
+    # env SANGAM_FILES_FTS / SANGAM_EMAIL_FTS wins when set.
+    "filesFastSearch": {"type": "boolean", "default": False},
+    "emailFastSearch": {"type": "boolean", "default": False},
+    # P7-11b preferences completeness (64 keys, mirrors settings_schema.js).
+    "uiScale": {"type": "number", "default": 1, "min": 0.9, "max": 1.5},
+    "customFontFamily": {"type": "string", "default": ""},
+    "monoFontFamily": {"type": "string", "default": ""},
+    "chatBackground": {"type": "select", "default": "scene-lotus-dawn", "options": ["none", "scene-lotus-dawn", "scene-diya", "scene-peacock-feather", "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan", "scene-marigold-bells", "scene-yamuna-flute", "scene-tulsi-sandhya", "god-hanuman", "god-kali", "god-saraswati", "god-shri-ram", "god-vishnu", "god-shiv", "god-ganesh", "god-durga", "god-lakshmi", "gradient", "dots", "grid", "image"]},
+    "chatBackgroundImage": {"type": "string", "default": ""},
+    "chatBackgroundOpacity": {"type": "number", "default": 0.35, "min": 0, "max": 1},
+    "chatBackgroundBlur": {"type": "number", "default": 0, "min": 0, "max": 24},
+    "announcementBanner": {"type": "string", "default": ""},
+    "announcementBannerType": {"type": "select", "default": "info", "options": ["info", "success", "warning"]},
+    "accessibilityMode": {"type": "boolean", "default": False},
+    "hapticFeedback": {"type": "boolean", "default": False},
+    "copyFormattedText": {"type": "boolean", "default": False},
+    "whatsNewOnLogin": {"type": "boolean", "default": True},
+    "updateToasts": {"type": "boolean", "default": True},
+    "displayName": {"type": "string", "default": ""},
+    "profileBio": {"type": "string", "default": ""},
+    "profileAvatar": {"type": "string", "default": ""},
+    "accountSystemPrompt": {"type": "string", "default": ""},
+    "defaultModel": {"type": "string", "default": ""},
+    "pinnedModels": {"type": "string", "default": "[]"},
+    "landingMode": {"type": "select", "default": "overview", "options": ["overview", "chat", "search"]},
+    "chatBubble": {"type": "boolean", "default": False},
+    "assistantBubble": {"type": "boolean", "default": True},
+    "widescreenMode": {"type": "select", "default": "default", "options": ["narrow", "default", "wide", "full"]},
+    "fadeStreamingText": {"type": "boolean", "default": False},
+    "chatHoverPreviews": {"type": "boolean", "default": True},
+    "collapseCodeBlocks": {"type": "boolean", "default": False},
+    "autoCopyResponse": {"type": "boolean", "default": False},
+    "displayChatTitleInTab": {"type": "boolean", "default": True},
+    "displayUsername": {"type": "boolean", "default": False},
+    "renderUserMarkdown": {"type": "boolean", "default": False},
+    "renderAssistantMarkdown": {"type": "boolean", "default": True},
+    "autoScrollResponses": {"type": "boolean", "default": True},
+    "keepFollowUpPrompts": {"type": "boolean", "default": False},
+    "insertFollowUpToInput": {"type": "boolean", "default": False},
+    "temporaryChatByDefault": {"type": "boolean", "default": False},
+    "chatDirection": {"type": "select", "default": "auto", "options": ["auto", "ltr", "rtl"]},
+    "titleAutoGeneration": {"type": "boolean", "default": True},
+    "tagsAutoGeneration": {"type": "boolean", "default": True},
+    "followUpAutoGeneration": {"type": "boolean", "default": True},
+    "promptAutocomplete": {"type": "boolean", "default": False},
+    "systemModel": {"type": "string", "default": ""},
+    "titleTagsPrompt": {"type": "string", "default": ""},
+    "pasteLargeTextAsFile": {"type": "boolean", "default": True},
+    "pasteLargeTextThreshold": {"type": "number", "default": 8000, "min": 1000, "max": 100000},
+    "floatingQuickActions": {"type": "boolean", "default": True},
+    "customQuickActions": {"type": "string", "default": "[]"},
+    "defaultUploadMode": {"type": "select", "default": "relevant", "options": ["relevant", "full"]},
+    "imageCompression": {"type": "boolean", "default": False},
+    "imageMaxWidth": {"type": "number", "default": 1600, "min": 320, "max": 4096},
+    "defaultTopP": {"type": "number", "default": 1, "min": 0, "max": 1},
+    "defaultFrequencyPenalty": {"type": "number", "default": 0, "min": -2, "max": 2},
+    "retrievalTopK": {"type": "number", "default": 5, "min": 1, "max": 50},
+    "retrievalRerankerTopK": {"type": "number", "default": 3, "min": 1, "max": 50},
+    "retrievalRelevanceThreshold": {"type": "number", "default": 0, "min": 0, "max": 1},
+    "retrievalBm25Weight": {"type": "number", "default": 0.5, "min": 0, "max": 1},
+    "retrievalFullTextThreshold": {"type": "number", "default": 2000, "min": 0, "max": 100000},
+    "retrievalHybrid": {"type": "boolean", "default": True},
+    "ragTemplate": {"type": "string", "default": ""},
+    "chunkSize": {"type": "number", "default": 1200, "min": 200, "max": 8000},
+    "chunkOverlap": {"type": "number", "default": 200, "min": 0, "max": 2000},
+    "chunkMode": {"type": "select", "default": "paragraph", "options": ["paragraph", "sentence", "heading", "separator"]},
+    "chunkSeparator": {"type": "string", "default": ""},
+    "showInputSelections": {"type": "boolean", "default": True},
+    "voiceAutoSend": {"type": "boolean", "default": False},
+    "notificationSound": {"type": "boolean", "default": False},
+    # P8-PREF-1 personalization (mirrors settings_schema.js).
+    "userVariables": {"type": "string", "default": "{}"},
+    "labelOverrides": {"type": "string", "default": "{}"},
+    "folderDefaults": {"type": "string", "default": "{}"},
+    "customCss": {"type": "string", "default": ""},
+    "customCssEnabled": {"type": "boolean", "default": False},
+    # P9-WELCOME: welcome greeting/artwork/shloka on/off (mirrors settings_schema.js).
+    "welcomeGreeting": {"type": "boolean", "default": True},
+    "welcomeArt": {"type": "select", "default": "chalk", "options": ["chalk", "oil", "motif"]},
+    "followUpPrompt": {"type": "string", "default": ""},
+    "autocompletePrompt": {"type": "string", "default": ""},
+    "webSearchProvider": {"type": "select", "default": "auto", "options": ["auto", "duckduckgo", "tavily", "brave", "searxng"]},
+    "browserVoiceInput": {"type": "boolean", "default": False},
+    "browserVoiceOutput": {"type": "boolean", "default": False},
+    "geolocationEnabled": {"type": "boolean", "default": False},
+    "homeLocation": {"type": "string", "default": ""},
+    "defaultImageModel": {"type": "string", "default": ""},
     "LAN_ENABLED": {"type": "boolean", "default": False},
     "LAN_ALLOW_HTTP": {"type": "boolean", "default": False},
+    # P7-2b: enforced by LanGateMiddleware (plain-HTTP LAN rejected).
+    "LAN_REQUIRE_TLS": {"type": "boolean", "default": False},
 }
 
 
@@ -116,6 +233,13 @@ _SHORTCUT_ACTION_IDS = frozenset({
     "new-chat", "open-palette", "search-content", "open-settings",
     "switch-model", "copy-last", "regenerate", "toggle-theme",
     "toggle-web-search", "shortcuts-help", "focus-composer",
+    "toggle-format-bar", "edit-last-prompt", "export-chat", "side-chat",
+    # P8-AGENT-2 breadth (35 actions; mirrors shared/shortcuts.js).
+    "tab-1", "tab-2", "tab-3", "tab-4", "tab-5", "next-tab", "prev-tab",
+    "close-tab", "open-agents", "open-skills", "open-library",
+    "open-knowledge", "open-code", "open-home", "focus-search",
+    "stop-generation", "attach-file", "voice-input", "scroll-top",
+    "scroll-bottom",
 })
 _SHORTCUT_MODIFIERS = ("ctrl", "alt", "shift")  # canonical order; meta is an alias for ctrl
 _RESERVED_BINDINGS = frozenset({
@@ -359,6 +483,71 @@ def validate_saved_themes(value) -> bool:
     return all(_is_valid_saved_theme(t, seen_names, seen_ids) for t in themes)
 
 
+# P3-46: per-surface tweak bounds — mirrors the manifests in
+# mainfiles/frontend/js/shared/tweaks.js (DIAGRAM_TWEAKS_MANIFEST /
+# ARTIFACT_TWEAKS_MANIFEST). The drift test
+# tests/test_p346_tweaks.py::test_surface_tweak_bounds_match_js_manifest
+# pins the two sides key-for-key (ids, ranges, select options,
+# defaults). Step grids are a frontend concern (the panel snaps on
+# input; the renderer clamps on load) and are not pinned here.
+SURFACE_TWEAK_BOUNDS: dict[str, dict[str, dict]] = {
+    "diagram": {
+        "nodeSpacing": {"type": "range", "min": 0.5, "max": 2, "default": 1},
+        "edgeCurvature": {"type": "range", "min": 0, "max": 1, "default": 1},
+        "labelSize": {"type": "range", "min": 0.8, "max": 1.5, "default": 1},
+        "themeAccent": {"type": "select",
+                        "options": ["default", "amber", "blue", "teal"],
+                        "default": "default"},
+    },
+    "artifact": {
+        "fontScale": {"type": "range", "min": 0.8, "max": 1.5, "default": 1},
+        "lineWidth": {"type": "range", "min": 480, "max": 1200, "default": 1200},
+        "contrast": {"type": "range", "min": 0.8, "max": 1.3, "default": 1},
+    },
+}
+
+
+def _is_valid_surface_tweak_map(surface, tweaks) -> bool:
+    """True when one surface's ``{tweakId: value}`` map is valid."""
+    if not isinstance(tweaks, dict):
+        return False
+    bounds = SURFACE_TWEAK_BOUNDS[surface]
+    if set(tweaks) - set(bounds):
+        return False
+    for tweak_id, tweak_value in tweaks.items():
+        spec = bounds[tweak_id]
+        if spec["type"] == "range":
+            if (not _is_number(tweak_value)
+                    or not spec["min"] <= tweak_value <= spec["max"]):
+                return False
+        elif spec["type"] == "select":
+            if tweak_value not in spec["options"]:
+                return False
+        else:
+            return False
+    return True
+
+
+def validate_surface_tweaks(value) -> bool:
+    """True when ``value`` is a valid surfaceTweaks JSON string.
+
+    Shape ``{"diagram": {tweakId: value, ...}, "artifact": {...}}`` —
+    surfaces and tweak ids must be known, range values must be numbers
+    inside their declared [min, max], select values must be known
+    options. Mirrors shared/tweaks.js::normalizeTweakValues, except the
+    server rejects out-of-range values with 422 instead of clamping:
+    the panel and the renderers clamp on their side, so a stored value
+    that still arrives out-of-range came from a direct API write and is
+    refused rather than silently rewritten.
+    """
+    parsed = _parse_json_object(value)
+    if parsed is None:
+        return False
+    if set(parsed) - set(SURFACE_TWEAK_BOUNDS):
+        return False
+    return all(_is_valid_surface_tweak_map(surface, tweaks) for surface, tweaks in parsed.items())
+
+
 def validate_setting_value(key: str, value) -> bool:
     """True when ``value`` is valid for the schema entry ``key``.
 
@@ -371,14 +560,17 @@ def validate_setting_value(key: str, value) -> bool:
     entry = SETTINGS_TABLE.get(key)
     if entry is None:
         return False
-    # SG-0175 + FIN-2: the JSON-string settings validate their parsed content,
-    # not just the string type — an invalid map is a 422, never stored.
-    if key == "customShortcuts":
-        return validate_custom_shortcuts(value)
-    if key == "customThemeTokens":
-        return validate_custom_theme_tokens(value)
-    if key == "savedThemes":
-        return validate_saved_themes(value)
+    # SG-0175 + FIN-2 + P3-46: the JSON-string settings validate their
+    # parsed content, not just the string type — an invalid map is a 422,
+    # never stored.
+    json_validators = {
+        "customShortcuts": validate_custom_shortcuts,
+        "customThemeTokens": validate_custom_theme_tokens,
+        "savedThemes": validate_saved_themes,
+        "surfaceTweaks": validate_surface_tweaks,
+    }
+    if key in json_validators:
+        return json_validators[key](value)
     kind = entry["type"]
     if kind == "boolean":
         return isinstance(value, bool)
@@ -392,6 +584,19 @@ def validate_setting_value(key: str, value) -> bool:
         return (isinstance(value, list)
                 and all(item in entry["options"] for item in value))
     return False
+
+
+#: Keys owned by backend surfaces, stored in the same blob but not in
+#: the frontend settings schema (P9-STRESS). Migration/PUT must carry
+#: them through verbatim — dropping them silently wiped the user's
+#: wordlist, message actions/filters and teaching profile on the
+#: first settings load/save after they were stored.
+INTERNAL_SETTINGS_KEYS = frozenset({
+    "userWordlist",       # writing dictionary (conn2_routes)
+    "messageActions",     # declarative extensions
+    "inletFilters",       # declarative extensions
+    "teaching_profile",   # learn/teaching_profile
+})
 
 
 def validate_settings(raw: dict) -> list[str]:
@@ -439,7 +644,10 @@ def migrate_settings(raw: dict) -> tuple[dict, dict]:
             continue
         entry = SETTINGS_TABLE.get(key)
         if entry is None:
-            dropped.append(key)
+            if key in INTERNAL_SETTINGS_KEYS:
+                migrated[key] = value  # backend-owned; carry verbatim
+            else:
+                dropped.append(key)
             continue
         if entry["type"] == "multiselect" and isinstance(value, list):
             kept = [item for item in value if item in entry["options"]]

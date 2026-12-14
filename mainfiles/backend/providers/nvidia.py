@@ -5,10 +5,17 @@ import json
 from typing import Any
 
 import httpx
+from ..http_client import async_client
 
 from ..config import settings
 from ..response_events import normalize_finish_reason, normalize_usage
-from .base import BaseProvider, ModelInfo, ProviderStreamChunk
+from .base import (
+    SSE_FRAME_MAX_BYTES,
+    BaseProvider,
+    ModelInfo,
+    ProviderStreamChunk,
+    iter_bounded_lines,
+)
 from .inaccessible import track_inaccessible
 from .resilience import (
     CATALOG_FETCH_TIMEOUT_SECONDS,
@@ -52,7 +59,7 @@ class NVIDIAProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 # Use the same base URL as streaming so a local-NIM override in
                 # .env (NVIDIA_NIM_BASE_URL) is honored consistently instead of
@@ -138,11 +145,11 @@ class NVIDIAProvider(BaseProvider):
 
         try:
             async with (
-                httpx.AsyncClient(timeout=timeout) as client,
+                async_client(timeout=timeout) as client,
                 client.stream("POST", endpoint, json=payload, headers=headers) as response,
             ):
                 response.raise_for_status()
-                async for line in response.aiter_lines():
+                async for line in iter_bounded_lines(response, SSE_FRAME_MAX_BYTES):  # P14-STRESS bounded line
                         if not line:
                             continue
                         if line.startswith("data: "):
@@ -154,12 +161,26 @@ class NVIDIAProvider(BaseProvider):
                                 break
                             try:
                                 chunk = json.loads(data)
+                                if not isinstance(chunk, dict):
+                                    raise RuntimeError(
+                                        "NVIDIA NIM returned a malformed stream chunk")
                                 if chunk.get("error"):
                                     raise RuntimeError(str(chunk["error"]))
                                 choices = chunk.get("choices") or []
+                                if not isinstance(choices, list):
+                                    raise RuntimeError(
+                                        "NVIDIA NIM returned a malformed stream chunk")
                                 choice = choices[0] if choices else {}
+                                if not isinstance(choice, dict):
+                                    raise RuntimeError(
+                                        "NVIDIA NIM returned a malformed stream chunk")
                                 delta = choice.get("delta") or {}
+                                if not isinstance(delta, dict):
+                                    raise RuntimeError(
+                                        "NVIDIA NIM returned a malformed stream chunk")
                                 content = delta.get("content")
+                                if not isinstance(content, str):
+                                    content = None
                                 reasoning = delta.get("reasoning_content")
                                 reasoning = reasoning if isinstance(reasoning, str) else None
                                 raw_finish = choice.get("finish_reason")

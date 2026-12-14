@@ -11,12 +11,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ValidationError, create_model
-from tenacity import (
-    AsyncRetrying,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
 
 from .. import llm
 from ..database import AsyncSessionLocal
@@ -173,7 +167,7 @@ class SkillExecutor:
                 field = " -> ".join(str(loc) for loc in error["loc"])
                 msg = error["msg"]
                 errors.append(f"{field}: {msg}")
-            raise ValueError(f"Parameter validation failed: {'; '.join(errors)}")
+            raise ValueError(f"Parameter validation failed: {'; '.join(errors)}") from exc
 
     async def execute(
         self,
@@ -247,6 +241,28 @@ class SkillExecutor:
                 error=redact_secrets_and_pii(f"Parameter validation failed: {exc}"),
                 duration_ms=int((time.monotonic() - start_time) * 1000),
             )
+
+        # P3-71: executable assertions — the skill's declared
+        # preconditions are checked before dependencies or any model
+        # call; a failed assertion refuses the run with the failures
+        # named, so a learned procedure never runs on a broken setup.
+        if getattr(skill, "assertions", None):
+            from .assertions import check_assertions  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+            verdict = check_assertions(
+                skill.assertions, validated_params,
+                available_tools=available_tools)
+            if not verdict["ok"]:
+                reasons = "; ".join(
+                    f"{r['assertion']} ({r['reason']})"
+                    for r in verdict["results"] if not r["passed"])
+                return ExecutionResult(
+                    skill_id=skill_id,
+                    skill_name=skill.name,
+                    error=redact_secrets_and_pii(
+                        f"Skill assertion failed: {reasons}"),
+                    duration_ms=int((time.monotonic() - start_time) * 1000),
+                )
 
         # Build the prompt, resolving dependencies first
         try:
@@ -356,6 +372,15 @@ class SkillExecutor:
                 )
 
             messages = [{"role": "system", "content": prompt}]
+
+            # P4-G7: tenacity only serves this retry loop; importing it at
+            # module level taxed every cold start (~0.12 s).
+            from tenacity import (
+                AsyncRetrying,
+                retry_if_exception_type,
+                stop_after_attempt,
+                wait_exponential,
+            )
 
             # Use tenacity for automatic retries on transient errors
             async for attempt in AsyncRetrying(

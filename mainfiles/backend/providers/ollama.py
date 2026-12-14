@@ -9,17 +9,25 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+from ..http_client import async_client
 
 from ..config import settings
 from ..response_events import FinishReason, ModelCapabilities, UsageInfo, normalize_finish_reason
-from .base import NON_CHAT_MARKERS, BaseProvider, ModelInfo, ProviderStreamChunk
+from .base import (
+    NON_CHAT_MARKERS,
+    SSE_FRAME_MAX_BYTES,
+    BaseProvider,
+    ModelInfo,
+    ProviderStreamChunk,
+    iter_bounded_lines,
+)
 from .inaccessible import is_inaccessible
 from .resilience import provider_stream_connect_timeout, provider_stream_timeout
 
 # Global process tracking
 _ollama_process: subprocess.Popen | None = None
 _ollama_start_attempted = False
-OLLAMA_SAMPLING_PARAMETERS = ("top_p", "top_k", "repeat_penalty")
+OLLAMA_SAMPLING_PARAMETERS = ("top_p", "top_k", "repeat_penalty", "seed")  # P8-MISC-1 deterministic seed
 
 
 async def read_model_details(client: httpx.AsyncClient, base_url: str, model: str) -> dict:
@@ -98,7 +106,7 @@ async def read_ollama_chat_details(model_id: str) -> dict:
         return {}
     if not name:
         return {}
-    async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
+    async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
         return await read_model_details(client, settings.OLLAMA_BASE_URL.rstrip("/"), name)
 
 
@@ -179,7 +187,7 @@ class OllamaProvider(BaseProvider):
         # Connection timeout: 5s, Total timeout: 10s
         timeout = httpx.Timeout(10.0, connect=5.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with async_client(timeout=timeout) as client:
                 response = await client.get(
                     f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/tags",
                     headers={"Accept": "application/json"},
@@ -245,25 +253,38 @@ class OllamaProvider(BaseProvider):
         next_tool_index = 0
 
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with async_client(timeout=timeout) as client:
                 if reasoning_effort and reasoning_effort != "none":
                     details = kwargs.get("ollama_details")
                     if details is None:
-                        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as discovery:
+                        async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as discovery:
                             details = await read_model_details(discovery, base_url, model_name)
                     levels = thinking_options(details)
                     if reasoning_effort in levels:
                         payload["think"] = levels[reasoning_effort]
                 async with client.stream("POST", endpoint, json=payload) as response:
                     response.raise_for_status()
-                    async for line in response.aiter_lines():
+                    async for line in iter_bounded_lines(response, SSE_FRAME_MAX_BYTES):  # P14-STRESS bounded line
                         if not line:
                             continue
-                        chunk = json.loads(line)
+                        try:
+                            chunk = json.loads(line)
+                        except ValueError as exc:
+                            raise RuntimeError(
+                                "Ollama returned a malformed JSON stream chunk"
+                            ) from exc
+                        if not isinstance(chunk, dict):
+                            raise RuntimeError(
+                                "Ollama returned a malformed stream chunk")
                         if chunk.get("error"):
-                            raise RuntimeError(chunk["error"])
-                        message = chunk.get("message", {})
+                            raise RuntimeError(str(chunk["error"]))
+                        message = chunk.get("message") or {}
+                        if not isinstance(message, dict):
+                            raise RuntimeError(
+                                "Ollama returned a malformed stream chunk")
                         content = message.get("content", "")
+                        if not isinstance(content, str):
+                            content = ""
                         thinking = message.get("thinking")
                         if content:
                             yielded_content = True
@@ -276,7 +297,11 @@ class OllamaProvider(BaseProvider):
                         }
                         usage = {key: value for key, value in usage.items() if isinstance(value, int)}
                         # Check for tool calls in the message - normalize Ollama format to OpenAI format
-                        ollama_tool_calls = chunk.get("message", {}).get("tool_calls", [])
+                        ollama_tool_calls = message.get("tool_calls") or []
+                        if not isinstance(ollama_tool_calls, list):
+                            ollama_tool_calls = []
+                        ollama_tool_calls = [
+                            tc for tc in ollama_tool_calls if isinstance(tc, dict)]
                         tool_calls = None
                         if ollama_tool_calls:
                             yielded_content = True  # Tool calls count as content
@@ -286,7 +311,9 @@ class OllamaProvider(BaseProvider):
                             # OpenAI: {"id": "...", "type": "function", "function": {"name": "...", "arguments": "..."}}
                             tool_calls = []
                             for tc in ollama_tool_calls:
-                                func = tc.get("function", {})
+                                func = tc.get("function") or {}
+                                if not isinstance(func, dict):
+                                    func = {}
                                 index = func.get("index")
                                 if type(index) is not int or index < 0:
                                     index = next_tool_index

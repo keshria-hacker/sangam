@@ -6,10 +6,12 @@ format can evolve independently.
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 import json
 
+from .artifact_recipe import ArtifactRecipe
+from .research.depth_widgets import validate_domains
 from .response_events import ModelCapabilities
 
 
@@ -41,6 +43,12 @@ class MediaAttachment(BaseModel):
     requires_vision: bool = False
     vision_provider: str | None = Field(default=None, max_length=32)
     generated: bool = Field(default=False, exclude_if=lambda value: not value)
+    # P3-36: the generation recipe (prompt, model, seed, parameters,
+    # source run) when this attachment was produced by image
+    # generation; None for uploads and pre-batch media — "recipe
+    # unknown", never invented. Omitted from the payload when absent,
+    # so old attachments serialise exactly as before.
+    recipe: ArtifactRecipe | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ChatMessageIn(BaseModel):
@@ -102,6 +110,21 @@ class ChatStreamRequest(BaseModel):
     model: str = Field(min_length=1, description="Model ID (required)")
     messages: list[ChatMessageIn] = Field(min_length=1, max_length=200, description="1-200 messages per request")
     file_ids: list[str] = Field(default_factory=list, max_length=10, description="Max 10 files per request")
+    # P3-28 (#31 open-notebook, ADAPT): notebook source picker — scope
+    # this turn's RAG to a notebook, with per-source exclusions on top
+    # of the sources' own context_mode. See notebooks_routes.
+    # notebook_chat_file_filter for the resolution rules.
+    notebook_id: str | None = Field(default=None, max_length=32, description="Notebook whose sources scope this turn's RAG")
+    # P7-11: notes attached to this turn — full text injected as
+    # reference material (owner-scoped, capped server-side).
+    note_ids: list[str] = Field(default_factory=list, max_length=5, description="Max 5 attached notes per request")
+    excluded_source_ids: list[str] = Field(default_factory=list, max_length=50, description="Notebook source ids excluded from this turn's RAG")
+    # P4-G1 (G-08, D-P4G1-1): per-question watched-folder scope.
+    # None/absent = unscoped (today's behaviour); a list (possibly
+    # empty) = allow-list: ticked folders' files join the retrieval
+    # pool, files mirrored by the caller's unticked watched folders
+    # are dropped from it. See kb_sync.watched_scope_file_ids.
+    watched_folder_ids: list[str] | None = Field(default=None, max_length=50, description="Watched folder ids this turn may use; null = unscoped")
     project_source: ProjectSourceIn | None = None
     temperature: float | None = Field(default=0.7, ge=0.0, le=2.0, description="Null uses the provider default")
     max_tokens: int | None = Field(default=None, gt=0, le=128_000, description="Max tokens to generate (1-128k); null = provider default")
@@ -113,6 +136,14 @@ class ChatStreamRequest(BaseModel):
     resume_prefix: str = Field(default="", max_length=100_000)
     output_style: Literal["normal", "concise", "adhd", "no-slop", "verbose", "teacher", "formal"] = "normal"
     task_mode: Literal["chat", "analyze"] = "chat"
+    # P8-CONN-2 query vs conversation: "query" = strict grounding
+    # (answer only from retrieved/attached sources, cite, admit gaps);
+    # "conversation" (default) = ordinary chat.
+    answer_mode: Literal["conversation", "query"] = "conversation"
+    # P7-6 composer mode dial: biases auto/combo/alias resolution
+    # (fast -> latency, think/heavy -> reasoning capability, research
+    # -> citations/documents). Absent = no bias beyond the request.
+    routing_mode: Literal["chat", "fast", "think", "heavy", "analyze", "research"] | None = None
     reply_media: Literal["image", "audio"] | None = None
     audio_input: str | None = Field(
         default=None, min_length=1, max_length=MAX_CHAT_WAV_BASE64, repr=False,
@@ -124,9 +155,27 @@ class ChatStreamRequest(BaseModel):
         None, max_length=3,
     )
     web_search_max_results: int = Field(default=5, ge=1, le=10)
+    # P3-40: depth dial + domain scope for chat web search. A
+    # search_depth overrides web_search_max_results when given;
+    # search_domains limits results to the listed domains. Invalid
+    # domains are a 422 (validate_domains), never silently dropped.
+    search_depth: Literal["speed", "balanced", "deep"] | None = None
+    search_domains: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("search_domains")
+    @classmethod
+    def _validate_search_domains(cls, value: list[str]) -> list[str]:
+        try:
+            return validate_domains(value)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(str(exc)) from exc
     reasoning_effort: str | None = Field(default=None, description="Reasoning effort: low, medium, high, etc.")
     media_ids: list[str] = Field(default_factory=list, max_length=10, description="Media attachment IDs (image/audio)")
     require_image_input: bool = False
+    # P7-3: the user confirmed sending past a budget hard cap whose
+    # policy is "ask" (confirmation_required refusal). Ignored when
+    # the policy is "refuse" — a hard refusal cannot be overridden.
+    budget_confirmed: bool = Field(default=False, strict=True)
     sampling: SamplingOptions | None = None
 
     @model_validator(mode="after")
@@ -242,6 +291,11 @@ class ChatOut(BaseModel):
     archived_at: datetime | None = None
     group_name: str | None = None
     project_id: str | None = None
+    # P7-13 fork tree + compaction marker (additive).
+    parent_chat_id: str | None = None
+    forked_from_message_id: str | None = None
+    compacted_through_message_id: str | None = None
+    locked: bool = False  # P8-CHAT-2 read-only chat
     created_at: datetime
     updated_at: datetime
 
@@ -278,6 +332,53 @@ class ProviderStatus(BaseModel):
 
 class ProviderKeyIn(BaseModel):
     api_key: str = Field(min_length=1, max_length=500)
+    # P7-5 pool fields (optional; the legacy PUT ignores them beyond
+    # labelling the primary it replaces).
+    label: str = Field(default="", max_length=80)
+    priority: int = Field(default=0, ge=-100, le=100)
+
+
+class ProviderKeyPatchIn(BaseModel):
+    """P7-5: edit one pool key. ``api_key`` replaces its secret and
+    clears terminal/cooldown health (the operator fixed it);
+    ``reset_health`` re-enables a terminal/cooled/locked key without
+    changing the secret."""
+
+    label: str | None = Field(default=None, max_length=80)
+    priority: int | None = Field(default=None, ge=-100, le=100)
+    enabled: bool | None = None
+    api_key: str | None = Field(default=None, min_length=1, max_length=500)
+    reset_health: bool = False
+
+
+class ProviderModelLockoutOut(BaseModel):
+    id: str
+    provider_id: str
+    provider_key_id: str | None = None
+    model_id: str
+    reason: str
+    locked_until: str | None = None
+    seconds_remaining: float | None = None
+    manual_reenable_required: bool = True
+
+
+class ProviderKeyEntryOut(BaseModel):
+    """One pool key (P7-5). Masked only — never key material."""
+
+    id: str
+    provider_id: str
+    label: str = ""
+    masked_key: str
+    priority: int = 0
+    enabled: bool = True
+    state: str = "healthy"  # healthy | cooldown | terminal | disabled
+    terminal_reason: str | None = None
+    cooldown_until: str | None = None
+    cooldown_seconds_remaining: float | None = None
+    consecutive_failures: int = 0
+    last_error_category: str | None = None
+    last_used_at: str | None = None
+    model_lockouts: list[ProviderModelLockoutOut] = []
 
 
 class ProviderKeyOut(BaseModel):
@@ -289,6 +390,10 @@ class ProviderKeyOut(BaseModel):
     # provider and the caller owns no key for it. The legacy key is
     # never resolved and never masked — the UI shows "re-enter to use".
     legacy: bool = False
+    # P7-5: the caller's whole key pool for this provider, in
+    # selection order, with per-key health. Empty for env/legacy.
+    keys: list[ProviderKeyEntryOut] = []
+    key_count: int = 0
 
 
 class ModelInfo(BaseModel):
@@ -331,6 +436,10 @@ class RefreshModelsOut(BaseModel):
 class AuthCredentialsIn(BaseModel):
     username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
     password: str = Field(min_length=10, max_length=256)
+    # P7-2: authenticator (TOTP) or recovery code, required at login
+    # only when the account has two-factor authentication enabled.
+    # Ignored at registration.
+    totp_code: str | None = Field(default=None, max_length=32)
 
 
 class AuthStatusOut(BaseModel):

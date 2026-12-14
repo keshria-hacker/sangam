@@ -28,6 +28,23 @@ class ProviderRegistry:
         if provider_class:
             self._provider_classes[config.provider_id] = provider_class
 
+    def unregister(self, provider_id: str) -> None:
+        """Remove a provider configuration and class, if present.
+
+        P4-B1 (P1-1): the registry had ``register`` but no removal path,
+        so the test-only mock provider — registered once at init — could
+        never leave the process even after its env flags were unset
+        (P3-16 leak). Env-driven registrations must be reversible.
+        """
+        self._providers.pop(provider_id, None)
+        self._provider_classes.pop(provider_id, None)
+
+    def reset(self) -> None:
+        """Clear every registration (test re-init; statics re-register
+        on the next ``init_provider_registry()`` call)."""
+        self._providers.clear()
+        self._provider_classes.clear()
+
     def get_config(self, provider_id: str) -> ProviderConfig | None:
         """Get provider configuration by ID."""
         cfg = self._providers.get(provider_id)
@@ -35,6 +52,22 @@ class ProviderRegistry:
             return None
         # Smart gateway uses a user-configured endpoint (local gateway or cloud),
         # not the hardcoded default. Return a copy with the live endpoint.
+        if provider_id == "azure":
+            # P8-EXT-1: endpoint/api-version are operator settings;
+            # deployments are discovered from the resource itself.
+            try:
+                from ..config import settings
+                import dataclasses
+                endpoint = (settings.AZURE_OPENAI_ENDPOINT or "").rstrip("/")
+                if endpoint:
+                    version = settings.AZURE_OPENAI_API_VERSION
+                    cfg = dataclasses.replace(
+                        cfg, api_base=endpoint,
+                        model_endpoint=(f"{endpoint}/openai/deployments"
+                                        f"?api-version={version}"))
+            except Exception:
+                pass
+            return cfg
         if provider_id == "gateway":
             try:
                 from ..gateway_config import get_endpoint
@@ -197,6 +230,21 @@ _STATIC_PROVIDER_CONFIGS: list[ProviderConfig] = [
         json_path="models",
         id_field="name",
         litellm_prefix="ollama/",
+    ),
+    ProviderConfig(
+        provider_id="azure",
+        label="Azure OpenAI",
+        local=False,
+        env_key_name="AZURE_OPENAI_API_KEY",
+        # Filled from AZURE_OPENAI_ENDPOINT in get_config; empty =
+        # not configured, discovery honestly finds nothing.
+        api_base="",
+        model_endpoint="",
+        auth_type="header",
+        auth_header_name="api-key",
+        json_path="data",
+        id_field="id",
+        litellm_prefix="azure/",
     ),
     ProviderConfig(
         provider_id="gateway",

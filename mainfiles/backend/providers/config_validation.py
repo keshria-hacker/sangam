@@ -27,7 +27,6 @@ test — the same discipline as ``test_matrix_covers_registry``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 from ..response_events import ModelCapabilities
 from .anthropic import anthropic_chat_capabilities, anthropic_chat_efforts, anthropic_chat_output_limit
@@ -45,12 +44,12 @@ from .registry import init_provider_registry, registry
 #: facts below) or the completeness test fails.
 VALIDATED_PROVIDERS = frozenset({
     "openai", "anthropic", "nvidia", "together", "groq", "openrouter",
-    "deepseek", "mistral", "gemini", "ollama", "gateway",
+    "deepseek", "mistral", "gemini", "ollama", "gateway", "azure",
 })
 
 #: Providers whose per-model facts come only from the live catalog —
 #: no static helper can describe their models.
-_CATALOG_DRIVEN = frozenset({"nvidia", "together", "openrouter", "gateway"})
+_CATALOG_DRIVEN = frozenset({"nvidia", "together", "openrouter", "gateway", "azure"})
 
 #: Effort values that always mean "no reasoning" and are accepted for
 #: every provider, even one whose effort set is otherwise known.
@@ -163,7 +162,6 @@ def _model_facts(provider_id: str, model_id: str) -> _ModelFacts:
             vision_authoritative=False,
         )
     if provider_id == "gemini":
-        name = model_id.removeprefix("gemini::").removeprefix("gemini/").removeprefix("models/")
         efforts = gemini_reasoning_options(model_id)
         limit = gemini_chat_output_limit(model_id)
         image = gemini_accepts_chat_images(model_id)

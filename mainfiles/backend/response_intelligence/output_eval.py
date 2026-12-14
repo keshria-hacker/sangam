@@ -36,6 +36,7 @@ import ast
 import builtins
 import json
 import re
+from collections import Counter
 from typing import Any
 
 # ---------------------------------------------------------------------------
@@ -1022,18 +1023,16 @@ def check_no_repetition(reply: str) -> dict[str, Any]:
     paragraph repeats. Exact normalised repeats only — paraphrase
     similarity is not judged here."""
     reply = reply or ""
-    sentences = [
-        _normalised(s)
-        for s in re.split(r"(?<=[.!?])\s+", reply)
-        if len(_normalised(s)) > 20
-    ]
-    repeated_sentences = sorted({s for s in sentences if sentences.count(s) > 1})
-    paragraphs = [
-        _normalised(p)
-        for p in re.split(r"\n\s*\n", reply)
-        if len(_normalised(p)) > 20
-    ]
-    repeated_paragraphs = sorted({p for p in paragraphs if paragraphs.count(p) > 1})
+    # P22-PERF: normalise once and count with Counter — list.count
+    # per distinct item was quadratic (8,000 sentences ~1.0 s CPU).
+    sentences = [n for s in re.split(r"(?<=[.!?])\s+", reply)
+                 if len(n := _normalised(s)) > 20]
+    repeated_sentences = sorted(
+        s for s, count in Counter(sentences).items() if count > 1)
+    paragraphs = [n for p in re.split(r"\n\s*\n", reply)
+                  if len(n := _normalised(p)) > 20]
+    repeated_paragraphs = sorted(
+        p for p, count in Counter(paragraphs).items() if count > 1)
     problems = []
     if repeated_sentences:
         problems.append(f"repeated sentence(s): {repeated_sentences[0][:60]}")

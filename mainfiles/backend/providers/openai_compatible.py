@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
-from openai import AsyncOpenAI
+from ..http_client import async_client
 
 from ..response_events import FinishReason, normalize_finish_reason, normalize_usage
 from .base import NON_CHAT_MARKERS, BaseProvider, ModelInfo, ProviderStreamChunk, iter_json_sse, parse_litellm_stream_chunk
@@ -29,9 +29,37 @@ MEDIA_COMPLETION_TIMEOUT_SECONDS = 120.0
 MEDIA_COMPLETION_MAX_BYTES = 12 * 1024 * 1024
 
 
+def _async_openai_cls():
+    """Return the ``openai.AsyncOpenAI`` class, importing the SDK on first use.
+
+    P4-E4 (D-P4-E4-2): the ``openai`` SDK costs ~1 s to import and
+    nothing at startup needs a client — only live completions do.
+    A patched ``module.AsyncOpenAI`` (tests patch this name) wins
+    over the real class, so provider tests keep working unchanged.
+    """
+    cls = globals().get("AsyncOpenAI")
+    if cls is None:
+        from openai import AsyncOpenAI as cls
+
+        globals()["AsyncOpenAI"] = cls
+    return cls
+
+
+def __getattr__(name: str) -> Any:
+    """P4-E4 (D-P4-E4-2): lazy ``AsyncOpenAI`` attribute (PEP 562).
+
+    The ``openai`` SDK is imported lazily (see ``_async_openai_cls``),
+    but the attribute stays resolvable for callers/tests that patch
+    ``backend.providers.openai_compatible.AsyncOpenAI``.
+    """
+    if name == "AsyncOpenAI":
+        return _async_openai_cls()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 async def _complete_media_reply(base_url: str, api_key: str, request: dict, kind: str) -> ProviderStreamChunk:
     """Normalize a completed hosted image or audio reply."""
-    async with asyncio.timeout(MEDIA_COMPLETION_TIMEOUT_SECONDS), httpx.AsyncClient(
+    async with asyncio.timeout(MEDIA_COMPLETION_TIMEOUT_SECONDS), async_client(
         timeout=MEDIA_COMPLETION_TIMEOUT_SECONDS,
     ) as client:
         async with client.stream(
@@ -97,7 +125,7 @@ class OpenAICompatibleProvider(BaseProvider):
         headers = self.prepare_headers(effective_key)
         models = []
 
-        async with httpx.AsyncClient(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=CATALOG_FETCH_TIMEOUT_SECONDS) as client:
             try:
                 url = self.build_model_list_url(effective_key)
                 response = await client.get(url, headers=headers)
@@ -208,11 +236,18 @@ class OpenAICompatibleProvider(BaseProvider):
         if profile:
             completion_kwargs["model"] = litellm_id.removeprefix("openai/")
             completion_kwargs["stream_options"] = {"include_usage": True}
+            # P7-7: stable prompt-cache routing key (OpenAI only —
+            # other OpenAI-compatible endpoints may reject unknown
+            # parameters, so they never receive it).
+            if kwargs.get("prompt_cache_key"):
+                completion_kwargs["prompt_cache_key"] = kwargs["prompt_cache_key"]
             if profile.sampling_available(reasoning_effort):
                 if temperature is not None:
                     completion_kwargs["temperature"] = temperature
                 sampling = kwargs.get("sampling") or {}
                 completion_kwargs.update({name: sampling[name] for name in profile.sampling if name in sampling})
+                if "seed" in sampling:
+                    completion_kwargs["seed"] = sampling["seed"]
             if max_tokens:
                 if max_tokens > profile.max_output_tokens:
                     raise ValueError(f"This model supports at most {profile.max_output_tokens} output tokens")
@@ -222,6 +257,8 @@ class OpenAICompatibleProvider(BaseProvider):
                 completion_kwargs["extra_body"] = {"reasoning_effort": effort}
             if kwargs.get("tools") and profile.chat_tools is not False:
                 completion_kwargs["tools"] = kwargs["tools"]
+                if kwargs.get("tool_choice") is not None:
+                    completion_kwargs["tool_choice"] = kwargs["tool_choice"]
         if groq_model:
             completion_kwargs["model"] = groq_model
             completion_kwargs["extra_body"] = {"include_reasoning": False}
@@ -240,8 +277,15 @@ class OpenAICompatibleProvider(BaseProvider):
             else:
                 completion_kwargs["tool_choice"] = "none"
         if (profile or deepseek_model or groq_model) and not reply_media:
-            async with AsyncOpenAI(api_key=effective_key, base_url=base_url, max_retries=0) as client:
+            async with _async_openai_cls()(api_key=effective_key, base_url=base_url, max_retries=0) as client:
                 async with await client.chat.completions.create(**completion_kwargs) as response:
+                    # P7-6: capture provider-reported quota headers
+                    # when the SDK exposes the raw response.
+                    from .quota_telemetry import record_headers_for_attempt
+
+                    record_headers_for_attempt(
+                        self.config.provider_id,
+                        getattr(getattr(response, "response", None), "headers", None))
                     async for chunk in response:
                         normalized = _normalize_groq_chunk(chunk) if groq_model else parse_litellm_stream_chunk(chunk)
                         if normalized is not None:
@@ -257,6 +301,12 @@ class OpenAICompatibleProvider(BaseProvider):
             completion_kwargs["reasoning_effort"] = reasoning_effort
         if kwargs.get("tools"):
             completion_kwargs["tools"] = kwargs["tools"]
+        # P8-MISC-1 deterministic seed: forwarded where the wire
+        # supports it (OpenAI-compatible + OpenRouter). Anthropic/
+        # Gemini have their own drivers and no seed here — the
+        # deterministic preset names them instead of pretending.
+        if (sampling := kwargs.get("sampling")) and "seed" in sampling:
+            completion_kwargs["seed"] = sampling["seed"]
         if self.config.provider_id == "openrouter" and (sampling := kwargs.get("sampling")):
             for field in ("top_p", "frequency_penalty", "presence_penalty"):
                 if field in sampling:
@@ -287,6 +337,18 @@ class OpenAICompatibleProvider(BaseProvider):
                 body.update(audio={"voice": "alloy", "format": "wav"}, store=False)
             yield await _complete_media_reply(base_url, effective_key, body, reply_media)
             return
+        if self.config.provider_id == "azure":
+            # Deployment handling: litellm routes azure/<deployment>
+            # to {api_base}/openai/deployments/<deployment>/... and
+            # requires the api-version; without an endpoint the call
+            # cannot be placed, so say so plainly.
+            from ..config import settings as _settings
+
+            if not base_url:
+                raise ValueError(
+                    "Azure OpenAI endpoint is not configured "
+                    "(set AZURE_OPENAI_ENDPOINT on the Sangam host).")
+            completion_kwargs["api_version"] = _settings.AZURE_OPENAI_API_VERSION
         if base_url:
             completion_kwargs["api_base"] = base_url
         if effective_key:
@@ -294,6 +356,17 @@ class OpenAICompatibleProvider(BaseProvider):
         import litellm
 
         response = await litellm.acompletion(**completion_kwargs)
+        # P7-6: capture provider-reported quota headers when LiteLLM
+        # surfaces them; absent headers stay honestly unknown.
+        try:
+            from .quota_telemetry import record_headers_for_attempt
+
+            _hidden = getattr(response, "_hidden_params", None) or {}
+            record_headers_for_attempt(
+                self.config.provider_id,
+                _hidden.get("additional_headers") if isinstance(_hidden, dict) else None)
+        except Exception:  # noqa: BLE001 — telemetry never breaks a call
+            pass
         include_metadata = bool(kwargs.get("include_metadata"))
         async for chunk in response:
             normalized = parse_litellm_stream_chunk(chunk)
@@ -392,11 +465,13 @@ class MistralProvider(OpenAICompatibleProvider):
             payload["reasoning_effort"] = effort
         sampling = kwargs.get("sampling") or {}
         payload.update({key: sampling[key] for key in MISTRAL_SAMPLING_PARAMETERS if key in sampling})
+        if "seed" in sampling:  # Mistral spells it random_seed
+            payload["random_seed"] = sampling["seed"]
         if temperature == 0 and payload.get("top_p", 1) != 1:
             raise ValueError("Mistral requires Top-p to be 1 or Auto at temperature 0")
 
         headers = {**self.prepare_headers(effective_key), "Accept": "text/event-stream"}
-        async with httpx.AsyncClient(
+        async with async_client(
             timeout=httpx.Timeout(
                 provider_stream_timeout("mistral"),
                 connect=provider_stream_connect_timeout("mistral"),
@@ -405,6 +480,10 @@ class MistralProvider(OpenAICompatibleProvider):
         ) as client, client.stream(
             "POST", f"{self.config.api_base.rstrip('/')}/chat/completions", json=payload, headers=headers,
         ) as response:
+            # P7-6: capture provider-reported quota headers.
+            from .quota_telemetry import record_headers_for_attempt
+
+            record_headers_for_attempt("mistral", response.headers)
             response.raise_for_status()
             async for frame in iter_json_sse(response):
                 if frame.get("error"):
@@ -442,6 +521,15 @@ def _mistral_content_chunks(content: Any) -> Iterator[ProviderStreamChunk]:
             for part in thinking:
                 if isinstance(part, dict) and part.get("type") == "text" and isinstance(text := part.get("text"), str) and text:
                     yield ProviderStreamChunk(reasoning=text)
+
+
+class AzureProvider(OpenAICompatibleProvider):
+    """Azure OpenAI (P8-EXT-1): models are deployments on the
+    operator's resource; litellm needs api_version alongside
+    api_base, handled in the shared stream path."""
+
+    async def list_models(self, api_key: str | None = None) -> list[ModelInfo]:
+        return await fetch_models_from_provider(api_key or self.api_key, self.config)
 
 
 class SmartGatewayProvider(OpenAICompatibleProvider):

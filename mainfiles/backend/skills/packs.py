@@ -21,6 +21,8 @@ from pathlib import Path
 
 import yaml
 
+from ..json_store import atomic_write_text
+
 logger = logging.getLogger(__name__)
 
 PACKS_ROOT = Path(__file__).resolve().parent / "packs"
@@ -39,6 +41,13 @@ class SkillPack:
     skills: list[str] = field(default_factory=list)  # skill dir names
     enabled: bool = False
     pinned_version: str | None = None  # Batch 5: version pinned in packs-lock.json
+    # Phase 3 P3-21 (pi package model): a pack is a package — it may
+    # also carry prompt templates (names in
+    # skills.templates.AGENT_TASK_TEMPLATES) and themes (names of
+    # JSON files under pack/themes/, token-validated). Both default
+    # to empty; a pack without them is unchanged.
+    templates: list[str] = field(default_factory=list)
+    themes: list[str] = field(default_factory=list)
 
     @property
     def root(self) -> Path:
@@ -60,6 +69,10 @@ class SkillPack:
             "skills": self.skills,
             "skill_count": len(self.skills),
             "enabled": self.enabled,
+            # P3-21: package members beyond skills (additive — empty
+            # for packs that do not declare them).
+            "templates": list(self.templates),
+            "themes": list(self.themes),
         }
 
 
@@ -85,6 +98,9 @@ def _load_manifest(pack_dir: Path) -> SkillPack | None:
         description=str(data.get("description", "")),
         source=str(data.get("source", "")),
         skills=data.get("skills") or skill_names,
+        # P3-21: optional package members (templates + themes).
+        templates=[str(t) for t in (data.get("templates") or [])],
+        themes=[str(t) for t in (data.get("themes") or [])],
     )
 
 
@@ -100,8 +116,9 @@ def _read_enabled() -> set[str]:
 def _write_enabled(enabled: set[str]) -> None:
     try:
         SKILLS_CONFIG_ROOT.mkdir(parents=True, exist_ok=True)
-        PACK_STATE_FILE.write_text(
-            json.dumps({"enabled": sorted(enabled)}, indent=2), encoding="utf-8"
+        atomic_write_text(
+            PACK_STATE_FILE,
+            json.dumps({"enabled": sorted(enabled)}, indent=2),
         )
     except OSError as exc:
         logger.warning("pack state write failed: %s", exc)
@@ -140,14 +157,44 @@ def get_pack(name: str) -> SkillPack | None:
 
 
 def enable_pack(name: str) -> SkillPack | None:
-    """Enable a pack; returns the pack, or None if unknown."""
+    """Enable a pack; returns the pack, or None if unknown.
+
+    P3-57: a pack whose skills fail verification against the recorded
+    registry manifest is REFUSED (ValueError — the route turns it
+    into a 409), never silently enabled; with no manifest recorded
+    there is nothing to verify against and the enable proceeds while
+    recording an ingest audit for each of the pack's skills.
+    """
     pack = get_pack(name)
     if pack is None:
         return None
+    try:
+        from .audit import verify_pack  # noqa: PLC0415 — lazy: audit imports packs (circular at top level)
+
+        ok, mismatches = verify_pack(name)
+    except Exception as exc:  # noqa: BLE001 — audit must not block enable
+        logger.warning("pack audit verification failed: %s", exc)
+        ok, mismatches = True, []
+    if not ok:
+        raise ValueError(
+            "Pack {!r} failed hash verification against the recorded "
+            "registry manifest ({}): re-run the registry audit to "
+            "re-record the pack, or restore the tampered files.".format(
+                name, ", ".join(
+                    f"{m['skill']} ({m['status']})" for m in mismatches)))
     enabled = _read_enabled()
     enabled.add(name)
     _write_enabled(enabled)
     pack.enabled = True
+    # Record an ingest audit for each member skill (best effort).
+    try:
+        from .audit import record_audit  # noqa: PLC0415 — lazy: same reason as above
+
+        for skill_dir in sorted(pack.skills_root.iterdir()):
+            if skill_dir.is_dir() and (skill_dir / "SKILL.md").exists():
+                record_audit(skill_dir)
+    except Exception as exc:  # noqa: BLE001 — audit must not block enable
+        logger.warning("pack audit recording failed: %s", exc)
     # Reload the skill registry so the pack's skills become visible.
     try:
         from .registry import reload_registry

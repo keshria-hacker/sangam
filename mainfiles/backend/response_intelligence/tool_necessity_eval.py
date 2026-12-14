@@ -33,7 +33,7 @@ these fixture prompts.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 # Recorded thresholds (D-AB-1, RESUME.md).
@@ -143,6 +143,46 @@ EVAL_CASES: list[EvalCase] = [
     EvalCase(prompt="Help me debug this error in my code", need="possible", selection_applies=False),
     EvalCase(prompt="Write a project status report", need="possible", selection_applies=False),
     EvalCase(prompt="Create a landing page for my bakery", need="possible", selection_applies=False),
+    # --- P9-AGENT-LIVE feature tools: explicit action, exact tool ---
+    _case("Remember that my sister lives in Pune", "likely", {"memory_save"}, {"memory_save"}),
+    _case("What do you remember about my sister?", "likely", {"memory_recall"}, {"memory_recall"}),
+    _case("Search my knowledge for the tax notes", "likely", {"knowledge_search"}, {"knowledge_search"}),
+    _case("Search my chats for the budget discussion", "likely", {"search_chats"}, {"search_chats"}),
+    _case("Save a note about the dentist appointment", "likely", {"create_note"}, {"create_note"}),
+    _case("Show my notes", "likely", {"list_notes"}, {"list_notes"}),
+    _case("Create a diagram of the login flow", "likely", {"create_artifact"}, {"create_artifact"}),
+    _case("Show my saved documents", "likely", {"list_artifacts"}, {"list_artifacts"}),
+    _case("Create an automation that runs every morning", "likely", {"create_automation"}, {"create_automation"}),
+    _case("List my automations", "likely", {"list_automations"}, {"list_automations"}),
+    _case("Add a reminder to buy milk tomorrow", "likely", {"add_life_entry"}, {"add_life_entry"}),
+    _case("Show my life entries", "likely", {"list_life_entries"}, {"list_life_entries"}),
+    _case("What is my budget status?", "likely", {"budget_status"}, {"budget_status"}),
+    _case("Which models can use tools?", "likely", {"list_models_status"}, {"list_models_status"}),
+    _case("List my connectors", "likely", {"list_connectors_status"}, {"list_connectors_status"}),
+    _case("List my agents and skills", "likely", {"list_agents_skills"}, {"list_agents_skills"}),
+    _case("Read this aloud please: hello everyone", "likely", {"speak_text"}, {"speak_text"}),
+    # P10-AGENT: id-taking tools are offered with their list companion
+    # (the model must find the id first) — allowed set names both.
+    _case("Publish this artifact as a page", "likely", {"publish_artifact"}, {"publish_artifact", "list_artifacts"}),
+    _case("Create an eval task for summarising", "likely", {"create_eval_task"}, {"create_eval_task"}),
+    _case("List my eval tasks", "likely", {"list_eval_tasks"}, {"list_eval_tasks"}),
+    # --- P10-AGENT: update/delete/projects/goals/tasks + sheet/slides ---
+    _case("Create a spreadsheet of my monthly costs", "likely", {"create_artifact"}, {"create_artifact"}),
+    _case("Make slides for my talk", "likely", {"create_artifact"}, {"create_artifact"}),
+    _case("Open my saved document about taxes", "likely", {"get_artifact"}, {"get_artifact", "list_artifacts"}),
+    _case("Update my note about the dentist", "likely", {"update_note"}, {"update_note", "list_notes"}),
+    _case("Delete my note about the dentist", "likely", {"delete_note"}, {"delete_note", "list_notes"}),
+    _case("Update my saved document with the new totals", "likely", {"update_artifact"}, {"update_artifact", "list_artifacts"}),
+    _case("Delete my saved document about taxes", "likely", {"delete_artifact"}, {"delete_artifact", "list_artifacts"}),
+    _case("Turn on my morning automation", "likely", {"set_automation_enabled"}, {"set_automation_enabled", "list_automations"}),
+    _case("Delete my morning automation", "likely", {"delete_automation"}, {"delete_automation", "list_automations"}),
+    _case("Delete that reminder about milk", "likely", {"delete_life_entry"}, {"delete_life_entry", "list_life_entries"}),
+    _case("List my projects", "likely", {"list_projects"}, {"list_projects"}),
+    _case("Create a project called Kitchen remodel", "likely", {"create_project"}, {"create_project"}),
+    _case("Show my goals and tasks", "likely", {"list_goals_tasks"}, {"list_goals_tasks"}),
+    _case("Create a goal to learn Hindi", "likely", {"create_goal"}, {"create_goal"}),
+    _case("Add a task to book the train", "likely", {"create_task"}, {"create_task", "list_goals_tasks"}),
+    _case("Mark that task as done", "likely", {"update_task_status"}, {"update_task_status", "list_goals_tasks"}),
 ]
 
 

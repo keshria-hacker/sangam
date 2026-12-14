@@ -4,11 +4,17 @@ description: Enforced engineering workflow — grill, spec, tickets, implement, 
 source: sangam-native
 skills:
   - grill
+  - glossary
   - to-spec
   - to-tickets
   - implement
   - tdd
+  - diagnosing-bugs
   - code-review
+  - ponytail
   - handoff
   - retro
   - coding-guidelines
+  - verify-before-done
+  - doubt-check
+  - source-check

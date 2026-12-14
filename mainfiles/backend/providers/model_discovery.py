@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass
 
 import httpx
+from ..http_client import async_client
 
 from ..config import settings
 from ..response_events import ModelCapabilities
@@ -114,7 +115,7 @@ async def fetch_openrouter_catalog_model(model_id: str, api_key: str) -> ModelIn
     if not (slug := openrouter_catalog_slug(model_id)):
         return None
     try:
-        async with asyncio.timeout(settings.HTTP_PROBE_TIMEOUT_SECONDS), httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS, follow_redirects=False) as client:
+        async with asyncio.timeout(settings.HTTP_PROBE_TIMEOUT_SECONDS), async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS, follow_redirects=False) as client:
             response = await client.get(
                 f"https://openrouter.ai/api/v1/model/{slug}",
                 headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
@@ -265,7 +266,7 @@ async def fetch_models_from_provider(
         url = endpoint
         async with (
             asyncio.timeout(timeout_seconds),
-            httpx.AsyncClient(
+            async_client(
                 timeout=httpx.Timeout(timeout_seconds, connect=min(10.0, timeout_seconds / 2)),
                 follow_redirects=False,
             ) as client,
@@ -509,7 +510,7 @@ async def probe_provider_key(
         url = endpoint
         if config.auth_type == "query" and config.query_key:
             url = endpoint.copy_set_param(config.query_key, api_key)
-        async with httpx.AsyncClient(
+        async with async_client(
             timeout=httpx.Timeout(timeout_seconds, connect=min(10.0, timeout_seconds / 2)),
             follow_redirects=False,
         ) as client:
@@ -551,7 +552,7 @@ def _derive_name(model_id: str, entry: dict, config: ProviderConfig) -> str:
 async def _ollama_reachable(base_url: str | None = None) -> bool:
     """Check if Ollama server is reachable."""
     try:
-        async with httpx.AsyncClient(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
+        async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
             response = await client.get(f"{(base_url or settings.OLLAMA_BASE_URL).rstrip('/')}/api/tags")
             return response.status_code == 200
     except httpx.HTTPError:
@@ -570,7 +571,7 @@ async def fetch_ollama_models(
     endpoint = f"{(base_url or settings.OLLAMA_BASE_URL).rstrip('/')}/api/tags"
 
     async def _fetch_and_process() -> list[ModelInfo]:
-        async with httpx.AsyncClient(timeout=2.5) as client:
+        async with async_client(timeout=2.5) as client:
             response = await client.get(endpoint)
             response.raise_for_status()
             try:
