@@ -35,6 +35,7 @@ stated in the endpoint response, not hidden.
 
 from __future__ import annotations
 
+import hashlib
 import html as html_lib
 import ipaddress
 import re
@@ -376,11 +377,24 @@ def html_to_text(body: str) -> str:
 
 
 def slug_from_url(url: str) -> str:
-    """A readable filename for an ingested page, e.g. example.com-docs-guide."""
+    """A readable filename for an ingested page, e.g. example.com-docs-guide.
+
+    P21-EXTRACT: the slug is the dedupe key for ingested/extracted
+    pages, so it must distinguish pages the readable part cannot:
+    a query string (``?id=1`` vs ``?id=2`` — different pages that
+    used to dedupe into whichever was saved first) or a path long
+    enough to be truncated. Those get a short hash of the
+    normalised URL appended; plain short URLs keep the historical
+    readable slug byte-for-byte.
+    """
     parsed = urlparse(url)
     host = parsed.hostname or "page"
     path = re.sub(r"[^a-zA-Z0-9]+", "-", (parsed.path or "").strip("/")).strip("-")
     name = f"{host}-{path}" if path else host
+    if parsed.query or len(name) > 80:
+        digest = hashlib.sha256(
+            normalize_url(url).encode("utf-8")).hexdigest()[:8]
+        name = f"{name[:71]}-{digest}"
     return (name[:80] or "page") + ".txt"
 
 

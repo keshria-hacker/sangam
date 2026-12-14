@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from typing import Any
 
 # Small English stopword set: dropping these keeps BM25 from rewarding
@@ -56,7 +57,18 @@ _STOPWORDS = frozenset({
     "this", "that", "these", "those", "i", "you", "we", "they",
 })
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
+# P21-EXTRACT: Unicode word tokens (underscore still separates, so
+# snake_case splits as before). ASCII-only tokenisation made every
+# accented or non-Latin term invisible to BM25/coverage: "café"
+# tokenised to "caf" and Devanagari/CJK text to nothing at all.
+# Continuation marks (vowel signs, accents, ZWJ) belong to the token:
+# a bare [^\W_] split Devanagari words at every vowel sign.
+_TOKEN_RE = re.compile(
+    r"[^\W_](?:[^\W_]|\u200c|\u200d|[\u0300-\u036f\u0591-\u05c7"
+    r"\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0d7f"
+    r"\u0e31-\u0e3a\u0e47-\u0e4e\u1ab0-\u1aff\u1dc0-\u1dff"
+    r"\u20d0-\u20ff\ufe20-\ufe2f])*",
+    re.UNICODE)
 
 BM25_K1 = 1.5
 BM25_B = 0.75
@@ -114,11 +126,64 @@ def keyword_where_document(query: str) -> dict[str, object] | None:
     return {"$or": ors}
 
 
+def _fold_token(token: str) -> str:
+    """Case-fold one token; strip Latin diacritics so "cafe" finds
+    "café" (and vice versa). Non-Latin scripts are left untouched —
+    their combining marks are meaning, not decoration."""
+    folded = token.casefold()
+    if all(ord(ch) < 0x250 for ch in folded):
+        folded = "".join(
+            ch for ch in unicodedata.normalize("NFKD", folded)
+            if not unicodedata.combining(ch))
+    return folded
+
+
 def tokenize(text: str) -> list[str]:
-    """Lowercase alphanumeric tokens, stopwords removed."""
+    """Case-folded Unicode word tokens, stopwords removed."""
     if not text:
         return []
-    return [t for t in _TOKEN_RE.findall(text.lower()) if t not in _STOPWORDS]
+    return [t for t in (_fold_token(tok)
+                        for tok in _TOKEN_RE.findall(text))
+            if t and t not in _STOPWORDS]
+
+
+# Abbreviations whose period does not end a sentence (P21-EXTRACT).
+_SENTENCE_ABBREVS = frozenset({
+    "dr", "mr", "mrs", "ms", "prof", "sr", "jr", "st", "vs", "etc",
+    "approx", "fig", "no", "vol", "pp", "ed", "al", "jan", "feb",
+    "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov",
+    "dec", "e.g", "i.e", "u.s", "u.k", "d.c",
+})
+_SENTENCE_END_RE = re.compile(r"[.!?]+[\"')\]]*\s+")
+
+
+def split_sentences(text: str) -> list[str]:
+    """Sentences of *text*, abbreviation-aware.
+
+    A naive ``(?<=[.!?])\\s+`` split turns "Dr. Smith" and
+    "Washington D.C. He" into fragments, which then chunk and quote
+    as if they were sentences. A period after a known abbreviation,
+    a single-letter initial, or a dotted acronym does not split.
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    sentences, start = [], 0
+    for match in _SENTENCE_END_RE.finditer(text):
+        before = text[start:match.start()]
+        word = before.rsplit(None, 1)[-1].strip("\"'([{") if before.split() else ""
+        lowered = word.casefold().rstrip(".")
+        if match.group(0).startswith(".") and (
+                lowered in _SENTENCE_ABBREVS
+                or (len(word) == 1 and word.isalpha())
+                or re.fullmatch(r"(?:[A-Za-z]\.)+", word)):
+            continue
+        sentences.append(text[start:match.end()].strip())
+        start = match.end()
+    tail = text[start:].strip()
+    if tail:
+        sentences.append(tail)
+    return [s for s in sentences if s]
 
 
 def query_term_coverage(query: str, text: str) -> float:
@@ -235,8 +300,14 @@ def rrf_fuse(
     """
     fused: dict[str, dict[str, Any]] = {}
     for ranked, source in ((vector_ranked, "vector"), (keyword_ranked, "keyword")):
+        seen: set[str] = set()
         for rank, cand in enumerate(ranked, start=1):
             key = _candidate_key(cand)
+            if key in seen:
+                # P21-EXTRACT: the same chunk listed twice in one
+                # ranking (pool overlap) must not earn RRF twice.
+                continue
+            seen.add(key)
             entry = fused.setdefault(key, dict(cand))
             entry["score"] = entry.get("score", 0.0) + 1.0 / (k + rank)
             prev = entry.get("source")
@@ -301,12 +372,12 @@ def best_quote(query: str, text: str) -> str:
     P8-MEM-1 quote-backed citations: the quote is always an exact
     substring of the chunk (never paraphrased); ties keep the first
     sentence; no coverage falls back to the first sentence.
+    P21-EXTRACT: abbreviation-aware sentences, and a sentence longer
+    than the quote cap is windowed around the evidence term instead
+    of truncated to its first 500 chars (which could cut the very
+    words the citation is meant to prove).
     """
-    import re as _re
-
-    sentences = [s.strip() for s in
-                 _re.split(r"(?<=[.!?])\s+", (text or "").strip())
-                 if s.strip()]
+    sentences = split_sentences(text or "")
     if not sentences:
         return (text or "")[:200]
     best, best_cov = sentences[0], -1.0
@@ -314,7 +385,25 @@ def best_quote(query: str, text: str) -> str:
         cov = query_term_coverage(query, sentence) if query else 0.0
         if cov > best_cov:
             best, best_cov = sentence, cov
-    return best[:500]
+    if len(best) <= 500:
+        return best
+    lowered = best.casefold()
+    hits = [lowered.find(term) for term in tokenize(query)]
+    hits = [h for h in hits if h >= 0]
+    if not hits:
+        return best[:500]
+    centre = min(hits)
+    start = max(0, centre - 200)
+    if start:
+        space = best.find(" ", start, centre)
+        if space >= 0:
+            start = space + 1
+    end = min(len(best), start + 500)
+    if end < len(best):
+        space = best.rfind(" ", centre, end)
+        if space > centre:
+            end = space
+    return best[start:end]
 
 
 def make_citation(candidate: dict[str, Any],

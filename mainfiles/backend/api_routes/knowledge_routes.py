@@ -20,7 +20,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend import graph_enrichers
@@ -639,15 +639,23 @@ async def ingest_url(
     await db.commit()
     await db.refresh(record)
     chunks = index_document(record.id, text, filename) if text else 0
+    # P21-EXTRACT: index_document returns -1 on failure; reporting
+    # that as chunks_indexed with a success note hid a document
+    # that search/RAG cannot find. Say so plainly.
+    indexed = chunks > 0
     return {
         "file_id": record.id,
         "filename": filename,
         "source_url": url,
         "chars": len(text),
-        "chunks_indexed": chunks,
+        "chunks_indexed": max(chunks, 0),
+        "indexed": indexed,
         "preview": truncate_preview(text),
         "deduped": False,
-        "note": "HTML boilerplate may survive extraction; this is a text stripper, not a reader mode.",
+        "note": ("HTML boilerplate may survive extraction; this is a "
+                 "text stripper, not a reader mode." if indexed else
+                 "Saved, but indexing failed — this page will not "
+                 "appear in knowledge search until it is reindexed."),
     }
 
 
@@ -706,11 +714,21 @@ async def extract_web_page(
     db.add(record)
     await db.commit()
     await db.refresh(record)
+    chunks = index_document(record.id, stored, filename)
+    # P21-EXTRACT: -1 from index_document is a failure, not a count;
+    # and a truncated extraction must say so in the save note too.
+    note = "Saved to your knowledge."
+    if chunks <= 0:
+        note = ("Saved, but indexing failed — this page will not "
+                "appear in knowledge search until it is reindexed.")
+    if result.get("truncated"):
+        note += " The saved text was truncated at 100,000 characters."
     result["saved"] = {
         "file_id": record.id, "filename": filename,
-        "chunks_indexed": index_document(record.id, stored, filename),
+        "chunks_indexed": max(chunks, 0),
+        "indexed": chunks > 0,
         "deduped": False,
-        "note": "Saved to your knowledge.",
+        "note": note,
     }
     return result
 
@@ -1243,10 +1261,14 @@ async def search_knowledge(
     conversations = []
     notes = []
     if "memory" in selected:
-        records = await _visible_memories(db, user.id, limit, q)
-        if fuzzy and not records:
-            records = [r for r in await _visible_memories(db, user.id, 200)
-                       if fuzzy_matches(r.content[:200], q)][:limit]
+        records = await _visible_memories(
+            db, user.id, 500 if linked_to else limit, q)
+        if fuzzy and len(records) < limit:
+            seen_mem_ids = {r.id for r in records}
+            records = records + [
+                r for r in await _visible_memories(db, user.id, 200)
+                if r.id not in seen_mem_ids
+                and fuzzy_matches(r.content[:200], q)][:limit - len(records)]
         memories = [
             {"type": "memory", "id": record.id, "label": record.content[:120],
              "score": score(record.content[:120])}
@@ -1261,18 +1283,38 @@ async def search_knowledge(
         # exist when the text starts with "---" (parse_frontmatter's
         # own gate), so fetch the full text only for those few ids;
         # fields/results are byte-identical.
+        # P21-EXTRACT: rank before limiting, and filter before
+        # limiting. Ordering by filename then LIMIT meant an exact
+        # filename match alphabetically past the first page never
+        # appeared, and a tag/type/linked filter applied after the
+        # limit could return nothing while matches existed beyond
+        # it. The SQL score mirrors label_match_score (SQLite
+        # lower() is ASCII-only; the final Python sort is exact).
+        _esc = (q.lower().replace("\\", "\\\\")
+                .replace("%", "\\%").replace("_", "\\_"))
+        _lname = func.lower(UserFile.filename)
+        _doc_score = case(
+            (_lname == q.lower(), 3),
+            (_lname.like(f"{_esc}%", escape="\\"), 2),
+            (_lname.like(f"%{_esc}%", escape="\\"), 1),
+            else_=0)
+        _pool = 500 if (note_type or tag or linked_to) else limit
         files = list((await db.execute(
             select(UserFile.id, UserFile.filename).where(
                 UserFile.visible_to(user.id), file_text_matches(q))
-            .order_by(UserFile.filename, UserFile.id).limit(limit)
+            .order_by(_doc_score.desc(), UserFile.filename, UserFile.id)
+            .limit(_pool)
         )).all())
-        if fuzzy and not files:
+        if fuzzy and len(files) < limit:
             pool = list((await db.execute(
                 select(UserFile.id, UserFile.filename).where(
                     UserFile.visible_to(user.id))
                 .order_by(UserFile.filename, UserFile.id).limit(500)
             )).all())
-            files = [f for f in pool if fuzzy_matches(f.filename, q)][:limit]
+            seen_ids = {f.id for f in files}
+            files += [f for f in pool
+                      if f.id not in seen_ids
+                      and fuzzy_matches(f.filename, q)][:limit - len(files)]
         frontmatter_text: dict[str, str] = {}
         if files:
             frontmatter_text = dict((await db.execute(
@@ -1293,17 +1335,30 @@ async def search_knowledge(
                 "score": score(file.filename),
                 "match": "filename" if in_name else "full-text",
                 "frontmatter": fields})
+        if not linked_to:
+            documents = documents[:limit]
     if "chat" in selected:
+        _esc_c = (q.lower().replace("\\", "\\\\")
+                  .replace("%", "\\%").replace("_", "\\_"))
+        _ltitle = func.lower(func.coalesce(Chat.title, ""))
+        _chat_score = case(
+            (_ltitle == q.lower(), 3),
+            (_ltitle.like(f"{_esc_c}%", escape="\\"), 2),
+            (_ltitle.like(f"%{_esc_c}%", escape="\\"), 1),
+            else_=0)
         chats = list(await db.scalars(
             select(Chat).where(visible_chat_scope(user.id), chat_text_matches(q))
-            .order_by(Chat.updated_at.desc(), Chat.id).limit(limit)
+            .order_by(_chat_score.desc(), Chat.updated_at.desc(), Chat.id)
+            .limit(500 if linked_to else limit)
         ))
-        if fuzzy and not chats:
+        if fuzzy and len(chats) < limit:
             pool = list(await db.scalars(
                 select(Chat).where(visible_chat_scope(user.id))
                 .order_by(Chat.updated_at.desc(), Chat.id).limit(500)))
-            chats = [c for c in pool
-                     if fuzzy_matches(c.title or "", q)][:limit]
+            seen_chat_ids = {c.id for c in chats}
+            chats += [c for c in pool
+                      if c.id not in seen_chat_ids
+                      and fuzzy_matches(c.title or "", q)][:limit - len(chats)]
         conversations = [{"type": "chat", "id": chat.id, "label": chat.title,
                           "score": score(chat.title or "")} for chat in chats]
     if "note" in selected:

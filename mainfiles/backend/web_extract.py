@@ -194,7 +194,51 @@ class _DomParser(HTMLParser):
         self.root = _Node("#root", {})
         self._stack = [self.root]
 
+    # P21-EXTRACT: HTML5 allows omitting many end tags
+    # (<p>one<p>two, <li>a<li>b, <tr><td>a<td>b). HTMLParser does
+    # not imply them, so without this the second paragraph nested
+    # inside the first (words glued together), a list collapsed to
+    # one item, and a table to one giant header cell.
+    _P_CLOSERS = frozenset({
+        "address", "article", "aside", "blockquote", "details", "div",
+        "dl", "fieldset", "figcaption", "figure", "footer", "form",
+        "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "main",
+        "nav", "ol", "p", "pre", "section", "table", "ul"})
+    _IMPLIED = {
+        "li": ({"li"}, {"ul", "ol", "menu"}),
+        "dt": ({"dt", "dd"}, {"dl"}),
+        "dd": ({"dt", "dd"}, {"dl"}),
+        "tr": ({"tr"}, {"table", "thead", "tbody", "tfoot"}),
+        "td": ({"td", "th"}, {"tr", "table"}),
+        "th": ({"td", "th"}, {"tr", "table"}),
+        "thead": ({"thead", "tbody", "tfoot"}, {"table"}),
+        "tbody": ({"thead", "tbody", "tfoot"}, {"table"}),
+        "tfoot": ({"thead", "tbody", "tfoot"}, {"table"}),
+        "option": ({"option"}, {"select"}),
+        "optgroup": ({"option", "optgroup"}, {"select"}),
+        "a": ({"a"}, set()),
+        "button": ({"button"}, set()),
+    }
+
+    def _close_implied(self, tags, barriers):
+        for i in range(len(self._stack) - 1, 0, -1):
+            open_tag = self._stack[i].tag
+            if open_tag in barriers:
+                return
+            if open_tag in tags:
+                del self._stack[i:]
+                return
+
     def handle_starttag(self, tag, attrs):
+        if tag in self._P_CLOSERS:
+            self._close_implied({"p"}, {"td", "th", "caption", "button",
+                                        "object", "select", "template"})
+        implied = self._IMPLIED.get(tag)
+        if implied:
+            self._close_implied(*implied)
+        if tag in ("h1", "h2", "h3", "h4", "h5", "h6") and \
+                self._stack[-1].tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            self._stack.pop()
         node = _Node(tag, dict(attrs))
         self._stack[-1].children.append(node)
         if tag not in _VOID:
@@ -622,7 +666,7 @@ def _media_url(node: _Node) -> str:
     return ""
 
 
-def _inline(  # noqa: PLR0912 — one branch per inline element kind
+def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
         node: _Node, base_url: str, root_is_body: bool) -> str:
     parts = []
     for child in _clean_children(node, root_is_body):
@@ -645,6 +689,18 @@ def _inline(  # noqa: PLR0912 — one branch per inline element kind
             parts.append(f"~{inner.strip()}~" if inner.strip() else "")
         elif tag == "sup":
             parts.append(f"^{inner.strip()}^" if inner.strip() else "")
+        elif tag == "abbr":
+            title = (child.attrs.get("title") or "").strip()
+            label = inner.strip()
+            # P21-EXTRACT: the expansion is the point of <abbr>.
+            parts.append(f"{label} ({title})" if title and label
+                         and title.casefold() not in label.casefold()
+                         else inner)
+        elif tag == "time":
+            stamp = (child.attrs.get("datetime") or "").strip()
+            label = inner.strip()
+            parts.append(f"{label} ({stamp})" if stamp and label
+                         and stamp not in label else inner)
         elif tag == "q":
             parts.append(f"“{inner.strip()}”" if inner.strip() else "")
         elif tag == "math":
@@ -750,7 +806,8 @@ def _table_data(  # noqa: PLR0912, PLR0915 — span grid + header/footer shapes
         node: _Node) -> dict:
     """One HTML table as a rectangular grid: caption kept, colspan /
     rowspan expanded (value repeated, spreadsheet-style), nested
-    tables excluded from the parent's cells. A header row exists
+    tables kept out of the parent's cells unless the cell
+    holds nothing else (then their text is the cell text). A header row exists
     only when the page marks one (thead / th) — a first data row is
     never silently promoted and lost."""
     caption = ""
@@ -791,6 +848,12 @@ def _table_data(  # noqa: PLR0912, PLR0915 — span grid + header/footer shapes
                 cell = cells[idx]
                 idx += 1
                 text = _text_of(cell, skip_tags=("table",))
+                if not text:
+                    # P21-EXTRACT: a cell holding only a nested
+                    # table read as empty; its text is the cell's
+                    # content (the inner table also stays structured
+                    # in the tables list).
+                    text = _text_of(cell)
                 colspan, rowspan = _span(cell, "colspan"), _span(cell, "rowspan")
                 for offset in range(colspan):
                     row.append(text)
@@ -1031,6 +1094,11 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
             inner = _blocks(child, base_url, root_is_body, depth + 1)
             text = "\n\n".join(inner) or " ".join(
                 _inline(child, base_url, root_is_body).split())
+            cite = (child.attrs.get("cite") or "").strip()
+            if cite.startswith(("http://", "https://")):
+                # P21-EXTRACT: keep the quote's source attribution.
+                text = f"{text}\n— Source: {urljoin(base_url, cite)}" \
+                    if text else f"Source: {urljoin(base_url, cite)}"
             if text:
                 blocks.append("\n".join(f"> {line}" if line else ">"
                                         for line in text.splitlines()))
@@ -1079,6 +1147,12 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
                 blocks.append(text)
         elif tag == "details":
             blocks.extend(_blocks(child, base_url, root_is_body, depth + 1))
+        elif tag == "summary":
+            # P21-EXTRACT: the summary is the details' heading; its
+            # bare text used to be dropped by the container walk.
+            text = " ".join(_inline(child, base_url, root_is_body).split())
+            if text:
+                blocks.append(f"**{text}**")
         else:  # containers: div/section/article/header/footer/...
             blocks.extend(_blocks(child, base_url, root_is_body, depth + 1))
     return blocks
