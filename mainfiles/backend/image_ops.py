@@ -650,6 +650,45 @@ def mirror_half_local(image_bytes: bytes,
         "other half; size unchanged)")
 
 
+def halftone_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Newspaper dots (halftone) poster look, locally (P30).
+
+    The picture becomes black dots on white, bigger where the
+    picture is darker — the printed-newspaper/poster look, and
+    it prints cleanly on a plain black-and-white printer.
+    Deterministic Pillow work; transparency flattens on white.
+    Cell size scales so a big photo stays a bounded dot grid.
+    """
+    import math  # noqa: PLC0415 — small stdlib
+
+    from PIL import Image, ImageDraw  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_rgb(image_bytes).convert("L")
+    # About 160 dots across at most, at least 4px a cell when the
+    # picture allows; tiny pictures keep their exact size.
+    cell = max(4, math.ceil(max(img.size) / 160))
+    cols = max(1, img.width // cell)
+    rows = max(1, img.height // cell)
+    small = img.resize((cols, rows), Image.BOX)
+    out = Image.new("RGB", (cols * cell, rows * cell),
+                    (255, 255, 255))
+    draw = ImageDraw.Draw(out)
+    pixels = small.load()
+    for y in range(rows):
+        for x in range(cols):
+            darkness = 1 - pixels[x, y] / 255
+            if darkness <= 0.02:
+                continue
+            radius = (cell / 2) * math.sqrt(darkness)
+            cx, cy = x * cell + cell / 2, y * cell + cell / 2
+            draw.ellipse((cx - radius, cy - radius,
+                          cx + radius, cy + radius),
+                         fill=(0, 0, 0))
+    return _encode_png(out), (
+        f"local halftone newspaper dots ({cols}x{rows} dots, "
+        "black on white)")
+
+
 def trim_edges_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     """Trim plain margins off a picture locally (P25).
 
@@ -931,6 +970,10 @@ _PASSPORT_RE = _re.compile(
 _MIRROR_RE = _re.compile(
     r"^\s*(?:make\s+)?mirror(?:\s+(?P<side>left|right)\s+half"
     r"|\s+art)?\s*$")
+# P30-CREATIVE-EVERYDAY: halftone newspaper dots.
+_HALFTONE_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?(?:halftone(?:\s+dots?)?"
+    r"|newspaper\s+dots?)\s*$")
 # P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
 _WARM_COOL_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+|the\s+(?:photo|picture|image)\s+)?)?"
@@ -1058,6 +1101,8 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "scan_look", {}
     if _PASSPORT_RE.match(text):
         return "passport_size", {}
+    if _HALFTONE_RE.match(text):
+        return "halftone", {}
     match = _MIRROR_RE.match(text)
     if match:
         return "mirror_half", {"side": match.group("side") or "left"}
@@ -1126,6 +1171,7 @@ _LOCAL_EDIT_OPS = {
     "scan_look": scan_look_local,
     "passport_size": passport_size_local,
     "mirror_half": mirror_half_local,
+    "halftone": halftone_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,
