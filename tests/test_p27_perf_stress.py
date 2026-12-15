@@ -54,8 +54,12 @@ def test_lazy_prefixes_cover_every_lazy_route(monkeypatch):
             assert module in owners_v1, (module, path, owners_v1)
     # Core traffic must not trigger lazy loads it does not use.
     assert lazy_routes.modules_for_path("/api/chats") == []
-    assert lazy_routes.modules_for_path("/api/memory/entities") == []
-    assert lazy_routes.modules_for_path("/api/agent/run") == []
+    # P29-PERF: memory_v2/code_agent are lazy now; their traffic
+    # loads only themselves.
+    assert lazy_routes.modules_for_path("/api/memory/entities") == [
+        "memory_v2_routes"]
+    assert lazy_routes.modules_for_path("/api/agent/run") == [
+        "code_agent_routes"]
     # P28-PERF: writing_routes is lazy now; its traffic loads only
     # itself, never review/conn2 which share the /writing segment.
     assert lazy_routes.modules_for_path("/api/writing/rewrite") == [

@@ -17,6 +17,12 @@ This facade keeps the historical import surface stable: ``backend.main`` mounts
 ``patch("backend.api.llm...")`` keeps working — the route modules import the
 very same module objects, so a patch on either path affects both.
 
+P29-PERF: handler names re-exported from lazy route modules (see
+``backend.lazy_routes``) are not imported at startup; module-level
+``__getattr__`` below loads the owning module on first attribute
+access and caches the name, so ``backend.api.<name>`` and
+``from backend.api import <name>`` behave exactly as before.
+
 Handler names that collide across route modules (``get_run``/``list_runs``
 in runs/security/workflows, ``create_run`` in security/data-analysis) are
 re-exported under qualified aliases (``runs_get_run``, ``security_get_run``,
@@ -25,6 +31,7 @@ re-exported under qualified aliases (``runs_get_run``, ``security_get_run``,
 ``get_run``/``list_runs``, data-analysis ``create_run``). No name is imported
 twice — pinned by ``tests/test_p6_a_backend_quality.py``.
 """
+import importlib
 import uuid  # noqa: F401 — tests patch backend.api.uuid.uuid4
 
 # P10-PERF: shared TypeAdapter + typed-signature caches must be
@@ -33,6 +40,7 @@ import uuid  # noqa: F401 — tests patch backend.api.uuid.uuid4
 # stock FastAPI construction if its internals move. See
 # field_adapter_cache.py for the profile and measurements.
 from . import field_adapter_cache as _field_adapter_cache  # noqa: F401 — installs on import
+from .lazy_routes import ensure_module as _ensure_lazy_module
 from .lazy_routes import lazy_enabled as _lazy_routes_enabled
 
 # P27-PERF: table registration is not route registration. These
@@ -43,8 +51,15 @@ from .lazy_routes import lazy_enabled as _lazy_routes_enabled
 # P28-PERF adds the nine domain modules behind its 23 lazy route
 # modules (21 tables: email, engineering pipeline, habits, hooks,
 # life, phone approval, research, team mailbox/pipeline).
-from . import (  # noqa: F401
+# P29-PERF adds the domain modules behind its 19 lazy route
+# modules (10 tables: backup runs, crew runs, diagram brands,
+# learner progress, memory transcripts, PBL sessions, spec-chain
+# artifacts + pipeline task/review tables).
+from . import (  # noqa: F401, I001 — registration order is load-bearing
     automation_integrations,
+    backup_jobs,
+    crew,
+    diagrams,
     durable_tasks,
     email_inbox,
     engineering_pipeline,
@@ -58,24 +73,28 @@ from . import (  # noqa: F401
     mcp_catalogue,
     phone_approval,
     quality_loop,
+    spec_chain,
     team_mailbox,
     team_pipeline,
 )
+from .learn import pbl as _learn_pbl_tables  # noqa: F401
+from .learn import progress as _learn_progress_tables  # noqa: F401
+from .memory import transcripts as _memory_transcripts_tables  # noqa: F401
 from .research import deep_research as _deep_research_tables  # noqa: F401
 
 from . import (
     llm,  # noqa: F401 — re-exported for backward-compatible patching
     websearch,  # noqa: F401
 )
-from .api_routes.chat_stream_routes import (  # noqa: F401
+from .api_routes.chat_stream_routes import (  # noqa: F401, I001 — registration order is load-bearing
     SSE_HEARTBEAT_INTERVAL,
     chat_stream,
 )
-from .api_routes.settings_routes import (  # noqa: F401
+from .api_routes.settings_routes import (  # noqa: F401, I001 — registration order is load-bearing
     get_user_settings,
     put_user_settings,
 )
-from .api_routes.knowledge_routes import (  # noqa: F401
+from .api_routes.knowledge_routes import (  # noqa: F401, I001 — registration order is load-bearing
     get_knowledge_graph,
     search_knowledge,
 )
@@ -83,22 +102,26 @@ from .api_routes.knowledge_routes import (  # noqa: F401
 # BEFORE runs_routes: GET /runs/approaches is a literal path that
 # GET /runs/{run_id} would otherwise swallow (fit_routes precedent).
 from .api_routes import run_memory_routes  # noqa: F401
-from .api_routes.runs_routes import (  # noqa: F401
+from .api_routes.runs_routes import (  # noqa: F401, I001 — registration order is load-bearing
     get_run as runs_get_run,
     list_runs as runs_list_runs,
     record_run,
 )
 # Phase 3 P3-16: crew routes register on the shared router (side effect).
-from .api_routes.crew_routes import (  # noqa: F401
-    add_review_notes,
-    cancel_crew_run,
-    decompose_crew_task,
-    get_crew_run,
-    get_worker_diff,
-    list_crew_runs,
-    start_crew_run,
-)
-from .api_routes.artifacts_routes import (  # noqa: F401
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.crew_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        add_review_notes,
+        cancel_crew_run,
+        decompose_crew_task,
+        get_crew_run,
+        get_worker_diff,
+        list_crew_runs,
+        start_crew_run,
+    )
+from .api_routes.artifacts_routes import (  # noqa: F401, I001 — registration order is load-bearing
     create_artifact,
     delete_artifact,
     get_artifact,
@@ -106,15 +129,23 @@ from .api_routes.artifacts_routes import (  # noqa: F401
     list_versions,
     update_artifact,
 )
-from .api_routes.spec_routes import (  # noqa: F401
-    build_spec_doc,
-    spec_to_task,
-)
-from .api_routes.quality_routes import (  # noqa: F401
-    get_adhd_style,
-    lint_quality,
-    preview_quality,
-)
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.spec_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        build_spec_doc,
+        spec_to_task,
+    )
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.quality_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        get_adhd_style,
+        lint_quality,
+        preview_quality,
+    )
 # Batch 7: fit routes register BEFORE models_routes so that
 # GET /models/hardware is not shadowed by GET /models/{provider}.
 from .api_routes import fit_routes  # noqa: F401
@@ -127,54 +158,70 @@ if not _lazy_routes_enabled():
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import figures_routes  # noqa: F401  # P3-23: isometric explainer figures
-from .api_routes.automations_routes import (  # noqa: F401
-    create_automation,
-    delete_automation,
-    get_automation,
-    list_automations,
-    run_automation_now,
-    update_automation,
-)
-from .api_routes.connectors_routes import (  # noqa: F401
-    connector_authorize,
-    connector_callback,
-    disconnect_connector,
-    list_connectors,
-)
-from .api_routes.media_jobs_routes import (  # noqa: F401
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.automations_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        create_automation,
+        delete_automation,
+        get_automation,
+        list_automations,
+        run_automation_now,
+        update_automation,
+    )
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.connectors_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        connector_authorize,
+        connector_callback,
+        disconnect_connector,
+        list_connectors,
+    )
+from .api_routes.media_jobs_routes import (  # noqa: F401, I001 — registration order is load-bearing
     create_media_job,
     get_media_job,
     list_media_jobs,
 )
-from .api_routes.security_routes import (  # noqa: F401
-    add_allowlist,
-    add_finding,
-    advance_phase,
-    approve_run,
-    build_report,
-    create_run as security_create_run,
-    delete_allowlist,
-    get_catalog,
-    get_run as security_get_run,
-    list_audit,
-    list_allowlist,
-    list_findings,
-    list_runs as security_list_runs,
-    run_browser,
-    set_catalog_enabled,
-    validate_finding,
-)
-from .api_routes.memory_v2_routes import (  # noqa: F401
-    create_transcript,
-    extract_entities,
-    extract_memory_llm,
-    get_entity_timeline,
-    list_memory_entities,
-    list_transcript_rows,
-    reflect_memories,
-    update_memory_endpoint,
-)
-from .api_routes.notebooks_routes import (  # noqa: F401
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.security_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        add_allowlist,
+        add_finding,
+        advance_phase,
+        approve_run,
+        build_report,
+        create_run as security_create_run,
+        delete_allowlist,
+        get_catalog,
+        get_run as security_get_run,
+        list_audit,
+        list_allowlist,
+        list_findings,
+        list_runs as security_list_runs,
+        run_browser,
+        set_catalog_enabled,
+        validate_finding,
+    )
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.memory_v2_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        create_transcript,
+        extract_entities,
+        extract_memory_llm,
+        get_entity_timeline,
+        list_memory_entities,
+        list_transcript_rows,
+        reflect_memories,
+        update_memory_endpoint,
+    )
+from .api_routes.notebooks_routes import (  # noqa: F401, I001 — registration order is load-bearing
     add_notebook_source,
     create_notebook,
     create_notebook_note,
@@ -192,7 +239,7 @@ from .api_routes.notebooks_routes import (  # noqa: F401
     set_source_context,
     update_notebook,
 )
-from .api_routes.workflows_routes import (  # noqa: F401
+from .api_routes.workflows_routes import (  # noqa: F401, I001 — registration order is load-bearing
     cancel_run,
     create_workflow,
     delete_workflow,
@@ -281,7 +328,9 @@ from .api_routes import gotify_routes  # noqa: F401 — P3-66 Gotify push channe
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import account_security_routes  # noqa: F401 — P7-2 PATs + TOTP 2FA
-from .api_routes import ops_routes  # noqa: F401 — P3-74 channels/backups/ops resources
+# P29-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import ops_routes  # noqa: F401 — P3-74 channels/backups/ops resources
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import typed_decisions_routes  # noqa: F401 — P3-68 typed decisions
@@ -304,7 +353,9 @@ if not _lazy_routes_enabled():
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import tools_routes  # noqa: F401 — P7-12 programmatic + OpenAPI tools
-from .api_routes import chat_depth_routes  # noqa: F401 — P7-13 background turns/fork tree/compact/follow-ups/tool search
+# P29-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import chat_depth_routes  # noqa: F401 — P7-13 background turns/fork tree/compact/follow-ups/tool search
 from .api_routes import distribution_routes  # noqa: F401 — P7-14 publish/embed/packages/annotation-eval
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
@@ -340,12 +391,12 @@ if not _lazy_routes_enabled():
 if not _lazy_routes_enabled():
     from .api_routes import selfbuild_routes  # noqa: F401 — P3-43 self-build rule
 from .api_routes import chat_share_routes  # noqa: F401
-from .api_routes.compare_routes import (  # noqa: F401
+from .api_routes.compare_routes import (  # noqa: F401, I001 — registration order is load-bearing
     arena_leaderboard,
     arena_vote,
     compare_models,
 )
-from .api_routes.chats_routes import (  # noqa: F401
+from .api_routes.chats_routes import (  # noqa: F401, I001 — registration order is load-bearing
     append_messages,
     create_chat,
     delete_chat,
@@ -356,7 +407,7 @@ from .api_routes.chats_routes import (  # noqa: F401
 )
 
 # Importing the route modules registers all endpoints on the shared routers.
-from .api_routes.common import (  # noqa: F401
+from .api_routes.common import (  # noqa: F401, I001 — registration order is load-bearing
     ALLOWED_MIME_TYPES,
     MAGIC_AVAILABLE,
     _background_tasks,
@@ -373,32 +424,40 @@ from .api_routes import projects_routes  # noqa: F401
 if not _lazy_routes_enabled():
     from .api_routes import project_plan_routes  # noqa: F401
 from .api_routes.features_routes import get_features  # noqa: F401
-from .api_routes.extensions_routes import (  # noqa: F401
-    disable_extension,
-    enable_extension,
-    list_extensions,
-)
-from .api_routes.media_routes import (  # noqa: F401
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.extensions_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        disable_extension,
+        enable_extension,
+        list_extensions,
+    )
+from .api_routes.media_routes import (  # noqa: F401, I001 — registration order is load-bearing
     get_media,
     load_media_attachment,
     upload_media,
 )
-from .api_routes.memory_routes import (  # noqa: F401
+from .api_routes.memory_routes import (  # noqa: F401, I001 — registration order is load-bearing
     create_memory,
     get_memory_stats,
     remove_memory,
     run_consolidation,
     search_memories,
 )
-from .api_routes.voice_routes import (  # noqa: F401
-    get_voice_engine,
-    get_voice_status,
-    get_voices,
-    speech_to_text,
-    test_voice_engine,
-    text_to_speech,
-)
-from .api_routes.image_routes import (  # noqa: F401
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.voice_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        get_voice_engine,
+        get_voice_status,
+        get_voices,
+        speech_to_text,
+        test_voice_engine,
+        text_to_speech,
+    )
+from .api_routes.image_routes import (  # noqa: F401, I001 — registration order is load-bearing
     describe_image_endpoint,
     generate_image_endpoint,
     get_image_status,
@@ -408,20 +467,28 @@ from .api_routes.image_routes import (  # noqa: F401
     upscale_image_endpoint,
     vary_image_endpoint,
 )
-from .api_routes.image_overlays_routes import (  # noqa: F401
-    get_image_overlays,
-    get_stepwise_session,
-    image_grid,
-    image_grid_png,
-    render_image_overlays,
-    save_image_overlays,
-    start_stepwise_session,
-    stepwise_turn,
-)
-from .api_routes.teams_routes import (  # noqa: F401
-    get_teams,
-    run_team_endpoint,
-)
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.image_overlays_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        get_image_overlays,
+        get_stepwise_session,
+        image_grid,
+        image_grid_png,
+        render_image_overlays,
+        save_image_overlays,
+        start_stepwise_session,
+        stepwise_turn,
+    )
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.teams_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        get_teams,
+        run_team_endpoint,
+    )
 # Phase 3 P3-65: importing this module registers the team-pipeline
 # routes (staged pipeline, verdicts, goal artifacts, Lookout scan,
 # skill proposals) on the shared router.
@@ -431,32 +498,48 @@ if not _lazy_routes_enabled():
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import team_mailbox_routes  # noqa: F401
-from .api_routes.learn_routes import (  # noqa: F401
-    answer_feedback,
-    create_lesson,
-)
-from .api_routes.analytics_routes import (  # noqa: F401
-    analytics_stats,
-)
-from .api_routes.data_analysis_routes import (  # noqa: F401
-    create_dataset,
-    create_run,
-    create_run as data_analysis_create_run,
-)
-from .api_routes.document_capability_routes import (  # noqa: F401
-    compare_document_pair,
-    document_segments,
-    extract_structured_document,
-    report_from_documents,
-    summarize_document,
-    synthesize_from_files,
-)
-from .api_routes.models_routes import (  # noqa: F401
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.learn_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        answer_feedback,
+        create_lesson,
+    )
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.analytics_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        analytics_stats,
+    )
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.data_analysis_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        create_dataset,
+        create_run,
+        create_run as data_analysis_create_run,
+    )
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.document_capability_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        compare_document_pair,
+        document_segments,
+        extract_structured_document,
+        report_from_documents,
+        summarize_document,
+        synthesize_from_files,
+    )
+from .api_routes.models_routes import (  # noqa: F401, I001 — registration order is load-bearing
     _to_model_info,
     get_models,
     get_provider_models,
 )
-from .api_routes.providers_routes import (  # noqa: F401
+from .api_routes.providers_routes import (  # noqa: F401, I001 — registration order is load-bearing
     clear_inaccessible_models,
     delete_provider_key,
     get_providers,
@@ -466,12 +549,12 @@ from .api_routes.providers_routes import (  # noqa: F401
     refresh_provider_models,
     set_provider_key,
 )
-from .api_routes.gateway_routes import (  # noqa: F401
+from .api_routes.gateway_routes import (  # noqa: F401, I001 — registration order is load-bearing
     gateway_config,
     gateway_status,
     gateway_sync,
 )
-from .api_routes.agents_routes import (  # noqa: F401
+from .api_routes.agents_routes import (  # noqa: F401, I001 — registration order is load-bearing
     create_agent,
     delete_agent,
     get_agent,
@@ -484,10 +567,14 @@ from .api_routes.agents_routes import (  # noqa: F401
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import agent_templates_routes  # noqa: F401
-from .api_routes.code_agent_routes import (  # noqa: F401
-    chat_agent_run,
-    code_agent_run,
-)
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.code_agent_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        chat_agent_run,
+        code_agent_run,
+    )
 # Batch 5: importing these modules registers their routes (engineering on
 # the shared router; skills v2 on the skills router) and pipeline tables.
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
@@ -553,7 +640,11 @@ if not _lazy_routes_enabled():
 from .doctor import router as _doctor_router
 
 router.include_router(_doctor_router)
-from .api_routes.routing_routes import evaluate_routing  # noqa: F401
+# P29-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.routing_routes import evaluate_routing  # noqa: F401
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import budget_routes  # noqa: F401 — P7-3 budgets + usage ledger
@@ -569,7 +660,7 @@ from .database import AsyncSessionLocal, get_db  # noqa: F401
 from .document import extract_text, truncate_preview  # noqa: F401
 from .models import Chat, Message, ProviderKey, UploadedFile, UserPreference  # noqa: F401
 from .rag import index_document, retrieve_relevant_chunks  # noqa: F401
-from .schemas import (  # noqa: F401
+from .schemas import (  # noqa: F401, I001 — registration order is load-bearing
     ChatDetailOut,
     ChatOut,
     ChatStreamRequest,
@@ -584,3 +675,111 @@ from .schemas import (  # noqa: F401
     UserPreferenceIn,
     UserPreferenceOut,
 )
+
+
+# P29-PERF: lazy re-exports. Names backend.api historically imported
+# from route modules that now register lazily; __getattr__ loads the
+# owning module (registering its routes) on first access and caches
+# the resolved name in globals, so later access is a plain lookup.
+# In eager mode (SANGAM_LAZY_ROUTES=0) the conditional imports above
+# bind every name at startup and __getattr__ is never consulted.
+_LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
+    "add_allowlist": ("security_routes", "add_allowlist"),
+    "add_finding": ("security_routes", "add_finding"),
+    "add_review_notes": ("crew_routes", "add_review_notes"),
+    "advance_phase": ("security_routes", "advance_phase"),
+    "analytics_stats": ("analytics_routes", "analytics_stats"),
+    "answer_feedback": ("learn_routes", "answer_feedback"),
+    "approve_run": ("security_routes", "approve_run"),
+    "build_report": ("security_routes", "build_report"),
+    "build_spec_doc": ("spec_routes", "build_spec_doc"),
+    "cancel_crew_run": ("crew_routes", "cancel_crew_run"),
+    "chat_agent_run": ("code_agent_routes", "chat_agent_run"),
+    "code_agent_run": ("code_agent_routes", "code_agent_run"),
+    "compare_document_pair": ("document_capability_routes", "compare_document_pair"),
+    "connector_authorize": ("connectors_routes", "connector_authorize"),
+    "connector_callback": ("connectors_routes", "connector_callback"),
+    "create_automation": ("automations_routes", "create_automation"),
+    "create_dataset": ("data_analysis_routes", "create_dataset"),
+    "create_lesson": ("learn_routes", "create_lesson"),
+    "create_run": ("data_analysis_routes", "create_run"),
+    "create_transcript": ("memory_v2_routes", "create_transcript"),
+    "data_analysis_create_run": ("data_analysis_routes", "create_run"),
+    "decompose_crew_task": ("crew_routes", "decompose_crew_task"),
+    "delete_allowlist": ("security_routes", "delete_allowlist"),
+    "delete_automation": ("automations_routes", "delete_automation"),
+    "disable_extension": ("extensions_routes", "disable_extension"),
+    "disconnect_connector": ("connectors_routes", "disconnect_connector"),
+    "document_segments": ("document_capability_routes", "document_segments"),
+    "enable_extension": ("extensions_routes", "enable_extension"),
+    "evaluate_routing": ("routing_routes", "evaluate_routing"),
+    "extract_entities": ("memory_v2_routes", "extract_entities"),
+    "extract_memory_llm": ("memory_v2_routes", "extract_memory_llm"),
+    "extract_structured_document": ("document_capability_routes", "extract_structured_document"),
+    "get_adhd_style": ("quality_routes", "get_adhd_style"),
+    "get_automation": ("automations_routes", "get_automation"),
+    "get_catalog": ("security_routes", "get_catalog"),
+    "get_crew_run": ("crew_routes", "get_crew_run"),
+    "get_entity_timeline": ("memory_v2_routes", "get_entity_timeline"),
+    "get_image_overlays": ("image_overlays_routes", "get_image_overlays"),
+    "get_stepwise_session": ("image_overlays_routes", "get_stepwise_session"),
+    "get_teams": ("teams_routes", "get_teams"),
+    "get_voice_engine": ("voice_routes", "get_voice_engine"),
+    "get_voice_status": ("voice_routes", "get_voice_status"),
+    "get_voices": ("voice_routes", "get_voices"),
+    "get_worker_diff": ("crew_routes", "get_worker_diff"),
+    "image_grid": ("image_overlays_routes", "image_grid"),
+    "image_grid_png": ("image_overlays_routes", "image_grid_png"),
+    "lint_quality": ("quality_routes", "lint_quality"),
+    "list_allowlist": ("security_routes", "list_allowlist"),
+    "list_audit": ("security_routes", "list_audit"),
+    "list_automations": ("automations_routes", "list_automations"),
+    "list_connectors": ("connectors_routes", "list_connectors"),
+    "list_crew_runs": ("crew_routes", "list_crew_runs"),
+    "list_extensions": ("extensions_routes", "list_extensions"),
+    "list_findings": ("security_routes", "list_findings"),
+    "list_memory_entities": ("memory_v2_routes", "list_memory_entities"),
+    "list_transcript_rows": ("memory_v2_routes", "list_transcript_rows"),
+    "preview_quality": ("quality_routes", "preview_quality"),
+    "reflect_memories": ("memory_v2_routes", "reflect_memories"),
+    "render_image_overlays": ("image_overlays_routes", "render_image_overlays"),
+    "report_from_documents": ("document_capability_routes", "report_from_documents"),
+    "run_automation_now": ("automations_routes", "run_automation_now"),
+    "run_browser": ("security_routes", "run_browser"),
+    "run_team_endpoint": ("teams_routes", "run_team_endpoint"),
+    "save_image_overlays": ("image_overlays_routes", "save_image_overlays"),
+    "security_create_run": ("security_routes", "create_run"),
+    "security_get_run": ("security_routes", "get_run"),
+    "security_list_runs": ("security_routes", "list_runs"),
+    "set_catalog_enabled": ("security_routes", "set_catalog_enabled"),
+    "spec_to_task": ("spec_routes", "spec_to_task"),
+    "speech_to_text": ("voice_routes", "speech_to_text"),
+    "start_crew_run": ("crew_routes", "start_crew_run"),
+    "start_stepwise_session": ("image_overlays_routes", "start_stepwise_session"),
+    "stepwise_turn": ("image_overlays_routes", "stepwise_turn"),
+    "summarize_document": ("document_capability_routes", "summarize_document"),
+    "synthesize_from_files": ("document_capability_routes", "synthesize_from_files"),
+    "test_voice_engine": ("voice_routes", "test_voice_engine"),
+    "text_to_speech": ("voice_routes", "text_to_speech"),
+    "update_automation": ("automations_routes", "update_automation"),
+    "update_memory_endpoint": ("memory_v2_routes", "update_memory_endpoint"),
+    "validate_finding": ("security_routes", "validate_finding"),
+}
+
+
+def __getattr__(name: str):
+    target = _LAZY_REEXPORTS.get(name)
+    if target is None:
+        raise AttributeError(
+            f"module {__name__!r} has no attribute {name!r}")
+    module_name, attr = target
+    _ensure_lazy_module(module_name)
+    value = getattr(
+        importlib.import_module(f"backend.api_routes.{module_name}"),
+        attr)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_LAZY_REEXPORTS))

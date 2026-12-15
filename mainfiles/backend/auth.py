@@ -247,7 +247,7 @@ async def get_current_user(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="token_expired")
         try:
             scopes = _json.loads(pat.scopes_json or '["read"]')
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):  # P29-PERF: deep-nested blob degrades like unparseable
             scopes = ["read"]
         if not isinstance(scopes, list):
             scopes = ["read"]

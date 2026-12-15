@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Phase 29 P29-PERF-STRESS — lazy re-exports, bounded artifact diff, corrupt scopes (2026-12-15)
+
+- Lazy routes 53 → 72 modules / 584 → 789 routes (469 eager at
+  import, was 674): analytics, automations, connectors, crew,
+  data-analysis, document-capability, extensions, learn,
+  quality, routing, spec, teams, voice, image-overlays,
+  memory-v2, security, code-agent, ops, chat-depth. The 80
+  handler names `backend.api` re-exports from them resolve
+  through module-level `__getattr__` (PEP 562), loading the
+  owning module on first access; eager kill switch binds
+  everything at startup as before. Import CPU median
+  4.301 → 3.640 s interleaved A/B (9 pairs, new lower in
+  every pair), RSS 130.9 → 124.7 MB, OpenAPI canonical JSON
+  byte-identical to base, 182 tables at import, no shadowing
+  in list or reversed lazy order. Kept eager with reasons:
+  public-route, first-paint/core, eager-helper-imported
+  (agents/notebooks/media-jobs), ordering-sensitive
+  (fit/run-memory/chat-perfection), compare, skills-v2.
+- Artifact version diff uses the patience-bounded line diff
+  (0.22 s → 0.015 s CPU at its 1,500-line cap on alternating
+  edits; ordinary diffs byte-identical).
+- Corrupt PAT `scopes_json`: deeply nested stored blob
+  degraded like an unparseable one in PAT auth, embed checks
+  and the token list instead of 500ing (AST-pinned sweep).
+  Counts 729/4/0; first-load untouched. Full record:
+  docs/planning/phase29/P29-PERF-STRESS.md.
+
 ### Phase 28 COMPLETE — milestone verification (2026-12-15)
 
 - Seven batches merged (docs accuracy, office cross-sheet/expression/

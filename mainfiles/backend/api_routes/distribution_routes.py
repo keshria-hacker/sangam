@@ -366,7 +366,7 @@ class EmbedUpdateIn(BaseModel):
 def _pat_scopes(pat: PersonalApiToken) -> list[str]:
     try:
         scopes = json.loads(pat.scopes_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):  # P29-PERF: deep-nested blob -> no scopes
         return []
     return [s for s in scopes if isinstance(s, str)]
 

@@ -55,7 +55,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 53
+    assert len(names) == 72  # P29-PERF: +19 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -79,21 +79,26 @@ def test_core_traffic_triggers_no_new_lazy_loads(monkeypatch):
     from backend import lazy_routes
 
     monkeypatch.setattr(lazy_routes, "_loaded", set())
+    # P29-PERF: teams/memory-entities/security/voice/crew/agent-run
+    # are lazy areas now, so they left this core list (their owners
+    # are pinned in test_p29_perf_stress.py).
     for core in ("/api/chats", "/api/projects", "/api/projects/sample",
-                 "/api/teams", "/api/skills", "/api/memory/entities",
+                 "/api/skills",
                  "/api/artifacts", "/api/artifacts/sample",
-                 "/api/knowledge/graph", "/api/security", "/api/voice",
+                 "/api/knowledge/graph",
                  "/api/media", "/api/approvals", "/api/notebooks/sample",
-                 "/api/crew/runs/sample", "/api/notifications",
-                 "/api/user/settings", "/api/models", "/api/agent/run"):
+                 "/api/notifications",
+                 "/api/user/settings", "/api/models"):
         assert lazy_routes.modules_for_path(core) == [], core
     # Wildcard prefixes match exactly one segment.
     assert lazy_routes.modules_for_path(
         "/api/projects/sample/specs") == ["spec_workflow_routes"]
     assert lazy_routes.modules_for_path(
         "/api/projects/sample") == []
+    # P29-PERF: teams_routes (prefix "teams") loads alongside.
     assert lazy_routes.modules_for_path(
-        "/api/teams/sample/board") == ["team_mailbox_routes"]
+        "/api/teams/sample/board") == [
+            "team_mailbox_routes", "teams_routes"]
     assert lazy_routes.modules_for_path("/api/prompts") == [
         "prompts_routes"]
 
@@ -119,7 +124,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 584
+    assert sum(len(v) for v in by_module.values()) == 789  # P29-PERF
     for order in (lazy_names, list(reversed(lazy_names))):
         served = eager + [r for name in order for r in by_module[name]]
         for route in served:

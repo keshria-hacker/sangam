@@ -5,7 +5,6 @@ import re
 import urllib.parse
 import uuid
 from datetime import datetime, UTC
-from difflib import unified_diff
 from pathlib import Path
 
 from fastapi import Depends, File, HTTPException, Query, UploadFile
@@ -44,6 +43,11 @@ from ..contracts import (
 from ..database import get_db
 from ..document import extract_text, truncate_preview
 from ..document_capability import DocumentCapabilityError
+# P29-PERF: line_diff, not difflib — at the 1,500-line cap an
+# alternating-edit diff measured 0.22 s CPU with difflib vs
+# 0.015 s patience-bounded; small inputs delegate to difflib
+# exactly, so ordinary version diffs are byte-identical.
+from backend.line_diff import unified_diff
 from ..models import Artifact, ArtifactVersion, Chat, ChatReplyOrigin, Message, ProjectSavedReply, SavedChatArtifact, UploadedFile
 from ..rag import index_document
 from .common import public_router, router, visible_chat_scope

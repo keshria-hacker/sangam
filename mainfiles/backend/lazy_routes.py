@@ -6,10 +6,14 @@ inside those modules is the largest single slice. The only real
 lever recorded since Phase 21 is lazy-route architecture. P27-PERF
 landed a bounded, measured slice of it (30 route modules, 271
 routes); P28-PERF extends the same mechanism to 53 modules (584
-routes) whose paths live under prefixes nothing at first paint
-needs, which re-export no names through ``backend.api``, own
-no public (unauthenticated) routes, and run no top-level side
-effects beyond route registration. They are imported on first
+routes); P29-PERF extends it to 72 modules (789 routes), adding
+modules whose handler names ``backend.api`` re-exports — those
+names now resolve through a module-level ``__getattr__`` in
+``backend.api`` that loads the owning module on first attribute
+access, so the facade surface is unchanged while import stays
+lazy. All lazy modules' paths live under prefixes nothing at
+first paint needs, own no public (unauthenticated) routes, and
+run no top-level side effects beyond route registration. They are imported on first
 request to their prefix instead of at startup. Prefixes may carry
 a ``*`` segment matching exactly one path segment, for routes
 under a parameterised parent (``/projects/{id}/specs``).
@@ -29,13 +33,13 @@ and ``tests/test_p28_perf_stress.py``:
   schema. Canonical (sorted-key) JSON is byte-identical to the
   eager document; raw key order differs only in that lazy paths
   sort after eager ones.
-- Tables: eight lazy route modules pull in domain modules
+- Tables: some lazy route modules pull in domain modules
   defining tables nothing else imports at startup. Table
   registration is not route registration, so ``backend.api``
-  eager-imports those eight domain modules (~0.08 s CPU) and
-  ``Base.metadata`` holds all 182 tables at import; any
-  ``create_all`` (init_db, reset_db, test fixtures) is safe
-  before a lazy route loads. Pinned in tests.
+  eager-imports those domain modules and ``Base.metadata``
+  holds all 182 tables at import; any ``create_all`` (init_db,
+  reset_db, test fixtures) is safe before a lazy route loads.
+  Pinned in tests.
 - First-click cost: loading a module after FastAPI's included
   routers have materialised makes the next request re-materialise
   them (~0.2-0.45 s CPU measured per first hit), so lifespan
@@ -170,6 +174,51 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
                                "media/graph", "media/overlay",
                                "media/storyboard", "voice/audiobook",
                                "voice/dub", "voice/tts")),
+    # P29-PERF: 19 more modules (205 routes). Same selection
+    # rules as P27/P28 except the re-export rule: handler names
+    # backend.api re-exports from these modules resolve lazily
+    # through backend.api.__getattr__ (PEP 562), loading the
+    # owning module on first attribute access. Kept eager:
+    # public-route modules, first-paint/core-adjacent modules
+    # (chat, chats, models, providers, projects, preferences,
+    # settings, features, notifications/gotify bell), modules
+    # other eager code imports helpers from at startup
+    # (agents via agent_mcp, notebooks via chat_stream,
+    # media_jobs via tools.builtin), ordering-sensitive modules
+    # whose literals must beat an eager parameterised route
+    # (fit before models, run_memory before runs,
+    # chat_perfection before chats), compare (prompt_ide imports
+    # it, so its registration order would be dependency-driven),
+    # and skills_v2 (registers on the skills router, not the
+    # shared router). Shared first segments use two-segment or
+    # wildcard prefixes where core traffic shares the segment
+    # (/agent, /chats, /memory, /notifications, /tools).
+    ("analytics_routes", ("analytics", "telemetry")),
+    ("automations_routes", ("automations", "briefing")),
+    ("connectors_routes", ("connectors",)),
+    ("crew_routes", ("crew",)),
+    ("data_analysis_routes", ("data-analysis",)),
+    ("document_capability_routes", ("documents",)),
+    ("extensions_routes", ("extensions",)),
+    ("learn_routes", ("learn",)),
+    ("quality_routes", ("quality",)),
+    ("routing_routes", ("routing",)),
+    ("spec_routes", ("spec",)),
+    ("teams_routes", ("teams",)),
+    ("voice_routes", ("voice",)),
+    ("image_overlays_routes", ("images",)),
+    ("memory_v2_routes", ("memory/*",)),
+    ("security_routes", ("security",)),
+    ("code_agent_routes", ("code-agent", "agent/run",
+                           "agent/approve", "agent/plan",
+                           "designs")),
+    ("ops_routes", ("notifications/channels", "backups", "ops")),
+    ("chat_depth_routes", ("background-turns",
+                           "chats/*/background-turns",
+                           "chats/*/tree", "chats/*/context",
+                           "chats/*/compact",
+                           "chats/*/follow-up-suggestions",
+                           "tools/search")),
 )
 
 _lock = threading.Lock()
