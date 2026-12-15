@@ -32,7 +32,11 @@ bounds may be expressions ("$B$1", "TODAY()"), newer icon sets
 (3Stars/3Triangles/5Boxes) author and travel in XLSX as the x14
 extension, checking rules may warn instead of stop
 ("error_style": "warning"|"information") and highlight rules
-may stop lower rules ("stop_if_true"); the layout/rule keys are
+may stop lower rules ("stop_if_true"); P29-OFFICE: colour-scale
+stops and data-bar bounds are authorable in plain words (lowest/
+highest, number, percent, percentile, formula), data bars carry
+"axis_position"/"axis_colour"/"gradient" (fading) and travel in
+XLSX as Excel's x14 extension; the layout/rule keys are
 absent when empty, so older workbooks stay byte-identical),
 "rows", "cols", "freeze_rows", "freeze_cols",
 "filter": [{"col", "text"}, ...] | None (every condition must match;
@@ -568,6 +572,10 @@ def _clean_conditional(raw: object) -> list[dict]:  # noqa: PLR0912,PLR0915 — 
             axis_colour = _clean_colour(item.get("axis_colour"))
             if axis_colour and axis_colour != "#000000":
                 rule["axis_colour"] = axis_colour
+            # A fading (gradient) bar (P29-OFFICE); absent means
+            # the solid bar Sangam has always drawn.
+            if item.get("gradient") is True:
+                rule["gradient"] = True
         elif kind == "icon_set":
             name = str(item.get("icon_set") or "")
             thresholds_in = item.get("thresholds")
@@ -1999,13 +2007,38 @@ def validation_description(rule: dict) -> str:  # noqa: PLR0911 — one return p
     return f"{base} {words} {values[0]}" if values else base
 
 
+def _bound_words(bound: dict) -> str:
+    """One colour-scale/data-bar bound in plain words (P29)."""
+    kind = bound.get("type")
+    value = str(bound.get("value") or "")
+    if kind == "min":
+        return "the lowest value"
+    if kind == "max":
+        return "the highest value"
+    if kind == "percent":
+        return f"{value}% of the span"
+    if kind == "percentile":
+        return f"the {value} percentile"
+    if kind == "formula":
+        return f"={value}"
+    return value
+
+
 def conditional_description(rule: dict) -> str:  # noqa: PLR0911 — one return per rule kind
     """A highlight rule in plain words, for the grid status line."""
     kind = rule["kind"]
     where = f" on {rule['range']}"
     if kind == "colour_scale":
+        stops = rule.get("stops") or []
+        if len(stops) >= 2:
+            return (f"a colour scale from "
+                    f"{_bound_words(stops[0])} to "
+                    f"{_bound_words(stops[-1])}{where}")
         return f"a colour scale{where}"
     if kind == "data_bar":
+        if rule.get("min") and rule.get("max"):
+            return (f"data bars from {_bound_words(rule['min'])} "
+                    f"to {_bound_words(rule['max'])}{where}")
         return f"data bars{where}"
     if kind == "icon_set":
         name = str(rule.get("icon_set") or "").lower()
@@ -2543,19 +2576,38 @@ def _graded_styles(rule: dict, values: dict,  # noqa: PLR0912,PLR0915 — one br
                            sheet_idx)
         if low is None or high is None or high == low:
             return {}
+        # Axis (P29-OFFICE): "middle" always grows bars either
+        # way from a middle line; "automatic" does so only when
+        # the span crosses zero; no axis named grows from the
+        # left, as Excel and LibreOffice draw it.
+        middle = rule.get("axis_position") == "middle" or (
+            rule.get("axis_position") == "automatic"
+            and low < 0 < high)
         for ref, number in pairs:
-            if low < 0 < high:
-                # Bars grow either way from the middle axis; the
-                # sign says which way, the size how far.
-                fraction = number / high if number >= 0 \
-                    else number / abs(low)
-                fraction = max(-1.0, min(1.0, fraction))
+            if middle:
+                if number >= 0:
+                    fraction = max(0.0, min(
+                        1.0, number / high)) if high > 0 else 1.0
+                else:
+                    fraction = max(-1.0, min(
+                        0.0, number / abs(low))) if low < 0 \
+                        else -1.0
             else:
                 fraction = max(0.0, min(
                     1.0, (number - low) / (high - low)))
-            colour = rule["colour"] if fraction >= 0 else \
-                rule.get("negative_colour") or rule["colour"]
+            colour = rule.get("negative_colour") \
+                if number < 0 and rule.get("negative_colour") \
+                else rule["colour"]
             bar = {"fraction": fraction, "colour": colour}
+            if middle:
+                bar["axis"] = "middle"
+                if rule.get("axis_colour"):
+                    bar["axis_colour"] = rule["axis_colour"]
+            if rule.get("gradient"):
+                bar["gradient"] = True
+            for key in ("min_length", "max_length"):
+                if rule.get(key) is not None:
+                    bar[key] = rule[key]
             if rule.get("show_value") is False:
                 bar["show_value"] = False
             out[ref] = {"bar": bar}
@@ -2752,6 +2804,51 @@ def _authored_formula(raw: object) -> tuple[str | None, str | None]:
     return text, None
 
 
+def _authored_bound(kind: object, value: object,  # noqa: PLR0911 — one return per bound kind
+                    label: str) -> tuple[dict | None, str | None]:
+    """One colour-scale stop / data-bar bound from the editor
+    (P29-OFFICE): lowest/highest value, a number, a percent of
+    the span, a percentile, or a formula typed with "=". Returns
+    (bound, None) or (None, plain error naming the end)."""
+    if kind not in CFVO_TYPES:
+        return None, (f"Choose how the {label} is measured: "
+                      "lowest value, highest value, a number, "
+                      "percent of the span, percentile or a "
+                      "formula.")
+    if kind in ("min", "max"):
+        return {"type": kind}, None
+    text = str(value or "").strip()
+    if kind == "formula":
+        if not text:
+            return None, (f"Type a formula for the {label}, "
+                          "like =$D$2/2.")
+        stored, error = _authored_formula(text)
+        if error:
+            return None, error
+        return {"type": "formula", "value": stored}, None
+    if not text:
+        return None, f"Type a value for the {label}."
+    number = _agg_number(text)
+    if number is None:
+        return None, f"The {label} must be a number."
+    if kind in ("percent", "percentile") and not 0 <= number <= 100:
+        return None, (f"A percent or percentile for the {label} "
+                      "runs from 0 to 100.")
+    return {"type": kind, "value": _num_text(number)}, None
+
+
+def _bounds_increasing(bounds: list[dict]) -> bool:
+    """False only when same-kind numeric bounds plainly run
+    backwards (a formula or mixed kinds cannot be judged
+    without the cells, so they are left to evaluate live)."""
+    for first, second in zip(bounds, bounds[1:], strict=False):
+        if first["type"] == second["type"] and first["type"] in (
+                "num", "percent", "percentile") and _agg_number(
+                first["value"]) >= _agg_number(second["value"]):
+            return False
+    return True
+
+
 def _authored_value(text: str) -> str:
     """A cell-is bound as stored: numbers and dates as themselves,
     anything else quoted text (Excel's own spelling)."""
@@ -2918,11 +3015,31 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
                                    and not mid):
             return {"error": "Choose a colour for the low and "
                     "high ends of the scale."}
-        rule["stops"] = [{"type": "min", "colour": low}]
+        # Each end's bound is authorable (P29-OFFICE); a spec
+        # without bound fields keeps the old meaning exactly
+        # (lowest, 50th percentile, highest).
+        ends = [("low end", spec.get("lowType") or "min",
+                 spec.get("lowValue"), low)]
         if mid:
-            rule["stops"].append({"type": "percentile",
-                                  "value": "50", "colour": mid})
-        rule["stops"].append({"type": "max", "colour": high})
+            ends.append(("middle", spec.get("midType")
+                         or "percentile",
+                         spec.get("midValue")
+                         if spec.get("midValue") not in (None, "")
+                         else "50", mid))
+        ends.append(("high end", spec.get("highType") or "max",
+                     spec.get("highValue"), high))
+        stops = []
+        for label, bound_kind, bound_value, colour in ends:
+            bound, error = _authored_bound(
+                bound_kind, bound_value, label)
+            if error:
+                return {"error": error}
+            stops.append({**bound, "colour": colour})
+        if not _bounds_increasing(stops):
+            return {"error": "The scale bounds must be "
+                    "increasing, low end first — check the "
+                    "values and try again."}
+        rule["stops"] = stops
         return {"rule": _clean_conditional([rule])[0]}
     elif kind == "data_bar":
         colour = _clean_colour(spec.get("barColour"))
@@ -2932,8 +3049,60 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
         negative = _clean_colour(spec.get("negativeColour"))
         if negative:
             rule["negative_colour"] = negative
-        rule["min"] = {"type": "min"}
-        rule["max"] = {"type": "max"}
+        # Shortest/longest bounds are authorable (P29-OFFICE);
+        # absent fields keep the old lowest-to-highest meaning.
+        bounds = {}
+        for key, label, type_key, value_key, fallback in (
+                ("min", "shortest bar", "barMinType",
+                 "barMinValue", "min"),
+                ("max", "longest bar", "barMaxType",
+                 "barMaxValue", "max")):
+            bound, error = _authored_bound(
+                spec.get(type_key) or fallback,
+                spec.get(value_key), label)
+            if error:
+                return {"error": error}
+            bounds[key] = bound
+        if not _bounds_increasing([bounds["min"], bounds["max"]]):
+            return {"error": "The bar bounds must be increasing, "
+                    "shortest bar first — check the values and "
+                    "try again."}
+        rule["min"], rule["max"] = bounds["min"], bounds["max"]
+        axis = spec.get("axisPosition")
+        if axis in ("middle", "automatic"):
+            rule["axis_position"] = axis
+        elif axis not in (None, "", "none"):
+            return {"error": "Choose where the bars start: from "
+                    "the left, from a middle line, or "
+                    "automatically."}
+        if spec.get("axisColour"):
+            axis_colour = _clean_colour(spec.get("axisColour"))
+            if axis_colour is None:
+                return {"error": "Choose a colour for the "
+                        "middle line."}
+            if axis_colour != "#000000":
+                rule["axis_colour"] = axis_colour
+        if spec.get("gradient") is True:
+            rule["gradient"] = True
+        lengths = {}
+        for key, spec_key in (("min_length", "minLength"),
+                              ("max_length", "maxLength")):
+            raw = spec.get(spec_key)
+            if raw in (None, ""):
+                continue
+            if isinstance(raw, str) and raw.strip().isdigit():
+                raw = int(raw.strip())
+            if not isinstance(raw, int) \
+                    or isinstance(raw, bool) \
+                    or not 0 <= raw <= 100:
+                return {"error": "Bar lengths run from 0 to 100 "
+                        "percent of the cell."}
+            lengths[key] = raw
+        if len(lengths) == 2 and lengths["min_length"] > \
+                lengths["max_length"]:
+            return {"error": "The shortest bar cannot be longer "
+                    "than the longest bar."}
+        rule.update(lengths)
         if spec.get("showValue") is False:
             rule["show_value"] = False
         return {"rule": _clean_conditional([rule])[0]}
@@ -3691,7 +3860,6 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one bran
     if fmt == "xlsx":
         covered_values = 0
         comma_lists = 0
-        negative_bars = 0
         newer_icons = 0
         for sheet in sheets:
             for area in sheet.get("merges") or []:
@@ -3710,13 +3878,9 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one bran
                                 for v in rule["values"]):
                     comma_lists += 1
             for rule in sheet.get("conditional") or []:
-                # Excel keeps a data bar's negative colour and axis
-                # in an extension Sangam's writer cannot emit; the
-                # bars themselves still export (P25-OFFICE).
-                if rule["kind"] == "data_bar" and (
-                        rule.get("negative_colour")
-                        or rule.get("axis_position")):
-                    negative_bars += 1
+                # A data bar's negative colour, axis and fading
+                # ride Excel's x14 extension (P29-OFFICE), so
+                # they are carried, not named here.
                 # An icon set Sangam does not know has no spelling
                 # its writer can emit (newer Excel sets ride the
                 # x14 extension since P28-OFFICE).
@@ -3734,11 +3898,6 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one bran
                 "Excel lists cannot hold, so that rule was not "
                 "carried into this Excel file — export as ODS to "
                 "keep it")
-        if negative_bars:
-            notes.append(
-                "a data bar's negative colour and axis are not in "
-                "this Excel file (the bars are) — export as ODS "
-                "to keep them")
         if newer_icons:
             notes.append(
                 "an icon set Sangam does not know is not in this "
@@ -3939,26 +4098,37 @@ def _xlsx_write_conditional(ws, sheet: dict) -> None:  # noqa: PLR0912 — one b
         with contextlib.suppress(Exception):
             ws.conditional_formatting.add(rule["range"], xl_rule)
 
-def _xlsx_add_x14_icons(data: bytes, wb: dict) -> bytes:
-    """Newer Excel icon sets (3Stars/3Triangles/5Boxes) into the
-    saved XLSX as Excel's x14 conditional-formatting extension —
-    the spelling LibreOffice writes (P28-OFFICE). openpyxl cannot
-    emit it, so the sheet XML is finished by hand: standard rules
-    are renumbered to their authored priority and the x14 rules
-    slot in at theirs, so the order a reader sees is the order
-    the user made. A workbook without such rules is returned
-    byte-identical."""
+def _xlsx_add_x14(data: bytes, wb: dict) -> bytes:  # noqa: PLR0915 — icon and data-bar blocks in one pass
+    """Excel's x14 conditional-formatting extension into the
+    saved XLSX — the spelling LibreOffice writes. Newer icon
+    sets (3Stars/3Triangles/5Boxes, P28-OFFICE) live only there,
+    and a data bar's negative colour, axis and fading
+    (gradient) detail too (P29-OFFICE): the standard dataBar
+    rule stays as the fallback every reader sees, its extLst id
+    points at the x14 rule carrying the detail. openpyxl cannot
+    emit either, so the sheet XML is finished by hand: standard
+    rules are renumbered to their authored priority and the x14
+    icon rules slot in at theirs. A workbook with neither is
+    returned byte-identical."""
     import uuid  # noqa: PLC0415 — only this writer needs it
     import zipfile  # noqa: PLC0415 — lazy, like the other XLSX code
     from xml.sax.saxutils import escape as xml_escape  # noqa: PLC0415
 
-    per_sheet: dict[str, tuple[dict[int, int], str]] = {}
+    def cfvo_xml(bound: dict) -> str:
+        gte = ' gte="0"' if bound.get("gte") is False else ""
+        value = xml_escape(str(bound.get("value") or "0"))
+        return (f'<x14:cfvo type="{bound["type"]}"{gte}>'
+                f"<xm:f>{value}</xm:f></x14:cfvo>")
+
+    per_sheet: dict[str, tuple[dict[int, int], str, dict]] = {}
     for sheet_idx, sheet in enumerate(wb["sheets"]):
         rules = sheet.get("conditional") or []
-        x14 = [(index, rule) for index, rule in enumerate(rules)
-               if rule["kind"] == "icon_set"
-               and rule.get("icon_set") in X14_ICON_SETS]
-        if not x14:
+        x14_icons = [(index, rule) for index, rule in enumerate(rules)
+                     if rule["kind"] == "icon_set"
+                     and rule.get("icon_set") in X14_ICON_SETS]
+        bars = [(index, rule) for index, rule in enumerate(rules)
+                if rule["kind"] == "data_bar"]
+        if not x14_icons and not bars:
             continue
         # openpyxl numbered the standard rules it wrote 1..N in
         # authored order; map each back to its authored priority.
@@ -3972,15 +4142,7 @@ def _xlsx_add_x14_icons(data: bytes, wb: dict) -> bytes:
         renumber = {old + 1: index + 1
                     for old, index in enumerate(standard)}
         blocks = []
-        for index, rule in x14:
-            cfvos = []
-            for bound in rule["thresholds"]:
-                gte = (' gte="0"' if bound.get("gte") is False
-                       else "")
-                value = xml_escape(str(bound.get("value") or "0"))
-                cfvos.append(
-                    f'<x14:cfvo type="{bound["type"]}"{gte}>'
-                    f"<xm:f>{value}</xm:f></x14:cfvo>")
+        for index, rule in x14_icons:
             guid = uuid.uuid5(
                 uuid.NAMESPACE_URL,
                 f"sangam-icon-{sheet['name']}-{index}-"
@@ -3997,8 +4159,46 @@ def _xlsx_add_x14_icons(data: bytes, wb: dict) -> bytes:
                 f'reverse="{1 if rule.get("reverse") else 0}" '
                 'showValue="'
                 f'{0 if rule.get("show_value") is False else 1}">'
-                + "".join(cfvos)
+                + "".join(cfvo_xml(bound)
+                          for bound in rule["thresholds"])
                 + "</x14:iconSet></x14:cfRule>"
+                f"<xm:sqref>{xml_escape(rule['range'])}</xm:sqref>"
+                "</x14:conditionalFormatting>")
+        bar_ids: dict[int, str] = {}
+        for index, rule in bars:
+            guid = str(uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"sangam-bar-{sheet['name']}-{index}-"
+                f"{rule['range']}")).upper()
+            bar_ids[index + 1] = guid
+            attrs = ""
+            if rule.get("min_length") is not None:
+                attrs += f' minLength="{rule["min_length"]}"'
+            if rule.get("max_length") is not None:
+                attrs += f' maxLength="{rule["max_length"]}"'
+            attrs += (' axisPosition="'
+                      + (rule.get("axis_position") or "none") + '"')
+            attrs += (' gradient="'
+                      + ("1" if rule.get("gradient") else "0") + '"')
+            colours = ('<x14:fillColor rgb="FF'
+                       + rule["colour"][1:].upper() + '"/>')
+            if rule.get("negative_colour"):
+                colours += ('<x14:negativeFillColor rgb="FF'
+                            + rule["negative_colour"][1:].upper()
+                            + '"/>')
+            if rule.get("axis_colour"):
+                colours += ('<x14:axisColor rgb="FF'
+                            + rule["axis_colour"][1:].upper()
+                            + '"/>')
+            blocks.append(
+                '<x14:conditionalFormatting '
+                'xmlns:xm="http://schemas.microsoft.com/office/'
+                'excel/2006/main">'
+                f'<x14:cfRule type="dataBar" id="{{{guid}}}">'
+                f"<x14:dataBar{attrs}>"
+                + cfvo_xml(rule["min"]) + cfvo_xml(rule["max"])
+                + colours
+                + "</x14:dataBar></x14:cfRule>"
                 f"<xm:sqref>{xml_escape(rule['range'])}</xm:sqref>"
                 "</x14:conditionalFormatting>")
         ext = ('<extLst><ext xmlns:x14="http://schemas.microsoft'
@@ -4008,7 +4208,7 @@ def _xlsx_add_x14_icons(data: bytes, wb: dict) -> bytes:
                + "".join(blocks)
                + "</x14:conditionalFormattings></ext></extLst>")
         per_sheet[f"xl/worksheets/sheet{sheet_idx + 1}.xml"] = (
-            renumber, ext)
+            renumber, ext, bar_ids)
     if not per_sheet:
         return data
     out = io.BytesIO()
@@ -4018,7 +4218,7 @@ def _xlsx_add_x14_icons(data: bytes, wb: dict) -> bytes:
         for info in source.infolist():
             payload = source.read(info.filename)
             if info.filename in per_sheet:
-                renumber, ext = per_sheet[info.filename]
+                renumber, ext, bar_ids = per_sheet[info.filename]
                 text = payload.decode("utf-8")
                 text = re.sub(
                     r'(<cfRule[^>]* priority=")(\d+)(")',
@@ -4027,12 +4227,32 @@ def _xlsx_add_x14_icons(data: bytes, wb: dict) -> bytes:
                         int(match.group(2)),
                         int(match.group(2)))) + match.group(3),
                     text)
+
+                def link_bar(match, bar_ids=bar_ids):
+                    priority = int(match.group(2))
+                    guid = bar_ids.get(priority)
+                    if guid is None:
+                        return match.group(0)
+                    return (match.group(1)
+                            + '<extLst><ext '
+                            'xmlns:x14="http://schemas.microsoft'
+                            '.com/office/spreadsheetml/2009/9/main" '
+                            'uri="{B025F937-C7B1-47D3-B67F-'
+                            'A62EFF666E3E}">'
+                            f"<x14:id>{{{guid}}}</x14:id>"
+                            "</ext></extLst></cfRule>")
+
+                # Each standard dataBar rule points at its x14
+                # twin by id, as LibreOffice and Excel write it.
+                text = re.sub(
+                    r'(<cfRule[^>]*type="dataBar"[^>]*'
+                    r'priority="(\d+)"[^>]*>.*?)</cfRule>',
+                    link_bar, text, flags=re.DOTALL)
                 text = text.replace("</worksheet>",
                                     ext + "</worksheet>", 1)
                 payload = text.encode("utf-8")
             target.writestr(info, payload)
     return out.getvalue()
-
 
 def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, print setup and charts in one pass
     from openpyxl import Workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
@@ -4172,7 +4392,7 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
             ws.add_chart(xl_chart, f"A{max_row + 2 + n * 16}")
     buf = io.BytesIO()
     book.save(buf)
-    return _xlsx_add_x14_icons(buf.getvalue(), wb)
+    return _xlsx_add_x14(buf.getvalue(), wb)
 
 
 def _fmt_from_xlsx(number_format: str) -> str | None:
@@ -4612,20 +4832,24 @@ def _cfvo_from_xlsx(cfvo, colour=None, theme=None,
     return bound
 
 
-def _xlsx_x14_icon_rules(data: bytes) -> dict[str, list]:  # noqa: PLR0912,PLR0915 — workbook parts, then one branch per rule part
-    """Sheet title -> [(priority, rule)] for icon-set rules in
-    Excel's x14 extension (3Stars and friends, P28-OFFICE) —
-    openpyxl drops the extension, so the sheet XML is read
-    directly, as LibreOffice and Excel write it."""
+def _xlsx_x14_rules(data: bytes) -> tuple[dict, dict]:  # noqa: PLR0912,PLR0915 — workbook parts, then one branch per rule part
+    """(icon rules, data-bar detail) from Excel's x14 extension:
+    sheet title -> [(priority, rule)] for icon sets that live
+    only there (3Stars and friends, P28-OFFICE), and sheet
+    title -> [overlay] for a data bar's negative colour, axis
+    and fading (P29-OFFICE). openpyxl drops the extension, so
+    the sheet XML is read directly, as LibreOffice and Excel
+    write it."""
     import zipfile  # noqa: PLC0415 — lazy, as in import_xlsx
     from xml.etree import ElementTree  # noqa: PLC0415
 
     found: dict[str, list] = {}
+    bars_found: dict[str, list] = {}
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             names = set(archive.namelist())
             if "xl/workbook.xml" not in names:
-                return found
+                return found, bars_found
             book = ElementTree.fromstring(
                 archive.read("xl/workbook.xml"))
             rels = {}
@@ -4653,6 +4877,7 @@ def _xlsx_x14_icon_rules(data: bytes) -> dict[str, list]:  # noqa: PLR0912,PLR09
                     continue
                 root = ElementTree.fromstring(archive.read(part))
                 rules = []
+                bar_overlays = []
                 for block in root.iter():
                     if _ods_local(block.tag) != \
                             "conditionalFormatting" or \
@@ -4663,8 +4888,70 @@ def _xlsx_x14_icon_rules(data: bytes) -> dict[str, list]:  # noqa: PLR0912,PLR09
                         if _ods_local(child.tag) == "sqref":
                             sqref = child.text or ""
                     for cf_rule in block:
-                        if _ods_local(cf_rule.tag) != "cfRule" \
-                                or cf_rule.get("type") != "iconSet":
+                        if _ods_local(cf_rule.tag) != "cfRule":
+                            continue
+                        if cf_rule.get("type") == "dataBar":
+                            bar = next(
+                                (child for child in cf_rule
+                                 if _ods_local(child.tag)
+                                 == "dataBar"), None)
+                            if bar is None:
+                                continue
+                            overlay: dict = {}
+                            bounds = []
+                            for child in bar:
+                                local = _ods_local(child.tag)
+                                if local == "cfvo":
+                                    bound = {
+                                        "type": child.get("type")
+                                        or "num"}
+                                    if bound["type"] in (
+                                            "num", "percent",
+                                            "percentile",
+                                            "formula"):
+                                        bound["value"] = "".join(
+                                            node.text or ""
+                                            for node in child.iter()
+                                            if _ods_local(node.tag)
+                                            == "f")
+                                    bounds.append(bound)
+                                elif local in (
+                                        "fillColor",
+                                        "negativeFillColor",
+                                        "axisColor"):
+                                    rgb = str(child.get("rgb")
+                                              or "")
+                                    colour = ("#" + rgb[-6:].lower()
+                                              if len(rgb) >= 6
+                                              and all(
+                                                  c in "0123456789"
+                                                  "abcdefABCDEF"
+                                                  for c in rgb[-6:])
+                                              else None)
+                                    if colour:
+                                        overlay[{
+                                            "fillColor": "colour",
+                                            "negativeFillColor":
+                                                "negative_colour",
+                                            "axisColor":
+                                                "axis_colour",
+                                        }[local]] = colour
+                            if len(bounds) >= 2:
+                                overlay["min"] = bounds[0]
+                                overlay["max"] = bounds[1]
+                            axis = bar.get("axisPosition")
+                            if axis in ("middle", "automatic"):
+                                overlay["axis_position"] = axis
+                            if bar.get("gradient") in ("1", "true"):
+                                overlay["gradient"] = True
+                            for part_range in sqref.split():
+                                rng = _clean_range(
+                                    part_range.replace("$", ""))
+                                if rng is not None:
+                                    bar_overlays.append(
+                                        {**overlay, "range": rng})
+                            continue
+                        if cf_rule.get("type") != "iconSet":
                             continue
                         icons = next(
                             (child for child in cf_rule
@@ -4715,13 +5002,16 @@ def _xlsx_x14_icon_rules(data: bytes) -> dict[str, list]:  # noqa: PLR0912,PLR09
                             rules.append((priority, rule))
                 if rules:
                     found[title] = rules
+                if bar_overlays:
+                    bars_found[title] = bar_overlays
     except Exception:  # noqa: BLE001 — a bad extension never sinks data
-        return {}
-    return found
+        return {}, {}
+    return found, bars_found
 
 
 def _conditional_from_xlsx(ws, theme=None, palette=None,  # noqa: PLR0912,PLR0915 — one branch per rule kind
-                           x14_rules=None) -> list[dict]:
+                           x14_rules=None,
+                           x14_bars=None) -> list[dict]:
     """Every conditional kind Excel writes that Sangam carries:
     cell-is / formula / text / duplicate / unique (P24) plus
     colour scales, data bars, icon sets, top-10 and
@@ -4842,6 +5132,39 @@ def _conditional_from_xlsx(ws, theme=None, palette=None,  # noqa: PLR0912,PLR091
     for offset, (priority, rule) in enumerate(x14_rules or []):
         rules.append((priority if priority > 0
                       else len(rules) + 1, 10_000 + offset, rule))
+    # x14 data-bar detail (negative colour, axis, fading,
+    # P29-OFFICE) overlays its standard fallback rule, matched
+    # by range and bounds in priority order; a bar with no
+    # standard twin still imports when it names its colour.
+    def bound_key(bound):
+        return (bound.get("type"), str(bound.get("value") or ""))
+    claimed: set[int] = set()
+    for overlay in x14_bars or []:
+        match = None
+        for _priority, seq, rule in sorted(rules):
+            if seq in claimed or rule["kind"] != "data_bar" \
+                    or rule["range"] != overlay["range"]:
+                continue
+            if "min" in overlay and (
+                    bound_key(rule.get("min") or {})
+                    != bound_key(overlay["min"])
+                    or bound_key(rule.get("max") or {})
+                    != bound_key(overlay["max"])):
+                continue
+            match = (seq, rule)
+            break
+        detail = {key: overlay[key] for key in (
+            "negative_colour", "axis_position", "axis_colour",
+            "gradient") if key in overlay}
+        if match is not None:
+            claimed.add(match[0])
+            match[1].update(detail)
+        elif overlay.get("colour") and "min" in overlay:
+            rules.append((len(rules) + 1, 20_000 + len(rules), {
+                "range": overlay["range"], "kind": "data_bar",
+                "values": [], "colour": overlay["colour"],
+                "min": overlay["min"], "max": overlay["max"],
+                **detail}))
     rules.sort(key=lambda item: (item[0], item[1]))
     return _clean_conditional([rule for _p, _s, rule in rules])
 
@@ -4868,7 +5191,7 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
         raise SpreadsheetError("That Excel file could not be read.") from exc
     theme = _xlsx_theme_colours(data)
     palette = _xlsx_indexed_palette(data)
-    x14_icons = _xlsx_x14_icon_rules(data)
+    x14_icons, x14_bars = _xlsx_x14_rules(data)
     try:
         book = load_workbook(io.BytesIO(data), data_only=False, read_only=False)
     except Exception as exc:
@@ -4978,7 +5301,8 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                       "validations": _validations_from_xlsx(ws),
                       "conditional": _conditional_from_xlsx(
                           ws, theme, palette,
-                          x14_icons.get(ws.title))})
+                          x14_icons.get(ws.title),
+                          x14_bars.get(ws.title))})
         if getattr(ws, "sheet_state", "visible") != "visible":
             sheet["hidden"] = True
         sheets.append(sheet)
@@ -6743,6 +7067,7 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
     icon_details_ignored = False
     std_dev_ignored = False
     stop_if_true_ignored = False
+    fading_bars_ignored = False
     covered_values = 0
     validation_counter = 0
     # Graphic style for chart frames, defined once.
@@ -6844,6 +7169,12 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                         rule.get("reverse")
                         or rule.get("show_value") is False):
                     icon_details_ignored = True
+                # ODS has no fading (gradient) data-bar spelling
+                # (P29-OFFICE); bounds, negative colour and axis
+                # ride calcext, the fading is named below.
+                if rule["kind"] == "data_bar" \
+                        and rule.get("gradient"):
+                    fading_bars_ignored = True
                 continue
             value = _ods_conditional_value(rule)
             if value is None:
@@ -7182,6 +7513,11 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             "is written in this ODS file without the stop, so "
             "lower rules may also colour its cells there — "
             "export as Excel to keep the stop.")
+    if fading_bars_ignored:
+        notes.append(
+            "A fading (gradient) data bar is written as a solid "
+            "bar in this ODS file — export as Excel to keep the "
+            "fading.")
     if std_dev_ignored:
         notes.append(
             "An above/below-average rule measured in standard "

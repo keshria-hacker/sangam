@@ -258,10 +258,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <span data-rule-field="scale">
           <label class="settings-hint">Low
             <input type="color" class="sheet-rule-low" value="#f8696b" aria-label="Colour for low values"></label>
+          <label class="settings-hint">at <select class="provider-key-input sheet-rule-low-type" aria-label="How the low end is measured"><option value="min" selected>lowest value</option><option value="max">highest value</option><option value="num">a number</option><option value="percent">percent of the span</option><option value="percentile">percentile</option><option value="formula">a formula</option></select> <input class="provider-key-input sheet-rule-low-value" type="text" size="10" aria-label="Value for the low end" placeholder="value or =formula"></label>
           <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-use-mid" checked> Middle
             <input type="color" class="sheet-rule-mid" value="#ffeb84" aria-label="Colour for middle values"></label>
+          <label class="settings-hint">at <select class="provider-key-input sheet-rule-mid-type" aria-label="How the middle is measured"><option value="min">lowest value</option><option value="max">highest value</option><option value="num">a number</option><option value="percent">percent of the span</option><option value="percentile" selected>percentile</option><option value="formula">a formula</option></select> <input class="provider-key-input sheet-rule-mid-value" type="text" size="10" aria-label="Value for the middle" placeholder="value or =formula" value="50"></label>
           <label class="settings-hint">High
             <input type="color" class="sheet-rule-high" value="#63be7b" aria-label="Colour for high values"></label>
+          <label class="settings-hint">at <select class="provider-key-input sheet-rule-high-type" aria-label="How the high end is measured"><option value="min">lowest value</option><option value="max" selected>highest value</option><option value="num">a number</option><option value="percent">percent of the span</option><option value="percentile">percentile</option><option value="formula">a formula</option></select> <input class="provider-key-input sheet-rule-high-value" type="text" size="10" aria-label="Value for the high end" placeholder="value or =formula"></label>
         </span>
         <span data-rule-field="bar">
           <label class="settings-hint">Bar colour
@@ -269,6 +272,25 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-use-negative"> Negative bars
             <input type="color" class="sheet-rule-negative" value="#ff0000" aria-label="Colour for negative bars"></label>
           <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-show-value" checked> Show the number</label>
+          <label class="settings-hint">Shortest bar at <select class="provider-key-input sheet-rule-bar-min-type" aria-label="How the shortest bar is measured"><option value="min" selected>lowest value</option><option value="max">highest value</option><option value="num">a number</option><option value="percent">percent of the span</option><option value="percentile">percentile</option><option value="formula">a formula</option></select> <input class="provider-key-input sheet-rule-bar-min-value" type="text" size="10" aria-label="Value for the shortest bar" placeholder="value or =formula"></label>
+          <label class="settings-hint">Longest bar at <select class="provider-key-input sheet-rule-bar-max-type" aria-label="How the longest bar is measured"><option value="min">lowest value</option><option value="max" selected>highest value</option><option value="num">a number</option><option value="percent">percent of the span</option><option value="percentile">percentile</option><option value="formula">a formula</option></select> <input class="provider-key-input sheet-rule-bar-max-value" type="text" size="10" aria-label="Value for the longest bar" placeholder="value or =formula"></label>
+          <label class="settings-hint">Bars start
+            <select class="provider-key-input sheet-rule-axis" aria-label="Where data bars start">
+              <option value="automatic" selected>automatically (middle line below zero)</option>
+              <option value="middle">from a middle line</option>
+              <option value="">from the left</option>
+            </select></label>
+          <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-use-axis-colour"> Middle line colour
+            <input type="color" class="sheet-rule-axis-colour" value="#000000" aria-label="Colour for the middle line"></label>
+          <label class="settings-hint">Bar fill
+            <select class="provider-key-input sheet-rule-gradient" aria-label="Data bar fill">
+              <option value="solid" selected>Solid</option>
+              <option value="gradient">Fading (gradient)</option>
+            </select></label>
+          <label class="settings-hint">Shortest length %
+            <input class="provider-key-input sheet-rule-min-length" type="number" min="0" max="100" size="4" aria-label="Shortest bar length, percent of the cell" placeholder="auto"></label>
+          <label class="settings-hint">Longest length %
+            <input class="provider-key-input sheet-rule-max-length" type="number" min="0" max="100" size="4" aria-label="Longest bar length, percent of the cell" placeholder="auto"></label>
         </span>
         <span data-rule-field="icons">
           <label class="settings-hint">Icons
@@ -314,7 +336,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm sheet-rule-save" data-sheet-act="rule-save">Add rule</button>
         <button type="button" class="btn-secondary btn-sm sheet-rule-cancel" data-sheet-act="rule-cancel" hidden>Cancel edit</button>
         <span class="settings-hint sheet-rule-message" role="status"></span>
-        <p class="settings-hint" style="flex-basis:100%;margin:0">Rules are checked from the top of the list down; the first rule that matches a cell decides its colour. A new rule goes to the top. A formula rule is written for the first cell of its range — other cells adjust, so =MOD(ROW(),2)=0 bands every second row and =$B1="Paid" follows column B. A value typed with = is a formula bound, like =$B$1. A rule from a file that is too detailed for this editor keeps working; you can delete it.</p>
+        <p class="settings-hint" style="flex-basis:100%;margin:0">Rules are checked from the top of the list down; the first rule that matches a cell decides its colour. A new rule goes to the top. A formula rule is written for the first cell of its range — other cells adjust, so =MOD(ROW(),2)=0 bands every second row and =$B1="Paid" follows column B. A value typed with = is a formula bound, like =$B$1. Colour-scale ends and bar lengths can be measured by the lowest or highest value, a number, a percent of the span, a percentile or a formula. A rule from a file that is too detailed for this editor keeps working; you can delete it.</p>
         <div class="sheet-rule-list" style="flex-basis:100%"></div>
       </div>
       <div class="sheet-toolbar sheet-checking-panel" hidden role="region" aria-label="Checking rules">
@@ -455,14 +477,34 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   // value, a small shape beside it. No emoji: plain SVG shapes in
   // the set's own red/amber/green order.
   function barBackground(bar) {
-    const pct = Math.round(Math.abs(bar.fraction) * 92);
-    if (bar.fraction >= 0) {
-      return `linear-gradient(to right, ${bar.colour} 0 ${pct}%, `
-        + `transparent ${pct}%)`;
+    // Lengths are percent of the cell (P29-OFFICE); a middle
+    // axis gives each side half the cell. A fading bar lightens
+    // towards its end; the middle line draws in its colour.
+    const minLen = bar.min_length ?? 0;
+    const maxLen = bar.max_length ?? 92;
+    const width = minLen + Math.abs(bar.fraction)
+      * (maxLen - minLen);
+    const end = bar.gradient ? `${bar.colour}66` : bar.colour;
+    const axisLine = bar.axis === 'middle'
+      ? `linear-gradient(to right, transparent 0 49.8%, `
+        + `${bar.axis_colour || '#000000'} 49.8% 50.2%, `
+        + 'transparent 50.2%), '
+      : '';
+    if (bar.axis === 'middle') {
+      const half = Math.round(width / 2);
+      if (bar.fraction >= 0) {
+        return axisLine + 'linear-gradient(to right, '
+          + `transparent 0 50%, ${bar.colour} 50%, `
+          + `${end} ${50 + half}%, transparent ${50 + half}%)`;
+      }
+      const from = 50 - half;
+      return axisLine + 'linear-gradient(to right, '
+        + `transparent 0 ${from}%, ${end} ${from}%, `
+        + `${bar.colour} 50%, transparent 50%)`;
     }
-    const from = 50 - Math.round(pct / 2);
-    return `linear-gradient(to right, transparent 0 ${from}%, `
-      + `${bar.colour} ${from}% 50%, transparent 50%)`;
+    const pct = Math.round(width);
+    return `linear-gradient(to right, ${bar.colour} 0, `
+      + `${end} ${pct}%, transparent ${pct}%)`;
   }
 
   function iconSvg(icon) {
@@ -559,6 +601,22 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     rulesPanel.querySelectorAll('[data-rule-field]').forEach((el) => {
       el.hidden = !shown.has(el.dataset.ruleField);
     });
+    syncBoundInputs();
+  }
+
+  // A lowest/highest bound needs no value; the middle bound
+  // needs the middle colour switched on (P29-OFFICE).
+  function syncBoundInputs() {
+    for (const end of ['low', 'mid', 'high',
+      'bar-min', 'bar-max']) {
+      const type = ruleEl(`${end}-type`);
+      const value = ruleEl(`${end}-value`);
+      if (!type || !value) continue;
+      value.disabled = ['min', 'max'].includes(type.value)
+        || (end === 'mid' && !ruleEl('use-mid').checked);
+      type.disabled = end === 'mid'
+        && !ruleEl('use-mid').checked;
+    }
   }
 
   function renderRuleList() {
@@ -622,15 +680,39 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     ruleEl('bold').checked = spec.bold === true;
     ruleEl('italic').checked = spec.italic === true;
     if (spec.lowColour) ruleEl('low').value = spec.lowColour;
+    if (spec.lowType) ruleEl('low-type').value = spec.lowType;
+    ruleEl('low-value').value = spec.lowValue || '';
     ruleEl('use-mid').checked = spec.useMid !== false;
     if (spec.midColour) ruleEl('mid').value = spec.midColour;
+    if (spec.midType) ruleEl('mid-type').value = spec.midType;
+    ruleEl('mid-value').value = spec.midValue ?? '50';
     if (spec.highColour) ruleEl('high').value = spec.highColour;
+    if (spec.highType) ruleEl('high-type').value = spec.highType;
+    ruleEl('high-value').value = spec.highValue || '';
     if (spec.barColour) ruleEl('bar').value = spec.barColour;
     ruleEl('use-negative').checked = Boolean(spec.negativeColour);
     if (spec.negativeColour) {
       ruleEl('negative').value = spec.negativeColour;
     }
+    if (spec.barMinType) {
+      ruleEl('bar-min-type').value = spec.barMinType;
+    }
+    ruleEl('bar-min-value').value = spec.barMinValue || '';
+    if (spec.barMaxType) {
+      ruleEl('bar-max-type').value = spec.barMaxType;
+    }
+    ruleEl('bar-max-value').value = spec.barMaxValue || '';
+    ruleEl('axis').value = spec.axisPosition || '';
+    ruleEl('use-axis-colour').checked = Boolean(spec.axisColour);
+    if (spec.axisColour) {
+      ruleEl('axis-colour').value = spec.axisColour;
+    }
+    ruleEl('gradient').value = spec.gradient
+      ? 'gradient' : 'solid';
+    ruleEl('min-length').value = spec.minLength ?? '';
+    ruleEl('max-length').value = spec.maxLength ?? '';
     ruleEl('show-value').checked = spec.showValue !== false;
+    syncBoundInputs();
     if (spec.iconSet) ruleEl('icon-set').value = spec.iconSet;
     if (spec.thresholdType) {
       ruleEl('threshold-type').value = spec.thresholdType;
@@ -667,12 +749,28 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       bold: ruleEl('bold').checked,
       italic: ruleEl('italic').checked,
       lowColour: ruleEl('low').value,
+      lowType: ruleEl('low-type').value,
+      lowValue: ruleEl('low-value').value,
       useMid: ruleEl('use-mid').checked,
       midColour: ruleEl('mid').value,
+      midType: ruleEl('mid-type').value,
+      midValue: ruleEl('mid-value').value,
       highColour: ruleEl('high').value,
+      highType: ruleEl('high-type').value,
+      highValue: ruleEl('high-value').value,
       barColour: ruleEl('bar').value,
       negativeColour: ruleEl('use-negative').checked
         ? ruleEl('negative').value : '',
+      barMinType: ruleEl('bar-min-type').value,
+      barMinValue: ruleEl('bar-min-value').value,
+      barMaxType: ruleEl('bar-max-type').value,
+      barMaxValue: ruleEl('bar-max-value').value,
+      axisPosition: ruleEl('axis').value,
+      axisColour: ruleEl('use-axis-colour').checked
+        ? ruleEl('axis-colour').value : '',
+      gradient: ruleEl('gradient').value === 'gradient',
+      minLength: ruleEl('min-length').value,
+      maxLength: ruleEl('max-length').value,
       showValue: kind === 'icon_set'
         ? ruleEl('icon-show').checked
         : ruleEl('show-value').checked,
@@ -2045,6 +2143,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   });
 
   ruleEl('kind').addEventListener('change', () => syncRuleForm());
+  for (const end of ['low', 'mid', 'high', 'bar-min', 'bar-max']) {
+    ruleEl(`${end}-type`).addEventListener(
+      'change', syncBoundInputs);
+  }
+  ruleEl('use-mid').addEventListener('change', syncBoundInputs);
   ruleEl('operator').addEventListener('change',
     () => syncRuleForm(ruleEl('operator').value));
   syncRuleForm();
