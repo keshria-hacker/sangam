@@ -20,6 +20,16 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 
 console.log('[Module] settings/security.js loaded');
 
+// Validation marks and focuses the blamed field (UI rounds 17-20).
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 const SCOPE_LABELS = {
   read: 'Read only — view chats, models and settings; no changes.',
   chat: 'Chat — read, create chats, send messages, and use the /v1 gateway (your Sangam key).',
@@ -35,7 +45,7 @@ function ensureQrLibrary() {
     const script = document.createElement('script');
     script.src = 'js/vendor/qrcode.min.js';
     script.onload = () => resolve(!!window.SangamQR);
-    script.onerror = () => resolve(false);
+    script.onerror = () => { qrLoadPromise = null; resolve(false); };
     document.head.appendChild(script);
   });
   return qrLoadPromise;
@@ -74,15 +84,46 @@ export async function renderSecuritySection(container) {
   try {
     tokens = (await (await apiGet('/security/api-tokens')).json()).tokens;
     totp = await (await apiGet('/security/totp')).json();
-    gateway = await (await apiGet('/gateway/info')).json();
   } catch {
     tokens = null;
   }
+  try {
+    gateway = await (await apiGet('/gateway/info')).json();
+  } catch {
+    gateway = null; // the Sangam-key panel says so; tokens/TOTP still work
+  }
   if (!wrap.isConnected) return;
   if (!Array.isArray(tokens) || !totp) {
-    body.innerHTML = '<p class="settings-hint">Could not load security settings.</p>';
+    body.innerHTML = `<p class="settings-hint" role="alert">Could not load security settings.</p>
+      <button type="button" class="btn-secondary btn-sm" data-security-retry>Try again</button>`;
+    body.querySelector('[data-security-retry]').addEventListener('click', (event) => {
+      if (event.currentTarget.disabled) return;
+      event.currentTarget.disabled = true;
+      wrap.remove();
+      void renderSecuritySection(container);
+    });
     return;
   }
+
+  // One write at a time in this section: a double-clicked Create
+  // made two live secrets and showed only the second; token and
+  // Sangam-key creation racing also wiped each other's shown-once
+  // secret when the list reloaded.
+  let writing = false;
+  async function once(btn, run) {
+    if (writing || !btn || btn.disabled) return;
+    writing = true;
+    btn.disabled = true;
+    try { await run(); } finally {
+      writing = false;
+      if (btn.isConnected && !btn.dataset.keepDisabled) btn.disabled = false;
+    }
+  }
+  const enterSubmits = (input, button) => {
+    input?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); button?.click(); }
+    });
+  };
 
   const render = () => {
     body.innerHTML = `
@@ -134,11 +175,24 @@ export async function renderSecuritySection(container) {
   };
 
   const wireTokens = () => {
-    body.querySelector('[data-pat-create]')?.addEventListener('click', async () => {
-      const name = body.querySelector('[data-pat-name]').value.trim();
-      if (!name) { status.textContent = 'Give the token a name first.'; return; }
+    body.querySelector('[data-pat-create]')?.addEventListener('click', (event) => {
+      void once(event.currentTarget, async () => {
+      const nameInput = body.querySelector('[data-pat-name]');
+      const name = nameInput.value.trim();
+      if (!name) {
+        status.textContent = 'Give the token a name first.';
+        markInvalid(nameInput);
+        return;
+      }
       const scope = body.querySelector('input[name="pat-scope"]:checked')?.value || 'read';
-      const expiryRaw = body.querySelector('[data-pat-expiry]').value.trim();
+      const expiryInput = body.querySelector('[data-pat-expiry]');
+      const expiryRaw = expiryInput.value.trim();
+      if (expiryRaw && (!/^\d+$/.test(expiryRaw)
+          || Number(expiryRaw) < 1 || Number(expiryRaw) > 3650)) {
+        status.textContent = 'Expiry must be a whole number of days, 1 to 3650 — or blank for never.';
+        markInvalid(expiryInput);
+        return;
+      }
       const payload = { name, scopes: [scope] };
       if (expiryRaw) payload.expires_in_days = Number(expiryRaw);
       status.textContent = 'Creating token…';
@@ -159,13 +213,20 @@ export async function renderSecuritySection(container) {
           });
         }
         status.textContent = `Token "${created.name}" created.`;
+        slot?.querySelector('[data-copy-token]')?.focus();
       } catch (error) {
         if (wrap.isConnected) status.textContent = `Could not create token. ${error.message}`;
       }
+      });
     });
+    enterSubmits(body.querySelector('[data-pat-name]'),
+      body.querySelector('[data-pat-create]'));
+    enterSubmits(body.querySelector('[data-pat-expiry]'),
+      body.querySelector('[data-pat-create]'));
 
     for (const button of body.querySelectorAll('[data-token-revoke]')) {
-      button.addEventListener('click', async () => {
+      button.addEventListener('click', (event) => {
+        void once(event.currentTarget, async () => {
         const confirmed = await showConfirmDialog({
           title: 'Revoke this token?',
           message: 'Anything using it stops working immediately. This cannot be undone.',
@@ -177,9 +238,11 @@ export async function renderSecuritySection(container) {
           if (!wrap.isConnected) return;
           status.textContent = 'Token revoked.';
           await reloadTokens();
+          body.querySelector('[data-pat-name]')?.focus();
         } catch (error) {
           if (wrap.isConnected) status.textContent = `Could not revoke. ${error.message}`;
         }
+        });
       });
     }
   };
@@ -242,7 +305,8 @@ export async function renderSecuritySection(container) {
     area.querySelector('[data-copy-curl]')?.addEventListener('click', () => {
       void copyText(area.querySelector('[data-gateway-curl]').textContent, status, 'Example');
     });
-    area.querySelector('[data-sangam-key-create]')?.addEventListener('click', async () => {
+    area.querySelector('[data-sangam-key-create]')?.addEventListener('click', (event) => {
+      void once(event.currentTarget, async () => {
       status.textContent = 'Creating your Sangam key…';
       try {
         const created = await (await apiPost('/security/api-tokens',
@@ -264,36 +328,66 @@ export async function renderSecuritySection(container) {
           });
         }
         status.textContent = 'Your Sangam key is ready.';
+        slot?.querySelector('[data-copy-sangam-key]')?.focus();
       } catch (error) {
         if (wrap.isConnected) status.textContent = `Could not create key. ${error.message}`;
       }
+      });
     });
     const saveAliases = async (next) => {
       const saved = await (await apiPut('/gateway/aliases', { aliases: next })).json();
       gateway.aliases = saved.aliases;
       renderSangamKey();
     };
-    area.querySelector('[data-alias-add]')?.addEventListener('click', async () => {
-      const name = area.querySelector('[data-alias-name]').value.trim();
-      const target = area.querySelector('[data-alias-target]').value.trim();
-      if (!name || !target) { status.textContent = 'Give the alias a name and a target first.'; return; }
+    area.querySelector('[data-alias-add]')?.addEventListener('click', (event) => {
+      void once(event.currentTarget, async () => {
+      const aliasNameInput = area.querySelector('[data-alias-name]');
+      const aliasTargetInput = area.querySelector('[data-alias-target]');
+      const name = aliasNameInput.value.trim();
+      const target = aliasTargetInput.value.trim();
+      if (!name) {
+        status.textContent = 'Give the alias a name first.';
+        markInvalid(aliasNameInput);
+        return;
+      }
+      if (!target) {
+        status.textContent = 'Say what the alias points to first.';
+        markInvalid(aliasTargetInput);
+        return;
+      }
+      if (aliases[name] && aliases[name] !== target && !await showConfirmDialog({
+        title: `Repoint alias "${name}"?`,
+        message: `"${name}" already points to ${aliases[name]}. `
+          + `Other tools using "${name}" will start reaching ${target} instead.`,
+        confirmLabel: 'Repoint alias',
+        danger: false,
+      })) return;
       try {
         await saveAliases({ ...aliases, [name]: target });
         status.textContent = `Alias "${name}" saved.`;
+        body.querySelector('[data-alias-name]')?.focus();
       } catch (error) {
         if (wrap.isConnected) status.textContent = `Could not save alias. ${error.message}`;
       }
+      });
     });
+    enterSubmits(area.querySelector('[data-alias-name]'),
+      area.querySelector('[data-alias-add]'));
+    enterSubmits(area.querySelector('[data-alias-target]'),
+      area.querySelector('[data-alias-add]'));
     for (const button of area.querySelectorAll('[data-alias-remove]')) {
-      button.addEventListener('click', async () => {
+      button.addEventListener('click', (event) => {
+        void once(event.currentTarget, async () => {
         const next = { ...aliases };
         delete next[button.dataset.aliasRemove];
         try {
           await saveAliases(next);
           status.textContent = 'Alias removed.';
+          body.querySelector('[data-alias-name]')?.focus();
         } catch (error) {
           if (wrap.isConnected) status.textContent = `Could not remove alias. ${error.message}`;
         }
+        });
       });
     }
   };
@@ -318,10 +412,22 @@ export async function renderSecuritySection(container) {
         <div class="qp-actions">
           <button class="btn-secondary btn-sm" type="button" data-totp-disable>Turn off two-factor authentication</button>
         </div>`;
-      area.querySelector('[data-totp-disable]')?.addEventListener('click', async () => {
-        const password = area.querySelector('[data-totp-disable-password]').value;
-        const code = area.querySelector('[data-totp-disable-code]').value.trim();
-        if (!password || !code) { status.textContent = 'Enter your password and a code first.'; return; }
+      area.querySelector('[data-totp-disable]')?.addEventListener('click', (event) => {
+        void once(event.currentTarget, async () => {
+        const passwordInput = area.querySelector('[data-totp-disable-password]');
+        const codeInput = area.querySelector('[data-totp-disable-code]');
+        const password = passwordInput.value;
+        const code = codeInput.value.trim();
+        if (!password) {
+          status.textContent = 'Enter your password first.';
+          markInvalid(passwordInput);
+          return;
+        }
+        if (!code) {
+          status.textContent = 'Enter a code first.';
+          markInvalid(codeInput);
+          return;
+        }
         try {
           await apiPost('/security/totp/disable', { password, code });
           if (!wrap.isConnected) return;
@@ -332,7 +438,10 @@ export async function renderSecuritySection(container) {
         } catch (error) {
           if (wrap.isConnected) status.textContent = `Could not turn it off. ${error.message}`;
         }
+        });
       });
+      enterSubmits(area.querySelector('[data-totp-disable-code]'),
+        area.querySelector('[data-totp-disable]'));
       return;
     }
 
@@ -346,9 +455,15 @@ export async function renderSecuritySection(container) {
         <button class="btn-primary btn-sm" type="button" data-totp-enroll>Set up authenticator</button>
       </div>
       <div data-totp-enroll-area></div>`;
-    area.querySelector('[data-totp-enroll]')?.addEventListener('click', async () => {
-      const password = area.querySelector('[data-totp-enroll-password]').value;
-      if (!password) { status.textContent = 'Enter your password first.'; return; }
+    area.querySelector('[data-totp-enroll]')?.addEventListener('click', (event) => {
+      void once(event.currentTarget, async () => {
+      const passwordInput = area.querySelector('[data-totp-enroll-password]');
+      const password = passwordInput.value;
+      if (!password) {
+        status.textContent = 'Enter your password first.';
+        markInvalid(passwordInput);
+        return;
+      }
       status.textContent = 'Starting enrolment…';
       try {
         const enroll = await (await apiPost('/security/totp/enroll', { password })).json();
@@ -384,9 +499,15 @@ export async function renderSecuritySection(container) {
         }
         status.textContent = 'Enrolment started — verify a code to turn it on.';
         slot.querySelector('[data-totp-verify-code]')?.focus();
-        slot.querySelector('[data-totp-verify]')?.addEventListener('click', async () => {
-          const code = slot.querySelector('[data-totp-verify-code]').value.trim();
-          if (!code) { status.textContent = 'Enter the 6-digit code first.'; return; }
+        slot.querySelector('[data-totp-verify]')?.addEventListener('click', (event) => {
+          void once(event.currentTarget, async () => {
+          const codeInput = slot.querySelector('[data-totp-verify-code]');
+          const code = codeInput.value.trim().replace(/\s+/g, '');
+          if (!/^\d{6}$/.test(code)) {
+            status.textContent = 'Enter the 6-digit code from your authenticator app.';
+            markInvalid(codeInput);
+            return;
+          }
           try {
             const verified = await (await apiPost('/security/totp/verify', { code })).json();
             if (!wrap.isConnected) return;
@@ -405,14 +526,27 @@ export async function renderSecuritySection(container) {
             codesSlot.querySelector('[data-recovery-done]')?.addEventListener('click', () => renderTotp());
             status.textContent = 'Two-factor authentication is on.';
             showToast({ type: 'success', title: 'Security', message: 'Two-factor authentication turned on.' });
+            // Verifying again would only error over the recovery
+            // codes; enrol/verify are done until Done is pressed.
+            const verifyBtn = slot.querySelector('[data-totp-verify]');
+            verifyBtn.dataset.keepDisabled = '1';
+            verifyBtn.disabled = true;
+            area.querySelector('[data-totp-enroll]').disabled = true;
+            codesSlot.querySelector('[data-copy-recovery]')?.focus();
           } catch (error) {
             if (wrap.isConnected) status.textContent = `Could not verify. ${error.message}`;
           }
+          });
         });
+        enterSubmits(slot.querySelector('[data-totp-verify-code]'),
+          slot.querySelector('[data-totp-verify]'));
       } catch (error) {
         if (wrap.isConnected) status.textContent = `Could not start enrolment. ${error.message}`;
       }
+      });
     });
+    enterSubmits(area.querySelector('[data-totp-enroll-password]'),
+      area.querySelector('[data-totp-enroll]'));
   };
 
   render();

@@ -11,8 +11,35 @@
 import { apiFetch, apiGet, apiPatch, apiPost } from '../../shared/http.js';
 import { escapeHtml, webLink } from '../../shared/utils.js';
 import { trapFocus } from '../../shared/focus_trap.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 
 console.log('[Module] polish/polish.js loaded');
+
+// Validation marks and focuses the blamed field (UI rounds 17-20).
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+// One paid/creating action at a time per section: group send and
+// redo run every speaker's model, podcast generate/render spend
+// too — a double-click used to run (and bill) them twice.
+function makeOnce() {
+  let busy = false;
+  return async (btn, run) => {
+    if (busy || !btn || btn.disabled) return;
+    busy = true;
+    btn.disabled = true;
+    try { await run(); } finally {
+      busy = false;
+      if (btn.isConnected) btn.disabled = false;
+    }
+  };
+}
 
 const FOCI = ['all', 'academic', 'news', 'code', 'docs', 'discussion', 'images', 'videos'];
 
@@ -198,7 +225,9 @@ export async function renderGroupChatSection(container) {
   const status = wrap.querySelector('[data-gc-status]');
   const list = wrap.querySelector('[data-gc-list]');
   const transcript = wrap.querySelector('[data-gc-transcript]');
+  const once = makeOnce();
   let current = null;
+  let loadSeq = 0;
 
   function renderTranscript(group) {
     current = group;
@@ -220,13 +249,15 @@ export async function renderGroupChatSection(container) {
         redo.type = 'button';
         redo.className = 'btn-secondary btn-sm';
         redo.textContent = `Redo ${msg.speaker_name}`;
-        redo.addEventListener('click', async () => {
+        redo.addEventListener('click', (event) => {
+          void once(event.currentTarget, async () => {
           status.textContent = `Redoing ${msg.speaker_name}…`;
           try {
             await apiPost(`/group-chats/${group.id}/messages/${msg.id}/redo`, {});
             await loadGroup(group.id);
             status.textContent = 'Reply redone; the previous version is kept in its history.';
           } catch (error) { status.textContent = `Redo failed. ${error.message}`; }
+          });
         });
         row.appendChild(redo);
         if (msg.versions?.length) {
@@ -242,8 +273,15 @@ export async function renderGroupChatSection(container) {
 
   async function loadGroup(id) {
     if (!id) return;
-    const group = await (await apiGet(`/group-chats/${encodeURIComponent(id)}`)).json();
-    if (wrap.isConnected) renderTranscript(group);
+    const seq = ++loadSeq;
+    try {
+      const group = await (await apiGet(`/group-chats/${encodeURIComponent(id)}`)).json();
+      if (wrap.isConnected && seq === loadSeq) renderTranscript(group);
+    } catch (error) {
+      if (wrap.isConnected && seq === loadSeq) {
+        status.textContent = `Could not load that group. ${error.message}`;
+      }
+    }
   }
   async function refreshList(selectId) {
     const data = await (await apiGet('/group-chats')).json();
@@ -258,34 +296,63 @@ export async function renderGroupChatSection(container) {
     if (target) { list.value = target; await loadGroup(target); }
   }
   list.addEventListener('change', () => void loadGroup(list.value));
-  wrap.querySelector('[data-gc-create]').addEventListener('click', async () => {
-    const participants = wrap.querySelector('[data-gc-participants]').value
+  wrap.querySelector('[data-gc-create]').addEventListener('click', (event) => {
+    void once(event.currentTarget, async () => {
+    const titleEl = wrap.querySelector('[data-gc-title]');
+    const participantsEl = wrap.querySelector('[data-gc-participants]');
+    const participants = participantsEl.value
       .split('\n').map((line) => line.split('|').map((s) => s.trim()))
       .filter((parts) => parts[0])
       .map(([name, model, persona]) => ({ name, model: model || '', system_prompt: persona || '' }));
+    if (!titleEl.value.trim()) {
+      status.textContent = 'Give the group a title first.';
+      markInvalid(titleEl);
+      return;
+    }
+    if (participants.length < 2 || participants.length > 6
+        || participants.some((part) => !part.model)) {
+      status.textContent = 'Add 2 to 6 participants, one per line as: Name | model | persona.';
+      markInvalid(participantsEl);
+      return;
+    }
     try {
       const group = await (await apiPost('/group-chats', {
-        title: wrap.querySelector('[data-gc-title]').value,
+        title: titleEl.value.trim(),
         participants,
         order_mode: wrap.querySelector('[data-gc-order]').value,
       })).json();
       status.textContent = 'Group created.';
       await refreshList(group.id);
+      wrap.querySelector('[data-gc-input]')?.focus();
     } catch (error) { status.textContent = `Could not create group. ${error.message}`; }
+    });
   });
-  wrap.querySelector('[data-gc-send]').addEventListener('click', async () => {
-    if (!current) { status.textContent = 'Create or pick a group first.'; return; }
+  wrap.querySelector('[data-gc-send]').addEventListener('click', (event) => {
+    void once(event.currentTarget, async () => {
     const input = wrap.querySelector('[data-gc-input]');
+    if (!current) {
+      status.textContent = 'Create or pick a group first.';
+      markInvalid(list);
+      return;
+    }
+    const sent = input.value;
+    if (!sent.trim()) {
+      status.textContent = 'Write a message first.';
+      markInvalid(input);
+      return;
+    }
     status.textContent = 'Speakers are replying in order…';
     try {
       const result = await (await apiPost(`/group-chats/${current.id}/turn`,
-        { content: input.value })).json();
-      input.value = '';
+        { content: sent })).json();
+      // Never lose words typed while the speakers were replying.
+      if (input.value === sent) input.value = '';
       await loadGroup(current.id);
       status.textContent = result.failures?.length
         ? `Done, with failures: ${result.failures.map((f) => `${f.speaker_name} (${f.error})`).join('; ')}`
         : 'All speakers replied.';
     } catch (error) { status.textContent = `Send failed. ${error.message}`; }
+    });
   });
   try { await refreshList(); } catch { status.textContent = 'Could not load group chats.'; }
 }
@@ -334,19 +401,40 @@ export async function renderPodcastSection(container) {
   const status = wrap.querySelector('[data-pod-status]');
   const list = wrap.querySelector('[data-pod-list]');
   const scriptBox = wrap.querySelector('[data-pod-script]');
+  const once = makeOnce();
   let current = null;
+  let loadSeq = 0;
+  let savedScript = '';
 
   function showEpisode(ep) {
     current = ep;
     scriptBox.value = (ep.script || []).map((l) => `${l.speaker}: ${l.text}`).join('\n');
+    savedScript = scriptBox.value;
     status.textContent = ep.script?.length
       ? `Script: ${ep.script.length} line(s), source ${ep.script_source || 'manual'}, status ${ep.status}.`
       : 'No script yet — generate one or write lines above and save.';
   }
   async function loadEpisode(id) {
     if (!id) return;
-    const ep = await (await apiGet(`/podcasts/${encodeURIComponent(id)}`)).json();
-    if (wrap.isConnected) showEpisode(ep);
+    const seq = ++loadSeq;
+    try {
+      const ep = await (await apiGet(`/podcasts/${encodeURIComponent(id)}`)).json();
+      if (wrap.isConnected && seq === loadSeq) showEpisode(ep);
+    } catch (error) {
+      if (wrap.isConnected && seq === loadSeq) {
+        status.textContent = `Could not load that episode. ${error.message}`;
+      }
+    }
+  }
+  const scriptDirty = () => scriptBox.value !== savedScript;
+  async function confirmDiscardScript() {
+    if (!scriptDirty()) return true;
+    return showConfirmDialog({
+      title: 'Discard your unsaved script edits?',
+      message: 'The script box has edits that are not saved. '
+        + 'Continuing replaces them. Save the script first to keep them.',
+      confirmLabel: 'Discard edits',
+    });
   }
   async function refreshList(selectId) {
     const data = await (await apiGet('/podcasts')).json();
@@ -360,30 +448,67 @@ export async function renderPodcastSection(container) {
     const target = selectId || list.value;
     if (target) { list.value = target; await loadEpisode(target); }
   }
-  list.addEventListener('change', () => void loadEpisode(list.value));
-  wrap.querySelector('[data-pod-create]').addEventListener('click', async () => {
-    const speakers = wrap.querySelector('[data-pod-speakers]').value
+  list.addEventListener('change', async () => {
+    if (current && list.value !== current.id && !await confirmDiscardScript()) {
+      list.value = current.id;
+      return;
+    }
+    void loadEpisode(list.value);
+  });
+  wrap.querySelector('[data-pod-create]').addEventListener('click', (event) => {
+    void once(event.currentTarget, async () => {
+    const titleEl = wrap.querySelector('[data-pod-title]');
+    const speakersEl = wrap.querySelector('[data-pod-speakers]');
+    const lengthEl = wrap.querySelector('[data-pod-length]');
+    const speakers = speakersEl.value
       .split('\n').map((line) => line.split('|').map((s) => s.trim()))
       .filter((parts) => parts[0])
       .map(([name, role, voice, personality]) => ({
         name, role: role || '', voice: voice || '', personality: personality || '' }));
+    if (!titleEl.value.trim()) {
+      status.textContent = 'Give the episode a title first.';
+      markInvalid(titleEl);
+      return;
+    }
+    const seenNames = new Set();
+    if (!speakers.length || speakers.length > 4
+        || speakers.some((sp) => seenNames.has(sp.name.toLowerCase())
+          || !seenNames.add(sp.name.toLowerCase()))) {
+      status.textContent = 'Add 1 to 4 speakers with different names, one per line as: Name | role | voice | personality.';
+      markInvalid(speakersEl);
+      return;
+    }
+    const length = Number(lengthEl.value);
+    if (!Number.isInteger(length) || length < 1 || length > 60) {
+      status.textContent = 'Length must be a whole number of minutes, 1 to 60.';
+      markInvalid(lengthEl);
+      return;
+    }
+    if (!await confirmDiscardScript()) return;
     try {
       const ep = await (await apiPost('/podcasts', {
-        title: wrap.querySelector('[data-pod-title]').value,
+        title: titleEl.value.trim(),
         topic: wrap.querySelector('[data-pod-topic]').value,
         source_text: wrap.querySelector('[data-pod-source]').value,
         profile: {
           preset: wrap.querySelector('[data-pod-profile]').value,
-          length_minutes: Number(wrap.querySelector('[data-pod-length]').value || 5),
+          length_minutes: length,
         },
         speakers,
       })).json();
       status.textContent = 'Episode created.';
       await refreshList(ep.id);
     } catch (error) { status.textContent = `Could not create episode. ${error.message}`; }
+    });
   });
-  wrap.querySelector('[data-pod-generate]').addEventListener('click', async () => {
-    if (!current) { status.textContent = 'Create or pick an episode first.'; return; }
+  wrap.querySelector('[data-pod-generate]').addEventListener('click', (event) => {
+    void once(event.currentTarget, async () => {
+    if (!current) {
+      status.textContent = 'Create or pick an episode first.';
+      markInvalid(list);
+      return;
+    }
+    if (!await confirmDiscardScript()) return;
     status.textContent = 'Writing the script…';
     try {
       const result = await (await apiPost(`/podcasts/${current.id}/script/generate`,
@@ -393,21 +518,62 @@ export async function renderPodcastSection(container) {
         status.textContent += ` Model failed (${result.model_error}); extractive fallback used and labelled.`;
       }
     } catch (error) { status.textContent = `Script generation failed. ${error.message}`; }
+    });
   });
-  wrap.querySelector('[data-pod-save-script]').addEventListener('click', async () => {
-    if (!current) { status.textContent = 'Create or pick an episode first.'; return; }
-    const script = scriptBox.value.split('\n')
-      .map((line) => line.match(/^\s*([^:]{1,60}):\s*(.+)$/))
-      .filter(Boolean)
-      .map((m) => ({ speaker: m[1].trim(), text: m[2].trim() }));
+  wrap.querySelector('[data-pod-save-script]').addEventListener('click', (event) => {
+    void once(event.currentTarget, async () => {
+    if (!current) {
+      status.textContent = 'Create or pick an episode first.';
+      markInvalid(list);
+      return;
+    }
+    const script = [];
+    const unreadable = [];
+    scriptBox.value.split('\n').forEach((line, index) => {
+      if (!line.trim()) return;
+      const match = line.match(/^\s*([^:]{1,60}):\s*(.+)$/);
+      if (match) script.push({ speaker: match[1].trim(), text: match[2].trim() });
+      else unreadable.push(index + 1);
+    });
+    if (unreadable.length) {
+      // Unparseable lines used to vanish from the saved script.
+      status.textContent = `Line ${unreadable.join(', ')} could not be read. `
+        + 'Write each line as: Name: what they say. Nothing was saved.';
+      markInvalid(scriptBox);
+      return;
+    }
+    if (!script.length) {
+      status.textContent = 'Write at least one script line first — saving an empty script would wipe the saved one.';
+      markInvalid(scriptBox);
+      return;
+    }
     try {
       const ep = await (await apiPatch(`/podcasts/${current.id}`, { script })).json();
       showEpisode(ep);
       status.textContent = 'Script saved.';
     } catch (error) { status.textContent = `Could not save script. ${error.message}`; }
+    });
   });
-  wrap.querySelector('[data-pod-render]').addEventListener('click', async () => {
-    if (!current) { status.textContent = 'Create or pick an episode first.'; return; }
+  wrap.querySelector('[data-pod-render]').addEventListener('click', (event) => {
+    void once(event.currentTarget, async () => {
+    if (!current) {
+      status.textContent = 'Create or pick an episode first.';
+      markInvalid(list);
+      return;
+    }
+    if (!savedScript.trim()) {
+      status.textContent = 'Save a script first, then render it.';
+      markInvalid(scriptBox);
+      return;
+    }
+    if (scriptDirty() && !await showConfirmDialog({
+      title: 'Render the saved script?',
+      message: 'The script box has unsaved edits, and rendering uses '
+        + 'the saved script — your edits will not be heard. '
+        + 'Save the script first to include them.',
+      confirmLabel: 'Render saved script',
+      danger: false,
+    })) return;
     status.textContent = 'Rendering audio…';
     try {
       const response = await apiFetch(`/podcasts/${current.id}/render`, { method: 'POST',
@@ -422,6 +588,7 @@ export async function renderPodcastSection(container) {
     } catch (error) {
       status.textContent = `Render failed honestly: ${error.message} The script is unchanged.`;
     }
+    });
   });
   try {
     const data = await (await apiGet('/podcasts/profiles')).json();

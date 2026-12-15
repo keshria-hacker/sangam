@@ -14,6 +14,40 @@ const KINDS = [
   ['shopping', 'Shopping'], ['place', 'Place'], ['health', 'Health note'],
 ];
 
+// Validation marks and focuses the blamed field (UI rounds 17-20).
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+// One submit in flight per form. The dataset flag also stops
+// Enter-key resubmits while the button is disabled. Returns a
+// release function, or null for a duplicate submit.
+function guardSubmit(e) {
+  const form = e.target;
+  if (form.dataset.busy) return null;
+  form.dataset.busy = '1';
+  const btn = form.querySelector('[type="submit"]');
+  if (btn) btn.disabled = true;
+  return () => {
+    delete form.dataset.busy;
+    if (btn?.isConnected) btn.disabled = false;
+  };
+}
+
+// One run in flight per button (toggles, deletes, downloads).
+async function onceBtn(btn, run) {
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  try { await run(); } finally {
+    if (btn.isConnected) btn.disabled = false;
+  }
+}
+
 async function jsonOrThrow(response) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(
@@ -92,7 +126,9 @@ export async function renderLifeSection(container) {
   // P19-EVERYDAY: search + sort + Show more over exact totals —
   // entries past the old 100 cap are reachable, not just mentioned.
   let lifeLimit = 50;
+  let lifeLoadSeq = 0;
   async function load() {
+    const seq = ++lifeLoadSeq;
     try {
       const query = wrap.querySelector('[data-life-search]').value.trim();
       const sort = wrap.querySelector('[data-life-sort]').value;
@@ -103,7 +139,7 @@ export async function renderLifeSection(container) {
         apiGet('/life/summary').then(jsonOrThrow),
         apiGet(`/life/entries?${params}`).then(jsonOrThrow),
       ]);
-      if (!wrap.isConnected) return;
+      if (!wrap.isConnected || seq !== lifeLoadSeq) return;
       const money = summary.month_money.map((b) =>
         `${escapeHtml(b.currency)} in ${b.income} · out ${b.expense} · net ${b.net}`).join('<br>');
       summaryEl.innerHTML = `<p class="settings-hint">
@@ -120,46 +156,81 @@ export async function renderLifeSection(container) {
           ? 'Nothing matches that search.'
           : 'Nothing here yet. Add a reminder, a shopping item, or money in/out above.'}</p>`;
       listEl.querySelector('[data-life-more]')?.addEventListener(
-        'click', () => { lifeLimit += 50; load(); });
+        'click', (event) => {
+          void onceBtn(event.currentTarget, async () => {
+            lifeLimit += 50;
+            await load();
+          });
+        });
       syncRovingTabStops(listEl, '[data-life-action]');
       listEl.querySelectorAll('[data-life-done]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          try {
-            await apiPatch(`/life/entries/${btn.dataset.lifeDone}`,
-              { done: btn.dataset.done === '1' }).then(jsonOrThrow);
-            await load();
-          } catch (err) { fail(err); }
+        btn.addEventListener('click', () => {
+          void onceBtn(btn, async () => {
+            try {
+              await apiPatch(`/life/entries/${btn.dataset.lifeDone}`,
+                { done: btn.dataset.done === '1' }).then(jsonOrThrow);
+              await load();
+            } catch (err) { fail(err); }
+          });
         });
       });
       listEl.querySelectorAll('[data-life-del]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          // P18-UI11: one click used to delete for good, no way back.
-          const name = btn.getAttribute('aria-label')?.replace(/^Delete /, '') || 'this entry';
-          if (!await showConfirmDialog({
-            title: 'Delete this entry?',
-            message: `"${name}" will be permanently removed.`,
-            confirmLabel: 'Delete',
-          })) return;
-          try {
-            await apiDelete(`/life/entries/${btn.dataset.lifeDel}`).then(jsonOrThrow);
-            await load();
-          } catch (err) { fail(err); }
+        btn.addEventListener('click', () => {
+          // Disabled through the confirm too: double-click used to
+          // stack two confirms and the second delete errored.
+          void onceBtn(btn, async () => {
+            // P18-UI11: one click used to delete for good, no way back.
+            const name = btn.getAttribute('aria-label')?.replace(/^Delete /, '') || 'this entry';
+            if (!await showConfirmDialog({
+              title: 'Delete this entry?',
+              message: `"${name}" will be permanently removed.`,
+              confirmLabel: 'Delete',
+            })) return;
+            try {
+              await apiDelete(`/life/entries/${btn.dataset.lifeDel}`).then(jsonOrThrow);
+              await load();
+              (listEl.querySelector('[data-life-del]')
+                || wrap.querySelector('[data-life-search]'))?.focus();
+            } catch (err) { fail(err); }
+          });
         });
       });
     } catch (err) {
+      if (!wrap.isConnected || seq !== lifeLoadSeq) return;
       summaryEl.innerHTML = `<p class="settings-hint" role="alert">Could not load your lists: ${escapeHtml(err.message)}</p>
         <button type="button" class="btn-secondary btn-sm" data-life-retry>Try again</button>`;
-      summaryEl.querySelector('[data-life-retry]')?.addEventListener('click', load);
+      summaryEl.querySelector('[data-life-retry]')?.addEventListener(
+        'click', (event) => { void onceBtn(event.currentTarget, load); });
     }
   }
 
   wrap.querySelector('[data-life-add]').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const form = new FormData(e.target);
-    const amount = form.get('amount');
+    const release = guardSubmit(e);
+    if (!release) return;
     try {
+      const form = new FormData(e.target);
+      const titleInput = e.target.elements.title;
+      const amountInput = e.target.elements.amount;
+      const amount = form.get('amount');
+      if (!String(form.get('title') || '').trim()) {
+        showToast({ type: 'error', title: 'Your lists', message: 'Write what it is first.' });
+        markInvalid(titleInput);
+        return;
+      }
+      const moneyKind = ['expense', 'income'].includes(form.get('kind'));
+      if ((moneyKind && (amount === '' || amount === null))
+          || (amount !== '' && amount !== null
+            && (!Number.isFinite(Number(amount)) || Number(amount) < 0))) {
+        showToast({ type: 'error', title: 'Your lists',
+          message: moneyKind && (amount === '' || amount === null)
+            ? 'Money entries need an amount.'
+            : 'Amount must be zero or more.' });
+        markInvalid(amountInput);
+        return;
+      }
       await apiPost('/life/entries', {
-        kind: form.get('kind'), title: form.get('title'),
+        kind: form.get('kind'), title: String(form.get('title')).trim(),
         amount: amount === '' || amount === null ? null : Number(amount),
         category: form.get('category') || '',
         note: form.get('note') || '',
@@ -167,30 +238,58 @@ export async function renderLifeSection(container) {
       }).then(jsonOrThrow);
       e.target.reset();
       await load();
-    } catch (err) { fail(err); }
+      titleInput.focus();
+    } catch (err) { fail(err); } finally { release(); }
   });
 
   wrap.querySelector('[data-life-calc]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const out = wrap.querySelector('[data-life-calc-out]');
     try {
+      const expressionInput = e.target.elements.expression;
+      if (!expressionInput.value.trim()) {
+        out.textContent = 'Type a sum first, like (1200+300)/5.';
+        markInvalid(expressionInput);
+        return;
+      }
       const data = await apiPost('/life/calculate',
-        { expression: new FormData(e.target).get('expression') }).then(jsonOrThrow);
+        { expression: expressionInput.value.trim() }).then(jsonOrThrow);
       out.textContent = `= ${data.result}`;
-    } catch (err) { out.textContent = err.message; }
+    } catch (err) { out.textContent = err.message; } finally { release(); }
+  });
+  wrap.querySelector('[data-life-calc]').addEventListener('input', () => {
+    wrap.querySelector('[data-life-calc-out]').textContent = '';
   });
 
   wrap.querySelector('[data-life-convert]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const out = wrap.querySelector('[data-life-convert-out]');
     const form = new FormData(e.target);
     try {
+      for (const [field, words] of [
+        ['from_unit', 'Say what unit you are converting from, like km.'],
+        ['to_unit', 'Say what unit you want, like mi.'],
+      ]) {
+        if (!String(form.get(field) || '').trim()) {
+          out.textContent = words;
+          markInvalid(e.target.elements[field]);
+          return;
+        }
+      }
       const data = await apiPost('/life/convert', {
         value: Number(form.get('value')),
-        from_unit: form.get('from_unit'), to_unit: form.get('to_unit'),
+        from_unit: String(form.get('from_unit')).trim(),
+        to_unit: String(form.get('to_unit')).trim(),
       }).then(jsonOrThrow);
       out.textContent = `= ${data.result} ${data.to_unit}`;
-    } catch (err) { out.textContent = err.message; }
+    } catch (err) { out.textContent = err.message; } finally { release(); }
+  });
+  wrap.querySelector('[data-life-convert]').addEventListener('input', () => {
+    wrap.querySelector('[data-life-convert-out]').textContent = '';
   });
 
   let lifeSearchTimer = null;
@@ -225,7 +324,8 @@ export async function renderLifeSection(container) {
       } catch (err) { fail(err); }
     });
 
-  wrap.querySelector('[data-life-export]').addEventListener('click', async () => {
+  wrap.querySelector('[data-life-export]').addEventListener('click', (event) => {
+    void onceBtn(event.currentTarget, async () => {
     try {
       const data = await apiGet('/life/export').then(jsonOrThrow);
       const url = URL.createObjectURL(new Blob(
@@ -234,14 +334,17 @@ export async function renderLifeSection(container) {
       a.href = url; a.download = 'sangam-life-data.json'; a.click();
       URL.revokeObjectURL(url);
     } catch (err) { fail(err); }
+    });
   });
 
-  wrap.querySelector('[data-life-notify]').addEventListener('click', async () => {
+  wrap.querySelector('[data-life-notify]').addEventListener('click', (event) => {
+    void onceBtn(event.currentTarget, async () => {
     try {
       const data = await apiPost('/life/reminders/notify-due', {}).then(jsonOrThrow);
       showToast({ type: 'success', title: 'Reminders',
         message: `${data.due} due, ${data.notified} new notification(s).` });
     } catch (err) { fail(err); }
+    });
   });
 
   await load();
@@ -270,7 +373,7 @@ function ensureQrLibrary() {
       const script = document.createElement('script');
       script.src = 'js/vendor/qrcode.min.js';
       script.onload = () => resolve(!!window.SangamQR);
-      script.onerror = () => resolve(false);
+      script.onerror = () => { qrLoadPromise = null; resolve(false); };
       document.head.appendChild(script);
     });
   }
@@ -544,6 +647,8 @@ export function renderEverydaySection(container) {
   syncPdfFields();
   pdfForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const out = $('[data-ev-pdf-out]');
     const form = new FormData(e.target);
     out.textContent = 'Working…';
@@ -557,42 +662,77 @@ export function renderEverydaySection(container) {
       out.textContent = form.get('operation') === 'compress' && after >= before
         ? 'It was already as small as it gets — original downloaded.'
         : `Done: ${pages} page(s), downloaded.`;
-    } catch (err) { out.textContent = err.message; }
+    } catch (err) { out.textContent = err.message; } finally { release(); }
   });
+  pdfForm.addEventListener('change', () => { $('[data-ev-pdf-out]').textContent = ''; });
 
   // ---- Format
   $('[data-ev-format]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const form = new FormData(e.target);
     const out = $('[data-ev-format-out]');
     try {
+      if (!String(form.get('text') || '').trim()) {
+        out.textContent = 'Paste the data first.';
+        markInvalid(e.target.elements.text);
+        return;
+      }
       const data = await apiPost('/everyday/format', {
         kind: form.get('kind'), action: form.get('action'),
         text: form.get('text'),
       }).then(jsonOrThrow);
       if (data.ok) {
-        $('[data-ev-format-result]').value = data.output || '';
+        const result = $('[data-ev-format-result]');
+        result.value = data.output || '';
+        delete result.dataset.stale;
         out.textContent = data.note || 'Done.';
       } else {
         out.textContent = data.error;
       }
-    } catch (err) { out.textContent = err.message; }
+    } catch (err) { out.textContent = err.message; } finally { release(); }
   });
-  $('[data-ev-format-copy]').addEventListener('click', async () => {
-    const value = $('[data-ev-format-result]').value;
+  // Editing after a run makes the result stale; copying it as if
+  // current would quietly copy the wrong data.
+  $('[data-ev-format]').addEventListener('input', (event) => {
+    if (event.target.hasAttribute('data-ev-format-result')) return;
+    const result = $('[data-ev-format-result]');
+    if (result.value && !result.dataset.stale) {
+      result.dataset.stale = '1';
+      $('[data-ev-format-out]').textContent = 'Changed since the last run — tidy or check again before copying.';
+    }
+  });
+  $('[data-ev-format-copy]').addEventListener('click', async (event) => {
+    const result = $('[data-ev-format-result]');
+    const value = result.value;
     const out = $('[data-ev-format-out]');
     if (!value) { out.textContent = 'Nothing to copy yet — tidy or check something first.'; return; }
+    if (result.dataset.stale) {
+      out.textContent = 'That result is from before your edit — tidy or check again, then copy.';
+      return;
+    }
+    void onceBtn(event.currentTarget, async () => {
     try {
       await navigator.clipboard.writeText(value);
       out.textContent = 'Result copied.';
     } catch { out.textContent = 'Copy did not work here — select the result and copy it.'; }
+    });
   });
 
   // ---- Password
   $('[data-ev-password]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const form = new FormData(e.target);
     try {
+      const length = Number(form.get('length'));
+      if (!Number.isInteger(length) || length < 8 || length > 128) {
+        $('[data-ev-password-note]').textContent = 'Length must be a whole number, 8 to 128.';
+        markInvalid(e.target.elements.length);
+        return;
+      }
       const data = await apiPost('/everyday/password', {
         length: Number(form.get('length') || 16),
         symbols: form.get('symbols') === 'on',
@@ -603,24 +743,36 @@ export function renderEverydaySection(container) {
       $('[data-ev-password-note]').textContent =
         `${bits >= 80 ? 'Very strong' : bits >= 60 ? 'Strong' : 'Fair'} `
         + `password (about ${bits} bits of strength).`;
-    } catch (err) { fail(err); }
+    } catch (err) { fail(err); } finally { release(); }
   });
-  $('[data-ev-password-copy]').addEventListener('click', async () => {
+  $('[data-ev-password-copy]').addEventListener('click', async (event) => {
     const value = $('[data-ev-password-out]').value;
     const note = $('[data-ev-password-note]');
     if (!value) { note.textContent = 'Make a password first, then copy it.'; return; }
+    await onceBtn(event.currentTarget, async () => {
     try {
       await navigator.clipboard.writeText(value);
       note.textContent = 'Password copied. Paste it into your password manager.';
     } catch { note.textContent = 'Copy did not work here — select the password and copy it.'; }
+    });
   });
 
   // ---- QR (client-side; the text never leaves the device)
   $('[data-ev-qr]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const form = new FormData(e.target);
     const out = $('[data-ev-qr-out]');
+    try {
     let payload = String(form.get('qr_text') || '');
+    if (!payload.trim()) {
+      out.textContent = form.get('qr_kind') === 'wifi'
+        ? 'Type the Wi-Fi name first.' : 'Type the text or link first.';
+      markInvalid(e.target.elements.qr_text);
+      return;
+    }
+    payload = payload.trim();
     if (form.get('qr_kind') === 'wifi') {
       const esc = (s) => String(s).replace(/([\\;,:"])/g, '\\$1');
       const password = String(form.get('qr_password') || '');
@@ -635,8 +787,20 @@ export function renderEverydaySection(container) {
         `QR code for ${form.get('qr_kind') === 'wifi' ? 'joining Wi-Fi' : payload}`);
       out.textContent = 'Scan it with a phone camera.';
     } else {
+      delete canvas.dataset.evQrReady;
       out.textContent = 'That text is too long for a QR code, or the '
         + 'QR maker could not load.';
+    }
+    } finally { release(); }
+  });
+  // Editing the text after making a code must not leave Download
+  // saving the old code as if it were the new one.
+  $('[data-ev-qr]').addEventListener('input', () => {
+    const canvas = $('[data-ev-qr-canvas]');
+    if (canvas.dataset.evQrReady) {
+      delete canvas.dataset.evQrReady;
+      canvas.setAttribute('aria-label', 'QR code is out of date. Make it again.');
+      $('[data-ev-qr-out]').textContent = 'Changed — make the QR code again before downloading.';
     }
   });
   $('[data-ev-qr-download]').addEventListener('click', () => {
@@ -653,6 +817,8 @@ export function renderEverydaySection(container) {
   // ---- Split a bill
   $('[data-ev-split]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const form = new FormData(e.target);
     const people = String(form.get('people') || '')
       .split(',').map((s) => s.trim()).filter(Boolean);
@@ -673,6 +839,16 @@ export function renderEverydaySection(container) {
     }
     const out = $('[data-ev-split-out]');
     try {
+      if (people.length < 2) {
+        out.textContent = 'Name at least two people, separated by commas.';
+        markInvalid(e.target.elements.people);
+        return;
+      }
+      if (!expenses.length && !skipped.length) {
+        out.textContent = 'Add at least one expense, like: Asha 900.';
+        markInvalid(e.target.elements.expenses);
+        return;
+      }
       const data = await apiPost('/everyday/split',
         { people, expenses }).then(jsonOrThrow);
       out.textContent = `Total ${data.currency} ${data.total}.`
@@ -685,15 +861,23 @@ export function renderEverydaySection(container) {
           `<li>${escapeHtml(t.from)} pays ${escapeHtml(t.to)} `
           + `${escapeHtml(data.currency)} ${t.amount}</li>`).join('')}</ul>`
         : '<p class="settings-hint">All even — nobody owes anything.</p>';
-    } catch (err) { out.textContent = err.message; }
+    } catch (err) { out.textContent = err.message; } finally { release(); }
+  });
+  $('[data-ev-split]').addEventListener('input', () => {
+    if ($('[data-ev-split-result]').innerHTML) {
+      $('[data-ev-split-out]').textContent = 'Changed since the last working-out — work it out again.';
+      $('[data-ev-split-result]').innerHTML = '';
+    }
   });
 
   // ---- Habits
   const habitsEl = $('[data-ev-habits]');
+  let habitsSeq = 0;
   async function loadHabits() {
+    const seq = ++habitsSeq;
     try {
       const data = await apiGet('/everyday/habits').then(jsonOrThrow);
-      if (!wrap.isConnected) return;
+      if (!wrap.isConnected || seq !== habitsSeq) return;
       habitsEl.innerHTML = data.habits.length
         ? `<ul>${data.habits.map((habit) => `<li>
             <button type="button" class="btn-secondary btn-sm"
@@ -710,46 +894,66 @@ export function renderEverydaySection(container) {
         : '<p class="settings-hint">No habits yet. Add one small thing '
           + 'you want to do daily.</p>';
       habitsEl.querySelectorAll('[data-ev-habit-check]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          try {
-            await apiPost(
-              `/everyday/habits/${btn.dataset.evHabitCheck}/check`, {})
-              .then(jsonOrThrow);
-            await loadHabits();
-          } catch (err) { fail(err); }
+        btn.addEventListener('click', () => {
+          // Check is a toggle: a double-click ticked, then
+          // un-ticked, looking like nothing happened.
+          void onceBtn(btn, async () => {
+            try {
+              await apiPost(
+                `/everyday/habits/${btn.dataset.evHabitCheck}/check`, {})
+                .then(jsonOrThrow);
+              await loadHabits();
+            } catch (err) { fail(err); }
+          });
         });
       });
       habitsEl.querySelectorAll('[data-ev-habit-del]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const name = btn.getAttribute('aria-label')?.replace(/^Delete habit /, '') || 'this habit';
-          if (!await showConfirmDialog({
-            title: 'Delete this habit?',
-            message: `"${name}" and its tick history will be permanently removed.`,
-            confirmLabel: 'Delete',
-          })) return;
-          try {
-            await apiDelete(`/everyday/habits/${btn.dataset.evHabitDel}`)
-              .then(jsonOrThrow);
-            await loadHabits();
-          } catch (err) { fail(err); }
+        btn.addEventListener('click', () => {
+          void onceBtn(btn, async () => {
+            const name = btn.getAttribute('aria-label')?.replace(/^Delete habit /, '') || 'this habit';
+            if (!await showConfirmDialog({
+              title: 'Delete this habit?',
+              message: `"${name}" and its tick history will be permanently removed.`,
+              confirmLabel: 'Delete',
+            })) return;
+            try {
+              await apiDelete(`/everyday/habits/${btn.dataset.evHabitDel}`)
+                .then(jsonOrThrow);
+              await loadHabits();
+              (habitsEl.querySelector('[data-ev-habit-del]')
+                || $('[data-ev-habit-add]').elements.title)?.focus();
+            } catch (err) { fail(err); }
+          });
         });
       });
     } catch (err) {
+      if (!wrap.isConnected || seq !== habitsSeq) return;
       habitsEl.innerHTML = `<p class="settings-hint" role="alert">Could not load habits: `
         + `${escapeHtml(err.message)}</p>`
         + '<button type="button" class="btn-secondary btn-sm" data-ev-habits-retry>Try again</button>';
       habitsEl.querySelector('[data-ev-habits-retry]')
-        ?.addEventListener('click', loadHabits);
+        ?.addEventListener('click', (event) => {
+          void onceBtn(event.currentTarget, loadHabits);
+        });
     }
   }
   $('[data-ev-habit-add]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     try {
+      const habitTitleInput = e.target.elements.title;
+      if (!habitTitleInput.value.trim()) {
+        showToast({ type: 'error', title: 'Everyday tools', message: 'Name the habit first.' });
+        markInvalid(habitTitleInput);
+        return;
+      }
       await apiPost('/everyday/habits',
-        { title: new FormData(e.target).get('title') }).then(jsonOrThrow);
+        { title: habitTitleInput.value.trim() }).then(jsonOrThrow);
       e.target.reset();
       await loadHabits();
-    } catch (err) { fail(err); }
+      habitTitleInput.focus();
+    } catch (err) { fail(err); } finally { release(); }
   });
   loadHabits();
 
@@ -757,11 +961,36 @@ export function renderEverydaySection(container) {
   // ---- P18: money / dates / text / colour / photo (stateless)
   $('[data-ev-money]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const form = new FormData(e.target);
     const out = $('[data-ev-money-out]');
     try {
+      const action = form.get('money_action');
+      const rateInput = e.target.elements.rate_percent;
+      const monthsInput = e.target.elements.months;
+      const exchangeInput = e.target.elements.rate;
+      // Blank used to become 0% / 12 months / rate 0 silently, so
+      // the answer looked real but was for numbers nobody entered.
+      if (['loan', 'sip', 'interest', 'gst_add', 'gst_remove', 'discount'].includes(action)
+          && !String(form.get('rate_percent') || '').trim()) {
+        out.textContent = 'Enter the rate % a year (0 is allowed if you type it).';
+        markInvalid(rateInput);
+        return;
+      }
+      if (['loan', 'sip'].includes(action)
+          && !String(form.get('months') || '').trim()) {
+        out.textContent = 'Enter how many months.';
+        markInvalid(monthsInput);
+        return;
+      }
+      if (action === 'currency' && !(Number(form.get('rate')) > 0)) {
+        out.textContent = 'Enter the exchange rate yourself — Sangam has no live rate feed.';
+        markInvalid(exchangeInput);
+        return;
+      }
       const data = await apiPost('/everyday/money', {
-        action: form.get('money_action'),
+        action,
         amount: Number(form.get('amount') || 0),
         rate_percent: Number(form.get('rate_percent') || 0),
         months: Number(form.get('months') || 12),
@@ -774,14 +1003,30 @@ export function renderEverydaySection(container) {
           + (data.tax != null ? ` (tax ${data.tax})` : '')
           + (data.saved != null ? ` (you save ${data.saved})` : '')
           + (data.note ? ` ${data.note}` : '');
-    } catch (err) { out.textContent = err.message; }
+    } catch (err) { out.textContent = err.message; } finally { release(); }
+  });
+  $('[data-ev-money]').addEventListener('input', () => {
+    $('[data-ev-money-out]').textContent = '';
   });
 
   $('[data-ev-dates]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const form = new FormData(e.target);
     const out = $('[data-ev-dates-out]');
     try {
+      if (form.get('date_action') === 'between' && !form.get('end')) {
+        out.textContent = 'Pick the end date too.';
+        markInvalid(e.target.elements.end);
+        return;
+      }
+      if (form.get('date_action') !== 'between'
+          && !String(form.get('days') || '').trim()) {
+        out.textContent = 'Enter how many days to add (0 is allowed if you type it).';
+        markInvalid(e.target.elements.days);
+        return;
+      }
       const data = await apiPost('/everyday/dates', {
         action: form.get('date_action'), start: form.get('start'),
         end: form.get('end') || '', days: Number(form.get('days') || 0),
@@ -792,20 +1037,42 @@ export function renderEverydaySection(container) {
           + `${data.working_days} working days)`
           + (data.age ? `; age ${data.age.years} years, ${data.age.months} `
             + `months, ${data.age.days} days.` : '.');
-    } catch (err) { out.textContent = err.message; }
+    } catch (err) { out.textContent = err.message; } finally { release(); }
+  });
+  $('[data-ev-dates]').addEventListener('input', () => {
+    $('[data-ev-dates-out]').textContent = '';
   });
 
   $('[data-ev-text]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const form = new FormData(e.target);
     const out = $('[data-ev-text-out]');
     try {
+      if (!String(form.get('text') || '').trim()) {
+        out.textContent = 'Paste your text first.';
+        markInvalid(e.target.elements.text);
+        return;
+      }
+      if (['compare', 'regex', 'subtitle_shift'].includes(form.get('text_action'))
+          && !String(form.get('other') || '').trim()) {
+        out.textContent = form.get('text_action') === 'compare'
+          ? 'Paste the second text to compare with.'
+          : form.get('text_action') === 'regex'
+            ? 'Type the pattern to test in the second box.'
+            : 'Type how many seconds to move subtitles in the second box.';
+        markInvalid(e.target.elements.other);
+        return;
+      }
       const data = await apiPost('/everyday/text', {
         action: form.get('text_action'), text: form.get('text'),
         mode: form.get('mode'), other: form.get('other') || '',
       }).then(jsonOrThrow);
       if (data.output != null) {
-        $('[data-ev-text-result]').value = data.output;
+        const result = $('[data-ev-text-result]');
+        result.value = data.output;
+        delete result.dataset.stale;
         out.textContent = data.note || 'Done.';
       } else {
         out.textContent = `${data.words} words, ${data.characters} characters, `
@@ -815,11 +1082,21 @@ export function renderEverydaySection(container) {
             ? ` Reading ease ${data.reading_ease}/100 — ${data.readability}`
             : '');
       }
-    } catch (err) { out.textContent = err.message; }
+    } catch (err) { out.textContent = err.message; } finally { release(); }
+  });
+  $('[data-ev-text]').addEventListener('input', (event) => {
+    if (event.target.hasAttribute('data-ev-text-result')) return;
+    const result = $('[data-ev-text-result]');
+    if (result.value && !result.dataset.stale) {
+      result.dataset.stale = '1';
+      $('[data-ev-text-out]').textContent = 'Changed since the last run — tidy the text again.';
+    }
   });
 
   $('[data-ev-colour]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const form = new FormData(e.target);
     const out = $('[data-ev-colour-out]');
     try {
@@ -850,11 +1127,16 @@ export function renderEverydaySection(container) {
             + `Best text on it: ${data.best_text_colour} `
             + `(${data.best_text_contrast}:1).`
           : '');
-    } catch (err) { out.textContent = err.message; }
+    } catch (err) { out.textContent = err.message; } finally { release(); }
+  });
+  $('[data-ev-colour]').addEventListener('input', () => {
+    $('[data-ev-colour-out]').textContent = '';
   });
 
   $('[data-ev-image]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const release = guardSubmit(e);
+    if (!release) return;
     const out = $('[data-ev-image-out]');
     out.textContent = 'Working…';
     try {
@@ -868,15 +1150,24 @@ export function renderEverydaySection(container) {
       out.textContent = response.headers.get('X-Sangam-Under-Target') === '1'
         ? `Done: ${kb} KB, downloaded.`
         : `Done: ${kb} KB, downloaded.`;
-    } catch (err) { out.textContent = err.message; }
+    } catch (err) { out.textContent = err.message; } finally { release(); }
+  });
+  $('[data-ev-image]').addEventListener('change', () => {
+    $('[data-ev-image-out]').textContent = '';
   });
 
   // P21-CREATIVE-EVERYDAY: main colours of the chosen photo, for
   // matching a poster/design to it. Same stateless upload, JSON back.
-  $('[data-ev-palette]').addEventListener('click', async () => {
+  $('[data-ev-palette]').addEventListener('click', (event) => {
+    void onceBtn(event.currentTarget, async () => {
     const out = $('[data-ev-image-out]');
-    const file = $('[data-ev-image]').elements.file.files?.[0];
-    if (!file) { out.textContent = 'Choose a photo first.'; return; }
+    const fileInput = $('[data-ev-image]').elements.file;
+    const file = fileInput.files?.[0];
+    if (!file) {
+      out.textContent = 'Choose a photo first.';
+      markInvalid(fileInput);
+      return;
+    }
     out.textContent = 'Picking colours…';
     try {
       const form = new FormData();
@@ -888,14 +1179,21 @@ export function renderEverydaySection(container) {
         + data.colours.map((c) => `${c.hex} (${c.share_percent}%)`)
           .join(' · ') + '. The photo was not stored.';
     } catch (err) { out.textContent = err.message; }
+    });
   });
 
   // P22-CREATIVE-EVERYDAY: check hidden photo details before
   // sharing. Presence only — the values are never shown or stored.
-  $('[data-ev-details]').addEventListener('click', async () => {
+  $('[data-ev-details]').addEventListener('click', (event) => {
+    void onceBtn(event.currentTarget, async () => {
     const out = $('[data-ev-image-out]');
-    const file = $('[data-ev-image]').elements.file.files?.[0];
-    if (!file) { out.textContent = 'Choose a photo first.'; return; }
+    const fileInput = $('[data-ev-image]').elements.file;
+    const file = fileInput.files?.[0];
+    if (!file) {
+      out.textContent = 'Choose a photo first.';
+      markInvalid(fileInput);
+      return;
+    }
     out.textContent = 'Checking photo…';
     try {
       const form = new FormData();
@@ -907,6 +1205,7 @@ export function renderEverydaySection(container) {
         + `${data.height}, ${Math.max(1, Math.round(data.size_bytes / 1024))} KB. `
         + data.note;
     } catch (err) { out.textContent = err.message; }
+    });
   });
 
   // ---- Focus timer (client-side only)
@@ -935,6 +1234,7 @@ export function renderEverydaySection(container) {
     startBtn.textContent = 'Pause';
     $('[data-ev-focus-out]').textContent = '';
     timer = setInterval(() => {
+      if (!wrap.isConnected) { stopTimer('Start'); return; }
       remaining -= 1;
       showClock();
       if (remaining <= 0) {

@@ -77,13 +77,19 @@ function ensureQrLibrary() {
     const script = document.createElement('script');
     script.src = 'js/vendor/qrcode.min.js';
     script.onload = () => resolve(!!window.SangamQR);
-    script.onerror = () => resolve(false);
+    script.onerror = () => { qrLoadPromise = null; resolve(false); };
     document.head.appendChild(script);
   });
   return qrLoadPromise;
 }
 
+let confirmOpen = false;
 function showDevicesConfirm({ title, message, confirmLabel, onConfirm }) {
+  // Double-clicking Revoke/Regenerate stacked two confirms;
+  // confirming both ran the destructive action twice.
+  if (confirmOpen) return;
+  confirmOpen = true;
+  const opener = document.activeElement;
   const dialog = document.createElement('dialog');
   dialog.className = 'confirm-dialog devices-confirm-dialog';
   dialog.setAttribute('aria-labelledby', 'devicesConfirmTitle');
@@ -100,7 +106,9 @@ function showDevicesConfirm({ title, message, confirmLabel, onConfirm }) {
     if (event.target === dialog) dialog.close();
   });
   dialog.addEventListener('close', () => {
+    confirmOpen = false;
     dialog.remove();
+    if (opener?.isConnected) opener.focus();
     if (dialog.returnValue === 'confirm') onConfirm();
   }, { once: true });
   document.body.append(dialog);
@@ -131,9 +139,11 @@ export async function renderDevicesSection(container) {
       <p>Can't reach your Sangam — connect to the same Wi-Fi as your laptop.</p>
       <button type="button" class="btn-secondary" data-devices-retry>Retry</button>
     </div>`;
-    body.querySelector('[data-devices-retry]').addEventListener('click', () => {
-      container.removeChild(wrap);
-      renderDevicesSection(container);
+    body.querySelector('[data-devices-retry]').addEventListener('click', (event) => {
+      if (event.currentTarget.disabled) return;
+      event.currentTarget.disabled = true;
+      wrap.remove();
+      void renderDevicesSection(container);
     });
   };
 
@@ -382,16 +392,22 @@ export async function renderDevicesSection(container) {
     });
   }
 
-  async function refreshPairings() {
+  async function refreshPairings(manual = false) {
     const request = ++pairingsRequest;
+    void manual;
     try {
       const [r, d] = await Promise.all([fetchJson('/devices/pairing'), fetchJson('/devices')]);
-      if (!wrap.isConnected || request !== pairingsRequest) return;
+      if (!wrap.isConnected || request !== pairingsRequest) return true;
       if (r.ok) renderPairings(r.data?.pairings || []);
       // P7-2b: a just-claimed phone must appear (revocable) without
       // reopening Settings.
       if (d.ok) renderPaired(d.data?.devices || []);
-    } catch { /* keep the last list; the next poll retries */ }
+      return r.ok && d.ok;
+    } catch {
+      // Polling keeps the last list and retries; a manual Refresh
+      // (manual=true) is told, so a stale list never looks fresh.
+      return false;
+    }
   }
 
   function renderPaired(list) {
@@ -487,11 +503,28 @@ export async function renderDevicesSection(container) {
     certBlock.appendChild(btn);
   }
 
-  renderPairings(pairings.data ? pairings.data.pairings || [] : []);
-  renderPaired(devices.data ? devices.data.devices || [] : []);
-  renderCert(cert.data || null);
+  // A panel that failed to load is not an empty panel: saying
+  // "No devices paired yet" / "No certificate yet" when the fetch
+  // failed could talk someone into re-pairing or regenerating
+  // (which revokes every device).
+  if (pairings.ok) renderPairings(pairings.data?.pairings || []);
+  else pairingsList.innerHTML = '<p class="settings-hint" role="alert">Could not load pairings waiting — use Refresh above to try again.</p>';
+  if (devices.ok) renderPaired(devices.data?.devices || []);
+  else pairedList.innerHTML = '<p class="settings-hint" role="alert">Could not load paired devices — this does not mean none are paired. Use Refresh above to try again.</p>';
+  if (cert.ok) renderCert(cert.data || null);
+  else certBlock.innerHTML = '<p class="settings-hint" role="alert">Could not load the certificate — this does not mean none exists. Do not regenerate until this loads; reopen Settings to try again.</p>';
 
-  body.querySelector('[data-pairings-refresh]').addEventListener('click', refreshPairings);
+  body.querySelector('[data-pairings-refresh]').addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const ok = await refreshPairings(true);
+      if (!ok && wrap.isConnected) {
+        showToast({ type: 'error', message: 'Could not refresh pairings — the list below may be out of date.' });
+      }
+    } finally { btn.disabled = false; }
+  });
 
   pairForm.addEventListener('submit', (event) => {
     event.preventDefault();

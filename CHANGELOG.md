@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+### Phase 28 P28-UI21 — UI round 21: unseen states tell the truth (2026-12-15)
+
+- Approvals: Allow/Deny/Always disable as one row (contradictory
+  decisions could both fire); empty answers no longer send and
+  toast success; forced refreshes stop wiping picked answers,
+  focus, and in-flight state.
+- Group chat + podcast: create/send/redo and
+  create/generate/save/render fire once (double-click billed every
+  speaker/model twice); validation marks the blamed field; words
+  typed while speakers reply survive; unreadable script lines and
+  empty-script wipes are refused by line number; unsaved script
+  edits ask before being discarded or rendered around.
+- Settings security: token/Sangam-key creation, revoke, alias
+  add/remove, and TOTP enrol/verify/disable fire once (a double
+  create left a live secret nobody saw); alias repointing asks
+  first; gateway failure no longer kills tokens/TOTP; load failure
+  offers retry; shown-once secrets take focus on Copy.
+- Life/everyday: add/habit and every everyday form fire once;
+  habit check double-click no longer ticks then un-ticks; blank
+  money rate/months/exchange no longer silently become
+  0% / 12 / 0; stale format/text/QR results say so (QR Download
+  saved the old code); list loads are sequence-guarded.
+- Devices: partial load failures no longer render as fake empty
+  ("No devices paired yet" / "No certificate yet"); confirms
+  cannot stack; manual Refresh failure speaks; QR library load
+  retries after failure.
+- Theme: invalid accent/token values keep the typed value, marked
+  and focused, instead of a re-render throwing both away; saved
+  name/rename/paste validation marks the field, Enter/Escape work,
+  focus returns to Rename.
+- First-load unchanged at 444,695 B gz (all touched modules
+  lazy); counts 729/4/0, local only. Full record:
+  `docs/planning/phase28/P28-UI21.md`.
+
 ### Phase 27 complete (2026-12-15)
 
 - Seven batches merged (docs accuracy, office rule authoring +
