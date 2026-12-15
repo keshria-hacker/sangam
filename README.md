@@ -109,7 +109,7 @@ surfaces; several have no dedicated frontend yet — the table says so in one pl
 Real-time two-way voice conversation (`SG-0676`) stays Partially implemented: no
 live real-time voice engine is installed or reachable here. The 4 Partial rows are
 SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only) and
-SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,327 `/api` routes).
+SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,329 `/api` routes).
 
 **Welcome, languages, no-AI use:** first screen is a welcome page (chalk Sri Krishna
 artwork, Namaste + daily shloka; empty-scene backgrounds by default, devotional

@@ -1,6 +1,6 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-15 (Phase 28 close: 29 feature tabs, 1,327 `/api` routes, 111 route modules, 66 Alembic revisions, 182 tables, 525 test files (519 top-level)); §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-15 (Phase 29 close: 29 feature tabs, 1,329 `/api` routes, 111 route modules, 66 Alembic revisions, 182 tables, 534 test files (528 top-level)); §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,

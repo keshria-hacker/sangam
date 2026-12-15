@@ -27,8 +27,8 @@ modified from its CDN bytes — every hash is pinned in
 `scripts/vendor_frontend_libs.py --check` / `tests/test_stab8_vendor_libs.py`.
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
-(copied code paths: the vendored files below; adapted ideas: rows A1–A129
-through Phase 28, reimplemented natively, with source, licence and notice
+(copied code paths: the vendored files below; adapted ideas: rows A1–A130
+through Phase 29, reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -472,6 +472,8 @@ within third-party archives.
 | Phase 27 batches | Sangam-original work, no new upstream source: formula/icon-set and checking-rule authoring + indexed XLSX colours on already-credited dependencies (openpyxl §2, LibreOffice as external converter), mark-inserted Arabic/Hebrew search folding (P27-EXTRACT-RAG record states no external code adapted), automation/agent daily-cap and fake-success honesty, UI round 20, exact paise money + fuel/electricity/marks/scan-look on stdlib maths (P27-CREATIVE-EVERYDAY record states no external code copied), lazy routes/patience diff/grouping index, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
 
 | Phase 28 batches | Sangam-original work, no new upstream source: cross-sheet choice sources, expression bounds and newer icon sets on already-credited dependencies (openpyxl §2, LibreOffice as external converter), ligature/soft-hyphen search folding (P28-EXTRACT-RAG record states no external code adapted), atomic daily-cap claim and entry-path honesty, UI round 21, everyday recipe/paint/travel/pay/tip/subtitle-convert/passport tools on stdlib maths (P28-CREATIVE-EVERYDAY record states no external code copied), lazy routes extended to 53 modules / 584 routes, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
+
+| Phase 29 batches (other than P29-REF) | Sangam-original work, no new upstream source: colour-scale/data-bar custom bounds on already-credited dependencies (openpyxl §2, LibreOffice as external converter), compound/kana search + lying charsets + embedded app state (P29-EXTRACT-RAG record states no external code adapted), atomic automation model-cap claims, UI round 22, print/fabric/knitting/garden/tempo/tank/mirror everyday tools on stdlib maths + Pillow §2 (P29-CREATIVE-EVERYDAY record states no external code copied), lazy routes extended to 72 modules / 789 routes, calm startup quality, link-device QR card, and docs accuracy are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
 
 | Phase 29 P29-REF design-guide import/lint/export (credit A130) | Mechanism adapted idea-level from VoltAgent/awesome-design-md (MIT repo text; brand identities not licensed, none used): one Markdown design guide as a machine-checkable visual language. Sangam imports the user's own guide into its design-system contracts; no brand file or upstream code copied. Same post's other references: stablyai/orca already credited A47 (crew mode); Niko1221/Strata (MIT) and magnitudedev/magnitude (Apache-2.0) inference engines audited toolkit/record-only, not vendored; thesysdev/openui (MIT) generative-UI language deferred. Full verdicts: `docs/planning/phase29/P29-REF.md`. |
 

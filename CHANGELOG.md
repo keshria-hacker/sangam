@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Phase 30 P30-DOCS — docs accuracy vs Phase 29 tree (2026-12-15)
+
+- Docs-only sweep against the measured Phase 29 tree (1,329 routes,
+  111 modules, 182 tables, Alembic 66, 155 JS, 534 test files (528
+  top-level), 29 tabs, 65 tools, 46 step types / 47-entry catalogue,
+  135 settings, 20 artwork / 68 variants, 179 icons, 46 indexed
+  skills, lazy routes 72 modules / 789 routes (469 eager),
+  first-load 444,790 B gz — each re-measured, not trusted):
+  README endpoint pointer and ARCHITECTURE §3.2 lazy-route current
+  state now name Phase 29; docs/* snapshot pointers refreshed to
+  Phase 29 close (suite 7,582 passed-equivalent of 7,694); DESIGN
+  records UI round 22 and the OLED token line move 5206 → 5213;
+  adapted-code range A1–A130 now runs through Phase 29. Counts
+  729/4/0; honest leftovers unchanged (Windows / link-device retest
+  pending, live legs unexercised, 4 Partials). Full record:
+  docs/planning/phase30/P30-DOCS.md.
+
 ### Phase 29 COMPLETE — milestone verification (2026-12-15)
 
 - Ten batches merged (docs accuracy, office custom bounds,
