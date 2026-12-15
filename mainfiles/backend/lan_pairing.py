@@ -39,6 +39,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import secrets
@@ -298,32 +299,137 @@ def expire_all_pairings() -> int:
 
 
 # ---------------------------------------------------------------------------
-# LAN addresses (stdlib only, no new dependencies)
+# LAN addresses: ranked, best (real Wi-Fi/Ethernet) first
 # ---------------------------------------------------------------------------
+# P23-LINK-DEVICE (real report: "phone scans but page doesn't open"):
+# the old list was sorted() lexicographically and the QR took ips[0],
+# so on a Windows laptop a VirtualBox (192.168.56.1), Hyper-V/WSL
+# (172.x), VMware or APIPA (169.254.x) address could win over the real
+# Wi-Fi address — the phone then opens an address it can never reach.
+# Candidates are now ranked: real adapters and the default-route
+# address first, virtual/VPN adapters last, loopback and link-local
+# dropped entirely (a phone cannot use either).
 
-def lan_ipv4_addresses() -> list[str]:
-    """Non-loopback IPv4 addresses of this host (the addresses a phone on
-    the same Wi-Fi would use). Best-effort: returns [] when detection
-    fails instead of raising."""
-    ips: set[str] = set()
+_VIRTUAL_ADAPTER_TOKENS = (
+    "virtual", "vmware", "virtualbox", "vbox", "hyper-v", "vethernet",
+    "wsl", "docker", "tap-", "tap ", "tun", "vpn", "bluetooth",
+    "loopback", "tailscale", "zerotier", "wireguard", "openvpn",
+    "anyconnect", "globalprotect", "forti", "hamachi", "npcap",
+    "pseudo", "local area connection*",
+)
+_REAL_ADAPTER_TOKENS = (
+    "wi-fi", "wifi", "wlan", "wireless", "ethernet", "eth", "en0", "en1",
+)
+# Host-only ranges a phone on Wi-Fi cannot reach (mild penalty: the
+# adapter name usually already says virtual).
+_HOST_ONLY_NETWORKS = ("192.168.56.0/24", "172.17.0.0/16")
+
+
+def rank_lan_addresses(candidates) -> list[str]:
+    """Rank (ip, adapter_name, is_default_route) candidates best-first.
+
+    Pure function so simulated Windows adapter lists can pin it in
+    tests. Loopback/link-local/multicast/unspecified/invalid are
+    dropped; RFC1918 beats CGNAT (Tailscale-style) beats other;
+    virtual/VPN adapter names lose to real ones even on the default
+    route (a VPN tunnel address is unreachable from the phone)."""
+
+    merged: dict[str, dict] = {}
+    for ip, adapter, is_default in candidates:
+        try:
+            addr = ipaddress.IPv4Address(str(ip).strip())
+        except ValueError:
+            continue
+        if (addr.is_loopback or addr.is_link_local or addr.is_multicast
+                or addr.is_unspecified or addr.is_reserved):
+            continue
+        entry = merged.setdefault(str(addr), {"adapter": None, "default": False})
+        if adapter and not entry["adapter"]:
+            entry["adapter"] = str(adapter)
+        entry["default"] = entry["default"] or bool(is_default)
+
+    def score(item):
+        ip, entry = item
+        addr = ipaddress.IPv4Address(ip)
+        name = (entry["adapter"] or "").lower()
+        virtual = any(tok in name for tok in _VIRTUAL_ADAPTER_TOKENS)
+        real = any(tok in name for tok in _REAL_ADAPTER_TOKENS)
+        if addr in ipaddress.IPv4Network("10.0.0.0/8") or \
+                addr in ipaddress.IPv4Network("172.16.0.0/12") or \
+                addr in ipaddress.IPv4Network("192.168.0.0/16"):
+            category = 0
+        elif addr in ipaddress.IPv4Network("100.64.0.0/10"):
+            category = 1
+        else:
+            category = 2
+        host_only = any(addr in ipaddress.IPv4Network(net)
+                        for net in _HOST_ONLY_NETWORKS)
+        return (virtual, category, host_only, not entry["default"],
+                not real, int(addr))
+
+    return [ip for ip, _ in sorted(merged.items(), key=score)]
+
+
+def _lan_candidates() -> list[tuple[str, str | None, bool]]:
+    candidates: list[tuple[str, str | None, bool]] = []
+    # psutil (already a launcher dependency) gives real adapter names
+    # on Windows/macOS/Linux; absent psutil the other sources still work.
     try:
-        hostname = socket.gethostname()
-        for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
-            ip = info[4][0]
-            if not ip.startswith("127."):
-                ips.add(ip)
+        import psutil  # noqa: PLC0415 — optional dependency
+
+        stats = {}
+        with contextlib.suppress(Exception):
+            stats = psutil.net_if_stats()
+        for adapter, addrs in psutil.net_if_addrs().items():
+            stat = stats.get(adapter)
+            if stat is not None and not stat.isup:
+                continue
+            for addr in addrs:
+                if addr.family == socket.AF_INET:
+                    candidates.append((addr.address, adapter, False))
     except Exception:
         pass
-    # Fallback: the address the host would use for outbound traffic.
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            candidates.append((info[4][0], None, False))
+    except Exception:
+        pass
+    # The address the host would use for outbound traffic: on a normal
+    # laptop this is the real Wi-Fi/Ethernet address.
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("8.8.8.8", 80))
-            ip = s.getsockname()[0]
-            if not ip.startswith("127."):
-                ips.add(ip)
+            candidates.append((s.getsockname()[0], None, True))
     except Exception:
         pass
-    return sorted(ips)
+    return candidates
+
+
+def lan_ipv4_addresses() -> list[str]:
+    """Usable LAN IPv4 addresses, best first (see rank_lan_addresses).
+    [] when none — callers must say so honestly, never fall back to
+    127.0.0.1 (a QR encoding loopback opens nothing on a phone)."""
+    return rank_lan_addresses(_lan_candidates())
+
+
+# Marker the launcher reads: LAN mode was turned on in Settings, so the
+# next NORMAL start (start.bat / python start.py, no --lan flag a
+# beginner would never know) binds the Wi-Fi too. The LanGate still
+# enforces the Settings toggle on every non-loopback request, so the
+# marker alone exposes nothing; turning LAN off removes it.
+LAN_MARKER_FILE = BASE_DIR / "config" / "lan-enabled"
+
+
+def sync_lan_marker(enabled: bool) -> None:
+    """Keep the launcher marker in step with the Settings toggle."""
+    try:
+        if enabled:
+            LAN_MARKER_FILE.parent.mkdir(parents=True, exist_ok=True)
+            LAN_MARKER_FILE.write_text("1\n", encoding="utf-8")
+        else:
+            LAN_MARKER_FILE.unlink(missing_ok=True)
+    except OSError:
+        pass  # best-effort; --lan remains the manual route
 
 
 # ---------------------------------------------------------------------------

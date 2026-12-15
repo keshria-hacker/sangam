@@ -1,8 +1,7 @@
 /**
- * Sidebar module - Chat history, new chat, mobile drawer, width resize.
- * D-SB-15: the collapse button is gone (Abhishek keeps only New chat,
- * Search and the user profile as sidebar buttons) — the 60 px collapsed
- * rail went with it. Width is still adjustable via #sidebarResize.
+ * Sidebar module - Chat history, new chat, open/close, width resize.
+ * Content law: only New chat, Search, profile inside. P23-UI-COMPACT
+ * toggle: one setSidebarOpen — desktop persists, mobile drawer transient.
  */
 
 import { getApiBaseUrl, apiFetch, apiDelete } from '../../shared/http.js';
@@ -47,6 +46,7 @@ const sidebarPreference = 'sangam-sidebar-layout';
 const sidebarMin = 220;
 const sidebarMax = 420;
 let sidebarWidth = 280;
+let sidebarOpen = true; // desktop preference, persisted; mobile drawer is transient
 let releaseDrawerFocus;
 
 // Pinned chat IDs persisted in localStorage
@@ -60,6 +60,8 @@ function setPinnedIds(ids) {
 export function initElements() {
   elements = {
     sidebar: $('#sidebar'),
+    appShell: $('.app-shell'),
+    sidebarToggle: $('#sidebarToggle'),
     sidebarResize: $('#sidebarResize'),
     sidebarScrim: $('#sidebarScrim'),
     mobileSidebarToggle: $('#mobileSidebarToggle'),
@@ -78,13 +80,37 @@ export function initElements() {
   };
 }
 
+// Inert/expanded/label always agree with what is visible, both layouts.
+function applySidebarState() {
+  const mobile = mobileSidebarLayout.matches;
+  const open = mobile
+    ? Boolean(elements.sidebar?.classList.contains('mobile-open'))
+    : sidebarOpen;
+  elements.appShell?.classList.toggle('sidebar-closed', !sidebarOpen);
+  elements.sidebar?.toggleAttribute('inert', !open);
+  const label = sidebarOpen ? 'Close sidebar' : 'Open sidebar';
+  elements.sidebarToggle?.setAttribute('aria-expanded', String(sidebarOpen));
+  elements.sidebarToggle?.setAttribute('aria-label', label);
+  elements.sidebarToggle?.setAttribute('title', label);
+  elements.mobileSidebarToggle?.setAttribute('aria-expanded', String(mobile && open));
+}
+
+export function setSidebarOpen(open) {
+  if (mobileSidebarLayout.matches) {
+    if (open) openMobileSidebar(); else closeMobileSidebar();
+    return;
+  }
+  sidebarOpen = open;
+  saveSidebarLayout();
+  applySidebarState();
+}
+
 export function openMobileSidebar() {
   const sidebar = elements.sidebar;
   if (!sidebar || !mobileSidebarLayout.matches || sidebar.classList.contains('mobile-open')) return;
-  sidebar.removeAttribute('inert');
   sidebar.classList.add('mobile-open');
   elements.sidebarScrim?.classList.add('show');
-  elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'true');
+  applySidebarState();
   releaseDrawerFocus = trapFocus(sidebar, { focusOnOpen: false, restoreFocus: false });
   // D-SB-21: the drawer-close button is the drawer's first focusable —
   // the base behaviour (the collapse button, labelled "Close menu" in
@@ -101,22 +127,19 @@ export function closeMobileSidebar() {
   releaseDrawerFocus = null;
   if (mobile && elements.sidebar?.contains(document.activeElement)) elements.mobileSidebarToggle?.focus();
   elements.sidebar?.classList.remove('mobile-open');
-  elements.sidebar?.toggleAttribute('inert', mobile);
   elements.sidebarScrim?.classList.remove('show');
-  elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');
+  applySidebarState();
 }
 
 function saveSidebarLayout() {
   try {
-    // D-SB-15: width only — the collapsed flag died with the collapse
-    // button. Old stored objects with a `collapsed` key are ignored.
-    localStorage.setItem(sidebarPreference, JSON.stringify({ width: sidebarWidth }));
+    localStorage.setItem(sidebarPreference, JSON.stringify({ width: sidebarWidth, open: sidebarOpen }));
   } catch { /* Layout still works when browser storage is unavailable. */ }
 }
 
 function updateSidebarWidth(width) {
   sidebarWidth = Math.min(sidebarMax, Math.max(sidebarMin, Math.round(width)));
-  elements.sidebar?.style.setProperty('--sidebar-w', `${sidebarWidth}px`);
+  (elements.appShell || elements.sidebar)?.style.setProperty('--sidebar-w', `${sidebarWidth}px`);
   elements.sidebarResize?.setAttribute('aria-valuenow', String(sidebarWidth));
 }
 
@@ -124,10 +147,15 @@ function initSidebarLayout() {
   try {
     const preference = JSON.parse(localStorage.getItem(sidebarPreference));
     if (Number.isFinite(preference?.width)) updateSidebarWidth(preference.width);
+    if (typeof preference?.open === 'boolean') sidebarOpen = preference.open;
   } catch { /* Use the default layout when the stored value cannot be read. */ }
-  closeMobileSidebar();
+  applySidebarState();
   mobileSidebarLayout.addEventListener('change', () => {
+    const focusInside = elements.sidebar?.contains(document.activeElement);
     closeMobileSidebar();
+    if (focusInside && elements.sidebar?.hasAttribute('inert')) {
+      (mobileSidebarLayout.matches ? elements.mobileSidebarToggle : elements.sidebarToggle)?.focus();
+    }
   });
 
   const handle = elements.sidebarResize;
@@ -948,10 +976,11 @@ export function initSidebar() {
   elements.newChatBtn?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); });
   elements.mobileNewChat?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); closeMobileSidebar(); });
   initSidebarLayout();
-  elements.mobileSidebarToggle?.addEventListener('click', openMobileSidebar);
-  elements.mobileSidebarToggle?.setAttribute('aria-expanded', 'false');
-  // D-SB-21: the drawer-close button closes the drawer (the collapse
-  // button's mobile role). The topbar toggle stays open-only.
+  elements.sidebarToggle?.addEventListener('click', () => setSidebarOpen(!sidebarOpen));
+  elements.mobileSidebarToggle?.addEventListener('click', () => {
+    setSidebarOpen(!elements.sidebar?.classList.contains('mobile-open'));
+  });
+  // D-SB-21: drawer-close closes the drawer; topbar toggle toggles it.
   elements.drawerClose?.addEventListener('click', closeMobileSidebar);
   document.addEventListener('sangam:tab-changed', closeMobileSidebar);
   elements.sidebarScrim?.addEventListener('click', closeMobileSidebar);

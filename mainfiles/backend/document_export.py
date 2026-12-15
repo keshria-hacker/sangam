@@ -2553,6 +2553,20 @@ def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR09
                 data = export_csv(wb)
             except SpreadsheetError as exc:
                 raise DocumentExportError(str(exc)) from exc
+            # CSV is one plain grid: say what it cannot carry
+            # instead of dropping it silently (P23-OFFICE).
+            left = []
+            if len(wb["sheets"]) > 1:
+                left.append("only the first sheet is in this CSV")
+            cells = wb["sheets"][0]["cells"].values()
+            if any(c.get("link") for c in cells):
+                left.append("cell links are not in this CSV")
+            if any(c.get("note") for c in cells):
+                left.append("cell notes are not in this CSV")
+            if left:
+                note = ("; ".join(left)
+                        + " — export as Excel or ODS to keep "
+                        "everything.")
         else:
             from .spreadsheet import _csv_safe  # noqa: PLC0415 — lazy, same reason
             buf = io.StringIO()

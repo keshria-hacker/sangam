@@ -196,7 +196,7 @@ def check_css(path: Path, findings: list[Finding]) -> dict:
                         radius_used.add(int(num) if num == int(num) else num)
                         if num <= 3 or num in radius_tokens:
                             continue
-                        findings.append(Finding("SLOP-03", "FAIL", str(path), lineno,
+                        findings.append(Finding("SLOP-03", "FAIL", path.as_posix(), lineno,
                                                 f"border-radius:{tok} is not a design token ({raw.strip()[:100]})"))
                 continue
             if prop in SPACING_TYPE_PROPS or any(
@@ -204,32 +204,32 @@ def check_css(path: Path, findings: list[Finding]) -> dict:
                 for pm in PX_RE.finditer(value):
                     if float(pm.group(1)) == 0:
                         continue
-                    findings.append(Finding("SLOP-02", "FAIL", str(path), lineno,
+                    findings.append(Finding("SLOP-02", "FAIL", path.as_posix(), lineno,
                                             f"{prop}:{value.strip()[:80]} uses hardcoded {pm.group(0)}"))
             # SLOP-01: colour literals (token-derived var() values excluded by
             # the token-def strip above only for defs; here var() args are
             # skipped because RGB_RE/HSL_RE would match rgba(var(--...))).
             for m in HEX_RE.finditer(value):
-                findings.append(Finding("SLOP-01", "FAIL", str(path), lineno,
+                findings.append(Finding("SLOP-01", "FAIL", path.as_posix(), lineno,
                                         f"hardcoded colour {m.group(0)} ({raw.strip()[:100]})"))
             for rx in (RGB_RE, HSL_RE):
                 for m in rx.finditer(value):
                     if "var(" in m.group(0) or _is_scrim(m.group(0)):
                         continue
-                    findings.append(Finding("SLOP-01", "FAIL", str(path), lineno,
+                    findings.append(Finding("SLOP-01", "FAIL", path.as_posix(), lineno,
                                             f"hardcoded colour {m.group(0)} ({raw.strip()[:100]})"))
         for m in GRADIENT_RE.finditer(stripped):
             stops = [s.strip() for s in m.group(1).split(",")]
             hues = [_hue_of(s.split(" ")[0]) for s in stops]
             hues = [h for h in hues if h is not None]
             if any(260 <= h <= 300 for h in hues) and any(210 <= h <= 250 for h in hues):
-                findings.append(Finding("SLOP-06", "FAIL", str(path), lineno,
+                findings.append(Finding("SLOP-06", "FAIL", path.as_posix(), lineno,
                                         f"purple-to-blue gradient ({raw.strip()[:100]})"))
         # SLOP-08: gradient text. (Mask-image fades use the same
         # gradient() syntax but carry no colour stops and no
         # background-clip:text, so they never match here.)
         if GRADIENT_TEXT_RE.search(stripped):
-            findings.append(Finding("SLOP-08", "FAIL", str(path), lineno,
+            findings.append(Finding("SLOP-08", "FAIL", path.as_posix(), lineno,
                                     f"gradient text via background-clip:text ({raw.strip()[:100]})"))
     return {"radius_tokens": radius_tokens, "radius_used": radius_used}
 
@@ -241,11 +241,11 @@ def _check_inline_style(text: str, path: Path, lineno: int, findings: list[Findi
     for m in PX_RE.finditer(static):
         if float(m.group(1)) == 0:
             continue
-        findings.append(Finding("SLOP-04", "FAIL", str(path), lineno,
+        findings.append(Finding("SLOP-04", "FAIL", path.as_posix(), lineno,
                                 f'static inline style "{text[:100]}" uses hardcoded {m.group(0)}'))
         return
     for m in HEX_RE.finditer(static):
-        findings.append(Finding("SLOP-04", "FAIL", str(path), lineno,
+        findings.append(Finding("SLOP-04", "FAIL", path.as_posix(), lineno,
                                 f'static inline style "{text[:100]}" uses hardcoded colour {m.group(0)}'))
         return
 
@@ -255,7 +255,7 @@ def check_js_file(path: Path, findings: list[Finding]) -> None:
         for m in STYLE_ATTR_RE.finditer(raw):
             _check_inline_style(m.group(2) or m.group(3) or "", path, lineno, findings)
         if DISPLAY_ASSIGN_RE.search(raw):
-            findings.append(Finding("SLOP-05", "FAIL", str(path), lineno,
+            findings.append(Finding("SLOP-05", "FAIL", path.as_posix(), lineno,
                                     f".style.display assignment — use the .hidden class ({raw.strip()[:100]})"))
         # .style.<prop> = '...px' / '#hex' literals (computed values carry
         # no digits, so they pass: e.g. left + 'px', width = pct + '%').
@@ -264,17 +264,17 @@ def check_js_file(path: Path, findings: list[Finding]) -> None:
                 continue
             lit = m.group(2)
             if PX_RE.search(lit) or HEX_RE.search(lit):
-                findings.append(Finding("SLOP-04", "FAIL", str(path), lineno,
+                findings.append(Finding("SLOP-04", "FAIL", path.as_posix(), lineno,
                                         f"static .style assignment {m.group(0)[:100]}"))
         for m in GRADIENT_RE.finditer(raw):
             stops = [s.strip() for s in m.group(1).split(",")]
             hues = [_hue_of(s.split(" ")[0]) for s in stops]
             hues = [h for h in hues if h is not None]
             if any(260 <= h <= 300 for h in hues) and any(210 <= h <= 250 for h in hues):
-                findings.append(Finding("SLOP-06", "FAIL", str(path), lineno,
+                findings.append(Finding("SLOP-06", "FAIL", path.as_posix(), lineno,
                                         f"purple-to-blue gradient ({raw.strip()[:100]})"))
         if GRADIENT_TEXT_RE.search(raw):
-            findings.append(Finding("SLOP-08", "FAIL", str(path), lineno,
+            findings.append(Finding("SLOP-08", "FAIL", path.as_posix(), lineno,
                                     f"gradient text via background-clip:text ({raw.strip()[:100]})"))
 
 
@@ -297,7 +297,7 @@ def check_diagram_style(root: Path, findings: list[Finding]) -> None:
         for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             m = DIAGRAM_STYLE_RE.search(raw)
             if m:
-                findings.append(Finding("SLOP-09", "FAIL", str(rel), lineno,
+                findings.append(Finding("SLOP-09", "FAIL", rel.as_posix(), lineno,
                                         f"diagram style literal {m.group(0)!r} "
                                         f"({raw.strip()[:100]})"))
 
@@ -324,7 +324,11 @@ def apply_waivers(findings: list[Finding], waivers: list[Waiver]) -> tuple[list[
     for f in findings:
         waived = False
         for i, w in enumerate(waivers):
-            if (f.rule == w.rule and f.file.endswith(w.file)
+            # QA-07: normalise separators on both sides — waiver files
+            # are forward-slash, Windows paths are not.
+            if (f.rule == w.rule
+                    and f.file.replace("\\", "/").endswith(
+                        w.file.replace("\\", "/"))
                     and w.match in f.evidence
                     and (w.line is None or w.line == f.line)):
                 used[i] = True
@@ -353,7 +357,7 @@ def run(root: Path) -> tuple[list[Finding], list[Finding], list[Waiver], str | N
     # SLOP-07 (WARN): the card-radius split, recorded in D-STAB10-3.
     used = info["radius_used"]
     if 10 in used and 12 in used:
-        findings.append(Finding("SLOP-07", "WARN", str(css), 1,
+        findings.append(Finding("SLOP-07", "WARN", css.as_posix(), 1,
                                 "card surfaces use both --radius-10 and --radius-12 "
                                 "(deliberate non-unification, D-STAB10-3)"))
     waivers = load_waivers(root)

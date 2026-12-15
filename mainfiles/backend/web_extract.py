@@ -1181,6 +1181,36 @@ _JS_PHRASES = (
     "enable javascript", "javascript is required",
     "javascript to run this app", "requires javascript",
 )
+# P23-RAG-EXTRACT: an app shell whose main content only appears
+# after JavaScript runs. Strong signals only — an empty mount
+# container (the element the app would render into, still empty in
+# the served HTML) or a <noscript> JavaScript notice, with at
+# least one script to do the rendering. A short real page with an
+# analytics script has neither and is not warned about; a
+# server-rendered page fills its mount container, so it is not
+# warned about either. Sangam still does not run JavaScript —
+# this only makes the incompleteness honest instead of silent.
+_SHELL_MOUNT_IDS = {"root", "app", "__next", "__nuxt"}
+
+
+def _js_shell(root: _Node) -> bool:
+    scripts = 0
+    empty_mount = False
+    noscript_js = False
+    for node in _walk(root):
+        if node.tag == "script":
+            scripts += 1
+        elif node.tag == "noscript":
+            text = "".join(_walk_text(node)).lower()
+            if "javascript" in text:
+                noscript_js = True
+        elif node.tag in ("div", "main", "section"):
+            mount_id = (node.attrs.get("id") or "").strip().lower()
+            if (mount_id in _SHELL_MOUNT_IDS
+                    or "data-reactroot" in node.attrs) \
+                    and not "".join(_walk_text(node)).strip():
+                empty_mount = True
+    return scripts >= 1 and (empty_mount or noscript_js)
 
 
 def _link_kind(href: str, absolute: str, base_url: str) -> str:
@@ -1246,12 +1276,24 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                    or "paywall" in lowered)
     if has_paywall and word_count < 150:
         raise ExtractError("paywall")
+    shell = _js_shell(root)
     if word_count < 10:
-        if any(p in lowered for p in _JS_PHRASES) or lowered.count("<script") >= 3:
+        if any(p in lowered for p in _JS_PHRASES) \
+                or lowered.count("<script") >= 3 or shell:
             raise ExtractError("js_only")
         raise ExtractError("empty")
     if not markdown:
         raise ExtractError("empty")
+    if shell and word_count < 150:
+        # Some chrome/teaser text was readable, but the mount
+        # container is empty: the main content almost certainly
+        # loads with JavaScript, which Sangam does not run. Say
+        # the copy may be incomplete rather than presenting a
+        # shell as the whole page.
+        warnings.append(
+            "This page appears to load its main content with "
+            "JavaScript, which Sangam does not run, so the "
+            "extracted text may be incomplete.")
 
     # Figure captions, keyed by the image/picture inside the figure.
     captions: dict = {}

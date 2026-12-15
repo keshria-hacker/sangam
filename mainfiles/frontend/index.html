@@ -95,6 +95,10 @@ if (location.protocol === 'file:') {
 <div id="offlineBanner" class="offline-banner" role="status" hidden data-i18n="offline_banner">You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
 
 <div class="app-shell" inert>
+  <!-- P23-UI-COMPACT: sidebar toggle outside the sidebar, reachable when closed; content law stands. -->
+  <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" title="Close sidebar" aria-label="Close sidebar" aria-controls="sidebar" aria-expanded="true">
+    <i class="fa-solid fa-table-columns" aria-hidden="true"></i>
+  </button>
 
   <!-- ============ SIDEBAR ============ -->
   <aside class="sidebar" id="sidebar">
@@ -583,18 +587,9 @@ if (location.protocol === 'file:') {
 
     <!-- Tool tab view -->
     <div class="tool-view hidden" id="toolView">
-      <div class="tool-view-header" id="toolViewHeader">
-        <div class="tool-view-title-wrap">
-          <h2 id="toolViewTitle">Tool</h2>
-          <p class="tool-view-subtitle hidden" id="toolViewSubtitle"></p>
-        </div>
-        <div class="tool-view-actions">
-          <button type="button" class="btn-secondary btn-sm hidden" id="toolViewSplitClose">Close split</button>
-          <button class="icon-btn ghost" id="toolViewClose" title="Close tab — reopen it from the + menu or press Ctrl+P" aria-label="Close tab">
-            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-          </button>
-        </div>
-      </div>
+      <!-- P23-UI-COMPACT: no duplicate title bar; heading sr-only, Close split floats in-page. -->
+      <h2 id="toolViewTitle" class="sr-only" tabindex="-1">Tool</h2>
+      <button type="button" class="btn-secondary btn-sm tool-split-close hidden" id="toolViewSplitClose">Close split</button>
       <div class="tool-view-body" id="toolViewBody">
       </div>
     </div>

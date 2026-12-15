@@ -118,11 +118,13 @@ async def put_user_settings(payload: SettingsIn, db: AsyncSession = Depends(get_
         # P7-2b: LAN toggle takes effect immediately — drop the LanGate
         # cache and start/stop mDNS (advertising only when bound to LAN).
         try:
-            from ..lan_pairing import bound_host, lan_flags_from_blob, lan_ipv4_addresses, reset_lan_gate_cache
+            from ..lan_pairing import bound_host, lan_flags_from_blob, lan_ipv4_addresses, reset_lan_gate_cache, sync_lan_marker
             from ..mdns import start_mdns, stop_mdns
 
             reset_lan_gate_cache()
             lan_on, _require_tls = lan_flags_from_blob(pref.settings_json)
+            # P23-LINK: next normal start binds Wi-Fi iff LAN mode is on.
+            sync_lan_marker(lan_on)
             if lan_on and bound_host() == "0.0.0.0":
                 start_mdns(8001, enabled=True, ips=lan_ipv4_addresses())
             elif not lan_on:

@@ -2,6 +2,8 @@
 
 Flags default from env (settings.FEATURE_*) but can be toggled at runtime via
 POST /api/features/{name}. Overrides persist in ``{mainfiles}/feature_flags.json``
+(redirectable via ``SANGAM_FEATURE_FLAGS_PATH`` — QA-06: tests must never
+read or write the live overrides file next to the code)
 and take precedence over env defaults. Use :func:`is_enabled` as the single
 source of truth instead of reading ``settings.FEATURE_*`` directly.
 """
@@ -9,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 from pathlib import Path
 
@@ -18,7 +21,10 @@ from .json_store import atomic_update
 log = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parents[1]
-OVERRIDES_PATH = BASE_DIR / "feature_flags.json"
+OVERRIDES_PATH = Path(
+    os.environ.get("SANGAM_FEATURE_FLAGS_PATH")
+    or BASE_DIR / "feature_flags.json"
+)
 
 #: Canonical flag names (without the FEATURE_ prefix, lowercase).
 KNOWN_FLAGS = (
@@ -71,7 +77,7 @@ def _read_with_stat(path: Path) -> tuple[dict[str, bool], tuple[int, int] | None
     """
     for _ in range(3):
         try:
-            data = json.loads(path.read_text())
+            data = json.loads(path.read_text(encoding="utf-8"))
             parsed = {str(k): bool(v) for k, v in data.items()} if isinstance(data, dict) else {}
         except FileNotFoundError:
             # No overrides file yet (first run): empty map, not an error.

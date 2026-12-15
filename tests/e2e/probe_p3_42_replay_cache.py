@@ -380,13 +380,13 @@ def _probe(frontend_url, backend_url, backend, snapshot, backend_cwd) -> int:
             store = backend_cwd / ".sangam-browser-replays" / \
                 f"{RECORDING_NAME}.json"
             assert store.is_file(), "recording not on disk"
-            stored = json.loads(store.read_text())
+            stored = json.loads(store.read_text(encoding="utf-8"))
             assert [s["action"] for s in stored["steps"]] == FLOW_STEPS
             assert stored["steps"][3]["fallback"] == {
                 "a11y": {"role": "button", "name": "Teal accent preset"}}
             assert stored["verify"] == {"kind": "extract_contains",
                                         "text": "Preset: Teal"}
-            assert PROBE_PASSWORD not in store.read_text(), \
+            assert PROBE_PASSWORD not in store.read_text(encoding="utf-8"), \
                 "password in stored recording"
             # The driver's own app login invalidated the setup API
             # session (only the latest survives) — re-login first.

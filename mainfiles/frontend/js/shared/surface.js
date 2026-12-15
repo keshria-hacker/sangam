@@ -46,7 +46,7 @@ function isMainCandidate(btn) {
   // P9-UI: a page-header action bar (Export / Import / Reset all
   // settings) is chrome, not the surface's main task — promoting
   // "Import" there made a data-transfer action shout beside Reset.
-  if (btn.closest('.sp-actions, .tool-view-actions, .sp-header')) return false;
+  if (btn.closest('.sp-actions, .sp-header')) return false;
   const label = buttonLabel(btn);
   return MAIN_VERB.test(label) && !NEVER_MAIN.test(label);
 }

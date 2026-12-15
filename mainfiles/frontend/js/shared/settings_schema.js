@@ -319,7 +319,7 @@ export const SETTINGS_SCHEMA = [
     description: 'Legacy LAN HTTP allowance flag (kept in sync with the backend settings table).',
     type: 'boolean', default: false, category: 'devices' },
   { key: 'LAN_REQUIRE_TLS', label: 'Require encrypted LAN (TLS)',
-    description: 'Off by default: phones pair over plain HTTP on your Wi-Fi (anyone on it can read traffic). Turn on to reject unencrypted LAN connections — generate a certificate in Devices below and restart with python start.py --lan first.',
+    description: 'Off by default: phones pair over plain HTTP on your Wi-Fi (anyone on it can read traffic). Turn on to reject unencrypted LAN connections — generate a certificate in Devices below and restart Sangam first.',
     type: 'boolean', default: false, category: 'devices' },
 ];
 

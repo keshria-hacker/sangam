@@ -91,9 +91,11 @@ export function renderPairPage() {
     body.innerHTML = `
       <p><strong>Can't reach your laptop.</strong></p>
       <ul class="pair-ladder">
-        <li>Is this phone on the same Wi-Fi as the laptop?</li>
-        <li>Is the laptop awake and Sangam running with LAN on
-            (<code>python start.py --lan</code>)?</li>
+        <li>Is this phone on the same Wi-Fi as the laptop — not guest
+            Wi-Fi, mobile data, or a VPN?</li>
+        <li>Is the laptop awake, with Sangam running and LAN mode on?
+            If you just turned LAN mode on, restart Sangam on the laptop.</li>
+        <li>On Windows, did the firewall allow Python on Private networks?</li>
         <li>Try <code>sangam.local:8001</code> in the address bar.</li>
         <li>Still stuck? Scan a fresh QR code from Settings → Devices.</li>
       </ul>

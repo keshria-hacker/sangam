@@ -592,7 +592,10 @@ def review_graph(
     gaps: list[dict] = []
     external_imports = 0
     # Edge endpoints that exist (symbols, files, module pseudo-nodes).
-    incident: dict[str, int] = {}
+    # OBS-01: endpoints of calls/extends edges, collected in the same
+    # single pass — the orphan check below used to rescan all edges
+    # per symbol (quadratic; ~19 s on the real graph).
+    call_incident: set = set()
     for e in graph.get("edges") or []:
         frm, to, kind = e.get("from"), e.get("to"), e.get("type")
         if kind == "imports" and isinstance(to, str) and to.startswith("module:"):
@@ -625,17 +628,12 @@ def review_graph(
                     "detail": f"extends edge points at {to!r}, which is not a symbol in the graph.",
                 }
             )
-        incident[frm] = incident.get(frm, 0) + 1
-        incident[to] = incident.get(to, 0) + 1
+        if kind in ("calls", "extends"):
+            call_incident.add(frm)
+            call_incident.add(to)
     # Orphans: symbols with no incident edge other than their contains edge.
     for sid, sym in symbols.items():
-        call_edges = sum(
-            1
-            for e in graph.get("edges") or []
-            if e.get("type") in ("calls", "extends")
-            and (e.get("from") == sid or e.get("to") == sid)
-        )
-        if call_edges == 0:
+        if sid not in call_incident:
             findings.append(
                 {
                     "type": "orphan_node",
