@@ -160,6 +160,10 @@ def test_environment(snapshot: Path, archive: Path | None) -> dict[str, str]:
         destination.parent.mkdir(parents=True)
         shutil.copyfile(archive, destination)
     env = {key: value for key, value in os.environ.items() if key.upper() in SAFE_ENV}
+    # P26-HARNESS: let the operator tune/disable the conftest per-test
+    # timeout bound inside the isolated snapshot (0 disables).
+    if "SANGAM_TEST_TIMEOUT_SECONDS" in os.environ:
+        env["SANGAM_TEST_TIMEOUT_SECONDS"] = os.environ["SANGAM_TEST_TIMEOUT_SECONDS"]
     env.update(
         HOME=str(fixture_home), USERPROFILE=str(fixture_home), APPDATA=str(fixture_home),
         LOCALAPPDATA=str(fixture_home), TMP=str(fixture_temp), TEMP=str(fixture_temp), TMPDIR=str(fixture_temp),

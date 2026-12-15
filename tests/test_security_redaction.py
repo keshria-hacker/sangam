@@ -260,7 +260,7 @@ def test_log_filter_install_is_idempotent_and_global():
     assert len(root_filters) == 1
 
 
-def test_skill_executor_redacts_result_and_error():
+def test_skill_executor_redacts_result_and_error(monkeypatch):
     """SG-0110: the executor redacts secrets/PII from returned results/errors."""
     import asyncio
     from unittest.mock import AsyncMock, patch
@@ -275,8 +275,10 @@ def test_skill_executor_redacts_result_and_error():
     )
 
     registry = get_registry()
-    registry.skills = {}
-    registry._dependencies = {}
+    # P26-HARNESS: monkeypatch restores the process-global registry
+    # after the test; clearing it bare leaked into later files.
+    monkeypatch.setattr(registry, "skills", {})
+    monkeypatch.setattr(registry, "_dependencies", {}, raising=False)
     skill = SkillDefinition(
         id="redact_skill", name="Redact Skill", category=SkillCategory.MISC,
         invocation=InvocationType.BOTH, description="Test skill",
