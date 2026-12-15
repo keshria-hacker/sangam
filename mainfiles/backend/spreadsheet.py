@@ -21,7 +21,9 @@ average "above" (+ "equal"/"std_dev")}]
 (P24-OFFICE: merged cells, hidden rows/columns, data validation
 and conditional formatting survive XLSX/ODS import and export;
 P25-OFFICE: colour scales, data bars, icon sets, top-10 and
-above/below-average rules too; the four layout/rule keys are
+above/below-average rules too; P26-OFFICE: simple highlight
+rules can be authored/edited/deleted in the grid and theme
+colours resolve on XLSX import; the four layout/rule keys are
 absent when empty, so older workbooks stay byte-identical),
 "rows", "cols", "freeze_rows", "freeze_cols",
 "filter": [{"col", "text"}, ...] | None (every condition must match;
@@ -1874,6 +1876,29 @@ def conditional_description(rule: dict) -> str:  # noqa: PLR0911 — one return 
         return f"values {side}{equal} average highlighted{where}"
     if kind in ("duplicate", "unique"):
         return f"{kind} values highlighted{where}"
+    values = rule.get("values") or []
+    shown = [v[1:-1].replace('""', '"')
+             if len(v) >= 2 and v.startswith('"')
+             and v.endswith('"') else v for v in values]
+    if kind == "cell_is" and shown:
+        words = _OPERATOR_WORDS.get(
+            rule.get("operator") or "equal",
+            rule.get("operator") or "equal to")
+        if rule.get("operator") in ("between", "not_between") \
+                and len(shown) > 1:
+            return (f"values {words} {shown[0]} and {shown[1]} "
+                    f"highlighted{where}")
+        return f"values {words} {shown[0]} highlighted{where}"
+    if kind == "text" and shown:
+        words = {"contains": "containing",
+                 "not_contains": "not containing",
+                 "begins_with": "beginning with",
+                 "ends_with": "ending with"}.get(
+                     rule.get("operator") or "contains",
+                     "containing")
+        return f"text {words} “{shown[0]}” highlighted{where}"
+    if kind == "formula":
+        return f"a formula highlight rule{where}"
     return f"a highlight rule{where}"
 
 
@@ -2344,6 +2369,185 @@ def conditional_styles(sheet: dict, values: dict) -> dict[str, dict]:
 
 def conditional_style(sheet: dict, values: dict, ref: str) -> dict:
     return conditional_styles(sheet, values).get(ref, {})
+
+
+# ------------------------------------------------- P26-OFFICE authoring
+# The simple editor's rule kinds. Formula and icon-set rules still
+# import, render, export and can be deleted, but are not offered for
+# authoring: a formula rule needs cell-relative references the plain
+# form cannot explain, and icon thresholds need the graded editor.
+# The grid says so instead of silently flattening such a rule.
+AUTHORABLE_CONDITIONAL_KINDS = ("cell_is", "text", "duplicate",
+                                "unique", "top10", "average",
+                                "colour_scale", "data_bar")
+
+
+def _authored_value(text: str) -> str:
+    """A cell-is bound as stored: numbers and dates as themselves,
+    anything else quoted text (Excel's own spelling)."""
+    if _agg_number(text) is not None or _date_of(text) is not None:
+        return text
+    return '"' + text.replace('"', '""') + '"'
+
+
+def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+    """Build one highlight rule from the simple editor's fields.
+
+    Returns {"rule": rule} or {"error": plain message}; never a
+    half-built rule. Mirrors buildConditionalRule in
+    spreadsheet_core.js field for field (camelCase keys included,
+    so both engines read the same spec)."""
+    if not isinstance(spec, dict):
+        return {"error": "That rule could not be read."}
+    kind = spec.get("kind")
+    if kind not in AUTHORABLE_CONDITIONAL_KINDS:
+        return {"error": "That kind of rule is not offered in the "
+                "simple editor — imported rules of that kind keep "
+                "working and can be deleted."}
+    rng = _clean_range(spec.get("range"))
+    if rng is None:
+        return {"error": "Type a range like A1:A20 for the cells "
+                "this rule covers."}
+    r1, c1, r2, c2 = _range_bounds(rng)
+    if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
+        return {"error": "That range covers more than 10,000 "
+                "cells — choose a smaller range so the rule can "
+                "be checked live."}
+    rule: dict = {"range": rng, "kind": kind, "values": []}
+    if kind == "cell_is":
+        operator = spec.get("operator")
+        if operator not in RULE_OPERATORS:
+            return {"error": "Choose how the value is compared."}
+        value = str(spec.get("value") or "").strip()
+        if not value:
+            return {"error": "Type the value to compare with."}
+        rule["operator"] = operator
+        rule["values"] = [_authored_value(value)]
+        if operator in ("between", "not_between"):
+            value2 = str(spec.get("value2") or "").strip()
+            if not value2:
+                return {"error": "Type the second value too."}
+            low, high = _agg_number(value), _agg_number(value2)
+            if low is not None and high is not None and low > high:
+                return {"error": "The first value must be the "
+                        "smaller one."}
+            rule["values"].append(_authored_value(value2))
+    elif kind == "text":
+        operator = spec.get("operator")
+        if operator not in TEXT_OPERATORS:
+            return {"error": "Choose how the text is matched."}
+        value = str(spec.get("value") or "").strip()
+        if not value:
+            return {"error": "Type the text to look for."}
+        rule["operator"] = operator
+        rule["values"] = [value[:MAX_RULE_VALUE_CHARS]]
+    elif kind == "top10":
+        rank = spec.get("rank")
+        if isinstance(rank, str) and rank.strip().isdigit():
+            rank = int(rank.strip())
+        if not isinstance(rank, int) or isinstance(rank, bool) \
+                or rank < 1:
+            return {"error": "Say how many values to highlight."}
+        if spec.get("percent") is True and rank > 100:
+            return {"error": "A percent rule can highlight at "
+                    "most 100 percent."}
+        rule["rank"] = min(rank, 1000)
+        if spec.get("percent") is True:
+            rule["percent"] = True
+        if spec.get("bottom") is True:
+            rule["bottom"] = True
+    elif kind == "average":
+        rule["above"] = spec.get("above") is not False
+        if spec.get("equal") is True:
+            rule["equal"] = True
+    elif kind == "colour_scale":
+        low = _clean_colour(spec.get("lowColour"))
+        high = _clean_colour(spec.get("highColour"))
+        mid = _clean_colour(spec.get("midColour")) \
+            if spec.get("useMid") is True else None
+        if not low or not high or (spec.get("useMid") is True
+                                   and not mid):
+            return {"error": "Choose a colour for the low and "
+                    "high ends of the scale."}
+        rule["stops"] = [{"type": "min", "colour": low}]
+        if mid:
+            rule["stops"].append({"type": "percentile",
+                                  "value": "50", "colour": mid})
+        rule["stops"].append({"type": "max", "colour": high})
+        return {"rule": _clean_conditional([rule])[0]}
+    elif kind == "data_bar":
+        colour = _clean_colour(spec.get("barColour"))
+        if not colour:
+            return {"error": "Choose a colour for the bars."}
+        rule["colour"] = colour
+        negative = _clean_colour(spec.get("negativeColour"))
+        if negative:
+            rule["negative_colour"] = negative
+        rule["min"] = {"type": "min"}
+        rule["max"] = {"type": "max"}
+        if spec.get("showValue") is False:
+            rule["show_value"] = False
+        return {"rule": _clean_conditional([rule])[0]}
+    for key in ("fill", "font"):
+        colour = _clean_colour(spec.get(key))
+        if colour:
+            rule[key] = colour
+    if spec.get("bold") is True:
+        rule["bold"] = True
+    if spec.get("italic") is True:
+        rule["italic"] = True
+    if not any(key in rule for key in ("fill", "font", "bold",
+                                       "italic")):
+        return {"error": "Choose a fill colour, a text colour, "
+                "bold or italic so matching cells stand out."}
+    cleaned = _clean_conditional([rule])
+    if not cleaned:
+        return {"error": "That rule could not be saved."}
+    return {"rule": cleaned[0]}
+
+
+def upsert_conditional_rule(wb: dict, sheet_idx: int, rule: dict,
+                            index: int | None = None) -> dict:
+    """Add a highlight rule (first, so it is not hidden behind an
+    older rule on the same cells) or replace the rule at index,
+    keeping its place in the priority order."""
+    wb = normalize_workbook(copy.deepcopy(wb))
+    sheet = _sheet_at(wb, sheet_idx)
+    cleaned = _clean_conditional([rule])
+    if not cleaned:
+        raise SpreadsheetError("That highlight rule could not "
+                               "be saved.")
+    rules = list(sheet.get("conditional") or [])
+    if index is None:
+        if len(rules) >= MAX_CONDITIONAL_PER_SHEET:
+            raise SpreadsheetError(
+                f"This sheet already has "
+                f"{MAX_CONDITIONAL_PER_SHEET} highlight rules — "
+                "delete one first.")
+        rules.insert(0, cleaned[0])
+    elif 0 <= index < len(rules):
+        rules[index] = cleaned[0]
+    else:
+        raise SpreadsheetError("That highlight rule no longer "
+                               "exists.")
+    sheet["conditional"] = rules
+    return normalize_workbook(wb)
+
+
+def delete_conditional_rule(wb: dict, sheet_idx: int,
+                            index: int) -> dict:
+    wb = normalize_workbook(copy.deepcopy(wb))
+    sheet = _sheet_at(wb, sheet_idx)
+    rules = list(sheet.get("conditional") or [])
+    if not 0 <= index < len(rules):
+        raise SpreadsheetError("That highlight rule no longer "
+                               "exists.")
+    del rules[index]
+    if rules:
+        sheet["conditional"] = rules
+    else:
+        sheet.pop("conditional", None)
+    return normalize_workbook(wb)
 
 
 def replace_in_sheet(wb: dict, sheet_idx: int, find: str,
@@ -3308,29 +3512,109 @@ def _filter_from_xlsx(ws) -> list[dict] | None:
     return _clean_filter(conditions)
 
 
-def _xlsx_colour(colour) -> str | None:
-    """An openpyxl colour -> '#rrggbb'. Theme/indexed colours cannot
-    be resolved without the workbook theme, so they are left out
-    rather than guessed."""
+# P26-OFFICE: Excel theme-colour index -> theme scheme slot. The
+# index order is fixed by the format (lt1/dk1 swap first); the
+# colours themselves come from the file's own theme part, never
+# from an assumed default palette.
+_THEME_SLOTS = ("lt1", "dk1", "lt2", "dk2", "accent1", "accent2",
+                "accent3", "accent4", "accent5", "accent6",
+                "hlink", "folHlink")
+
+
+def _xlsx_theme_colours(data: bytes) -> dict[str, str]:
+    """Scheme slot -> '#rrggbb' from xl/theme/theme1.xml, or {}
+    when the file carries no theme part (theme colours then stay
+    unresolved rather than guessed)."""
+    import zipfile  # noqa: PLC0415 — lazy, as in import_xlsx
+    from xml.etree import ElementTree  # noqa: PLC0415
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = [n for n in archive.namelist()
+                     if re.fullmatch(r"xl/theme/theme\d+\.xml", n)]
+            if not names:
+                return {}
+            info = archive.getinfo(sorted(names)[0])
+            if info.file_size > 1024 * 1024:
+                return {}
+            root = ElementTree.fromstring(
+                archive.read(info.filename))
+    except Exception:  # noqa: BLE001 — a bad theme never sinks data
+        return {}
+    colours: dict[str, str] = {}
+    for scheme in root.iter():
+        if _ods_local(scheme.tag) != "clrScheme":
+            continue
+        for slot in scheme:
+            name = _ods_local(slot.tag)
+            if name not in _THEME_SLOTS:
+                continue
+            for child in slot:
+                value = child.get("val") \
+                    if _ods_local(child.tag) == "srgbClr" \
+                    else child.get("lastClr") \
+                    if _ods_local(child.tag) == "sysClr" else None
+                if value and re.fullmatch(r"[0-9A-Fa-f]{6}",
+                                          value):
+                    colours[name] = f"#{value.lower()}"
+        break
+    return colours
+
+
+def _tinted(colour: str, tint: float) -> str:
+    """Excel's tint rule: move HSL luminance toward white
+    (positive tint) or black (negative), hue/saturation kept."""
+    import colorsys  # noqa: PLC0415 — only theme imports need it
+
+    tint = max(-1.0, min(1.0, tint))
+    red, green, blue = (int(colour[i:i + 2], 16) / 255
+                        for i in (1, 3, 5))
+    hue, lightness, saturation = colorsys.rgb_to_hls(
+        red, green, blue)
+    lightness = lightness * (1 + tint) if tint < 0 \
+        else lightness * (1 - tint) + tint
+    red, green, blue = colorsys.hls_to_rgb(
+        hue, max(0.0, min(1.0, lightness)), saturation)
+    return "#" + "".join(
+        f"{round(channel * 255):02x}"
+        for channel in (red, green, blue))
+
+
+def _xlsx_colour(colour, theme: dict | None = None) -> str | None:
+    """An openpyxl colour -> '#rrggbb'. Theme colours resolve
+    against the file's own theme part with their tint (P26);
+    indexed colours and theme colours in a file with no theme
+    part are left out rather than guessed."""
     rgb = getattr(colour, "rgb", None)
     if isinstance(rgb, str) and re.fullmatch(r"[0-9A-Fa-f]{8}", rgb) \
             and rgb != "00000000":
         return f"#{rgb[2:].lower()}"
+    index = getattr(colour, "theme", None)
+    if theme and isinstance(index, int) \
+            and not isinstance(index, bool) \
+            and 0 <= index < len(_THEME_SLOTS):
+        base = theme.get(_THEME_SLOTS[index])
+        if base:
+            tint = getattr(colour, "tint", 0.0)
+            if isinstance(tint, (int, float)) \
+                    and not isinstance(tint, bool) and tint:
+                return _tinted(base, float(tint))
+            return base
     return None
 
 
-def _xlsx_rule_style(dxf) -> dict:
+def _xlsx_rule_style(dxf, theme: dict | None = None) -> dict:
     style: dict = {}
     fill = getattr(dxf, "fill", None)
     if fill is not None:
         # LibreOffice writes the colour as bgColor, Excel as fgColor.
-        colour = _xlsx_colour(getattr(fill, "fgColor", None)) \
-            or _xlsx_colour(getattr(fill, "bgColor", None))
+        colour = _xlsx_colour(getattr(fill, "fgColor", None), theme) \
+            or _xlsx_colour(getattr(fill, "bgColor", None), theme)
         if colour:
             style["fill"] = colour
     font = getattr(dxf, "font", None)
     if font is not None:
-        colour = _xlsx_colour(getattr(font, "color", None))
+        colour = _xlsx_colour(getattr(font, "color", None), theme)
         if colour:
             style["font"] = colour
         if getattr(font, "b", None):
@@ -3435,23 +3719,25 @@ def _num_text(value: object) -> str:
     return str(value)
 
 
-def _cfvo_from_xlsx(cfvo, colour=None) -> dict:
+def _cfvo_from_xlsx(cfvo, colour=None, theme=None) -> dict:
     bound: dict = {"type": getattr(cfvo, "type", None) or "num"}
     if bound["type"] in ("num", "percent", "percentile", "formula"):
         bound["value"] = _num_text(getattr(cfvo, "val", None))
     if getattr(cfvo, "gte", None) is False:
         bound["gte"] = False
     if colour is not None:
-        bound["colour"] = _xlsx_colour(colour)
+        bound["colour"] = _xlsx_colour(colour, theme)
     return bound
 
 
-def _conditional_from_xlsx(ws) -> list[dict]:  # noqa: PLR0912,PLR0915 — one branch per rule kind
+def _conditional_from_xlsx(ws, theme=None) -> list[dict]:  # noqa: PLR0912,PLR0915 — one branch per rule kind
     """Every conditional kind Excel writes that Sangam carries:
     cell-is / formula / text / duplicate / unique (P24) plus
     colour scales, data bars, icon sets, top-10 and
-    above/below-average (P25)."""
-    rules = []
+    above/below-average (P25). Rules come back in Excel's
+    priority order (P26): the file groups rules by range, so
+    document order alone would reshuffle overlapping rules."""
+    rules: list[tuple[int, int, dict]] = []
     try:
         groups = list(ws.conditional_formatting)
     except Exception:  # noqa: BLE001 — one bad rule never sinks data
@@ -3476,7 +3762,7 @@ def _conditional_from_xlsx(ws) -> list[dict]:  # noqa: PLR0912,PLR0915 — one b
                         getattr(xl_rule, "type", None) or "")
             if kind is None:
                 continue
-            style = _xlsx_rule_style(getattr(xl_rule, "dxf", None))
+            style = _xlsx_rule_style(getattr(xl_rule, "dxf", None), theme)
             for part in ranges:
                 rng = _clean_range(part)
                 if rng is None:
@@ -3508,13 +3794,13 @@ def _conditional_from_xlsx(ws) -> list[dict]:  # noqa: PLR0912,PLR0915 — one b
                     rule["stops"] = [
                         _cfvo_from_xlsx(
                             cfvo,
-                            colours[i] if i < len(colours) else None)
+                            colours[i] if i < len(colours) else None, theme)
                         for i, cfvo in enumerate(cfvos)]
                 elif kind == "data_bar":
                     bar = getattr(xl_rule, "dataBar", None)
                     cfvos = list(getattr(bar, "cfvo", None) or [])
                     rule["colour"] = _xlsx_colour(
-                        getattr(bar, "color", None))
+                        getattr(bar, "color", None), theme)
                     if len(cfvos) >= 2:
                         rule["min"] = _cfvo_from_xlsx(cfvos[0])
                         rule["max"] = _cfvo_from_xlsx(cfvos[1])
@@ -3551,8 +3837,14 @@ def _conditional_from_xlsx(ws) -> list[dict]:  # noqa: PLR0912,PLR0915 — one b
                     std_dev = getattr(xl_rule, "stdDev", None)
                     if isinstance(std_dev, int) and std_dev:
                         rule["std_dev"] = std_dev
-                rules.append(rule)
-    return _clean_conditional(rules)
+                priority = getattr(xl_rule, "priority", None)
+                rules.append((
+                    priority if isinstance(priority, int)
+                    and not isinstance(priority, bool)
+                    else len(rules) + 1,
+                    len(rules), rule))
+    rules.sort(key=lambda item: (item[0], item[1]))
+    return _clean_conditional([rule for _p, _s, rule in rules])
 
 def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch per Excel cell type
     from openpyxl import load_workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
@@ -3575,6 +3867,7 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                     "import safely.")
     except zipfile.BadZipFile as exc:
         raise SpreadsheetError("That Excel file could not be read.") from exc
+    theme = _xlsx_theme_colours(data)
     try:
         book = load_workbook(io.BytesIO(data), data_only=False, read_only=False)
     except Exception as exc:
@@ -3682,7 +3975,7 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                       "hidden_rows": hidden_rows,
                       "hidden_cols": hidden_cols,
                       "validations": _validations_from_xlsx(ws),
-                      "conditional": _conditional_from_xlsx(ws)})
+                      "conditional": _conditional_from_xlsx(ws, theme)})
         if getattr(ws, "sheet_state", "visible") != "visible":
             sheet["hidden"] = True
         sheets.append(sheet)
