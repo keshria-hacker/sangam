@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Phase 29 P29-REF — design-guide import, lint and token export (2026-12-15)
+
+- Bring your own design guide: in the Design tab, paste a Markdown
+  style guide (or pick its file) and Sangam checks it without AI —
+  tokens found with their source lines, missing sections,
+  conflicting definitions, unreadable text/background contrast and
+  unsafe content named in plain words. Preview saves nothing;
+  saving stores it as a design system (unsafe guides are refused),
+  and its tokens download as CSS variables, token JSON or a design
+  guide again. Five new references were audited for this batch;
+  verdicts and credits in docs/planning/phase29/P29-REF.md.
+  Counts 729/4/0.
+
 ### Phase 29 P29-DOCS — docs accuracy vs Phase 28 tree (2026-12-15)
 
 - Docs-only sweep against the measured Phase 28 tree (1,327 routes,

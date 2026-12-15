@@ -1981,6 +1981,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/design-systems` | Yes | List design-system contracts (Batch 11) |
 | POST | `/api/design-systems/{id}/critique` | Yes | Measured prototype critique: contrast, hairline, shadow, type (Batch 11) |
 | POST | `/api/design-systems/{id}/transform` | Yes | bolder/quieter/distill as parameterised token operations (Batch 11) |
+| POST | `/api/design-systems/import-markdown` | Yes | Design-guide import + lint: preview or save as a contract (P29-REF) |
+| GET | `/api/design-systems/{id}/export` | Yes | Export design tokens as CSS, token JSON or a design guide (P29-REF) |
 | POST | `/api/media/graph/validate` | Yes | Node-graph validation: typed sockets, cycles, fixed registry (Batch 11) |
 | POST | `/api/media/graph/run` | Yes | Node-graph execution using existing engines, with account-owned image outputs |
 | POST | `/api/media/overlay` | Yes | Non-destructive SVG annotation overlay render (Batch 11) |
@@ -3430,7 +3432,8 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P17-CAPABILITY +8: everyday PDF/format/password/split/habits) → 1318
 (P18-PLAN +1: research plan annotation decide) → 1323
 (P18-EVERYDAY +5: everyday money/dates/text/colour/image) → 1324
-(P19-PLAN +1: chat Agent Plan first decide) → 1327
+(P19-PLAN +1: chat Agent Plan first decide) → 1327 →
+1329 (P29-REF +2: design-guide import-markdown + token export)
 (P19-EVERYDAY +3: life import, quick-notes export/import), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **182 tables**, **66 Alembic revisions** (single head

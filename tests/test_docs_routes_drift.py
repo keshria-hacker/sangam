@@ -467,8 +467,11 @@ def test_docs_table_matches_live_routes():
     # P19-PLAN: +1 route — POST /api/agent/plan/decide (chat Agent
     # Plan first decision); P19-EVERYDAY: +3 routes (life import,
     # quick-notes export/import). Merged Phase 19 pin: 1323 +1 +3.
-    assert len(live) == 1327, f"expected 1327 live routes, found {len(live)}"
-    assert len(table) == 1327, f"expected 1327 §13.2 rows, found {len(table)}"
+    # P29-REF: +2 routes — POST /api/design-systems/import-markdown
+    # and GET /api/design-systems/{id}/export — pin 1327 -> 1329,
+    # rows added too; coordinator reconciles across Phase 29 branches.
+    assert len(live) == 1329, f"expected 1329 live routes, found {len(live)}"
+    assert len(table) == 1329, f"expected 1329 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)

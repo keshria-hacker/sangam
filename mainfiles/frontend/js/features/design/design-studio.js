@@ -107,6 +107,24 @@ export function renderDesignTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" data-ds-example="A dashboard for a small bakery showing today's orders and stock">Bakery dashboard</button>
           <button class="btn-secondary btn-sm" type="button" data-ds-example="A portfolio page for a photographer with a gallery and contact section">Photographer portfolio</button>
         </div>
+        <details class="ds-guide" id="dsGuide">
+          <summary>Design guide — bring your own style rules</summary>
+          <p class="settings-hint">Paste a design guide (a Markdown file naming colours, type, spacing and do/do-not rules), or pick the file. Sangam checks it here, without AI, and can save it as a design system you export as CSS, token JSON or a guide.</p>
+          <textarea id="dsGuideText" rows="6" aria-label="Design guide text" placeholder="# My style&#10;&#10;## Colour roles&#10;- \`accent\`: #b7791f&#10;- \`background\`: #fffaf0&#10;- \`text\`: #2b2118"></textarea>
+          <div class="ds-guide-row">
+            <label class="btn-secondary btn-sm">Pick a file<input type="file" id="dsGuideFile" accept=".md,.markdown,.txt" class="hidden"></label>
+            <button class="btn-secondary" id="dsGuideCheck" type="button">Check guide</button>
+            <button class="btn-primary" id="dsGuideSave" type="button">Save as design system</button>
+          </div>
+          <p class="settings-hint" id="dsGuideStatus" role="status" hidden></p>
+          <ul class="ds-guide-findings" id="dsGuideFindings"></ul>
+          <div class="ds-guide-row hidden" id="dsGuideExport">
+            <span class="settings-hint">Download tokens:</span>
+            <button class="btn-secondary btn-sm" type="button" data-ds-export="css">CSS</button>
+            <button class="btn-secondary btn-sm" type="button" data-ds-export="json">Token JSON</button>
+            <button class="btn-secondary btn-sm" type="button" data-ds-export="markdown">Design guide</button>
+          </div>
+        </details>
         <div class="ds-log" id="dsLog"><div class="no-results">Describe a page above and press Generate. The preview appears on the right.</div></div>
         <p class="sr-only" id="dsRunStatus" role="status"></p>
         <div class="ds-refine-row hidden" id="dsRefineRow">
@@ -167,6 +185,72 @@ export function renderDesignTab(bodyEl) {
   const refineEl = bodyEl.querySelector('#dsRefine');
   const refineBtn = bodyEl.querySelector('#dsRefineBtn');
   const newBtn = bodyEl.querySelector('#dsNew');
+  const guideEl = bodyEl.querySelector('#dsGuideText');
+  const guideStatus = bodyEl.querySelector('#dsGuideStatus');
+  const guideFindings = bodyEl.querySelector('#dsGuideFindings');
+  const guideExport = bodyEl.querySelector('#dsGuideExport');
+  let savedGuideId = null;
+  let guideBusy = false;
+  function showGuideStatus(message) {
+    guideStatus.hidden = !message;
+    guideStatus.textContent = message;
+  }
+  function renderGuideFindings(findings) {
+    guideFindings.innerHTML = (findings || []).map((f) =>
+      `<li>${escapeHtml(f.severity === 'error' ? 'Must fix: ' : 'Worth fixing: ')}${escapeHtml(f.message)}${f.fix ? ` ${escapeHtml(f.fix)}` : ''}</li>`).join('');
+  }
+  async function runGuide(save) {
+    if (guideBusy || lifetime.signal.aborted) return;
+    const markdown = guideEl.value.trim();
+    if (!markdown) { showGuideStatus('Paste your design guide first, or pick its file.'); markInvalid(guideEl); return; }
+    guideBusy = true;
+    showGuideStatus(save ? 'Saving your design guide…' : 'Checking your design guide…');
+    try {
+      const res = await apiFetch('/design-systems/import-markdown', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ markdown, save }), signal: lifetime.signal,
+      });
+      const body = await res.json();
+      renderGuideFindings(body.findings);
+      const stats = body.stats || {};
+      if (save) {
+        savedGuideId = body.contract?.id || null;
+        guideExport.classList.toggle('hidden', !savedGuideId);
+        showGuideStatus(`Saved “${body.contract?.name || 'design system'}” with ${stats.token_count ?? 0} tokens. Download its tokens below, or keep editing — your words stay here.`);
+      } else {
+        showGuideStatus(`Found ${stats.token_count ?? 0} tokens (${stats.color_count ?? 0} colours) in ${stats.section_count ?? 0} sections. Nothing is saved yet.`);
+      }
+    } catch (err) {
+      if (lifetime.signal.aborted) return;
+      renderGuideFindings([]);
+      showGuideStatus(String(err?.message || err));
+    } finally { guideBusy = false; }
+  }
+  bodyEl.querySelector('#dsGuideCheck').addEventListener('click', () => runGuide(false));
+  bodyEl.querySelector('#dsGuideSave').addEventListener('click', () => runGuide(true));
+  bodyEl.querySelector('#dsGuideFile').addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 262144) { showGuideStatus('That file is larger than 256 KB. A design guide should be one small Markdown file.'); return; }
+    guideEl.value = await file.text();
+    guideEl.dispatchEvent(new Event('input', { bubbles: true }));
+    showGuideStatus(`Loaded ${file.name}. Press Check guide to see what Sangam found.`);
+  });
+  guideExport.querySelectorAll('[data-ds-export]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!savedGuideId || guideBusy) return;
+      guideBusy = true;
+      try {
+        const format = btn.dataset.dsExport;
+        const res = await apiFetch(`/design-systems/${savedGuideId}/export?format=${format}`, { signal: lifetime.signal });
+        downloadBlob(await res.blob(), format === 'markdown' ? 'DESIGN.md' : `tokens.${format}`);
+        showGuideStatus('Tokens downloaded.');
+      } catch (err) {
+        if (!lifetime.signal.aborted) showGuideStatus(String(err?.message || err));
+      } finally { guideBusy = false; }
+    });
+  });
   const refreshBtn = bodyEl.querySelector('#dsRefresh');
   const openBtn = bodyEl.querySelector('#dsOpen');
   const downloadBtn = bodyEl.querySelector('#dsDownload');
@@ -179,9 +263,10 @@ export function renderDesignTab(bodyEl) {
   let inlinePreview = null;
   let refreshTimer;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
-    (Boolean(briefEl.value.trim()) && briefEl.value.trim() !== completedBrief) || Boolean(refineEl.value.trim()));
+    (Boolean(briefEl.value.trim()) && briefEl.value.trim() !== completedBrief) || Boolean(refineEl.value.trim()) || Boolean(guideEl.value.trim()));
   briefEl.addEventListener('input', syncDraft);
   refineEl.addEventListener('input', syncDraft);
+  guideEl.addEventListener('input', syncDraft);
 
   function syncPreviewScroll() {
     if (previewViewport.clientWidth > 0 && previewViewport.scrollWidth > previewViewport.clientWidth) {

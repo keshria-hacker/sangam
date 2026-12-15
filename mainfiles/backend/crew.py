@@ -1,6 +1,6 @@
 """crew.py — Phase 3 P3-16: crew mode (coordinator + workers in isolated git worktrees).
 
-Idea-level adaptation of stablyai/orca (MIT, ADAPT P1, credit A46):
+Idea-level adaptation of stablyai/orca (MIT, ADAPT P1, credit A47):
 "Hand a big task to one agent. It splits the work, starts worker agents
 in their own workspaces, and brings their results back to you" + Parallel
 Worktrees ("split tasks into isolated environments, so multiple agents can
