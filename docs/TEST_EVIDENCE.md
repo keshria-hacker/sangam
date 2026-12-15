@@ -1,6 +1,6 @@
 # Test evidence — how to verify the suite claim
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-14 (Phase 22 milestone) — latest milestone claim: Phase 22 close 7,027 passed-equivalent / 0 genuine / 112 skipped of 7,139 collected (reconciled in 24 sections + integration 42/42, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, browser release passed — see RESUME Phase 22 section). Phase 21 close (6,944 of 7,056) is the prior record. Earlier milestone totals below are the dated record. This doc explains
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-15 (Phase 23 milestone) — latest milestone claim: Phase 23 close 7,101 passed-equivalent / 0 genuine / 112 skipped of 7,213 collected (full reconciliation at merge head + changed-file delta, no single green full run claimed for final head; smoke 155 PASS, tabs 406 PASS, browser release passed on the new UI — see RESUME Phase 23 section). Phase 22 close (7,027 of 7,139) is the prior record. Earlier milestone totals below are the dated record. This doc explains
 the layout of `test-results/`, the reconciled-runs method, and where the current
 evidence lives — so a new contributor can verify the suite claim from docs
 alone instead of trusting a number in `RESUME.md`.
@@ -153,8 +153,12 @@ cites its logs by name; a claim without a cited log is not evidence.
 
 ## 3. How the suite is run (the isolated runner)
 
-Plain `pytest tests` **fails at collection in this shell** — use the isolated
-runner:
+Plain `pytest tests` **fails at collection in this (Linux build) shell** — use
+the isolated runner here. On a Windows laptop direct pytest
+(`venv\Scripts\python.exe -m pytest tests -v`) is the documented route and,
+since P23-QA-WINDOWS, is safe on a real install: conftest forces an
+in-memory database + temporary state before any app code loads and the
+session guard refuses to start if anything still points at live data.
 
 ```bash
 .venv-linux/bin/python scripts/run_isolated_tests.py --cached-embeddings --scratch-dir /dev/shm/sangam-suite [pytest args / test paths]

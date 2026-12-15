@@ -17,6 +17,7 @@
 - Exports that cannot carry layout or rules (CSV, HTML, text,
   Markdown) now say so instead of dropping them silently.
   Counts 729/4/0, local only.
+
 ### Phase 24 P24-EXTRACT-RAG — extraction + knowledge search depth (2026-12-15)
 
 - Pages whose text sits in bare inline elements (no wrapping
@@ -38,6 +39,7 @@
   finds "Søren"). Abbreviation-dense documents no longer make
   sentence splitting quadratic, and a pathological separator
   pattern can no longer hang chunking. Counts 729/4/0, local only.
+
 ### Phase 24 P24-AUTO-AGENT — scheduler, secret and Windows file reliability (2026-12-15)
 
 - A timezone schedule no longer fires repeatedly during the
@@ -51,6 +53,7 @@
   Windows cannot store as written, and write exact bytes so
   retry recognition and byte counts stay honest on Windows.
   Counts 729/4/0, local only.
+
 ### Phase 24 P24-UI17 — UI round 17: validation tells the truth (2026-12-15)
 
 - Fixed a real duplicate-spend bug: after retrying or approving a
@@ -63,6 +66,7 @@
   typing clears the highlight. Starting a lesson with no topic
   now says so instead of doing nothing.
 - Counts 729/4/0, local only.
+
 ### Phase 24 P24-CREATIVE-EVERYDAY — amount in words, percents, subtitle check, sketch/poster (2026-12-15)
 
 - Everyday tools grow again, all without AI: write an amount in
@@ -74,6 +78,7 @@
 - Photo finishing gains a pencil-sketch look and poster colours
   (flat levels), on this device like duotone and vignette.
   Counts 729/4/0, local only.
+
 ### Phase 24 P24-PERF-STRESS — runaway patterns and big files stay bounded (2026-12-15)
 
 - A badly written redaction filter, code-search pattern or
@@ -87,6 +92,29 @@
   decisions; model-combo ordering no longer slows down
   quadratically with many models. Counts 729/4/0, local only.
 
+### Phase 24 P24-DOCS — docs accuracy + Windows guidance (2026-12-15)
+
+- Docs-only sweep against the measured Phase 23 tree (1,327 routes,
+  111 modules, 182 tables, Alembic 66, 155 JS, 494 test files, 29
+  tabs, 65 tools, 46 step types, 135 settings, 20 artwork / 68
+  variants, 179 icons, 46 indexed skills, first-load 454,951 B gz —
+  each re-measured, not trusted): ARCHITECTURE §15 heading/TOC now
+  name Phase 23, test-tree counts corrected to 494 (488 top-level),
+  Phase 22-close pointers and docs/* snapshot notes refreshed to
+  Phase 23 close (suite 7,101 passed-equivalent), runbook density
+  note corrected (three wired steps), DESIGN records UI round 16 +
+  sidebar toggle, notices/register adapted-code range A1–A129 now
+  runs through Phase 23 (no new row).
+- Windows guidance where users actually read it: README gains a
+  plain "On a Windows laptop" section and the operator runbook a
+  matching §9 — run via `start.bat`, link a phone (same Wi-Fi, LAN
+  mode on, restart Sangam the usual way once, exact address under
+  the QR for typing by hand, allow Python through the firewall on
+  Private networks; real-phone retest still pending, stated
+  plainly), and run tests safely (`venv\Scripts\python.exe -m
+  pytest tests -v` can no longer touch live data since the QA-01
+  fix). Counts 729/4/0, i18n held, local only.
+
 ### Phase 23 complete (2026-12-15)
 
 - Ten batches: sheets keep links/notes/hidden/times/codes,
@@ -95,7 +123,7 @@
   checks, docs accuracy — plus Abhishek's compact composer,
   sidebar toggle, bigger logo, no duplicate title bar, slimmer
   tabs; Windows QA fixes (tests can no longer touch live data);
-  link-device QR page opens. Verified 7,101 passed-equivalent /
+  link-device QR fixed (real-phone retest pending). Verified 7,101 passed-equivalent /
   0 genuine / 112 skipped of 7,213; tabs 406, smoke 155.
   Counts 729/4/0, local only.
 

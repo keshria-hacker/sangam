@@ -1,6 +1,6 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-14 (Phase 22 close: 29 feature tabs, 1,327 `/api` routes, 111 route modules, 66 Alembic revisions, 182 tables). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-15 (Phase 23 close: 29 feature tabs, 1,327 `/api` routes, 111 route modules, 66 Alembic revisions, 182 tables, 494 test files); §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
@@ -242,8 +242,53 @@ to repair by hand.
   422 on `PUT /user/settings` — neither path guesses or silently repairs
   a value. If a user lost saved themes this way, they are gone; the
   export file (if they kept one) re-imports.
-- **Density does nothing.** Known limitation, not a broken theme:
-  comfortable/compact is stored and applied as `body[data-density]`, but
-  no stylesheet rule reads the attribute yet, so neither step changes
-  spacing (D-FIN9-F-2). Do not "fix" it by hand-editing `style.css` —
-  the Roomy third step and any density rules are a later batch's work.
+- **Density works in three steps.** Compact / comfortable / roomy are
+  wired app-wide via `body[data-density]` spacing re-scale (Phase 8/9;
+  the Phase 2D "stored-but-unconsumed" note, D-FIN9-F-2, is superseded).
+  If a density change looks like nothing happened, check the setting
+  actually saved (Settings → Appearance) before touching `style.css`.
+  Line-height choice is still not implemented.
+
+## 9. Windows laptop — run, link a phone, run tests (Phase 23/24)
+
+Plain steps for the common Windows install (the README "On a Windows
+laptop" section is the short version of this).
+
+- **Run:** double-click `start.bat` in the Sangam folder, or
+  `python start.py` from that folder. Keep the window open; the app is
+  at `http://127.0.0.1:5500`, the backend at `http://127.0.0.1:8001`.
+  First start creates `venv\` and `.env` and installs dependencies.
+  Sangam runs from code — there is no packaged installer.
+- **Link a phone (same Wi-Fi):** phone and laptop on the same Wi-Fi —
+  not guest Wi-Fi (client isolation blocks it), not mobile data, no VPN
+  on either device. Settings → Devices → turn on **LAN mode**, then
+  **restart Sangam the usual way once**: turning LAN mode on writes a
+  machine-local marker (`mainfiles/config/lan-enabled`) and the next
+  normal start binds Wi-Fi (`0.0.0.0:8001`); no `--lan` flag is needed
+  (`--no-lan` forces laptop-only). The per-request LAN gate still
+  enforces the Settings toggle, so the marker alone exposes nothing
+  while LAN mode is off. Then Settings → Devices → **Pair a new
+  device**: scan the QR, or type the exact address printed under the QR
+  into the phone browser. If Windows Firewall asks about Python, allow
+  it on **Private networks** only (Windows Security → Firewall →
+  Allow an app). Approve the phone in Sangam; the code is single-use
+  and expires in 5 minutes. Pairing refuses with plain steps when it
+  provably cannot work (laptop-only bind, no usable Wi-Fi address, TLS
+  required but not serving) instead of issuing a dead QR. Honest
+  status: the Phase 23 fix is proven by simulation/static pins here;
+  the real-phone retest on the owner's laptop is still pending, so
+  treat a failure as a reportable bug and use the in-panel
+  "Phone page not opening?" checklist first.
+- **Run tests safely:** from the Sangam folder,
+  `venv\Scripts\python.exe -m pytest tests -v`. Since P23-QA-WINDOWS
+  (QA-01/QA-06), root and `tests/` conftest force an in-memory
+  `DATABASE_URL` plus temporary feature-flag/Chroma/state paths before
+  any backend import, and a session guard fails the run before
+  collection if anything still points at live data — direct pytest on
+  a real install can no longer empty the live database or read live
+  flags/secrets. Do not run tests on a pre-fix copy. The isolated
+  runner also works in a downloaded copy without `.git` (QA-08) and
+  never copies history/uploads/keys into its snapshot. Windows fixes
+  are proven by simulation/static pins on the build machine; a re-run
+  on the owner's laptop is the real confirmation — report any failing
+  test name rather than assuming data damage.
