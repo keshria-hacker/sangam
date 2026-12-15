@@ -1836,11 +1836,14 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
     neither touches the data in the sheet."""
     from .spreadsheet import (  # noqa: PLC0415 — lazy, same reason
         MAX_EXPORT_GRID_CELLS,
+        _range_bounds,
         chart_data,
         col_to_letters,
+        conditional_styles,
         evaluate_workbook,
         format_value,
         make_ref,
+        merge_at,
         parse_ref,
         row_hidden_by_filter,
     )
@@ -1880,15 +1883,62 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
     replaced = 0
     hidden = 0
 
+    cond_styles = conditional_styles(sheet, values)
+    hidden_rows = set(sheet.get("hidden_rows") or [])
+    hidden_cols = set(sheet.get("hidden_cols") or [])
     for area_idx, (r_start, c_start, r_end, c_end) in enumerate(areas):
+        # Print follows the grid (P24-OFFICE): hidden rows/columns
+        # stay out, merged cells span their visible width, and
+        # highlight rules colour their cells.
+        cols = [c for c in range(c_start, c_end + 1)
+                if c not in hidden_cols] or [c_start]
         weights = []
-        for col in range(c_start, c_end + 1):
+        for col in cols:
             px = sheet["col_widths"].get(col_to_letters(col), 120)
             weights.append(max(60, min(300, px)))
         widths = [usable * w / sum(weights) for w in weights]
+        width_of = dict(zip(cols, widths, strict=True))
+        rows = [r for r in range(r_start, r_end + 1)
+                if r not in hidden_rows]
+        heading_row = rows[0] if rows else r_start
 
-        def new_page(first=False, widths=widths, r_start=r_start,
-                     c_start=c_start, c_end=c_end):
+        def draw_row(row, baseline, bold=False, cols=cols,  # noqa: PLR0913,PLR0917 — bound loop state, called in one place
+                     width_of=width_of, rows=rows):
+            nonlocal replaced
+            x = margin
+            for col in cols:
+                area = merge_at(sheet, row, col)
+                cell_row, cell_col = row, col
+                span_width = width_of[col]
+                if area:
+                    mr1, mc1, mr2, mc2 = _range_bounds(area)
+                    span_cols = [c for c in cols if mc1 <= c <= mc2]
+                    span_rows = [r for r in rows if mr1 <= r <= mr2]
+                    if row != (span_rows[0] if span_rows else mr1) \
+                            or col != (span_cols[0] if span_cols
+                                       else mc1):
+                        x += width_of[col]
+                        continue
+                    cell_row, cell_col = mr1, mc1
+                    span_width = sum(width_of[c] for c in span_cols)
+                ref = make_ref(cell_row, cell_col)
+                cond = cond_styles.get(ref, {})
+                if cond.get("fill"):
+                    r, g, bl = _rgb(cond["fill"][1:])
+                    stream.append(
+                        b"%.3f %.3f %.3f rg %.1f %.1f %.1f 18 re f"
+                        % (r, g, bl, x, baseline - 5, span_width))
+                text = fit(cell_text(cell_row, cell_col), span_width)
+                replaced += len(text.encode("latin-1", "replace")) \
+                    - len(text.encode("latin-1", "ignore"))
+                stream.append(_pdf_text(
+                    x + 4, baseline, 10, text,
+                    bold=bold or bool(cond.get("bold")),
+                    colour=cond["font"][1:] if cond.get("font")
+                    else "262019"))
+                x += width_of[col]
+
+        def new_page(first=False, heading_row=heading_row):
             nonlocal stream, y
             if stream:
                 pages_streams.append(stream)
@@ -1901,29 +1951,19 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
             # Heading row repeats on every page of this area.
             stream.append(b"0.918 0.878 0.800 rg %d %.1f %.1f 20 re f"
                           % (margin, y - 15, usable))
-            x = margin
-            for i, col in enumerate(range(c_start, c_end + 1)):
-                stream.append(_pdf_text(x + 4, y - 10, 10,
-                                        fit(cell_text(r_start, col),
-                                            widths[i]),
-                                        bold=True))
-                x += widths[i]
+            draw_row(heading_row, y - 10, bold=True)
             y -= 20
 
         new_page(first=area_idx == 0)
-        for row in range(r_start + 1, r_end + 1):
+        for row in rows:
+            if row == heading_row:
+                continue
             if row_hidden_by_filter(sheet, values, row):
                 hidden += 1
                 continue
             if y < margin + 24:
                 new_page()
-            x = margin
-            for i, col in enumerate(range(c_start, c_end + 1)):
-                text = fit(cell_text(row, col), widths[i])
-                replaced += len(text.encode("latin-1", "replace")) \
-                    - len(text.encode("latin-1", "ignore"))
-                stream.append(_pdf_text(x + 4, y - 12, 10, text))
-                x += widths[i]
+            draw_row(row, y - 12)
             stream.append(b"0.890 0.847 0.753 RG %d %.1f m %d %.1f l S"
                           % (margin, y - 17, page_w - margin, y - 17))
             y -= 18
@@ -1958,6 +1998,13 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
         notes.append(f"The saved filter hid {hidden} row(s) in this "
                      "print; the data stays in the sheet — Show all "
                      "rows clears the filter.")
+    if sheet.get("hidden_rows") or sheet.get("hidden_cols"):
+        notes.append(
+            f"{len(sheet.get('hidden_rows') or [])} hidden row(s) "
+            f"and {len(sheet.get('hidden_cols') or [])} hidden "
+            "column(s) are not in this print; the data stays in "
+            "the sheet — Show hidden rows/columns brings them "
+            "back.")
     if replaced:
         notes.append("Some characters are not in the PDF standard font "
                      "and were replaced; export as Excel or HTML to "
@@ -2523,6 +2570,12 @@ def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR09
         data = _to_docx(title, content, artifact_type, notes)
     elif fmt == "xlsx":
         data = _to_xlsx(title, content, artifact_type)
+        wb = _sheet_workbook(content, artifact_type)
+        if wb is not None:
+            from .spreadsheet import export_notes  # noqa: PLC0415
+            left = export_notes(wb, "xlsx")
+            if left:
+                note = "; ".join(left) + "."
     elif fmt == "pptx":
         data = _to_pptx(title, content, artifact_type, notes)
     elif fmt == "odt":
@@ -2554,15 +2607,9 @@ def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR09
             except SpreadsheetError as exc:
                 raise DocumentExportError(str(exc)) from exc
             # CSV is one plain grid: say what it cannot carry
-            # instead of dropping it silently (P23-OFFICE).
-            left = []
-            if len(wb["sheets"]) > 1:
-                left.append("only the first sheet is in this CSV")
-            cells = wb["sheets"][0]["cells"].values()
-            if any(c.get("link") for c in cells):
-                left.append("cell links are not in this CSV")
-            if any(c.get("note") for c in cells):
-                left.append("cell notes are not in this CSV")
+            # instead of dropping it silently (P23/P24-OFFICE).
+            from .spreadsheet import export_notes  # noqa: PLC0415
+            left = export_notes(wb, "csv")
             if left:
                 note = ("; ".join(left)
                         + " — export as Excel or ODS to keep "
@@ -2596,5 +2643,14 @@ def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR09
             data = ("\n".join([head, sep] + body) + "\n").encode()
         else:
             data = content.encode()
+    if fmt in ("html", "txt", "md") and not note:
+        wb = _sheet_workbook(content, artifact_type)
+        if wb is not None:
+            from .spreadsheet import export_notes  # noqa: PLC0415
+            left = export_notes(wb, fmt)
+            if left:
+                note = ("; ".join(left)
+                        + " — export as Excel or ODS to keep "
+                        "everything.")
     return ExportResult(data=data, filename=_safe_name(title, fmt),
                         media_type=_MEDIA[fmt], note=note)

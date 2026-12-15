@@ -156,6 +156,127 @@ function cleanPrintAreas(raw) {
   return areas.slice(0, 8);
 }
 
+
+// P24-OFFICE layout/rules, mirroring backend/spreadsheet.py: merged
+// ranges, hidden rows/columns, data validation and conditional
+// formatting survive import/export. Keys are absent when empty, so
+// older workbooks serialise exactly as before.
+const RULE_OPERATORS = ['equal', 'not_equal', 'greater_than',
+  'greater_than_or_equal', 'less_than', 'less_than_or_equal',
+  'between', 'not_between'];
+const VALIDATION_KINDS = ['list', 'whole', 'decimal', 'date', 'time',
+  'text_length', 'custom'];
+const CONDITIONAL_KINDS = ['cell_is', 'text', 'formula', 'duplicate',
+  'unique'];
+const TEXT_OPERATORS = ['contains', 'not_contains', 'begins_with',
+  'ends_with'];
+
+export function rangeBounds(area) {
+  const [start, end] = String(area).split(':');
+  const a = parseRef(start);
+  const b = parseRef(end || start);
+  return { r1: a.row, c1: a.col, r2: b.row, c2: b.col };
+}
+
+function cleanMerges(raw) {
+  if (!Array.isArray(raw)) return [];
+  const merges = [];
+  const taken = [];
+  for (const item of raw.slice(0, 400)) {
+    const cleaned = cleanRange(item);
+    if (!cleaned) continue;
+    const { r1, c1, r2, c2 } = rangeBounds(cleaned);
+    if (r1 === r2 && c1 === c2) continue;
+    if (taken.some((t) => r1 <= t.r2 && t.r1 <= r2
+      && c1 <= t.c2 && t.c1 <= c2)) continue;
+    taken.push({ r1, c1, r2, c2 });
+    merges.push(cleaned);
+    if (merges.length >= 200) break;
+  }
+  return merges.sort((a, b) => {
+    const x = rangeBounds(a); const y = rangeBounds(b);
+    return x.r1 - y.r1 || x.c1 - y.c1;
+  });
+}
+
+function cleanHidden(raw, cap) {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.slice(0, cap * 2)
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= cap))]
+    .sort((a, b) => a - b);
+}
+
+function cleanRuleValues(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 100)
+    .filter((v) => v !== null && v !== undefined && String(v) !== '')
+    .map((v) => String(v).slice(0, 500));
+}
+
+function cleanValidations(raw) {
+  if (!Array.isArray(raw)) return [];
+  const rules = [];
+  for (const item of raw.slice(0, 100)) {
+    if (!item || !VALIDATION_KINDS.includes(item.kind)) continue;
+    const range = cleanRange(item.range);
+    const values = cleanRuleValues(item.values);
+    if (!range || (!values.length
+      && ['list', 'custom'].includes(item.kind))) continue;
+    const rule = { range, kind: item.kind, values };
+    if (RULE_OPERATORS.includes(item.operator)) {
+      rule.operator = item.operator;
+    }
+    if (item.source === 'range' && item.kind === 'list') {
+      rule.source = 'range';
+    }
+    if (item.allow_blank === true) rule.allow_blank = true;
+    for (const [key, cap] of [['prompt_title', 100], ['prompt', 500],
+      ['error_title', 100], ['error', 500]]) {
+      const text = String(item[key] || '').trim();
+      if (text) rule[key] = text.slice(0, cap);
+    }
+    rules.push(rule);
+  }
+  return rules;
+}
+
+const cleanColour = (raw) => {
+  const text = String(raw || '').trim().toLowerCase();
+  return /^#[0-9a-f]{6}$/.test(text) ? text : null;
+};
+
+function cleanConditional(raw) {
+  if (!Array.isArray(raw)) return [];
+  const rules = [];
+  for (const item of raw.slice(0, 100)) {
+    if (!item || !CONDITIONAL_KINDS.includes(item.kind)) continue;
+    const range = cleanRange(item.range);
+    const values = cleanRuleValues(item.values);
+    if (!range || (!['duplicate', 'unique'].includes(item.kind)
+      && !values.length)) continue;
+    const rule = { range, kind: item.kind, values };
+    const operators = item.kind === 'text' ? TEXT_OPERATORS
+      : RULE_OPERATORS;
+    if (operators.includes(item.operator)) rule.operator = item.operator;
+    for (const key of ['fill', 'font']) {
+      const colour = cleanColour(item[key]);
+      if (colour) rule[key] = colour;
+    }
+    if (item.bold === true) rule.bold = true;
+    if (item.italic === true) rule.italic = true;
+    rules.push(rule);
+  }
+  return rules;
+}
+
+export function mergeAt(sheet, row, col) {
+  for (const area of sheet.merges || []) {
+    const { r1, c1, r2, c2 } = rangeBounds(area);
+    if (row >= r1 && row <= r2 && col >= c1 && col <= c2) return area;
+  }
+  return null;
+}
+
 function cleanName(name, fallback) {
   const text = String(name || '').replace(/[[\]:*?/\\]/g, ' ').trim().slice(0, 31);
   return text || fallback;
@@ -201,6 +322,23 @@ export function normalizeWorkbook(data) {
     // one area, and print_area is re-derived as the first area.
     const printAreas = cleanPrintAreas(
       Array.isArray(raw?.print_areas) ? raw.print_areas : raw?.print_area);
+    // P24-OFFICE layout/rules: present only when non-empty.
+    const merges = cleanMerges(raw?.merges);
+    for (const area of merges) {
+      const { r2, c2 } = rangeBounds(area);
+      maxRow = Math.max(maxRow, r2);
+      maxCol = Math.max(maxCol, c2);
+    }
+    const layout = {};
+    if (merges.length) layout.merges = merges;
+    const hiddenRows = cleanHidden(raw?.hidden_rows, MAX_ROWS);
+    if (hiddenRows.length) layout.hidden_rows = hiddenRows;
+    const hiddenCols = cleanHidden(raw?.hidden_cols, MAX_COLS);
+    if (hiddenCols.length) layout.hidden_cols = hiddenCols;
+    const validations = cleanValidations(raw?.validations);
+    if (validations.length) layout.validations = validations;
+    const conditional = cleanConditional(raw?.conditional);
+    if (conditional.length) layout.conditional = conditional;
     return {
       name, cells, col_widths: widths,
       rows: Math.max(50, Math.min(MAX_ROWS, raw?.rows || 50), maxRow),
@@ -212,6 +350,7 @@ export function normalizeWorkbook(data) {
       print_areas: printAreas,
       print_area: printAreas[0] || null,
       ...(raw?.hidden === true ? { hidden: true } : {}),
+      ...layout,
     };
   });
   const active = Number.isInteger(data.active) ? data.active : 0;
@@ -950,6 +1089,37 @@ function structural(wb, sheetIdx, opts) {
   sheet.print_areas = (sheet.print_areas || []).map(movedRange)
     .filter(Boolean);
   sheet.print_area = sheet.print_areas[0] || null;
+  // P24-OFFICE: merges, hidden rows/columns and rules follow their
+  // cells; a merge shrunk to one cell stops being a merge, and
+  // deleting a hidden row/column unhides its neighbour.
+  if (sheet.merges) {
+    sheet.merges = sheet.merges.map(movedRange).filter((area) => {
+      if (!area) return false;
+      const { r1, c1, r2, c2 } = rangeBounds(area);
+      return r1 !== r2 || c1 !== c2;
+    });
+  }
+  for (const [key, insertAt, deleteAt] of [
+    ['hidden_rows', opts.insertRow, opts.deleteRow],
+    ['hidden_cols', opts.insertCol, opts.deleteCol]]) {
+    if (sheet[key]) {
+      sheet[key] = sheet[key].flatMap((n) => {
+        if (deleteAt && n === deleteAt) return [];
+        let moved = n;
+        if (deleteAt && n > deleteAt) moved = n - 1;
+        else if (insertAt && n >= insertAt) moved = n + 1;
+        return [moved];
+      });
+    }
+  }
+  for (const key of ['validations', 'conditional']) {
+    if (sheet[key]) {
+      sheet[key] = sheet[key].flatMap((rule) => {
+        const range = movedRange(rule.range);
+        return range ? [{ ...rule, range }] : [];
+      });
+    }
+  }
   if (opts.insertRow && opts.insertRow <= sheet.freeze_rows) sheet.freeze_rows += 1;
   if (opts.insertCol && opts.insertCol <= sheet.freeze_cols) sheet.freeze_cols += 1;
   if (opts.deleteRow && opts.deleteRow <= sheet.freeze_rows) sheet.freeze_rows -= 1;
@@ -984,6 +1154,12 @@ export function fillRange(wb, sheetIdx, sourceRef, targetRange) {
   for (let row = Math.min(a.row, b.row); row <= Math.max(a.row, b.row); row += 1) {
     for (let col = Math.min(a.col, b.col); col <= Math.max(a.col, b.col); col += 1) {
       if (row === src.row && col === src.col) continue;
+      // Covered merge cells hold no value of their own (P24-OFFICE).
+      const area = mergeAt(sheet, row, col);
+      if (area) {
+        const top = rangeBounds(area);
+        if (top.r1 !== row || top.c1 !== col) continue;
+      }
       const raw = rewriteFormula(source.v, (ref) => shiftRef(ref, {
         dRow: row - src.row, dCol: col - src.col, relativeOnly: true,
       }));
@@ -1006,6 +1182,290 @@ export function rowHiddenByFilter(sheet, values, row) {
     if (!shown.toLowerCase().includes(cond.text.toLowerCase())) return true;
   }
   return false;
+}
+
+
+// ------------------------------------------------- P24-OFFICE rules
+const OPERATOR_WORDS = {
+  equal: 'equal to', not_equal: 'not equal to',
+  greater_than: 'greater than', greater_than_or_equal: 'at least',
+  less_than: 'less than', less_than_or_equal: 'at most',
+  between: 'between', not_between: 'outside',
+};
+const KIND_WORDS = {
+  whole: 'a whole number', decimal: 'a number', date: 'a date',
+  time: 'a time', text_length: 'text with a length',
+};
+
+export function validationDescription(rule) {
+  const values = rule.values || [];
+  if (rule.kind === 'list') {
+    if (rule.source === 'range') {
+      return values[0] ? `one of the values in ${values[0]}`
+        : 'one of the listed values';
+    }
+    const shown = values.slice(0, 12).join(', ');
+    return `one of ${shown}${values.length > 12
+      ? `, and ${values.length - 12} more` : ''}`;
+  }
+  if (rule.kind === 'custom') {
+    return values[0] ? `a value matching the rule ${values[0]}`
+      : 'a value matching its rule';
+  }
+  const operator = rule.operator || 'equal';
+  const words = OPERATOR_WORDS[operator] || operator;
+  if (rule.kind === 'text_length') {
+    if (['between', 'not_between'].includes(operator)
+      && values.length > 1) {
+      return `text ${words} ${values[0]} and ${values[1]} characters long`;
+    }
+    return values[0] ? `text ${words} ${values[0]} characters long`
+      : 'text of a set length';
+  }
+  const base = KIND_WORDS[rule.kind] || 'a value';
+  if (['between', 'not_between'].includes(operator)
+    && values.length > 1) {
+    return `${base} ${words} ${values[0]} and ${values[1]}`;
+  }
+  return values[0] ? `${base} ${words} ${values[0]}` : base;
+}
+
+export function validationAt(sheet, row, col) {
+  for (const rule of sheet.validations || []) {
+    const { r1, c1, r2, c2 } = rangeBounds(rule.range);
+    if (row >= r1 && row <= r2 && col >= c1 && col <= c2) return rule;
+  }
+  return null;
+}
+
+function compareRule(operator, left, right, right2) {
+  switch (operator) {
+    case 'equal': return left === right;
+    case 'not_equal': return left !== right;
+    case 'greater_than': return left > right;
+    case 'greater_than_or_equal': return left >= right;
+    case 'less_than': return left < right;
+    case 'less_than_or_equal': return left <= right;
+    case 'between': return right <= left && left <= right2;
+    case 'not_between': return !(right <= left && left <= right2);
+    default: return true;
+  }
+}
+
+function dateOf(text) {
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(
+    String(text || '').trim());
+  if (!match) return null;
+  const d = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
+  return Number.isNaN(d.getTime()) ? null : d.getTime();
+}
+
+function timeMinutes(text) {
+  const match = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/.exec(
+    String(text || '').trim());
+  if (!match) return null;
+  return +match[1] * 60 + +match[2] + (+(match[3] || 0)) / 60;
+}
+
+export function listOptions(sheet, rule) {
+  if (rule.source !== 'range' || !rule.values?.length) {
+    return [...(rule.values || [])];
+  }
+  const tail = rule.values[0].split('!').pop().replace(/\$/g, '');
+  const range = cleanRange(tail);
+  if (!range) return [];
+  const { r1, c1, r2, c2 } = rangeBounds(range);
+  const options = [];
+  for (let r = r1; r <= r2 && options.length < 100; r += 1) {
+    for (let c = c1; c <= c2 && options.length < 100; c += 1) {
+      const raw = sheet.cells[makeRef(r, c)]?.v || '';
+      if (raw && !raw.startsWith('=')) options.push(raw);
+    }
+  }
+  return options;
+}
+
+function shiftRuleFormula(formula, rule, row, col) {
+  const { r1, c1 } = rangeBounds(rule.range);
+  const text = formula.startsWith('=') ? formula : `=${formula}`;
+  return rewriteFormula(text, (ref) => shiftRef(ref, {
+    dRow: row - r1, dCol: col - c1, relativeOnly: true,
+  }));
+}
+
+/** None when the typed value satisfies the cell's rule, else a
+ * plain-language message. Blank always passes; formulas are not
+ * blocked while typing (mirrors backend validation_check). */
+export function validationCheck(sheet, ref, raw) {
+  const text = String(raw || '').trim();
+  if (!text || text.startsWith('=')) return null;
+  const { row, col } = parseRef(ref);
+  const rule = validationAt(sheet, row, col);
+  if (!rule) return null;
+  const values = rule.values || [];
+  const operator = rule.operator || 'equal';
+  let ok = null;
+  if (rule.kind === 'list') {
+    const options = listOptions(sheet, rule);
+    ok = options.length
+      ? options.some((o) => o.toLowerCase() === text.toLowerCase())
+      : null;
+  } else if (rule.kind === 'whole' || rule.kind === 'decimal') {
+    const number = aggNumber(text);
+    if (number === null
+      || (rule.kind === 'whole' && !Number.isInteger(number))) {
+      ok = false;
+    } else if (!values.length) ok = true;
+    else {
+      const bounds = values.slice(0, 2).map(aggNumber);
+      ok = bounds[0] === null ? null
+        : compareRule(operator, number, bounds[0], bounds[1]);
+    }
+  } else if (rule.kind === 'date') {
+    const when = dateOf(text);
+    if (!values.length) ok = when !== null;
+    else {
+      const bounds = values.slice(0, 2).map(dateOf);
+      ok = when !== null && bounds[0] !== null
+        ? compareRule(operator, when, bounds[0], bounds[1]) : false;
+    }
+  } else if (rule.kind === 'time') {
+    const when = timeMinutes(text);
+    if (!values.length) ok = when !== null;
+    else {
+      const bounds = values.slice(0, 2).map(timeMinutes);
+      ok = when !== null && bounds[0] !== null
+        ? compareRule(operator, when, bounds[0], bounds[1]) : false;
+    }
+  } else if (rule.kind === 'text_length') {
+    const bounds = values.slice(0, 2).map(aggNumber);
+    ok = bounds[0] === null || bounds[0] === undefined ? null
+      : compareRule(operator, text.length, bounds[0], bounds[1]);
+  } else if (rule.kind === 'custom' && values.length) {
+    const probe = JSON.parse(JSON.stringify(sheet));
+    probe.cells[makeRef(row, col)] = { v: text };
+    const wb = { sangam_sheet: 1, active: 0, sheets: [probe] };
+    try {
+      const ev = new Evaluator(normalizeWorkbook(wb));
+      const shifted = shiftRuleFormula(values[0], rule, row, col);
+      ok = toBool(ev.node(new Parser(tokenize(shifted.slice(1)))
+        .parse(), 0));
+    } catch { ok = null; }
+  }
+  if (ok !== false) return null;
+  let message = `${makeRef(row, col)} must be `
+    + `${validationDescription(rule)}.`;
+  if (rule.error && !message.includes(rule.error)) {
+    message += ` ${rule.error}`;
+  }
+  return message;
+}
+
+function conditionalMatch(sheet, values, rule, row, col, ev) {
+  const ref = makeRef(row, col);
+  const value = values[ref];
+  if (rule.kind === 'duplicate' || rule.kind === 'unique') {
+    if (value === null || value === undefined || value === '') {
+      return false;
+    }
+    const { r1, c1, r2, c2 } = rangeBounds(rule.range);
+    let seen = 0;
+    for (let r = r1; r <= r2; r += 1) {
+      for (let c = c1; c <= c2; c += 1) {
+        const other = values[makeRef(r, c)];
+        if (other !== null && other !== undefined && other !== ''
+          && valueToText(other).toLowerCase()
+            === valueToText(value).toLowerCase()) seen += 1;
+      }
+    }
+    return rule.kind === 'duplicate' ? seen > 1 : seen === 1;
+  }
+  if (rule.kind === 'text') {
+    const text = valueToText(value).toLowerCase();
+    const needle = String(rule.values[0] || '').toLowerCase();
+    switch (rule.operator || 'contains') {
+      case 'contains': return text.includes(needle);
+      case 'not_contains': return !text.includes(needle);
+      case 'begins_with': return text.startsWith(needle);
+      case 'ends_with': return text.endsWith(needle);
+      default: return false;
+    }
+  }
+  if (rule.kind === 'formula') {
+    if (!rule.values.length) return false;
+    try {
+      const shifted = shiftRuleFormula(rule.values[0], rule, row, col);
+      return toBool(ev.node(new Parser(tokenize(shifted.slice(1)))
+        .parse(), 0));
+    } catch { return false; }
+  }
+  if (value === null || value === undefined || value === '') {
+    return false;
+  }
+  const bounds = [];
+  for (const bound of rule.values.slice(0, 2)) {
+    const text = String(bound).trim();
+    if (text.length >= 2 && text.startsWith('"')
+      && text.endsWith('"')) {
+      bounds.push(text.slice(1, -1).replace(/""/g, '"'));
+    } else if (aggNumber(text) !== null) bounds.push(aggNumber(text));
+    else if (dateOf(text) !== null) bounds.push(new Date(dateOf(text)));
+    else {
+      try {
+        const shifted = shiftRuleFormula(text, rule, row, col);
+        bounds.push(ev.node(new Parser(tokenize(shifted.slice(1)))
+          .parse(), 0));
+      } catch { return false; }
+    }
+  }
+  if (!bounds.length) return false;
+  let left = value;
+  let right = bounds;
+  if (bounds.every((b) => typeof b === 'number')) {
+    left = aggNumber(value);
+    if (left === null) return false;
+  } else if (bounds.every((b) => b instanceof Date)) {
+    left = value instanceof Date ? value.getTime() : dateOf(value);
+    if (left === null) return false;
+    right = bounds.map((b) => b.getTime());
+  } else {
+    left = valueToText(value).toLowerCase();
+    right = bounds.map((b) => valueToText(b).toLowerCase());
+  }
+  return compareRule(rule.operator || 'equal', left, right[0], right[1]);
+}
+
+/** ref -> {fill, font, bold, italic} for cells a conditional rule
+ * lights up; first matching rule wins per property. */
+export function conditionalStyles(sheet, values) {
+  const rules = sheet.conditional || [];
+  if (!rules.length) return {};
+  const wb = { sangam_sheet: 1, active: 0, sheets: [sheet] };
+  const ev = new Evaluator(normalizeWorkbook(wb));
+  const styles = {};
+  for (const rule of rules) {
+    const { r1, c1, r2, c2 } = rangeBounds(rule.range);
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) continue;
+    for (let row = r1; row <= r2; row += 1) {
+      for (let col = c1; col <= c2; col += 1) {
+        if (!conditionalMatch(sheet, values, rule, row, col, ev)) {
+          continue;
+        }
+        const style = styles[makeRef(row, col)] ||= {};
+        for (const key of ['fill', 'font', 'bold', 'italic']) {
+          if (rule[key] !== undefined && style[key] === undefined) {
+            style[key] = rule[key];
+          }
+        }
+      }
+    }
+  }
+  return Object.fromEntries(Object.entries(styles)
+    .filter(([, style]) => Object.keys(style).length));
+}
+
+export function conditionalStyle(sheet, values, ref) {
+  return conditionalStyles(sheet, values)[ref] || {};
 }
 
 /** Find & replace in one sheet's typed values (P13): literal,
@@ -1232,6 +1692,14 @@ export function sortRange(wb, sheetIdx, rangeText, keyCol,
   const a = parseRef(start); const b = parseRef(end);
   if (keyCol < a.col || keyCol > b.col) {
     throw new Error('Sort by a column inside the selection.');
+  }
+  for (const area of sheet.merges || []) {
+    const m = rangeBounds(area);
+    if (m.r1 <= b.row && a.row <= m.r2 && m.c1 <= b.col
+      && a.col <= m.c2) {
+      throw new Error(`Cells ${area} are merged — unmerge them `
+        + 'before sorting this selection.');
+    }
   }
   const first = hasHeader ? a.row + 1 : a.row;
   if (b.row - first < 1) return book;
