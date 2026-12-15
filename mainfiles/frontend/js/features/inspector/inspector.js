@@ -437,8 +437,10 @@ export function initInspector() {
 // panel exists and can never double-toggle after it does.
 function ensurePanel() {
   const existing = document.getElementById('inspectorPanel');
-  if (existing) return existing;
-  const panel = document.createElement('aside');
+  if (existing?.querySelector('#inspectorBody')) return existing;
+  // index.html ships an empty placeholder so aria-controls targets
+  // exist before this lazy module loads; fill it in place.
+  const panel = existing || document.createElement('aside');
   panel.id = 'inspectorPanel';
   panel.className = 'inspector-panel hidden';
   panel.setAttribute('aria-labelledby', 'inspectorTitle');
@@ -452,9 +454,11 @@ function ensurePanel() {
       <section class="insp-section" id="inspectorMessage"></section>
       <section class="insp-section" id="inspectorLiveRuns"></section>
     </div>`;
-  const workspace = document.querySelector('.workspace-content');
-  if (!workspace) return null;
-  workspace.appendChild(panel);
+  if (!existing) {
+    const workspace = document.querySelector('.workspace-content');
+    if (!workspace) return null;
+    workspace.appendChild(panel);
+  }
   panel.querySelector('#inspectorClose').addEventListener('click', () => toggleInspector());
   panel.addEventListener('keydown', (event) => {
     if (!visible || event.key !== 'Escape') return;
