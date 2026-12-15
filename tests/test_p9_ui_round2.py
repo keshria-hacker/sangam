@@ -50,7 +50,9 @@ def test_surface_layer_names_unnamed_controls():
     assert "aria-labelledby" in surface
     assert "placeholder" in surface
     # Header action bars are chrome: Import beside Reset never promotes.
-    assert ".sp-actions, .tool-view-actions, .sp-header" in surface
+    # P23-UI-COMPACT removed the duplicate title bar (.tool-view-actions
+    # gone with it); P24 milestone re-base to the surviving selector.
+    assert ".sp-actions, .sp-header" in surface
 
 
 def test_one_name_per_thing_in_shell_copy():
@@ -77,10 +79,12 @@ def test_one_name_per_thing_in_shell_copy():
 def test_comfortable_hit_area_floor():
     css = _read("css/style.css")
     block = css.split("P9-UI round 2")[1].split("/* ----------")[0]
+    # Pill floor 36 -> 32 in P23-UI-COMPACT (compact composer);
+    # coarse-pointer 44px floor below stands. P24 milestone re-base.
     for rule in (".btn-sm{min-height:36px;}",
                  ".icon-btn{width:40px; height:40px;}",
                  ".chat-item-menu-btn{width:32px; height:32px;}",
-                 ".pill-control{min-height:36px;}",
+                 ".pill-control{min-height:32px;}",
                  "@media (pointer:coarse)"):
         assert rule in block, rule
     # Category labels are words, not 10px shouts.

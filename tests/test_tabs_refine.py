@@ -85,7 +85,9 @@ def test_reference_catalogue_lives_in_library():
     # (audit F5) — the desc still serves picker/palette, never a
     # second hardcoded copy in renderToolPanes.
     assert tabs.count("Reusable tools — skills, tool servers, extensions and prompts.") == 1
-    assert "subtitle.classList.add('hidden')" in tabs
+    # P23-UI-COMPACT removed the subtitle element with the duplicate
+    # title bar; P24 milestone re-base: no subtitle at all.
+    assert "subtitle" not in tabs
 
 
 def test_library_extensions_desc_is_not_a_toggle():
