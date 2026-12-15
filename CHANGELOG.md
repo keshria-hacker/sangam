@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 27 P27-DOCS — docs accuracy vs Phase 26 tree (2026-12-15)
+
+- Docs-only sweep against the measured Phase 26 tree (1,327 routes,
+  111 modules, 182 tables, Alembic 66, 155 JS, 513 test files (507
+  top-level), 29 tabs, 65 tools, 46 step types / 47-entry catalogue,
+  135 settings, 20 artwork / 68 variants, 179 icons, 46 indexed
+  skills, first-load 444,695 B gz — each re-measured, not trusted):
+  ARCHITECTURE §15 heading/TOC now name Phase 26, the §2 test-tree
+  count is 513 (507 top-level), Phase 24-close pointers move to
+  Phase 26, and the missing Phase 25 milestone total joins the §15
+  history; docs/* snapshot pointers refreshed to Phase 26 close
+  (suite 7,326 passed-equivalent); DESIGN records UI rounds 18–19;
+  adapted-code range A1–A129 now runs through Phase 26 (no new
+  row). Counts 729/4/0; honest leftovers unchanged (Windows /
+  link-device retest pending, live legs unexercised, 4 Partials).
+
 ### Phase 26 complete (2026-12-15)
 
 - Seven batches: test-harness fragilities fixed (in-memory DB,

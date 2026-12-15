@@ -1,6 +1,6 @@
 # Test evidence — how to verify the suite claim
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-15 (Phase 24 milestone) — latest milestone claim: Phase 24 close 7,182 passed-equivalent / 0 genuine / 112 skipped of 7,294 collected (full reconciliation in 24 sections + integration, 9 mock-provider-leak artifacts proven standalone, 8 genuine seam/pin failures fixed and delta-re-verified, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, browser release passed — see RESUME Phase 24 section). Phase 23 close (7,101 of 7,213) is the prior record. Earlier milestone totals below are the dated record. This doc explains
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-15 (Phase 26 milestone) — latest milestone claim: Phase 26 close 7,326 passed-equivalent / 0 genuine / 112 skipped of 7,438 collected (full reconciliation in 24 sequential sections round-robin (507 top-level files) + integration 42/42, 2 artifacts proven standalone file-green, 4 genuine seam/pin failures fixed and delta-verified, no single green full run claimed; smoke 155 PASS, tabs 406 PASS, browser release passed — see RESUME Phase 26 section). Phase 25 close (7,202 of 7,314) and Phase 24 close (7,182 of 7,294) are the prior records. Earlier milestone totals below are the dated record. This doc explains
 the layout of `test-results/`, the reconciled-runs method, and where the current
 evidence lives — so a new contributor can verify the suite claim from docs
 alone instead of trusting a number in `RESUME.md`.
