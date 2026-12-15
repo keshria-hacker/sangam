@@ -99,6 +99,22 @@
   patterns the schema carries); a catastrophic pattern fails
   honestly with the reason named instead of hanging.
   Counts 729/4/0, local only.
+### Phase 25 P25-DOCS — docs accuracy vs Phase 24 tree (2026-12-15)
+
+- Docs-only sweep against the measured Phase 24 tree (1,327 routes,
+  111 modules, 182 tables, Alembic 66, 155 JS, 500 test files (494
+  top-level), 29 tabs, 65 tools, 46 step types, 135 settings, 20
+  artwork / 68 variants, 179 icons, 46 indexed skills, first-load
+  454,951 B gz — each re-measured, not trusted): README version
+  story now ends at Phase 24 complete (suite 7,182
+  passed-equivalent), ARCHITECTURE test-tree and Phase 23-close
+  pointers corrected, docs/* snapshot notes refreshed to Phase 24
+  close, DESIGN records UI round 17 validation focus, OLED token
+  line reference re-read (`style.css:5206`), notices/register
+  adapted-code range A1–A129 now runs through Phase 24 (no new
+  row). Windows/link-device fixes still await the owner's real
+  laptop/phone retest; live legs remain unexercised; the 4
+  Partials stay Partial. Counts 729/4/0, i18n held, local only.
 
 ### Phase 24 complete (2026-12-15)
 

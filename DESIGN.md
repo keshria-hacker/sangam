@@ -157,7 +157,9 @@ show honest loading, empty, error, and offline states; make canvas
 blocks and menus full keyboard journeys (Tab to reach, arrows to
 move, Enter to edit, Escape to close) with focus restored after
 re-renders (UI round 15); keep dialogs truly modal — Tab stays
-inside, focus returns on close (UI round 16); no duplicate page-title
+inside, focus returns on close (UI round 16); when a form needs
+something first, mark and focus the exact field instead of only
+showing a message (UI round 17); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
