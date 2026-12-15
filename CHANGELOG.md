@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Phase 24 P24-EXTRACT-RAG — extraction + knowledge search depth (2026-12-15)
+
+- Pages whose text sits in bare inline elements (no wrapping
+  paragraph) no longer extract as empty or lose their bold/link
+  words; deeply nested pages are flattened with a stated warning
+  instead of refused; hidden (`class="hidden"`, opacity 0) text
+  is no longer presented as content.
+- One shared decoder for every ingest path: windows-1252 pages
+  and files (smart quotes, café) decode correctly in knowledge
+  ingest, crawling, workflow fetch and uploaded text files,
+  including UTF-16 text files — previously replacement soup or
+  silently deleted letters, then indexed that way.
+- FAQ/Recipe/HowTo pages that publish their content as structured
+  data are read from it when the visible page is a JavaScript
+  shell (stated in warnings); a real no-JavaScript fallback is
+  used the same way. Still no JavaScript rendering.
+- Keyword search now works for Chinese/Japanese/Korean text
+  (character bigrams) and folds ø/æ/ł-style letters ("soren"
+  finds "Søren"). Abbreviation-dense documents no longer make
+  sentence splitting quadratic, and a pathological separator
+  pattern can no longer hang chunking. Counts 729/4/0, local only.
+
 ### Phase 23 complete (2026-12-15)
 
 - Ten batches: sheets keep links/notes/hidden/times/codes,

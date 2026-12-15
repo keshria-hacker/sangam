@@ -359,6 +359,8 @@ async def fetch_page_http(  # noqa: PLR0915 — one linear fetch pipeline
     from .ingest_url import (
         MAX_BODY_BYTES,
         IngestUrlError,
+        charset_from_content_type,
+        decode_body,
         html_to_text,
     )
 
@@ -432,12 +434,13 @@ async def fetch_page_http(  # noqa: PLR0915 — one linear fetch pipeline
                 return None
     except Exception:  # noqa: BLE001 — one bad page never kills the crawl
         return None
+    decoded = decode_body(body, charset_from_content_type(content_type))
     if "text/html" in content_type:
-        raw = body.decode("utf-8", errors="replace")
+        raw = decoded
         text = html_to_text(raw)
         links, title = parse_links(raw, url)
     else:
-        text = body.decode("utf-8", errors="replace").strip()
+        text = decoded.strip()
         links, title = [], ""
         raw = text
     if not text:

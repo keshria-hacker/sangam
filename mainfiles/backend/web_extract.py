@@ -57,6 +57,8 @@ from .ingest_url import (
     MAX_BODY_BYTES,
     BodyTooLarge,
     IngestUrlError,
+    charset_from_content_type,
+    decode_body,
     pinned_stream,
     read_capped,
     resolve_url,
@@ -189,10 +191,19 @@ class _Node:
 
 
 class _DomParser(HTMLParser):
+    # P24-EXTRACT-RAG: past this depth the tree is flattened (the
+    # element is kept, its children attach to the current open
+    # element) instead of growing until the recursive walks hit
+    # RecursionError and the whole page was refused. Word-exported
+    # and email HTML nest hundreds of divs/spans deep around real
+    # text; flattening keeps the text and bounds every walk.
+    MAX_DEPTH = 200
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.root = _Node("#root", {})
         self._stack = [self.root]
+        self.flattened: dict[str, int] = {}
 
     # P21-EXTRACT: HTML5 allows omitting many end tags
     # (<p>one<p>two, <li>a<li>b, <tr><td>a<td>b). HTMLParser does
@@ -242,12 +253,22 @@ class _DomParser(HTMLParser):
         node = _Node(tag, dict(attrs))
         self._stack[-1].children.append(node)
         if tag not in _VOID:
-            self._stack.append(node)
+            if len(self._stack) > self.MAX_DEPTH:
+                # Flattened: do not push, so following content
+                # attaches to the current open element; remember
+                # the open so its end tag is consumed here rather
+                # than popping a real ancestor of the same tag.
+                self.flattened[tag] = self.flattened.get(tag, 0) + 1
+            else:
+                self._stack.append(node)
 
     def handle_startendtag(self, tag, attrs):
         self._stack[-1].children.append(_Node(tag, dict(attrs)))
 
     def handle_endtag(self, tag):
+        if self.flattened.get(tag):
+            self.flattened[tag] -= 1
+            return
         for i in range(len(self._stack) - 1, 0, -1):
             if self._stack[i].tag == tag:
                 del self._stack[i:]
@@ -292,8 +313,15 @@ def _is_hidden(node: _Node) -> bool:
     classes = set((node.attrs.get("class") or "").lower().split())
     if classes & _SCREEN_READER_TOKENS:
         return True
+    # P24-EXTRACT-RAG: the utility-class spellings of hidden
+    # (class="hidden" / "invisible") and opacity:0 are how real
+    # pages hide text; extracting it presented invisible copy
+    # (SEO stuffing, closed menus) as page content.
+    if classes & {"hidden", "invisible"}:
+        return True
     style = (node.attrs.get("style") or "").replace(" ", "").lower()
-    return "display:none" in style or "visibility:hidden" in style
+    return ("display:none" in style or "visibility:hidden" in style
+            or re.search(r"opacity:0(?:\.0+)?(?:;|$)", style) is not None)
 
 
 def _is_boilerplate(node: _Node, root_is_body: bool) -> bool:
@@ -716,7 +744,8 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
         elif tag == "a":
             href = (child.attrs.get("href") or "").strip()
             label = " ".join(inner.split())
-            if href and not href.startswith(("#", "javascript:")) and label:
+            if href and not href.startswith(("#", "javascript:")) \
+                    and label and len(label) <= 200:
                 parts.append(f"[{label}]({urljoin(base_url, href)})")
             else:
                 parts.append(inner)
@@ -1067,16 +1096,44 @@ def _code_language(node: _Node) -> str:
     return ""
 
 
+# P24-EXTRACT-RAG: inline elements that can appear as a bare run
+# inside a container (no wrapping <p>). The old walk recursed into
+# them as containers and then dropped their text because the parent
+# tag was not on a bare-text allowlist — a span-only article
+# extracted as "empty", and "lead <strong>bold</strong> trailing"
+# lost the bold words and fragmented into three blocks.
+_INLINE_TAGS = frozenset({
+    "a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data",
+    "dfn", "em", "font", "i", "img", "kbd", "mark", "picture", "q",
+    "rp", "rt", "ruby", "s", "samp", "small", "span", "strong",
+    "sub", "sup", "time", "u", "var", "video", "audio", "wbr",
+})
+
+
 def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
         node: _Node, base_url: str, root_is_body: bool,
         depth: int = 0) -> list[str]:
     blocks: list[str] = []
+    run: list = []
+
+    def flush_run() -> None:
+        if not run:
+            return
+        holder = _Node("span", {})
+        holder.children = list(run)
+        run.clear()
+        rendered = _inline(holder, base_url, root_is_body)
+        lines = [" ".join(line.split())
+                 for line in rendered.split("\n")]
+        text = "\n".join(line for line in lines if line)
+        if text:
+            blocks.append(text)
+
     for child in _clean_children(node, root_is_body):
-        if isinstance(child, str):
-            if child.strip() and node.tag in ("#root", "body", "article",
-                                              "main", "section", "div"):
-                blocks.append(" ".join(child.split()))
+        if isinstance(child, str) or child.tag in _INLINE_TAGS:
+            run.append(child)
             continue
+        flush_run()
         tag = child.tag
         if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
             text = " ".join(_inline(child, base_url, root_is_body).split())
@@ -1124,25 +1181,26 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
                     break
             caption = next((_text_of(n) for n in _walk(child)
                             if n.tag == "figcaption"), "")
-            if caption:
-                lines.append(f"*{caption}*")
-            text = "\n\n".join(line for line in lines if line)
-            if text:
-                blocks.append(text)
+            if lines:
+                if caption:
+                    lines.append(f"*{caption}*")
+                text = "\n\n".join(line for line in lines if line)
+                if text:
+                    blocks.append(text)
+            else:
+                # P24-EXTRACT-RAG: a figure wrapping a table, code
+                # block or quote (no image) used to keep only its
+                # caption and drop the content it captioned.
+                holder = _Node("div", {})
+                holder.children = [
+                    c for c in child.children
+                    if isinstance(c, str) or c.tag != "figcaption"]
+                blocks.extend(_blocks(holder, base_url, root_is_body,
+                                      depth + 1))
+                if caption:
+                    blocks.append(f"*{caption}*")
         elif tag == "figcaption":
             text = " ".join(_inline(child, base_url, root_is_body).split())
-            if text:
-                blocks.append(text)
-        elif tag == "img":
-            text = _inline(_wrap(child), base_url, root_is_body).strip()
-            if text:
-                blocks.append(text)
-        elif tag == "picture":
-            text = _picture_markdown(child, base_url)
-            if text:
-                blocks.append(text)
-        elif tag in ("video", "audio"):
-            text = _inline(_wrap(child), base_url, root_is_body).strip()
             if text:
                 blocks.append(text)
         elif tag == "details":
@@ -1155,6 +1213,7 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
                 blocks.append(f"**{text}**")
         else:  # containers: div/section/article/header/footer/...
             blocks.extend(_blocks(child, base_url, root_is_body, depth + 1))
+    flush_run()
     return blocks
 
 
@@ -1181,6 +1240,96 @@ _JS_PHRASES = (
     "enable javascript", "javascript is required",
     "javascript to run this app", "requires javascript",
 )
+def _ld_plain(value) -> str:
+    """Plain text of a JSON-LD value (string / {text|name} / list)."""
+    if isinstance(value, str):
+        text = _strip_html_fragment(value) if "<" in value else value
+        return " ".join(text.split())
+    if isinstance(value, dict):
+        for key in ("text", "name", "description"):
+            text = _ld_plain(value.get(key))
+            if text:
+                return text
+    if isinstance(value, list):
+        return " ".join(t for t in (_ld_plain(v) for v in value) if t)
+    return ""
+
+
+def _structured_markdown(  # noqa: PLR0912 — one branch per type
+        items: list) -> str:
+    """Markdown from structured data a page publishes about itself
+    (P24-EXTRACT-RAG): FAQ questions/answers, recipe ingredients
+    and instructions, HowTo steps. Only fields actually present —
+    nothing is composed or guessed. Used when the visible page is
+    a shell/preview but the page itself publishes the content."""
+    sections: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        kind = str(item.get("@type") or "")
+        if kind in ("FAQPage", "QAPage"):
+            entities = item.get("mainEntity")
+            if isinstance(entities, dict):
+                entities = [entities]
+            for entity in entities or []:
+                if not isinstance(entity, dict):
+                    continue
+                question = _ld_plain(entity.get("name"))
+                answer = _ld_plain(entity.get("acceptedAnswer"))
+                if question and answer:
+                    sections.append(f"## {question}\n\n{answer}")
+        elif kind in ("Recipe", "HowTo"):
+            name = _ld_plain(item.get("name"))
+            description = _ld_plain(item.get("description"))
+            ingredients = item.get("recipeIngredient") or []
+            steps_raw = (item.get("recipeInstructions")
+                         or item.get("step") or [])
+            if isinstance(steps_raw, (str, dict)):
+                steps_raw = [steps_raw]
+            steps: list[str] = []
+            for step in steps_raw:
+                if isinstance(step, dict) and isinstance(
+                        step.get("itemListElement"), list):
+                    steps.extend(_ld_plain(s)
+                                 for s in step["itemListElement"])
+                else:
+                    steps.append(_ld_plain(step))
+            steps = [step for step in steps if step]
+            parts = []
+            if name:
+                parts.append(f"# {name}")
+            if description:
+                parts.append(description)
+            if ingredients:
+                parts.append("## Ingredients\n\n" + "\n".join(
+                    f"- {_ld_plain(i)}" for i in ingredients
+                    if _ld_plain(i)))
+            if steps:
+                parts.append("## Instructions\n\n" + "\n".join(
+                    f"{i}. {step}" for i, step in enumerate(steps, 1)))
+            if len(parts) > 1:
+                sections.append("\n\n".join(parts))
+    return "\n\n".join(sections)
+
+
+def _noscript_text(root: _Node) -> str:
+    """Real fallback text inside <noscript>, minus JS notices.
+
+    Some shells serve a genuine no-JavaScript version of the
+    content; that is served content, not invention. Sentences
+    that are only "enable JavaScript" notices are dropped."""
+    texts = []
+    for node in _walk(root):
+        if node.tag != "noscript":
+            continue
+        text = _text_of(node)
+        kept = [sentence for sentence in re.split(r"(?<=[.!?])\s+", text)
+                if not any(p in sentence.lower() for p in _JS_PHRASES)]
+        joined = " ".join(kept).strip()
+        if joined:
+            texts.append(joined)
+    return "\n\n".join(texts)
+
 # P23-RAG-EXTRACT: an app shell whose main content only appears
 # after JavaScript runs. Strong signals only — an empty mount
 # container (the element the app would render into, still empty in
@@ -1190,7 +1339,12 @@ _JS_PHRASES = (
 # server-rendered page fills its mount container, so it is not
 # warned about either. Sangam still does not run JavaScript —
 # this only makes the incompleteness honest instead of silent.
-_SHELL_MOUNT_IDS = {"root", "app", "__next", "__nuxt"}
+# P24-EXTRACT-RAG: more framework mount ids (Angular app-root,
+# Gatsby, Quasar q-app, Svelte) — same strong signal, wider net.
+_SHELL_MOUNT_IDS = {"root", "app", "__next", "__nuxt", "app-root",
+                    "___gatsby", "__gatsby", "q-app", "svelte"}
+_LOADING_ONLY_RE = re.compile(
+    r"^(loading|please wait|just a moment)[.…!\s]*$", re.IGNORECASE)
 
 
 def _js_shell(root: _Node) -> bool:
@@ -1206,10 +1360,13 @@ def _js_shell(root: _Node) -> bool:
                 noscript_js = True
         elif node.tag in ("div", "main", "section"):
             mount_id = (node.attrs.get("id") or "").strip().lower()
-            if (mount_id in _SHELL_MOUNT_IDS
-                    or "data-reactroot" in node.attrs) \
-                    and not "".join(_walk_text(node)).strip():
-                empty_mount = True
+            if mount_id in _SHELL_MOUNT_IDS \
+                    or "data-reactroot" in node.attrs:
+                mount_text = "".join(_walk_text(node)).strip()
+                # A mount holding only a loading message is as
+                # empty of content as a bare mount.
+                if not mount_text or _LOADING_ONLY_RE.match(mount_text):
+                    empty_mount = True
     return scripts >= 1 and (empty_mount or noscript_js)
 
 
@@ -1248,6 +1405,10 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
             base_url = urljoin(base_url, node.attrs["href"])
             break
     structured, warnings, article_body = _structured_data(root)
+    if parser.flattened:
+        warnings.append(
+            "This page is nested very deeply; its structure was "
+            "flattened so the text could still be read.")
     meta, page_title, feeds = _metadata(root, base_url, structured)
     main, root_is_body = _main_root(root)
     blocks = _blocks(main, base_url, root_is_body)
@@ -1263,7 +1424,10 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
         body_text = _strip_html_fragment(article_body) \
             if "<" in article_body else article_body.strip()
         body_words = len(body_text.split())
-        if body_words >= 150 and body_words > word_count:
+        # P24-EXTRACT-RAG: a shorter published full text (a brief
+        # post whose visible page is only a teaser) is still the
+        # page's own content; the old 150-word floor refused it.
+        if body_words >= 30 and body_words > word_count:
             heading = f"# {page_title}\n\n" if page_title else ""
             markdown = heading + body_text
             word_count = body_words + len(page_title.split())
@@ -1271,6 +1435,32 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                 "The visible page showed only a preview; the full "
                 "text was taken from the page's own structured data "
                 "(JSON-LD articleBody).")
+    from_fallback = False
+    if word_count < 50:
+        # P24-EXTRACT-RAG: structured-data-first for shells and
+        # previews — FAQ/Recipe/HowTo pages publish their content
+        # as JSON-LD even when the visible page needs JavaScript.
+        structured_md = _structured_markdown(structured)
+        structured_words = len(structured_md.split())
+        if structured_words >= 15 and structured_words > word_count:
+            markdown = structured_md
+            word_count = structured_words
+            from_fallback = True
+            warnings.append(
+                "The visible page showed little readable text; the "
+                "content was taken from the page's own structured "
+                "data (JSON-LD).")
+    if word_count < 10:
+        noscript = _noscript_text(root)
+        if len(noscript.split()) >= 10:
+            heading = f"# {page_title}\n\n" if page_title else ""
+            markdown = heading + noscript
+            word_count = len(noscript.split()) + len(page_title.split())
+            from_fallback = True
+            warnings.append(
+                "This page needs JavaScript for its main content; "
+                "the text shown is the page's own no-JavaScript "
+                "fallback, which may be incomplete.")
     lowered = (html or "").lower()
     has_paywall = (any(p in lowered for p in _PAYWALL_PHRASES)
                    or "paywall" in lowered)
@@ -1284,7 +1474,7 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
         raise ExtractError("empty")
     if not markdown:
         raise ExtractError("empty")
-    if shell and word_count < 150:
+    if shell and word_count < 150 and not from_fallback:
         # Some chrome/teaser text was readable, but the mount
         # container is empty: the main content almost certainly
         # loads with JavaScript, which Sangam does not run. Say
@@ -2028,39 +2218,17 @@ _EXTENSION_KINDS = {
 
 
 def _decode_body(body: bytes, declared_charset: str) -> str:
-    """Decode with the document's own charset when the server did
-    not declare one: BOM first, then the header, then an HTML
-    <meta charset> / XML declaration sniffed from the head bytes.
-    Guessing UTF-8 for a windows-1252 page turns every smart quote
-    into replacement-character soup."""
-    import codecs  # noqa: PLC0415 — stdlib, local to keep top tidy
-
-    if body.startswith(codecs.BOM_UTF8):
-        return body.decode("utf-8-sig", errors="replace")
-    if body.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        return body.decode("utf-16", errors="replace")
-    charset = declared_charset
-    if not charset:
-        head = body[:4096].decode("ascii", errors="ignore")
-        match = (re.search(r"<meta[^>]+charset=[\"']?([\w.-]+)", head,
-                           re.IGNORECASE)
-                 or re.search(r"<\?xml[^>]+encoding=[\"']([\w.-]+)",
-                              head, re.IGNORECASE))
-        charset = match.group(1) if match else "utf-8"
-    try:
-        codecs.lookup(charset)
-    except (LookupError, ValueError):
-        charset = "utf-8"
-    return body.decode(charset, errors="replace")
-
+    """Shared decoder (ingest_url.decode_body): BOM, declared
+    charset, meta/XML sniff, windows-1252 recovery — the same
+    decoding every ingest path uses (P24-EXTRACT-RAG)."""
+    return decode_body(body, declared_charset)
 
 def _dispatch(  # noqa: PLR0911, PLR0912 — one return per document kind
         body: bytes, content_type: str, url: str) -> dict:
     """Route a fetched body to its extractor by declared type,
     falling back to magic bytes / extension for the many servers
     that label everything octet-stream."""
-    match = re.search(r"charset=([\w.-]+)", content_type)
-    declared = match.group(1) if match else ""
+    declared = charset_from_content_type(content_type)
 
     def text() -> str:
         return _decode_body(body, declared)

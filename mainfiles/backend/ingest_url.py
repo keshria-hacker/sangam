@@ -363,6 +363,79 @@ def pinned_get_sync(url: str, *, headers: dict | None = None,
     raise last_error
 
 
+# P24-EXTRACT-RAG: one decoder for every fetched/uploaded text body.
+# Before this, web_extract decoded with the declared charset while
+# knowledge ingest, the crawler, workflow http_fetch and uploaded
+# plain-text files all forced UTF-8 — a windows-1252 page (smart
+# quotes, café) came in as replacement-character soup on those paths
+# and was then indexed that way, so search could never find the
+# words as written. The label rules follow browsers (WHATWG):
+# iso-8859-1 / latin1 / us-ascii labels mean windows-1252, because
+# the bytes in the 0x80-0x9F range on real pages are smart quotes
+# and dashes, not the control characters strict latin-1 gives.
+_CP1252_LABELS = frozenset({
+    "iso-8859-1", "iso8859-1", "iso88591", "latin1", "latin-1",
+    "us-ascii", "ascii", "ansi_x3.4-1968", "x-user-defined",
+    "windows-1252", "cp1252", "cp-1252",
+})
+_CHARSET_SNIFF_BYTES = 65_536
+
+
+def charset_from_content_type(content_type: str) -> str:
+    """Declared charset of a Content-Type header (quotes tolerated)."""
+    match = re.search(r"charset=[\"']?([\w.-]+)", content_type or "",
+                      re.IGNORECASE)
+    return match.group(1) if match else ""
+
+
+def decode_body(body: bytes, declared_charset: str = "") -> str:
+    """Decode a text body with its own charset when known.
+
+    Order: BOM, declared charset, an HTML <meta charset> / XML
+    declaration sniffed from the head bytes, then UTF-8. A body
+    declared UTF-8 that is not valid UTF-8 is re-decoded as
+    windows-1252 (the encoding such pages almost always are)
+    instead of replacement-character soup; other charsets keep
+    their own replacement behaviour so e.g. a damaged Shift_JIS
+    page is not mangled into cp1252 gibberish.
+    """
+    import codecs  # noqa: PLC0415 — stdlib, local to keep top tidy
+
+    if body.startswith(codecs.BOM_UTF8):
+        return body.decode("utf-8-sig", errors="replace")
+    if body.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        return body.decode("utf-32", errors="replace")
+    if body.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return body.decode("utf-16", errors="replace")
+    charset = (declared_charset or "").strip().strip("\"'").lower()
+    if charset in _CP1252_LABELS:
+        charset = "cp1252"
+    if charset:
+        try:
+            codecs.lookup(charset)
+        except (LookupError, ValueError):
+            charset = ""
+    if not charset:
+        head = body[:_CHARSET_SNIFF_BYTES].decode("ascii", errors="ignore")
+        match = (re.search(r"<meta[^>]+charset=[\"']?([\w.-]+)", head,
+                           re.IGNORECASE)
+                 or re.search(r"<\?xml[^>]+encoding=[\"']([\w.-]+)",
+                              head, re.IGNORECASE))
+        charset = match.group(1).lower() if match else "utf-8"
+        if charset in _CP1252_LABELS:
+            charset = "cp1252"
+        try:
+            codecs.lookup(charset)
+        except (LookupError, ValueError):
+            charset = "utf-8"
+    try:
+        return body.decode(charset)
+    except (UnicodeDecodeError, LookupError, ValueError):
+        if charset.replace("_", "-") in ("utf-8", "utf8"):
+            return body.decode("cp1252", errors="replace")
+        return body.decode(charset, errors="replace")
+
+
 _TAG_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
@@ -448,10 +521,9 @@ async def fetch_page_text(url: str) -> tuple[str, str]:
     content_type = (headers.get("content-type") or "").lower()
     if "text/html" not in content_type and "text/plain" not in content_type:
         raise IngestUrlError(f"Unsupported content type: {content_type or 'unknown'}")
-    if "text/html" in content_type:
-        text = html_to_text(body.decode("utf-8", errors="replace"))
-    else:
-        text = body.decode("utf-8", errors="replace").strip()
+    decoded = decode_body(body, charset_from_content_type(content_type))
+    text = html_to_text(decoded) if "text/html" in content_type \
+        else decoded.strip()
     if not text:
         raise IngestUrlError("No readable text found on the page")
     return text, content_type

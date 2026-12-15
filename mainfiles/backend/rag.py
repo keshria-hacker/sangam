@@ -34,6 +34,7 @@ import logging
 import os
 import re
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -184,6 +185,70 @@ def _get_collection() -> Any:
 CHUNK_MODES = ("paragraph", "sentence", "heading", "separator")
 
 
+def _separator_pattern_safe(pattern: str) -> bool:
+    """Reject separator regexes with catastrophic-backtracking shape.
+
+    P24-EXTRACT-RAG: the separator is user-supplied and split runs
+    over the whole document; "(a+)+$" against 60 a's + "!" hung
+    chunking (and the request indexing the file) effectively
+    forever. A quantified group whose body itself contains a
+    quantifier or an alternation — the classic exponential shape —
+    and backreferences fall back to paragraph chunking, the same
+    honest fallback an invalid pattern already gets. Ordinary
+    separators ("\\n---\\n", "^## ", "\\n\\n+") are unaffected.
+    """
+    stack: list[dict] = []  # per open group: risky-body flag
+    i = 0
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "\\":
+            nxt = pattern[i + 1:i + 2]
+            if nxt.isdigit() and nxt != "0":
+                return False  # backreference
+            i += 2
+            continue
+        if ch == "[":
+            # Skip a character class (] first is literal).
+            i += 1
+            if pattern[i:i + 1] == "^":
+                i += 1
+            if pattern[i:i + 1] == "]":
+                i += 1
+            while i < len(pattern) and pattern[i] != "]":
+                i += 2 if pattern[i] == "\\" else 1
+            i += 1
+            continue
+        if ch == "(":
+            stack.append({"risky": False})
+            # Skip group prefix (?: (?= (?P<name> (?i) etc.
+            if pattern[i + 1:i + 2] == "?":
+                j = i + 2
+                while j < len(pattern) and pattern[j] not in "):":
+                    j += 1
+                if pattern[j:j + 1] == ")":
+                    stack.pop()  # flag group, no body
+                    i = j + 1
+                    continue
+                i = j + 1
+                continue
+            i += 1
+            continue
+        if ch == ")":
+            frame = stack.pop() if stack else {"risky": False}
+            nxt = pattern[i + 1:i + 2]
+            if frame["risky"] and nxt in ("*", "+", "{"):
+                return False
+            if stack and (frame["risky"] or nxt in ("*", "+", "{")):
+                # A quantified/risky inner group makes the outer
+                # body risky if the outer is quantified in turn.
+                stack[-1]["risky"] = True
+            i += 1
+            continue
+        if ch in ("*", "+", "{", "|") and stack:
+            stack[-1]["risky"] = True
+        i += 1
+    return True
+
 def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
     """Split text into accrual units for a chunk mode (P8-MEM-1).
 
@@ -215,6 +280,8 @@ def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
             units.append("\n".join(current).strip())
         return [u for u in units if u] or None
     if mode == "separator" and separator:
+        if not _separator_pattern_safe(separator[:200]):
+            return None
         try:
             pattern = re.compile(separator[:200])
         except re.error:
@@ -226,6 +293,20 @@ def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
         return units or None
     return None
 
+
+_WHITESPACE_RE = re.compile(r"\s")
+
+
+def _rfind_whitespace(text: str, start: int, end: int) -> int:
+    """Last whitespace index in text[start:end], or -1.
+
+    P24-EXTRACT-RAG: word-boundary cuts searched only for ASCII
+    space, so NBSP-joined text (word-processor exports) and
+    tab/newline-joined text hard-cut mid-word."""
+    found = -1
+    for match in _WHITESPACE_RE.finditer(text, start, end):
+        found = match.start()
+    return found
 
 def _split_oversized(  # noqa: PLR0912 — boundary preference ladder
         unit: str, target_chars: int, overlap_chars: int) -> list[str]:
@@ -263,7 +344,7 @@ def _split_oversized(  # noqa: PLR0912 — boundary preference ladder
         if boundary > start + target_chars // 2:
             cut = boundary + 1
         else:
-            space = unit.rfind(" ", start, window_end)
+            space = _rfind_whitespace(unit, start, window_end)
             # Do not end a piece on an abbreviation ("... met
             # Prof.") when an earlier word boundary exists.
             while space > start + target_chars // 2:
@@ -272,17 +353,24 @@ def _split_oversized(  # noqa: PLR0912 — boundary preference ladder
                         word.rstrip(".") in _SENTENCE_ABBREVS
                         or len(word) == 2)):
                     break
-                space = unit.rfind(" ", start, space)
+                space = _rfind_whitespace(unit, start, space)
             if space > start + target_chars // 2:
                 cut = space
+        # Never separate a base letter from its combining marks
+        # (a chunk starting with a bare accent renders/searches
+        # as a different word).
+        while cut < len(unit) and unicodedata.combining(unit[cut]):
+            cut += 1
         piece = unit[start:cut].strip()
         if piece:
             pieces.append(piece)
         nxt = max(start + 1, cut - overlap_chars)
+        while nxt > start + 1 and unicodedata.combining(unit[nxt]):
+            nxt -= 1
         if overlap_chars:
             # Snap back to a word start so the overlap carry never
             # begins mid-word ("gton D.C. ...").
-            space = unit.rfind(" ", start, nxt)
+            space = _rfind_whitespace(unit, start, nxt)
             if space >= start:
                 nxt = space + 1
         start = nxt if nxt > start else cut
@@ -330,7 +418,8 @@ def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
                 # the last unit (word-snapped) so the next chunk
                 # still opens with its context instead of cold.
                 tail = current[-1][-overlap_chars:]
-                space = tail.find(" ")
+                space_match = _WHITESPACE_RE.search(tail)
+                space = space_match.start() if space_match else -1
                 if 0 <= space < len(tail) - 1:
                     tail = tail[space + 1:]
                 if tail.strip():
@@ -374,6 +463,11 @@ def chunk_text(
     if overlap < 0 or overlap >= chunk_size:
         raise ValueError("overlap must be between zero and chunk_size - 1")
 
+    # P24-EXTRACT-RAG: old-Mac CR-only and Unicode line/paragraph
+    # separators are paragraph breaks too; without this a CR-only
+    # file chunked as one blob with \r glued inside every chunk.
+    text = (text.replace("\r\n", "\n").replace("\r", "\n")
+            .replace("\u2028", "\n").replace("\u2029", "\n\n"))
     text = text.strip()
     if not text:
         return []

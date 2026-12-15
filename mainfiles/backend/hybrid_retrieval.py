@@ -117,10 +117,16 @@ def _case_variants(term: str) -> list[str]:
 # bounded pool; a term with no such window (naive: every 3-window
 # holds two accentable letters) relies on the one-accent variants,
 # which cover its realistic single-accent form (naïve).
+# P24-EXTRACT-RAG: å/æ/ø/œ/ł/đ/ð/ħ/ŋ/ŧ/ı join the variants —
+# _fold_token maps them to plain letters, so the prefilter must be
+# able to spell the document form ("soren" -> "søren") or the
+# chunk is never prefetched for BM25 to score.
 _ACCENT_VARIANTS = {
-    "a": "áàâä", "e": "éèêë", "i": "íìîï", "o": "óòôö",
-    "u": "úùûü", "y": "ýÿ", "n": "ñ", "c": "ç",
+    "a": "áàâäåæ", "e": "éèêë", "i": "íìîïı", "o": "óòôöøœ",
+    "u": "úùûü", "y": "ýÿ", "n": "ñŋ", "c": "ç",
+    "l": "ł", "d": "đð", "h": "ħ", "t": "ŧ",
 }
+_FRAGMENT_ACCENTABLE = frozenset("aeiouync")
 _PREFILTER_MAX_CLAUSES = 320
 _PREFILTER_ACCENT_TERMS = 8
 
@@ -142,7 +148,13 @@ def _fragment_variants(term: str) -> list[str]:
     one-accent forms, lower and UPPER (plus Capitalised when the
     window starts the term, where sentence case changes it).
     """
-    if sum(ch in _ACCENT_VARIANTS for ch in term) < 2:
+    # P24: fragment windows count only the classic accentable
+    # letters; the P24 fold letters (ł/đ/ħ/ŧ/ŋ/ı) are single-letter
+    # substitutions that do not stack with accents, and counting
+    # them left "github" (i+t+h+u) with no fragment window at all,
+    # losing the P23 camelCase cover. Their forms are still
+    # enumerated below via _ACCENT_VARIANTS.
+    if sum(ch in _FRAGMENT_ACCENTABLE for ch in term) < 2:
         return []
     if not all(ord(ch) < 0x250 for ch in term):
         return []
@@ -151,11 +163,12 @@ def _fragment_variants(term: str) -> list[str]:
     # letters, then the latest start.
     windows = [
         ((start > 0, length,
-          -sum(ch in _ACCENT_VARIANTS for ch in term[start:start + length]),
+          -sum(ch in _FRAGMENT_ACCENTABLE
+               for ch in term[start:start + length]),
           start), start, term[start:start + length])
         for length in range(3, len(term) + 1)
         for start in range(len(term) - length + 1)
-        if sum(ch in _ACCENT_VARIANTS
+        if sum(ch in _FRAGMENT_ACCENTABLE
                for ch in term[start:start + length]) <= 1
     ]
     if not windows:
@@ -242,6 +255,12 @@ def keyword_where_document(query: str) -> dict[str, object] | None:
     return {"$or": ors}
 
 
+_FOLD_TRANSLATE = str.maketrans({
+    "ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d",
+    "þ": "th", "ħ": "h", "ŋ": "n", "ı": "i", "ŧ": "t", "ƒ": "f",
+})
+
+
 def _fold_token(token: str) -> str:
     """Case-fold one token; strip Latin diacritics so "cafe" finds
     "café" (and vice versa). Non-Latin scripts are left untouched —
@@ -255,16 +274,61 @@ def _fold_token(token: str) -> str:
         folded = "".join(
             ch for ch in unicodedata.normalize("NFKD", folded)
             if not unicodedata.combining(ch))
+        # P24-EXTRACT-RAG: letters NFKD does not decompose — ø, æ,
+        # œ, ł, đ, ð, þ, ħ, ŋ, ı, ŧ — stayed unfolded, so "soren"
+        # never matched "Søren" and "aether" never matched "æther"
+        # in BM25, coverage or citation quotes.
+        folded = folded.translate(_FOLD_TRANSLATE)
     return folded
+
+
+# P24-EXTRACT-RAG: scripts written without spaces (Han, kana,
+# Hangul compounds) tokenised as one giant token, so a query phrase
+# never equalled any document token and BM25 scored every CJK
+# document 0 — keyword search simply did not exist for that text.
+# Such runs emit character bigrams (the usual dictionary-free
+# segmentation) plus unigrams, bigrams first so the $contains
+# prefilter spends its clause budget on the distinctive forms.
+_CJK_RE = re.compile(
+    "[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+    "\uac00-\ud7af]")
+
+
+def _expand_token(token: str) -> list[str]:
+    if not _CJK_RE.search(token):
+        return [token]
+    out: list[str] = []
+    run: list[str] = []
+
+    def flush() -> None:
+        if not run:
+            return
+        if all(_CJK_RE.match(ch) for ch in run):
+            out.extend("".join(run[i:i + 2])
+                       for i in range(len(run) - 1))
+            out.extend(run)
+        else:
+            out.append("".join(run))
+        run.clear()
+
+    for ch in token:
+        if run and bool(_CJK_RE.match(ch)) != bool(_CJK_RE.match(run[0])):
+            flush()
+        run.append(ch)
+    flush()
+    return out
 
 
 def tokenize(text: str) -> list[str]:
     """Case-folded Unicode word tokens, stopwords removed."""
     if not text:
         return []
-    return [t for t in (_fold_token(tok)
-                        for tok in _TOKEN_RE.findall(text))
-            if t and t not in _STOPWORDS]
+    tokens: list[str] = []
+    for raw in _TOKEN_RE.findall(text):
+        folded = _fold_token(raw)
+        if folded:
+            tokens.extend(_expand_token(folded))
+    return [t for t in tokens if t and t not in _STOPWORDS]
 
 
 # Abbreviations whose period does not end a sentence (P21-EXTRACT).
@@ -290,7 +354,11 @@ def split_sentences(text: str) -> list[str]:
         return []
     sentences, start = [], 0
     for match in _SENTENCE_END_RE.finditer(text):
-        before = text[start:match.start()]
+        # P24-EXTRACT-RAG: only the last word before the boundary
+        # is consulted; slicing from `start` made abbreviation-
+        # dense text ("Dr. Dr. Dr. ..." — start never advances)
+        # quadratic: 80k chars took ~16 s in chunking/quotes.
+        before = text[max(start, match.start() - 64):match.start()]
         word = before.rsplit(None, 1)[-1].strip("\"'([{") if before.split() else ""
         lowered = word.casefold().rstrip(".")
         if match.group(0).startswith(".") and (
