@@ -24,9 +24,25 @@ function field(label, inputHtml) {
   return `<label class="settings-field"><span>${escapeHtml(label)}</span>${inputHtml}</label>`;
 }
 
-export async function renderProfileSection(container) {
-  let profile = { displayName: '', profileBio: '', profileAvatar: '', username: '' };
-  try { profile = await (await apiFetch('/user/profile')).json(); } catch { /* defaults */ }
+export async function renderProfileSection(container, preserved = null) {
+  let profile;
+  try {
+    const res = await apiFetch('/user/profile');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    profile = await res.json();
+  } catch (err) {
+    // P29-UI22: a failed load must not render blank fields — Save
+    // would write the blanks over the real profile. Say so, offer
+    // a retry, and show no form at all.
+    container.innerHTML = `<h3>Profile</h3>
+      <p class="settings-note" role="alert">Your profile could not be loaded (${escapeHtml(err?.message || String(err))}), so nothing was changed. Check your connection and try again.</p>
+      <button type="button" class="btn-secondary" data-profile-retry>Try again</button>`;
+    container.querySelector('[data-profile-retry]').addEventListener('click', (ev) => {
+      ev.currentTarget.disabled = true;
+      void renderProfileSection(container, preserved);
+    });
+    return;
+  }
   const models = getModels() || [];
   let pinned = [];
   try { pinned = JSON.parse(getSetting('pinnedModels') || '[]'); } catch { pinned = []; }
@@ -34,14 +50,14 @@ export async function renderProfileSection(container) {
     <h3>Profile</h3>
     <p class="settings-note">Signed in as <strong>${escapeHtml(profile.username || '')}</strong>.
     Your display name and avatar appear on your messages.</p>
-    ${field('Display name', `<input data-profile-name maxlength="80" value="${escapeHtml(profile.displayName || '')}" placeholder="Your name">`)}
-    ${field('Avatar (emoji or initials)', `<input data-profile-avatar maxlength="8" value="${escapeHtml(profile.profileAvatar === 'photo' ? '' : profile.profileAvatar || '')}" placeholder="🙂">`)}
+    ${field('Display name', `<input data-profile-name maxlength="80" value="${escapeHtml(preserved?.displayName ?? profile.displayName ?? '')}" placeholder="Your name">`)}
+    ${field('Avatar (emoji or initials)', `<input data-profile-avatar maxlength="8" value="${escapeHtml(preserved?.profileAvatar ?? (profile.profileAvatar === 'photo' ? '' : profile.profileAvatar || ''))}" placeholder="🙂">`)}
     ${field('Avatar photo', `<input type="file" data-avatar-photo accept="image/png,image/jpeg,image/gif,image/webp">`)}
     <p class="settings-note" data-avatar-status>${profile.profileAvatar === 'photo'
       ? 'A photo is your avatar. Upload another to replace it, or remove it to go back to emoji/initials.'
       : 'Or upload a photo (PNG, JPEG, GIF or WebP, up to 2 MB). It is only shown to you.'}</p>
     ${profile.profileAvatar === 'photo' ? '<button type="button" class="btn-secondary" data-avatar-remove>Remove photo</button>' : ''}
-    ${field('Bio', `<textarea data-profile-bio rows="3" maxlength="500" placeholder="A short line about you">${escapeHtml(profile.profileBio || '')}</textarea>`)}
+    ${field('Bio', `<textarea data-profile-bio rows="3" maxlength="500" placeholder="A short line about you">${escapeHtml(preserved?.profileBio ?? profile.profileBio ?? '')}</textarea>`)}
     <button type="button" class="btn-primary" data-profile-save>Save profile</button>
     <h3>Change password</h3>
     <p class="settings-note">Changing your password signs out every other session.</p>
@@ -59,7 +75,16 @@ export async function renderProfileSection(container) {
         Pin ${escapeHtml(m.name || m.id)}</label>`).join('') || '<p class="settings-note">No models connected yet.</p>'}
       ${models.length > 40 ? `<p class="settings-note">Showing the first 40 of ${models.length} models, plus any you already pinned. Pin from the model list in chat for the rest.</p>` : ''}
     </div>`;
-  container.querySelector('[data-profile-save]').addEventListener('click', async () => {
+  // Avatar upload/remove re-renders this section; carry unsaved
+  // name/avatar/bio edits across so they are not silently lost.
+  const preserveProfileEdits = () => ({
+    displayName: container.querySelector('[data-profile-name]')?.value ?? '',
+    profileAvatar: container.querySelector('[data-profile-avatar]')?.value ?? '',
+    profileBio: container.querySelector('[data-profile-bio]')?.value ?? '',
+  });
+  container.querySelector('[data-profile-save]').addEventListener('click', async (ev) => {
+    if (ev.currentTarget.disabled) return;
+    ev.currentTarget.disabled = true;
     try {
       const res = await apiFetch('/user/profile', {
         method: 'PUT',
@@ -76,29 +101,51 @@ export async function renderProfileSection(container) {
       setSetting('profileBio', saved.profileBio);
       showToast({ type: 'success', title: 'Profile saved' });
     } catch (err) { showToast({ type: 'error', title: 'Profile not saved', message: err.message }); }
+    finally { ev.currentTarget.disabled = false; }
   });
   container.querySelector('[data-avatar-photo]').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
+    // Reset at once: re-picking the same file (e.g. after a failure)
+    // must fire change again instead of doing nothing.
+    e.target.value = '';
     if (!file) return;
+    const status = container.querySelector('[data-avatar-status]');
+    if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)) {
+      status.textContent = 'That file is not a PNG, JPEG, GIF or WebP image. Nothing was changed.';
+      markInvalid(e.target);
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      status.textContent = 'That photo is over 2 MB. Pick a smaller one — nothing was changed.';
+      markInvalid(e.target);
+      return;
+    }
+    const edits = preserveProfileEdits();
     const form = new FormData();
     form.append('file', file);
     try {
       await apiPostForm('/user/profile/avatar', form);
       setSetting('profileAvatar', 'photo');
       showToast({ type: 'success', title: 'Avatar photo saved' });
-      void renderProfileSection(container);
+      await renderProfileSection(container, edits);
+      container.querySelector('[data-avatar-photo]')?.focus();
     } catch (err) {
       showToast({ type: 'error', title: 'Photo not saved', message: err.message });
     }
   });
-  container.querySelector('[data-avatar-remove]')?.addEventListener('click', async () => {
+  container.querySelector('[data-avatar-remove]')?.addEventListener('click', async (ev) => {
+    if (ev.currentTarget.disabled) return;
+    ev.currentTarget.disabled = true;
+    const edits = preserveProfileEdits();
     try {
       await apiDelete('/user/profile/avatar');
       setSetting('profileAvatar', '');
       showToast({ type: 'success', title: 'Avatar photo removed' });
-      void renderProfileSection(container);
+      await renderProfileSection(container, edits);
+      container.querySelector('[data-avatar-photo]')?.focus();
     } catch (err) {
       showToast({ type: 'error', title: 'Photo not removed', message: err.message });
+      ev.currentTarget.disabled = false;
     }
   });
   container.querySelector('[data-pw-save]').addEventListener('click', async (ev) => {
@@ -175,12 +222,44 @@ export async function renderRetrievalTuningSection(container) {
     return tuning;
   };
   container.querySelector('[data-tuning-save]').addEventListener('click', () => {
-    for (const [key, value] of Object.entries(readTuning())) setSetting(key, value);
-    setSetting('ragTemplate', container.querySelector('[data-rag-template]').value);
+    // P29-UI22: empty/out-of-range numbers became NaN or were
+    // refused by setSetting, yet success was toasted. Validate
+    // against the field's own min/max and mark the blamed field.
+    for (const input of container.querySelectorAll('[data-tuning]')) {
+      const value = Number(input.value);
+      if (input.value.trim() === '' || !Number.isFinite(value)
+        || value < Number(input.min) || value > Number(input.max)) {
+        showToast({ type: 'error', title: 'Tuning not saved',
+          message: `Enter a number from ${input.min} to ${input.max} in the marked field.` });
+        markInvalid(input);
+        return;
+      }
+    }
+    for (const [key, value] of Object.entries(readTuning())) {
+      if (!setSetting(key, value)) {
+        showToast({ type: 'error', title: 'Tuning not saved',
+          message: 'One value was not accepted. Check the fields and try again.' });
+        return;
+      }
+    }
+    if (!setSetting('ragTemplate', container.querySelector('[data-rag-template]').value)) {
+      showToast({ type: 'error', title: 'Tuning not saved',
+        message: 'The prompt template was not accepted (it may be too long).' });
+      markInvalid(container.querySelector('[data-rag-template]'));
+      return;
+    }
     showToast({ type: 'success', title: 'Retrieval tuning saved' });
   });
-  container.querySelector('[data-preview-run]').addEventListener('click', async () => {
+  container.querySelector('[data-preview-run]').addEventListener('click', async (ev) => {
+    if (ev.currentTarget.disabled) return;
     const out = container.querySelector('[data-preview-results]');
+    const queryInput = container.querySelector('[data-preview-query]');
+    if (!queryInput.value.trim()) {
+      out.textContent = 'Type a preview query first.';
+      markInvalid(queryInput);
+      return;
+    }
+    ev.currentTarget.disabled = true;
     try {
       const res = await apiPost('/knowledge/retrieval-preview', {
         query: container.querySelector('[data-preview-query]').value,
@@ -197,5 +276,6 @@ export async function renderRetrievalTuningSection(container) {
             score ${r.score} · coverage ${r.coverage} · ${escapeHtml(r.mode)}</li>`).join('')}</ul>`
         : '<p>No documents passed the relevance threshold.</p>';
     } catch (err) { out.textContent = `Preview failed: ${err.message}`; }
+    finally { ev.currentTarget.disabled = false; }
   });
 }

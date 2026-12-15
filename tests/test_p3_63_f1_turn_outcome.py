@@ -236,9 +236,11 @@ def test_quality_panel_wires_creation_forms_and_dataset_detail():
     assert "readCriteriaRows" in src
     # P3-63-F1 collect fix: apiPost returns a Response — the handler
     # must parse it, or its toast always reports v1 / 0 traces.
-    assert "(await apiPost('/quality-loop/datasets'" in src
+    # P29-UI22: parsing goes through jsonOrThrow, so a refused
+    # collect is an error, never a success toast.
+    assert "jsonOrThrow(await apiPost('/quality-loop/datasets'" in src
     assert (
-        "await (await apiPost(`/quality-loop/datasets/${encodeURIComponent(name)}/collect`" in src
+        "jsonOrThrow(await apiPost(`/quality-loop/datasets/${encodeURIComponent(name)}/collect`" in src
     )
 
 
