@@ -470,7 +470,15 @@ async function loadSkillProposals(wrap) {
   try {
     data = await (await apiGet('/teams/pipeline/skill-proposals?status=proposed')).json();
   } catch (err) {
-    list.innerHTML = '<p class="settings-hint">Skill proposals unavailable (teams are not enabled).</p>';
+    // Only a 404 means teams are off; any other failure used to
+    // claim that too, hiding a real load problem.
+    if (err?.status === 404) {
+      list.innerHTML = '<p class="settings-hint">Skill proposals unavailable (teams are not enabled).</p>';
+    } else {
+      list.innerHTML = `<p class="settings-hint" role="alert">Skill proposals could not be loaded just now.
+        <button type="button" class="btn-secondary btn-sm" data-proposal-retry>Try again</button></p>`;
+      list.querySelector('[data-proposal-retry]')?.addEventListener('click', () => loadSkillProposals(wrap));
+    }
     return;
   }
   const proposals = Array.isArray(data?.proposals) ? data.proposals : [];
@@ -488,6 +496,8 @@ async function loadSkillProposals(wrap) {
         const approved = await (await apiPost(`/teams/pipeline/skill-proposals/${encodeURIComponent(button.dataset.proposalApprove)}/approve`, {})).json();
         if (status) status.textContent = approved?.skill_draft ? 'Approved — skill draft ready (draft only, nothing installed).' : 'Approved.';
         button.remove();
+        status?.setAttribute('tabindex', '-1');
+        status?.focus();
       } catch (err) {
         if (status) status.textContent = `Approval failed: ${err?.message || err}`;
         button.disabled = false;
@@ -504,10 +514,19 @@ function wireScaffold(wrap) {
   const btn = wrap.querySelector('#libScaffoldBtn');
   if (!btn) return;
   btn.addEventListener('click', async () => {
-    const name = wrap.querySelector('#libScaffoldName').value.trim();
-    const desc = wrap.querySelector('#libScaffoldDesc').value.trim();
+    if (btn.disabled) return;
+    const nameInput = wrap.querySelector('#libScaffoldName');
+    const descInput = wrap.querySelector('#libScaffoldDesc');
+    const name = nameInput.value.trim();
+    const desc = descInput.value.trim();
     const status = wrap.querySelector('#libScaffoldStatus');
     const preview = wrap.querySelector('#libScaffoldPreview');
+    if (!name || !desc) {
+      status.textContent = 'Give the skill a name and a description first.';
+      markInvalid(!name ? nameInput : descInput);
+      return;
+    }
+    btn.disabled = true;
     status.textContent = 'Creating draft…';
     preview.classList.add('hidden');
     try {
@@ -520,6 +539,8 @@ function wireScaffold(wrap) {
       preview.classList.remove('hidden');
     } catch (err) {
       status.textContent = `Scaffold failed: ${err?.message || err}`;
+    } finally {
+      btn.disabled = false;
     }
   });
 }
@@ -776,20 +797,36 @@ function loadSkillsUnified(wrap, state) {
   };
   lockP.then((map) => { lockMap = map; lockDone = true; applyLock(); });
   const asList = (data) => (Array.isArray(data) ? data : []);
-  const skillsP = apiGet('/skills').then((response) => response.json()).then(asList).catch(() => []);
-  const packsP = apiGet('/skills/packs').then((response) => response.json()).then(asList).catch(() => []);
-  const discP = apiGet('/skills/discover').then((response) => response.json())
-    .then((data) => (data && Array.isArray(data.skills) ? data : { skills: [] }))
-    .catch(() => ({ skills: [] }));
-  Promise.all([skillsP, packsP, discP]).then(([skills, packs, discovery]) => {
+  // P30-UI23: a failed load is not an empty list. Each fetch
+  // reports whether it landed; failures render as failures with a
+  // retry, never as "No skills registered" / "0 skills found".
+  const settle = (promise, fallback) => promise
+    .then((value) => ({ ok: true, value }))
+    .catch(() => ({ ok: false, value: fallback }));
+  const skillsP = settle(apiGet('/skills').then((response) => response.json()).then(asList), []);
+  const packsP = settle(apiGet('/skills/packs').then((response) => response.json()).then(asList), []);
+  const discP = settle(apiGet('/skills/discover').then((response) => response.json())
+    .then((data) => (data && Array.isArray(data.skills) ? data : { skills: [] })), { skills: [] });
+  Promise.all([skillsP, packsP, discP]).then(([skillsR, packsR, discR]) => {
     if (!listEl.isConnected) return;
-    renderUnifiedSkillList(wrap, state, { skills: skills || [], packs: packs || [], discovery: discovery || { skills: [] } });
-    renderDiscoverySummary(discEl, { skills: skills || [], packs: packs || [], discovery: discovery || { skills: [] } }, () => loadSkillsUnified(wrap, state));
+    const failures = [
+      ...(skillsR.ok ? [] : ['skills']),
+      ...(packsR.ok ? [] : ['skill packs']),
+    ];
+    renderUnifiedSkillList(wrap, state, {
+      skills: skillsR.value || [], packs: packsR.value || [],
+      discovery: discR.value || { skills: [] }, failures,
+      retry: () => loadSkillsUnified(wrap, state),
+    });
+    renderDiscoverySummary(discEl, {
+      skills: skillsR.value || [], packs: packsR.value || [],
+      discovery: discR.value || { skills: [] }, discoveryFailed: !discR.ok,
+    }, () => loadSkillsUnified(wrap, state));
     applyLock();
   });
 }
 
-function renderUnifiedSkillList(wrap, state, { skills, packs, discovery }) {
+function renderUnifiedSkillList(wrap, state, { skills, packs, discovery, failures = [], retry = null }) {
   const listEl = wrap.querySelector('#libSkillList');
   if (!listEl) return;
   const extByName = new Map(state.extensions.map((e) => [e.name, e]));
@@ -822,9 +859,15 @@ function renderUnifiedSkillList(wrap, state, { skills, packs, discovery }) {
     packSeen.add(name);
     packCards.push({ pack: { name, description: e.description || '', version: e.version || null, skills: [] }, ext: e, real: false });
   }
-  listEl.innerHTML = skillCards.map((c) => skillCardHtml(c, discoverById)).join('')
-    + packCards.map(({ pack, ext, real }) => packCardHtml(pack, ext, real, discoverById)).join('')
-    || '<p class="settings-hint">No skills registered.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-scan>Check for skills on this page</button></p>';
+  const cardsHtml = skillCards.map((c) => skillCardHtml(c, discoverById)).join('')
+    + packCards.map(({ pack, ext, real }) => packCardHtml(pack, ext, real, discoverById)).join('');
+  const failureHtml = failures.length
+    ? `<p class="settings-hint" role="alert">Some skills could not be loaded just now (${escapeHtml(failures.join(' and '))}) — this list may be incomplete, and it does not mean no skills exist.
+        <button class="btn-secondary btn-sm" type="button" data-lib-skills-retry>Try again</button></p>`
+    : '';
+  listEl.innerHTML = failureHtml + (cardsHtml
+    || (failures.length ? '' : '<p class="settings-hint">No skills registered.</p><p><button class="btn-secondary btn-sm" type="button" data-lib-scan>Check for skills on this page</button></p>'));
+  listEl.querySelector('[data-lib-skills-retry]')?.addEventListener('click', () => retry?.());
   // Guided empty state: the one link goes to the scan tools on this page.
   listEl.querySelector('[data-lib-scan]')?.addEventListener('click', () => {
     const advanced = wrap.querySelector('[data-lib-advanced]');
@@ -941,8 +984,15 @@ function packCardHtml(p, ext, real, discoverById) {
  * cooking-workspace record, and rows ONLY for discovered entries that are
  * neither a listed skill nor a member of a listed pack (unparseable files,
  * pack-less entries — the workspace-tabs fixture exercises these rows). */
-function renderDiscoverySummary(discEl, { skills, packs, discovery }, refresh) {
+function renderDiscoverySummary(discEl, { skills, packs, discovery, discoveryFailed = false }, refresh) {
   if (!discEl) return;
+  if (discoveryFailed) {
+    discEl.innerHTML = `<h5>Discovered in this repository</h5>
+      <p class="settings-hint" role="alert">The repository inventory could not be loaded just now — the totals are unknown, not zero.
+      <button class="btn-secondary btn-sm" type="button" data-lib-discovery-retry>Try again</button></p>`;
+    discEl.querySelector('[data-lib-discovery-retry]')?.addEventListener('click', refresh);
+    return;
+  }
   const list = discovery.skills || [];
   const totals = discovery.totals || {};
   const cooking = discovery.cooking || {};
@@ -1014,10 +1064,18 @@ function renderScan(scan) {
 }
 
 function wireDryRunPreview(wrap) {
-  wrap.querySelector('#libDryRunBtn')?.addEventListener('click', async () => {
-    const source = wrap.querySelector('#libDryRunSource').value.trim();
+  wrap.querySelector('#libDryRunBtn')?.addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    if (btn.disabled) return;
+    const sourceInput = wrap.querySelector('#libDryRunSource');
+    const source = sourceInput.value.trim();
     const out = wrap.querySelector('#libDryRunResult');
-    if (!source) return;
+    if (!source) {
+      out.innerHTML = '<p class="settings-hint">Type the path to a skill folder first.</p>';
+      markInvalid(sourceInput);
+      return;
+    }
+    btn.disabled = true;
     out.innerHTML = '<p class="settings-hint">Previewing…</p>';
     try {
       const data = await (await apiPost('/skills/install/dry-run', { source })).json();
@@ -1025,6 +1083,8 @@ function wireDryRunPreview(wrap) {
         <ul class="lib-risks">${data.files.map((f) => `<li>${escapeHtml(f.path)} — ${escapeHtml(String(f.sha256).slice(0, 12))}… (${f.size} bytes)</li>`).join('')}</ul>`;
     } catch (err) {
       out.innerHTML = `<p class="team-error">Dry-run failed: ${escapeHtml(err?.message || String(err))}</p>`;
+    } finally {
+      btn.disabled = false;
     }
   });
 }
@@ -1049,13 +1109,19 @@ async function renderDrafts(wrap) {
   syncRovingTabStops(el, '[data-draft-action]');
   wireImportLinks(el);
   el.querySelectorAll('[data-del-draft]').forEach((b) => {
-    b.addEventListener('click', () => {
+    b.addEventListener('click', async () => {
       try {
         const key = 'sangam:skill-drafts';
         const rest = JSON.parse(localStorage.getItem(key) || '[]').filter((d) => d.name !== b.dataset.delDraft);
         localStorage.setItem(key, JSON.stringify(rest));
-      } catch {}
-      renderDrafts(wrap);
+      } catch {
+        // The draft is still there; say so instead of re-rendering
+        // it back with no explanation.
+        showToast({ type: 'error', title: 'Draft not deleted', message: 'Sangam could not update the saved drafts on this device.' });
+        return;
+      }
+      await renderDrafts(wrap);
+      el.querySelector('[data-del-draft], [data-lib-import]')?.focus();
     });
   });
 }
@@ -1080,7 +1146,7 @@ function renderMcp(wrap, state) {
     <div data-mcp-catalogue><p class="settings-hint" role="status">Loading catalogue…</p></div>
     <details class="lib-details">
       <summary>Add a custom tool server</summary>
-      <form data-mcp-custom class="lib-form">
+      <form data-mcp-custom class="lib-form" novalidate>
         <label>Name <input name="name" required maxlength="48" placeholder="my-server"></label>
         <label>How it runs
           <select name="transport">
@@ -1130,42 +1196,50 @@ function renderMcp(wrap, state) {
         : '<p class="settings-hint">No tool servers added yet.</p>';
       syncRovingTabStops(mine, '[data-mcp-action]');
       mine.querySelectorAll('[data-mcp-enable]').forEach((b) => b.addEventListener('click', async () => {
+        if (b.disabled) return;
+        b.disabled = true;
         const srv = servers.find((x) => x.id === b.dataset.mcpEnable);
         const ok = await showConfirmDialog({
           title: `Connect ${srv.name}?`,
           message: `This will run on this machine:\n${srv.approval_target}\n\nIts tools become available to your agents. You can turn it off any time.`,
           confirmLabel: 'Approve & connect', danger: false,
         });
-        if (!ok) return;
-        b.disabled = true;
+        if (!ok) { b.disabled = false; return; }
         try {
           await mcpJson(apiPost(`/mcp-servers/${srv.id}/enable`, { confirm: srv.approval_target }));
           showToast({ type: 'success', title: `${srv.name} connected` });
         } catch (err) {
+          b.disabled = false;
           showToast({ type: 'error', title: 'Could not connect', message: err?.message || String(err) });
         }
         refreshMine();
       }));
       mine.querySelectorAll('[data-mcp-disable]').forEach((b) => b.addEventListener('click', async () => {
+        if (b.disabled) return;
+        b.disabled = true;
         try {
           await mcpJson(apiPost(`/mcp-servers/${b.dataset.mcpDisable}/disable`, {}));
         } catch (err) {
+          b.disabled = false;
           showToast({ type: 'error', title: 'Could not turn that server off',
             message: err?.message || String(err) });
         }
         refreshMine();
       }));
       mine.querySelectorAll('[data-mcp-delete]').forEach((b) => b.addEventListener('click', async () => {
+        if (b.disabled) return;
+        b.disabled = true;
         const srv = servers.find((x) => x.id === b.dataset.mcpDelete);
         const ok = await showConfirmDialog({
           title: `Remove ${srv.name}?`,
           message: 'The server and its stored keys will be permanently removed.',
           confirmLabel: 'Remove',
         });
-        if (!ok) return;
+        if (!ok) { b.disabled = false; return; }
         try {
           await apiDelete(`/mcp-servers/${srv.id}`);
         } catch (err) {
+          b.disabled = false;
           showToast({ type: 'error', title: 'Could not remove that server',
             message: err?.message || String(err) });
         }
@@ -1191,7 +1265,7 @@ function renderMcp(wrap, state) {
           </div>
           <button class="btn-secondary btn-sm" data-mcp-action data-mcp-add="${escapeHtml(entry.id)}" aria-label="Add ${escapeHtml(entry.name)}">Add</button>
         </div>
-        <form class="lib-form" data-mcp-add-form="${escapeHtml(entry.id)}" hidden>
+        <form class="lib-form" data-mcp-add-form="${escapeHtml(entry.id)}" novalidate hidden>
           ${(entry.placeholders || []).map((ph) => `
             <label>${escapeHtml(ph.label)} <input name="value:${escapeHtml(ph.key)}" required placeholder="${escapeHtml(ph.placeholder || '')}"></label>`).join('')}
           ${(entry.env_keys || []).map((key) => `
@@ -1206,21 +1280,35 @@ function renderMcp(wrap, state) {
       }));
       catalogueEl.querySelectorAll('[data-mcp-add-form]').forEach((form) => form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
+        const submitBtn = form.querySelector('[type="submit"]');
+        if (submitBtn?.disabled) return;
         const values = {}; const env = {};
         for (const [k, v] of new FormData(form).entries()) {
           if (k.startsWith('value:')) values[k.slice(6)] = v;
           if (k.startsWith('env:') && v) env[k.slice(4)] = v;
         }
         const status = form.querySelector('[role="status"]');
+        const blank = [...form.querySelectorAll('input[required]')]
+          .find((input) => !input.value.trim());
+        if (blank) {
+          status.textContent = 'Fill in every field first.';
+          markInvalid(blank);
+          return;
+        }
+        if (submitBtn) submitBtn.disabled = true;
         try {
           await mcpJson(apiPost('/mcp-servers/from-catalogue', {
             catalogue_id: form.dataset.mcpAddForm, values, env,
           }));
+          // Clear typed keys/secrets; reopening must not show them.
+          form.reset();
           form.hidden = true;
           showToast({ type: 'success', title: 'Added — approve it above to connect' });
           refreshMine();
         } catch (err) {
           status.textContent = err?.message || String(err);
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
         }
       }));
     } catch (err) {
@@ -1231,26 +1319,49 @@ function renderMcp(wrap, state) {
   }
 
   const custom = wrap.querySelector('[data-mcp-custom]');
-  custom?.querySelector('[name="transport"]')?.addEventListener('change', (ev) => {
-    const http = ev.target.value === 'http';
+  const syncTransportRows = () => {
+    const http = custom.querySelector('[name="transport"]').value === 'http';
     custom.querySelector('[data-mcp-command-row]').hidden = http;
     custom.querySelector('[data-mcp-url-row]').hidden = !http;
-  });
+  };
+  custom?.querySelector('[name="transport"]')?.addEventListener('change', syncTransportRows);
   custom?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    const submitBtn = custom.querySelector('[type="submit"]');
+    if (submitBtn?.disabled) return;
     const fd = new FormData(custom);
     const status = custom.querySelector('[data-mcp-custom-status]');
     const transport = fd.get('transport');
-    const body = { name: fd.get('name'), transport, env: {} };
-    if (transport === 'http') body.url = fd.get('url');
+    const nameInput = custom.querySelector('[name="name"]');
+    const commandInput = custom.querySelector('[name="command"]');
+    const urlInput = custom.querySelector('[name="url"]');
+    const missing = !String(fd.get('name') || '').trim() ? nameInput
+      : transport === 'http'
+        ? (!String(fd.get('url') || '').trim() ? urlInput : null)
+        : (!String(fd.get('command') || '').trim() ? commandInput : null);
+    if (missing) {
+      status.textContent = transport === 'http' && missing === urlInput
+        ? 'Type the server address first.'
+        : missing === commandInput ? 'Type the command first.' : 'Give the server a name first.';
+      markInvalid(missing);
+      return;
+    }
+    const body = { name: String(fd.get('name')).trim(), transport, env: {} };
+    if (transport === 'http') body.url = String(fd.get('url')).trim();
     else body.command = String(fd.get('command') || '').trim().split(/\s+/).filter(Boolean);
+    if (submitBtn) submitBtn.disabled = true;
     try {
       await mcpJson(apiPost('/mcp-servers', body));
       status.textContent = 'Added — approve it above to connect.';
       custom.reset();
+      // reset() returns transport to stdio; the rows must follow,
+      // or the address field shows for a command server.
+      syncTransportRows();
       refreshMine();
     } catch (err) {
       status.textContent = err?.message || String(err);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 
@@ -1449,6 +1560,8 @@ function skillMetadata(skill) {
 async function loadMyPrompts(container) {
   if (!container) return;
   const state = { q: '', category: '', editing: null };
+  const knownCategories = new Set();
+  let promptsSeq = 0;
   container.innerHTML = `
     <div class="lib-prompt-controls">
       <input type="search" class="provider-key-input" data-prompt-search placeholder="Search my prompts…" aria-label="Search my prompts">
@@ -1457,7 +1570,7 @@ async function loadMyPrompts(container) {
       </select>
       <button type="button" class="btn-secondary btn-sm" data-prompt-new>New prompt</button>
     </div>
-    <form class="hub-form" data-prompt-form hidden>
+    <form class="hub-form" data-prompt-form novalidate hidden>
       <h4 data-prompt-form-title>New prompt</h4>
       <label>Title<input type="text" name="title" required maxlength="200" class="provider-key-input"></label>
       <label>Category<input type="text" name="category" maxlength="64" class="provider-key-input" placeholder="general"></label>
@@ -1474,15 +1587,22 @@ async function loadMyPrompts(container) {
   const categorySel = container.querySelector('[data-prompt-category]');
   const list = container.querySelector('[data-prompt-list]');
   const form = container.querySelector('[data-prompt-form]');
+  const formDirty = () => !form.hidden && [...form.elements]
+    .some((el) => el.value && el.value.trim());
 
   async function refresh() {
+    const seq = ++promptsSeq;
     try {
       const params = new URLSearchParams();
       if (state.q) params.set('q', state.q);
       if (state.category) params.set('category', state.category);
       const query = params.toString();
       const { prompts } = await (await apiGet(`/prompts${query ? `?${query}` : ''}`)).json();
-      const categories = [...new Set(prompts.map((p) => p.category || 'general'))].sort();
+      if (seq !== promptsSeq) return;
+      // Categories accumulate: rebuilding from the filtered list
+      // made every other category vanish once one was picked.
+      for (const p of prompts) knownCategories.add(p.category || 'general');
+      const categories = [...knownCategories].sort();
       const current = state.category;
       categorySel.replaceChildren(
         new Option('All categories', ''),
@@ -1490,7 +1610,9 @@ async function loadMyPrompts(container) {
       );
       categorySel.value = current;
       if (!prompts.length) {
-        list.innerHTML = '<p class="settings-hint">No saved prompts yet — save one from Chat or create one here.</p>';
+        list.innerHTML = (state.q || state.category)
+          ? '<p class="settings-hint">No prompts match that search or category. Clear them to see all your prompts.</p>'
+          : '<p class="settings-hint">No saved prompts yet — save one from Chat or create one here.</p>';
         return;
       }
       list.innerHTML = prompts.map((p) => `
@@ -1512,7 +1634,10 @@ async function loadMyPrompts(container) {
       list.querySelectorAll('.lib-card').forEach((card) => {
         const prompt = prompts.find((x) => x.id === card.dataset.id);
         if (!prompt) return;
-        card.querySelector('[data-prompt-use]')?.addEventListener('click', async () => {
+        card.querySelector('[data-prompt-use]')?.addEventListener('click', async (event) => {
+          const btn = event.currentTarget;
+          if (btn.disabled) return;
+          btn.disabled = true;
           try {
             // P7-11: fill {{variables}} first; cancel = no use counted.
             const values = await fillPromptVariables(prompt.title, prompt.body);
@@ -1525,7 +1650,7 @@ async function loadMyPrompts(container) {
             await chat.startNewChatWithText(used.body);
           } catch (err) {
             showToast({ type: 'error', title: 'Could not open chat', message: err?.message });
-          }
+          } finally { btn.disabled = false; }
         });
         card.querySelector('[data-prompt-copy]')?.addEventListener('click', async () => {
           try {
@@ -1535,7 +1660,12 @@ async function loadMyPrompts(container) {
             showToast({ type: 'error', title: 'Copy failed' });
           }
         });
-        card.querySelector('[data-prompt-edit]')?.addEventListener('click', () => {
+        card.querySelector('[data-prompt-edit]')?.addEventListener('click', async () => {
+          if (formDirty() && state.editing?.id !== prompt.id && !await showConfirmDialog({
+            title: 'Discard the prompt you are writing?',
+            message: 'The unsaved words in the form will be lost.',
+            confirmLabel: 'Discard',
+          })) return;
           state.editing = prompt;
           form.hidden = false;
           form.querySelector('[data-prompt-form-title]').textContent = 'Edit prompt';
@@ -1545,23 +1675,28 @@ async function loadMyPrompts(container) {
           form.elements.body.value = prompt.body;
           form.elements.title.focus();
         });
-        card.querySelector('[data-prompt-del]')?.addEventListener('click', async () => {
+        card.querySelector('[data-prompt-del]')?.addEventListener('click', async (event) => {
+          const btn = event.currentTarget;
+          if (btn.disabled) return;
+          btn.disabled = true;
           const approvedDelete = await showConfirmDialog({
             title: `Delete prompt "${prompt.title}"?`,
             message: 'This prompt will be permanently removed.',
             confirmLabel: 'Delete',
           });
-          if (!approvedDelete) return;
+          if (!approvedDelete) { btn.disabled = false; return; }
           try {
             await apiDelete(`/prompts/${encodeURIComponent(prompt.id)}`);
             showToast({ type: 'success', title: 'Prompt deleted' });
             await refresh();
           } catch (err) {
+            btn.disabled = false;
             showToast({ type: 'error', title: 'Delete failed', message: err?.message });
           }
         });
       });
     } catch (err) {
+      if (seq !== promptsSeq) return;
       // P15-UI8: an error state needs a way forward, not just words.
       list.innerHTML = `<p class="settings-hint" role="alert">Could not load prompts: ${escapeHtml(err?.message || err)}</p>
         <p><button class="btn-secondary btn-sm" type="button" data-prompt-retry>Try again</button></p>`;
@@ -1577,7 +1712,12 @@ async function loadMyPrompts(container) {
     state.category = categorySel.value;
     void refresh();
   });
-  container.querySelector('[data-prompt-new]')?.addEventListener('click', () => {
+  container.querySelector('[data-prompt-new]')?.addEventListener('click', async () => {
+    if (formDirty() && !await showConfirmDialog({
+      title: 'Discard the prompt you are writing?',
+      message: 'The unsaved words in the form will be lost.',
+      confirmLabel: 'Discard',
+    })) return;
     state.editing = null;
     form.hidden = false;
     form.querySelector('[data-prompt-form-title]').textContent = 'New prompt';
@@ -1591,6 +1731,8 @@ async function loadMyPrompts(container) {
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    const submitBtn = form.querySelector('[type="submit"]');
+    if (submitBtn?.disabled) return;
     const fd = new FormData(form);
     const payload = {
       title: (fd.get('title') || '').trim(),
@@ -1604,6 +1746,7 @@ async function loadMyPrompts(container) {
       else markInvalid(form.elements.body);
       return;
     }
+    if (submitBtn) submitBtn.disabled = true;
     try {
       if (state.editing) {
         await apiPut(`/prompts/${encodeURIComponent(state.editing.id)}`, payload);
@@ -1618,6 +1761,8 @@ async function loadMyPrompts(container) {
       await refresh();
     } catch (err) {
       showToast({ type: 'error', title: 'Save failed', message: err?.message });
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
   await refresh();
@@ -1666,17 +1811,22 @@ function renderReference(wrap, state) {
       </article>`).join('');
   };
   let timer = null;
+  let catalogueSeq = 0;
   const load = async () => {
+    const seq = ++catalogueSeq;
     const q = input.value.trim();
     list.innerHTML = '<p class="settings-hint">Loading…</p>';
     try {
       const data = await (await apiFetch(`/knowledge/catalogue?q=${encodeURIComponent(q)}`)).json();
-      if (!wrap.isConnected) return;
+      if (!wrap.isConnected || seq !== catalogueSeq) return;
       items = data.entries || [];
       emptyState = data.empty_state || '';
       draw();
     } catch {
-      if (wrap.isConnected) list.innerHTML = '<p class="settings-hint">Could not load the catalogue.</p>';
+      if (!wrap.isConnected || seq !== catalogueSeq) return;
+      list.innerHTML = `<p class="settings-hint" role="alert">Could not load the catalogue just now.
+        <button type="button" class="btn-secondary btn-sm" data-ref-retry>Try again</button></p>`;
+      list.querySelector('[data-ref-retry]')?.addEventListener('click', load);
     }
   };
   input.addEventListener('input', () => {
@@ -1732,7 +1882,7 @@ function renderToolCatalog(wrap) {
       : '<p class="settings-hint">No tools match.</p>';
   };
   input.addEventListener('input', draw);
-  void (async () => {
+  const loadCatalog = async () => {
     try {
       const data = await (await apiFetch('/library/tool-catalog')).json();
       if (!wrap.isConnected) return;
@@ -1740,8 +1890,14 @@ function renderToolCatalog(wrap) {
       meta.textContent = `${data.tool_count ?? tools.length} tools from the live registry · ${(data.contracts || []).length} agent contracts.`;
       draw();
     } catch {
-      if (wrap.isConnected) meta.textContent = 'Could not load the tool catalog.';
+      if (!wrap.isConnected) return;
+      meta.innerHTML = `Could not load the tool catalog just now.
+        <button type="button" class="btn-secondary btn-sm" data-catalog-retry>Try again</button>`;
+      meta.querySelector('[data-catalog-retry]')?.addEventListener('click', loadCatalog);
     }
+  };
+  void (async () => {
+    await loadCatalog();
     try {
       const fx = await (await apiFetch('/library/practice-fixtures')).json();
       if (!wrap.isConnected) return;
