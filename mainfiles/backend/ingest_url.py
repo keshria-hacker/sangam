@@ -42,7 +42,7 @@ import re
 import socket
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from urllib.parse import urlparse, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunsplit
 
 import httpx
 
@@ -449,6 +449,18 @@ def html_to_text(body: str) -> str:
     return _WS_RE.sub(" ", text).strip()
 
 
+def _idna_host(host: str) -> str:
+    """Punycode form of a Unicode host (münchen.de ==
+    xn--mnchen-3ya.de for dedupe); ASCII hosts pass through."""
+    host = host.rstrip(".")
+    if host.isascii():
+        return host
+    try:
+        return host.encode("idna").decode("ascii")
+    except (UnicodeError, ValueError):
+        return host
+
+
 def slug_from_url(url: str) -> str:
     """A readable filename for an ingested page, e.g. example.com-docs-guide.
 
@@ -459,39 +471,99 @@ def slug_from_url(url: str) -> str:
     enough to be truncated. Those get a short hash of the
     normalised URL appended; plain short URLs keep the historical
     readable slug byte-for-byte.
+
+    P26-EXTRACT-RAG: a tracking-only query no longer hashes (the
+    same page shared from a newsletter dedupes with the plain
+    URL), and a non-Latin path no longer slugs to the bare host —
+    हिंदी and मराठी pages collided into one dedupe key, so the
+    second import silently returned the first page.
     """
     parsed = urlparse(url)
-    host = parsed.hostname or "page"
-    path = re.sub(r"[^a-zA-Z0-9]+", "-", (parsed.path or "").strip("/")).strip("-")
+    host = _idna_host((parsed.hostname or "page").lower())
+    raw_path = parsed.path or ""
+    path = re.sub(r"[^a-zA-Z0-9]+", "-", raw_path.strip("/")).strip("-")
     name = f"{host}-{path}" if path else host
-    if parsed.query or len(name) > 80:
+    lossy = (not raw_path.isascii()) or "_" in raw_path or "+" in raw_path
+    if "?" in normalize_url(url) or len(name) > 80 or lossy:
         digest = hashlib.sha256(
             normalize_url(url).encode("utf-8")).hexdigest()[:8]
         name = f"{name[:71]}-{digest}"
     return (name[:80] or "page") + ".txt"
 
 
+# Query parameters that identify the click, not the page
+# (P26-EXTRACT-RAG). Deliberately not "ref"/"source"/"page"/"id":
+# those change the content on real sites.
+_TRACKING_PARAMS = frozenset({
+    "fbclid", "gclid", "dclid", "gclsrc", "msclkid", "yclid",
+    "twclid", "li_fat_id", "igshid", "mc_cid", "mc_eid", "_ga",
+    "_gl", "vero_id", "wickedid", "hsa_acc", "hsa_cam",
+    "hsa_grp", "hsa_ad", "hsa_src", "hsa_tgt", "hsa_kw",
+    "hsa_mt", "hsa_net", "hsa_ver", "__hstc", "__hssc", "__hsfp",
+    "hsctatracking", "mkt_tok", "rb_clickid", "s_cid",
+})
+_UNRESERVED = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+_PERCENT_RE = re.compile(r"%([0-9A-Fa-f]{2})")
+
+
+def _canonical_path(path: str) -> str:
+    """Percent-normalise (decode unreserved, uppercase the rest —
+    %2F stays encoded, it is data not a separator) and remove dot
+    segments, per RFC 3986 §6.2.2."""
+    def _percent(match: re.Match) -> str:
+        char = chr(int(match.group(1), 16))
+        return char if char in _UNRESERVED else "%" + match.group(1).upper()
+
+    path = _PERCENT_RE.sub(_percent, path or "/")
+    segments: list[str] = []
+    for segment in path.split("/"):
+        if segment == ".":
+            continue
+        if segment == "..":
+            if segments:
+                segments.pop()
+            continue
+        segments.append(segment)
+    out = "/".join(segments)
+    if not out.startswith("/"):
+        out = "/" + out
+    if len(out) > 1:
+        out = out.rstrip("/") or "/"
+    return out
+
+
 def normalize_url(url: str) -> str:
-    """Canonical form for dedupe: lowercase scheme/host, fragment
-    stripped, default ports dropped, trailing slash removed except
-    for the bare root path. Query strings are kept (they change the
-    page); a URL that fails to parse is returned stripped."""
+    """Canonical form for dedupe: lowercase scheme/host (IDN in
+    punycode, trailing dot dropped), fragment stripped, default
+    ports dropped, dot segments and percent-encoding normalised,
+    tracking parameters removed and the remaining query sorted
+    (P26-EXTRACT-RAG — the same page shared with utm/fbclid tags
+    or a reordered query is one document, not three). Real query
+    parameters are kept: they change the page. A URL that fails
+    to parse is returned stripped. Dedupe only — fetching always
+    uses the URL as given, SSRF/robots checks untouched."""
     try:
         parsed = urlparse((url or "").strip())
         scheme = (parsed.scheme or "https").lower()
-        host = (parsed.hostname or "").lower()
+        host = _idna_host((parsed.hostname or "").lower())
         if not host:
             return (url or "").strip()
         port = parsed.port
         if (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
             port = None
-        netloc = f"{host}:{port}" if port else host
-        path = parsed.path or ""
-        if len(path) > 1 and path.endswith("/"):
-            path = path.rstrip("/")
-        out = f"{scheme}://{netloc}{path}"
-        if parsed.query:
-            out += f"?{parsed.query}"
+        shown_host = f"[{host}]" if ":" in host else host
+        netloc = f"{shown_host}:{port}" if port else shown_host
+        out = f"{scheme}://{netloc}{_canonical_path(parsed.path)}"
+        pairs = [
+            (key, value)
+            for key, value in parse_qsl(parsed.query,
+                                        keep_blank_values=True)
+            if not key.lower().startswith("utm_")
+            and key.lower() not in _TRACKING_PARAMS
+        ]
+        if pairs:
+            out += "?" + urlencode(sorted(pairs), quote_via=quote)
         return out
     except (ValueError, TypeError):
         return (url or "").strip()

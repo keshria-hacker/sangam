@@ -41,6 +41,7 @@ stated in ``warnings``, never silently dropped.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import json
@@ -736,6 +737,11 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
             tex = next(("".join(_walk_text(n)).strip() for n in _walk(child)
                         if n.tag == "annotation" and "tex" in (
                             n.attrs.get("encoding") or "")), "")
+            if not tex:
+                # P26: alttext-only MathML (no TeX annotation) —
+                # the alttext is the published formula; without it
+                # extraction kept only the first symbol ("E").
+                tex = (child.attrs.get("alttext") or "").strip()
             parts.append(f"${tex}$" if tex else inner)
         elif tag in ("video", "audio"):
             media = _media_url(child)
@@ -745,6 +751,11 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
         elif tag == "a":
             href = (child.attrs.get("href") or "").strip()
             label = " ".join(inner.split())
+            if not label:
+                # P26: an icon/empty link whose only name is its
+                # aria-label lost both label and href.
+                label = " ".join(
+                    (child.attrs.get("aria-label") or "").split())
             if href and not href.startswith(("#", "javascript:")) \
                     and label and len(label) <= 200:
                 parts.append(f"[{label}]({urljoin(base_url, href)})")
@@ -1243,6 +1254,8 @@ _JS_PHRASES = (
 )
 def _ld_plain(value) -> str:
     """Plain text of a JSON-LD value (string / {text|name} / list)."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
     if isinstance(value, str):
         text = _strip_html_fragment(value) if "<" in value else value
         return " ".join(text.split())
@@ -1256,13 +1269,113 @@ def _ld_plain(value) -> str:
     return ""
 
 
+def _ld_duration(value) -> str:
+    """ISO-8601 duration as plain words (PT12M30S -> "12 min 30 s",
+    P1DT2H -> "1 day 2 h"); anything unparseable renders as
+    published, never guessed."""
+    text = _ld_plain(value)
+    match = re.fullmatch(
+        r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?",
+        text)
+    if not match or not any(match.groups()):
+        return text
+    days, hours, minutes, seconds = match.groups()
+    parts = []
+    if days:
+        parts.append(f"{days} day" + ("s" if days != "1" else ""))
+    if hours:
+        parts.append(f"{hours} h")
+    if minutes:
+        parts.append(f"{minutes} min")
+    if seconds:
+        parts.append(f"{seconds.removesuffix('.0')} s")
+    return " ".join(parts)
+
+
+def _ld_address(value) -> str:
+    """PostalAddress dict (or nested {address: {...}}) as one line."""
+    if isinstance(value, dict) and isinstance(value.get("address"), dict):
+        value = value["address"]
+    if isinstance(value, dict):
+        return ", ".join(
+            _ld_plain(value.get(key)) for key in (
+                "streetAddress", "addressLocality", "addressRegion",
+                "postalCode", "addressCountry")
+            if _ld_plain(value.get(key)))
+    return _ld_plain(value)
+
+
+def _offer_facts(offers) -> list[str]:
+    """Price/availability facts from an Offer or AggregateOffer.
+
+    P26-EXTRACT-RAG: an AggregateOffer's low price was rendered as
+    "the" price — a 499–899 range read as 499. A published range
+    renders as a range; several same-currency offers render their
+    min–max. Prices stay exactly as published."""
+    facts: list[str] = []
+    if isinstance(offers, list):
+        dicts = [o for o in offers if isinstance(o, dict)]
+        prices = []
+        currencies = set()
+        for offer in dicts:
+            raw = offer.get("price")
+            with contextlib.suppress(TypeError, ValueError):
+                prices.append((float(str(raw).replace(",", "")), raw))
+            currency = _ld_plain(offer.get("priceCurrency"))
+            if currency:
+                currencies.add(currency)
+        if len(prices) > 1 and len(currencies) <= 1:
+            low = min(prices)[1]
+            high = max(prices)[1]
+            currency = next(iter(currencies), "")
+            facts.append(
+                f"Price: {low}–{high}"
+                + (f" {currency}" if currency else ""))
+            return facts
+        offers = dicts[0] if dicts else {}
+    if isinstance(offers, dict):
+        currency = _ld_plain(offers.get("priceCurrency"))
+        suffix = f" {currency}" if currency else ""
+        low, high = offers.get("lowPrice"), offers.get("highPrice")
+        price = offers.get("price")
+        if low is not None and high is not None \
+                and str(low).strip() and str(high).strip() \
+                and str(low) != str(high):
+            facts.append(f"Price: {low}–{high}{suffix}")
+        elif price is not None and str(price).strip():
+            facts.append(f"Price: {price}{suffix}")
+        elif low is not None and str(low).strip():
+            facts.append(f"Price: from {low}{suffix}")
+        availability = _ld_plain(offers.get("availability"))
+        if availability:
+            facts.append(
+                "Availability: " + availability.rsplit("/", 1)[-1])
+    return facts
+
+
+# LocalBusiness subtypes that publish the same name/address/phone
+# shape (P26-EXTRACT-RAG).
+_LOCAL_BUSINESS_KINDS = frozenset({
+    "LocalBusiness", "Restaurant", "Store", "Hotel", "Bakery",
+    "BarOrPub", "CafeOrCoffeeShop", "FastFoodRestaurant",
+    "GroceryStore", "Pharmacy", "Dentist", "Hospital",
+    "MedicalClinic", "AutoRepair", "BeautySalon", "BookStore",
+    "ClothingStore", "ElectronicsStore", "Florist", "HairSalon",
+    "HealthClub", "HomeAndConstructionBusiness", "LegalService",
+    "LodgingBusiness", "MovieTheater", "RealEstateAgent",
+    "ShoppingCenter", "SportsActivityLocation", "TravelAgency",
+})
+
+
 def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
         items: list) -> str:
     """Markdown from structured data a page publishes about itself
     (P24-EXTRACT-RAG): FAQ questions/answers, recipe ingredients
     and instructions, HowTo steps. P25-EXTRACT-RAG adds Product,
-    Event and JobPosting — the other common shell-page types that
-    publish their content as JSON-LD (the recorded P24 leftover).
+    Event and JobPosting. P26-EXTRACT-RAG adds Course, Book,
+    VideoObject, Review, LocalBusiness (and subtypes) and
+    SoftwareApplication shells, FAQ suggested answers, honest
+    aggregate-offer price ranges and recipe times/yield.
     Only fields actually present — nothing is composed or guessed,
     and a price/date is rendered exactly as published. Used when
     the visible page is a shell/preview but the page itself
@@ -1282,8 +1395,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
             for entity in entities or []:
                 if not isinstance(entity, dict):
                     continue
-                question = _ld_plain(entity.get("name"))
-                answer = _ld_plain(entity.get("acceptedAnswer"))
+                question = _ld_plain(entity.get("name")) \
+                    or _ld_plain(entity.get("text"))
+                # P26: a suggested answer is still the page's own
+                # published answer when no accepted one exists.
+                answer = _ld_plain(entity.get("acceptedAnswer")) \
+                    or _ld_plain(entity.get("suggestedAnswer"))
                 if question and answer:
                     sections.append(f"## {question}\n\n{answer}")
         elif kind in ("Recipe", "HowTo"):
@@ -1303,11 +1420,30 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 else:
                     steps.append(_ld_plain(step))
             steps = [step for step in steps if step]
+            # P26: published times/yield/calories are part of the
+            # recipe a shell page exists to show.
+            facts = []
+            for label, key in (("Prep time", "prepTime"),
+                               ("Cook time", "cookTime"),
+                               ("Total time", "totalTime")):
+                duration = _ld_duration(item.get(key))
+                if duration:
+                    facts.append(f"{label}: {duration}")
+            servings = _ld_plain(item.get("recipeYield"))
+            if servings:
+                facts.append(f"Yield: {servings}")
+            nutrition = item.get("nutrition")
+            if isinstance(nutrition, dict):
+                calories = _ld_plain(nutrition.get("calories"))
+                if calories:
+                    facts.append(f"Calories: {calories}")
             parts = []
             if name:
                 parts.append(f"# {name}")
             if description:
                 parts.append(description)
+            if facts:
+                parts.append("\n".join(f"- {fact}" for fact in facts))
             if ingredients:
                 parts.append("## Ingredients\n\n" + "\n".join(
                     f"- {_ld_plain(i)}" for i in ingredients
@@ -1315,9 +1451,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
             if steps:
                 parts.append("## Instructions\n\n" + "\n".join(
                     f"{i}. {step}" for i, step in enumerate(steps, 1)))
-            if len(parts) > 1:
+            if len(parts) > 1 and (description or ingredients or steps):
                 sections.append("\n\n".join(parts))
-        elif kind in ("Product", "Event", "JobPosting"):
+        elif kind in ("Product", "Event", "JobPosting", "Course",
+                      "Book", "VideoObject", "Review",
+                      "SoftwareApplication", "MobileApplication",
+                      "WebApplication") \
+                or kind in _LOCAL_BUSINESS_KINDS:
             name = _ld_plain(item.get("name") or item.get("title"))
             description = _ld_plain(item.get("description"))
             facts: list[str] = []
@@ -1325,45 +1465,22 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 brand = _ld_plain(item.get("brand"))
                 if brand:
                     facts.append(f"Brand: {brand}")
-                offers = item.get("offers")
-                if isinstance(offers, list):
-                    offers = offers[0] if offers else {}
-                if isinstance(offers, dict):
-                    price = offers.get("price")
-                    if price is None:
-                        price = offers.get("lowPrice")
-                    currency = _ld_plain(offers.get("priceCurrency"))
-                    if price is not None and str(price).strip():
-                        facts.append(
-                            f"Price: {price}"
-                            + (f" {currency}" if currency else ""))
-                    availability = _ld_plain(offers.get("availability"))
-                    if availability:
-                        facts.append(
-                            "Availability: "
-                            + availability.rsplit("/", 1)[-1])
+                facts.extend(_offer_facts(item.get("offers")))
             elif kind == "Event":
                 for label, key in (("Starts", "startDate"),
                                    ("Ends", "endDate")):
                     when = _ld_plain(item.get(key))
                     if when:
                         facts.append(f"{label}: {when}")
-                place = _ld_plain(item.get("location"))
+                place = _ld_address(item.get("location")) \
+                    or _ld_plain(item.get("location"))
                 if place:
                     facts.append(f"Location: {place}")
-            else:  # JobPosting
+            elif kind == "JobPosting":
                 org = _ld_plain(item.get("hiringOrganization"))
                 if org:
                     facts.append(f"Organisation: {org}")
-                place = _ld_plain(item.get("jobLocation"))
-                if not place and isinstance(item.get("jobLocation"), dict):
-                    address = item["jobLocation"].get("address")
-                    if isinstance(address, dict):
-                        place = ", ".join(
-                            _ld_plain(address.get(key)) for key in
-                            ("addressLocality", "addressRegion",
-                             "addressCountry")
-                            if _ld_plain(address.get(key)))
+                place = _ld_address(item.get("jobLocation"))
                 if place:
                     facts.append(f"Location: {place}")
                 for label, key in (("Employment type", "employmentType"),
@@ -1372,6 +1489,81 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+            elif kind == "Course":
+                provider = _ld_plain(item.get("provider"))
+                if provider:
+                    facts.append(f"Provider: {provider}")
+                instances = item.get("hasCourseInstance")
+                if isinstance(instances, dict):
+                    instances = [instances]
+                for instance in instances or []:
+                    if not isinstance(instance, dict):
+                        continue
+                    for label, key in (("Mode", "courseMode"),
+                                       ("Starts", "startDate"),
+                                       ("Ends", "endDate")):
+                        value = _ld_plain(instance.get(key))
+                        if value:
+                            facts.append(f"{label}: {value}")
+                    break
+                facts.extend(_offer_facts(item.get("offers")))
+            elif kind == "Book":
+                for label, key in (("Author", "author"),
+                                   ("Publisher", "publisher"),
+                                   ("Published", "datePublished"),
+                                   ("ISBN", "isbn"),
+                                   ("Pages", "numberOfPages")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+            elif kind == "VideoObject":
+                duration = _ld_duration(item.get("duration"))
+                if duration:
+                    facts.append(f"Duration: {duration}")
+                for label, key in (("Uploaded", "uploadDate"),
+                                   ("Watch", "contentUrl"),
+                                   ("Watch", "embedUrl")):
+                    value = _ld_plain(item.get(key))
+                    if value and not any(
+                            f.startswith(f"{label}:") for f in facts):
+                        facts.append(f"{label}: {value}")
+            elif kind == "Review":
+                # The reviewed thing is the heading; the review
+                # body is the content (name alone never counts).
+                name = name or _ld_plain(item.get("itemReviewed"))
+                description = _ld_plain(item.get("reviewBody")) \
+                    or description
+                rating = item.get("reviewRating")
+                if isinstance(rating, dict):
+                    value = _ld_plain(rating.get("ratingValue"))
+                    best = _ld_plain(rating.get("bestRating"))
+                    if value:
+                        facts.append(
+                            f"Rating: {value}"
+                            + (f" / {best}" if best else ""))
+                author = _ld_plain(item.get("author"))
+                if author:
+                    facts.append(f"Reviewer: {author}")
+            elif kind in _LOCAL_BUSINESS_KINDS:
+                place = _ld_address(item.get("address"))
+                if place:
+                    facts.append(f"Address: {place}")
+                for label, key in (("Phone", "telephone"),
+                                   ("Hours", "openingHours"),
+                                   ("Price range", "priceRange"),
+                                   ("Cuisine", "servesCuisine")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+            else:  # SoftwareApplication and kin
+                for label, key in (
+                        ("Category", "applicationCategory"),
+                        ("Operating system", "operatingSystem"),
+                        ("Version", "softwareVersion")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+                facts.extend(_offer_facts(item.get("offers")))
             parts = []
             if name:
                 parts.append(f"# {name}")
@@ -1598,7 +1790,10 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                     totals["links"] += 1
                     if len(links) < MAX_LINKS:
                         links.append({
-                            "text": _text_of(node), "url": absolute,
+                            "text": _text_of(node) or " ".join(
+                                (node.attrs.get("aria-label")
+                                 or "").split()),
+                            "url": absolute,
                             "kind": _link_kind(href, absolute, base_url),
                             "rel": (node.attrs.get("rel") or "").split(),
                             "title": (node.attrs.get("title") or "").strip()})
