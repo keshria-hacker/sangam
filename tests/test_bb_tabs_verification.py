@@ -52,3 +52,15 @@ def test_automation_trigger_error_matches_the_validator():
     assert "daily/weekdays/weekends (optionally @HH:MM UTC)" in err
     err2 = validate_automation(["weekly"], "backup")
     assert err2 is not None and "hourly/weekly, daily/weekdays/weekends" in err2
+
+
+def test_tab_strip_stays_slim_with_destination_tabs_open():
+    # BB-TABS D4: strip measured 43px with Chat alone, 46px after any
+    # destination tab opened — the 28px comfort-floor close button plus
+    # space-3 vertical tab padding made destination tabs 41px tall.
+    css = (ROOT / "mainfiles" / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
+    tab_rule = css[css.index(".tab{"):css.index(".tab span{")]
+    assert "padding:var(--space-1) var(--space-6)" in tab_rule
+    assert "min-height:32px" in tab_rule
+    # The comfort floor itself stays: close button 28px, hit overlay kept.
+    assert ".tab .tab-close{width:28px; height:28px;}" in css

@@ -1091,7 +1091,11 @@ button[data-notifications-bell]{position:relative;}
 }
 .tab{
   display:flex; align-items:center; gap:var(--space-4); max-width:180px; min-height:32px;
-  padding:var(--space-3) var(--space-6); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
+  /* BB-TABS: vertical padding is space-1, not space-3 — the comfort
+     floor made .tab-close 28px, so space-3 padding grew every
+     destination tab to 41px and the strip from 43px to 46px the
+     moment one opened (Phase 23 slim strip). 28 + 2 + 2 = 32. */
+  padding:var(--space-1) var(--space-6); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
   background:transparent; border:none; border-radius:var(--radius-sm) var(--radius-sm) 0 0;
   cursor:pointer; white-space:nowrap; position:relative;
   border:1px solid transparent; border-bottom:none;
