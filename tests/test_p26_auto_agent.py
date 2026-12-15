@@ -228,7 +228,7 @@ def test_file_list_truncated_flag_and_deterministic_limit(
 
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
     for i in range(5):
-        (tmp_path / f"f{i}.txt").write_text("x")
+        (tmp_path / f"f{i}.txt").write_text("x", encoding="utf-8")
     node = {"id": "f", "type": "file_list",
             "config": {"path": ".", "limit": 2}}
     out = _run(workflows._run_node(node, {}, {}))
@@ -333,7 +333,7 @@ def test_file_check_backslash_path(tmp_path, monkeypatch):
 
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
     (tmp_path / "sub").mkdir()
-    (tmp_path / "sub" / "note.txt").write_text("hello check")
+    (tmp_path / "sub" / "note.txt").write_text("hello check", encoding="utf-8")
     auto = SimpleNamespace(user_id="u", config_json="{}")
     value = _run(_check_value(
         auto, None, {"kind": "file", "path": "sub\\note.txt"}))

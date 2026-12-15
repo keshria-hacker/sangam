@@ -57,7 +57,7 @@ def _first_load_graph() -> set[Path]:
 
 def test_first_load_headroom_reclaimed():
     graph = _first_load_graph()
-    names = {str(p.relative_to(FRONTEND)) for p in graph}
+    names = {p.relative_to(FRONTEND).as_posix() for p in graph}
     # Interaction-only modules are out of the static graph...
     assert "js/features/inspector/inspector.js" not in names
     assert "js/features/sidebar/chat_sharing.js" not in names
