@@ -459,39 +459,53 @@ render_motion_scene_tool = ToolDefinition(
 # Register all built-in tools
 # -----------------------------------------------------------------------------
 def register_builtin_tools() -> None:
-    """Register all built-in tools with the global registry."""
-    registry.register(web_search_tool)
-    registry.register(arithmetic_tool)
-    registry.register(bar_chart_tool)
-    registry.register(line_chart_tool)
-    registry.register(read_file_tool)
-    registry.register(list_files_tool)
-    registry.register(execute_code_tool)
-    registry.register(generate_image_tool)
-    registry.register(render_motion_scene_tool)
-    registry.register(write_file_tool)
-    registry.register(edit_file_tool)
-    registry.register(run_bash_tool)
-    registry.register(code_map_tool)
-    registry.register(calendar_list_events_tool)
-    registry.register(calendar_create_event_tool)
-    registry.register(calendar_update_event_tool)
-    registry.register(calendar_delete_event_tool)
-    registry.register(email_list_messages_tool)
-    registry.register(email_read_message_tool)
-    registry.register(email_create_draft_tool)
-    registry.register(programmatic_tools_tool)
-    registry.register(git_status_tool)
-    registry.register(git_diff_tool)
-    registry.register(git_log_tool)
-    registry.register(git_commit_tool)
-    registry.register(ask_user_tool)
-    registry.register(wait_timer_tool)
-    registry.register(diary_write_tool)
-    # P9-AGENT-LIVE: every Sangam feature area, live via tools.
-    for _feature_tool in FEATURE_TOOLS:
-        registry.register(_feature_tool)
+    """Register every built-in tool exactly once.
 
+    This module auto-registers on import (bottom of file) and
+    ``initialize_extensions`` calls this again at startup; registering
+    unconditionally flooded startup with "already registered,
+    overwriting" warnings and made a healthy start look broken
+    (2026-12-15 laptop photo). Only missing tools are registered, so
+    a repeat call is a no-op, a cleared/unregistered registry is
+    restored, and a tool the user disabled stays disabled.
+    """
+    builtin_tools = (
+        web_search_tool,
+        arithmetic_tool,
+        bar_chart_tool,
+        line_chart_tool,
+        read_file_tool,
+        list_files_tool,
+        execute_code_tool,
+        generate_image_tool,
+        render_motion_scene_tool,
+        write_file_tool,
+        edit_file_tool,
+        run_bash_tool,
+        code_map_tool,
+        calendar_list_events_tool,
+        calendar_create_event_tool,
+        calendar_update_event_tool,
+        calendar_delete_event_tool,
+        email_list_messages_tool,
+        email_read_message_tool,
+        email_create_draft_tool,
+        programmatic_tools_tool,
+        git_status_tool,
+        git_diff_tool,
+        git_log_tool,
+        git_commit_tool,
+        ask_user_tool,
+        wait_timer_tool,
+        diary_write_tool,
+        # P9-AGENT-LIVE: every Sangam feature area, live via tools.
+        *FEATURE_TOOLS,
+    )
+    present = set(registry.list_all())
+    for tool in builtin_tools:
+        if tool.name not in present:
+            registry.register(tool)
+            present.add(tool.name)
 
 
 

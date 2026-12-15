@@ -17,19 +17,38 @@ class ToolRegistry:
         self._enabled: set[str] = set()
     
     def register(self, definition: ToolDefinition) -> None:
-        """Register a tool definition."""
-        if definition.name in self._tools:
-            logger.warning(f"Tool '{definition.name}' already registered, overwriting")
+        """Register a tool definition, exactly once per definition.
+
+        Re-registering the *same* definition object (builtin tools
+        auto-register on import and again from
+        ``initialize_extensions``) is a no-op — it must neither warn
+        nor silently re-enable a tool the user disabled. Registering
+        a *different* definition under an existing name is a real
+        conflict: it overwrites, with a plain warning. Dynamic
+        sources (MCP, connectors, OpenAPI imports) unregister first,
+        so they never trip either path.
+        """
+        existing = self._tools.get(definition.name)
+        if existing is definition:
+            logger.debug("Keeping existing tool: %s", definition.name)
+            return
+        if existing is not None:
+            logger.warning(
+                "Tool '%s' was replaced by a different definition with "
+                "the same name", definition.name)
         self._tools[definition.name] = definition
         self._enabled.add(definition.name)
-        logger.info(f"Registered tool: {definition.name}")
+        # DEBUG, not INFO: 65 of these flooded the startup window and
+        # made a healthy start look broken (2026-12-15 laptop photo).
+        # The startup summary counts carry the signal.
+        logger.debug("Registered tool: %s", definition.name)
     
     def unregister(self, name: str) -> bool:
         """Unregister a tool."""
         if name in self._tools:
             del self._tools[name]
             self._enabled.discard(name)
-            logger.info(f"Unregistered tool: {name}")
+            logger.debug("Unregistered tool: %s", name)
             return True
         return False
     

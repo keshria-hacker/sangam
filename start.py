@@ -229,7 +229,12 @@ def backend_env(lan: bool = False, tls: bool = False) -> dict:
     current = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = extra + (os.pathsep + current if current else "")
     env["SANGAM_BOUND_HOST"] = "0.0.0.0" if lan else "127.0.0.1"
+    env["SANGAM_BOUND_PORT"] = str(BACKEND_PORT)
     env["SANGAM_TLS"] = "1" if tls else "0"
+    # The address the user actually opens (the frontend this launcher
+    # serves and auto-opens) — the backend's startup banner prints
+    # exactly this, so there is one clear address, not two ports.
+    env["SANGAM_OPEN_URL"] = f"http://127.0.0.1:{FRONTEND_PORT}"
     return env
 
 
@@ -246,9 +251,9 @@ def main() -> None:
     tls = tls_requested(lan=lan)
     backend_cmd, frontend_cmd = build_commands(python_exe, lan=lan, tls=tls)
 
-    print("=== sangam — starting ===")
-    print(f"-> Backend: http://127.0.0.1:{BACKEND_PORT}/docs")
-    print(f"-> Frontend: http://127.0.0.1:{FRONTEND_PORT}")
+    print("Starting Sangam...")
+    print("Your browser will open by itself when Sangam is ready. "
+          "Keep this window open while you use Sangam.")
     if lan:
         scheme = "https" if tls else "http"
         print(f"-> LAN mode: backend bound to 0.0.0.0:{BACKEND_PORT} ({scheme}). "

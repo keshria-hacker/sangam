@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import Depends, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, func, literal, or_, select, desc, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -347,10 +347,14 @@ async def create_chart_artifact_from_data(payload: ArtifactFromDataIn,
 
 
 class RegenerateIn(BaseModel):
+    # Alias keeps the API field ``schema``; the attribute name must
+    # not shadow ``BaseModel.schema`` (startup UserWarning).
+    model_config = ConfigDict(populate_by_name=True)
+
     expected_version: int | None = Field(default=None, ge=1)
     source_text: str | None = Field(default=None, max_length=500_000)
     rows: list[ChartRowIn] | None = None
-    schema: dict | None = None
+    json_schema: dict | None = Field(default=None, alias="schema")
 
 
 @router.post("/artifacts/{artifact_id}/regenerate", status_code=201)
@@ -378,7 +382,7 @@ async def regenerate_artifact(artifact_id: str, payload: RegenerateIn,
             art.type, latest.content if latest else "",
             source_text=payload.source_text,
             rows=[row.model_dump() for row in payload.rows] if payload.rows is not None else None,
-            schema=payload.schema)
+            schema=payload.json_schema)
     except DocumentCapabilityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     now = _dt.now(UTC)
