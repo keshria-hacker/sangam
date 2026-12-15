@@ -583,6 +583,40 @@ def scan_look_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
         "local scan look (black on white for notes and receipts)"
 
 
+def passport_size_local(
+        image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Passport-size photo, locally (P28-CREATIVE-EVERYDAY).
+
+    Centre-crops to 35x45 mm shape and sizes it 413x531 pixels
+    (300 dpi, the usual print size) for forms and print shops.
+    Size only: the background is unchanged and no face is
+    detected — the crop is the middle of the photo, so the
+    method says to check the face sits in the middle, and
+    offices set their own rules. Transparency flattens on
+    white like sepia. A small photo is enlarged and the method
+    says it may look soft.
+    """
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_rgb(image_bytes)
+    target_w, target_h = 413, 531
+    crop_w = min(img.width, img.height * target_w // target_h)
+    crop_h = crop_w * target_h // target_w
+    if crop_h > img.height:
+        crop_h = img.height
+        crop_w = crop_h * target_w // target_h
+    left = (img.width - crop_w) // 2
+    top = (img.height - crop_h) // 2
+    out = img.crop((left, top, left + crop_w, top + crop_h)) \
+        .resize((target_w, target_h), Image.LANCZOS)
+    soft = ("; the photo was small, so it was enlarged and "
+            "may look soft" if crop_w < target_w else "")
+    return _encode_png(out), (
+        "local passport size 35x45 mm at 300 dpi (413x531, "
+        "centre crop — check the face is in the middle; "
+        f"background unchanged{soft})")
+
+
 def trim_edges_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     """Trim plain margins off a picture locally (P25).
 
@@ -857,6 +891,9 @@ _TRIM_RE = _re.compile(
 _SCAN_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+)?(?:look\s+)?(?:like\s+)?(?:a\s+)?)?"
     r"(?:document\s+)?scan(?:ned)?(?:\s+(?:look|effect))?\s*$")
+# P28-CREATIVE-EVERYDAY: passport-size photo (size only).
+_PASSPORT_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?passport(?:\s+photo)?\s+size\s*$")
 # P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
 _WARM_COOL_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+|the\s+(?:photo|picture|image)\s+)?)?"
@@ -982,6 +1019,8 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "trim_edges", {}
     if _SCAN_RE.match(text):
         return "scan_look", {}
+    if _PASSPORT_RE.match(text):
+        return "passport_size", {}
     match = _WARM_COOL_RE.match(text)
     if match:
         return "warm_cool", {
@@ -1018,6 +1057,8 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "pencil sketch, posterize [4|8|16 levels], "
         "fix dull photo, trim plain edges, warmer, cooler, "
         "scan look (black on white for notes), "
+        "passport size (35x45 mm, centre crop, background "
+        "unchanged), "
         'add text "your words" (watermark).')
 
 
@@ -1042,6 +1083,7 @@ _LOCAL_EDIT_OPS = {
     "trim_edges": trim_edges_local,
     "warm_cool": warm_cool_local,
     "scan_look": scan_look_local,
+    "passport_size": passport_size_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,

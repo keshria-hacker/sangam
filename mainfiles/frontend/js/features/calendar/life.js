@@ -447,6 +447,12 @@ export function renderEverydaySection(container) {
           <option value="fuel">Fuel &amp; mileage (450 km in 15 litres)</option>
           <option value="electricity">Electricity (250 units at ₹7.50)</option>
           <option value="marks">Marks &amp; attendance (450/500)</option>
+          <option value="recipe">Recipe scaling (serves 4 to 6)</option>
+          <option value="home">Paint &amp; tiles (room 12 ft x 10 ft)</option>
+          <option value="travel">Travel speed &amp; time (120 km in 2 hours)</option>
+          <option value="pay">Pay (₹6,00,000 a year)</option>
+          <option value="tip">Tip &amp; split (₹1,250 bill, 10% tip, split 4)</option>
+          <option value="subtitle_convert">Convert subtitles (.srt to .vtt)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
@@ -470,6 +476,7 @@ export function renderEverydaySection(container) {
           <option value="phones">Phone numbers only</option>
           <option value="i">Pattern: ignore capital/lower case</option>
           <option value="vtt">Subtitles: WebVTT (.vtt) instead</option>
+          <option value="srt">Subtitles: .srt instead</option>
         </select>
         <button type="submit" class="btn-secondary btn-sm">Tidy text</button>
         <span data-ev-text-out role="status"></span>
