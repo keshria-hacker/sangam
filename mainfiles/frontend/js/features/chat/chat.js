@@ -1059,35 +1059,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
-  // REF-3 (D-REF-19a): when no model is available at all, the composer
-  // is disabled in place with its own explanation — send is not the
-  // moment of discovery. "No model" means the catalogue has settled
-  // and lists zero models; a model merely unselected (or still loading)
-  // does not disable typing, so a draft can still be written.
-  const NO_MODEL_MESSAGE = 'Chat can\'t answer yet — connect a provider or start Ollama';
-
-  function updateComposerNoModelState() {
-    const input = elements.messageInput;
-    if (!input) return;
-    const noModel = getModelCatalogState() !== 'loading' && getModels().length === 0;
-    if (noModel) {
-      if (input.dataset.origPlaceholder === undefined) input.dataset.origPlaceholder = input.placeholder;
-      input.disabled = true;
-      input.placeholder = NO_MODEL_MESSAGE;
-      input.setAttribute('aria-disabled', 'true');
-    } else if (input.dataset.origPlaceholder !== undefined) {
-      input.disabled = false;
-      input.placeholder = input.dataset.origPlaceholder;
-      delete input.dataset.origPlaceholder;
-      input.removeAttribute('aria-disabled');
-    }
-  }
-
+  // Q1-CALM: no model connected is ONE calm message (the setup panel,
+  // its banner, or — once setup is dismissed — the welcome card), not
+  // the same refusal repeated in the banner, hero card, model chip,
+  // placeholder, offline line and a toast. The composer stays fully
+  // usable: a beginner can type and their draft is saved before any
+  // provider exists (the long refusal placeholder also wrapped and
+  // grew the composer past its 131px desktop height). Send stays
+  // clickable and explains plainly, keeping the draft (handleSend).
   function updateSendAvailability() {
     if (!elements.sendBtn) return;
-    elements.sendBtn.disabled = getChatHistoryLoad().status !== 'ready' || needsLatestHistory()
-      || !getWorkspaceModel();
-    updateComposerNoModelState();
+    elements.sendBtn.disabled = getChatHistoryLoad().status !== 'ready' || needsLatestHistory();
   }
 
   /**
@@ -1359,7 +1341,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     try {
       const configured = await (await apiFetch('/settings/providers')).json();
       if (seq !== offlineBoundarySeq || !line.isConnected) return;
-      const text = offlineBoundaryText(
+      // Q1-CALM: with zero models the setup/welcome message already
+      // says it once — this line would repeat it inside the composer
+      // and grow it past 131px. It still speaks when models exist
+      // but a configured provider is unreachable (different news).
+      const text = getModels().length === 0 ? null : offlineBoundaryText(
         Array.isArray(configured) ? configured : [], reachable, getModels());
       line.textContent = text || '';
       line.hidden = !text;
@@ -2643,9 +2629,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     const initialModel = getWorkspaceModel();
     if (!initialModel) {
-      showToast({ type: 'info', title: 'Model required', message: isPinned
-        ? 'Start Ollama or link a provider key before sending a message.'
-        : 'Choose an available model for this Chat tab.' });
+      showToast({ type: 'info', title: 'Connect a model first', message: isPinned
+        ? 'Your draft is saved. Connect a provider or start Ollama, then send — notes, documents and automations already work without AI.'
+        : 'Choose an available model for this Chat tab. Your draft is saved.' });
       return;
     }
     if (files.some((f) => f.uploading)) {
@@ -4397,16 +4383,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (providerNotice) {
       const provider = model && getProviderDisplayInfo(model.provider).label;
       const mode = getAgentModeEnabled() ? 'Agent' : isPinned && getMode() === 'council' ? 'Council' : '';
-      // REF-3: with no model at all, the notice itself carries the
-      // explanation (the composer is disabled alongside it).
-      const noModelAvailable = !provider && getModelCatalogState() !== 'loading' && getModels().length === 0;
-      providerNotice.hidden = !provider && !noModelAvailable;
+      // Q1-CALM: with no model at all this notice stays silent — the
+      // setup/welcome message says it once. (This notice repeating
+      // the refusal also wrapped the controls row and grew the
+      // composer from 131px to 167px.)
+      providerNotice.hidden = !provider;
       const projectTools = !mode && !projectAllowsModelTools ? ' · Model tools disabled by project' : '';
       const memoryOn = getActiveChatId() ? chatUsesSavedMemory : getSetting('newChatUsesSavedMemory') !== false;
       const projectMemory = mode ? '' : !memoryOn ? ' · Saved memory off'
         : projectUsesMemory ? ' · Includes project memory' : '';
       const mediaCharges = replyMediaChoice ? ' · Media charges may apply' : '';
-      providerNotice.textContent = noModelAvailable ? NO_MODEL_MESSAGE : !provider ? '' : mode ? `${mode} sends to ${provider}`
+      providerNotice.textContent = !provider ? '' : mode ? `${mode} sends to ${provider}`
         : `Sends to ${provider}${projectTools}${projectMemory}${mediaCharges}`;
     }
     if (model && !getAgentModeEnabled() && (!isPinned || getMode() !== 'council')) {

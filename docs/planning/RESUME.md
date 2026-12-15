@@ -8678,3 +8678,50 @@ Commits 4440da1d, 624192ed. Counts unchanged 729/4/0; no push.
 Remaining: mobile composer height (245px, recorded tradeoff),
 console.log module spam (87, dev-console only), Extensions/Reference
 long lists (showing-notes present), live legs still unexercised.
+
+
+## Q1-CALM — quality/access/usability refinement (2026-12-16, branch `q1-calm` off `742763a9`)
+
+Owner sequence: after the verification report, fix defects + refine
+quality/access/usability before any next phase. Three verification
+defects fixed and Chromium-proven (fresh no-provider + mock,
+desktop 1280x900 + mobile 390x844, 0 page errors):
+
+1. No-provider repetition: setup panel + hero card + model chip +
+   placeholder + toast (+ provider notice in the composer) all
+   refused at once; composer 167px desktop, input disabled. Now one
+   calm message at a time (setup panel -> banner -> welcome card,
+   coordinated via `sangam:setup-settled` + `syncOnboardingHint`),
+   non-AI paths signposted (notes/documents/automations), chip is a
+   neutral label ("No model yet"), no toast, offline line silent
+   with zero models, composer 131px desktop / 245px mobile (same
+   as with a model), typing + draft saving allowed, send explains
+   plainly and keeps the draft (verified across reload).
+2. Agent transcript developer depth: "Tools selected … relevance:
+   create_note=0.51" and raw JSON args/results were in the main
+   flow; chat tool cards rendered `<details open>`. Now plain
+   activity first ("Chose the tools for this step", "create a note
+   — Shopping", "Done — create a note" + Undo), raw record one
+   click deeper (`plainToolSubject` in shared/utils.js; recorded
+   steps unchanged, so P3-34 pins still hold).
+3. Strip-approve -> "Agent run failed: network error" REPRODUCED
+   and root-caused: strip claimed the durable approval row; the
+   waking loop's repeat `transition_approval_row` rolled back,
+   expiring the session's user row; next sync `user.id` raised
+   MissingGreenlet, tearing down the SSE stream after the tool
+   ran (answer lost, inline Approve/Deny still live). Fixes:
+   lost-race transition commits instead of rolling back; both
+   agent streams capture `user_id` before streaming; inline
+   `/agent/approve` claims the durable row + publishes
+   `approvals_changed` with the decision; the inline card closes
+   when the strip decides. Both approval orders Chromium-verified
+   end-to-end (answer delivered, no double ask).
+
+Tests: new `tests/test_q1_calm.py` (5, incl. a DB race test that
+fails on the old rollback); neighbours green in small isolated
+batches (req-laws approval, P21/P22 auto-agent, agent usage SSE,
+models + P19 plan, BB agent mock tools + OPT-2 + P3-34). Known
+pre-existing in this environment, identical on base `742763a9`:
+`test_chat_behaviour_cluster.py` 1 failed + 9 setup errors.
+Counts 729/4/0 unchanged. Local only, no push, no packaging,
+flagged/language held.

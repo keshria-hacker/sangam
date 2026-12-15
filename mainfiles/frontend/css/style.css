@@ -612,6 +612,10 @@ a{color:var(--accent);}
 .rl-result{border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:var(--space-4) var(--space-5); background:var(--surface-raised);}
 .rl-result summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-secondary);}
 .rl-result pre{margin:var(--space-4) 0 0; font-size:var(--text-xs); white-space:pre-wrap; max-height:300px; overflow-y:auto; color:var(--text-tertiary);}
+/* Q1-CALM: developer depth one click deeper — quiet summary,
+   raw record inside. */
+.rl-detail summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-tertiary);}
+.rl-detail pre{margin:var(--space-4) 0 0; font-size:var(--text-xs); white-space:pre-wrap; overflow-wrap:anywhere; max-height:300px; overflow-y:auto; color:var(--text-tertiary);}
 .rl-result.rl-error{border-color:var(--danger);}
 .rl-tool-name{font-family:var(--font-mono); color:var(--text-tertiary);}
 .rl-done{color:var(--success); font-weight:500;}

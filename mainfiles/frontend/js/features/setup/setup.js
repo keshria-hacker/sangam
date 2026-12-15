@@ -114,6 +114,9 @@ async function providerReady() {
 function removeSetup() {
   document.getElementById('firstRunSetup')?.remove();
   document.getElementById('setupBanner')?.remove();
+  // Q1-CALM: setup stopped being the one "no model" message — let
+  // the welcome card take over if still no model is connected.
+  window.dispatchEvent(new Event('sangam:setup-settled'));
 }
 
 function markDone() {
@@ -132,10 +135,11 @@ function showBanner() {
   const banner = document.createElement('div');
   banner.id = 'setupBanner';
   banner.className = 'setup-banner';
-  banner.innerHTML = `<span>No model connected yet — chat can't answer until a provider is linked.</span>
+  banner.innerHTML = `<span>No model connected yet — chat can't answer until a provider is linked. Notes, documents and automations already work without AI, and you can type a draft below.</span>
     <button type="button" class="btn-primary btn-sm" id="setupBannerBtn">Connect a provider</button>
     <button type="button" class="icon-btn" id="setupBannerDismiss" aria-label="Dismiss setup banner"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
   chatColumn.prepend(banner);
+  window.dispatchEvent(new Event('sangam:setup-settled'));
   banner.querySelector('#setupBannerBtn').addEventListener('click', () => {
     showToolSection('settings', 'models');
   });
@@ -233,6 +237,7 @@ export async function maybeShowFirstRunSetup() {
     <div id="setupStepBody"></div>
     <button type="button" class="btn-secondary setup-skip" id="setupSkipLink">I'll configure later</button>`;
   chatColumn.prepend(panel);
+  window.dispatchEvent(new Event('sangam:setup-settled'));
 
   const body = panel.querySelector('#setupStepBody');
   const label = panel.querySelector('#setupStepLabel');
@@ -323,7 +328,7 @@ export async function maybeShowFirstRunSetup() {
         <button type="button" class="btn-secondary setup-path" data-path="ollama">Use a free local model</button>
         <button type="button" class="btn-secondary setup-path" data-path="tour">Look around first</button>
       </div>
-      <p class="settings-hint">Cloud needs one API key. Local needs Ollama running with a downloaded model. Looking around needs nothing — but chat won't answer until a provider is connected.</p>`;
+      <p class="settings-hint">Cloud needs one API key. Local needs Ollama running with a downloaded model. Looking around needs nothing — chat won't answer until a provider is connected, but notes, documents and automations already work without AI, and you can type a draft below.</p>`;
     body.querySelectorAll('[data-path]').forEach((btn) => {
       btn.addEventListener('click', () => renderStep2(btn.dataset.path));
     });

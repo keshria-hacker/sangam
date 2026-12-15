@@ -11,7 +11,7 @@
  * exposes quota — unknown renders nothing, never an invented number.
  */
 import { apiFetch } from '../../shared/http.js';
-import { escapeHtml, plainToolName } from '../../shared/utils.js';
+import { escapeHtml, plainToolName, plainToolSubject } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { onLiveEvent } from '../../shared/live_events.js';
 
@@ -53,9 +53,11 @@ function itemHtml(item) {
   const title = isQuestion
     ? 'A run has questions for you'
     : `Allow Sangam to ${escapeHtml(plainToolName(item.tool))}?`;
+  // Q1-CALM: plain subject, not the raw argument preview.
+  const subject = plainToolSubject(item.args_preview);
   const context = [
-    item.run_title ? escapeHtml(item.run_title) : '',
-    item.args_preview ? escapeHtml(item.args_preview) : '',
+    subject ? escapeHtml(subject) : '',
+    item.run_title && item.run_title !== subject ? escapeHtml(item.run_title) : '',
     item.summary?.reason ? escapeHtml(item.summary.reason) : '',
     item.summary?.stage ? `stage: ${escapeHtml(item.summary.stage)}` : '',
   ].filter(Boolean).join(' · ');

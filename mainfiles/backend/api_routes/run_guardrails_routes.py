@@ -506,7 +506,9 @@ async def decide_approval(approval_id: str, payload: DecideIn,
                             reason=payload.reason or None, owner_id=user.id,
                             edited_instruction=edited or None)
     with suppress(Exception):  # fan-out never breaks a decision
-        publish_run_event(user.id, "approvals_changed", approval_id=approval_id)
+        publish_run_event(user.id, "approvals_changed",
+                          approval_id=approval_id,
+                          decision="approved" if payload.approved else "denied")
     out = {"ok": True, "id": approval_id,
            "status": "approved" if payload.approved else "denied",
            "live_run_woken": live}

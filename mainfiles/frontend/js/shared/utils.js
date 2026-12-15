@@ -71,6 +71,36 @@ export function plainToolName(name) {
 }
 
 /**
+ * Q1-CALM: one plain line naming what a tool call is about — the
+ * title/name/path/query a person recognises — or '' when the
+ * arguments carry nothing recognisable. Raw JSON arguments are
+ * developer depth and belong one click deeper (details), never in
+ * the main transcript flow. Accepts the args object, or text that
+ * embeds JSON (approval previews, recorded steps).
+ */
+export function plainToolSubject(args) {
+  let obj = args;
+  if (typeof args === 'string') {
+    const match = args.match(/\{[\s\S]*\}/);
+    if (!match) return '';
+    try { obj = JSON.parse(match[0]); } catch {
+      // Python-repr previews ({'title': 'x'}) from the tray.
+      const found = match[0].match(
+        /'(?:title|name|path|query|task)'\s*:\s*'([^']{1,80})'/);
+      return found ? found[1] : '';
+    }
+  }
+  if (!obj || typeof obj !== 'object') return '';
+  for (const key of ['title', 'name', 'path', 'query', 'task', 'subject']) {
+    const value = obj[key];
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim().slice(0, 80);
+    }
+  }
+  return '';
+}
+
+/**
  * Format bytes to human-readable string.
  */
 export function formatBytes(bytes) {

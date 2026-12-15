@@ -41,7 +41,10 @@ def test_approvals_speak_plain_words():
     assert "Allow Sangam to ${escapeHtml(plainToolName(item.tool))}?" in strip
     assert "Approve ${escapeHtml(item.tool" not in strip
     runlog = _read("js/shared/runlog.js")
-    assert "Allow Sangam to ${escapeHtml(plainToolName(step.tool))}?" in runlog
+    # Q1-CALM: plain ask with the recognisable subject, raw JSON
+    # one click deeper.
+    assert "Allow Sangam to ${escapeHtml(plainToolName(step.tool))}" in runlog
+    assert "plainToolSubject(step.tool_args)" in runlog
     assert "Approval needed:</strong> <code>" not in runlog
 
 

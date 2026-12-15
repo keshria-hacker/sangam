@@ -218,6 +218,10 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     budget_reservation_ids = _verdict.reservation_ids
     max_tokens = await tightest_token_cap(db, user.id)
 
+    # Q1-CALM: capture the id now — during the stream the
+    # session may expire the user row (approval transitions),
+    # and a sync `user.id` read then kills the SSE stream.
+    user_id = user.id
     async def _stream():  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
         # SG-0139: recipient disclosure first — the client learns which
         # provider/model receives the task before any dispatch happens.
@@ -240,11 +244,11 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         elif ponytail_mode != "off":
             run_title = f"Ponytail {ponytail_mode}: {task}"
         run_id = await begin_run(
-            user_id=user.id, kind="code-agent", title=run_title, model=model_id)
+            user_id=user_id, kind="code-agent", title=run_title, model=model_id)
         # P3-3: resume link for the new run.
         if payload.resumed_from:
             await record_resume_link(run_id or "", payload.resumed_from,
-                                     user.id)
+                                     user_id)
         # P8-CODE-1 isolation: fresh branch worktree, tools pinned to it.
         run_root = workspace_root
         isolation_note = ""
@@ -265,7 +269,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             except WorktreeError as exc:
                 yield f"data: {json.dumps({'kind': 'error', 'content': f'Worktree isolation failed: {exc}'})}\n\n"
                 yield "data: {\"kind\": \"end\"}\n\n"
-                await close_run(run_id, user.id, RunOutcome(
+                await close_run(run_id, user_id, RunOutcome(
                     status="error", error=str(exc), steps=[]), {})
                 return
         steps: list[dict] = []
@@ -279,7 +283,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         try:
             if payload.lifecycle:
                 runner = run_lifecycle_agent(
-                    task, model_id=model_id, db=db, user_id=user.id,
+                    task, model_id=model_id, db=db, user_id=user_id,
                     max_iterations_per_stage=max(1, min(max_iter, 6)),
                     skip_stages=skip_stages,
                     require_approval=approval_tools,
@@ -298,7 +302,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     persist_conversation=True)
             elif mode == "review":
                 runner = run_review_agent(
-                    task, model_id=model_id, db=db, user_id=user.id,
+                    task, model_id=model_id, db=db, user_id=user_id,
                     max_iterations=max_iter,
                     require_approval=approval_tools,
                     on_usage_detail=lambda snap: latest_usage.update(snap),
@@ -306,25 +310,25 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     diff_text=payload.diff)
             elif mode == "audit":
                 runner = run_audit_agent(
-                    task, model_id=model_id, db=db, user_id=user.id,
+                    task, model_id=model_id, db=db, user_id=user_id,
                     max_iterations=max_iter,
                     require_approval=approval_tools,
                     on_usage_detail=lambda snap: latest_usage.update(snap))
             elif mode == "ponytail-review":
                 runner = run_ponytail_review_agent(
-                    task, model_id=model_id, db=db, user_id=user.id,
+                    task, model_id=model_id, db=db, user_id=user_id,
                     max_iterations=max_iter,
                     require_approval=approval_tools,
                     on_usage_detail=_track_usage)
             elif mode == "ponytail-audit":
                 runner = run_ponytail_audit_agent(
-                    task, model_id=model_id, db=db, user_id=user.id,
+                    task, model_id=model_id, db=db, user_id=user_id,
                     max_iterations=max_iter,
                     require_approval=approval_tools,
                     on_usage_detail=_track_usage)
             else:
                 runner = run_code_agent(task, model_id=model_id, db=db,
-                                        user_id=user.id,
+                                        user_id=user_id,
                                         max_iterations=max_iter,
                                         tdd_mode=payload.tdd_mode,
                                         require_approval=approval_tools,
@@ -365,7 +369,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     from backend.run_history import checkpoint_run
 
                     await checkpoint_run(
-                        run_id, user.id, steps,
+                        run_id, user_id, steps,
                         tokens=int(latest_usage.get("total_tokens") or 0),
                         cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
@@ -393,7 +397,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             error = str(exc)
             raise
         finally:
-            await close_run(run_id, user.id,
+            await close_run(run_id, user_id,
                             RunOutcome(status=status, error=error, steps=steps),
                             latest_usage)
             # P3-37: opt-in remember step — deterministic lesson
@@ -404,7 +408,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                 try:
                     from backend.enforced_loop import remember_run  # noqa: PLC0415 — lazy
 
-                    await remember_run(run_id, user.id)
+                    await remember_run(run_id, user_id)
                 except Exception:  # noqa: BLE001 — the remember step never breaks the run
                     import logging as _logging  # noqa: PLC0415 — lazy: only the failure path needs it
 
@@ -637,6 +641,10 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     _budget_reservation_ids = _verdict.reservation_ids
     _max_tokens = await _tightest_token_cap(db, user.id)
 
+    # Q1-CALM: capture the id now — during the stream the
+    # session may expire the user row (approval transitions),
+    # and a sync `user.id` read then kills the SSE stream.
+    user_id = user.id
     async def _stream():
         # SG-0139: recipient disclosure first (see code_agent_run above).
         yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
@@ -645,7 +653,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
         # run, under the same Runs-tab claim. Recording never breaks
         # the stream.
         run_id = await begin_run(
-            user_id=user.id, kind="agent", title=message, model=model_id)
+            user_id=user_id, kind="agent", title=message, model=model_id)
         steps: list[dict] = []
         status = "done"
         error: str | None = None
@@ -653,7 +661,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
         checkpoint_at = 0
         try:
             async for step in run_agent(message, model_id, db,
-                                        user_id=user.id,
+                                        user_id=user_id,
                                         tool_names=tool_names,
                                         max_iterations=max_steps,
                                         run_id=run_id,
@@ -674,7 +682,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
                     from backend.run_history import checkpoint_run
 
                     await checkpoint_run(
-                        run_id, user.id, steps,
+                        run_id, user_id, steps,
                         tokens=int(latest_usage.get("total_tokens") or 0),
                         cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
@@ -693,7 +701,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
             error = str(exc)
             raise
         finally:
-            await close_run(run_id, user.id,
+            await close_run(run_id, user_id,
                             RunOutcome(status=status, error=error, steps=steps),
                             latest_usage)
             # P3-3: accumulate this run's spend into the global budget
@@ -816,6 +824,26 @@ async def approve_tool_call(approval_id: str, payload: ApprovalIn,
     if not ok:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Approval not found or expired")
+    # Q1-CALM: one decision, whichever surface made it. Claim the
+    # durable row too (best-effort: some gates have no row, and the
+    # strip may have claimed first) and tell live subscribers, so
+    # the approval strip stops asking for a call already decided
+    # inline — the double-approval path. The waking loop's own
+    # transition then loses the race harmlessly.
+    try:
+        from ..hooks import transition_approval_row
+        await transition_approval_row(
+            db, approval_id,
+            "approved" if payload.approved else "denied")
+    except Exception:  # noqa: BLE001 — record is best-effort here
+        pass
+    try:
+        from ..run_events import publish_run_event
+        publish_run_event(user.id, "approvals_changed",
+                          approval_id=approval_id,
+                          decision="approved" if payload.approved else "denied")
+    except Exception:  # noqa: BLE001 — fan-out never breaks a decision
+        pass
     # SG-0145: approval decisions are durably audited (decision only —
     # never the tool arguments, which may contain sensitive values).
     # Audit failure must never break the decision response.

@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Q1-CALM — quality/access/usability refinement (2026-12-16)
+
+- No-provider state said the same refusal five-plus times (setup
+  panel, hero card, model chip, placeholder, toast, provider
+  notice) and grew the composer 131px -> 167px with typing fully
+  disabled. Now exactly one calm message at a time (setup panel,
+  then its banner, then the welcome card), naming the non-AI paths
+  that already work; composer stays 131px desktop (245px mobile,
+  same as with a model), typing and draft saving always allowed,
+  send explains plainly and keeps the draft.
+- Agent transcript: plain activity first, developer depth one
+  click deeper — tool-selection relevance scores, raw JSON tool
+  arguments/results and approval arguments moved into details;
+  chat tool cards no longer render open with raw JSON.
+- Strip-approve "network error" root-caused and fixed: the strip
+  claimed the durable approval row, the waking loop's repeat
+  transition rolled back its session and expired the user row, so
+  the next `user.id` read raised MissingGreenlet and tore down the
+  SSE stream after the tool had run. Lost-race transitions now
+  commit; both agent streams capture `user_id` up front; inline
+  approve claims the record and notifies the strip, and the
+  inline card closes when the strip decides (one decision, either
+  surface). Counts 729/4/0 unchanged; local only.
+
 ### WB-STARTUP — white-box + black-box cold-open verification (2026-12-15)
 
 - Owner signal: "unable to open perfectly" on his Windows laptop.
