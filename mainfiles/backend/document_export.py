@@ -1928,11 +1928,62 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
                     stream.append(
                         b"%.3f %.3f %.3f rg %.1f %.1f %.1f 18 re f"
                         % (r, g, bl, x, baseline - 5, span_width))
-                text = fit(cell_text(cell_row, cell_col), span_width)
+                # P25-OFFICE: data bars and icons print too, and a
+                # rule that hides its values hides them here.
+                hide_value = False
+                bar = cond.get("bar")
+                if bar:
+                    r, g, bl = _rgb(bar["colour"][1:])
+                    fraction = bar["fraction"]
+                    bar_w = span_width * abs(fraction) * 0.92
+                    bar_x = x + 2 if fraction >= 0 else \
+                        x + span_width / 2 - bar_w
+                    if fraction < 0:
+                        bar_w = min(bar_w, span_width / 2 - 2)
+                    stream.append(
+                        b"%.3f %.3f %.3f rg %.1f %.1f %.1f 11 re f"
+                        % (r, g, bl, bar_x, baseline - 3,
+                           max(0.0, bar_w)))
+                    hide_value = bar.get("show_value") is False
+                icon = cond.get("icon")
+                icon_w = 0
+                if icon:
+                    # A calm dot, red through amber to green by
+                    # position in the set (the grid draws shapes).
+                    stops = [(0.85, 0.25, 0.20), (0.93, 0.65, 0.15),
+                             (0.25, 0.62, 0.30)]
+                    at = icon["index"] / max(1, icon["count"] - 1)
+                    seg = min(1, int(at * 2))
+                    mix = at * 2 - seg
+                    r, g, bl = tuple(
+                        stops[seg][i] + (stops[seg + 1][i]
+                                         - stops[seg][i]) * mix
+                        for i in range(3))
+                    cx, cy, rad = x + 9, baseline + 3, 5
+                    stream.append(
+                        b"%.3f %.3f %.3f rg %.1f %.1f m "
+                        b"%.1f %.1f %.1f %.1f %.1f %.1f c "
+                        b"%.1f %.1f %.1f %.1f %.1f %.1f c "
+                        b"%.1f %.1f %.1f %.1f %.1f %.1f c "
+                        b"%.1f %.1f %.1f %.1f %.1f %.1f c f"
+                        % (r, g, bl,
+                           cx + rad, cy, cx + rad, cy + rad * 0.55,
+                           cx + rad * 0.55, cy + rad, cx, cy + rad,
+                           cx - rad * 0.55, cy + rad, cx - rad,
+                           cy + rad * 0.55, cx - rad, cy,
+                           cx - rad, cy - rad * 0.55,
+                           cx - rad * 0.55, cy - rad, cx, cy - rad,
+                           cx + rad * 0.55, cy - rad, cx + rad,
+                           cy - rad * 0.55, cx + rad, cy))
+                    icon_w = 14
+                    hide_value = icon.get("show_value") is False
+                text = "" if hide_value else fit(
+                    cell_text(cell_row, cell_col),
+                    span_width - icon_w)
                 replaced += len(text.encode("latin-1", "replace")) \
                     - len(text.encode("latin-1", "ignore"))
                 stream.append(_pdf_text(
-                    x + 4, baseline, 10, text,
+                    x + 4 + icon_w, baseline, 10, text,
                     bold=bold or bool(cond.get("bold")),
                     colour=cond["font"][1:] if cond.get("font")
                     else "262019"))

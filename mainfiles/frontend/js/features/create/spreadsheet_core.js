@@ -167,7 +167,8 @@ const RULE_OPERATORS = ['equal', 'not_equal', 'greater_than',
 const VALIDATION_KINDS = ['list', 'whole', 'decimal', 'date', 'time',
   'text_length', 'custom'];
 const CONDITIONAL_KINDS = ['cell_is', 'text', 'formula', 'duplicate',
-  'unique'];
+  'unique', 'colour_scale', 'data_bar', 'icon_set', 'top10',
+  'average'];
 const TEXT_OPERATORS = ['contains', 'not_contains', 'begins_with',
   'ends_with'];
 
@@ -245,6 +246,29 @@ const cleanColour = (raw) => {
   return /^#[0-9a-f]{6}$/.test(text) ? text : null;
 };
 
+const CFVO_TYPES = ['min', 'max', 'num', 'percent', 'percentile',
+  'formula'];
+
+function cleanCfvo(raw, colour = false) {
+  if (!raw || !CFVO_TYPES.includes(raw.type)) return null;
+  const bound = { type: raw.type };
+  if (['num', 'percent', 'percentile', 'formula'].includes(raw.type)) {
+    const value = String(raw.value ?? '').trim();
+    if (!value || value.length > 500) return null;
+    if (raw.type !== 'formula' && aggNumber(value) === null) {
+      return null;
+    }
+    bound.value = value;
+  }
+  if (colour) {
+    const cleaned = cleanColour(raw.colour);
+    if (!cleaned) return null;
+    bound.colour = cleaned;
+  }
+  if (raw.gte === false) bound.gte = false;
+  return bound;
+}
+
 function cleanConditional(raw) {
   if (!Array.isArray(raw)) return [];
   const rules = [];
@@ -252,18 +276,73 @@ function cleanConditional(raw) {
     if (!item || !CONDITIONAL_KINDS.includes(item.kind)) continue;
     const range = cleanRange(item.range);
     const values = cleanRuleValues(item.values);
-    if (!range || (!['duplicate', 'unique'].includes(item.kind)
+    const kind = item.kind;
+    if (!range || (['cell_is', 'text', 'formula'].includes(kind)
       && !values.length)) continue;
-    const rule = { range, kind: item.kind, values };
-    const operators = item.kind === 'text' ? TEXT_OPERATORS
-      : RULE_OPERATORS;
-    if (operators.includes(item.operator)) rule.operator = item.operator;
-    for (const key of ['fill', 'font']) {
-      const colour = cleanColour(item[key]);
-      if (colour) rule[key] = colour;
+    const rule = { range, kind, values };
+    if (kind === 'colour_scale') {
+      const stops = Array.isArray(item.stops)
+        ? item.stops.map((s) => cleanCfvo(s, true)) : [];
+      if (stops.length < 2 || stops.length > 3
+        || stops.includes(null)) continue;
+      rule.stops = stops;
+    } else if (kind === 'data_bar') {
+      const colour = cleanColour(item.colour);
+      if (!colour) continue;
+      rule.colour = colour;
+      const negative = cleanColour(item.negative_colour);
+      if (negative) rule.negative_colour = negative;
+      rule.min = cleanCfvo(item.min) || { type: 'min' };
+      rule.max = cleanCfvo(item.max) || { type: 'max' };
+      if (item.show_value === false) rule.show_value = false;
+      for (const key of ['min_length', 'max_length']) {
+        if (Number.isInteger(item[key]) && item[key] >= 0
+          && item[key] <= 100) rule[key] = item[key];
+      }
+      if (['middle', 'automatic'].includes(item.axis_position)) {
+        rule.axis_position = item.axis_position;
+      }
+      const axisColour = cleanColour(item.axis_colour);
+      if (axisColour && axisColour !== '#000000') {
+        rule.axis_colour = axisColour;
+      }
+    } else if (kind === 'icon_set') {
+      const thresholds = Array.isArray(item.thresholds)
+        ? item.thresholds.map((t) => cleanCfvo(t)) : [];
+      if (!/^[A-Za-z0-9]{1,40}$/.test(String(item.icon_set || ''))
+        || thresholds.length < 2 || thresholds.length > 5
+        || thresholds.includes(null)) continue;
+      rule.icon_set = item.icon_set;
+      rule.thresholds = thresholds;
+      if (item.reverse === true) rule.reverse = true;
+      if (item.show_value === false) rule.show_value = false;
+    } else if (kind === 'top10') {
+      if (!Number.isInteger(item.rank) || item.rank < 1) continue;
+      rule.rank = Math.min(item.rank, 1000);
+      if (item.percent === true) rule.percent = true;
+      if (item.bottom === true) rule.bottom = true;
+    } else if (kind === 'average') {
+      if (typeof item.above !== 'boolean') continue;
+      rule.above = item.above;
+      if (item.equal === true) rule.equal = true;
+      if (Number.isInteger(item.std_dev) && item.std_dev >= 1
+        && item.std_dev <= 3) rule.std_dev = item.std_dev;
+    } else {
+      const operators = kind === 'text' ? TEXT_OPERATORS
+        : RULE_OPERATORS;
+      if (operators.includes(item.operator)) {
+        rule.operator = item.operator;
+      }
     }
-    if (item.bold === true) rule.bold = true;
-    if (item.italic === true) rule.italic = true;
+    if (['cell_is', 'text', 'formula', 'duplicate', 'unique',
+      'top10', 'average'].includes(kind)) {
+      for (const key of ['fill', 'font']) {
+        const colour = cleanColour(item[key]);
+        if (colour) rule[key] = colour;
+      }
+      if (item.bold === true) rule.bold = true;
+      if (item.italic === true) rule.italic = true;
+    }
     rules.push(rule);
   }
   return rules;
@@ -1435,7 +1514,194 @@ function conditionalMatch(sheet, values, rule, row, col, ev) {
   return compareRule(rule.operator || 'equal', left, right[0], right[1]);
 }
 
-/** ref -> {fill, font, bold, italic} for cells a conditional rule
+/** A highlight rule in plain words, for the status line. */
+export function conditionalDescription(rule) {
+  const where = ` on ${rule.range}`;
+  switch (rule.kind) {
+    case 'colour_scale': return `a colour scale${where}`;
+    case 'data_bar': return `data bars${where}`;
+    case 'icon_set': return `icons${where}`;
+    case 'top10': {
+      const side = rule.bottom ? 'bottom' : 'top';
+      const amount = rule.percent ? `${rule.rank}%` : rule.rank;
+      return `the ${side} ${amount} highlighted${where}`;
+    }
+    case 'average': {
+      const side = rule.above ? 'above' : 'below';
+      const equal = rule.equal ? ' or equal to' : '';
+      return `values ${side}${equal} average highlighted${where}`;
+    }
+    case 'duplicate':
+    case 'unique': return `${rule.kind} values highlighted${where}`;
+    default: return `a highlight rule${where}`;
+  }
+}
+
+function percentile(sorted, percent) {
+  if (!sorted.length) return 0;
+  const rank = Math.max(0, Math.min(100, percent)) / 100
+    * (sorted.length - 1);
+  const low = Math.floor(rank);
+  const high = Math.min(low + 1, sorted.length - 1);
+  return sorted[low] + (sorted[high] - sorted[low]) * (rank - low);
+}
+
+function cfvoValue(bound, numbers, rule, ev) {
+  if (!numbers.length) return null;
+  const min = Math.min(...numbers);
+  const max = Math.max(...numbers);
+  switch (bound.type) {
+    case 'min': return min;
+    case 'max': return max;
+    case 'num': return aggNumber(bound.value);
+    case 'percent': {
+      const p = aggNumber(bound.value);
+      return p === null ? null : min + (p / 100) * (max - min);
+    }
+    case 'percentile': {
+      const p = aggNumber(bound.value);
+      return p === null ? null
+        : percentile([...numbers].sort((a, b) => a - b), p);
+    }
+    default: {
+      try {
+        const { r1, c1 } = rangeBounds(rule.range);
+        const shifted = shiftRuleFormula(bound.value || '', rule,
+          r1, c1);
+        return aggNumber(ev.node(new Parser(tokenize(
+          shifted.slice(1))).parse(), 0));
+      } catch { return null; }
+    }
+  }
+}
+
+function blend(a, b, fraction) {
+  const f = Math.max(0, Math.min(1, fraction));
+  let out = '#';
+  for (const i of [1, 3, 5]) {
+    const ca = parseInt(a.slice(i, i + 2), 16);
+    const cb = parseInt(b.slice(i, i + 2), 16);
+    out += Math.round(ca + (cb - ca) * f).toString(16)
+      .padStart(2, '0');
+  }
+  return out;
+}
+
+/** ref -> style for the P25 kinds, evaluated over the whole range
+ * (mirrors backend _graded_styles). */
+function gradedStyles(rule, values, ev) {
+  const { r1, c1, r2, c2 } = rangeBounds(rule.range);
+  const pairs = [];
+  for (let row = r1; row <= r2; row += 1) {
+    for (let col = c1; col <= c2; col += 1) {
+      const ref = makeRef(row, col);
+      const number = aggNumber(values[ref]);
+      if (number !== null && Number.isFinite(number)) {
+        pairs.push([ref, number]);
+      }
+    }
+  }
+  if (!pairs.length) return {};
+  const numbers = pairs.map(([, n]) => n);
+  const out = {};
+  const plain = () => Object.fromEntries(
+    ['fill', 'font', 'bold', 'italic']
+      .filter((k) => rule[k] !== undefined)
+      .map((k) => [k, rule[k]]));
+  if (rule.kind === 'colour_scale') {
+    const stops = rule.stops.map((stop) => [
+      cfvoValue(stop, numbers, rule, ev), stop.colour]);
+    if (stops.some(([at]) => at === null)) return {};
+    for (const [ref, number] of pairs) {
+      let colour = stops[stops.length - 1][1];
+      if (number <= stops[0][0]) colour = stops[0][1];
+      else if (number < stops[stops.length - 1][0]) {
+        for (let i = 0; i + 1 < stops.length; i += 1) {
+          const [atA, colourA] = stops[i];
+          const [atB, colourB] = stops[i + 1];
+          if (atA <= number && number <= atB) {
+            colour = blend(colourA, colourB,
+              atB === atA ? 0 : (number - atA) / (atB - atA));
+            break;
+          }
+        }
+      }
+      out[ref] = { fill: colour };
+    }
+  } else if (rule.kind === 'data_bar') {
+    const low = cfvoValue(rule.min, numbers, rule, ev);
+    const high = cfvoValue(rule.max, numbers, rule, ev);
+    if (low === null || high === null || high === low) return {};
+    for (const [ref, number] of pairs) {
+      let fraction;
+      if (low < 0 && high > 0) {
+        fraction = number >= 0 ? number / high
+          : number / Math.abs(low);
+        fraction = Math.max(-1, Math.min(1, fraction));
+      } else {
+        fraction = Math.max(0, Math.min(1,
+          (number - low) / (high - low)));
+      }
+      const bar = {
+        fraction,
+        colour: fraction >= 0 ? rule.colour
+          : (rule.negative_colour || rule.colour),
+      };
+      if (rule.show_value === false) bar.show_value = false;
+      out[ref] = { bar };
+    }
+  } else if (rule.kind === 'icon_set') {
+    const thresholds = rule.thresholds.map(
+      (t) => cfvoValue(t, numbers, rule, ev));
+    if (thresholds.some((at) => at === null)) return {};
+    const count = thresholds.length;
+    for (const [ref, number] of pairs) {
+      let index = 0;
+      thresholds.slice(1).forEach((at, i) => {
+        if (number > at || (rule.thresholds[i + 1].gte !== false
+          && number === at)) index += 1;
+      });
+      if (rule.reverse) index = count - 1 - index;
+      out[ref] = {
+        icon: {
+          set: rule.icon_set, index, count,
+          show_value: rule.show_value !== false,
+        },
+      };
+    }
+  } else if (rule.kind === 'top10') {
+    const ordered = [...numbers].sort(
+      (a, b) => (rule.bottom ? a - b : b - a));
+    const wanted = rule.percent
+      ? Math.max(1, Math.floor((rule.rank / 100) * ordered.length))
+      : Math.min(rule.rank, ordered.length);
+    const cut = ordered[wanted - 1];
+    for (const [ref, number] of pairs) {
+      if (rule.bottom ? number <= cut : number >= cut) {
+        out[ref] = plain();
+      }
+    }
+  } else if (rule.kind === 'average') {
+    const mean = numbers.reduce((a, b) => a + b, 0) / numbers.length;
+    let threshold = mean;
+    if (rule.std_dev) {
+      const variance = numbers.reduce(
+        (a, n) => a + (n - mean) ** 2, 0) / numbers.length;
+      const offset = rule.std_dev * Math.sqrt(variance);
+      threshold = rule.above ? mean + offset : mean - offset;
+    }
+    for (const [ref, number] of pairs) {
+      const hit = rule.above
+        ? number > threshold || (rule.equal && number === threshold)
+        : number < threshold || (rule.equal && number === threshold);
+      if (hit) out[ref] = plain();
+    }
+  }
+  return out;
+}
+
+/** ref -> {fill, font, bold, italic, bar, icon} for cells a
+ * conditional rule
  * lights up; first matching rule wins per property. */
 export function conditionalStyles(sheet, values) {
   const rules = sheet.conditional || [];
@@ -1443,20 +1709,30 @@ export function conditionalStyles(sheet, values) {
   const wb = { sangam_sheet: 1, active: 0, sheets: [sheet] };
   const ev = new Evaluator(normalizeWorkbook(wb));
   const styles = {};
+  const merge = (ref, style) => {
+    const target = styles[ref] ||= {};
+    for (const [key, value] of Object.entries(style)) {
+      if (target[key] === undefined) target[key] = value;
+    }
+  };
   for (const rule of rules) {
     const { r1, c1, r2, c2 } = rangeBounds(rule.range);
     if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) continue;
+    if (['colour_scale', 'data_bar', 'icon_set', 'top10',
+      'average'].includes(rule.kind)) {
+      for (const [ref, style] of Object.entries(
+        gradedStyles(rule, values, ev))) merge(ref, style);
+      continue;
+    }
     for (let row = r1; row <= r2; row += 1) {
       for (let col = c1; col <= c2; col += 1) {
         if (!conditionalMatch(sheet, values, rule, row, col, ev)) {
           continue;
         }
-        const style = styles[makeRef(row, col)] ||= {};
-        for (const key of ['fill', 'font', 'bold', 'italic']) {
-          if (rule[key] !== undefined && style[key] === undefined) {
-            style[key] = rule[key];
-          }
-        }
+        merge(makeRef(row, col), Object.fromEntries(
+          ['fill', 'font', 'bold', 'italic']
+            .filter((k) => rule[k] !== undefined)
+            .map((k) => [k, rule[k]])));
       }
     }
   }
