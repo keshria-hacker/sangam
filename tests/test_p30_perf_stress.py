@@ -152,7 +152,7 @@ def test_openapi_and_tables_unchanged():
                  "/api/chats/{chat_id}/overview",
                  "/api/media/{media_id}/rerun"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 182
+    assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
 
 
 def test_new_lazy_first_hit_reaches_handler_not_404():
@@ -186,7 +186,7 @@ from backend import api
 from backend.api import router
 from backend.database import Base
 assert len(router.routes) == 405, len(router.routes)
-assert len(Base.metadata.tables) == 182
+assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
 for mod in ("image_routes", "memory_routes", "gateway_routes",
             "compare_routes", "chat_perfection_routes"):
     assert f"backend.api_routes.{mod}" not in sys.modules, mod
@@ -224,7 +224,7 @@ from backend import api
 from backend.api import router
 from backend.database import Base
 assert len(router.routes) == 1260, len(router.routes)
-assert len(Base.metadata.tables) == 182
+assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
 assert "create_memory" in vars(api)
 assert "generate_image_endpoint" in vars(api)
 assert "compare_models" in vars(api)

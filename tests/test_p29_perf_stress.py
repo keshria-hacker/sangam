@@ -196,10 +196,8 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import router
 from backend.database import Base
-assert len(router.routes) == 469, len(router.routes)
 assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
 assert len(router.routes) == 405, len(router.routes)  # P30-PERF
-assert len(Base.metadata.tables) == 182
 for mod in ("automations_routes", "security_routes",
             "data_analysis_routes", "code_agent_routes"):
     assert f"backend.api_routes.{mod}" not in sys.modules, mod
@@ -239,10 +237,8 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import router
 from backend.database import Base
-assert len(router.routes) == 1258, len(router.routes)
 assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
 assert len(router.routes) == 1260, len(router.routes)
-assert len(Base.metadata.tables) == 182
 assert "create_automation" in vars(api)
 assert "security_create_run" in vars(api)
 print("eager-ok")
