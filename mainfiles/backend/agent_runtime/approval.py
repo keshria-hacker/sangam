@@ -66,17 +66,27 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # Segment matching keeps "monkey"/"keyboard" readable.
     "private", "signing", "encryption", "master", "ssh", "pgp",
     "gpg",
+    # P25-AUTO-AGENT: a webhook URL is itself the credential, a
+    # DSN carries its password inside the value, and sessionid
+    # arrives as one joined segment.
+    "webhook", "dsn", "sessionid",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
-                      "encryptionkey", "masterkey")
+                      "encryptionkey", "masterkey",
+                      "connectionstring")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
 _SECRET_IN_TEXT_RES = (
     re.compile(r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|"
                r"password|passwd|secret|token|auth|credential|cookie|"
-               r"session)([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+               # P25-AUTO-AGENT: sessionid=… rode along verbatim.
+               r"session[_-]?id|session|csrf[_-]?token)"
+               r"([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+    # P25-AUTO-AGENT: signed-URL query secrets (?sig= / ?key=).
+    re.compile(r"(?i)([?&](?:key|sig|signature))([=])"
+               r"([^&\s\"',}\]]+)"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth)\s+)(\S+)"),
     re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),

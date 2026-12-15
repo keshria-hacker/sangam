@@ -884,7 +884,10 @@ async def stream_response_events(
             yield builder.error(normalize_error(e, provider=provider_id, model=model_id))
             return
         if fallback_tools and collected_text:
-            from backend.tools.structured_fallback import parse_tool_directives
+            from backend.tools.structured_fallback import (
+                attempted_directive,
+                parse_tool_directives,
+            )
 
             offered_names = {entry["function"]["name"]
                              for entry in fallback_tools}
@@ -908,7 +911,7 @@ async def stream_response_events(
                 collected_text = cleaned
             elif (not fallback_repair_used
                     and tool_round < MAX_TOOL_ROUNDS - 1
-                    and "sangam-tool" in collected_text):
+                    and attempted_directive(collected_text)):
                 # P10-AGENT: the model tried a directive but it could
                 # not be read even after syntactic repair. Give it ONE
                 # bounded repair round with the exact format restated,
@@ -935,7 +938,7 @@ async def stream_response_events(
             else:
                 visible = cleaned or (
                     "I couldn't do that action with this model."
-                    if "sangam-tool" in collected_text else "")
+                    if attempted_directive(collected_text) else "")
                 if visible:
                     for e in builder.text_delta(visible): yield e
                 collected_text = visible

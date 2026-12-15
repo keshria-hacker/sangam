@@ -508,17 +508,30 @@ async def _efficiency_prepare(
     # P8-EXT-1 inlet filters: the owner's redact rules run before
     # compression/cache/budget so every downstream step (and the
     # provider) sees only the filtered text. Both stream paths come
-    # through here. A filter-load failure must not break the call;
-    # stored values are validated on save.
+    # through here. P25-AUTO-AGENT decision — FAIL CLOSED: this
+    # used to swallow every filter error and send UNREDACTED (a
+    # timing-out pattern, a corrupt stored list). The owner set a
+    # filter because that text must not leave this machine; a
+    # silent unredacted send breaks the promise exactly when it
+    # matters, while a blocked send is visible and recoverable
+    # (the typed prompt is preserved) and spends nothing. So any
+    # failure to read or run the filters blocks the send with a
+    # plain message that echoes neither pattern nor message text.
+    # No filters / all filters off still passes straight through.
     try:
-        from .declarative_ext import filter_messages, load_filters
+        from .declarative_ext import filter_messages, load_filters_strict
 
-        _filters = await load_filters(db, user_id)
+        _filters = await load_filters_strict(db, user_id)
         if _filters:
             prepared["messages"] = filter_messages(messages, _filters)
             messages = prepared["messages"]
-    except Exception:  # noqa: BLE001 — filters never break a call
-        pass
+    except Exception:  # noqa: BLE001 — fail closed, plain refusal
+        from .declarative_ext import (
+            FILTER_BLOCKED_MESSAGE,
+            FilterBlockedError,
+        )
+
+        raise FilterBlockedError(FILTER_BLOCKED_MESSAGE) from None
     if config.compression:
         compressed, report = compress_messages(messages, user_id)
         prepared["messages"] = compressed
@@ -1048,17 +1061,38 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 �
     # tools is never written (see success path), so no side effect
     # can be replayed.
     from .context_efficiency import cache_eligible as _cache_eligible
+    from .declarative_ext import FilterBlockedError as _FilterBlocked
 
-    _eff = await _efficiency_prepare(
-        db, user_id, model_to_try, messages,
-        {"temperature": temperature, "max_tokens": max_tokens,
-         "reasoning_effort": reasoning_effort, "sampling": sampling,
-         "allow_tools": allow_tools, "tool_names": tool_names,
-         "tool_prompt": tool_prompt},
-        cache_eligible_request=(
-            not cache_bypass and _virtual_error is None
-            and _cache_eligible(temperature=temperature,
-                                reply_media=reply_media)))
+    try:
+        _eff = await _efficiency_prepare(
+            db, user_id, model_to_try, messages,
+            {"temperature": temperature, "max_tokens": max_tokens,
+             "reasoning_effort": reasoning_effort, "sampling": sampling,
+             "allow_tools": allow_tools, "tool_names": tool_names,
+             "tool_prompt": tool_prompt},
+            cache_eligible_request=(
+                not cache_bypass and _virtual_error is None
+                and _cache_eligible(temperature=temperature,
+                                    reply_media=reply_media)))
+    except _FilterBlocked as _filter_exc:
+        # P25-AUTO-AGENT fail-closed: a privacy filter could not
+        # run, so nothing was sent. Terminal ERROR event pair with
+        # the plain message (the budget-refusal shape), no provider
+        # call, no spend; the chat UI keeps the typed prompt.
+        from .response_events import (
+            Errteamstegory,
+            NormalizedError,
+            ResponseEventBuilder,
+        )
+
+        _builder = ResponseEventBuilder(
+            None, model_to_try, message_id, request_id)
+        yield _builder.message_start()
+        yield _builder.error(NormalizedError(
+            category=Errteamstegory.INVALID_REQUEST,
+            message=str(_filter_exc), retryable=False,
+            provider=None, model=model_to_try))
+        return
     attempt_messages = _eff["messages"]
     if _eff["cached"] is not None:
         from .response_events import ResponseEvent as _ResponseEvent

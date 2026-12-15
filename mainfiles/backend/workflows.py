@@ -4559,6 +4559,11 @@ _SECRET_KEY_RE = re.compile(
     # P24-AUTO-AGENT: ssh/pgp/gpg key names rode along like the
     # signing/encryption names did before P23.
     r"master[_-]?key|ssh[_-]?key|pgp[_-]?key|gpg[_-]?key|"
+    # P25-AUTO-AGENT: a webhook URL IS the credential (anyone
+    # holding it can post as the owner), and a DSN / connection
+    # string carries its password inside an innocent-looking
+    # value. Both blank whole, named in ``scrubbed`` for refill.
+    r"webhook|dsn|connection[_-]?string|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a
@@ -4584,8 +4589,15 @@ _SECRET_IN_TEXT_RES = (
     # never matched after "_"; Cookie headers added.
     re.compile(r"(?i)(?<![A-Za-z])(api[_-]?key|access[_-]?token|"
                r"refresh[_-]?token|password|passwd|secret|token|auth|"
-               r"credential)"
+               # P25-AUTO-AGENT: sessionid=… / csrf_token=… in a
+               # cookie string or form body rode along verbatim.
+               r"credential|session[_-]?id|csrf[_-]?token|"
+               r"xsrf[_-]?token)"
                r"([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+    # P25-AUTO-AGENT: signed-URL query secrets (?sig= / ?key= /
+    # ?signature=) — the URL is the credential, like a webhook.
+    re.compile(r"(?i)([?&](?:key|sig|signature))([=])"
+               r"([^&\s\"',}\]]+)"),
     re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(Authorization\s*:\s*)([^\s\"\',}]+"
                r"(?:\s+[^\s\"\',}]+)?)"),

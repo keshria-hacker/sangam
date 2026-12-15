@@ -22,6 +22,13 @@ prose JSON that is not a directive shape is left alone. When a
 directive attempt is unrepairable, the provider loop gives the model
 one bounded repair round (see providers/__init__.py) instead of a
 dead end.
+
+P25-AUTO-AGENT: also repaired — a directive with no arguments key
+(or ``arguments: null``) for a no-argument tool, name variants
+(``Create-Note`` / ``create note``) that map unambiguously to one
+offered tool, a ``{"tool_call": {...}}`` wrapper, and the
+``<tool_call>`` tags / ``tool`` fence local models emit (whose
+markup used to leak into the text shown to the user).
 """
 from __future__ import annotations
 
@@ -34,6 +41,15 @@ _DIRECTIVE = re.compile(
     r"```sangam-tool\s*\n(?P<body>.*?)(?:\n?```|\Z)", re.DOTALL)
 _JSON_FENCE = re.compile(
     r"```(?:json)?\s*\n(?P<body>\{.*?\})\s*\n?```", re.DOTALL)
+# P25-AUTO-AGENT: shapes local models emit instead of the taught
+# fence. Taken only when they parse to an offered-tool directive,
+# like the json fence — quoted examples in prose stay prose.
+_TOOL_CALL_TAG = re.compile(
+    r"<tool_call>\s*(?P<body>.*?)\s*</tool_call>",
+    re.DOTALL | re.IGNORECASE)
+_TOOL_FENCE = re.compile(
+    r"```(?:tool|function_call|function)\s*\n(?P<body>.*?)"
+    r"(?:\n?```|\Z)", re.DOTALL)
 _BARE = re.compile(r"\{[^{}]*\"(?:tool|name)\"\s*:.*\}", re.DOTALL)
 _TRAILING_COMMA = re.compile(r",\s*([}\]])")
 _ARG_KEYS = ("arguments", "args", "parameters", "input", "params")
@@ -102,13 +118,40 @@ def parse_arguments_json(text: Any) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def _normalised_name_map(offered_names: set[str]) -> dict[str, str]:
+    """Variant spelling -> offered name, unambiguous entries only.
+
+    P25-AUTO-AGENT: small models emit ``Create-Note`` / ``create
+    note`` for ``create_note``. A variant repairs only when it maps
+    to exactly one offered tool; if two offered tools normalise to
+    the same key, that key is dropped — never guess which ran.
+    """
+    mapping: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for offered in offered_names:
+        key = re.sub(r"[\s\-]+", "_", offered.strip().lower())
+        if key in mapping and mapping[key] != offered:
+            ambiguous.add(key)
+        else:
+            mapping[key] = offered
+    for key in ambiguous:
+        mapping.pop(key, None)
+    return mapping
+
+
 def _directive_calls(payload: Any,
                      offered_names: set[str]) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
     items = payload if isinstance(payload, list) else [payload]
+    variants = _normalised_name_map(offered_names)
     for item in items:
         if not isinstance(item, dict):
             continue
+        # {"tool_call": {...}} / {"function_call": {...}} wrapper.
+        for wrapper in ("tool_call", "function_call"):
+            if isinstance(item.get(wrapper), dict):
+                item = item[wrapper]  # noqa: PLW2901 — unwrap in place
+                break
         name = item.get("tool") or item.get("name") or item.get("function")
         if isinstance(name, dict):  # {"function": {"name": ..., ...}}
             arguments = name.get("arguments")
@@ -118,6 +161,21 @@ def _directive_calls(payload: Any,
                               if key in item), None)
         if isinstance(arguments, str):
             arguments = parse_arguments_json(arguments)
+        if arguments is None:
+            # No arguments key (or null): a no-argument tool call —
+            # but only in directive shape. Prose data that merely
+            # names a tool ({"name": "list_notes", "age": 3}) is
+            # not a call. Schema validation still refuses the call
+            # if the tool in fact needs arguments; repair never
+            # invents values.
+            directive_keys = {"tool", "name", "function", "id",
+                              "type", *_ARG_KEYS}
+            if set(item) - directive_keys:
+                continue
+            arguments = {}
+        if isinstance(name, str) and name not in offered_names:
+            name = variants.get(
+                re.sub(r"[\s\-]+", "_", name.strip().lower()), name)
         if name in offered_names and isinstance(arguments, dict):
             calls.append({"name": name, "arguments": arguments})
     return calls
@@ -201,10 +259,12 @@ def parse_tool_directives(
 
     cleaned = _DIRECTIVE.sub(_take, cleaned)
     if not calls:
-        # A json fence or a bare directive: only taken when it parses
-        # to an offered-tool directive shape — ordinary prose JSON
-        # (data the user asked for) is never swallowed.
-        for pattern in (_JSON_FENCE, _BARE):
+        # A tool_call tag, a tool/json fence, or a bare directive:
+        # only taken when it parses to an offered-tool directive
+        # shape — ordinary prose JSON (data the user asked for) is
+        # never swallowed, and the markup of a taken directive
+        # never leaks into the shown text.
+        for pattern in (_TOOL_CALL_TAG, _TOOL_FENCE, _JSON_FENCE, _BARE):
             found: list[dict[str, Any]] = []
 
             def _take_maybe(match: re.Match) -> str:
@@ -228,7 +288,9 @@ def parse_tool_directives(
 def attempted_directive(text: str) -> bool:
     """Whether the model tried to emit a directive (for repair round).
 
-    True when a sangam-tool fence is present but produced no valid
-    call — the provider loop then asks the model once to fix it.
+    True when a sangam-tool fence or tool_call tag is present but
+    produced no valid call — the provider loop then asks the model
+    once to fix it.
     """
-    return "sangam-tool" in (text or "")
+    lowered = (text or "").lower()
+    return "sangam-tool" in lowered or "<tool_call>" in lowered
