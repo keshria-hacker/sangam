@@ -9,6 +9,17 @@ import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { speechLocale } from '../../shared/i18n.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
+
+// P29-UI22: validation marks and focuses the blamed field.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
 
 console.log('[Module] settings/personalization_section.js loaded');
 
@@ -30,10 +41,31 @@ function rowsToObject(text, splitOn) {
 }
 
 export async function renderPersonalizationSection(container) {
-  let data = {};
+  let data;
+  try {
+    const res = await apiFetch('/user/personalization');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    data = await res.json();
+  } catch (err) {
+    // P29-UI22: a failed load must not render blank fields — Save
+    // would write the blanks over everything saved. No form, a
+    // plain reason, and a retry instead.
+    container.innerHTML = `<h3>Make Sangam yours</h3>
+      <p class="settings-note" role="alert">Your personalization could not be loaded (${escapeHtml(err?.message || String(err))}), so nothing was changed. Check your connection and try again.</p>
+      <button type="button" class="btn-secondary" data-p-retry>Try again</button>`;
+    container.querySelector('[data-p-retry]').addEventListener('click', (ev) => {
+      ev.currentTarget.disabled = true;
+      void renderPersonalizationSection(container);
+    });
+    return;
+  }
   let search = { providers: [], choice: 'auto', effective: '', note: '' };
-  try { data = await (await apiFetch('/user/personalization')).json(); } catch { /* defaults */ }
-  try { search = await (await apiFetch('/websearch/providers')).json(); } catch { /* offline */ }
+  let searchFailed = false;
+  try {
+    const res = await apiFetch('/websearch/providers');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    search = await res.json();
+  } catch { searchFailed = true; }
   const vars = Object.entries(data.variables || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
   const folders = Object.entries(data.folder_defaults || {})
     .map(([k, v]) => `${k} | ${v.model || ''} | ${v.knowledge_notebook_id ? `notebook:${v.knowledge_notebook_id} | ` : ''}${v.instructions || ''}`).join('\n');
@@ -74,18 +106,20 @@ export async function renderPersonalizationSection(container) {
 
     <h4>How Sangam words small tasks</h4>
     <label class="settings-field"><span>Follow-up suggestions</span>
-      <textarea data-p-followup rows="2" placeholder="Empty uses the default wording">${escapeHtml(data.follow_up_prompt || '')}</textarea></label>
+      <textarea data-p-followup rows="2" maxlength="2000" placeholder="Empty uses the default wording">${escapeHtml(data.follow_up_prompt || '')}</textarea></label>
     <label class="settings-field"><span>Autocomplete while typing</span>
-      <textarea data-p-autocomplete rows="2" placeholder="Use {{DRAFT}} for what you typed. Empty uses the default.">${escapeHtml(data.autocomplete_prompt || '')}</textarea></label>
+      <textarea data-p-autocomplete rows="2" maxlength="2000" placeholder="Use {{DRAFT}} for what you typed. Empty uses the default.">${escapeHtml(data.autocomplete_prompt || '')}</textarea></label>
 
     <h4>Web search</h4>
     <label class="settings-field"><span>Search provider</span>
-      <select data-p-search>
+      <select data-p-search ${searchFailed ? 'disabled aria-describedby="p-search-failed"' : ''}>
+        ${searchFailed ? `<option value="${escapeHtml(data.web_search_provider || 'auto')}" selected>${escapeHtml(data.web_search_provider || 'auto')} (saved choice)</option>` : ''}
         <option value="auto" ${search.choice === 'auto' ? 'selected' : ''}>Automatic (${escapeHtml(search.configured || 'duckduckgo')})</option>
         ${(search.providers || []).map((p) => `<option value="${escapeHtml(p.id)}"
           ${search.choice === p.id ? 'selected' : ''} ${p.ready ? '' : 'disabled'}>
           ${escapeHtml(p.label)}${p.ready ? '' : ' — not set up on this Sangam'}</option>`).join('')}
       </select></label>
+    ${searchFailed ? '<p class="settings-note" id="p-search-failed">Search providers could not be loaded, so this choice is locked for now — saving will not change it.</p>' : ''}
     ${search.note ? `<p class="settings-note">${escapeHtml(search.note)}</p>` : ''}
 
     <h4>Voice in this browser</h4>
@@ -124,7 +158,7 @@ export async function renderPersonalizationSection(container) {
       <label class="settings-check"><input type="checkbox" data-p-css-on ${data.custom_css_enabled ? 'checked' : ''}>
         Use my styling</label>
       <label class="settings-field"><span>CSS</span>
-        <textarea data-p-css rows="5" placeholder="body { letter-spacing: .01em; }">${escapeHtml(data.custom_css || '')}</textarea></label>
+        <textarea data-p-css rows="5" maxlength="20000" placeholder="body { letter-spacing: .01em; }">${escapeHtml(data.custom_css || '')}</textarea></label>
       <button type="button" class="btn-secondary" data-p-css-reset>Remove my styling</button>
       <p class="settings-note" data-p-css-out aria-live="polite"></p>
     </details>
@@ -141,15 +175,33 @@ export async function renderPersonalizationSection(container) {
     <p class="settings-note" data-p-data-out aria-live="polite"></p>`;
 
   const q = (sel) => container.querySelector(sel);
-  q('[data-p-preview-btn]').addEventListener('click', async () => {
+  q('[data-p-preview-btn]').addEventListener('click', () => {
+    // P29-UI22: the server preview renders SAVED variables, so
+    // unsaved edits previewed as if they did nothing. Render what
+    // is typed here, mirroring the server's rules (lowercase
+    // identifier names, unknown names stay visible and are named).
     const out = q('[data-p-preview-out]');
-    try {
-      const res = await apiPost('/user/personalization/preview',
-        { text: q('[data-p-preview]').value || 'Hello {{name}}' });
-      const body = await res.json();
-      out.textContent = body.rendered
-        + (body.missing?.length ? `  (not set yet: ${body.missing.join(', ')})` : '');
-    } catch (err) { out.textContent = `Preview failed: ${err.message}`; }
+    const typed = {};
+    for (const [k, v] of Object.entries(rowsToObject(q('[data-p-vars]').value, '='))) {
+      const key = k.trim().toLowerCase();
+      if (/^[a-z][a-z0-9_]{0,31}$/.test(key) && !(key in typed)) typed[key] = v.slice(0, 500);
+    }
+    const values = {
+      name: getSetting('displayName') || '',
+      location: q('[data-p-location]').value.trim(),
+      date: new Date().toISOString().slice(0, 10),
+      ...typed,
+    };
+    const missing = [];
+    const rendered = (q('[data-p-preview]').value || 'Hello {{name}}')
+      .replace(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/gi, (whole, rawKey) => {
+        const key = rawKey.toLowerCase();
+        if (values[key]) return values[key];
+        if (!missing.includes(key)) missing.push(key);
+        return whole;
+      });
+    out.textContent = `Preview of what you typed: ${rendered}`
+      + (missing.length ? `  (not set yet: ${missing.join(', ')})` : '');
   });
   q('[data-p-tts-test]').addEventListener('click', () => {
     window.speechSynthesis.cancel();
@@ -187,7 +239,44 @@ export async function renderPersonalizationSection(container) {
     q('[data-p-css-on]').checked = false;
     q('[data-p-css-out]').textContent = 'Styling cleared. Press Save to apply.';
   });
-  q('[data-p-save]').addEventListener('click', async () => {
+  q('[data-p-save]').addEventListener('click', async (ev) => {
+    const saveBtn = ev.currentTarget;
+    if (saveBtn.disabled) return;
+    // Lines that cannot be read used to vanish silently on save
+    // (and duplicates silently overwrote). Name them, mark the
+    // box, and save nothing until they are fixed or removed.
+    const badVarLines = [];
+    const seenVars = new Set();
+    q('[data-p-vars]').value.split('\n').forEach((line, i) => {
+      if (!line.trim()) return;
+      const idx = line.indexOf('=');
+      const name = idx > 0 ? line.slice(0, idx).trim().toLowerCase() : '';
+      if (!/^[a-z][a-z0-9_]{0,31}$/.test(name) || seenVars.has(name)) badVarLines.push(i + 1);
+      else seenVars.add(name);
+    });
+    if (badVarLines.length || seenVars.size > 32) {
+      showToast({ type: 'error', title: 'Not saved', message: badVarLines.length
+        ? `Variable line(s) ${badVarLines.join(', ')} could not be read — use one name = value per line, each name once.`
+        : 'At most 32 variables can be saved. Remove some lines first.' });
+      markInvalid(q('[data-p-vars]'));
+      return;
+    }
+    const badFolderLines = [];
+    const seenFolders = new Set();
+    q('[data-p-folders]').value.split('\n').forEach((line, i) => {
+      if (!line.trim()) return;
+      const name = line.split('|')[0].trim();
+      if (!name || !line.includes('|') || seenFolders.has(name)) badFolderLines.push(i + 1);
+      else seenFolders.add(name);
+    });
+    if (badFolderLines.length || seenFolders.size > 32) {
+      showToast({ type: 'error', title: 'Not saved', message: badFolderLines.length
+        ? `Folder line(s) ${badFolderLines.join(', ')} could not be read — use Folder | model | instructions, each folder once.`
+        : 'At most 32 folders can be saved. Remove some lines first.' });
+      markInvalid(q('[data-p-folders]'));
+      return;
+    }
+    saveBtn.disabled = true;
     const labels = {};
     container.querySelectorAll('[data-p-label]').forEach((input) => {
       if (input.value.trim()) labels[input.dataset.pLabel] = input.value.trim();
@@ -209,7 +298,9 @@ export async function renderPersonalizationSection(container) {
           custom_css_enabled: q('[data-p-css-on]').checked,
           follow_up_prompt: q('[data-p-followup]').value,
           autocomplete_prompt: q('[data-p-autocomplete]').value,
-          web_search_provider: q('[data-p-search]').value,
+          // A failed provider load locks the select; omit the
+          // field so Save cannot reset the saved choice.
+          ...(searchFailed ? {} : { web_search_provider: q('[data-p-search]').value }),
           browser_voice_input: q('[data-p-stt]').checked,
           browser_voice_output: q('[data-p-tts]').checked,
           geolocation_enabled: Boolean(q('[data-p-location]').value.trim()),
@@ -234,9 +325,11 @@ export async function renderPersonalizationSection(container) {
       showToast({ type: 'success', title: 'Personalization saved' });
     } catch (err) {
       showToast({ type: 'error', title: 'Not saved', message: err.message });
-    }
+    } finally { saveBtn.disabled = false; }
   });
-  q('[data-p-export]').addEventListener('click', async () => {
+  q('[data-p-export]').addEventListener('click', async (ev) => {
+    if (ev.currentTarget.disabled) return;
+    ev.currentTarget.disabled = true;
     try {
       const res = await apiFetch('/user/data-export');
       if (!res.ok) throw new Error(`Download failed (${res.status})`);
@@ -247,11 +340,21 @@ export async function renderPersonalizationSection(container) {
       a.click();
       URL.revokeObjectURL(a.href);
     } catch (err) { q('[data-p-data-out]').textContent = err.message; }
+    finally { ev.currentTarget.disabled = false; }
   });
   q('[data-p-import]').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
+    // Reset at once so re-picking the same file fires change again.
+    e.target.value = '';
     const out = q('[data-p-data-out]');
     if (!file) return;
+    // Import replaces current settings — ask first, plainly.
+    const ok = await showConfirmDialog({
+      title: 'Import this file?',
+      message: `Replace your current settings with the ones in “${file.name}”? Settings in the file overwrite yours; chats are not changed.`,
+      confirmLabel: 'Replace my settings', danger: false,
+    });
+    if (!ok) { out.textContent = 'Import cancelled. Nothing was changed.'; return; }
     try {
       const parsed = JSON.parse(await file.text());
       const res = await apiPost('/user/data-import', { settings: parsed.settings || {} });

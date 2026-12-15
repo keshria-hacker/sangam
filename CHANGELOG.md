@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Phase 29 P29-UI22 — UI round 22: unseen states tell the truth (2026-12-15)
+
+- Setup, profile/retrieval tuning, personalization, eval suites,
+  and the quality loop (surfaces rounds 16–21 had not carried):
+  a failed profile/personalization load no longer renders blank
+  fields whose Save wipes real data (plain reason + Try again, no
+  form; a failed search-provider load locks the choice instead of
+  resetting it); quality criteria/measurement/collect no longer
+  toast fake success after an unchecked fetch; eval Run and every
+  sibling submit/button fire once (no duplicate model spend),
+  >4 models and judge-without-tick mark the field with nothing
+  run; setup key/Ollama fire once, empty/rejected key marks the
+  field, and the suggested prompt never overwrites typed words;
+  malformed variable/folder lines are named instead of vanishing,
+  preview shows typed variables, my-data import asks before
+  replacing settings; avatar re-render keeps unsaved edits;
+  tuning validates ranges and only toasts success when accepted.
+  Pins `tests/test_p29_ui22.py` (5, failing-first); Chromium probe
+  40/40 desktop+mobile, 0 page errors. Counts 729/4/0, local only.
+  Record: docs/planning/phase29/P29-UI22.md.
+
 ### Phase 28 COMPLETE — milestone verification (2026-12-15)
 
 - Seven batches merged (docs accuracy, office cross-sheet/expression/

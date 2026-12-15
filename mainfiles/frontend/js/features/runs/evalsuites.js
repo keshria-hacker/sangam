@@ -20,6 +20,31 @@ async function jsonOrThrow(res) {
   return data;
 }
 
+// P29-UI22: validation marks/focuses the blamed field; submits and
+// buttons fire once in flight (Run/evaluate spend model calls, so a
+// double-click must not run them twice).
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+function guardForm(event) {
+  const btn = event.target.querySelector('button[type="submit"]');
+  if (btn?.disabled) return false;
+  if (btn) btn.disabled = true;
+  return () => { if (btn) btn.disabled = false; };
+}
+
+async function once(btn, fn) {
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  try { await fn(); } finally { btn.disabled = false; }
+}
+
 function pct(value) {
   return `${Math.round(Number(value || 0) * 100)}%`;
 }
@@ -65,7 +90,12 @@ export async function renderEvalSuites(container) {
     suites = (await jsonOrThrow(suiteRes)).suites || [];
     presets = (await jsonOrThrow(presetRes)).presets || [];
   } catch (err) {
-    container.innerHTML = `<p class="settings-hint">Test suites unavailable: ${escapeHtml(err?.message || String(err))}</p>`;
+    container.innerHTML = `<p class="settings-hint" role="alert">Test suites unavailable: ${escapeHtml(err?.message || String(err))}</p>
+      <button type="button" class="btn-secondary" data-eval-retry>Try again</button>`;
+    container.querySelector('[data-eval-retry]').addEventListener('click', (ev) => {
+      ev.currentTarget.disabled = true;
+      void renderEvalSuites(container);
+    });
     return;
   }
   container.innerHTML = `
@@ -93,6 +123,13 @@ export async function renderEvalSuites(container) {
   container.querySelector('[data-eval-create]')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
+    if (!form.elements.name.value.trim()) {
+      showToast({ type: 'error', title: 'Suite not created', message: 'Give the suite a name first.' });
+      markInvalid(form.elements.name);
+      return;
+    }
+    const done = guardForm(event);
+    if (!done) return;
     try {
       await jsonOrThrow(await apiPost('/eval-suites', {
         name: form.elements.name.value.trim(),
@@ -102,10 +139,10 @@ export async function renderEvalSuites(container) {
       await rerender();
     } catch (err) {
       showToast({ type: 'error', title: 'Could not create suite', message: err.message });
-    }
+    } finally { done(); }
   });
   container.querySelectorAll('[data-eval-preset]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => once(btn, async () => {
       try {
         await jsonOrThrow(await apiPost(`/eval-suites/presets/${encodeURIComponent(btn.dataset.evalPreset)}/import`, {}));
         showToast({ type: 'success', title: 'Preset imported', message: 'Approve it before running.' });
@@ -113,7 +150,7 @@ export async function renderEvalSuites(container) {
       } catch (err) {
         showToast({ type: 'error', title: 'Import failed', message: err.message });
       }
-    });
+    }));
   });
   renderEvalDepth(container.querySelector('[data-eval-depth]'), suites);
   container.querySelectorAll('[data-eval-open]').forEach((btn) => {
@@ -129,7 +166,12 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
   try {
     data = await jsonOrThrow(await apiFetch(`/eval-suites/${encodeURIComponent(suiteId)}`));
   } catch (err) {
-    detail.innerHTML = `<p class="settings-hint">${escapeHtml(err.message)}</p>`;
+    detail.innerHTML = `<p class="settings-hint" role="alert">This suite could not be loaded: ${escapeHtml(err.message)}</p>
+      <button type="button" class="btn-secondary" data-eval-retry>Try again</button>`;
+    detail.querySelector('[data-eval-retry]').addEventListener('click', (ev) => {
+      ev.currentTarget.disabled = true;
+      void renderSuiteDetail(detail, suiteId, rerender);
+    });
     return;
   }
   const suite = data.suite;
@@ -178,36 +220,68 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
     </form>`;
 
   const refresh = async () => { await renderSuiteDetail(detail, suiteId, rerender); };
-  const act = async (fn, okTitle) => {
+  const act = async (fn, okTitle, btn = null) => {
+    if (btn?.disabled) return null;
+    if (btn) btn.disabled = true;
     try {
       const result = await fn();
       showToast({ type: 'success', title: okTitle, message: result?.message || '' });
       await refresh();
+      // The refresh replaces the detail; land focus on its heading
+      // instead of dropping it to the page top.
+      const heading = detail.querySelector('h5');
+      if (heading) { heading.tabIndex = -1; heading.focus(); }
       return result;
     } catch (err) {
       showToast({ type: 'error', title: 'Something failed', message: err.message });
       return null;
-    }
+    } finally { if (btn) btn.disabled = false; }
   };
-  detail.querySelector('[data-eval-approve]')?.addEventListener('click', () => act(
+  detail.querySelector('[data-eval-approve]')?.addEventListener('click', (ev) => act(
     async () => jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/approve`, {})),
-    'Suite approved'));
+    'Suite approved', ev.currentTarget));
   detail.querySelector('[data-eval-case]')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
-    await act(async () => jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/cases`, {
-      prompt: form.elements.prompt.value.trim(),
-      scorers: [{ type: 'contains', value: form.elements.contains.value.trim() }],
-    })), 'Case added');
+    const bad = !form.elements.prompt.value.trim() ? form.elements.prompt
+      : !form.elements.contains.value.trim() ? form.elements.contains : null;
+    if (bad) {
+      showToast({ type: 'error', title: 'Case not added',
+        message: 'Write the prompt and what the reply must contain first.' });
+      markInvalid(bad);
+      return;
+    }
+    const done = guardForm(event);
+    if (!done) return;
+    try {
+      await act(async () => jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/cases`, {
+        prompt: form.elements.prompt.value.trim(),
+        scorers: [{ type: 'contains', value: form.elements.contains.value.trim() }],
+      })), 'Case added');
+    } finally { done(); }
   });
   detail.querySelector('[data-eval-run]')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
     const status = detail.querySelector('[data-eval-run-status]');
+    const models = form.elements.models.value.split(',').map((m) => m.trim()).filter(Boolean);
+    if (!models.length || models.length > 4) {
+      status.textContent = 'Name 1 to 4 models, separated by commas (up to 4). Nothing was run.';
+      markInvalid(form.elements.models);
+      return;
+    }
+    if (form.elements.judge_model.value.trim() && !form.elements.confirm_judge_egress.checked) {
+      status.textContent = 'Tick the judge box first — the judge model receives each prompt, reply, and rubric. Nothing was run.';
+      markInvalid(form.elements.confirm_judge_egress);
+      return;
+    }
+    const done = guardForm(event);
+    if (!done) return;
     status.textContent = 'Running… models are receiving the case prompts.';
+    try {
     await act(async () => {
       const result = await jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/run`, {
-        models: form.elements.models.value.split(',').map((m) => m.trim()).filter(Boolean),
+        models,
         variant_label: form.elements.variant_label.value.trim(),
         system_override: form.elements.system_override.value,
         judge_model: form.elements.judge_model.value.trim(),
@@ -215,21 +289,22 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
       }));
       return { message: `Pass rate ${pct(result.run.summary?.overall?.pass_rate)}` };
     }, 'Run finished');
+    } finally { done(); }
   });
-  detail.querySelector('[data-eval-tempfit]')?.addEventListener('click', async () => {
+  detail.querySelector('[data-eval-tempfit]')?.addEventListener('click', (ev) => once(ev.currentTarget, async () => {
     const status = detail.querySelector('[data-eval-tempfit-status]');
     try {
       const fit = await jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/temperature-fit`, {}));
       status.textContent = `Temperature ${fit.temperature} from ${fit.samples} labelled result(s); error (ECE) ${fit.before.ece} → ${fit.after.ece}.`;
     } catch (err) { status.textContent = err.message; }
-  });
+  }));
   detail.querySelectorAll('[data-eval-baseline]').forEach((btn) => {
     btn.addEventListener('click', () => act(
       async () => jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/baseline`,
-        { candidate_run_id: btn.dataset.evalBaseline })), 'Baseline pinned'));
+        { candidate_run_id: btn.dataset.evalBaseline })), 'Baseline pinned', btn));
   });
   detail.querySelectorAll('[data-eval-gate]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => once(btn, async () => {
       const status = detail.querySelector('[data-eval-gate-status]');
       try {
         const gate = await jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/gate`,
@@ -240,29 +315,56 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
       } catch (err) {
         status.textContent = err.message;
       }
-    });
+    }));
   });
   detail.querySelector('[data-eval-draft]')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
-    detail.dataset.evalModel = form.elements.model.value.trim();
-    await act(async () => jsonOrThrow(await apiPost(
-      `/eval-suites/${suiteId}/proposals/draft-from-failures`, {
-        prompt_id: form.elements.prompt_id.value.trim(),
-        run_id: form.elements.run_id.value,
-      })), 'Proposal drafted');
+    if (!form.elements.prompt_id.value.trim()) {
+      showToast({ type: 'error', title: 'Proposal not drafted', message: 'Enter the saved prompt ID first.' });
+      markInvalid(form.elements.prompt_id);
+      return;
+    }
+    if (!form.elements.run_id.value) {
+      showToast({ type: 'error', title: 'Proposal not drafted',
+        message: 'Run the suite first — a proposal is drafted from a run with failures.' });
+      markInvalid(form.elements.run_id);
+      return;
+    }
+    const done = guardForm(event);
+    if (!done) return;
+    try {
+      await act(async () => jsonOrThrow(await apiPost(
+        `/eval-suites/${suiteId}/proposals/draft-from-failures`, {
+          prompt_id: form.elements.prompt_id.value.trim(),
+          run_id: form.elements.run_id.value,
+        })), 'Proposal drafted');
+    } finally { done(); }
   });
   const proposalAction = (selector, path, body = () => ({}), title) => {
     detail.querySelectorAll(selector).forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = Object.values(btn.dataset)[0];
         act(async () => jsonOrThrow(await apiPost(
-          `/eval-suites/${suiteId}/proposals/${id}/${path}`, body())), title);
+          `/eval-suites/${suiteId}/proposals/${id}/${path}`, body())), title, btn);
       });
     });
   };
-  proposalAction('[data-eval-proposal-evaluate]', 'evaluate',
-    () => ({ model: detail.dataset.evalModel || '' }), 'Proposal evaluated');
+  detail.querySelectorAll('[data-eval-proposal-evaluate]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const modelInput = detail.querySelector('[data-eval-draft] [name="model"]');
+      const model = modelInput?.value.trim() || '';
+      if (!model) {
+        showToast({ type: 'error', title: 'Proposal not evaluated',
+          message: 'Type the model to evaluate with first (in “Model to evaluate with” below).' });
+        markInvalid(modelInput);
+        return;
+      }
+      act(async () => jsonOrThrow(await apiPost(
+        `/eval-suites/${suiteId}/proposals/${btn.dataset.evalProposalEvaluate}/evaluate`,
+        { model })), 'Proposal evaluated', btn);
+    });
+  });
   proposalAction('[data-eval-proposal-approve]', 'approve', () => ({}), 'Proposal approved');
   proposalAction('[data-eval-proposal-reject]', 'reject', () => ({}), 'Proposal rejected');
   proposalAction('[data-eval-proposal-apply]', 'apply', () => ({}), 'Proposal applied');
@@ -347,6 +449,13 @@ async function renderEvalDepth(el, suites) {
   el.querySelector('[data-depth-corpus]')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
+    if (!form.elements.content.value.trim()) {
+      status('[data-depth-corpus-status]', 'Paste the file content first. Nothing was imported.');
+      markInvalid(form.elements.content);
+      return;
+    }
+    const done = guardForm(event);
+    if (!done) return;
     try {
       const out = await jsonOrThrow(await apiPost('/eval-depth/corpus/import', {
         format: form.elements.format.value, name: form.elements.name.value.trim(),
@@ -354,37 +463,53 @@ async function renderEvalDepth(el, suites) {
       }));
       status('[data-depth-corpus-status]', `Imported ${out.imported} case(s), skipped ${out.skipped}. Suite is unapproved.`);
     } catch (err) { status('[data-depth-corpus-status]', err.message); }
+    finally { done(); }
   });
   el.querySelector('[data-depth-gate]')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
+    if (!form.elements.skill_id.value.trim()) {
+      status('[data-depth-gate-status]', 'Enter a skill ID first.');
+      markInvalid(form.elements.skill_id);
+      return;
+    }
+    const done = guardForm(event);
+    if (!done) return;
     try {
       const out = await jsonOrThrow(await apiPost('/eval-depth/skill-gate', {
         skill_id: form.elements.skill_id.value.trim(), suite_id: form.elements.suite_id.value,
       }));
       status('[data-depth-gate-status]', `Gate: ${out.verdict.toUpperCase()} — ${out.checks.map((c) => `${c.check}: ${c.status}`).join(', ')}`);
     } catch (err) { status('[data-depth-gate-status]', err.message); }
+    finally { done(); }
   });
-  el.querySelector('[data-depth-visual]')?.addEventListener('click', async () => {
+  el.querySelector('[data-depth-visual]')?.addEventListener('click', (ev) => once(ev.currentTarget, async () => {
     try {
       const out = await jsonOrThrow(await apiPost('/eval-depth/visual-benchmark', { k: 3 }));
       status('[data-depth-visual-status]',
         `Fixture recall@3 — text ${pct(out.summary.text.recall_at_3)}, visual ${pct(out.summary.visual.recall_at_3)}, combined ${pct(out.summary.combined.recall_at_3)}. Fixtures only.`);
     } catch (err) { status('[data-depth-visual-status]', err.message); }
-  });
+  }));
   el.querySelectorAll('[data-depth-template]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => once(btn, async () => {
       try {
         const out = await jsonOrThrow(await apiPost(
           `/eval-depth/image-templates/${encodeURIComponent(btn.dataset.depthTemplate)}/render`,
           { subject: 'your subject' }));
         status('[data-depth-template-status]', out.prompt);
       } catch (err) { status('[data-depth-template-status]', err.message); }
-    });
+    }));
   });
   el.querySelector('[data-depth-model]')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
+    if (!form.elements.name.value.trim()) {
+      status('[data-depth-model-status]', 'Give the model a name first.');
+      markInvalid(form.elements.name);
+      return;
+    }
+    const done = guardForm(event);
+    if (!done) return;
     try {
       await jsonOrThrow(await apiPost('/eval-depth/trained-models', {
         name: form.elements.name.value.trim(), kind: form.elements.kind.value,
@@ -395,13 +520,14 @@ async function renderEvalDepth(el, suites) {
       }));
       await renderEvalDepth(el, suites);
     } catch (err) { status('[data-depth-model-status]', err.message); }
+    finally { done(); }
   });
   el.querySelectorAll('[data-depth-activate]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => once(btn, async () => {
       try {
         await jsonOrThrow(await apiPost(`/eval-depth/trained-models/${btn.dataset.depthActivate}/activate`, {}));
         await renderEvalDepth(el, suites);
       } catch (err) { status('[data-depth-model-status]', err.message); }
-    });
+    }));
   });
 }
