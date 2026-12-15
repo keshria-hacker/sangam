@@ -3353,7 +3353,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "tests/test_export_import_cluster.py",
-   "mainfiles/backend/api_routes/system_routes.py",
+   "mainfiles/cli.py",
    "tests/test_phase5_ecosystem.py"
   ],
   "dependencies": [],
@@ -3373,7 +3373,6 @@
    "mainfiles/backend/schema_migration.py",
    "mainfiles/cli.py",
    "tests/test_export_import_cluster.py",
-   "mainfiles/backend/api_routes/system_routes.py",
    "mainfiles/backend/api_routes/projects_routes.py",
    "tests/test_clarification.py"
   ],
@@ -12349,8 +12348,7 @@
    "mainfiles/backend/browser_driver.mjs",
    "mainfiles/backend/api_routes/security_routes.py",
    "tests/test_batch2_security.py",
-   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md",
-   "~/workspace/browser-driver-verify/run_real_driver_probes.mjs"
+   "docs/planning/SECURITY_ENFORCEMENT_MATRIX_2026-12-05.md"
   ],
   "dependencies": [],
   "decision": "Implemented 2026-12-05: containment verified by real-driver probes, not fixtures - 23/23 probes in ~/workspace/browser-driver-verify/run_real_driver_probes.mjs (test-results/dec05-browser-real-driver.log, local test server only, shipped driver + playwright-core 1.65.2, no repo dependency added): pages cannot fetch() a file:// URL (including host credentials), storage set in one run's profile is invisible in another's, out-of-scope network is stopped by the driver, and per-run profile dirs are cleaned up at run end (SG-0653). Recorded boundary: the driver launches Chromium with --no-sandbox unconditionally, because the Chromium process sandbox cannot be enabled in this environment at all - as root Chromium refuses to run with it on, and as a non-root user the sandboxed browser process crashes on launch (SIGTRAP; this VM lacks the kernel support the sandbox needs; probed 2026-12-05 with chromiumSandbox: true). The sandbox is therefore a deployment-environment property, not a driver toggle: on a host where the agent runs non-root on a sandbox-capable kernel, the flag should be dropped.",
