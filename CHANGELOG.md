@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 28 P28-OFFICE — cross-sheet choices, expression bounds, newer icons (2026-12-15)
+
+- Checking-rule choices can come from cells on another sheet
+  (`Lists!A1:A5`, quoted names included; the picker and the
+  check read that sheet — they used to read the same cells on
+  the wrong sheet), and formula choice cells contribute their
+  result. A bound typed with `=` is an expression (`=$B$1`,
+  `=TODAY()`, `=TIME(17,0,0)`) in checking rules, cell-is
+  highlight rules and icon thresholds; unreadable imported
+  bounds never block typing. Stars/Triangles/Boxes icon sets
+  author in the grid and travel in XLSX as Excel's x14
+  extension (LibreOffice-verified both ways; Sangam used to
+  drop them on XLSX import). Sibling fidelity: stop-if-true
+  highlight rules and warn-but-allow checking rules import,
+  enforce and round-trip (ODS names the stop it cannot carry),
+  and LibreOffice's ODS bound spellings (`[.$B$1]`,
+  `DATE(2026;1;31)`) import translated. Counts 729/4/0.
+
 ### Phase 27 complete (2026-12-15)
 
 - Seven batches merged (docs accuracy, office rule authoring +
