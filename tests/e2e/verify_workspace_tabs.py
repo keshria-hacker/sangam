@@ -13988,7 +13988,7 @@ def verify_prompt_library(page, url):
         expect(review_card).to_contain_text('Used 2×')
         search = root.get_by_label('Search my prompts')
         search.fill('zzz')
-        expect(root.locator('[data-prompt-list]')).to_contain_text('No saved prompts yet')
+        expect(root.locator('[data-prompt-list]')).to_contain_text('No prompts match that search or category')
         search.fill('review')
         expect(root.locator('.lib-card', has_text='Review checklist')).to_have_count(1)
         print('PASS: the prompt library searches saved prompts')
