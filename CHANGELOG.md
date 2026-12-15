@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Phase 27 P27-EXTRACT-RAG — marked-script search, more shells (2026-12-15)
+
+- Knowledge/memory keyword search now prefetches vocalised
+  Arabic/Hebrew documents (كِتَابٌ, שָׁלוֹם) for the unmarked
+  query a user types, and the reverse — the Phase 26 leftover,
+  closed with marked-form regex prefilter clauses verified
+  against real Chroma. Hebrew final forms, Persian/Arabic
+  keyboard variants, Arabic presentation forms, soft-hyphen
+  split words and circled/subscript digits (CO₂) also fold.
+- Article, Person, Organization, Movie, Music, Podcast,
+  ItemList, Service, Dataset, RealEstate and Discussion pages
+  that publish structured data are read from it when the
+  visible page is a JavaScript shell; job salary, ratings and
+  event offers are kept as published. Still no JavaScript
+  rendering.
+- Page decoding honours more real-world charsets
+  (windows-31j, GBK-labelled, Mac Cyrillic, spaces around
+  `charset=`), recognises BOM-less UTF-16, and ignores lying
+  utf-16/utf-7 declarations instead of indexing soup.
+- Import dedupe: percent-encoded and raw Unicode paths are one
+  page; /a-b and /a/b (likewise /guide.html and /guide-html)
+  no longer share a slug and silently return each other.
+  Citation char offsets are claimed only when verbatim.
+  Counts 729/4/0, local only.
+
 ### Phase 26 complete (2026-12-15)
 
 - Seven batches: test-harness fragilities fixed (in-memory DB,

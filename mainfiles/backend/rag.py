@@ -555,9 +555,15 @@ def index_document(file_id: str, text: str, filename: str,
             # the source text (sequential find; -1 when the chunk is
             # a re-joined accrual that does not appear verbatim —
             # honest, never a guessed offset).
-            _at = text.find(chunks[i][:120], _search_from)
+            # P27-EXTRACT-RAG: a 120-char prefix match is not proof
+            # the chunk sits there — an accrual joining paragraphs
+            # with "\n\n" where the source had "\n\n\n\n" matched
+            # at the first paragraph and claimed a span ending
+            # before the chunk's real tail. Claim offsets only
+            # when the whole chunk is verbatim at that offset.
+            _at = text.find(chunks[i], _search_from)
             if _at < 0:
-                _at = text.find(chunks[i][:120])
+                _at = text.find(chunks[i])
             _char_start = _at
             _char_end = _at + len(chunks[i]) if _at >= 0 else -1
             if _at >= 0:
