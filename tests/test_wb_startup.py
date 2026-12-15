@@ -239,3 +239,24 @@ def test_service_worker_forces_revalidation():
         encoding="utf-8")
     assert "cache: 'no-cache'" in sw
     assert "cache: 'no-store'" in sw
+
+
+def test_pricing_never_imports_litellm():
+    # First chat turn must not pay the multi-second litellm import
+    # (WB-STARTUP) just to look up a price.
+    sys.path.insert(0, str(ROOT / "mainfiles"))
+    from backend.providers import pricing
+
+    saved_module = sys.modules.pop("litellm", None)
+    saved_cache = pricing._table_cache
+    pricing._table_cache = None
+    try:
+        prices = pricing.model_prices("openai/gpt-4o-mini")
+        assert prices is not None
+        assert prices[0] > 0 and prices[1] > 0
+        assert "litellm" not in sys.modules
+        assert pricing.model_prices("no-such-model-xyz") is None
+    finally:
+        pricing._table_cache = saved_cache
+        if saved_module is not None:
+            sys.modules["litellm"] = saved_module
