@@ -144,7 +144,7 @@ def test_extract_plain_text_is_capped_with_honest_note(tmp_path):
     from backend.document import MAX_EXTRACTED_CHARS, extract_text
 
     path = tmp_path / "big.txt"
-    path.write_text("a" * (MAX_EXTRACTED_CHARS + 500_000))
+    path.write_text("a" * (MAX_EXTRACTED_CHARS + 500_000), encoding="utf-8")
     out = extract_text(path, "txt")
     assert len(out) <= MAX_EXTRACTED_CHARS + 200
     assert "truncat" in out.lower()
@@ -232,7 +232,7 @@ def test_deep_nesting_corrupt_json_guards_degrade(tmp_path):
     with pytest.raises(SettingsBlobCorrupt):
         parse_settings_blob(DEEP, for_write=True)
     store = tmp_path / "store.json"
-    store.write_text(DEEP)
+    store.write_text(DEEP, encoding="utf-8")
     assert read_json(store, {"empty": True}) == {"empty": True}
 
 
@@ -414,7 +414,7 @@ def test_backup_verify_corrupt_manifest_shapes(tmp_path):
                                  "files": [{"path": "../outside.txt",
                                             "sha256": "0" * 64}],
                                  "database": "junk"})):
-        (folder / "manifest.json").write_text(manifest)
+        (folder / "manifest.json").write_text(manifest, encoding="utf-8")
         ok, detail = verify_backup_folder(folder)
         assert ok is False and detail
 
@@ -433,7 +433,7 @@ def test_backup_prune_corrupt_manifest_does_not_sink_backup(tmp_path):
     dest = tmp_path / "backups"
     stale = dest / "sangam-backup-20200101-000000-deadbeef"
     stale.mkdir(parents=True)
-    (stale / "manifest.json").write_text(DEEP)
+    (stale / "manifest.json").write_text(DEEP, encoding="utf-8")
     result = create_backup(destination=dest, retention=1,
                            db_path=source, chroma_dir=tmp_path / "no-chroma")
     assert result["ok"] is True, result
@@ -444,7 +444,7 @@ def test_json_store_disk_full_preserves_original(tmp_path, monkeypatch):
     from backend import json_store
 
     store = tmp_path / "store.json"
-    store.write_text(json.dumps({"keep": 1}))
+    store.write_text(json.dumps({"keep": 1}), encoding="utf-8")
 
     def boom(*_args, **_kwargs):
         raise OSError(28, "No space left on device")
@@ -453,7 +453,7 @@ def test_json_store_disk_full_preserves_original(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         json_store.atomic_update(store, lambda _cur: ({"keep": 2}, None),
                                  default={})
-    assert json.loads(store.read_text()) == {"keep": 1}
+    assert json.loads(store.read_text(encoding="utf-8")) == {"keep": 1}
     assert not list(tmp_path.glob("*.tmp"))
 
 

@@ -474,7 +474,7 @@ def test_behaviour_contract_skill_in_registry_and_index():
     found = [s for s in report["skills"] if s["id"] == "behaviour-contract"]
     assert len(found) == 1
     assert found[0]["pack"] == "engineering"
-    index = json.loads((_ROOT / "mainfiles" / "backend" / "skills" / "index.json").read_text())
+    index = json.loads((_ROOT / "mainfiles" / "backend" / "skills" / "index.json").read_text(encoding="utf-8"))
     assert any(s["id"] == "behaviour-contract" for s in index["skills"])
     from backend.code_agent import match_skills
     from backend.skills.registry import _parse_skill_file

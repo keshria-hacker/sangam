@@ -150,7 +150,7 @@ def test_catalogues_and_council():
 def test_shortcut_breadth():
     from backend.schema_migration import validate_custom_shortcuts
 
-    js = (_ROOT / "mainfiles/frontend/js/shared/shortcuts.js").read_text()
+    js = (_ROOT / "mainfiles/frontend/js/shared/shortcuts.js").read_text(encoding="utf-8")
     assert js.count("defaultBinding:") == 35
     assert validate_custom_shortcuts(json.dumps({"tab-1": "alt+1"}))
     assert validate_custom_shortcuts(json.dumps({"open-agents": "alt+a"}))

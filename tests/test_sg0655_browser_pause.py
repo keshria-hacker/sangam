@@ -145,7 +145,7 @@ def _pausing_fake(mode, actions, profile_dir, **kwargs):
     profile = Path(profile_dir)
     state = profile / "Default"
     state.mkdir(parents=True, exist_ok=True)
-    (state / "Cookies").write_text("session=abc")
+    (state / "Cookies").write_text("session=abc", encoding="utf-8")
     results = []
     for i, action in enumerate(actions):
         if (profile / "cancel.requested").exists():

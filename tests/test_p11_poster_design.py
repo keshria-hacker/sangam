@@ -309,7 +309,7 @@ def test_agent_tool_describes_fonts_layouts_and_wrap():
 
 def test_frontend_poster_depth_is_wired():
     js = (_ROOT / "mainfiles/frontend/js/features/design"
-          / "poster-canvas.js").read_text()
+          / "poster-canvas.js").read_text(encoding="utf-8")
     for kind in ("festival", "quote", "announcement", "birthday",
                  "sale", "minimal", "event", "blank"):
         assert f'data-poster-template="{kind}"' in js, kind
@@ -321,5 +321,5 @@ def test_frontend_poster_depth_is_wired():
     assert "built-in font" not in js
     assert "Serif (Georgia)" not in js
     fonts_css = (_ROOT / "mainfiles/frontend/assets/fonts"
-                 / "fonts.css").read_text()
+                 / "fonts.css").read_text(encoding="utf-8")
     assert "Sangam Serif" in fonts_css

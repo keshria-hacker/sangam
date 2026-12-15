@@ -200,7 +200,7 @@ def _backup_folder(tmp_path, manifest, *, quoted_table=False):
                  else "CREATE TABLE t (x)")
     conn.commit()
     conn.close()
-    (folder / "manifest.json").write_text(json.dumps(manifest))
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     return folder
 
 
@@ -394,7 +394,7 @@ def test_file_write_is_atomic_on_failure(tmp_path, monkeypatch):
         "path": "note.txt", "content": "replacement"}}], "edges": []}
     outputs, _results, error = asyncio.run(
         execute_definition(definition, {}))
-    assert error is None and target.read_text() == "replacement"
+    assert error is None and target.read_text(encoding="utf-8") == "replacement"
 
     def disk_full(*_args, **_kwargs):
         raise OSError("No space left on device")
@@ -407,7 +407,7 @@ def test_file_write_is_atomic_on_failure(tmp_path, monkeypatch):
         execute_definition(definition, {}))
     assert error and results["w"]["status"] == "failed"
     # The previous file survives a failed write; no tmp litter remains.
-    assert target.read_text() == "replacement"
+    assert target.read_text(encoding="utf-8") == "replacement"
     assert [p.name for p in tmp_path.iterdir()] == ["note.txt"]
 
 

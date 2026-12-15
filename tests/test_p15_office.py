@@ -286,10 +286,10 @@ def test_tracked_docx_core_accept_all_text():
 # ---------------------------------------------------------------- frontend
 def test_frontend_review_surface_and_word_count():
     hub = (_ROOT / "mainfiles/frontend/js/features/create/hub.js") \
-        .read_text()
+        .read_text(encoding="utf-8")
     review = (_ROOT / "mainfiles/frontend/js/features/create/"
-              "revision_diff.js").read_text()
-    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text()
+              "revision_diff.js").read_text(encoding="utf-8")
+    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     assert "Review changes" in hub
     assert "data-doc-word-count" in hub
     for label in ("Keep all", "Undo all", "Use reviewed text as draft",

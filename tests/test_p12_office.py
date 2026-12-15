@@ -193,16 +193,16 @@ def test_document_html_contents_anchors():
 # ----------------------------------------------------------------- frontend
 def test_frontend_office_surface_p12():
     js = _ROOT / "mainfiles/frontend/js/features/create"
-    grid = (js / "spreadsheet.js").read_text()
-    core = (js / "spreadsheet_core.js").read_text()
-    hub = (js / "hub.js").read_text()
+    grid = (js / "spreadsheet.js").read_text(encoding="utf-8")
+    core = (js / "spreadsheet_core.js").read_text(encoding="utf-8")
+    hub = (js / "hub.js").read_text(encoding="utf-8")
     for needle in ("Compare all number columns", "Print only selection",
                    "Clear print area", "pie chart uses the last number column"):
         assert needle in grid, needle
     for needle in ("multi", "print_area", "filter"):
         assert needle in core, needle
     assert "Contents" in hub and "data-doc-outline" in hub
-    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text()
+    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     assert ".create-doc-outline" in css
 
 

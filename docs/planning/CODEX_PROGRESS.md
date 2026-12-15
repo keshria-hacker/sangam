@@ -7288,3 +7288,20 @@ sidebar+budget 62 passed; modules 155/155, slop 0/1, icons
 clean, ruff clean; Chromium probe 34/34, 0 page errors.
 Counts 729/4/0; i18n held; flagged untouched; local only, no
 push. Record: `docs/planning/phase23/P23-UI-COMPACT.md`.
+## Phase 23 P23-QA-WINDOWS (2026-12-15)
+
+Branch `phase23/qa`, base `39b4a726`, not merged. Windows laptop QA
+defects fixed: QA-01 direct pytest bound live DB (early-env in both
+conftests + session guard + sentinel probe; sibling audit: chroma,
+hook/phone/notes/learnings/artifact stores redirected, .env secrets
+blanked), QA-06 flag overrides env-redirected out of mainfiles,
+QA-02 resource guarded (psapi RSS fallback), QA-03 encoding sweep
+414 calls/101 test files + AST guard, QA-04 fork->spawn, QA-05
+relative_to as_posix sweep + pin, QA-08 runner filesystem-walk
+fallback for non-git copies (live state excluded), QA-07 slop
+waivers: true cause backslash Finding.file vs forward-slash waiver
+(CRLF disproved on converted tree), OBS-01 review_graph quadratic
+19.6 s -> 0.011 s warm, findings identical (1,264). New tests 12;
+neighbours 29+88+96+171 passed; slop 0/1; ruff tests clean.
+Counts 729/4/0; i18n held; flagged untouched; local only, no push.
+Record: `docs/planning/phase23/P23-QA-WINDOWS.md`.

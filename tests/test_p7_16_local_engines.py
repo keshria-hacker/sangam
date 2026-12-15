@@ -489,7 +489,7 @@ def test_llama_cpp_lifecycle_and_honest_absent(tmp_path, monkeypatch):
         _s.bind(("127.0.0.1", 0))
         port = _s.getsockname()[1]
     binary = tmp_path / "llama-server"
-    binary.write_text(FAKE_LLAMA)
+    binary.write_text(FAKE_LLAMA, encoding="utf-8")
     binary.chmod(0o755)
     monkeypatch.setattr(settings, "LLAMA_CPP_BINARY", str(binary))
     try:

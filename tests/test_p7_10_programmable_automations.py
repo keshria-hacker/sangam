@@ -146,7 +146,7 @@ def test_file_check_baseline_unchanged_changed(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
     watched = tmp_path / "watch.txt"
-    watched.write_text("price 10\n")
+    watched.write_text("price 10\n", encoding="utf-8")
     auto_id = _create(client, h, config={
         "message": "Price moved",
         "check": {"kind": "file", "path": "watch.txt"}})
@@ -163,7 +163,7 @@ def test_file_check_baseline_unchanged_changed(tmp_path, monkeypatch):
     assert asyncio.run(_db_rows(Chat)) == []  # nothing delivered
     assert asyncio.run(_db_rows(Notification)) == []  # nobody notified
 
-    watched.write_text("price 12\n")
+    watched.write_text("price 12\n", encoding="utf-8")
     r = _run(client, h, auto_id)
     body = r.json()
     assert body["status"] == "changed" and body["changed"] is True
@@ -187,7 +187,7 @@ def test_file_check_baseline_unchanged_changed(tmp_path, monkeypatch):
 def test_agent_check_model_only_on_change(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
-    (tmp_path / "w.txt").write_text("v1")
+    (tmp_path / "w.txt").write_text("v1", encoding="utf-8")
     auto_id = _create(client, h, action="agent", config={
         "task": "Summarise the change", "model": "test::model",
         "check": {"kind": "file", "path": "w.txt"}})
@@ -202,7 +202,7 @@ def test_agent_check_model_only_on_change(tmp_path, monkeypatch):
         assert _run(client, h, auto_id).json()["status"] == "baseline"
         assert _run(client, h, auto_id).json()["status"] == "unchanged"
         assert calls == []  # no model spend without a change
-        (tmp_path / "w.txt").write_text("v2")
+        (tmp_path / "w.txt").write_text("v2", encoding="utf-8")
         body = _run(client, h, auto_id).json()
     assert body["status"] == "changed" and body["model_invoked"] is True
     assert len(calls) == 1 and "v2" in calls[0]  # diff handed to the model
@@ -214,19 +214,19 @@ def test_threshold_check_is_edge_triggered(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
     watched = tmp_path / "n.txt"
-    watched.write_text("level 5")
+    watched.write_text("level 5", encoding="utf-8")
     auto_id = _create(client, h, config={
         "message": "Level high",
         "check": {"kind": "file", "path": "n.txt", "compare": "gt",
                   "threshold": 10, "extract_regex": r"level ([0-9.]+)"}})
     assert _run(client, h, auto_id).json()["status"] == "baseline"
-    watched.write_text("level 20")
+    watched.write_text("level 20", encoding="utf-8")
     assert _run(client, h, auto_id).json()["status"] == "changed"
-    watched.write_text("level 30")  # still above: no repeat firing
+    watched.write_text("level 30", encoding="utf-8")  # still above: no repeat firing
     assert _run(client, h, auto_id).json()["status"] == "unchanged"
-    watched.write_text("level 3")
+    watched.write_text("level 3", encoding="utf-8")
     assert _run(client, h, auto_id).json()["status"] == "unchanged"
-    watched.write_text("level 15")  # crosses again: fires again
+    watched.write_text("level 15", encoding="utf-8")  # crosses again: fires again
     assert _run(client, h, auto_id).json()["status"] == "changed"
 
 
@@ -418,7 +418,7 @@ def test_fire_due_automations_tick(tmp_path, monkeypatch):
 def test_reconcile_skips_unchanged_only_automation(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
-    (tmp_path / "w.txt").write_text("same")
+    (tmp_path / "w.txt").write_text("same", encoding="utf-8")
     auto_id = _create(client, h, config={
         "message": "m", "check": {"kind": "file", "path": "w.txt"}})
     assert _run(client, h, auto_id).json()["status"] == "baseline"

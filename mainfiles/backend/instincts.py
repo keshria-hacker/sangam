@@ -36,7 +36,7 @@ _SEED = [
 
 def _read() -> list[dict]:
     try:
-        data = json.loads(_PATH.read_text())
+        data = json.loads(_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         data = None
     if not isinstance(data, list):

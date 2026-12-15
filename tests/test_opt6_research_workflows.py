@@ -274,7 +274,7 @@ class TestSearchClientProxy:
         from backend.websearch import _search_verify
 
         bundle = tmp_path / "ca-bundle.pem"
-        bundle.write_text("dummy")
+        bundle.write_text("dummy", encoding="utf-8")
         with patch.dict(os.environ, {"SSL_CERT_FILE": str(bundle)}, clear=False):
             assert _search_verify() == str(bundle)
         with patch.dict(os.environ, {
@@ -434,7 +434,7 @@ def test_intro_copy_lists_real_node_types():
     from backend.workflows import NODE_TYPES
 
     assert len(NODE_TYPES) == 46, sorted(NODE_TYPES)  # P9 34 + P10 10 + P13 workflow + P17 web_extract
-    js = (_ROOT / "mainfiles/frontend/js/features/workflows/workflows.js").read_text()
+    js = (_ROOT / "mainfiles/frontend/js/features/workflows/workflows.js").read_text(encoding="utf-8")
     # P9-AUTO restructured the intro: plain-language step-by-step copy
     # (no AI needed) and the node library lives in the canvas palette
     # instead of a "Nodes (17): ..." list. Same honesty contract —

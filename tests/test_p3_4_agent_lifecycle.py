@@ -383,7 +383,7 @@ async def test_lifecycle_end_to_end_with_mock_provider(monkeypatch, tmp_path):
     _enable_mock(monkeypatch)
     monkeypatch.setattr("backend.tools.builtin._get_workspace_root",
                         lambda: tmp_path)
-    (tmp_path / "greet.py").write_text("def greet(name):\n    return f'Hello {name}'\n")
+    (tmp_path / "greet.py").write_text("def greet(name):\n    return f'Hello {name}'\n", encoding="utf-8")
     import backend.code_agent as ca
     task = ("Read file greet.py and use the existing greeting helper to "
             "add a farewell helper beside it.")
@@ -400,7 +400,7 @@ async def test_lifecycle_end_to_end_with_mock_provider(monkeypatch, tmp_path):
     # on the task text); nothing was written before that read.
     tool_calls = [s for s in steps if s.kind == "tool_call"]
     assert tool_calls and tool_calls[0].tool_name == "read_file"
-    assert (tmp_path / "greet.py").read_text().startswith("def greet(")
+    assert (tmp_path / "greet.py").read_text(encoding="utf-8").startswith("def greet(")
 
 
 # --------------------------------------------------------------------------

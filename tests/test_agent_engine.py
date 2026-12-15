@@ -45,8 +45,8 @@ def test_instincts_record_and_reinforce(tmp_path, monkeypatch):
 
 def test_code_graph_build_and_explain(tmp_path):
     from backend.code_graph import build_graph, explain
-    (tmp_path / "a.py").write_text("def foo():\n    bar()\n\ndef bar():\n    pass\n")
-    (tmp_path / "b.py").write_text("from a import foo\ndef baz():\n    foo()\n")
+    (tmp_path / "a.py").write_text("def foo():\n    bar()\n\ndef bar():\n    pass\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("from a import foo\ndef baz():\n    foo()\n", encoding="utf-8")
     g = build_graph(tmp_path)
     assert g["files"] == 2
     assert "foo" in g["symbols"] or any(k.endswith("foo") for k in g["symbols"])
@@ -58,7 +58,7 @@ def test_code_graph_build_and_explain(tmp_path):
 
 def test_code_graph_path(tmp_path):
     from backend.code_graph import build_graph, find_path
-    (tmp_path / "a.py").write_text("def alpha():\n    beta()\ndef beta():\n    gamma()\ndef gamma():\n    pass\n")
+    (tmp_path / "a.py").write_text("def alpha():\n    beta()\ndef beta():\n    gamma()\ndef gamma():\n    pass\n", encoding="utf-8")
     g = build_graph(tmp_path)
     p = find_path("alpha", "gamma", g)
     assert p["hops"] == 2

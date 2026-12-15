@@ -52,7 +52,7 @@ def test_slop_checker_runs_clean():
 
 
 def test_gate_doc_exists_and_names_all_eight_items():
-    text = GATE_DOC.read_text()
+    text = GATE_DOC.read_text(encoding="utf-8")
     for phrase in (
         "Design-slop checker clean",
         "Rendered consistency checker passes",
@@ -76,16 +76,16 @@ def test_gate_doc_exists_and_names_all_eight_items():
 def test_gate_item_eight_contrast_probe_exists():
     """FIN-2 (D-FIN-2-3): the gate's 8th item names the probe function,
     and the shared module exports it."""
-    text = GATE_DOC.read_text()
+    text = GATE_DOC.read_text(encoding="utf-8")
     assert "checkThemeContrastPairs()" in text
-    module = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text()
+    module = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text(encoding="utf-8")
     assert "export function checkThemeContrastPairs" in module
     assert "export function checkSavedThemeContrast" in module
     assert "CONTRAST_AA_MIN = 4.5" in module
 
 
 def test_exactly_one_reduced_motion_block_and_attribute_rule():
-    css = CSS.read_text()
+    css = CSS.read_text(encoding="utf-8")
     assert css.count("@media (prefers-reduced-motion: reduce)") == 1, \
         "the reduced-motion media block must be exactly one (merged, D-STAB9-2)"
     lines = css.splitlines()
@@ -106,14 +106,14 @@ def test_exactly_one_reduced_motion_block_and_attribute_rule():
 def test_no_style_display_in_the_fixed_files():
     for name in ("mainfiles/frontend/js/features/chat/chat.js",
                  "mainfiles/frontend/js/features/chat/message_view.js"):
-        text = (ROOT / name).read_text()
+        text = (ROOT / name).read_text(encoding="utf-8")
         assert ".style.display" not in text, \
             f"{name} still assigns .style.display — use the .hidden class (D-STAB10-3)"
 
 
 def test_responsive_checker_lists_all_twelve_surface_groups():
     assert RESPONSIVE.exists(), "tests/e2e/verify_responsive.py is missing"
-    text = RESPONSIVE.read_text()
+    text = RESPONSIVE.read_text(encoding="utf-8")
     ids = set(re.findall(r'\("([a-z]+\.[a-z]+|[a-z]+)",', text))
     for group, members in REQUIRED_GROUPS.items():
         assert any(m in ids for m in members), \
@@ -121,7 +121,7 @@ def test_responsive_checker_lists_all_twelve_surface_groups():
 
 
 def test_review_checklist_skill_carries_the_gate():
-    text = SKILL.read_text()
+    text = SKILL.read_text(encoding="utf-8")
     assert "Design-slop gate" in text, "review-checklist SKILL.md has no Design-slop gate section"
     assert "version: 1.3.0" in text, "review-checklist skill version was not bumped to 1.3.0 (FIN-9 final pass, D-FIN9-F-4)"
     assert "design-slop-check.py" in text

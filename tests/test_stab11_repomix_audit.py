@@ -66,9 +66,9 @@ def test_sweep_excludes_decorated_defs_and_exports(tmp_path):
         "def exported_fn():\n"
         "    return 2\n\n\n"
         "def genuinely_dead():\n"
-        "    return 3\n")
+        "    return 3\n", encoding="utf-8")
     (tmp_path / "pack.txt").write_text(
-        "mainfiles/backend/m.py\nlive_handler exported_fn genuinely_dead\n")
+        "mainfiles/backend/m.py\nlive_handler exported_fn genuinely_dead\n", encoding="utf-8")
     defs = mod.top_level_defs(tmp_path)
     by_name = {name: excluded for name, _, excluded in defs}
     assert by_name["live_handler"] is True  # decorated: entry point
@@ -84,12 +84,12 @@ def test_sweep_reports_zero_candidates_on_clean_fixture(tmp_path, capsys):
     (tmp_path / "mainfiles" / "backend").mkdir(parents=True)
     (tmp_path / "mainfiles" / "backend" / "m.py").write_text(
         "def used_fn():\n    return 1\n\n\ndef caller():\n    return used_fn()\n\n\n"
-        "def entry():\n    return caller()\n")
+        "def entry():\n    return caller()\n", encoding="utf-8")
     # Pack text mirrors the file plus a caller of the entry point, so
     # every def is referenced at least once outside its own definition.
     (tmp_path / "pack.txt").write_text(
         "def used_fn():\n    return 1\n\n\ndef caller():\n    return used_fn()\n\n\n"
-        "def entry():\n    return caller()\n\nresult = entry()\n")
+        "def entry():\n    return caller()\n\nresult = entry()\n", encoding="utf-8")
     rc = mod.main(["--pack", str(tmp_path / "pack.txt"),
                    "--root", str(tmp_path)])
     assert rc == 0

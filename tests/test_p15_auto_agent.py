@@ -253,13 +253,13 @@ def test_file_append_once_per_intent(tmp_path, monkeypatch):
     out2, _r, err = _run(execute_definition(
         definition, {}, intent_scope="run-aaa"))
     assert err is None
-    assert (tmp_path / "log.txt").read_text() == "line\n"
+    assert (tmp_path / "log.txt").read_text(encoding="utf-8") == "line\n"
     assert out2["log"].get("deduplicated") is True
     # A new run appending the same line is a new intent: it appends.
     _out3, _r, err = _run(execute_definition(
         definition, {}, intent_scope="run-bbb"))
     assert err is None
-    assert (tmp_path / "log.txt").read_text() == "line\nline\n"
+    assert (tmp_path / "log.txt").read_text(encoding="utf-8") == "line\nline\n"
     assert out1["log"]["size"] == 5
 
 

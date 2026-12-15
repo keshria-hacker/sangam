@@ -210,10 +210,10 @@ def test_deck_save_load_owner_scoped_and_validated(tmp_path, monkeypatch):
 
 def test_frontend_slide_editor_surface():
     js = _ROOT / "mainfiles/frontend/js/features/create"
-    editor = (js / "slide_editor.js").read_text()
+    editor = (js / "slide_editor.js").read_text(encoding="utf-8")
     for needle in ("Add slide", "Duplicate slide", "Delete slide", "Speaker notes",
                    "Present", "Add text", "Add picture", "Add shape",
                    "draggable", "requestFullscreen"):
         assert needle in editor, needle
-    hub = (js / "hub.js").read_text()
+    hub = (js / "hub.js").read_text(encoding="utf-8")
     assert "slide_editor" in hub

@@ -532,7 +532,7 @@ def test_js_inline_styles_use_tokens():
                     style):
                 if ABS_LENGTH_RE.search(prop.group(2)):
                     violations.append(
-                        f"{path.relative_to(_ROOT)}: inline style literal "
+                        f"{path.relative_to(_ROOT).as_posix()}: inline style literal "
                         f"{prop.group(0)!r} in style={style!r}"
                     )
     assert not violations, (

@@ -254,11 +254,11 @@ def test_loop_detector_five_identical_then_reset():
 def test_stop_checks_report_only(tmp_path):
     from backend.hooks import format_stop_report, run_stop_checks
     good = tmp_path / "good.py"
-    good.write_text("x = 1\n")
+    good.write_text("x = 1\n", encoding="utf-8")
     bad = tmp_path / "bad.py"
-    bad.write_text("def broken(:\n")
+    bad.write_text("def broken(:\n", encoding="utf-8")
     txt = tmp_path / "notes.txt"
-    txt.write_text("hi\n")
+    txt.write_text("hi\n", encoding="utf-8")
     checks = run_stop_checks([str(good), str(bad), str(txt)])
     by_file = {c.file: c for c in checks}
     assert by_file[str(good)].status == "ok"

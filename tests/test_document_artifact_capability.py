@@ -428,7 +428,7 @@ async def _seed_file(owner_id, tmp_path, filename, text):
     from backend.models import UploadedFile
 
     stored = tmp_path / filename
-    stored.write_text(text)
+    stored.write_text(text, encoding="utf-8")
     file_id = "abcdef123456"
 
     async with AsyncSessionLocal() as db:
@@ -718,7 +718,7 @@ async def test_follow_up_reuses_attached_file_across_providers(tmp_path, monkeyp
         owner_id = await db_scalar(select(User.id).where(User.username == "followup"))
         file_id = "abcdef987654"
         stored = tmp_path / "note.txt"
-        stored.write_text(file_text)
+        stored.write_text(file_text, encoding="utf-8")
         async with AsyncSessionLocal() as db:
             db.add(UploadedFile(id=file_id, owner_id=owner_id, filename="note.txt",
                                 stored_path=str(stored), extension="txt",

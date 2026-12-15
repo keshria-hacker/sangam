@@ -239,10 +239,10 @@ def test_footnote_in_slides_markdown_pptx():
 # ------------------------------------------------------------ frontend
 def test_frontend_table_and_crop_surface():
     editor = (_ROOT / "mainfiles/frontend/js/features/create/"
-              "slide_editor.js").read_text()
+              "slide_editor.js").read_text(encoding="utf-8")
     assert 'data-act="add-table"' in editor
     assert "slide-table" in editor
     assert "data-crop" in editor  # crop sliders for a selected picture
     assert "Add row" in editor and "Add column" in editor
-    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text()
+    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     assert ".slide-table" in css

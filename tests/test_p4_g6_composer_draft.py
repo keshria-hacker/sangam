@@ -18,10 +18,10 @@ revert to opt-in sessionStorage or clear the prompt before the outcome:
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DRAFT = (ROOT / "mainfiles/frontend/js/features/chat/draft_recovery.js").read_text()
-CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
-AUTH = (ROOT / "mainfiles/frontend/js/features/auth/auth.js").read_text()
-PRIVACY = (ROOT / "mainfiles/frontend/js/features/settings/privacy.js").read_text()
+DRAFT = (ROOT / "mainfiles/frontend/js/features/chat/draft_recovery.js").read_text(encoding="utf-8")
+CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
+AUTH = (ROOT / "mainfiles/frontend/js/features/auth/auth.js").read_text(encoding="utf-8")
+PRIVACY = (ROOT / "mainfiles/frontend/js/features/settings/privacy.js").read_text(encoding="utf-8")
 
 
 def test_draft_recovery_is_default_on_local_storage():

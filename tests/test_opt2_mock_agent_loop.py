@@ -269,7 +269,7 @@ async def test_run_agent_mock_list_files_end_to_end(monkeypatch, tmp_path):
     _quiet_loop(monkeypatch)
     monkeypatch.setattr("backend.tools.builtin._get_workspace_root",
                         lambda: tmp_path)
-    (tmp_path / "seed.txt").write_text("seed")
+    (tmp_path / "seed.txt").write_text("seed", encoding="utf-8")
     import backend.code_agent as ca
     steps = [s async for s in ca.run_agent(
         "List the files in the current directory.", "mock::smoke-test",
@@ -300,7 +300,7 @@ async def test_run_agent_mock_write_file_end_to_end(monkeypatch, tmp_path):
     assert "tool_result" in kinds
     assert "answer" in kinds
     assert not any(s.kind == "error" for s in steps)
-    assert (tmp_path / "hello.txt").read_text() == "Hello mock."
+    assert (tmp_path / "hello.txt").read_text(encoding="utf-8") == "Hello mock."
     diff = next(s.content for s in steps if s.kind == "tool_result")
     assert "hello.txt" in diff
 
@@ -329,7 +329,7 @@ async def test_run_code_agent_mock_write_parks_then_approves(monkeypatch, tmp_pa
     assert "approval_needed" in kinds
     assert "done" in kinds
     assert not any(s.kind == "error" for s in steps)
-    assert (tmp_path / "hello.txt").read_text() == "Hello mock."
+    assert (tmp_path / "hello.txt").read_text(encoding="utf-8") == "Hello mock."
 
 
 @pytest.mark.asyncio
@@ -352,6 +352,6 @@ async def test_run_agent_mock_design_generates_index_html(monkeypatch, tmp_path)
     assert not any(s.kind == "error" for s in steps)
     target = tmp_path / "designs" / "demo" / "index.html"
     assert target.exists()
-    html = target.read_text()
+    html = target.read_text(encoding="utf-8")
     assert "<html" in html.lower()
     assert "bakery" in html.lower()

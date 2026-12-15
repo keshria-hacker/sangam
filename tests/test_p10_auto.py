@@ -102,8 +102,8 @@ def test_date_time_and_condition_ops():
 def test_file_list_and_append_stay_in_workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
     (tmp_path / "notes").mkdir()
-    (tmp_path / "notes" / "a.txt").write_text("one\n")
-    (tmp_path / "notes" / "b.md").write_text("two\n")
+    (tmp_path / "notes" / "a.txt").write_text("one\n", encoding="utf-8")
+    (tmp_path / "notes" / "b.md").write_text("two\n", encoding="utf-8")
     definition = {"nodes": [
         {"id": "list", "type": "file_list",
          "config": {"path": "notes", "pattern": "*.txt"}},

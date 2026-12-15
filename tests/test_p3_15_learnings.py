@@ -214,9 +214,9 @@ def test_blast_radius_lists_real_dependents_from_the_graph(tmp_path, learn_dir):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "a.py").write_text("def foo():\n    return 1\n")
-    (ws / "b.py").write_text("from a import foo\n\n\ndef baz():\n    return foo()\n")
-    (ws / "test_a.py").write_text("from a import foo\n\n\ndef test_foo():\n    assert foo() == 1\n")
+    (ws / "a.py").write_text("def foo():\n    return 1\n", encoding="utf-8")
+    (ws / "b.py").write_text("from a import foo\n\n\ndef baz():\n    return foo()\n", encoding="utf-8")
+    (ws / "test_a.py").write_text("from a import foo\n\n\ndef test_foo():\n    assert foo() == 1\n", encoding="utf-8")
     ensure_fresh_graph(ws)
     result = lib.blast_radius_for_file("a.py", root=ws)
     assert result["found"] is True
@@ -532,8 +532,8 @@ def test_blast_radius_endpoint_lists_real_dependents(tmp_path, monkeypatch):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "a.py").write_text("def foo():\n    return 1\n")
-    (ws / "b.py").write_text("from a import foo\n\n\ndef baz():\n    return foo()\n")
+    (ws / "a.py").write_text("def foo():\n    return 1\n", encoding="utf-8")
+    (ws / "b.py").write_text("from a import foo\n\n\ndef baz():\n    return foo()\n", encoding="utf-8")
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", ws)
     monkeypatch.setenv("SANGAM_LEARNINGS_DIR", str(tmp_path / "learnings"))
     client = _api_client(tmp_path, monkeypatch)

@@ -147,13 +147,13 @@ def test_skill_ci_gate_cli_exit_codes(tmp_path):
                   "latest_pass_rate": 1.0},
     }
     path = tmp_path / "gate.json"
-    path.write_text(json.dumps(manifest))
+    path.write_text(json.dumps(manifest), encoding="utf-8")
     ok = subprocess.run(
         [sys.executable, str(_ROOT / "scripts" / "skill_ci_gate.py"),
          "--manifest", str(path)], check=False, capture_output=True, text=True)
     assert ok.returncode == 0, ok.stderr
     manifest["suite"] = None
-    path.write_text(json.dumps(manifest))
+    path.write_text(json.dumps(manifest), encoding="utf-8")
     blocked = subprocess.run(
         [sys.executable, str(_ROOT / "scripts" / "skill_ci_gate.py"),
          "--manifest", str(path)], check=False, capture_output=True, text=True)

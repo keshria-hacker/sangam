@@ -15,6 +15,23 @@
   inside the page when you split the view.
 - The tab bar itself is a little slimmer, with comfortable
   tap targets kept. Counts 729/4/0, local only.
+### Phase 23 P23-QA-WINDOWS — Windows laptop QA fixes (2026-12-15)
+
+- Running the test suite directly on a real install can no longer
+  touch your live database or feature-flag settings: tests are
+  forced onto an in-memory database and temporary state before any
+  app code loads, and the run refuses to start if anything still
+  points at live data.
+- The test runner now works in a downloaded copy without git, and
+  never copies your history, uploads or keys into a test snapshot.
+- Windows fixes: the performance tests collect again, cross-process
+  flag tests use spawn, file reading is UTF-8 everywhere (no more
+  cp1252 failures), path comparisons use forward slashes, and the
+  design-slop gate's waivers match Windows paths again (CRLF was
+  innocent — backslash paths were the cause).
+- Code-graph review: ~19 s warm down to ~0.01 s (a quadratic orphan
+  scan); findings identical. Cold graph build unchanged.
+- Counts 729/4/0, local only.
 ### Phase 23 P23-OFFICE — imported sheets keep what they say (2026-12-14)
 
 - Opening an Excel or OpenDocument sheet now keeps cell links,

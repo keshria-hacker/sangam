@@ -33,7 +33,7 @@ _lock = threading.RLock()
 def _read() -> dict:
     for path in (_CONFIG_PATH, _LEGACY_CONFIG_PATH):
         try:
-            return json.loads(path.read_text())
+            return json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
     return {}

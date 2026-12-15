@@ -42,7 +42,7 @@ def test_error_wording_uses_could_not_only():
             if pattern in text:
                 for lineno, line in enumerate(text.splitlines(), start=1):
                     if pattern in line:
-                        offenders.append(f"{path.relative_to(ROOT)}:{lineno}: {line.strip()}")
+                        offenders.append(f"{path.relative_to(ROOT).as_posix()}:{lineno}: {line.strip()}")
     assert not offenders, (
         "Retired error wording found — use 'Could not …' instead:\n" + "\n".join(offenders)
     )
@@ -61,7 +61,7 @@ def test_loading_wording_uses_ellipsis():
         text = path.read_text(encoding="utf-8")
         for lineno, line in enumerate(text.splitlines(), start=1):
             if LOADING_ASCII_DOTS.search(line):
-                offenders.append(f"{path.relative_to(ROOT)}:{lineno}: {line.strip()}")
+                offenders.append(f"{path.relative_to(ROOT).as_posix()}:{lineno}: {line.strip()}")
     assert not offenders, (
         "Loading wording must use '…' (U+2026), not three ASCII dots:\n" + "\n".join(offenders)
     )

@@ -397,7 +397,7 @@ def test_cli_adopt_and_rollback_roundtrip(seeded, tmp_path, capsys):
     assert main(["adopt", str(db), "--report", str(dry_path),
                  "--confirm", "--output", str(adopt_path)]) == 0
     capsys.readouterr()
-    assert json.loads(adopt_path.read_text())["audit_action"] == "legacy.adoption"
+    assert json.loads(adopt_path.read_text(encoding="utf-8"))["audit_action"] == "legacy.adoption"
     assert _db_rows(db, "SELECT owner_id FROM chats WHERE id='chat00000001'") == [(ALICE,)]
     assert main(["rollback", str(db), "--adoption", str(adopt_path), "--confirm"]) == 0
     capsys.readouterr()

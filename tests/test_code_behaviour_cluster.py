@@ -256,7 +256,7 @@ def test_freshness_rebuild_updates_impact(tmp_path, monkeypatch):
         '"""Service layer: uses core helpers."""\n\n'
         "from app.core import compute, helper\n\n\n"
         "def serve():\n    return compute(111111)\n\n\n"
-        "def report():\n    return helper()\n")
+        "def report():\n    return helper()\n", encoding="utf-8")
     drift = code_graph.check_freshness(root, graph)
     assert drift["fresh"] is False
     assert drift["changed"] == ["app/services.py"]
@@ -491,7 +491,7 @@ def _refresh_after_edit(tmp_path, monkeypatch, rel, new_text):
     first = refresh_if_stale(root)
     assert first["rebuilt"] is True
     assert refresh_if_stale(root)["stale"] is False
-    (root / rel).write_text(new_text)
+    (root / rel).write_text(new_text, encoding="utf-8")
     third = refresh_if_stale(root)
     assert third["stale"] is True and third["rebuilt"] is True
     assert rel in third["changed_files"]

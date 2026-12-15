@@ -69,7 +69,7 @@ def test_errors_are_values_not_crashes():
 
 
 def test_no_eval_of_arbitrary_code():
-    src = (_ROOT / "mainfiles/backend/spreadsheet.py").read_text()
+    src = (_ROOT / "mainfiles/backend/spreadsheet.py").read_text(encoding="utf-8")
     assert "eval(" not in src and "exec(" not in src and "__import__" not in src
     wb = _wb({"A1": "=__import__('os')", "A2": "=open('x')"})
     assert str(_val(wb, "A1")).startswith("#")
@@ -317,16 +317,16 @@ def test_sheet_import_route_owner_scoped(tmp_path, monkeypatch):
 # ------------------------------------------------------------------ frontend
 def test_frontend_grid_surface():
     js = _ROOT / "mainfiles/frontend/js/features/create"
-    grid = (js / "spreadsheet.js").read_text()
-    core = (js / "spreadsheet_core.js").read_text()
-    hub = (js / "hub.js").read_text()
+    grid = (js / "spreadsheet.js").read_text(encoding="utf-8")
+    core = (js / "spreadsheet_core.js").read_text(encoding="utf-8")
+    hub = (js / "hub.js").read_text(encoding="utf-8")
     for needle in ("Formula", "Insert row", "Delete row", "Insert column",
                    "Delete column", "Fill down", "Import CSV, Excel or ODS",
                    "Add sheet", "Currency", "Percent"):
         assert needle in grid, needle
     assert "mountSpreadsheet" in hub
     assert "eval(" not in core and "Function(" not in core
-    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text()
+    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
     assert ".sheet-grid" in css and ".sheet-cell" in css
 
 

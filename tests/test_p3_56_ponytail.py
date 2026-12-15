@@ -154,7 +154,7 @@ def test_precheck_finds_existing_code_and_records_rung_2(tmp_path):
 
     (tmp_path / "helpers.py").write_text(
         "def format_review_finding(severity, check, what):\n    return {}\n"
-    )
+    , encoding="utf-8")
     decision = ladder_precheck("Use format_review_finding for the new review output", tmp_path)
     assert decision["rung"] == 2
     assert "helpers.py" in decision["evidence"]
@@ -163,7 +163,7 @@ def test_precheck_finds_existing_code_and_records_rung_2(tmp_path):
 def test_precheck_undecided_when_nothing_found_and_honest(tmp_path):
     from backend.agent_runtime.ponytail import ladder_precheck, ladder_step_content
 
-    (tmp_path / "unrelated.py").write_text("x = 1\n")
+    (tmp_path / "unrelated.py").write_text("x = 1\n", encoding="utf-8")
     decision = ladder_precheck("Build a brand new frobnicate engine", tmp_path)
     assert decision["rung"] is None
     content = ladder_step_content("lite", decision)
@@ -177,9 +177,9 @@ def test_precheck_skips_virtualenvs(tmp_path):
 
     venv = tmp_path / ".venv-linux" / "lib"
     venv.mkdir(parents=True)
-    (venv / "hidden.py").write_text("def secret_helper():\n    pass\n")
+    (venv / "hidden.py").write_text("def secret_helper():\n    pass\n", encoding="utf-8")
     assert find_codebase_reuse(tmp_path, ["secret_helper"]) == []
-    (tmp_path / "visible.py").write_text("def secret_helper():\n    pass\n")
+    (tmp_path / "visible.py").write_text("def secret_helper():\n    pass\n", encoding="utf-8")
     hits = find_codebase_reuse(tmp_path, ["secret_helper"])
     assert len(hits) == 1 and hits[0]["file"] == "visible.py"
 
@@ -278,9 +278,9 @@ def test_review_text_parses_into_shaped_findings():
 def test_debt_harvest_finds_shortcut_comments_and_ranks_rot_first(tmp_path):
     from backend.agent_runtime.ponytail import harvest_debt
 
-    (tmp_path / "a.py").write_text("# shortcut: 100 lines, upgrade when the helper grows\nx = 1\n")
-    (tmp_path / "b.js").write_text("// shortcut: 50 lines, no-trigger\nconst y = 2;\n")
-    (tmp_path / "c.py").write_text("# shortcut: 10 lines, upgrade when v2 lands\n")
+    (tmp_path / "a.py").write_text("# shortcut: 100 lines, upgrade when the helper grows\nx = 1\n", encoding="utf-8")
+    (tmp_path / "b.js").write_text("// shortcut: 50 lines, no-trigger\nconst y = 2;\n", encoding="utf-8")
+    (tmp_path / "c.py").write_text("# shortcut: 10 lines, upgrade when v2 lands\n", encoding="utf-8")
     report = harvest_debt(tmp_path)
     assert report["count"] == 3
     assert report["rot_count"] == 1
@@ -300,8 +300,8 @@ def test_debt_harvest_matches_minimalism_scan_on_python(tmp_path):
     from backend.agent_runtime.ponytail import harvest_debt
     from backend.skills.minimalism import scan_shortcuts
 
-    (tmp_path / "a.py").write_text("# shortcut: 100 lines, upgrade when the helper grows\n")
-    (tmp_path / "b.py").write_text("# shortcut: 5 lines, no-trigger\n")
+    (tmp_path / "a.py").write_text("# shortcut: 100 lines, upgrade when the helper grows\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("# shortcut: 5 lines, no-trigger\n", encoding="utf-8")
     mine = harvest_debt(tmp_path)
     theirs = scan_shortcuts(tmp_path)
     assert mine["count"] == theirs["count"] == 2
@@ -340,7 +340,7 @@ async def test_code_agent_records_rung_step_when_ladder_on(monkeypatch, tmp_path
     monkeypatch.setattr(ca, "run_agent", fake)
     (tmp_path / "helpers.py").write_text(
         "def format_review_finding(severity, check, what):\n    return {}\n"
-    )
+    , encoding="utf-8")
     steps = [
         s
         async for s in ca.run_code_agent(
@@ -483,7 +483,7 @@ def test_debt_endpoint_lists_planted_shortcut(tmp_path, monkeypatch):
     from backend.config import settings
 
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
-    (tmp_path / "debt.py").write_text("# shortcut: 100 lines, upgrade when the helper grows\n")
+    (tmp_path / "debt.py").write_text("# shortcut: 100 lines, upgrade when the helper grows\n", encoding="utf-8")
     client = _api_client(tmp_path, monkeypatch)
     headers = _auth_headers(client)
     r = client.get("/api/code-agent/debt", headers=headers)
@@ -535,7 +535,7 @@ def test_ponytail_skill_in_registry_and_index():
     found = [s for s in report["skills"] if s["id"] == "ponytail"]
     assert len(found) == 1
     assert found[0]["pack"] == "engineering"
-    index = json.loads((_ROOT / "mainfiles" / "backend" / "skills" / "index.json").read_text())
+    index = json.loads((_ROOT / "mainfiles" / "backend" / "skills" / "index.json").read_text(encoding="utf-8"))
     assert any(s["id"] == "ponytail" for s in index["skills"])
     # The skill fires on its slash commands (parsed file directly:
     # pack skills join the live registry only once the pack is

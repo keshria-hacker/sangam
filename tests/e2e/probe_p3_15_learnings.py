@@ -207,10 +207,10 @@ def main() -> int:
         (code_workspace / "probe").mkdir(parents=True)
         # Seeded pair: caller.py really calls probe_file.py's greet.
         (code_workspace / "probe" / "probe_file.py").write_text(
-            'def greet(name):\n    return f"Hello, {name}!"\n')
+            'def greet(name):\n    return f"Hello, {name}!"\n', encoding="utf-8")
         (code_workspace / "probe" / "caller.py").write_text(
             'from probe_file import greet\n\n\ndef call_it():\n'
-            '    return greet("world")\n')
+            '    return greet("world")\n', encoding="utf-8")
         backend_cwd = snapshot / "backend-cwd"
         backend_cwd.mkdir()
         env = {k: v for k, v in os.environ.items() if k.upper() in {

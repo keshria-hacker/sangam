@@ -127,10 +127,10 @@ def test_notebook_models_live_in_models_module():
         assert table in Base.metadata.tables
 
     # The route module defines no tables any more.
-    routes_src = (_ROOT / "mainfiles/backend/api_routes/notebooks_routes.py").read_text()
+    routes_src = (_ROOT / "mainfiles/backend/api_routes/notebooks_routes.py").read_text(encoding="utf-8")
     assert "__tablename__" not in routes_src
     # ...and the chat-stream lazy import is gone with the cycle risk.
-    stream_src = (_ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text()
+    stream_src = (_ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text(encoding="utf-8")
     assert "from .notebooks_routes import notebook_chat_file_filter" in stream_src
     assert "avoids a route-module cycle" not in stream_src
 

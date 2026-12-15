@@ -117,10 +117,10 @@ def test_cleanup_browser_profile_removes_state_keeps_artefacts(tmp_path):
     (profile / "screenshots" / "shot.png").write_bytes(b"png")
     (profile / "downloads" / "file.pdf").write_bytes(b"pdf")
     (profile / "Default").mkdir()
-    (profile / "Default" / "Cookies").write_text("session=abc")
+    (profile / "Default" / "Cookies").write_text("session=abc", encoding="utf-8")
     (profile / "Local Storage").mkdir()
     (profile / "Local Storage" / "leveldb").mkdir()
-    (profile / "cancel.requested").write_text("")
+    (profile / "cancel.requested").write_text("", encoding="utf-8")
     out = cleanup_browser_profile(profile)
     assert "Default" in out["removed"]
     assert "Local Storage" in out["removed"]

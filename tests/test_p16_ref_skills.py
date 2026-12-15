@@ -100,8 +100,8 @@ def test_new_engineering_skills_discoverable():
     root = Path(__file__).resolve().parents[1]
     pack = root / "mainfiles/backend/skills/packs/engineering/skills"
     for skill in ("verify-before-done", "doubt-check", "source-check"):
-        text = (pack / skill / "SKILL.md").read_text()
+        text = (pack / skill / "SKILL.md").read_text(encoding="utf-8")
         assert f"id: {skill}" in text
-    pack_yaml = (pack.parent / "pack.yaml").read_text()
+    pack_yaml = (pack.parent / "pack.yaml").read_text(encoding="utf-8")
     for skill in ("verify-before-done", "doubt-check", "source-check"):
         assert skill in pack_yaml
