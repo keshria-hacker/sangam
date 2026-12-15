@@ -7527,3 +7527,28 @@ gates green; shape 1,329 `/api` routes, 111 route modules, 182 tables, Alembic 6
 RESUME Phase 29 section (Windows/link-device retest pending,
 pairing not claimed; live legs unexercised; 4 Partials). Phase 30
 next, non-stop.
+
+## Phase 30 COMPLETE (2026-12-15)
+
+Seven batches merged on base `7ae922bd`: P30-DOCS `1c227c37`
+(16 stale claims), P30-CREATIVE-EVERYDAY `c0c3e9b0` (unit
+price/margin/cash/inverter/download/bricks/wallpaper/halftone),
+P30-OFFICE `116de365` (formula parity both engines, LibreOffice
+verified), P30-UI23 `2fd22e9b` (unseen-state honesty, probe
+66/66), P30-EXTRACT-RAG `f5cb1850` (folds/charsets/shells,
+real-Chroma verified), P30-AUTO-AGENT `a4692026` (atomic budget
+reservations, 183 tables/Alembic 67), P30-PERF-STRESS
+`6c529104`/`dcb57668`/`b37fd723` (lazy 77/855, 405 eager, CPU
+3.575→3.380 s, OpenAPI byte-identical, 98-reader sweep); merge
+head `5f2fe49b`, seam `79ca2d39`, milestone seam fixes
+`50a11f92` + `dd31a460`. Milestone: raw 7,651/3/112 of 7,766
+in 24 sections, 3 genuine pins fixed, 0 artifacts —
+**7,654 passed-equivalent / 0 genuine / 112 skipped**; tabs 406
++ smoke 155 PASS; gates green; shape 1,329 routes, 111 modules,
+183 tables, Alembic 67, 155 JS, 540 test files (534 top-level),
+29 tabs, 65 tools, 46 step types, 135 settings, 20 artwork/68
+variants, 179 icons, 46 skills, first-load 444,790 B gz. Counts
+729/4/0. Owner approved white-box/black-box verification
+2026-12-15 22:57 IST sequenced after Phase 30 with written
+report; next phases after report, non-stop. Leftovers/gates as
+in RESUME Phase 30 section.
