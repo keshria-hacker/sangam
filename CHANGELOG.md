@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 30 P30-OFFICE — daily-driver formula parity (2026-12-15)
+
+- Spreadsheets now calculate the everyday Excel/LibreOffice
+  functions that used to show `#NAME?`: COUNTIF/SUMIF and the
+  whole criteria family, VLOOKUP/HLOOKUP/INDEX/MATCH/XLOOKUP
+  with IFNA, MEDIAN/LARGE/SMALL/COUNTBLANK/SUMPRODUCT,
+  TEXTJOIN/SUBSTITUTE/REPT/EXACT/PROPER/VALUE, and
+  EDATE/EOMONTH/WEEKDAY/DATEVALUE — in the grid and in exports,
+  and highlight/checking rules may use them. ROUND now rounds
+  halves up like Excel (2.5 → 3), SEARCH understands `*`/`?`
+  wildcards, DATE/TIME overflow rolls instead of erroring, and
+  Excel/LibreOffice file spellings for newer functions
+  (`_xlfn.`, `COM.MICROSOFT.`) are written and read correctly;
+  the ODS export note names XLOOKUP/MAXIFS/MINIFS, which
+  LibreOffice cannot calculate from ODS yet. Verified against
+  real LibreOffice conversions both ways. Full record:
+  docs/planning/phase30/P30-OFFICE.md. Counts 729/4/0.
+
 ### Phase 29 COMPLETE — milestone verification (2026-12-15)
 
 - Ten batches merged (docs accuracy, office custom bounds,

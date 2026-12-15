@@ -953,6 +953,11 @@ def odf_formula_to_excel(formula: str) -> str:
         return ":".join(parts)
 
     text = re.sub(r"\[([^\]]+)\]", ref, text)
+    # P30-OFFICE: newer functions ride namespaces in ODS
+    # (COM.MICROSOFT.TEXTJOIN, _xlfn.xlookup as LibreOffice
+    # preserves them); the bare name is the same function.
+    text = re.sub(r"(?i)\b(?:com\.microsoft|_xlfn(?:\._xlws)?)\.",
+                  "", text)
     # Argument separator ';' -> ',', outside string literals.
     out, in_string = [], False
     for char in text:
