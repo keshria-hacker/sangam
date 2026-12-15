@@ -16,6 +16,24 @@
   in plain words, and new Remove highlight rules / Remove
   checking rules buttons clear imported rules (Undo restores).
   Counts 729/4/0, local only.
+### Phase 25 P25-EXTRACT-RAG — spaceless-script search (2026-12-15)
+
+- Keyword search now works for Thai, Lao, Khmer, Myanmar and Yi
+  text (grapheme-cluster n-grams, no dictionary needed): a word
+  inside a spaceless sentence is findable in knowledge/RAG and
+  memory search, where Thai previously scored zero and
+  Lao/Khmer/Myanmar vowel and subscript signs were silently
+  dropped from the index terms. Chinese/Japanese/Korean, accented
+  and spaced-script search are unchanged.
+- A full Thai or CJK article page is no longer refused as "empty"
+  — word counting understands spaceless text (an estimate, stated
+  as such), so extraction, reading time and the paywall/shell
+  warnings judge those pages fairly. A genuinely empty shell is
+  still refused honestly; still no JavaScript rendering.
+- Product, Event and JobPosting pages that publish their content
+  as structured data are read from it when the visible page is a
+  JavaScript shell (price, dates and place exactly as published,
+  stated in warnings). Counts 729/4/0, local only.
 
 ### Phase 24 complete (2026-12-15)
 

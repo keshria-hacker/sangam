@@ -53,6 +53,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from .config import http_fetch_timeout
+from .hybrid_retrieval import count_words
 from .ingest_url import (
     MAX_BODY_BYTES,
     BodyTooLarge,
@@ -127,7 +128,7 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
     Markdown (link/image syntax noise removed) unless overridden."""
     countable = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", markdown)
     countable = re.sub(r"[#>*`|-]", " ", countable)
-    word_count = extra.pop("word_count", len(countable.split()))
+    word_count = extra.pop("word_count", count_words(countable))
     truncated = len(markdown) > MAX_MARKDOWN_CHARS
     if truncated:
         markdown = markdown[:MAX_MARKDOWN_CHARS].rstrip()
@@ -1255,18 +1256,25 @@ def _ld_plain(value) -> str:
     return ""
 
 
-def _structured_markdown(  # noqa: PLR0912 — one branch per type
+def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
         items: list) -> str:
     """Markdown from structured data a page publishes about itself
     (P24-EXTRACT-RAG): FAQ questions/answers, recipe ingredients
-    and instructions, HowTo steps. Only fields actually present —
-    nothing is composed or guessed. Used when the visible page is
-    a shell/preview but the page itself publishes the content."""
+    and instructions, HowTo steps. P25-EXTRACT-RAG adds Product,
+    Event and JobPosting — the other common shell-page types that
+    publish their content as JSON-LD (the recorded P24 leftover).
+    Only fields actually present — nothing is composed or guessed,
+    and a price/date is rendered exactly as published. Used when
+    the visible page is a shell/preview but the page itself
+    publishes the content."""
     sections: list[str] = []
     for item in items:
         if not isinstance(item, dict):
             continue
-        kind = str(item.get("@type") or "")
+        raw_kind = item.get("@type")
+        if isinstance(raw_kind, list):
+            raw_kind = next((k for k in raw_kind if isinstance(k, str)), "")
+        kind = str(raw_kind or "")
         if kind in ("FAQPage", "QAPage"):
             entities = item.get("mainEntity")
             if isinstance(entities, dict):
@@ -1308,6 +1316,72 @@ def _structured_markdown(  # noqa: PLR0912 — one branch per type
                 parts.append("## Instructions\n\n" + "\n".join(
                     f"{i}. {step}" for i, step in enumerate(steps, 1)))
             if len(parts) > 1:
+                sections.append("\n\n".join(parts))
+        elif kind in ("Product", "Event", "JobPosting"):
+            name = _ld_plain(item.get("name") or item.get("title"))
+            description = _ld_plain(item.get("description"))
+            facts: list[str] = []
+            if kind == "Product":
+                brand = _ld_plain(item.get("brand"))
+                if brand:
+                    facts.append(f"Brand: {brand}")
+                offers = item.get("offers")
+                if isinstance(offers, list):
+                    offers = offers[0] if offers else {}
+                if isinstance(offers, dict):
+                    price = offers.get("price")
+                    if price is None:
+                        price = offers.get("lowPrice")
+                    currency = _ld_plain(offers.get("priceCurrency"))
+                    if price is not None and str(price).strip():
+                        facts.append(
+                            f"Price: {price}"
+                            + (f" {currency}" if currency else ""))
+                    availability = _ld_plain(offers.get("availability"))
+                    if availability:
+                        facts.append(
+                            "Availability: "
+                            + availability.rsplit("/", 1)[-1])
+            elif kind == "Event":
+                for label, key in (("Starts", "startDate"),
+                                   ("Ends", "endDate")):
+                    when = _ld_plain(item.get(key))
+                    if when:
+                        facts.append(f"{label}: {when}")
+                place = _ld_plain(item.get("location"))
+                if place:
+                    facts.append(f"Location: {place}")
+            else:  # JobPosting
+                org = _ld_plain(item.get("hiringOrganization"))
+                if org:
+                    facts.append(f"Organisation: {org}")
+                place = _ld_plain(item.get("jobLocation"))
+                if not place and isinstance(item.get("jobLocation"), dict):
+                    address = item["jobLocation"].get("address")
+                    if isinstance(address, dict):
+                        place = ", ".join(
+                            _ld_plain(address.get(key)) for key in
+                            ("addressLocality", "addressRegion",
+                             "addressCountry")
+                            if _ld_plain(address.get(key)))
+                if place:
+                    facts.append(f"Location: {place}")
+                for label, key in (("Employment type", "employmentType"),
+                                   ("Posted", "datePosted"),
+                                   ("Apply by", "validThrough")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+            parts = []
+            if name:
+                parts.append(f"# {name}")
+            if description:
+                parts.append(description)
+            if facts:
+                parts.append("\n".join(f"- {fact}" for fact in facts))
+            # Name alone is a label, not content: require a
+            # description or published facts beside it.
+            if name and len(parts) > 1:
                 sections.append("\n\n".join(parts))
     return "\n\n".join(sections)
 
@@ -1415,7 +1489,10 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
     markdown = "\n\n".join(b for b in blocks if b.strip()).strip()
     countable = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", markdown)
     countable = re.sub(r"[#>*`|-]", " ", countable)
-    word_count = len(countable.split())
+    # P25-EXTRACT-RAG: count_words, not len(split()) — a full Thai
+    # or CJK article is one whitespace token and was refused as
+    # "empty" (and a shell warning/paywall gate fired on real text).
+    word_count = count_words(countable)
 
     if word_count < 150 and article_body:
         # The visible page is a preview, but the page itself
@@ -1423,14 +1500,14 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
         # (stated), rather than saving a partial copy or refusing.
         body_text = _strip_html_fragment(article_body) \
             if "<" in article_body else article_body.strip()
-        body_words = len(body_text.split())
+        body_words = count_words(body_text)
         # P24-EXTRACT-RAG: a shorter published full text (a brief
         # post whose visible page is only a teaser) is still the
         # page's own content; the old 150-word floor refused it.
         if body_words >= 30 and body_words > word_count:
             heading = f"# {page_title}\n\n" if page_title else ""
             markdown = heading + body_text
-            word_count = body_words + len(page_title.split())
+            word_count = body_words + count_words(page_title)
             warnings.append(
                 "The visible page showed only a preview; the full "
                 "text was taken from the page's own structured data "
@@ -1441,7 +1518,7 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
         # previews — FAQ/Recipe/HowTo pages publish their content
         # as JSON-LD even when the visible page needs JavaScript.
         structured_md = _structured_markdown(structured)
-        structured_words = len(structured_md.split())
+        structured_words = count_words(structured_md)
         if structured_words >= 15 and structured_words > word_count:
             markdown = structured_md
             word_count = structured_words
@@ -1452,10 +1529,10 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                 "data (JSON-LD).")
     if word_count < 10:
         noscript = _noscript_text(root)
-        if len(noscript.split()) >= 10:
+        if count_words(noscript) >= 10:
             heading = f"# {page_title}\n\n" if page_title else ""
             markdown = heading + noscript
-            word_count = len(noscript.split()) + len(page_title.split())
+            word_count = count_words(noscript) + count_words(page_title)
             from_fallback = True
             warnings.append(
                 "This page needs JavaScript for its main content; "
