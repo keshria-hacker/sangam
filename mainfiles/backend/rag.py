@@ -249,7 +249,53 @@ def _separator_pattern_safe(pattern: str) -> bool:
         i += 1
     return True
 
-def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
+def _separator_non_capturing(pattern: str) -> str:
+    """The separator pattern with capture groups made
+    non-capturing (P30-EXTRACT-RAG), so re.split does not
+    return the separator itself as a chunk. Escapes, character
+    classes and group prefixes (lookarounds, flags) are kept
+    exactly; named groups become plain non-capturing."""
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "\\":
+            out.append(pattern[i:i + 2])
+            i += 2
+            continue
+        if ch == "[":
+            j = i + 1
+            if pattern[j:j + 1] == "^":
+                j += 1
+            if pattern[j:j + 1] == "]":
+                j += 1
+            while j < len(pattern) and pattern[j] != "]":
+                j += 2 if pattern[j] == "\\" else 1
+            out.append(pattern[i:j + 1])
+            i = j + 1
+            continue
+        if ch == "(":
+            if pattern[i + 1:i + 2] == "?":
+                if pattern[i + 2:i + 3] == "P" \
+                        and pattern[i + 3:i + 4] == "<":
+                    end = pattern.find(">", i + 4)
+                    if end > 0:
+                        out.append("(?:")
+                        i = end + 1
+                        continue
+                out.append("(")
+                i += 1
+                continue
+            out.append("(?:")
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _chunk_units(  # noqa: PLR0911, PLR0912 — one branch per chunk mode
+        text: str, mode: str, separator: str) -> list[str] | None:
     """Split text into accrual units for a chunk mode (P8-MEM-1).
 
     None means "use the paragraph path" (default mode, or an invalid
@@ -266,15 +312,39 @@ def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
         # stays with its body; preamble before the first heading is
         # its own unit. P21-EXTRACT: "#" lines inside fenced code
         # blocks are comments, not headings.
+        # P30-EXTRACT-RAG: a longer fence (````) is not closed
+        # by a shorter one inside it, and setext headings
+        # (Title / =====) start a unit like ATX headings.
         units: list[str] = []
         current: list[str] = []
-        in_fence = False
+        fence = ""
         for line in text.strip().splitlines():
-            if line.lstrip().startswith(("```", "~~~")):
-                in_fence = not in_fence
-            if not in_fence and re.match(r"#{1,6}\s+", line) and current:
+            stripped = line.lstrip()
+            fence_match = re.match(r"(`{3,}|~{3,})", stripped)
+            if fence_match:
+                marker = fence_match.group(1)
+                if not fence:
+                    fence = marker
+                elif marker[0] == fence[0] \
+                        and len(marker) >= len(fence):
+                    fence = ""
+                current.append(line)
+                continue
+            if not fence and re.match(r"#{1,6}\s+", line) and current:
                 units.append("\n".join(current).strip())
                 current = []
+            elif not fence and re.fullmatch(r"=+|-+", stripped) \
+                    and len(current) >= 1 \
+                    and current[-1].strip() \
+                    and not re.match(r"#{1,6}\s+", current[-1]) \
+                    and not current[-1].lstrip().startswith(
+                        ("-", "*", "+", "|", ">")):
+                # Setext underline: the previous line is the
+                # heading, so the unit boundary is before it.
+                heading = current.pop()
+                if current:
+                    units.append("\n".join(current).strip())
+                current = [heading]
             current.append(line)
         if current:
             units.append("\n".join(current).strip())
@@ -287,10 +357,25 @@ def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
         # slips through — instead of hanging indexing.
         if not _separator_pattern_safe(separator[:200]):
             return None
+        # P30-EXTRACT-RAG: capture groups in the separator
+        # ("(---)") used to land in the index as their own
+        # chunks, and an empty-matching separator ("x*")
+        # shredded the text into single characters. Captures
+        # become non-capturing; a pattern that matches empty
+        # at an arbitrary position falls back to paragraphs
+        # (zero-width lookahead separators like "(?=##)" do
+        # not match empty on plain text and still work).
+        pattern = _separator_non_capturing(separator[:200])
+        try:
+            probe = re.compile(pattern)
+        except re.error:
+            return None
+        if probe.match("a") and probe.match("a").end() == 0:
+            return None
         from .resource_limits import UserRegexError, user_regex_split  # noqa: PLC0415
 
         try:
-            parts = user_regex_split(separator[:200], text)
+            parts = user_regex_split(pattern, text)
         except UserRegexError:
             return None
         units = [p.strip() for p in parts if p and p.strip()]
@@ -314,7 +399,7 @@ def _rfind_whitespace(text: str, start: int, end: int) -> int:
         found = match.start()
     return found
 
-def _split_oversized(  # noqa: PLR0912 — boundary preference ladder
+def _split_oversized(  # noqa: PLR0912, PLR0915 — boundary preference ladder
         unit: str, target_chars: int, overlap_chars: int) -> list[str]:
     """Split one oversized unit into <=target pieces with overlap.
 
@@ -364,14 +449,46 @@ def _split_oversized(  # noqa: PLR0912 — boundary preference ladder
                 cut = space
         # Never separate a base letter from its combining marks
         # (a chunk starting with a bare accent renders/searches
-        # as a different word).
-        while cut < len(unit) and unicodedata.combining(unit[cut]):
+        # as a different word). P30-EXTRACT-RAG: Mc vowel signs
+        # have combining class 0, so the old check let a chunk
+        # start on a bare ा; ZWJ sequences, skin-tone modifiers,
+        # variation selectors and regional-indicator pairs are
+        # likewise one grapheme and must not be split.
+        def _is_joiner_char(ch: str) -> bool:
+            return bool(unicodedata.combining(ch)) \
+                or unicodedata.category(ch) in ("Mn", "Mc", "Me") \
+                or ch in ("\u200c", "\u200d") \
+                or "\ufe00" <= ch <= "\ufe0f" \
+                or "\U0001f3fb" <= ch <= "\U0001f3ff"
+
+        while cut < len(unit) and _is_joiner_char(unit[cut]):
             cut += 1
+            # A virama/ZWJ pulls the next consonant into the
+            # same cluster; keep it with its base.
+            if cut < len(unit) and unit[cut - 1] in (
+                    "\u200d", "\u094d", "\u09cd", "\u0a4d",
+                    "\u0acd", "\u0b4d", "\u0bcd", "\u0c4d",
+                    "\u0ccd", "\u0d4d", "\u0dca", "\u17d2",
+                    "\u1039"):
+                cut += 1
+        if 0 < cut < len(unit) \
+                and "\U0001f1e6" <= unit[cut - 1] <= "\U0001f1ff" \
+                and "\U0001f1e6" <= unit[cut] <= "\U0001f1ff":
+            # Do not split a flag's regional-indicator pair
+            # when the first half is unpaired in this piece.
+            run = 0
+            probe = cut - 1
+            while probe >= start and \
+                    "\U0001f1e6" <= unit[probe] <= "\U0001f1ff":
+                run += 1
+                probe -= 1
+            if run % 2 == 1:
+                cut += 1
         piece = unit[start:cut].strip()
         if piece:
             pieces.append(piece)
         nxt = max(start + 1, cut - overlap_chars)
-        while nxt > start + 1 and unicodedata.combining(unit[nxt]):
+        while nxt > start + 1 and _is_joiner_char(unit[nxt]):
             nxt -= 1
         if overlap_chars:
             # Snap back to a word start so the overlap carry never
@@ -473,7 +590,12 @@ def chunk_text(
     # separators are paragraph breaks too; without this a CR-only
     # file chunked as one blob with \r glued inside every chunk.
     text = (text.replace("\r\n", "\n").replace("\r", "\n")
-            .replace("\u2028", "\n").replace("\u2029", "\n\n"))
+            .replace("\u2028", "\n").replace("\u2029", "\n\n")
+            # P30-EXTRACT-RAG: form feed is a PDF page break,
+            # vertical tab / NEL are line breaks — glued inside
+            # chunks they polluted search and citations.
+            .replace("\f", "\n\n").replace("\v", "\n")
+            .replace("\u0085", "\n"))
     text = text.strip()
     if not text:
         return []
@@ -1106,8 +1228,20 @@ def validate_citations(citations: list[dict[str, Any]],
         if cit.get("file_id"):
             pool = [c for c in chunks
                     if str(c.get("file_id") or "") == str(cit["file_id"])]
-        ok = bool(quote) and any(quote in (c.get("text") or "")
-                                 for c in pool)
+        # P30-EXTRACT-RAG: a named chunk_index is part of the
+        # claim — a quote found in a different chunk of the
+        # same file does not prove the cited position. A
+        # one-word quote proves nothing either ("river" appears
+        # in almost any evidence); require a real phrase.
+        chunk_index = cit.get("chunk_index")
+        if isinstance(chunk_index, int) \
+                and not isinstance(chunk_index, bool):
+            pool = [c for c in pool
+                    if c.get("chunk_index") == chunk_index]
+        from .hybrid_retrieval import count_words  # noqa: PLC0415
+
+        ok = count_words(quote) >= 2 and any(
+            quote in (c.get("text") or "") for c in pool)
         checked.append({**cit, "exact": ok})
     valid = all(c["exact"] for c in checked)
     return {"valid": valid, "answered": valid, "citations": checked,

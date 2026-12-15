@@ -1773,6 +1773,19 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 calories = _ld_plain(nutrition.get("calories"))
                 if calories:
                     facts.append(f"Calories: {calories}")
+            # P30-EXTRACT-RAG: a HowTo's supplies and tools are
+            # published content, like a recipe's ingredients.
+            for label, key in (("Supplies", "supply"),
+                               ("Tools", "tool")):
+                entries = item.get(key) or []
+                if isinstance(entries, (str, dict)):
+                    entries = [entries]
+                names = [text for text in
+                         (_ld_plain(entry) for entry in entries)
+                         if text]
+                if names:
+                    facts.append(
+                        f"{label}: " + ", ".join(names))
             parts = []
             if name:
                 parts.append(f"# {name}")
@@ -1836,12 +1849,42 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Category", "category"),
                                    ("Active ingredient",
                                     "activeIngredient"),
-                                   ("Model", "model")):
+                                   ("Model", "model"),
+                                   ("GTIN", "gtin13"),
+                                   ("GTIN", "gtin"),
+                                   ("SKU", "sku"),
+                                   ("MPN", "mpn")):
                     value = _ld_plain(item.get(key))
-                    if value:
+                    if value and not any(
+                            f.startswith(f"{label}:")
+                            for f in facts):
                         facts.append(f"{label}: {value}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
+                # P30-EXTRACT-RAG: published reviews on the
+                # product shell are content, with a stated cap.
+                reviews = item.get("review")
+                if isinstance(reviews, dict):
+                    reviews = [reviews]
+                if isinstance(reviews, list) and reviews:
+                    lines = []
+                    for review in reviews[:10]:
+                        if not isinstance(review, dict):
+                            continue
+                        text = _ld_plain(review.get("reviewBody"))
+                        if not text:
+                            continue
+                        author = _ld_plain(review.get("author"))
+                        lines.append(
+                            f"- {author}: {text}" if author
+                            else f"- {text}")
+                    if lines:
+                        if len(reviews) > len(lines):
+                            lines.append(
+                                f"Showing {len(lines)} of "
+                                f"{len(reviews)} reviews.")
+                        extra_parts.append(
+                            "## Reviews\n\n" + "\n".join(lines))
             elif kind in _EVENT_KINDS:
                 for label, key in (("Starts", "startDate"),
                                    ("Ends", "endDate")):
@@ -1866,7 +1909,11 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append(f"Location: {place}")
                 for label, key in (("Employment type", "employmentType"),
                                    ("Posted", "datePosted"),
-                                   ("Apply by", "validThrough")):
+                                   ("Apply by", "validThrough"),
+                                   ("Benefits", "jobBenefits"),
+                                   ("Qualifications", "qualifications"),
+                                   ("Responsibilities",
+                                    "responsibilities")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -2006,6 +2053,7 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 facts.extend(_rating_facts(item))
             elif kind in ("Movie", "TVSeries"):
                 for label, key in (("Director", "director"),
+                                   ("Actor", "actor"),
                                    ("Released", "datePublished")):
                     value = _ld_plain(item.get(key))
                     if value:
@@ -2077,11 +2125,21 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 if place:
                     facts.append(f"Address: {place}")
                 for label, key in (("Rooms", "numberOfRooms"),
+                                   ("Bathrooms",
+                                    "numberOfBathroomsTotal"),
                                    ("Brand", "brand"),
                                    ("Model", "model")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                floor_size = item.get("floorSize")
+                if isinstance(floor_size, dict):
+                    size = _ld_plain(floor_size.get("value"))
+                    unit = _ld_plain(floor_size.get("unitText"))
+                    if size:
+                        facts.append(
+                            f"Floor size: {size}"
+                            + (f" {unit}" if unit else ""))
                 facts.extend(_offer_facts(item.get("offers")))
             elif kind in _PLACE_KINDS:
                 place = _place_text(item.get("address")
@@ -2176,6 +2234,20 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append(f"Duration: {duration}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
+            # P30-EXTRACT-RAG: a published transcript is the
+            # content of a video/podcast shell, and a quotation's
+            # text is its content (the speaker is the heading).
+            transcript = _ld_plain(item.get("transcript"))
+            if transcript and transcript != description:
+                extra_parts.append(
+                    "## Transcript\n\n" + transcript)
+            if kind == "Quotation":
+                description = description or _ld_plain(
+                    item.get("text"))
+                name = name or _ld_plain(
+                    item.get("spokenByCharacter")) \
+                    or _ld_plain(item.get("author")) \
+                    or "Quotation"
             # P29-EXTRACT-RAG: chapters/episodes/tracks in
             # hasPart (or episode/track) are published content
             # a Book/series shell was refused for lacking.
@@ -2241,12 +2313,78 @@ _EMBEDDED_TITLE_KEYS = ("title", "headline", "name")
 _EMBEDDED_BODY_KEYS = ("articleBody", "body", "content", "text",
                        "description", "abstract", "excerpt", "html")
 _EMBEDDED_ASSIGN_RE = re.compile(
-    r"(?:window\.|self\.)?__(?:INITIAL_STATE|PRELOADED_STATE|"
-    r"APOLLO_STATE|NEXT_DATA)__\s*=\s*(\{.*\})\s*;?\s*$",
+    r"(?:window\.|self\.)?(?:__(?:INITIAL_STATE|PRELOADED_STATE|"
+    r"APOLLO_STATE|NEXT_DATA|NUXT)__|__remixContext)"
+    r"\s*=\s*(\{.*\})\s*;?\s*$",
     re.DOTALL)
 
 
-def _embedded_state_markdown(  # noqa: PLR0915 — one linear payload walk
+def _devalue_unflatten(values: list):  # noqa: PLR0911 — one return per tag kind
+    """Decode a devalue payload (Nuxt __NUXT_DATA__) as data.
+
+    The format is a flat JSON array: entry 0 is the root, and
+    object/array entries hold indices into the array instead of
+    nested values. Special types are tagged arrays (["Date",
+    iso], ["Set", ...indices], ["Map", k, v, ...]); negative
+    indices are undefined/NaN/infinity sentinels. Bounded and
+    cycle-safe; unknown tags degrade to their payload, never
+    to executed code. This reads what the page published —
+    no JavaScript is run."""
+    if not values or len(values) > 100_000:
+        return None
+    memo: dict[int, object] = {}
+    budget = [50_000]
+
+    def resolve(index, depth):  # noqa: PLR0911 — one return per tag kind
+        if not isinstance(index, int) or isinstance(index, bool) \
+                or depth > 30 or budget[0] <= 0:
+            return None
+        if index < 0:
+            return None  # undefined / NaN / infinity sentinel
+        if index >= len(values):
+            return None
+        if index in memo:
+            return memo[index]
+        budget[0] -= 1
+        value = values[index]
+        if isinstance(value, dict):
+            out: dict = {}
+            memo[index] = out
+            for key, ref in list(value.items())[:1000]:
+                out[key] = resolve(ref, depth + 1) \
+                    if isinstance(ref, int) else ref
+            return out
+        if isinstance(value, list):
+            if value and isinstance(value[0], str) \
+                    and value[0] in ("Date", "RegExp", "BigInt",
+                                     "URL", "undefined"):
+                memo[index] = str(value[1]) if len(value) > 1 else ""
+                return memo[index]
+            if value and value[0] in ("Set", "Map"):
+                refs = value[1:1001]
+                if value[0] == "Set":
+                    out_list = [resolve(ref, depth + 1)
+                                for ref in refs]
+                else:
+                    out_list = [
+                        resolve(refs[i + 1], depth + 1)
+                        for i in range(0, len(refs) - 1, 2)]
+                memo[index] = out_list
+                return out_list
+            out_list = []
+            memo[index] = out_list
+            out_list.extend(
+                resolve(ref, depth + 1)
+                if isinstance(ref, int) else ref
+                for ref in value[:1000])
+            return out_list
+        memo[index] = value
+        return value
+
+    return resolve(0, 0)
+
+
+def _embedded_state_markdown(  # noqa: PLR0912, PLR0915 — one linear payload walk
         root: _Node) -> tuple[str, list]:
     """Markdown from embedded app-state JSON, plus cap warnings."""
     payloads = []
@@ -2257,12 +2395,19 @@ def _embedded_state_markdown(  # noqa: PLR0915 — one linear payload walk
         if not raw or len(raw) > 2_000_000:
             continue
         script_id = (node.attrs.get("id") or "").strip()
-        media_type = (node.attrs.get("type") or "").split(";")[0]
+        media_type = (node.attrs.get("type") or "").split(";")[0] \
+            .strip().lower()
         candidate = ""
-        if script_id in ("__NEXT_DATA__", "__INITIAL_STATE__",
-                         "__PRELOADED_STATE__", "__APOLLO_STATE__") \
-                and media_type.strip().lower() in (
-                    "application/json", ""):
+        # P30-EXTRACT-RAG: any application/json payload the page
+        # embeds (not only the named state blobs), SvelteKit's
+        # fetched-data scripts, and Nuxt's devalue payload are
+        # the same published-data shape. JSON-LD is excluded —
+        # the structured-data path owns it.
+        if media_type == "application/json" or (
+                script_id in ("__NEXT_DATA__", "__INITIAL_STATE__",
+                              "__PRELOADED_STATE__",
+                              "__APOLLO_STATE__", "__NUXT_DATA__")
+                and media_type in ("application/json", "")):
             candidate = raw
         else:
             match = _EMBEDDED_ASSIGN_RE.match(raw)
@@ -2271,9 +2416,20 @@ def _embedded_state_markdown(  # noqa: PLR0915 — one linear payload walk
         if not candidate:
             continue
         try:
-            payloads.append(json.loads(candidate))
+            payload = json.loads(candidate)
         except (ValueError, RecursionError):
             continue
+        if script_id == "__NUXT_DATA__" \
+                and isinstance(payload, list):
+            payload = _devalue_unflatten(payload)
+            if payload is None:
+                continue
+        if "data-sveltekit-fetched" in node.attrs \
+                and isinstance(payload, dict) \
+                and isinstance(payload.get("body"), str):
+            with contextlib.suppress(ValueError, RecursionError):
+                payload = json.loads(payload["body"])
+        payloads.append(payload)
     if not payloads:
         return "", []
     candidates: list[tuple[int, str, str]] = []
@@ -2285,14 +2441,20 @@ def _embedded_state_markdown(  # noqa: PLR0915 — one linear payload walk
             return
         budget[0] -= 1
         if isinstance(value, dict):
+            def _embedded_text(entry):
+                # WordPress REST shape: {"rendered": "..."}.
+                if isinstance(entry, dict):
+                    entry = entry.get("rendered")
+                return entry if isinstance(entry, str) else ""
+
             title = next(
-                (value[key].strip() for key in _EMBEDDED_TITLE_KEYS
-                 if isinstance(value.get(key), str)
-                 and 3 <= len(value[key].strip()) <= 300), "")
+                (text.strip() for key in _EMBEDDED_TITLE_KEYS
+                 if 3 <= len(text := _embedded_text(
+                     value.get(key)).strip()) <= 300), "")
             body = next(
-                (value[key] for key in _EMBEDDED_BODY_KEYS
-                 if isinstance(value.get(key), str)
-                 and len(value[key]) >= 100), "")
+                (text for key in _EMBEDDED_BODY_KEYS
+                 if len(text := _embedded_text(
+                     value.get(key))) >= 100), "")
             if title and body:
                 text = body
                 if "<" in text:
@@ -2503,6 +2665,31 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                 "This page needs JavaScript for its main content; "
                 "the text shown is the page's own no-JavaScript "
                 "fallback, which may be incomplete.")
+    if word_count < 50:
+        # P30-EXTRACT-RAG: an iframe srcdoc document is served
+        # in the page itself; read it as published (stated)
+        # instead of refusing the shell around it.
+        for node in _walk(root):
+            if node.tag != "iframe":
+                continue
+            srcdoc = node.attrs.get("srcdoc") or ""
+            if len(srcdoc) < 100:
+                continue
+            try:
+                inner = _extract_html_inner(srcdoc, base_url)
+            except ExtractError:
+                continue
+            inner_words = inner.get("word_count") or count_words(
+                inner.get("markdown") or "")
+            if inner_words >= 15 and inner_words > word_count:
+                markdown = inner["markdown"]
+                word_count = inner_words
+                from_fallback = True
+                warnings.append(
+                    "The visible page showed little readable "
+                    "text; the content was taken from a document "
+                    "embedded in the page itself (iframe).")
+                break
     lowered = (html or "").lower()
     has_paywall = (any(p in lowered for p in _PAYWALL_PHRASES)
                    or "paywall" in lowered)

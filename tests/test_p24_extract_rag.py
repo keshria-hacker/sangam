@@ -221,7 +221,8 @@ def test_cjk_prefilter_clause_matches_substring():
 
 
 def test_non_decomposing_latin_letters_fold():
-    assert tokenize("Søren") == ["soren"]
+    # P30: the digraph spelling (Soeren) rides beside the fold.
+    assert tokenize("Søren") == ["soren", "soeren"]
     assert tokenize("æther") == ["aether"]
     assert tokenize("Łódź") == ["lodz"]
     assert bm25_scores("soren", ["Søren wrote books"])[0] > 0

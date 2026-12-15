@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Phase 30 P30-EXTRACT-RAG — unseen fold/charset/shell/chunk states (2026-12-15)
+
+- Search: bidi/format controls no longer split words; Sinhala
+  and other mark scripts stay whole; Malayalam chillu, Indic
+  anusvara, Japanese kana variants, Ethiopic/Georgian/Urdu
+  variant letters, Germanic digraphs (Mueller/Müller), tech
+  names (cpp/C++), NBSP-grouped numbers, fractions and units
+  meet in BM25 and the Chroma prefilter (real-Chroma verified).
+  Rerank no longer crashes on a corrupt distance; citation
+  validation honours the named chunk and refuses one-word
+  quotes.
+- Decoding: ISO-2022 bodies decode by signature, gbk/euc-kr/
+  big5 labels use the browser superset codecs, and legacy
+  bytes under a wrong legacy declaration are recovered by
+  scored readings (genuine declared text untouched).
+- Extraction: Nuxt devalue, Remix, SvelteKit, generic JSON
+  payloads, WordPress rendered shapes and iframe srcdoc read
+  as published and stated (still no JS rendering); structured
+  transcripts, quotations, HowTo supplies/tools, job benefits,
+  product identifiers/reviews, actors and floor size extract.
+- Chunking: separator capture groups no longer pollute the
+  index, empty-matching separators fall back safely, setext
+  headings and long fences split correctly, and hard cuts are
+  grapheme-safe. Full record:
+  docs/planning/phase30/P30-EXTRACT-RAG.md. Counts 729/4/0.
+
 ### Phase 29 COMPLETE — milestone verification (2026-12-15)
 
 - Ten batches merged (docs accuracy, office custom bounds,

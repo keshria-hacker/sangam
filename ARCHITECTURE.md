@@ -1322,6 +1322,7 @@ When a message is sent with `file_ids`, the backend uses **Retrieval-Augmented G
 | Cleanup | `delete_document_chunks()` | Remove all chunks for a deleted file |
 
 **Key properties:**
+- Keyword search folds spelling variants before BM25 scoring and spells them back in the Chroma `where_document` prefilter (`backend/hybrid_retrieval.py`): accents, compound/digraph spellings, Indic anusvara/chillu, kana variants, Ethiopic/Georgian/Urdu variant letters, tech names (cpp/C++) and grouped numbers/fractions/units meet in both directions; a fold the prefilter cannot spell is treated as a defect. Fetched bodies decode through one shared decoder (`backend/ingest_url.py::decode_body`) with superset codecs for gbk/euc-kr/big5 labels, ISO-2022 signature detection, and scored recovery when a legacy declaration lies. Extraction reads embedded app-state payloads (including Nuxt devalue) as published and states that in warnings; it never runs JavaScript.
 - ChromaDB runs in embedded mode — no external service required
 - Vector index stored on disk at `mainfiles/.chromadb/` (overridable via `CHROMA_DB_PATH`; `TEST_MODE=1` without an explicit path uses a temp-dir store instead, so test/probe backends never write fixture data into the real index — P4-G8)
 - All RAG operations catch exceptions and log warnings; chat never breaks
