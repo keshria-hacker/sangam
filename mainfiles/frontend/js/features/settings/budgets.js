@@ -11,6 +11,15 @@ import { apiFetch } from '../../shared/http.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 const currency = new Intl.NumberFormat(undefined, {
   style: 'currency', currency: 'USD', minimumFractionDigits: 2,
   maximumFractionDigits: 6,
@@ -161,17 +170,27 @@ export async function renderBudgetsSection(host) {
         message: err?.message || String(err) });
     }
   });
-  body.querySelector('#budgetSave').addEventListener('click', async () => {
+  body.querySelector('#budgetSave').addEventListener('click', async (ev) => {
+    const saveBtn = ev.currentTarget;
+    if (saveBtn.disabled) return;
     const statusEl = body.querySelector('[data-budget-status]');
     let perProvider;
     let perModel;
     try {
       perProvider = JSON.parse(body.querySelector('#budgetPerProvider').value || '{}');
-      perModel = JSON.parse(body.querySelector('#budgetPerModel').value || '{}');
     } catch {
-      statusEl.textContent = 'Per-provider/per-model caps must be valid JSON.';
+      statusEl.textContent = 'Per-provider caps must be valid JSON.';
+      markInvalid(body.querySelector('#budgetPerProvider'));
       return;
     }
+    try {
+      perModel = JSON.parse(body.querySelector('#budgetPerModel').value || '{}');
+    } catch {
+      statusEl.textContent = 'Per-model caps must be valid JSON.';
+      markInvalid(body.querySelector('#budgetPerModel'));
+      return;
+    }
+    saveBtn.disabled = true;
     const payload = {
       daily_soft_usd: readCap(body, 'budgetDailySoft'),
       daily_hard_usd: readCap(body, 'budgetDailyHard'),
@@ -195,6 +214,8 @@ export async function renderBudgetsSection(host) {
       if (fresh) fresh.textContent = 'Budgets saved.';
     } catch (err) {
       statusEl.textContent = `Could not save budgets: ${err?.message || String(err)}`;
+    } finally {
+      saveBtn.disabled = false;
     }
   });
 }

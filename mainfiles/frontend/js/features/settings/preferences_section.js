@@ -11,6 +11,15 @@ import { getModels } from '../../core/state.js';
 
 console.log('[Module] settings/preferences_section.js loaded');
 
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 function field(label, inputHtml) {
   return `<label class="settings-field"><span>${escapeHtml(label)}</span>${inputHtml}</label>`;
 }
@@ -92,7 +101,17 @@ export async function renderProfileSection(container) {
       showToast({ type: 'error', title: 'Photo not removed', message: err.message });
     }
   });
-  container.querySelector('[data-pw-save]').addEventListener('click', async () => {
+  container.querySelector('[data-pw-save]').addEventListener('click', async (ev) => {
+    if (ev.currentTarget.disabled) return;
+    const currentPw = container.querySelector('[data-pw-current]');
+    const newPw = container.querySelector('[data-pw-new]');
+    if (!currentPw.value || !newPw.value) {
+      showToast({ type: 'error', title: 'Password not changed',
+        message: 'Enter your current password and a new password first.' });
+      markInvalid(currentPw.value ? newPw : currentPw);
+      return;
+    }
+    ev.currentTarget.disabled = true;
     try {
       const res = await apiPost('/auth/change-password', {
         current_password: container.querySelector('[data-pw-current]').value,
@@ -105,6 +124,7 @@ export async function renderProfileSection(container) {
       showToast({ type: 'success', title: 'Password changed',
         message: `${data.other_sessions_revoked || 0} other session(s) signed out.` });
     } catch (err) { showToast({ type: 'error', title: 'Password not changed', message: err.message }); }
+    finally { ev.currentTarget.disabled = false; }
   });
   container.querySelector('[data-default-model]').addEventListener('change', (e) => {
     setSetting('defaultModel', e.target.value);

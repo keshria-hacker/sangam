@@ -807,7 +807,10 @@ export function renderModelFitSection(container) {
       const rows = data.recommendations || [];
       whatifStatus.textContent =
         `Simulated hardware: ${rows.filter((r) => r.fits).length} of ${rows.length} models fit. Estimates only.`;
-      whatifOut.innerHTML = rows.length ? renderRows(rows.slice(0, 8)) : '';
+      whatifOut.innerHTML = rows.length
+        ? (rows.length > 8 ? `<p class="settings-hint">Showing the first 8 of ${rows.length} models.</p>` : '')
+          + renderRows(rows.slice(0, 8))
+        : '';
     } catch (error) {
       whatifStatus.textContent = `Could not simulate. ${error.message}`;
     }

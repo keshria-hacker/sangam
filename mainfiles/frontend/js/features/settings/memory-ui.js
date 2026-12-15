@@ -24,6 +24,15 @@ import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 console.log('[Module] memory-ui.js loaded');
 
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 const KIND_LABEL = { episodic: 'episodic', semantic: 'semantic', procedural: 'procedural' };
 const SCOPE_LABEL = { personal: 'Personal', project: 'Project', chat: 'One chat' };
 const FILTERS = [
@@ -220,8 +229,13 @@ export function renderMemorySection(host) {
   });
 
   async function saveManual() {
+    if (addBtn.disabled) return;
     const content = addInput.value.trim();
-    if (!content || addBtn.disabled) return;
+    if (!content) {
+      showToast({ type: 'info', title: 'Write the memory first, then save it.' });
+      markInvalid(addInput);
+      return;
+    }
     addBtn.disabled = true;
     try {
       const resp = await apiPost('/memory', { content, scope: 'personal' });
@@ -366,14 +380,17 @@ export function renderMemorySection(host) {
         if (!content) {
           showToast({ type: 'error', title: 'Memory text must not be empty',
             message: 'Use Forget (×) to remove it instead.' });
+          markInvalid(area);
           return;
         }
         if (scopeSel.value === 'project' && !projectSel.value) {
           showToast({ type: 'error', title: 'Pick a project first' });
+          markInvalid(projectSel);
           return;
         }
         if (scopeSel.value === 'chat' && !chatSel.value) {
           showToast({ type: 'error', title: 'Pick a chat first' });
+          markInvalid(chatSel);
           return;
         }
         ev.target.disabled = true;
