@@ -229,3 +229,21 @@ def test_expired_and_linked_states_have_next_step():
     assert "Phone page not opening?" in js
     assert "same Wi-Fi" in js
     assert "Private networks" in js
+
+
+def test_only_virtual_true_for_benchmarking_fake_ip_range():
+    # BB-FLOWS: 198.18.0.0/15 (VPN/proxy fake-IP) as the only address
+    # was offered as a LAN address with a dead QR; it is never a home
+    # Wi-Fi range, so it counts as virtual by range alone.
+    assert lan_pairing.only_virtual_lan_addresses([
+        ("198.19.0.2", "eth0", True),
+    ]) is True
+    assert lan_pairing.only_virtual_lan_addresses([
+        ("198.19.0.2", "eth0", True),
+        ("192.168.1.42", "Wi-Fi", False),
+    ]) is False
+    # Ranked last behind a real LAN address.
+    assert lan_pairing.rank_lan_addresses([
+        ("198.19.0.2", "eth0", True),
+        ("192.168.1.42", "Wi-Fi", False),
+    ])[0] == "192.168.1.42"
