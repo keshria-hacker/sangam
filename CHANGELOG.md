@@ -104,6 +104,22 @@
 - First-load unchanged at 444,695 B gz (all touched modules
   lazy); counts 729/4/0, local only. Full record:
   `docs/planning/phase28/P28-UI21.md`.
+### Phase 28 P28-CREATIVE-EVERYDAY — recipe/home/travel/pay/tip/subtitle-convert/passport (2026-12-15)
+
+- Everyday depth, no-AI first, all on existing surfaces (no new
+  route/tool/table): recipe scaling with exact fractions
+  ("serves 4 to 6: 200 g flour, 1/2 tsp salt"; no-quantity
+  lines kept unchanged), paint litres and tile/box counts for
+  a room (coverage only as entered on the tin), travel
+  speed/time/distance with pace, pay conversion gross only
+  (lakh/crore understood; in-hand/CTC refused plainly — tax
+  and PF vary), tip + split with paise-exact shares that
+  always add to the total, subtitle .srt ↔ .vtt conversion
+  (words/timings exact), and passport-size photo (35×45 mm
+  centre crop at 300 dpi, background unchanged, face position
+  to check). Agent-drivable via `everyday_tool`/`edit_photo`;
+  plain Everyday-tools and Image-tab labels. Counts 729/4/0;
+  record: docs/planning/phase28/P28-CREATIVE-EVERYDAY.md.
 
 ### Phase 27 complete (2026-12-15)
 

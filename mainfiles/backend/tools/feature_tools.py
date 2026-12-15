@@ -914,7 +914,8 @@ edit_photo_tool = ToolDefinition(
         "posterize [4|8|16 levels], fix dull photo (auto "
         "contrast), trim plain edges (cut plain/clear margins), "
         "warmer/cooler (colour balance), scan look (black on "
-        "white for notes/receipts), "
+        "white for notes/receipts), passport size (35x45 mm "
+        "centre crop, background unchanged), "
         "add white/black border, rounded corners, "
         "fit square or 16:9 (no crop), "
         "add text \"your words\" (watermark, bottom-right). "
@@ -1767,7 +1768,21 @@ everyday_tool_tool = ToolDefinition(
         "at ₹7.50 per unit' or '75 W for 10 hours a day for 30 "
         "days at ₹7.50/unit'; slab/fixed/tax excluded), marks and "
         "attendance (marks, like '85/100, 42/50' or 'attended 68 "
-        "of 80, need 75%'); "
+        "of 80, need 75%'), scales a recipe exactly (recipe, "
+        "like 'serves 4 to 6: 200 g flour, 2 eggs' or 'double: "
+        "...'; lines with no quantity stay unchanged), paint "
+        "and tiles for a room (home, like 'room 12 ft x 10 ft, "
+        "height 9 ft, paint covers 100 sq ft per litre, 2 "
+        "coats' or 'floor 12 ft x 10 ft, tile 2 ft x 2 ft, 10% "
+        "extra, 8 per box'), travel speed/time/distance "
+        "(travel, like '120 km in 2 hours 30 minutes' or '120 "
+        "km at 60 km/h'), pay conversion gross only (pay, like "
+        "'₹6,00,000 a year' or '₹500 an hour, 8 hours a day, "
+        "22 days a month'; in-hand/CTC refused, tax/PF vary), "
+        "tip and split a bill with shares summing exactly "
+        "(tip, like '₹1,250 bill, 10% tip, split 4'), converts "
+        "subtitles .srt to .vtt or back (subtitle_convert, "
+        "mode=vtt or srt, words/timings unchanged); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1806,7 +1821,9 @@ everyday_tool_tool = ToolDefinition(
                                  "subtitle_check", "ratio",
                                  "roman", "time_calc",
                                  "fraction", "fuel", "electricity",
-                                 "marks"]},
+                                 "marks", "recipe", "home",
+                                 "travel", "pay", "tip",
+                                 "subtitle_convert"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
