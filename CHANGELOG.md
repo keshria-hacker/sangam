@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### WB-STARTUP — white-box + black-box cold-open verification (2026-12-15)
+
+- Owner signal: "unable to open perfectly" on his Windows laptop.
+  Reproduced root causes, all fixed on `wb-startup`: the launcher
+  waited ~8 s for a backend that needs 13–22 s cold, printed
+  "Backend failed to start" and never opened the browser (now waits
+  patiently with plain progress); fresh-install MASTER_KEY
+  generation crashed under the system Python; `free_port` killed
+  any unrelated app on 8001/5500; LAN+TLS opened the 5500 page
+  against an HTTPS backend; an expired LAN certificate killed
+  startup; JS/CSS had no Cache-Control so browsers served stale
+  modules for days after a git pull (heuristic caching, reproduced
+  in Chromium); first chat imported all of LiteLLM to price a turn
+  and opened Chroma/tiktoken before the first token (now priced
+  from the bundled table and warmed in the background — first chat
+  0.6 s vs 5–13 s); the welcome screen gave up after ~3 s while the
+  backend was still starting; a BOM'd `.env` lost MASTER_KEY;
+  logging sink creation could crash backend import. P23-era DB
+  upgrade verified with user data surviving (140 → 188 tables,
+  login + chats intact). Counts 729/4/0 unchanged. Real Windows /
+  real phone / firewall retest still pending.
+
 ### Phase 30 P30-DOCS — docs accuracy vs Phase 29 tree (2026-12-15)
 
 - Docs-only sweep against the measured Phase 29 tree (1,329 routes,
