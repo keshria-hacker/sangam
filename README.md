@@ -53,21 +53,20 @@ OpenAI-compatible gateway.
 > built; voice cloning, FaceSwap, own-app analytics and OS tweaking are not
 > built and stay flagged for the owner's decision.
 
-> Snapshot note (updated 2026-12-15): this branch is a text snapshot of the
-> verified Phase 23 state (local commit `362c93cc`, 729 of 733 requirements
-> Implemented, 4 honestly Partially implemented). Binary assets — fonts,
-> artwork/images, icons and visual-test baselines — cannot ride the snapshot
-> route used to publish this branch, so they are not included here; the header
-> image above and bundled artwork/fonts will be missing from this branch
-> alone. All source, tests and documentation are included. Start with
+Release changes and upgrade notes are in the [changelog](CHANGELOG.md). The
+[development history](docs/planning/CODEX_PROGRESS.md#working-history) links the
+research, implementation checkpoints, test results, and current handoff.
+
+> Snapshot note (updated 2026-12-15): this branch carries the verified
+> Phase 27 state (local commit `0243ff00`, 729 of 733 requirements
+> Implemented, 4 honestly Partially implemented) as a text snapshot on top
+> of the Phase 23 snapshot, plus the owner's own commit adding the binary
+> assets (fonts, artwork/images, icons) that the snapshot route cannot
+> carry. All source, tests and documentation are included. Start with
 > [`docs/planning/RESUME.md`](docs/planning/RESUME.md) for current state,
 > [`ARCHITECTURE.md`](ARCHITECTURE.md) for system design,
 > [`DESIGN.md`](DESIGN.md) for the visual language, and
 > [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for credits.
-
-Release changes and upgrade notes are in the [changelog](CHANGELOG.md). The
-[development history](docs/planning/CODEX_PROGRESS.md#working-history) links the
-research, implementation checkpoints, test results, and current handoff.
 
 ---
 
@@ -178,6 +177,36 @@ python start.py        # creates .env, venv, installs deps, launches both server
 docker compose -f docker-compose.all.yml up -d
 ```
 
+### 🪟 On a Windows laptop (plain steps)
+
+- **Run Sangam:** double-click `start.bat` in the Sangam folder (or run
+  `python start.py` there). Keep that window open while you use Sangam;
+  open `http://127.0.0.1:5500` in your browser. The first start creates
+  the `venv` folder and installs what Sangam needs, so it takes longer.
+- **Link your phone:** phone and laptop on the **same Wi-Fi** (not guest
+  Wi-Fi, not mobile data, no VPN on either). In Sangam go to
+  **Settings → Devices**, turn on **LAN mode**, then **restart Sangam the
+  usual way once** (`start.bat` again) — the first time only, so Sangam
+  can listen on your Wi-Fi; no special command is needed. Back in
+  Settings → Devices, choose **Pair a new device** and scan the QR code
+  with the phone camera. If scanning fails, type the exact address shown
+  under the QR code into the phone browser instead. If Windows asks
+  whether Python may use the network, allow it on **Private networks**
+  only (you can also check later in Windows Security → Firewall →
+  Allow an app). Approve the phone in Sangam when it appears; the code
+  is single-use and expires in 5 minutes. If the page still does not
+  open, follow the "Phone page not opening?" checklist under the QR
+  code — and note this fix still awaits its real-phone retest, so a
+  failure there is a bug to report, not something you did wrong.
+- **Run the tests safely:** from the Sangam folder,
+  `venv\Scripts\python.exe -m pytest tests -v`. Since the Phase 23
+  Windows QA fix, tests are forced onto a temporary in-memory database
+  and temporary settings before any app code loads, and the run refuses
+  to start if anything still points at your live data — running the
+  tests can no longer touch your real Sangam data. (Before that fix it
+  could; do not run tests on an older copy.) A test failure on Windows
+  is still possible and worth reporting with the failing test name.
+
 Settings → General shows the running version. The version is `APP_VERSION` in
 `mainfiles/backend/config.py` (currently `1.0.0` — the same value `GET /api/about`
 reports). **Version story:** v1.0.0 is the shipped stable version now that the
@@ -266,11 +295,50 @@ PASS, tabs 406 PASS) and Phase 23 is complete (sheets keep
 links/notes/hidden/times/codes, accent search, secret
 scrubbing, dialog focus, compact composer + sidebar toggle +
 no duplicate title bar, Windows QA fixes, link-device QR
-opens; shape 1,327 `/api` routes, 111 route modules, 182
+fixed (one restart after first enabling LAN mode; real-phone
+retest still pending); shape 1,327 `/api` routes, 111 route modules, 182
 tables, Alembic 66, 155 frontend JS, 494 test files, 65 agent
 tools, 46 step types, first-load 454,951 B gzipped;
 verified 7,101 passed-equivalent / 0 genuine / 112 skipped of
-7,213 collected; smoke 155 PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
+7,213 collected; smoke 155 PASS, tabs 406 PASS) and Phase 24 is complete (sheet
+merged cells/hidden rows-columns/validation/conditional formatting
+survive import and export, extraction keeps bare inline runs with
+one cp1252-correct decoder and CJK search, automation DST/secret/
+Windows-file reliability, UI round 17 validation focus, amount in
+words/plain percents/subtitle check/pencil sketch, runaway-pattern
+bounds; shape 1,327 `/api` routes, 111 route modules, 182 tables,
+Alembic 66, 155 frontend JS, 500 test files (494 top-level), 65
+agent tools, 46 step types, first-load 454,951 B gzipped;
+verified 7,182 passed-equivalent / 0 genuine / 112 skipped of
+7,294 collected; smoke 155 PASS, tabs 406 PASS) and Phase 25 is complete (colour
+scales/data bars/icon sets/top-10/average highlight rules survive import, grid,
+print/PDF and export, spaceless-script search and structured-data shells,
+privacy filters fail closed, UI round 18 submit guards and validation focus,
+Indian/binary units, ratio/picture size, Roman numerals and photo finishing,
+sheet-rule/scrub quadratics cut and regex bounded; shape 1,327 `/api` routes,
+111 route modules, 182 tables, Alembic 66, 155 frontend JS, 506 test files
+(500 top-level), 65 agent tools, 46 step types, first-load 454,951 B gzipped;
+verified 7,202 passed-equivalent / 0 genuine / 112 skipped of 7,314 collected;
+smoke 155 PASS, tabs 406 PASS) and Phase 26 is complete (harness
+fragilities fixed, highlight rules authorable in the grid + theme
+colours on import, search folding depth + structured shells,
+automation sentinel/fake-success/spend-cap honesty, UI round 19,
+everyday SIP/clock/fractions/warmer-cooler, lazy Inspector/share
+first-load headroom; shape 1,327 `/api` routes, 111 route modules,
+182 tables, Alembic 66, 155 frontend JS, 513 test files (507
+top-level), 65 agent tools, 46 step types, first-load 444,695 B
+gzipped; verified 7,326 passed-equivalent / 0 genuine / 112
+skipped of 7,438 collected; smoke 155 PASS, tabs 406 PASS) and Phase 27 is complete (formula/icon-set
+and checking rules authorable in the grid + indexed colours,
+mark-inserted Arabic/Hebrew search, daily run cap on every entry
+path, UI round 20 duplicate-submit guards, exact paise money +
+fuel/electricity/marks/scan-look, lazy routes cutting import CPU
+median 3.88→3.29 s with OpenAPI byte-identical; shape 1,327 `/api`
+routes, 111 route modules, 182 tables, Alembic 66, 155 frontend
+JS, 519 test files (513 top-level), 65 agent tools, 46 step types,
+first-load 444,695 B gzipped; verified 7,409 passed-equivalent / 0
+genuine / 112 skipped of 7,521 collected; smoke 155 PASS, tabs 406
+PASS). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
@@ -292,7 +360,7 @@ captures the accent preset active when it was saved. Density has three steps
 choice yet.
 
 **Tabs tip:** press `Ctrl+P` for the command palette. The pinned Chat tab is always
-open; use the "+" picker or the command palette to open any feature as an independent tab (the sidebar itself stays minimal: New chat, Search, and your profile).
+open; use the "+" picker or the command palette to open any feature as an independent tab (the sidebar itself stays minimal: New chat, Search, your chat history, and your profile — with a toggle to close and reopen it).
 
 ---
 
@@ -357,7 +425,7 @@ To restore a conversation, open the command palette with Ctrl+P or Cmd+P and cho
 
 ```bash
 # from the repo root
-venv/Scripts/python.exe -m pytest tests -v          # full suite (Windows)
+venv\Scripts\python.exe -m pytest tests -v          # full suite (Windows; tests are forced onto temporary in-memory data and refuse live data — see "On a Windows laptop" above)
 .venv-linux/bin/python scripts/run_isolated_tests.py --cached-embeddings --scratch-dir /dev/shm/sangam-suite   # full suite (Linux; plain `pytest tests` fails at collection in this shell — use the isolated runner)
 node --experimental-vm-modules scripts/check_frontend_modules.mjs   # frontend parse+link
 ```
