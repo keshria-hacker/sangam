@@ -388,14 +388,29 @@ def parse_schedule(trigger: str, now: datetime | None = None,
     zone = automation_zone(tz_name)
     if zone is not None and trigger not in ("hourly", "weekly"):
         local_now = now.astimezone(zone)
-        local_next = parse_schedule(trigger, local_now.replace(tzinfo=UTC))
-        if local_next is None:
-            return None
-        # Re-attach the zone to the wall-clock result. A wall time in a
-        # DST gap resolves with the pre-transition offset (ZoneInfo
-        # fold=0); it still fires that day, never silently skips.
-        wall = local_next.replace(tzinfo=None)
-        return wall.replace(tzinfo=zone).astimezone(UTC)
+        # fold must not leak through replace(): the wall clock is
+        # read as a plain wall time, first occurrence (fold=0).
+        base_wall = local_now.replace(tzinfo=UTC, fold=0)
+        # P24-AUTO-AGENT: ambiguous wall times (the repeated hour at
+        # DST fall-back) fire once, at their first occurrence
+        # (fold=0). During the repeat that first occurrence is already
+        # past, so a single wall-clock computation returned a
+        # next_run in the PAST — the scheduler fired, advanced to
+        # another past time, and burst duplicate runs. Advance the
+        # wall clock past each already-passed first occurrence until
+        # the instant is genuinely in the future. A wall time in a
+        # DST gap resolves with the pre-transition offset (fold=0);
+        # it still fires that day, never silently skips.
+        for _ in range(500):
+            local_next = parse_schedule(trigger, base_wall)
+            if local_next is None:
+                return None
+            wall = local_next.replace(tzinfo=None, fold=0)
+            instant = wall.replace(tzinfo=zone, fold=0).astimezone(UTC)
+            if instant > now:
+                return instant
+            base_wall = local_next
+        return None
     if trigger == "hourly":
         return now + timedelta(hours=1)
     if trigger == "weekly":
@@ -493,6 +508,27 @@ def missed_runs_note(missed: int) -> str:
 # P7-10: running the cheap check
 # ---------------------------------------------------------------------------
 
+def decode_workspace_text(raw: bytes) -> str:
+    """Decode a workspace text file the way Windows tools wrote it.
+
+    P24-AUTO-AGENT: Windows Notepad and PowerShell ``Out-File``
+    default to UTF-16LE with a BOM; decoding that as UTF-8 produced
+    NUL-riddled mojibake presented as a successful read/check, so a
+    ``contains`` check or a downstream step silently worked on
+    garbage. BOM-marked UTF-32/16/8 decode as marked; anything else
+    is UTF-8 with replacement (the established behaviour).
+    """
+    import codecs
+
+    if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        return raw.decode("utf-32", errors="replace")
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode("utf-16", errors="replace")
+    if raw.startswith(codecs.BOM_UTF8):
+        return raw.decode("utf-8-sig", errors="replace")
+    return raw.decode("utf-8", errors="replace")
+
+
 def _check_state(auto: Any) -> dict:
     try:
         state = json.loads(getattr(auto, "check_state_json", None) or "{}")
@@ -506,19 +542,37 @@ async def _check_value(auto: Any, db: Any, check: dict,
     """The raw value a check observes. Raises on honest failure
     (unreachable URL, missing/escaping file) — never invents a value."""
     kind = check.get("kind")
+    # P26-AUTO-AGENT: an unknown kind/source in a stored config
+    # silently fell through to the internal/workflows watch — the
+    # automation fired (or never fired) for a thing the owner never
+    # asked to watch. Unknown shapes fail plainly, like a missing
+    # file does, and the failure lands in run history.
+    if kind not in CHECK_KINDS:
+        raise RuntimeError(
+            f"Check kind {kind!r} is not one of: "
+            f"{', '.join(CHECK_KINDS)}. Edit the automation check.")
     if kind == "url":
+        url = str(check.get("url") or "").strip()
+        if not url:
+            raise RuntimeError("URL check needs a URL to watch.")
         if fetcher is not None:
-            text = await fetcher(str(check["url"]))
+            text = await fetcher(url)
             return text[0] if isinstance(text, tuple) else str(text)
         from .ingest_url import fetch_page_text
 
-        text, _content_type = await fetch_page_text(str(check["url"]))
+        text, _content_type = await fetch_page_text(url)
         return text
     if kind == "file":
         from .config import settings
 
         root = Path(settings.WORKSPACE_ROOT).resolve()
-        raw = Path(str(check["path"])).expanduser()
+        # P26-AUTO-AGENT: backslash is a folder separator on every
+        # OS (the P24 file-step trap) — a check saved on Windows
+        # missed its file everywhere else.
+        raw_path = str(check.get("path") or "").strip()
+        if not raw_path:
+            raise RuntimeError("File check needs a path to watch.")
+        raw = Path(raw_path.replace("\\", "/")).expanduser()
         candidate = (raw if raw.is_absolute() else root / raw).resolve()
         try:
             candidate.relative_to(root)
@@ -529,7 +583,7 @@ async def _check_value(auto: Any, db: Any, check: dict,
             raise RuntimeError(f"File check: no such file: {check['path']}")
         if candidate.stat().st_size > MAX_CHECK_BYTES:
             raise RuntimeError("File check: file exceeds the 2 MB check limit.")
-        return candidate.read_bytes().decode("utf-8", errors="replace")
+        return decode_workspace_text(candidate.read_bytes())
     # internal: owner-scoped counts + latest row id, so both a count
     # change and a same-count replacement register as a change.
     from sqlalchemy import func, select
@@ -585,21 +639,32 @@ async def _check_value(auto: Any, db: Any, check: dict,
             CalendarEvent.user_id == user_id,
             CalendarEvent.starts_at >= lo, CalendarEvent.starts_at < hi)
         label = "events today"
-    else:  # workflows needing attention
+    elif source == "workflows":
         from .models import WorkflowRun
 
         stmt = select(func.count(), func.max(WorkflowRun.id)).where(
             WorkflowRun.user_id == user_id,
             WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES))
         label = "workflow runs needing attention"
+    else:
+        raise RuntimeError(
+            f"Internal check source {source!r} is not one of: "
+            f"{', '.join(CHECK_SOURCES)}. Edit the automation check.")
     count, latest = (await db.execute(stmt)).one()
     return f"{label}: {count} (latest {latest or 'none'})"
 
 
 def _extract(check: dict, value: str) -> str:
     pattern = check.get("extract_regex")
-    if not pattern:
+    if pattern is None or pattern == "":
         return value
+    if not isinstance(pattern, str):
+        # P27-AUTO-AGENT: a stored non-text pattern was str()-ified
+        # into a regex nobody wrote (123 -> "123") and could fire
+        # or never fire silently. Fail plainly, like a bad compare.
+        raise RuntimeError(  # noqa: TRY004 — check failures are RuntimeError by contract
+            "Check extract pattern is not text. "
+            "Edit the automation check.")
     # P13-STRESS: bounded user regex — a catastrophic pattern fails
     # honestly within the budget instead of hanging the scheduler.
     from .resource_limits import UserRegexError, user_regex_search  # noqa: PLC0415
@@ -623,10 +688,24 @@ def _condition(check: dict, extracted: str) -> bool | None:
     failure, not a silent False.
     """
     compare = check.get("compare", "changed")
+    if compare not in CHECK_COMPARES:
+        # P26-AUTO-AGENT: was a bare KeyError in run history.
+        raise RuntimeError(
+            f"Check compare {compare!r} is not one of: "
+            f"{', '.join(CHECK_COMPARES)}. Edit the automation check.")
     if compare == "changed":
         return None
     if compare in ("contains", "not_contains"):
-        present = _threshold_text(check.get("threshold")) in extracted
+        threshold = _threshold_text(check.get("threshold"))
+        if not threshold.strip():
+            # P27-AUTO-AGENT: "" is contained in every value, so a
+            # stored contains check with no threshold always fired
+            # (and not_contains never did). Save-time validation
+            # refuses this shape; a stored one fails plainly.
+            raise RuntimeError(
+                f"Check compare '{compare}' needs text to look for. "
+                "Edit the automation check.")
+        present = threshold in extracted
         return present if compare == "contains" else not present
     try:
         number = float(str(extracted).strip().replace(",", ""))
@@ -1085,6 +1164,19 @@ async def _execute_automation_once(auto: Any, db: Any,
         from .run_guardrails import worst_case_estimate
 
         ceiling = config.get("budget_usd_per_run")
+        if ceiling is not None and (
+                not isinstance(ceiling, (int, float))
+                or isinstance(ceiling, bool)
+                or not math.isfinite(float(ceiling))
+                or float(ceiling) <= 0):
+            # P26-AUTO-AGENT: a stored NaN/Infinity budget (config
+            # JSON carries both) compared false against every
+            # estimate, so the spend gate silently never fired.
+            # Spend caps fail closed, like privacy filters (P25):
+            # a broken cap blocks the model call, plainly.
+            return (f"'{auto_name}' did not call the model: its "
+                    "per-run budget setting is not a valid amount. "
+                    "Fix it in the automation settings.")
         if isinstance(ceiling, (int, float)) and not isinstance(ceiling, bool):
             estimate = worst_case_estimate(
                 str(config.get("task") or "") + diff, steps=5,
@@ -1095,6 +1187,12 @@ async def _execute_automation_once(auto: Any, db: Any,
                         f"worst-case estimate ${float(est_cost):.4f} is "
                         f"above its per-run budget ${float(ceiling):.2f}.")
         daily_cap = config.get("max_model_runs_per_day")
+        if daily_cap is not None and (
+                not isinstance(daily_cap, int)
+                or isinstance(daily_cap, bool) or daily_cap < 1):
+            return (f"'{auto_name}' did not call the model: its "
+                    "daily model-run cap setting is not a valid "
+                    "number. Fix it in the automation settings.")
         if isinstance(daily_cap, int) and not isinstance(daily_cap, bool):
             from sqlalchemy import func, select
 
@@ -1120,6 +1218,38 @@ async def _execute_automation_once(auto: Any, db: Any,
             detail=(f"'{auto_name}' reached its end date "
                     f"({expires_at.isoformat()}) and was disabled. "
                     "It did not run."))
+    # P27-AUTO-AGENT: stored caps save-time validation would refuse
+    # (a string "5" from a weak draft, 0, a float) were silently
+    # ignored here, so the cap never fired and the model kept
+    # spending — the max_runs/max_model_runs siblings of the P26
+    # budget/daily-cap fail-closed rule. A broken cap blocks the
+    # run plainly until edited; it does not disable the automation.
+    for _cap_key in ("max_runs",) + (
+            ("max_model_runs",) if auto_action == "agent" else ()):
+        _cap = config.get(_cap_key)
+        # A boolean is not a cap value at all (P17-AUTO-AGENT: True
+        # is not a cap of one) and stays ignored; every other
+        # present-but-invalid shape is an attempted cap that must
+        # not silently vanish.
+        if _cap is not None and not isinstance(_cap, bool) and (
+                not isinstance(_cap, int)
+                or not 1 <= _cap <= MAX_RUN_CAP):
+            return await _finish_early(
+                "capped", ok=False, notify=True,
+                detail=(f"'{auto_name}' did not run: its "
+                        f"{_cap_key} cap setting is not a valid "
+                        "number. Fix it in the automation settings."))
+    if config.get("check") is not None and check_cfg is None:
+        # P27-AUTO-AGENT: a non-object check (hand edit / weak
+        # draft) was treated as "no check", so the action ran
+        # unconditionally on every schedule — the opposite of what
+        # a check is for. Record the failure; run nothing.
+        return await _finish_early(
+            "check_failed", ok=False, notify=True,
+            detail=(f"'{auto_name}' did not run: its check setting "
+                    "is not an object, so Sangam cannot tell what to "
+                    "watch. Edit the automation check."))
+
     max_runs_cap = config.get("max_runs")
     if isinstance(max_runs_cap, int) and not isinstance(max_runs_cap, bool) \
             and (auto.total_runs or 0) >= max_runs_cap:
@@ -1144,7 +1274,10 @@ async def _execute_automation_once(auto: Any, db: Any,
             else:  # edge-triggered: fire on entering the condition
                 changed = bool(condition) and (
                     first or not before_state.get("condition"))
-            if first and check_cfg.get("fire_on_first"):
+            # P27-AUTO-AGENT: only a real boolean true fires on
+            # first sight — a stored "false" string is truthy and
+            # fired the action the owner had told not to.
+            if first and check_cfg.get("fire_on_first") is True:
                 changed = True if condition is None else bool(condition)
             diff = _diff_text(before_state, after_state) if not first else ""
             if not changed:
@@ -1256,8 +1389,11 @@ async def _execute_automation_once(auto: Any, db: Any,
             # A done step carrying real content is also a finish
             # (plan/lifecycle paths end that way); the max-steps
             # sentinel is not.
+            # P26-AUTO-AGENT: an empty/whitespace answer is not a
+            # finish either (the done branch already required real
+            # content) — it recorded "completed" for no work.
             finished = any(
-                s["kind"] == "answer" or (
+                (s["kind"] == "answer" and s["content"].strip()) or (
                     s["kind"] == "done" and s["content"].strip()
                     and not s["content"].startswith("Reached max steps"))
                 for s in steps)
@@ -1467,7 +1603,13 @@ async def _execute_automation_once(auto: Any, db: Any,
                 model_invoked=auto.action == "agent",
                 before=before_state, after=after_state, diff=diff,
                 detail=detail)
-    if changed and (check_cfg or {}).get("notify_on_change", True):
+    # P27-AUTO-AGENT: a corrupt notify flag falls back to the
+    # default (notify) — only a real boolean false silences it, so
+    # a stored "false" string cannot both mean off and notify.
+    _notify_flag = (check_cfg or {}).get("notify_on_change", True)
+    _notify_on_change = _notify_flag if isinstance(
+        _notify_flag, bool) else True
+    if changed and _notify_on_change:
         from .notifications import dedup_key_for_automation_run, record_notification
 
         await record_notification(
@@ -1478,7 +1620,7 @@ async def _execute_automation_once(auto: Any, db: Any,
             body=(f"'{auto_name}' detected a change and ran"
                   + (f" ({detail})" if detail else "") + f".\n{diff[:800]}"),
             source_type="automation", source_id=auto_id, run_id=run_id)
-    elif changed and not (check_cfg or {}).get("notify_on_change", True):
+    elif changed and not _notify_on_change:
         # P18-AUTO-AGENT: the user unchecked "Notify on change" —
         # history + audit still record the run, but no success
         # notification is sent (failures still notify).

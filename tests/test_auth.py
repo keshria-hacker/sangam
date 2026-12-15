@@ -120,12 +120,40 @@ test_engine = db_module.engine
 TestAsyncSessionLocal = db_module.AsyncSessionLocal
 
 
+_test_db_bound = [False]
+
+
+def _ensure_test_db_binding():
+    """Bind this file to its own in-memory DB once (P26-HARNESS).
+
+    Standalone, the conftest in-memory DATABASE_URL plus the old
+    NullPool in-memory engine meant create_all landed on a throwaway
+    connection and every session saw an empty database (27 failures,
+    ``no such table: users``); the file only passed when a predecessor
+    test had leaked a file-backed DATABASE_URL/engine. StaticPool now
+    makes in-memory coherent, and this binding makes the file
+    independent of whatever a predecessor leaked (including a tmp
+    file whose directory is already gone). Run-time, not import-time:
+    collection imports every file in a section before any test runs,
+    so an import-time binding would hijack the whole section.
+    """
+    if _test_db_bound[0]:
+        return
+    _test_db_bound[0] = True
+    from backend.config import settings
+
+    settings.DATABASE_URL = "sqlite+aiosqlite://"
+    db_module.reset_engine_for_testing()
+
+
 async def create_test_tables():
+    _ensure_test_db_binding()
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
 
 async def drop_test_tables():
+    _ensure_test_db_binding()
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 

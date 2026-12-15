@@ -266,9 +266,18 @@ def extract_text(path: Path, extension: str) -> str:
 
 def _extract_plain_text(path: Path) -> str:
     # Bounded read: a multi-GB text file on disk (kb_sync) must not be
-    # loaded whole just to keep the first MAX_EXTRACTED_CHARS.
-    with path.open(encoding="utf-8", errors="ignore") as fh:
-        return _cap_text(fh.read(MAX_EXTRACTED_CHARS + 1))
+    # loaded whole just to keep the first MAX_EXTRACTED_CHARS. The
+    # byte bound is 2x the char cap so a UTF-16 file (Windows
+    # Notepad's "Unicode" save) still yields a full cap of text.
+    # P24-EXTRACT-RAG: decode with the shared decoder instead of
+    # utf-8/errors="ignore", which silently deleted every cp1252
+    # smart quote and accented letter from an older Windows file
+    # ("café" indexed as "caf") and turned UTF-16 into NUL soup.
+    from .ingest_url import decode_body  # noqa: PLC0415 — avoid cycle
+
+    with path.open("rb") as fh:
+        body = fh.read(2 * (MAX_EXTRACTED_CHARS + 1) + 4)
+    return _cap_text(decode_body(body))
 
 
 def _extract_pdf(path: Path) -> str:

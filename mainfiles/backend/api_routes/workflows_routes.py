@@ -35,6 +35,7 @@ from backend.workflows import (  # noqa: F401
     parse_workflow_bundle,
     plan_partial_rerun,
     plan_rerun_from_step,
+    scrub_for_export,
     workflow_bundle,
 )
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
@@ -722,7 +723,11 @@ async def export_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
         select(WorkflowRunEvent).where(WorkflowRunEvent.run_id == run.id)
         .order_by(WorkflowRunEvent.created_at, WorkflowRunEvent.id)
     )).scalars().all()
-    document = {
+    # P24-AUTO-AGENT: the export is a file to hand to someone else,
+    # so definition/input/output/event details are secret-scrubbed
+    # like the workflow bundle — raw step credentials never ride
+    # along. The owner's own run view is unchanged.
+    document = scrub_for_export({
         "exported_at": datetime.now(UTC).isoformat(),
         "format": "sangam-workflow-run/1",
         "workflow": {"id": wf.id, "name": wf.name, "version": wf.version},
@@ -733,7 +738,7 @@ async def export_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
              "created_at": r.created_at.isoformat() if r.created_at else None}
             for r in rows
         ],
-    }
+    })
     filename = f"workflow-run-{run.id}.json"
     return JSONResponse(content=document, headers={
         "Content-Disposition": f'attachment; filename="{filename}"',
@@ -1112,7 +1117,15 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
         raise HTTPException(status_code=404, detail="Workflow not found")
     if not wf.enabled:
         raise HTTPException(status_code=422, detail="Workflow is disabled")
-    run = await run_workflow_row(wf, db, payload if isinstance(payload, dict) else {})
+    try:
+        run = await run_workflow_row(
+            wf, db, payload if isinstance(payload, dict) else {})
+    except WorkflowError as exc:
+        # P27-AUTO-AGENT: the daily cap (and a corrupt definition)
+        # now refuse here too — plainly, not as a 500.
+        raise HTTPException(
+            status_code=429 if "daily cap" in str(exc) else 422,
+            detail=str(exc)) from exc
     return _run_out(run, _definition_of(wf))
 
 

@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A129
-through Phase 22, reimplemented natively, with source, licence and notice
+through Phase 26, reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -462,5 +462,11 @@ within third-party archives.
 | Phase 19 batches (P19-PLAN, P19-OFFICE, P19-AUTO-AGENT, P19-UI12, P19-PERF-STRESS, P19-EVERYDAY, P19-DOCS) | Sangam-original work, no new upstream source: chat Agent Plan first extends credit A128 (row above); office import fidelity on already-credited dependencies, database-enforced automation idempotency, UI honest-feedback round, measured perf/stress hardening, everyday findable/export-import lists, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
 
 | Phase 20–22 batches | Sangam-original work, no new upstream source: OpenDocument import/export completion, extraction/RAG depth (P20/P21-EXTRACT extend credit A129, row above), automation/agent reliability, UI rounds 13–15, creative/everyday tools on already-credited dependencies (Pillow §2) and stdlib maths, measured perf/stress hardening, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
+| Phase 23 batches | Sangam-original work, no new upstream source: sheet link/note/hidden-sheet fidelity, accent search + resumable reindex, automation secret scrubbing, UI round 16 + compact composer/sidebar toggle, everyday/creative tools on already-credited dependencies (Pillow §2) and stdlib maths, Windows QA + link-device fixes, measured perf hardening, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A129 through Phase 22).
+| Phase 24 batches | Sangam-original work, no new upstream source: sheet layout/rules fidelity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth (standard charset labels and CJK bigrams, no external code adapted), automation/agent reliability, UI round 17, everyday/creative tools on already-credited dependencies (Pillow §2) and stdlib maths, measured perf/stress hardening, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
+
+| Phase 25 batches | Sangam-original work, no new upstream source: graded highlight rules on already-credited dependencies (openpyxl §2), spaceless-script search/structured shells (P25-EXTRACT-RAG record states no external code adapted), privacy-filter/automation reliability, UI round 18, everyday tools on stdlib maths (P25-CREATIVE-EVERYDAY record states no external code copied), measured perf/stress hardening, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
+| Phase 26 batches | Sangam-original work, no new upstream source: test-harness fixes, grid highlight-rule authoring + theme colours on already-credited dependencies (openpyxl §2), search folding/structured shells (P26-EXTRACT-RAG record states no external code adapted), automation/agent honesty, UI round 19, everyday tools on stdlib maths (P26-CREATIVE-EVERYDAY record states no external code copied), and measured perf/stress hardening are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
+
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A129 through Phase 26).

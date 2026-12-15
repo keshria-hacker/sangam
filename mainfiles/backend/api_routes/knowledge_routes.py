@@ -156,10 +156,11 @@ def rewrite_query(query: str) -> str:
     """Deterministic query rewrite for the corrective retry:
     stopword-stripped content terms (the hybrid tokenizer's own
     stopword set). Falls back to the original query when nothing
-    survives stripping."""
-    from ..hybrid_retrieval import tokenize
+    survives stripping. P25-EXTRACT-RAG: unexpanded terms — joining
+    spaceless n-grams made the retry query soup."""
+    from ..hybrid_retrieval import content_terms
 
-    terms = tokenize(query)
+    terms = content_terms(query)
     return " ".join(terms) if terms else query
 
 
@@ -623,7 +624,10 @@ async def ingest_url(
     content_type = (headers.get("content-type") or "").lower()
     if "text/html" not in content_type and "text/plain" not in content_type:
         raise HTTPException(status_code=415, detail=f"Unsupported content type: {content_type or 'unknown'}")
-    text = html_to_text(body.decode("utf-8", errors="replace")) if "text/html" in content_type else body.decode("utf-8", errors="replace").strip()
+    from ..ingest_url import charset_from_content_type, decode_body
+
+    decoded = decode_body(body, charset_from_content_type(content_type))
+    text = html_to_text(decoded) if "text/html" in content_type else decoded.strip()
     if not text:
         raise HTTPException(status_code=422, detail="No readable text found on the page")
     filename = slug_from_url(url)

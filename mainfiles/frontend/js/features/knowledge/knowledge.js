@@ -1629,7 +1629,8 @@ function renderDetail(bodyEl) {
           <i class="fa-solid fa-circle kn-type-dot" style="--chip-color:${TYPE_COLORS[r.type] || '#888'}" aria-hidden="true"></i>
           ${escapeHtml((r.label || r.id).slice(0, 40))}
           <small>${escapeHtml(r.edgeType || '')}</small>
-        </button></li>`).join('')}</ul>` : '<p class="settings-hint">No connections.</p>'}
+        </button></li>`).join('')}</ul>
+      ${related.length > 12 ? `<p class="settings-hint">Showing the first 12 of ${related.length} related.</p>` : ''}` : '<p class="settings-hint">No connections.</p>'}
     ${enrichers.length ? `<h5>Expand</h5>
       <div>${enrichers.map((e) => `
         <button class="btn-secondary" type="button" data-enricher="${escapeHtml(e.id)}" title="${escapeHtml(e.description || '')}">${escapeHtml(e.label)}</button>`).join('')}</div>

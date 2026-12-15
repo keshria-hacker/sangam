@@ -12,6 +12,17 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 console.log('[Module] hub.js loaded');
 
 // Built-in agents catalog (static)
@@ -802,6 +813,7 @@ function openBuilder4(bodyEl) {
       collect();
       if (state.step === 1 && !state.name.trim()) {
         showToast({ type: 'error', title: 'Give the agent a name first.' });
+        markInvalid(wrap.querySelector('[data-b-name]'));
         return;
       }
       state.step += 1; render();
@@ -1339,6 +1351,7 @@ async function loadAgentKnowledge(container, agentId) {
     const ref = refSel.value;
     if (!ref) {
       showToast({ type: 'error', title: 'Choose a source to attach' });
+      markInvalid(refSel);
       return;
     }
     try {
@@ -1497,7 +1510,7 @@ async function openRunPanel(bodyEl, target) {
   runBtn.addEventListener('click', async () => {
     if (abort) return;
     const task = taskEl.value.trim();
-    if (!task) { showToast({ type: 'info', message: 'Describe the task first.' }); return; }
+    if (!task) { showToast({ type: 'info', message: 'Describe the task first.' }); markInvalid(taskEl); return; }
     // SG-0045 (D-P0X-6): pre-check — block before any request when no
     // model can run this task. The backend 422 stays as the safety net.
     const modelId = modelSelect.value;

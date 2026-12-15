@@ -595,6 +595,10 @@ if (location.protocol === 'file:') {
     </div>
     <div id="documentsSplitDrop" class="documents-split-drop hidden" aria-hidden="true">Drop to open beside</div>
     </div><!-- /workspace-views -->
+    <!-- Inspector panel placeholder: aria-controls targets must exist
+         before the lazy inspector module loads (P26 milestone seam);
+         ensurePanel() fills this element on first use. -->
+    <aside id="inspectorPanel" class="inspector-panel hidden"></aside>
     </div><!-- /workspace-content -->
 
   </main>

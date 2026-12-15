@@ -452,6 +452,167 @@ def vignette_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     return _encode_png(out), "local vignette (corners darkened)"
 
 
+def sketch_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Pencil-sketch look, locally (P24-CREATIVE-EVERYDAY).
+
+    The classic dodge blend: grey photo over a blurred inverted
+    copy of itself, so flat areas go paper-white and edges stay as
+    pencil lines. Fixed Pillow expression — no user input reaches
+    it — and no AI drawing is claimed. Transparency flattens on
+    white like sepia/invert.
+    """
+    from PIL import ImageFilter, ImageMath, ImageOps  # noqa: PLC0415
+
+    grey = _open_rgb(image_bytes).convert("L")
+    radius = max(2, min(grey.size) // 60)
+    blurred_inverse = ImageOps.invert(grey).filter(
+        ImageFilter.GaussianBlur(radius))
+    out = ImageMath.lambda_eval(
+        lambda env: env["convert"](
+            env["a"] * 255 / (255 - env["b"] + 1), "L"),
+        a=grey, b=blurred_inverse).convert("RGB")
+    return _encode_png(out), "local pencil sketch (grey drawing look)"
+
+
+def posterize_local(image_bytes: bytes,
+                    levels: int = 4) -> tuple[list[GeneratedImage], str]:
+    """Flat poster colours, locally (P24-CREATIVE-EVERYDAY).
+
+    Each colour channel is cut to 4, 8 or 16 flat levels — the
+    screen-print/poster look, distinct from duotone (two colours)
+    and pixel art (blocky grid). Transparency flattens on white.
+    """
+    from PIL import ImageOps  # noqa: PLC0415 — lazy Pillow
+
+    bits = {4: 2, 8: 3, 16: 4}.get(int(levels))
+    if bits is None:
+        raise UnsupportedOp(
+            "Poster levels must be 4, 8 or 16 per colour.")
+    out = ImageOps.posterize(_open_rgb(image_bytes), bits)
+    return _encode_png(out), \
+        f"local posterize ({int(levels)} flat levels per colour)"
+
+
+def fix_dull_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Fix a dull, washed-out photo locally (P25-CREATIVE-EVERYDAY).
+
+    Auto-contrast: the darkest tones go properly dark and the
+    lightest properly light (1% of extreme pixels ignored, so one
+    stray bright speck does not block the fix). Transparency is
+    kept exactly — only the colours are stretched. Deterministic
+    Pillow work; no AI enhancement is claimed.
+    """
+    from PIL import ImageOps  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_image(image_bytes).convert("RGBA")
+    alpha = img.getchannel("A")
+    out = ImageOps.autocontrast(img.convert("RGB"), cutoff=1)
+    if alpha.getextrema()[0] < 255:
+        out = out.convert("RGBA")
+        out.putalpha(alpha)
+    return _encode_png(out), \
+        "local fix dull photo (auto contrast, transparency kept)"
+
+
+def warm_cool_local(image_bytes: bytes,
+                    direction: str) -> tuple[list[GeneratedImage], str]:
+    """Warmer/cooler colour balance locally (P26-CREATIVE-EVERYDAY).
+
+    The phone-photo fix for a picture that came out too blue under
+    tube light or too orange indoors: gentle red/blue channel gains
+    that keep the colours (unlike sepia, which re-tones the whole
+    picture). Transparency is kept exactly. One fixed strength;
+    no AI white-balance is claimed.
+    """
+    gains = {"warm": (1.12, 1.03, 0.88),
+             "cool": (0.88, 1.0, 1.12)}.get(direction)
+    if gains is None:
+        raise UnsupportedOp("Direction must be warm or cool.")
+    img = _open_image(image_bytes).convert("RGBA")
+    alpha = img.getchannel("A")
+    channels = [channel.point(
+        lambda v, gain=gain: max(0, min(255, round(v * gain))))
+        for channel, gain in zip(img.convert("RGB").split(),
+                                 gains, strict=True)]
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    out = Image.merge("RGB", channels)
+    if alpha.getextrema()[0] < 255:
+        out = out.convert("RGBA")
+        out.putalpha(alpha)
+    word = "warmer" if direction == "warm" else "cooler"
+    return _encode_png(out), \
+        f"local {word} photo (colour balance, transparency kept)"
+
+
+def scan_look_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Scan look for notes/receipts, locally (P27-CREATIVE-EVERYDAY).
+
+    A phone photo of a page is grey-yellow with soft writing; this
+    makes it clean black on white for sharing/printing: grey,
+    auto-contrast, then an Otsu threshold (the split that best
+    separates dark writing from light paper, computed from the
+    picture's own histogram — deterministic, no AI, no OCR claim).
+    Transparency flattens on white like sepia/invert. A photo with
+    no dark/light split (one flat colour) comes back white and the
+    method says so honestly via the threshold choice.
+    """
+    from PIL import ImageOps  # noqa: PLC0415 — lazy Pillow
+
+    grey = ImageOps.autocontrast(
+        _open_rgb(image_bytes).convert("L"), cutoff=1)
+    histogram = grey.histogram()
+    total = sum(histogram)
+    sum_all = sum(level * count for level, count in enumerate(histogram))
+    sum_bg = weight_bg = 0
+    best_threshold, best_variance = 127, -1.0
+    for level, count in enumerate(histogram):
+        weight_bg += count
+        if weight_bg in (0, total):
+            continue
+        sum_bg += level * count
+        mean_bg = sum_bg / weight_bg
+        mean_fg = (sum_all - sum_bg) / (total - weight_bg)
+        variance = weight_bg * (total - weight_bg) \
+            * (mean_bg - mean_fg) ** 2
+        if variance > best_variance:
+            best_variance, best_threshold = variance, level
+    out = grey.point(
+        lambda v, t=best_threshold: 255 if v > t else 0).convert("RGB")
+    return _encode_png(out), \
+        "local scan look (black on white for notes and receipts)"
+
+
+def trim_edges_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Trim plain margins off a picture locally (P25).
+
+    The screenshot/scan job: plain borders (one flat colour, or
+    clear/transparent margins) are cut away to the content. A
+    small tolerance absorbs JPEG fuzz near the border colour.
+    Nothing plain to trim returns the picture unchanged and says
+    so — never a silent crop of real content.
+    """
+    from PIL import Image, ImageChops  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_image(image_bytes).convert("RGBA")
+    alpha = img.getchannel("A")
+    if alpha.getextrema()[0] < 255:
+        box = alpha.point(lambda v: 255 if v > 8 else 0).getbbox()
+    else:
+        rgb = img.convert("RGB")
+        corner = rgb.getpixel((0, 0))
+        diff = ImageChops.difference(
+            rgb, Image.new("RGB", rgb.size, corner)).convert("L")
+        box = diff.point(lambda v: 255 if v > 16 else 0).getbbox()
+    if box is None or box == (0, 0, img.width, img.height):
+        return _encode_png(img), \
+            "local trim plain edges (nothing plain to trim)"
+    out = img.crop(box)
+    return _encode_png(out), (
+        f"local trim plain edges ({img.width}x{img.height} to "
+        f"{out.width}x{out.height})")
+
+
 def border_local(image_bytes: bytes, colour: str = "white",
                  width: int = 24) -> tuple[list[GeneratedImage], str]:
     """Add a plain frame border around the picture, locally.
@@ -678,6 +839,29 @@ _DUOTONE_RE = _re.compile(
     r"(?:\s+(?:look|poster|effect))?\s*$")
 _VIGNETTE_RE = _re.compile(
     r"^\s*(?:add\s+(?:a\s+)?)?vignette\s*$")
+# P24-CREATIVE-EVERYDAY: pencil sketch + posterize.
+_SKETCH_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?(?:a\s+)?)?(?:pencil\s+)?sketch"
+    r"(?:\s+(?:look|drawing|effect))?\s*$")
+_POSTERIZE_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?poster(?:ize|ise)?"
+    r"(?:\s+(?P<levels>\d+)\s*(?:levels?|colou?rs?)?)?\s*$")
+# P25-CREATIVE-EVERYDAY: fix dull photo + trim plain edges.
+_FIX_DULL_RE = _re.compile(
+    r"^\s*(?:fix\s+(?:the\s+)?dull\s+(?:photo|picture|image)"
+    r"|auto[-\s]?contrast|fix\s+(?:the\s+)?contrast)\s*$")
+_TRIM_RE = _re.compile(
+    r"^\s*(?:trim\s+(?:the\s+)?(?:plain\s+)?(?:edges?|borders?|margins?)"
+    r"|auto[-\s]?crop|trim)\s*$")
+# P27-CREATIVE-EVERYDAY: scan look for notes/receipts.
+_SCAN_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?(?:look\s+)?(?:like\s+)?(?:a\s+)?)?"
+    r"(?:document\s+)?scan(?:ned)?(?:\s+(?:look|effect))?\s*$")
+# P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
+_WARM_COOL_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+|the\s+(?:photo|picture|image)\s+)?)?"
+    r"(?P<dir>warmer|warm|cooler|cool)"
+    r"(?:\s+(?:photo|picture|image|colou?rs?|tones?))?\s*$")
 
 _PRESETS = {
     "brighter": ("brightness", 20), "darker": ("brightness", -20),
@@ -783,6 +967,26 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "duotone", {}
     if _VIGNETTE_RE.match(text):
         return "vignette", {}
+    if _SKETCH_RE.match(text):
+        return "sketch", {}
+    match = _POSTERIZE_RE.match(text)
+    if match:
+        levels = int(match.group("levels") or 4)
+        if levels not in (4, 8, 16):
+            raise UnsupportedOp(
+                "Poster levels must be 4, 8 or 16 per colour.")
+        return "posterize", {"levels": levels}
+    if _FIX_DULL_RE.match(text):
+        return "fix_dull", {}
+    if _TRIM_RE.match(text):
+        return "trim_edges", {}
+    if _SCAN_RE.match(text):
+        return "scan_look", {}
+    match = _WARM_COOL_RE.match(text)
+    if match:
+        return "warm_cool", {
+            "direction": "warm" if match.group("dir").startswith("warm")
+            else "cool"}
     match = _BORDER_RE.match(text)
     if match:
         width = int(match.group("width") or 24)
@@ -811,6 +1015,9 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "[32|64|128] [8|16|32 colours], sepia, invert colours, "
         "add white/black border [width], rounded corners [radius], "
         "fit square or 16:9 (no crop), duotone, vignette, "
+        "pencil sketch, posterize [4|8|16 levels], "
+        "fix dull photo, trim plain edges, warmer, cooler, "
+        "scan look (black on white for notes), "
         'add text "your words" (watermark).')
 
 
@@ -829,6 +1036,12 @@ _LOCAL_EDIT_OPS = {
     "invert": invert_local,
     "duotone": duotone_local,
     "vignette": vignette_local,
+    "sketch": sketch_local,
+    "posterize": posterize_local,
+    "fix_dull": fix_dull_local,
+    "trim_edges": trim_edges_local,
+    "warm_cool": warm_cool_local,
+    "scan_look": scan_look_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,
