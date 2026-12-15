@@ -212,7 +212,7 @@ def test_launcher_binds_lan_when_marker_present(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "LAN_MARKER_FILE", marker)
     monkeypatch.delenv("SANGAM_LAN", raising=False)
     assert mod.lan_requested([]) is False
-    marker.write_text("1\n")
+    marker.write_text("1\n", encoding="utf-8")
     assert mod.lan_requested([]) is True       # normal start.bat restart
     assert mod.lan_requested(["--no-lan"]) is False  # explicit escape
     backend, _ = mod.build_commands("python", lan=mod.lan_requested([]))
@@ -224,7 +224,7 @@ def test_launcher_binds_lan_when_marker_present(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_devices_panel_guidance_and_gating():
-    js = (_ROOT / "mainfiles/frontend/js/features/settings/devices.js").read_text()
+    js = (_ROOT / "mainfiles/frontend/js/features/settings/devices.js").read_text(encoding="utf-8")
     assert "Phone page not opening?" in js
     assert "same Wi-Fi" in js
     assert "firewall" in js.lower()
@@ -235,6 +235,6 @@ def test_devices_panel_guidance_and_gating():
 
 
 def test_pair_page_unreachable_ladder_mentions_firewall():
-    js = (_ROOT / "mainfiles/frontend/js/features/auth/pair.js").read_text()
+    js = (_ROOT / "mainfiles/frontend/js/features/auth/pair.js").read_text(encoding="utf-8")
     assert "firewall" in js.lower()
     assert "guest" in js.lower()
