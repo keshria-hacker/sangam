@@ -910,7 +910,8 @@ edit_photo_tool = ToolDefinition(
         "brightness/contrast/colour/sharpness ±N%, rotate N degrees, "
         "flip horizontal/vertical, black and white, crop to square "
         "or W:H, resize to WxH, convert to jpg/png/webp, pixel art, "
-        "sepia, invert colours, duotone, vignette, "
+        "sepia, invert colours, duotone, vignette, pencil sketch, "
+        "posterize [4|8|16 levels], "
         "add white/black border, rounded corners, "
         "fit square or 16:9 (no crop), "
         "add text \"your words\" (watermark, bottom-right). "
@@ -1739,7 +1740,12 @@ everyday_tool_tool = ToolDefinition(
         "makes subtitles (.srt, or WebVTT with mode=vtt) from a "
         "transcript, moves subtitles earlier/later "
         "(subtitle_shift, seconds in other), converts units "
-        "(text like '5 km to miles'), tests a pattern "
+        "(text like '5 km to miles'), writes an amount in words "
+        "(number_words, Indian lakh/crore + international; a "
+        "rupee sign gives rupees and paise), works out percents "
+        "in plain words (percent, like '15% of 2400' or 'from "
+        "2400 to 3000'), checks subtitles for overlaps/too-fast "
+        "reading/long lines (subtitle_check), tests a pattern "
         "(regex in other, flags i/m/s/x in mode); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
@@ -1774,7 +1780,9 @@ everyday_tool_tool = ToolDefinition(
                                  "hash", "compare", "speakable",
                                  "transcript", "extract",
                                  "subtitles", "regex",
-                                 "subtitle_shift", "units"]},
+                                 "subtitle_shift", "units",
+                                 "number_words", "percent",
+                                 "subtitle_check"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

@@ -371,6 +371,8 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsJpg">Smaller JPG</button>
           <button class="btn-secondary btn-sm" type="button" id="opsDuotone">Duotone</button>
           <button class="btn-secondary btn-sm" type="button" id="opsVignette">Vignette</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsSketch">Pencil sketch</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsPoster">Poster colours</button>
           <button class="btn-secondary btn-sm" type="button" id="opsWatermark">Add text to photo</button>
         </div>
         <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
@@ -716,6 +718,9 @@ export async function renderImageTab(bodyEl) {
   // P23-CREATIVE-EVERYDAY: duotone poster look + vignette.
   bindOperation('#opsDuotone', 'edit', { fields: () => ({ instruction: 'duotone' }) });
   bindOperation('#opsVignette', 'edit', { fields: () => ({ instruction: 'vignette' }) });
+  // P24-CREATIVE-EVERYDAY: pencil sketch + posterize.
+  bindOperation('#opsSketch', 'edit', { fields: () => ({ instruction: 'pencil sketch' }) });
+  bindOperation('#opsPoster', 'edit', { fields: () => ({ instruction: 'posterize' }) });
   // P22-CREATIVE-EVERYDAY: name/date watermark from the prompt box.
   bindOperation('#opsWatermark', 'edit', { requiresPrompt: true,
     fields: ({ prompt }) => ({ instruction: `add text "${String(prompt || '').replace(/"/g, '')}"` }) });

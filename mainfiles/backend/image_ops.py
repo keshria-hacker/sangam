@@ -452,6 +452,47 @@ def vignette_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     return _encode_png(out), "local vignette (corners darkened)"
 
 
+def sketch_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Pencil-sketch look, locally (P24-CREATIVE-EVERYDAY).
+
+    The classic dodge blend: grey photo over a blurred inverted
+    copy of itself, so flat areas go paper-white and edges stay as
+    pencil lines. Fixed Pillow expression — no user input reaches
+    it — and no AI drawing is claimed. Transparency flattens on
+    white like sepia/invert.
+    """
+    from PIL import ImageFilter, ImageMath, ImageOps  # noqa: PLC0415
+
+    grey = _open_rgb(image_bytes).convert("L")
+    radius = max(2, min(grey.size) // 60)
+    blurred_inverse = ImageOps.invert(grey).filter(
+        ImageFilter.GaussianBlur(radius))
+    out = ImageMath.lambda_eval(
+        lambda env: env["convert"](
+            env["a"] * 255 / (255 - env["b"] + 1), "L"),
+        a=grey, b=blurred_inverse).convert("RGB")
+    return _encode_png(out), "local pencil sketch (grey drawing look)"
+
+
+def posterize_local(image_bytes: bytes,
+                    levels: int = 4) -> tuple[list[GeneratedImage], str]:
+    """Flat poster colours, locally (P24-CREATIVE-EVERYDAY).
+
+    Each colour channel is cut to 4, 8 or 16 flat levels — the
+    screen-print/poster look, distinct from duotone (two colours)
+    and pixel art (blocky grid). Transparency flattens on white.
+    """
+    from PIL import ImageOps  # noqa: PLC0415 — lazy Pillow
+
+    bits = {4: 2, 8: 3, 16: 4}.get(int(levels))
+    if bits is None:
+        raise UnsupportedOp(
+            "Poster levels must be 4, 8 or 16 per colour.")
+    out = ImageOps.posterize(_open_rgb(image_bytes), bits)
+    return _encode_png(out), \
+        f"local posterize ({int(levels)} flat levels per colour)"
+
+
 def border_local(image_bytes: bytes, colour: str = "white",
                  width: int = 24) -> tuple[list[GeneratedImage], str]:
     """Add a plain frame border around the picture, locally.
@@ -678,6 +719,13 @@ _DUOTONE_RE = _re.compile(
     r"(?:\s+(?:look|poster|effect))?\s*$")
 _VIGNETTE_RE = _re.compile(
     r"^\s*(?:add\s+(?:a\s+)?)?vignette\s*$")
+# P24-CREATIVE-EVERYDAY: pencil sketch + posterize.
+_SKETCH_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?(?:a\s+)?)?(?:pencil\s+)?sketch"
+    r"(?:\s+(?:look|drawing|effect))?\s*$")
+_POSTERIZE_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?poster(?:ize|ise)?"
+    r"(?:\s+(?P<levels>\d+)\s*(?:levels?|colou?rs?)?)?\s*$")
 
 _PRESETS = {
     "brighter": ("brightness", 20), "darker": ("brightness", -20),
@@ -783,6 +831,15 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "duotone", {}
     if _VIGNETTE_RE.match(text):
         return "vignette", {}
+    if _SKETCH_RE.match(text):
+        return "sketch", {}
+    match = _POSTERIZE_RE.match(text)
+    if match:
+        levels = int(match.group("levels") or 4)
+        if levels not in (4, 8, 16):
+            raise UnsupportedOp(
+                "Poster levels must be 4, 8 or 16 per colour.")
+        return "posterize", {"levels": levels}
     match = _BORDER_RE.match(text)
     if match:
         width = int(match.group("width") or 24)
@@ -811,6 +868,7 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "[32|64|128] [8|16|32 colours], sepia, invert colours, "
         "add white/black border [width], rounded corners [radius], "
         "fit square or 16:9 (no crop), duotone, vignette, "
+        "pencil sketch, posterize [4|8|16 levels], "
         'add text "your words" (watermark).')
 
 
@@ -829,6 +887,8 @@ _LOCAL_EDIT_OPS = {
     "invert": invert_local,
     "duotone": duotone_local,
     "vignette": vignette_local,
+    "sketch": sketch_local,
+    "posterize": posterize_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,
