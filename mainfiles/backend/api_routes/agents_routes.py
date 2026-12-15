@@ -897,7 +897,7 @@ async def list_agent_versions(agent_id: str, limit: int = 100,
     for r in rows:
         try:
             snap = json.loads(r.snapshot_json)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             snap = {}
         out.append({"version": r.version, "name": snap.get("name"),
                     "approval_policy": snap.get("approval_policy"),
@@ -920,7 +920,7 @@ async def restore_agent_version(agent_id: str, version: int,
         raise HTTPException(status_code=404, detail="Version not found")
     try:
         snap = json.loads(row.snapshot_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         raise HTTPException(status_code=422, detail="Version snapshot is unreadable") from None
     clean, _report = validate_bundle({"agent": snap}, set(ALL_TOOLS))
     if clean is None:

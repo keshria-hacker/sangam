@@ -270,8 +270,14 @@ def skill_proposal(current: str, proposed: str,
     """Proposal-only verdict: keep only if the proposed text scores strictly
     better; applying is a separate explicit human-approved call."""
     before, after = score_skill_text(current, criteria), score_skill_text(proposed, criteria)
-    import difflib  # noqa: PLC0415 — lazy: keeps module light / avoids cycle
-    diff = "\n".join(difflib.unified_diff(
+    # P30-PERF: line_diff, not difflib — current/proposed are
+    # caller-supplied and uncapped here, and difflib is quadratic
+    # on alternating edits (4,000 lines measured 1.37 s CPU vs
+    # 0.03 s patience-bounded, identical output); small inputs
+    # delegate to difflib exactly, so ordinary diffs are
+    # byte-identical. The 8,000-char output cap is unchanged.
+    from .line_diff import unified_diff  # noqa: PLC0415 — lazy: keeps module light / avoids cycle
+    diff = "\n".join(unified_diff(
         current.splitlines(), proposed.splitlines(),
         fromfile="current", tofile="proposed", lineterm=""))
     return {"before": before, "after": after,

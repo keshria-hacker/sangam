@@ -60,7 +60,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 def _approval_out(row: AgentApproval, run_title: str = "") -> dict:
     try:
         summary = json.loads(row.args_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         summary = {}
     if not isinstance(summary, dict):
         summary = {}
@@ -228,7 +228,7 @@ async def answer_questions(approval_id: str, payload: AnswerIn,
                             detail="This approval is not a question set")
     try:
         questions = json.loads(row.args_json or "{}").get("questions") or []
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         questions = []
     answers, errors = validate_answers(questions, payload.answers)
     if errors or answers is None:
@@ -370,7 +370,7 @@ async def weekly_recap_route(db: AsyncSession = Depends(get_db),
     for run in runs:
         try:
             steps = json.loads(run.steps_json or "[]")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             steps = []
         run_rows.append({
             "status": run.status, "kind": run.kind, "model": run.model,
@@ -429,7 +429,7 @@ async def team_lead_report(run_id: str,
     if pipeline is not None:
         try:
             unmet = json.loads(pipeline.unmet_goals_json or "[]")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             unmet = []
         pipeline_dict = {
             "status": pipeline.status,

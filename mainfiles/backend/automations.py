@@ -33,7 +33,6 @@ without executing user code on a timer.
 from __future__ import annotations
 
 import asyncio
-import difflib
 import hashlib
 import json
 import logging
@@ -43,6 +42,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from .line_diff import unified_diff  # P30-PERF: bounded diff
 
 # SG-0724 (D-WF2-7): the sections a briefing digest may include.
 BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats",
@@ -532,7 +533,7 @@ def decode_workspace_text(raw: bytes) -> str:
 def _check_state(auto: Any) -> dict:
     try:
         state = json.loads(getattr(auto, "check_state_json", None) or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return {}
     return state if isinstance(state, dict) else {}
 
@@ -626,7 +627,7 @@ async def _check_value(auto: Any, db: Any, check: dict,
 
         try:
             cfg = json.loads(getattr(auto, "config_json", None) or "{}")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             cfg = {}
         if not isinstance(cfg, dict):
             cfg = {}
@@ -757,7 +758,12 @@ def _diff_text(before: dict, after: dict) -> str:
         return _scrub_history_text(
             f"Condition changed: {before.get('condition')} → "
             f"{after.get('condition')} (value: {new[:200]})")
-    lines = list(difflib.unified_diff(
+    # P30-PERF: line_diff, not difflib — excerpts are capped at
+    # 500 chars when written, but a legacy/hand-edited stored
+    # excerpt can be arbitrarily large and difflib is quadratic
+    # on alternating edits; small inputs delegate to difflib
+    # exactly, so ordinary diffs are byte-identical.
+    lines = list(unified_diff(
         old.splitlines(), new.splitlines(),
         fromfile="before", tofile="after", lineterm="", n=2))
     diff = "\n".join(lines) if lines else f"{old[:200]} → {new[:200]}"
@@ -1372,7 +1378,7 @@ async def _execute_automation_once(auto: Any, db: Any,
     config = {}
     try:
         config = json.loads(auto.config_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         config = {}
     if not isinstance(config, dict):
         config = {}  # corrupt shape must not crash the tick (P9-STRESS)

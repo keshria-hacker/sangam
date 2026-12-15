@@ -397,7 +397,7 @@ async def pending_approvals_for_run(db: Any, run_id: str) -> list[dict]:
     for row in rows:
         try:
             summary = json.loads(row.args_json or "{}")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             summary = {}
         if not isinstance(summary, dict):
             summary = {}

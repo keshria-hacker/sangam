@@ -82,11 +82,11 @@ def _version_out(row: PromptVersion) -> dict:
 def _run_out(run: WorkbenchRun) -> dict:
     try:
         models = json.loads(run.models_json) if run.models_json else []
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         models = []
     try:
         results = json.loads(run.results_json) if run.results_json else []
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         results = []
     return {
         "id": run.id,
@@ -437,7 +437,7 @@ async def dataset_view(  # noqa: PLR0913, PLR0917 — FastAPI route: 4 query fil
             continue
         try:
             legs = json.loads(run.results_json) if run.results_json else []
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             legs = []
         for leg in legs:
             leg_model = str(leg.get("model") or "")

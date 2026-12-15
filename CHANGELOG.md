@@ -110,6 +110,26 @@
   (183 tables, Alembic `p30auto1a2b3`); budget list shows
   in-flight reserved totals. Counts 729/4/0. Full record:
   docs/planning/phase30/P30-AUTO-AGENT.md.
+### Phase 30 P30-PERF-STRESS — lazy routes 77 modules, corrupt-blob sweep (2026-12-15)
+
+- Cold start: image, memory, gateway, compare and
+  chat-perfection routes (64 routes) now register lazily like
+  the P27–P29 slices — 77 modules / 855 routes lazy, 405 eager
+  at import (was 469), import CPU median 3.575 → 3.380 s
+  interleaved A/B, OpenAPI byte-identical to base, no
+  shadowing in either lazy order, background preload and the
+  `SANGAM_LAZY_ROUTES=0` kill switch unchanged.
+- Corrupt stored data: all 98 `*_json` blob readers that a
+  deeply nested stored value could crash with RecursionError
+  now degrade the same way an unparseable blob already did
+  (73 guards widened, 25 unguarded readers moved to the shared
+  `loads_or` helper), AST-pinned so it cannot return.
+- Bounded diffs: skill-proposal and automation-excerpt diffs
+  use the patience-bounded line diff (4,000 alternating lines:
+  1.37 s → 0.03 s CPU, ordinary diffs byte-identical); run
+  verification reads git diff / untracked files only up to its
+  500k cap instead of whole. Full record:
+  docs/planning/phase30/P30-PERF-STRESS.md. Counts 729/4/0.
 
 ### Phase 29 COMPLETE — milestone verification (2026-12-15)
 

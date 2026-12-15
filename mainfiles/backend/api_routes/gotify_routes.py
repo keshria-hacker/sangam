@@ -58,7 +58,7 @@ def _overrides_out(row: GotifyChannel) -> dict:
 
     try:
         data = _json.loads(row.priority_overrides_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
 

@@ -11,7 +11,9 @@ modules whose handler names ``backend.api`` re-exports — those
 names now resolve through a module-level ``__getattr__`` in
 ``backend.api`` that loads the owning module on first attribute
 access, so the facade surface is unchanged while import stays
-lazy. All lazy modules' paths live under prefixes nothing at
+lazy. P30-PERF extends it to 77 modules (855 routes; the P29
+late design-guide batch had already taken the lazy total to
+791 before this slice). All lazy modules' paths live under prefixes nothing at
 first paint needs, own no public (unauthenticated) routes, and
 run no top-level side effects beyond route registration. They are imported on first
 request to their prefix instead of at startup. Prefixes may carry
@@ -219,6 +221,57 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
                            "chats/*/compact",
                            "chats/*/follow-up-suggestions",
                            "tools/search")),
+    # P30-PERF: 5 more modules (64 routes). Same selection rules
+    # as P29 (no public routes, no top-level side effects beyond
+    # registration, nothing first paint needs, re-exported names
+    # resolve through backend.api.__getattr__). Kept eager, with
+    # the P29 reasons still standing: public-route modules
+    # (artifacts, workflows, runs, distribution, polish,
+    # deferred, chat-share, devices, run-guardrails, providers);
+    # first-paint/core (chat-stream, chats, settings, features,
+    # models, providers, projects, preferences, notifications,
+    # gotify, files); modules other eager code imports helpers
+    # from at startup (agents via agent_mcp + distribution,
+    # notebooks via chat_stream, media_jobs via tools.builtin,
+    # artifacts via chats/projects, knowledge via
+    # tools.feature_tools, media via chat_stream/chats);
+    # ordering-sensitive literals (fit before models,
+    # run_memory before runs); skills_v2 (skills router) and
+    # gateway_v1/agent_mcp (own routers mounted by main).
+    # chat_perfection was recorded ordering-sensitive in P29
+    # (before chats_routes); re-checked path by path in P30:
+    # its /chats/{id}/... sub-paths share no method+shape with
+    # an eager chats route, and the no-shadow proof in both
+    # lazy orders pins that. compare is imported by the lazy
+    # prompt_ide module, so loading prompt-ide also registers
+    # compare (dependency-driven, harmless, pinned); the
+    # reverse never happens. Shared segments use specific
+    # prefixes: image owns media/*/rerun|vary only (bare
+    # /media stays eager), gateway owns status|config|sync
+    # only (/gateway/info|aliases stay eager in gateway_v1),
+    # chat_perfection owns named chats/*/ sub-paths only
+    # (bare /chats and /chats/{id} stay eager). memory owns
+    # the whole memory segment: /memory/entities and friends
+    # load memory_routes alongside memory_v2 (deliberate
+    # sharer, pinned), and bare /memory is its own route.
+    ("image_routes", ("image", "media/*/rerun",
+                      "media/*/vary")),
+    ("memory_routes", ("memory",)),
+    ("gateway_routes", ("gateway/status", "gateway/config",
+                        "gateway/sync")),
+    ("compare_routes", ("compare", "arena")),
+    ("chat_perfection_routes", ("chats/*/messages",
+                                "chats/*/side-ask",
+                                "chats/*/multi-ask",
+                                "chats/*/append-exchange",
+                                "chat/code-execution",
+                                "chat/code-run",
+                                "chat/export-folder",
+                                "user/profile/avatar",
+                                "chats/*/overview",
+                                "chats/*/lock",
+                                "chats/*/message-pair",
+                                "chats/*/background-command")),
 )
 
 _lock = threading.Lock()

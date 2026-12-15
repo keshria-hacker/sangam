@@ -52,6 +52,7 @@ from backend.research.pipeline_upgrade import extract_schema as _extract_schema
 
 from .database import Base
 from .http_client import async_client  # P9-PERF: shared SSL context
+from .jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 
 DEFAULT_MAX_DEPTH = 2
 DEFAULT_MAX_PAGES = 20
@@ -179,9 +180,9 @@ async def load_crawl_resume_state(db: AsyncSession, job_id: str) -> dict | None:
     if row is None:
         return None
     return {
-        "frontier": json.loads(row.frontier_json or "[]"),
-        "visited": json.loads(row.visited_json or "[]"),
-        "pages": json.loads(row.pages_json or "[]"),
+        "frontier": loads_or(row.frontier_json, []),
+        "visited": loads_or(row.visited_json, []),
+        "pages": loads_or(row.pages_json, []),
     }
 
 

@@ -56,8 +56,10 @@ def test_lazy_prefixes_cover_every_lazy_route(monkeypatch):
     assert lazy_routes.modules_for_path("/api/chats") == []
     # P29-PERF: memory_v2/code_agent are lazy now; their traffic
     # loads only themselves.
+    # P30-PERF: memory_routes owns the whole memory segment, so
+    # it loads alongside memory_v2 (deliberate sharer).
     assert lazy_routes.modules_for_path("/api/memory/entities") == [
-        "memory_v2_routes"]
+        "memory_v2_routes", "memory_routes"]
     assert lazy_routes.modules_for_path("/api/agent/run") == [
         "code_agent_routes"]
     # P28-PERF: writing_routes is lazy now; its traffic loads only
@@ -77,7 +79,7 @@ def test_no_route_shadowed_in_served_order():
     from backend.lazy_routes import ensure_all
 
     ensure_all()
-    assert len(router.routes) == 1258
+    assert len(router.routes) == 1260  # +2 P29 design-guide routes
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     for route in routes:
         concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
@@ -97,7 +99,7 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2330
+    assert len(spec["paths"]) == 2334  # +4 P29 design-guide paths
     for path in ("/api/devqa/node-catalogue", "/api/eval-suites",
                  "/api/ledgers/egress/summary", "/api/presets",
                  "/api/agent/runtime/drivers",

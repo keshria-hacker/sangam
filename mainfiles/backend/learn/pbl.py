@@ -105,11 +105,11 @@ def pbl_session_out(row: PBLSession) -> dict:
     """Public dict for one PBL session row."""
     try:
         deliverables = json.loads(row.deliverables_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         deliverables = []
     try:
         milestones = json.loads(row.milestones_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         milestones = []
     return {
         "id": row.id,
@@ -125,7 +125,7 @@ def pbl_session_out(row: PBLSession) -> dict:
 def _load_milestones(row: PBLSession) -> list[dict]:
     try:
         milestones = json.loads(row.milestones_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         milestones = []
     return milestones if isinstance(milestones, list) else []
 

@@ -49,7 +49,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 72
+    assert len(names) == 77  # P30-PERF: +5 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -79,14 +79,15 @@ def test_core_traffic_triggers_no_lazy_loads(monkeypatch):
                  "/api/knowledge/graph", "/api/media",
                  "/api/approvals", "/api/notebooks/sample",
                  "/api/notifications", "/api/user/settings",
-                 "/api/models", "/api/memory", "/api/health"):
+                 "/api/models", "/api/health"):  # P30: /memory lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # New areas load only their owner (plus a deliberate sharer of
     # the same segment where one exists).
     assert lazy_routes.modules_for_path("/api/agent/run") == [
         "code_agent_routes"]
+    # P30-PERF: memory_routes owns the memory segment (sharer).
     assert lazy_routes.modules_for_path("/api/memory/entities") == [
-        "memory_v2_routes"]
+        "memory_v2_routes", "memory_routes"]
     assert lazy_routes.modules_for_path("/api/teams") == [
         "teams_routes"]
     assert lazy_routes.modules_for_path("/api/voice/status") == [
@@ -108,7 +109,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     from backend.lazy_routes import LAZY_ROUTE_MODULES, ensure_all
 
     ensure_all()
-    assert len(router.routes) == 1258
+    assert len(router.routes) == 1260  # +2 P29 design-guide routes
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -119,10 +120,10 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 789
-    # 469 eager routes at import, one of them a websocket
-    # route without methods, hence 468 here.
-    assert len(eager) == 468
+    assert sum(len(v) for v in by_module.values()) == 855  # P30 (791+64)
+    # 405 eager routes at import (P30-PERF), one of them a
+    # websocket route without methods, hence 404 here.
+    assert len(eager) == 404
     for order in (lazy_names, list(reversed(lazy_names))):
         served = eager + [r for name in order for r in by_module[name]]
         for route in served:
@@ -142,7 +143,7 @@ def test_new_lazy_tables_registered_at_import():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2330
+    assert len(spec["paths"]) == 2334  # +4 P29 design-guide paths
     for path in ("/api/automations", "/api/connectors",
                  "/api/security/catalog", "/api/code-agent/git/status",
                  "/api/agent/run", "/api/voice/status",
@@ -197,6 +198,8 @@ from backend.api import router
 from backend.database import Base
 assert len(router.routes) == 469, len(router.routes)
 assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
+assert len(router.routes) == 405, len(router.routes)  # P30-PERF
+assert len(Base.metadata.tables) == 182
 for mod in ("automations_routes", "security_routes",
             "data_analysis_routes", "code_agent_routes"):
     assert f"backend.api_routes.{mod}" not in sys.modules, mod
@@ -238,6 +241,8 @@ from backend.api import router
 from backend.database import Base
 assert len(router.routes) == 1258, len(router.routes)
 assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
+assert len(router.routes) == 1260, len(router.routes)
+assert len(Base.metadata.tables) == 182
 assert "create_automation" in vars(api)
 assert "security_create_run" in vars(api)
 print("eager-ok")

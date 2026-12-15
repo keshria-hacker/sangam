@@ -540,7 +540,7 @@ async def remember_run(run_id: str, user_id: str, task: str | None = None,
             if steps is None:
                 try:
                     steps = json.loads(row.steps_json or "[]")
-                except (ValueError, TypeError):
+                except (ValueError, TypeError, RecursionError):
                     steps = []
     files = _touched_files(steps or [])
     already = [row for row in list_learnings(user_id=user_id)

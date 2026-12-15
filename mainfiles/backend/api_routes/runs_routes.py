@@ -36,6 +36,7 @@ from ..browser_agent import (
 from ..contracts import PaginationParams, RunState, paginate, run_store
 from ..database import get_db
 from ..enforced_loop import latest_review_verdict
+from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 from ..models import AgentRun
 from ..run_guardrails import RunResumeLink
 from ..run_verification import latest_verification_verdict
@@ -241,7 +242,7 @@ async def _team_pipeline_enrichment(db, run_id: str, user_id: str) -> dict:
         if pipeline_row is not None and pipeline_row.user_id == user_id:
             try:
                 unmet = json.loads(pipeline_row.unmet_goals_json or "[]")
-            except ValueError:
+            except (ValueError, RecursionError):
                 unmet = []
             enrichment["team_fix"] = {
                 "iterations": pipeline_row.fix_iterations,
@@ -284,7 +285,7 @@ async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
     steps = []
     try:
         steps = json.loads(run.steps_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         pass
     # Phase 3 P3-4: the cost/reuse band, computed from the stored steps
     # (never estimated). Agent time comes from the live run record when
@@ -385,7 +386,7 @@ async def get_run_board(run_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=404, detail="Run not found")
     steps = []
     with suppress(ValueError, TypeError):
-        steps = json.loads(run.steps_json or "[]")
+        steps = loads_or(run.steps_json, [])
     pending = await pending_approvals_for_run(db, run_id)
     return derive_run_board(
         steps, run_id=run.id, kind=run.kind, title=run.title,
@@ -525,7 +526,7 @@ async def _hunk_decision(run, payload: dict, scope: str, db, user):
                 detail=result.get("error") or "Hunk reject failed.")
     steps = []
     with suppress(ValueError, TypeError):
-        steps = json.loads(run.steps_json or "[]")
+        steps = loads_or(run.steps_json, [])
     if not isinstance(steps, list):
         steps = []
     steps.append({
@@ -581,7 +582,7 @@ async def restore_run_endpoint(run_id: str, payload: dict | None = None,
     # the 50k cap is the same one finish_run applies).
     steps = []
     with suppress(ValueError, TypeError):
-        steps = json.loads(run.steps_json or "[]")
+        steps = loads_or(run.steps_json, [])
     if not isinstance(steps, list):
         steps = []
     restored = result["files"]["restored"]
@@ -628,7 +629,7 @@ async def review_run(run_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=404, detail="Run not found")
     steps = []
     with suppress(ValueError, TypeError):
-        steps = json.loads(run.steps_json or "[]")
+        steps = loads_or(run.steps_json, [])
     task = run.title or ""
     for prefix in ("Lifecycle: ", "Review: ", "Audit: "):
         if task.startswith(prefix):
@@ -727,7 +728,7 @@ async def verify_run_endpoint(run_id: str, payload: VerifyIn,
                             detail="Diff too large to verify")
     steps = []
     with suppress(ValueError, TypeError):
-        steps = json.loads(run.steps_json or "[]")
+        steps = loads_or(run.steps_json, [])
     resolved = obtain_run_diff(steps, supplied=payload.diff)
     if not (resolved.get("diff") or "").strip():
         raise HTTPException(

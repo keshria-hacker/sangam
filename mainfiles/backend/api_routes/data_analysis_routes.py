@@ -160,7 +160,7 @@ async def _execute_run(run_id: str) -> None:
         # try below (which left the run stuck "running" forever).
         try:
             spec = json.loads(run.spec_json)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             run.status = "failed"
             run.error = f"Run {run.id}: stored run spec is corrupt."
             run.updated_at = datetime.now(UTC)

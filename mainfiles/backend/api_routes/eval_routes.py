@@ -224,7 +224,7 @@ async def task_eval_results(
 def _result_out(row: EvalResult) -> dict:
     try:
         checks = json.loads(row.checks_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         checks = []
     return {
         "id": row.id,

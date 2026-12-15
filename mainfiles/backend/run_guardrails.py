@@ -1476,7 +1476,7 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
     config = {}
     try:
         config = _json.loads(trigger.config_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         config = {}
     project_id = config.get("project_id") if isinstance(config, dict) else None
     if project_id:

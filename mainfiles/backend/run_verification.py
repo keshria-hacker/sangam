@@ -39,6 +39,7 @@ import logging
 import os
 import re
 import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 from difflib import unified_diff
@@ -569,17 +570,43 @@ def reconstruct_diff_from_git(files: list[str] | None,
         work_root = Path(root or settings.WORKSPACE_ROOT).resolve()
     except Exception:  # noqa: BLE001 — fall back to cwd
         work_root = Path.cwd()
+    capped = False
     try:
-        proc = subprocess.run(
+        # P30-PERF: capture is capped at the budget the record
+        # keeps (crew.worker_diff precedent, P28). Before, git
+        # diff stdout and every untracked touched file were read
+        # whole and only then truncated to _DIFF_CAP_CHARS, so a
+        # run that dumped a huge generated file made this read
+        # it all into memory on every verification. Output
+        # within the cap is byte-identical; past it, truncated
+        # says so honestly.
+        # stderr to a temp file, not a pipe: reading stdout to
+        # the cap while git fills a stderr pipe would deadlock.
+        stderr_file = tempfile.TemporaryFile(mode="w+")
+        proc = subprocess.Popen(
             ["git", "-C", str(work_root), "diff", "HEAD", "--",
              *[str(f) for f in files]],
-            capture_output=True, text=True, timeout=30, check=False)
-        if proc.returncode != 0:
+            stdout=subprocess.PIPE, stderr=stderr_file,
+            text=True)
+        try:
+            diff_text = (proc.stdout.read(_DIFF_CAP_CHARS + 1)
+                         if proc.stdout else "")
+            capped = len(diff_text) > _DIFF_CAP_CHARS
+            if capped:
+                proc.kill()
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise
+        if proc.returncode not in (0, -9) and not capped:
+            stderr_file.seek(0)
+            stderr = stderr_file.read(1000)
             return {"diff": "", "files": [], "truncated": False,
                     "source": "git",
                     "reason": "git diff failed: "
-                    + (proc.stderr or "").strip()[:200]}
-        diff_text = proc.stdout or ""
+                    + (stderr or "").strip()[:200]}
+        stderr_file.close()
         status = subprocess.run(
             ["git", "-C", str(work_root), "status", "--porcelain=v1"],
             capture_output=True, text=True, timeout=30, check=False)
@@ -588,12 +615,20 @@ def reconstruct_diff_from_git(files: list[str] | None,
                          status.stdout.splitlines()
                          if line.startswith("?? ")}
             for rel in sorted(set(files) & untracked):
+                if len(diff_text) > _DIFF_CAP_CHARS:
+                    capped = True
+                    break
                 target = work_root / rel
+                budget = _DIFF_CAP_CHARS - len(diff_text) + 1
                 try:
-                    content = target.read_text(
-                        encoding="utf-8", errors="replace")
+                    with target.open("rb") as handle:
+                        raw = handle.read(budget + 1)
                 except OSError:
                     continue
+                if len(raw) > budget:
+                    capped = True
+                    raw = raw[:budget]
+                content = raw.decode("utf-8", errors="replace")
                 hunks = "".join(unified_diff(
                     [], content.splitlines(), fromfile="/dev/null",
                     tofile=f"b/{rel}", lineterm="\n"))
@@ -603,7 +638,7 @@ def reconstruct_diff_from_git(files: list[str] | None,
     except (OSError, subprocess.SubprocessError) as exc:
         return {"diff": "", "files": [], "truncated": False,
                 "source": "git", "reason": f"git failed: {exc}"}
-    truncated = len(diff_text) > _DIFF_CAP_CHARS
+    truncated = capped or len(diff_text) > _DIFF_CAP_CHARS
     return {"diff": diff_text[:_DIFF_CAP_CHARS], "files": list(files),
             "truncated": truncated, "source": "git"}
 

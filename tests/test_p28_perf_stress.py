@@ -55,7 +55,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 72  # P29-PERF: +19 modules
+    assert len(names) == 77  # P29-PERF +19, P30-PERF +5 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -113,7 +113,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     from backend.lazy_routes import LAZY_ROUTE_MODULES, ensure_all
 
     ensure_all()
-    assert len(router.routes) == 1258
+    assert len(router.routes) == 1260  # +2 P29 design-guide routes
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -124,7 +124,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 789  # P29-PERF
+    assert sum(len(v) for v in by_module.values()) == 855  # P30-PERF (791+64)
     for order in (lazy_names, list(reversed(lazy_names))):
         served = eager + [r for name in order for r in by_module[name]]
         for route in served:
@@ -144,7 +144,7 @@ def test_new_lazy_tables_registered_at_import():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2330
+    assert len(spec["paths"]) == 2334  # +4 P29 design-guide paths
     for path in ("/api/email/accounts", "/api/calendar/events",
                  "/api/projects/{project_id}/specs",
                  "/api/teams/{team_id}/board", "/api/research/jobs",
