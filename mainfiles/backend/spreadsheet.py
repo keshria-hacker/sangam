@@ -2785,8 +2785,14 @@ def _is_ods(data: bytes) -> bool:
     import zipfile  # noqa: PLC0415 — lazy
 
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            return archive.read("mimetype").strip() == \
+        # P24-PERF-STRESS: read only a sniff-sized prefix. The
+        # whole-member read inflated a crafted 50 MB mimetype
+        # (49 KB compressed, 131 MB peak) before import_ods's
+        # zip-bomb guard ever ran; the real mimetype is 46
+        # bytes, so anything longer is not ODS anyway.
+        with zipfile.ZipFile(io.BytesIO(data)) as archive, \
+                archive.open("mimetype") as fh:
+            return fh.read(128).strip() == \
                 b"application/vnd.oasis.opendocument.spreadsheet"
     except Exception:  # noqa: BLE001 — not a zip / no mimetype member
         return False

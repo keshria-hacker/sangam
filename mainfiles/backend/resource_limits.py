@@ -258,3 +258,144 @@ def user_regex_matches(pattern: str, text: str, *, flags: int = 0):
     """
     return _user_regex_run(pattern, text, find_all=True, flags=flags,
                            spans=True)
+
+
+def _bounded_regex_work(pattern: str, work):
+    """Run ``work(compile_fn, timeout)`` under the user-regex budget.
+
+    P24-PERF-STRESS: sub/split/search-many join search/find-all under
+    the same contract — the ``regex`` engine's real timeout when
+    installed, else stdlib ``re`` on a daemon thread abandoned at the
+    budget. ``work`` receives a compile function for the active
+    engine and the timeout to pass to its matching calls (None on
+    the thread path, where the join is the bound).
+    """
+    import re as _re  # noqa: PLC0415 — leaf module stays import-light
+
+    if len(pattern) > USER_REGEX_MAX_PATTERN_CHARS:
+        raise UserRegexError(
+            f"pattern is too long (at most "
+            f"{USER_REGEX_MAX_PATTERN_CHARS} characters)")
+    timeout = USER_REGEX_TIMEOUT_SECONDS
+    try:
+        import regex as _regex_engine  # noqa: PLC0415 — optional engine
+    except ImportError:
+        _regex_engine = None
+    if _regex_engine is not None:
+        try:
+            return work(_regex_engine.compile, timeout)
+        except TimeoutError:
+            raise UserRegexError(
+                "pattern took too long to run — simplify it") from None
+        except UserRegexError:
+            raise
+        except Exception as exc:  # invalid pattern/replacement
+            raise UserRegexError(f"pattern is invalid: {exc}") from None
+    import threading  # noqa: PLC0415 — fallback path only
+
+    outcome: dict = {}
+
+    def _run() -> None:
+        try:
+            outcome["value"] = work(_re.compile, None)
+        except BaseException as exc:  # noqa: BLE001 — relayed to caller
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=_run, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise UserRegexError("pattern took too long to run — simplify it")
+    if "error" in outcome:
+        error = outcome["error"]
+        if isinstance(error, UserRegexError):
+            raise error
+        raise UserRegexError(f"pattern is invalid: {error}") from None
+    return outcome.get("value")
+
+
+def user_regex_sub(pattern: str, replacement: str, text: str, *,
+                   flags: int = 0,
+                   max_output_chars: int | None = None) -> tuple[str, int]:
+    """Bounded ``re.subn``: (new_text, count) or UserRegexError.
+
+    Built match by match so a zero-width pattern with a long
+    replacement (``(?=a)`` -> 100 chars) aborts at
+    ``max_output_chars`` instead of allocating the expansion first.
+    Empty-match advancement matches ``re.subn`` (both engines).
+    """
+    if len(text) > USER_REGEX_MAX_TEXT_CHARS:
+        raise UserRegexError(
+            f"text is too large to search with a pattern (at most "
+            f"{USER_REGEX_MAX_TEXT_CHARS:,} characters)")
+
+    def work(compile_fn, timeout):
+        compiled = compile_fn(pattern, flags)
+        kwargs = {"timeout": timeout} if timeout is not None else {}
+        parts: list[str] = []
+        total = 0
+        count = 0
+        pos = 0
+        for match in compiled.finditer(text, **kwargs):
+            count += 1
+            piece = text[pos:match.start()]
+            expanded = match.expand(replacement)
+            total += len(piece) + len(expanded)
+            if max_output_chars is not None and total > max_output_chars:
+                raise UserRegexError(
+                    "pattern replacement expands the text too much — "
+                    "simplify it")
+            parts.append(piece)
+            parts.append(expanded)
+            pos = match.end()
+        parts.append(text[pos:])
+        return "".join(parts), count
+
+    return _bounded_regex_work(pattern, work)
+
+
+def user_regex_split(pattern: str, text: str, *,
+                     flags: int = 0) -> list[str]:
+    """Bounded ``re.split`` or UserRegexError (P24-PERF-STRESS)."""
+    if len(text) > USER_REGEX_MAX_TEXT_CHARS:
+        raise UserRegexError(
+            f"text is too large to search with a pattern (at most "
+            f"{USER_REGEX_MAX_TEXT_CHARS:,} characters)")
+
+    def work(compile_fn, timeout):
+        compiled = compile_fn(pattern, flags)
+        if timeout is None:
+            return compiled.split(text)
+        # regex.Pattern.split takes a timeout kwarg; capture groups
+        # are kept in the result exactly as re.split keeps them.
+        return compiled.split(text, timeout=timeout)
+
+    return _bounded_regex_work(pattern, work)
+
+
+def user_regex_search_many(pattern: str, texts: list[str], *,
+                           flags: int = 0) -> list[bool]:
+    """Bounded search of one pattern over many texts (P24).
+
+    One overall budget for the whole list, not per text: a
+    catastrophic pattern fails honestly instead of hanging on the
+    first hostile haystack. Returns one bool per text.
+    """
+    def work(compile_fn, timeout):
+        compiled = compile_fn(pattern, flags)
+        if timeout is None:
+            return [compiled.search(text) is not None for text in texts]
+        import time  # noqa: PLC0415 — deadline for the whole list
+
+        deadline = time.monotonic() + timeout
+        out = []
+        for text in texts:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise UserRegexError(
+                    "pattern took too long to run — simplify it")
+            out.append(compiled.search(text, timeout=remaining)
+                       is not None)
+        return out
+
+    return _bounded_regex_work(pattern, work)

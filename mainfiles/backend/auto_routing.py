@@ -514,10 +514,15 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
         pair = rng.sample(rows, 2)
         picked = min(pair, key=lambda r: usage.get(r["model"], 0))
         return [picked, *[r for r in rows if r is not picked]]
+    # P24-PERF-STRESS: sort keys used to append rows.index(row) as a
+    # tiebreak — an O(n) dict-equality scan per row (5,000 rows:
+    # 0.45 s CPU) for what sorted's stability already guarantees:
+    # equal keys keep written order, exactly as the index ordered
+    # them (duplicate-equal rows shared one index anyway).
     if strategy == "least-used":
-        return sorted(rows, key=lambda r: (usage.get(r["model"], 0), rows.index(r)))
+        return sorted(rows, key=lambda r: usage.get(r["model"], 0))
     if strategy == "cost-optimized":
-        return sorted(rows, key=lambda r: (*_cost(r), rows.index(r)))
+        return sorted(rows, key=_cost)
     if strategy in ("headroom", "quota-weighted"):
         # Headroom = absolute remaining when the provider reported a
         # limit; quota-weighted = the fraction. Both keep unknown
@@ -527,8 +532,7 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
             remaining = row.get("quota_remaining")
             value = remaining if strategy == "headroom" and isinstance(
                 remaining, (int, float)) else fraction
-            return (value is None, -(value if value is not None else 0.0),
-                    rows.index(row))
+            return (value is None, -(value if value is not None else 0.0))
 
         return sorted(rows, key=_headroom)
     if strategy in ("fill-first", "reset-aware"):
@@ -539,8 +543,7 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
             fraction = _fraction(row)
             return (not isinstance(reset_at, (int, float)),
                     reset_at if isinstance(reset_at, (int, float)) else 0.0,
-                    -(fraction if fraction is not None else -1.0),
-                    rows.index(row))
+                    -(fraction if fraction is not None else -1.0))
 
         return sorted(rows, key=_reset)
     if strategy == "context-optimized":
@@ -549,11 +552,11 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
         def _fit(row: dict[str, Any]) -> tuple:
             window = row.get("context_window")
             if not isinstance(window, int) or window <= 0:
-                return (2, 0, rows.index(row))  # unknown window last
+                return (2, 0)  # unknown window last
             if need and window < need:
-                return (1, -window, rows.index(row))  # too small, biggest first
+                return (1, -window)  # too small, biggest first
             # Fits: smallest sufficient window first (least waste).
-            return (0, window, rows.index(row))
+            return (0, window)
 
         return sorted(rows, key=_fit)
     if strategy == "lkgp":
@@ -566,7 +569,7 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
     # auto: balanced score over the steps.
     for row in rows:
         row.setdefault("score", _balanced_score(row, rows))
-    return sorted(rows, key=lambda r: (-r["score"], rows.index(r)))
+    return sorted(rows, key=lambda r: -r["score"])
 
 
 def combo_state(user_id: str | None, combo_name: str) -> dict[str, Any]:
