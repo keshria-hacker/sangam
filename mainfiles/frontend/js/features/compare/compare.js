@@ -11,6 +11,17 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { renderRichMarkdown } from '../../shared/markdown.js';
 import { readModelCatalog } from '../models/models.js';
+
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
 console.log('[Module] compare.js loaded');
 
 export async function renderCompareTab(bodyEl) {
@@ -480,6 +491,7 @@ export async function renderCompareTab(bodyEl) {
     analysisEl.classList.add('hidden');
     if (!prompt) {
       showToast({ type: 'info', title: 'Enter a prompt first' });
+      markInvalid(promptEl);
       return;
     }
     if (models.length < 2) {

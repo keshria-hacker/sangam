@@ -16,6 +16,17 @@ import { apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
 
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 console.log('[Module] create/motion.js loaded');
 
 let templates = [];
@@ -308,6 +319,7 @@ export async function renderMotionSection(bodyEl) {
     const sceneCode = codeInput.value;
     if (!sceneCode.trim()) {
       showToast({ type: 'error', title: 'Write a scene first (or pick a template).' });
+      markInvalid(codeInput);
       return;
     }
     renderBtn.disabled = true;
@@ -371,6 +383,7 @@ export async function renderMotionSection(bodyEl) {
       switchTab('main');
     } catch (err) {
       showToast({ type: 'error', title: `Could not send to chat: ${err?.message || err}` });
+    } finally {
       sendChatBtn.disabled = false;
     }
   });

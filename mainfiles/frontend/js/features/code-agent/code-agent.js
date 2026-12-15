@@ -11,6 +11,17 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 import { createTerminalViewer } from '../../shared/terminal.js';
 
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 console.log('[Module] code-agent.js loaded');
 
 // Pending task for the Chat escalation (SG-0469): set by
@@ -576,7 +587,7 @@ async function renderCodeAgentView(bodyEl) {
   runBtn.addEventListener('click', async () => {
     if (abort) return;
     const task = taskEl.value.trim();
-    if (!task) { showToast({ type: 'info', message: 'Describe the task first.' }); return; }
+    if (!task) { showToast({ type: 'info', message: 'Describe the task first.' }); markInvalid(taskEl); return; }
     const submittedSignature = signature();
     const maxIterations = parseInt(iterationsEl.value, 10) || 12;
     const tddMode = tddEl.checked;

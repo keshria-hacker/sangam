@@ -13,6 +13,17 @@ import * as jobsMod from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { renderRichMarkdown } from '../../shared/markdown.js';
+
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
 console.log('[Module] teams.js loaded');
 
 let teamsEnabled = false;
@@ -600,9 +611,15 @@ async function wireDebate(bodyEl) {
     const topic = topicInput.value.trim();
     const personaIds = [...personasSelect.selectedOptions].map((o) => o.value).filter(Boolean);
     const rounds = Math.min(6, Math.max(1, Number(roundsInput.value) || 3));
-    if (runDebateBtn.disabled || !topic || polling) return;
+    if (runDebateBtn.disabled || polling) return;
+    if (!topic) {
+      status.textContent = 'Give the debate a topic first.';
+      markInvalid(topicInput);
+      return;
+    }
     if (personaIds.length < 2) {
       status.textContent = 'Pick at least two personas to debate.';
+      markInvalid(personasSelect);
       return;
     }
     runDebateBtn.disabled = true;

@@ -14,6 +14,17 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 console.log('[Module] automations/ui.js loaded');
 
 const automationMounts = new WeakMap();
@@ -706,6 +717,7 @@ async function openForm(bodyEl, auto) {
       triggerVal = (fd.get('cron') || '').trim();
       if (!triggerVal) {
         showToast({ type: 'error', title: 'Cron expression required' });
+        markInvalid(form.elements['cron']);
         return;
       }
     } else if (['daily', 'weekdays', 'weekends'].includes(triggerChoice)) {
@@ -718,6 +730,7 @@ async function openForm(bodyEl, auto) {
       const task = (fd.get('task') || '').trim();
       if (!task) {
         showToast({ type: 'error', title: 'Task required for agent action' });
+        markInvalid(form.elements['task']);
         return;
       }
       config.task = task;
@@ -726,6 +739,7 @@ async function openForm(bodyEl, auto) {
       const include = fd.getAll('briefing_include');
       if (!include.length) {
         showToast({ type: 'error', title: 'Choose at least one briefing section' });
+        markInvalid(form.querySelector('[name="briefing_include"]'));
         return;
       }
       config.include = include;
@@ -737,6 +751,7 @@ async function openForm(bodyEl, auto) {
       const message = (fd.get('message') || '').trim();
       if (!message) {
         showToast({ type: 'error', title: 'Message required for chat action' });
+        markInvalid(form.elements['message']);
         return;
       }
       config.message = message;
