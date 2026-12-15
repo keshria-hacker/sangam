@@ -53,13 +53,13 @@ OpenAI-compatible gateway.
 > built; voice cloning, FaceSwap, own-app analytics and OS tweaking are not
 > built and stay flagged for the owner's decision.
 
-> Snapshot note (2026-12-14): this branch is a text snapshot of the verified
-> Phase 22 state (local commit `cfbe1150`, 729 of 733 requirements Implemented,
-> 4 honestly Partially implemented). Binary assets — fonts, artwork/images,
-> icons and visual-test baselines — cannot ride the snapshot route used to
-> publish this branch, so they are not included here; the header image above
-> and bundled artwork/fonts will be missing from this branch alone. All
-> source, tests and documentation are included. Start with
+> Snapshot note (updated 2026-12-15): this branch is a text snapshot of the
+> verified Phase 23 state (local commit `362c93cc`, 729 of 733 requirements
+> Implemented, 4 honestly Partially implemented). Binary assets — fonts,
+> artwork/images, icons and visual-test baselines — cannot ride the snapshot
+> route used to publish this branch, so they are not included here; the header
+> image above and bundled artwork/fonts will be missing from this branch
+> alone. All source, tests and documentation are included. Start with
 > [`docs/planning/RESUME.md`](docs/planning/RESUME.md) for current state,
 > [`ARCHITECTURE.md`](ARCHITECTURE.md) for system design,
 > [`DESIGN.md`](DESIGN.md) for the visual language, and
@@ -81,7 +81,7 @@ research, implementation checkpoints, test results, and current handoff.
 | **Research** | Deep-research jobs with cited reports (uncited claims are refused, 422), source graph, workspace packs, incremental code-memory refresh |
 | **Knowledge** | Typed memory plus entities/time windows, observation ledger with verbatim evidence, Markdown note store, hybrid retrieval (vector + BM25, corrective loop), unified graph with provenance |
 | **Projects** | Separate Chat defaults, memory, linked sources, reusable reply Documents, milestones and resume checkpoints. Version 2 snapshots carry saved source text and project plans. |
-| **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing); LibreOffice ODT/ODS/ODP files open and save both ways (ODS as an editable workbook; documents/slides export to ODT/ODP with formatting, formulas and speaker notes kept) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
+| **Create** | Documents with version history and letter/leave/notice/resume templates, a spreadsheet grid with formulas, charts, freeze panes, sort/filter and budget/marks/inventory templates (CSV/Excel round-trip), a drag slide editor with Present mode and a printable handout, a poster canvas you design by hand (PNG/JPG/SVG download), typed diagram IR with verifier, design systems with measured critique, image generation with style presets + ops (vary/upscale/inpaint/describe), voice studio (chunked TTS, audiobook, dubbing); LibreOffice ODT/ODS/ODP files open and save both ways (ODS as an editable workbook with charts, saved filter and print areas kept; documents/slides export to ODT/ODP with formatting, formulas, speaker notes and cropped pictures kept) — documents, spreadsheet, slides, poster, diagrams and automations all work with no AI provider at all |
 | **Workflows** | Plain-language automation builder: 47 steps in a grouped, searchable palette (46 engine step types plus the subgraph step) (try "sleep", "picture", "mail"), DAG canvas, `human_input` pause/resume, variable-pool validation, cycle detection, per-step retry with backoff, continue-on-error and rescue-path wires, run-history inspection + re-run from a step, 16 templates (start paused), credential-scrubbing export/import. Hand-building needs no AI; AI drafting never auto-activates |
 | **QA & Security** | Writing lint with deterministic rules, cassette-to-test, suite tags, JS rules; own-systems security runs behind hard scopes and per-run approval; platform health checks (read-only) |
 | **Vault** | Encrypted provider keys at rest, scrypt auth, CSRF, login lockout, personal API tokens + TOTP 2FA, opt-in LAN/QR pairing with device tokens + revocation |
@@ -252,7 +252,25 @@ tables, Alembic 65, 155 frontend JS, 479 test files, 65 agent
 tools, 46 step types, first-load 454,891 B gzipped;
 milestone-verified 6,944 passed-equivalent / 0 genuine / 112
 skipped of 7,056 collected, reconciled in sections; smoke 155
-PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
+PASS, tabs 406 PASS) and Phase 22 is complete (ODS charts/
+filter/print areas and ODP picture crop both ways, safe
+resumable search-index refresh, multi-process automation run
+lease, UI round 15 slide/Create keyboard journeys, colour-vision
+check, subtitles, pattern tester, photo-details check, text
+watermark, measured perf/stress; shape 1,327 `/api` routes, 111
+route modules, 182 tables, Alembic 66, 155 frontend JS, 485 test
+files, 65 agent tools, 46 step types, first-load 454,972 B
+gzipped; milestone-verified 7,027 passed-equivalent / 0 genuine /
+112 skipped of 7,139 collected, reconciled in sections; smoke 155
+PASS, tabs 406 PASS) and Phase 23 is complete (sheets keep
+links/notes/hidden/times/codes, accent search, secret
+scrubbing, dialog focus, compact composer + sidebar toggle +
+no duplicate title bar, Windows QA fixes, link-device QR
+opens; shape 1,327 `/api` routes, 111 route modules, 182
+tables, Alembic 66, 155 frontend JS, 494 test files, 65 agent
+tools, 46 step types, first-load 454,951 B gzipped;
+verified 7,101 passed-equivalent / 0 genuine / 112 skipped of
+7,213 collected; smoke 155 PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to

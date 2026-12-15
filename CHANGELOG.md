@@ -2,6 +2,198 @@
 
 ## Unreleased
 
+### Phase 23 complete (2026-12-15)
+
+- Ten batches: sheets keep links/notes/hidden/times/codes,
+  accent search + persisted reindex resume, secret scrubbing,
+  dialog focus truth, everyday/creative depth, linear-time
+  checks, docs accuracy — plus Abhishek's compact composer,
+  sidebar toggle, bigger logo, no duplicate title bar, slimmer
+  tabs; Windows QA fixes (tests can no longer touch live data);
+  link-device QR page opens. Verified 7,101 passed-equivalent /
+  0 genuine / 112 skipped of 7,213; tabs 406, smoke 155.
+  Counts 729/4/0, local only.
+
+### Phase 23 P23-UI-COMPACT — smaller chat box, sidebar toggle, no duplicate title bar (2026-12-14)
+
+- The chat box is noticeably more compact and still grows as
+  you type; your unsent draft is kept exactly as before.
+- The sidebar can be closed and reopened with a clear toggle;
+  Sangam remembers your choice. On phones it stays a drawer.
+- The Sangam logo is a little bigger everywhere.
+- The repeated page-title bar under the tabs (with its own
+  cross) is gone from every page — the tab itself names the
+  page and its cross closes it. "Close split" still appears
+  inside the page when you split the view.
+- The tab bar itself is a little slimmer, with comfortable
+  tap targets kept. Counts 729/4/0, local only.
+### Phase 23 P23-QA-WINDOWS — Windows laptop QA fixes (2026-12-15)
+
+- Running the test suite directly on a real install can no longer
+  touch your live database or feature-flag settings: tests are
+  forced onto an in-memory database and temporary state before any
+  app code loads, and the run refuses to start if anything still
+  points at live data.
+- The test runner now works in a downloaded copy without git, and
+  never copies your history, uploads or keys into a test snapshot.
+- Windows fixes: the performance tests collect again, cross-process
+  flag tests use spawn, file reading is UTF-8 everywhere (no more
+  cp1252 failures), path comparisons use forward slashes, and the
+  design-slop gate's waivers match Windows paths again (CRLF was
+  innocent — backslash paths were the cause).
+- Code-graph review: ~19 s warm down to ~0.01 s (a quadratic orphan
+  scan); findings identical. Cold graph build unchanged.
+### Phase 23 P23-LINK-DEVICE — link a phone that actually opens (2026-12-15)
+
+- Fixed "phone scans the QR but the page doesn't open": Sangam
+  started the usual way only listened on the laptop itself, yet
+  still showed a pairing QR. Now turning on LAN mode makes the
+  next normal start listen on your Wi-Fi too (no special command),
+  and pairing is paused with plain steps until a phone can really
+  connect — including allowing Python through the Windows
+  firewall on Private networks.
+- The QR now carries your real Wi-Fi address, not a virtual
+  adapter (VirtualBox/VMware/WSL/VPN) address your phone cannot
+  reach, and never a laptop-only address. The exact address is
+  shown under the QR for typing by hand, with a short
+  "Phone page not opening?" checklist (same Wi-Fi, not guest
+  Wi-Fi or mobile data).
+- Counts 729/4/0, local only.
+### Phase 23 P23-OFFICE — imported sheets keep what they say (2026-12-14)
+
+- Opening an Excel or OpenDocument sheet now keeps cell links,
+  cell notes, hidden sheets (labelled in the tab bar) and the
+  time part of date-times — all of which used to vanish or come
+  back visible without a word. Saving back to Excel/ODS restores
+  them; verified against real LibreOffice.
+- Codes with leading zeros (00123) stay exactly as written
+  instead of turning into 123, while totals over them still add
+  up. Text starting with +, @ or - no longer gains a stray
+  apostrophe in Excel.
+- CSV files saved as UTF-16 ("Unicode text"), older Windows
+  encoding, or pipe-delimited now open correctly; a CSV export
+  says plainly when other sheets, links or notes could not fit
+  in it. Counts 729/4/0, local only.
+### Phase 23 P23-RAG-EXTRACT — accented search, resume that survives closing the tab (2026-12-14)
+
+- Searching "resume" now finds "résumé" in your files and memory,
+  and "github"/"iphone" find "GitHub"/"iPhone" — two-accent and
+  mixed-case words used to slip past the keyword search. Citation
+  quotes keep the accented evidence word instead of cutting it.
+- A paused search-index refresh now survives closing the tab:
+  reopen Files and it says where it paused and offers Resume,
+  with the failed-files list kept too. The saved place is tied
+  to your account on this browser, never shared with another.
+- A web page that only shows its real content after JavaScript
+  runs is now called out honestly: extraction warns the copy may
+  be incomplete instead of presenting a near-empty shell as the
+  whole page. Sangam still does not run page JavaScript.
+- Counts 729/4/0, local only.
+### Phase 23 P23-AUTO-AGENT — automation/agent reliability (2026-12-14)
+
+- Secrets stay out of the places you inspect: the approval tray
+  preview, workflow run history, shared workflow bundles, and
+  automation check history now also catch bare provider keys,
+  nested credential objects, and session/private/signing key
+  fields that used to slip through — while ordinary values stay
+  readable so you can still judge what happened.
+- Workflow steps can now read hyphenated step names and list items
+  in templates (`{{nodes.my-step.output}}`,
+  `{{nodes.a.items.1}}`); before, the literal placeholder text
+  silently reached the step.
+- A code step no longer silently ignores parts of the expression
+  (keyword arguments and `**` unpacking now work, a bad one fails
+  plainly), and a result that cannot be stored fails the step
+  honestly instead of breaking the run record.
+- "New email / new message" triggers no longer miss a message
+  that arrives in the same instant another is deleted.
+- 7 new tests (6 failing-first); counts 729/4/0, local only.
+### Phase 23 P23-UI16 — dialogs keep keyboard focus and speak up (2026-12-14)
+
+- Dialogs now truly keep Tab inside: clicking plain text in a
+  dialog and pressing Tab used to walk the page behind it. Focus
+  returns into the dialog, and a confirmation opened over another
+  dialog keeps Tab until it closes.
+- The search overlay (opening Sangam with a search link) traps and
+  restores focus, says "Type something to search for." instead of
+  silently keeping old results, and offers Try again when a
+  search fails.
+- Filling in prompt variables marks the missing fields (and says
+  which are required) instead of only showing a message; the skill
+  importer opens on its first field, explains empty or bad
+  addresses, and its disabled Save draft button states why.
+- Verified with 5 new tests, 67 neighbour tests, and a 26-check
+  browser probe; first load stays inside budget (454,962 B gz).
+  Counts 729/4/0, local only.
+
+### Phase 23 P23-CREATIVE-EVERYDAY — units, duotone, subtitle timing, working days, readability (2026-12-14)
+
+- Convert units in plain words ("5 km to miles", "100 c to f",
+  "1 acre to sqft") in Text tools — length, weight, temperature,
+  volume, area, data, speed and time, all on this device.
+- Photo finishing gains Duotone (ink-and-paper poster look) and
+  Vignette (gentle dark corners) beside Sepia and the watermark.
+- Subtitles can be made as WebVTT for web players, and existing
+  subtitles can be moved earlier or later by seconds when they
+  run ahead of the voices; words are never changed.
+- Dates can add working days, skipping weekends (holidays are
+  not known, and it says so); word count now also estimates how
+  easy the text is to read, labelled as an estimate.
+- All local, no AI, no new route/tool/table; counts 729/4/0,
+  language held, flagged untouched, local only.
+### Phase 23 P23-PERF-STRESS — big files no longer stall checks (2026-12-14)
+
+- Checking a large generated JavaScript file for completeness,
+  listing its symbols, and scanning a long reply for robotic
+  rhythm were all quadratic — a 367 KB file took about 4.5 seconds
+  of CPU, and 2,000 nested functions (30 KB) over 4 seconds. All
+  now run in well under a tenth of that, with identical results
+  (fuzz-checked against the old code). A skill with a 20,000-item
+  validation checklist likewise checks instantly instead of
+  taking over 5 seconds.
+- Saving hive, council and cassette files no longer lets two
+  simultaneous saves overwrite each other's half-written
+  temporary file, and creating hive agents at the same time can
+  no longer silently lose one.
+- Cold start was re-profiled and honestly left as is: what
+  remains is distinct work, not repeats. Counts 729/4/0, local
+  only.
+### Phase 23 P23-DOCS — docs accuracy audit (2026-12-14; base `cfbe1150`)
+
+- Docs-only sweep against the measured Phase 22 tree (1,327
+  routes, 111 modules, 182 tables, Alembic 66, 155 JS, 485 test
+  files, 135 schema settings, 65 agent tools, 46 step types,
+  20 artwork / 68 variants, 179 icons, 46 indexed skills,
+  first-load 454,972 B gz — each re-measured, not trusted):
+  README gains the missing Phase 22 shape/milestone line;
+  ARCHITECTURE §15 heading/TOC now name Phase 22, the test-tree
+  count is 485, Phase 21-close pointers move to Phase 22, and two
+  merge-duplicated paragraphs (startup imports, Alembic chain —
+  one stale copy each) are de-duplicated to the current text;
+  docs/* snapshot pointers refreshed to Phase 22 close (suite
+  7,027 passed-equivalent); notices/register adapted-code range
+  A1–A129 now runs through Phase 22 (A129 extended, no new row);
+  DESIGN.md records the UI round 15 keyboard journeys and
+  docs/DESIGN.md token line references were re-read exact.
+  Counts 729/4/0, i18n held, local only.
+
+### Phase 22 complete — OpenDocument whole, search index safe, lease, keyboard (2026-12-14)
+
+- ODS export/import carries charts, saved filter and print
+  areas, ODP keeps picture crop; search-index refresh is safe,
+  resumable and visible in Files; the same automation cannot run
+  twice across processes (durable lease, Alembic 66); slide
+  blocks and Create menus work fully by keyboard; colour-vision
+  check, subtitles, pattern tester, photo-details check and text
+  watermark work locally with no AI.
+- Milestone-verified: 7,027 passed-equivalent / 0 genuine /
+  112 skipped of 7,139 collected (24 reconciled sections +
+  integration 42/42; no single green full run claimed);
+  browser tabs 406 + smoke 155 PASS. Shape: 1,327 routes,
+  111 modules, 182 tables, Alembic 66, 155 frontend JS,
+  485 test files, 65 agent tools, 46 step types, first-load
+  454,972 B gzipped. Counts 729/4/0, local only.
+
 ### Phase 22 P22-OFFICE — ODS charts/filters/print areas, ODP crop (2026-12-14)
 
 - A spreadsheet saved as OpenDocument (.ods) now keeps its charts

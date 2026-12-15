@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A129
-through Phase 19, reimplemented natively, with source, licence and notice
+through Phase 22, reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -461,4 +461,6 @@ within third-party archives.
 
 | Phase 19 batches (P19-PLAN, P19-OFFICE, P19-AUTO-AGENT, P19-UI12, P19-PERF-STRESS, P19-EVERYDAY, P19-DOCS) | Sangam-original work, no new upstream source: chat Agent Plan first extends credit A128 (row above); office import fidelity on already-credited dependencies, database-enforced automation idempotency, UI honest-feedback round, measured perf/stress hardening, everyday findable/export-import lists, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A129 through Phase 19).
+| Phase 20–22 batches | Sangam-original work, no new upstream source: OpenDocument import/export completion, extraction/RAG depth (P20/P21-EXTRACT extend credit A129, row above), automation/agent reliability, UI rounds 13–15, creative/everyday tools on already-credited dependencies (Pillow §2) and stdlib maths, measured perf/stress hardening, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
+
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A129 through Phase 22).
