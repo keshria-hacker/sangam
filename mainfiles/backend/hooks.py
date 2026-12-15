@@ -200,23 +200,43 @@ def redact_sensitive_hook(tool_name: str, args: dict[str, Any],
     keys, fine-grained GitHub tokens, JWTs and private keys. The dict-key
     masking below is separate behaviour (values under secret-named keys
     are masked whatever their shape) and is unchanged.
+
+    P26-AUTO-AGENT: the masking was top-level only with a five-word
+    key list, so a nested ``{"api_key": …}``, an ``authorization``
+    or ``passphrase`` key, a secret inside a list item, and the
+    ``error`` field itself all reached the model verbatim. Data is
+    now redacted recursively (secret-named keys at any depth,
+    labelled secrets inside strings) and content/error go through
+    the approval tray's labelled scrubber as well as the canonical
+    shapes.
     """
-    content = result.content
-    if isinstance(content, str):
-        content = redact_secrets(content)
-    data = result.data
-    if isinstance(data, dict):
-        redacted = {}
-        for key, value in data.items():
-            if any(word in key.lower()
-                   for word in ("api_key", "apikey", "token", "secret", "password")):
-                redacted[key] = "***"
-            else:
-                redacted[key] = value
-        data = redacted
-    if content != result.content or data != result.data:
+    from .agent_runtime.approval import _is_secret_key, _scrub_preview_text  # noqa: PLC0415
+
+    def _clean_text(text: Any) -> Any:
+        return _scrub_preview_text(text) if isinstance(text, str) else text
+
+    def _clean(value: Any, key: str = "", depth: int = 0) -> Any:
+        if key and _is_secret_key(key):
+            return "***"
+        if depth > 8:
+            return "[...]"
+        if isinstance(value, dict):
+            return {k: _clean(v, str(k), depth + 1)
+                    for k, v in value.items()}
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return [_clean(item, "", depth + 1) for item in value]
+        if isinstance(value, (bytes, bytearray)):
+            return f"[{len(value)} bytes]"
+        return _clean_text(value)
+
+    content = _clean_text(result.content)
+    data = _clean(result.data) if isinstance(result.data, dict) \
+        else result.data
+    error = _clean_text(result.error)
+    if content != result.content or data != result.data \
+            or error != result.error:
         return HookedResult(content=content, data=data,
-                            is_error=result.is_error, error=result.error)
+                            is_error=result.is_error, error=error)
     return result
 
 
