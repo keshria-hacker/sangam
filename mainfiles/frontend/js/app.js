@@ -20,7 +20,10 @@ import './features/palette/builtin_contributions.js';
 import { registerNavHandler } from './core/nav.js';
 import { initOfflineBanner } from './shared/offline.js';
 import { initPopovers } from './features/composer/popovers.js';
-import { initInspector } from './features/inspector/inspector.js';
+// P26-PERF: the Inspector panel module is lazy-loaded on first use
+// (Ctrl+Shift+I here; inspect actions and the palette already
+// dynamic-import it). Only the global LAN banner stays eager.
+import { showGlobalHttpBanner } from './features/settings/http-banner.js';
 import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
 import { showToast, initToasts } from './shared/toast.js';
 import { getApiBaseUrl } from './shared/http.js';
@@ -679,7 +682,15 @@ async function init() {
   initTabs();
   initNavHandlers();
   initPopovers();
-  initInspector();
+  showGlobalHttpBanner();
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'i') {
+      e.preventDefault();
+      import('./features/inspector/inspector.js')
+        .then((m) => m.toggleInspector())
+        .catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
+    }
+  });
   // Batch 1: only the 6 consolidated destinations have renderers.
   // Agents/Code/Workflows/Runs are Work sections; Media is a Create
   // section; Skills is a Library sub-view; Learn is a Knowledge section;

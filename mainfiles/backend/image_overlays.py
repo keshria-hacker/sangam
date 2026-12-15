@@ -48,6 +48,12 @@ TARGET_COLS = 50
 TARGET_ROWS = 50
 MIN_CELL_PX = 20
 
+# P26-PERF/STRESS: declared-pixel cap before any decode, the same
+# 40 MP budget image_ops/everyday use. A 258 KB solid PNG declaring
+# 9000x9000 (81 MP, under Pillow's own bomb warning) rendered the
+# grid at 677 MB peak RSS / 12 s; the header alone decides refusal.
+MAX_GRID_PIXELS = 40_000_000
+
 MAX_STROKES = 64
 MAX_LABEL_CHARS = 120
 MAX_STEPWISE_TURNS = 20
@@ -127,7 +133,14 @@ def render_grid_png(image_bytes: bytes, grid: dict) -> bytes:
 
     try:
         with Image.open(io.BytesIO(image_bytes)) as source:
+            if source.width * source.height > MAX_GRID_PIXELS:
+                raise OverlayError(  # noqa: TRY301 — refusal, re-raised below
+                    f"image is too large for a grid overlay "
+                    f"({source.width}x{source.height}; at most "
+                    f"{MAX_GRID_PIXELS // 1_000_000} megapixels)")
             canvas = source.convert("RGBA")
+    except OverlayError:
+        raise
     except Exception as exc:  # noqa: BLE001 — any unreadable bytes
         raise OverlayError(f"cannot read image for grid render: {exc}") from exc
     draw = ImageDraw.Draw(canvas)

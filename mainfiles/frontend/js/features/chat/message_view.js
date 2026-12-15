@@ -11,7 +11,6 @@ import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../sha
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
-import { openShareDialog } from '../sidebar/chat_sharing.js';
 import { isDataChartMime, renderDataChart } from './data_chart.js';
 import { getSetting } from '../../shared/settings_store.js';
 
@@ -1467,7 +1466,10 @@ function buildMessageNode(msg, {
   const shareMessage = (moreButton) => {
     const chatId = getActiveChatId?.();
     if (getProjectId?.() && validId(chatId) && validId(msg.id)) {
-      openShareDialog(chatId, moreButton, { messageId: msg.id });
+      // P26-PERF: share dialog module loads on first Share click.
+      import('../sidebar/chat_sharing.js')
+        .then((m) => m.openShareDialog(chatId, moreButton, { messageId: msg.id }))
+        .catch(() => {});
     }
   };
   const chatId = getActiveChatId?.();
