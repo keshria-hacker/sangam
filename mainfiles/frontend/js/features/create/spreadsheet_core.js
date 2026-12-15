@@ -1533,6 +1533,28 @@ export function conditionalDescription(rule) {
     }
     case 'duplicate':
     case 'unique': return `${rule.kind} values highlighted${where}`;
+    case 'cell_is': {
+      const shown = (rule.values || []).map((v) => (
+        v.length >= 2 && v.startsWith('"') && v.endsWith('"')
+          ? v.slice(1, -1).replace(/""/g, '"') : v));
+      if (!shown.length) return `a highlight rule${where}`;
+      const words = OPERATOR_WORDS[rule.operator || 'equal']
+        || 'equal to';
+      return ['between', 'not_between'].includes(rule.operator)
+        && shown.length > 1
+        ? `values ${words} ${shown[0]} and ${shown[1]} highlighted${where}`
+        : `values ${words} ${shown[0]} highlighted${where}`;
+    }
+    case 'text': {
+      if (!rule.values?.length) return `a highlight rule${where}`;
+      const words = { contains: 'containing',
+        not_contains: 'not containing',
+        begins_with: 'beginning with',
+        ends_with: 'ending with' }[rule.operator || 'contains']
+        || 'containing';
+      return `text ${words} “${rule.values[0]}” highlighted${where}`;
+    }
+    case 'formula': return `a formula highlight rule${where}`;
     default: return `a highlight rule${where}`;
   }
 }
@@ -1742,6 +1764,233 @@ export function conditionalStyles(sheet, values) {
 
 export function conditionalStyle(sheet, values, ref) {
   return conditionalStyles(sheet, values)[ref] || {};
+}
+
+// P26-OFFICE authoring: the simple editor's rule kinds. Formula
+// and icon-set rules import, render, export and can be deleted,
+// but are not offered for authoring (mirrors the backend).
+export const AUTHORABLE_CONDITIONAL_KINDS = ['cell_is', 'text',
+  'duplicate', 'unique', 'top10', 'average', 'colour_scale',
+  'data_bar'];
+
+function authoredValue(text) {
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const realDate = date && dateOf(text) !== null
+    && new Date(dateOf(text)).toISOString().slice(0, 10) === text;
+  return aggNumber(text) !== null || realDate
+    ? text : `"${text.replace(/"/g, '""')}"`;
+}
+
+/** Build one highlight rule from the simple editor's fields:
+ * {rule} or {error} in plain words, never a half-built rule.
+ * Mirrors conditional_rule_from_spec in the backend. */
+export function buildConditionalRule(spec) {
+  if (!spec || typeof spec !== 'object') {
+    return { error: 'That rule could not be read.' };
+  }
+  const { kind } = spec;
+  if (!AUTHORABLE_CONDITIONAL_KINDS.includes(kind)) {
+    return { error: 'That kind of rule is not offered in the '
+      + 'simple editor — imported rules of that kind keep '
+      + 'working and can be deleted.' };
+  }
+  const range = cleanRange(spec.range);
+  if (!range) {
+    return { error: 'Type a range like A1:A20 for the cells '
+      + 'this rule covers.' };
+  }
+  const { r1, c1, r2, c2 } = rangeBounds(range);
+  if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) {
+    return { error: 'That range covers more than 10,000 cells '
+      + '— choose a smaller range so the rule can be checked '
+      + 'live.' };
+  }
+  const rule = { range, kind, values: [] };
+  if (kind === 'cell_is') {
+    if (!RULE_OPERATORS.includes(spec.operator)) {
+      return { error: 'Choose how the value is compared.' };
+    }
+    const value = String(spec.value || '').trim();
+    if (!value) return { error: 'Type the value to compare with.' };
+    rule.operator = spec.operator;
+    rule.values = [authoredValue(value)];
+    if (['between', 'not_between'].includes(spec.operator)) {
+      const value2 = String(spec.value2 || '').trim();
+      if (!value2) return { error: 'Type the second value too.' };
+      const low = aggNumber(value);
+      const high = aggNumber(value2);
+      if (low !== null && high !== null && low > high) {
+        return { error: 'The first value must be the smaller one.' };
+      }
+      rule.values.push(authoredValue(value2));
+    }
+  } else if (kind === 'text') {
+    if (!TEXT_OPERATORS.includes(spec.operator)) {
+      return { error: 'Choose how the text is matched.' };
+    }
+    const value = String(spec.value || '').trim();
+    if (!value) return { error: 'Type the text to look for.' };
+    rule.operator = spec.operator;
+    rule.values = [value.slice(0, 500)];
+  } else if (kind === 'top10') {
+    const rank = typeof spec.rank === 'string'
+      && /^\d+$/.test(spec.rank.trim())
+      ? Number(spec.rank.trim()) : spec.rank;
+    if (!Number.isInteger(rank) || rank < 1) {
+      return { error: 'Say how many values to highlight.' };
+    }
+    if (spec.percent === true && rank > 100) {
+      return { error: 'A percent rule can highlight at most '
+        + '100 percent.' };
+    }
+    rule.rank = Math.min(rank, 1000);
+    if (spec.percent === true) rule.percent = true;
+    if (spec.bottom === true) rule.bottom = true;
+  } else if (kind === 'average') {
+    rule.above = spec.above !== false;
+    if (spec.equal === true) rule.equal = true;
+  } else if (kind === 'colour_scale') {
+    const low = cleanColour(spec.lowColour);
+    const high = cleanColour(spec.highColour);
+    const mid = spec.useMid === true
+      ? cleanColour(spec.midColour) : null;
+    if (!low || !high || (spec.useMid === true && !mid)) {
+      return { error: 'Choose a colour for the low and high '
+        + 'ends of the scale.' };
+    }
+    rule.stops = [{ type: 'min', colour: low }];
+    if (mid) {
+      rule.stops.push({ type: 'percentile', value: '50',
+        colour: mid });
+    }
+    rule.stops.push({ type: 'max', colour: high });
+    return { rule: cleanConditional([rule])[0] };
+  } else if (kind === 'data_bar') {
+    const colour = cleanColour(spec.barColour);
+    if (!colour) return { error: 'Choose a colour for the bars.' };
+    rule.colour = colour;
+    const negative = cleanColour(spec.negativeColour);
+    if (negative) rule.negative_colour = negative;
+    rule.min = { type: 'min' };
+    rule.max = { type: 'max' };
+    if (spec.showValue === false) rule.show_value = false;
+    return { rule: cleanConditional([rule])[0] };
+  }
+  for (const key of ['fill', 'font']) {
+    const colour = cleanColour(spec[key]);
+    if (colour) rule[key] = colour;
+  }
+  if (spec.bold === true) rule.bold = true;
+  if (spec.italic === true) rule.italic = true;
+  if (!['fill', 'font', 'bold', 'italic'].some((k) => rule[k])) {
+    return { error: 'Choose a fill colour, a text colour, bold '
+      + 'or italic so matching cells stand out.' };
+  }
+  const cleaned = cleanConditional([rule]);
+  return cleaned.length ? { rule: cleaned[0] }
+    : { error: 'That rule could not be saved.' };
+}
+
+/** The simple editor's fields for a stored rule, or null when the
+ * rule is too detailed to edit without losing something (formula,
+ * icon set, a colour scale with custom stops, data bars with
+ * custom bounds, an average with standard deviations). */
+export function conditionalRuleSpec(rule) {
+  if (!rule || !AUTHORABLE_CONDITIONAL_KINDS.includes(rule.kind)) {
+    return null;
+  }
+  const spec = { range: rule.range, kind: rule.kind,
+    fill: rule.fill || '', font: rule.font || '',
+    bold: rule.bold === true, italic: rule.italic === true };
+  const unquote = (v) => (String(v).length >= 2
+    && String(v).startsWith('"') && String(v).endsWith('"')
+    ? String(v).slice(1, -1).replace(/""/g, '"') : String(v));
+  if (rule.kind === 'cell_is') {
+    // A bound that is an expression (a cell reference) would be
+    // flattened to text by the form; keep it uneditable.
+    const plain = (v) => aggNumber(unquote(v)) !== null
+      || dateOf(unquote(v)) !== null || String(v).startsWith('"');
+    if (!rule.values?.length || !rule.values.every(plain)) {
+      return null;
+    }
+    spec.operator = rule.operator || 'equal';
+    spec.value = unquote(rule.values[0]);
+    spec.value2 = rule.values[1] ? unquote(rule.values[1]) : '';
+  } else if (rule.kind === 'text') {
+    spec.operator = rule.operator || 'contains';
+    spec.value = rule.values?.[0] || '';
+  } else if (rule.kind === 'top10') {
+    spec.rank = rule.rank;
+    spec.percent = rule.percent === true;
+    spec.bottom = rule.bottom === true;
+  } else if (rule.kind === 'average') {
+    if (rule.std_dev) return null;
+    spec.above = rule.above !== false;
+    spec.equal = rule.equal === true;
+  } else if (rule.kind === 'colour_scale') {
+    const stops = rule.stops || [];
+    const simple = (stops.length === 2 || stops.length === 3)
+      && stops[0].type === 'min'
+      && stops[stops.length - 1].type === 'max'
+      && (stops.length === 2 || (stops[1].type === 'percentile'
+        && String(stops[1].value) === '50'));
+    if (!simple) return null;
+    spec.lowColour = stops[0].colour;
+    spec.useMid = stops.length === 3;
+    spec.midColour = stops.length === 3 ? stops[1].colour : '#ffeb84';
+    spec.highColour = stops[stops.length - 1].colour;
+  } else if (rule.kind === 'data_bar') {
+    if (rule.min?.type !== 'min' || rule.max?.type !== 'max'
+      || rule.min_length !== undefined
+      || rule.max_length !== undefined || rule.axis_position
+      || rule.axis_colour) return null;
+    spec.barColour = rule.colour;
+    spec.negativeColour = rule.negative_colour || '';
+    spec.showValue = rule.show_value !== false;
+  }
+  return spec;
+}
+
+/** Add a rule first (so it is not hidden behind an older rule on
+ * the same cells) or replace the rule at index, keeping its
+ * place. Throws a plain Error at the 100-rule cap. */
+export function upsertConditionalRule(wb, sheetIdx, rule,
+  index = null) {
+  const book = normalizeWorkbook(JSON.parse(JSON.stringify(wb)));
+  const sheet = book.sheets[sheetIdx];
+  if (!sheet) throw new Error('That sheet does not exist.');
+  const cleaned = cleanConditional([rule]);
+  if (!cleaned.length) {
+    throw new Error('That highlight rule could not be saved.');
+  }
+  const rules = [...(sheet.conditional || [])];
+  if (index === null || index === undefined) {
+    if (rules.length >= 100) {
+      throw new Error('This sheet already has 100 highlight '
+        + 'rules — delete one first.');
+    }
+    rules.unshift(cleaned[0]);
+  } else if (index >= 0 && index < rules.length) {
+    rules[index] = cleaned[0];
+  } else {
+    throw new Error('That highlight rule no longer exists.');
+  }
+  sheet.conditional = rules;
+  return normalizeWorkbook(book);
+}
+
+export function deleteConditionalRule(wb, sheetIdx, index) {
+  const book = normalizeWorkbook(JSON.parse(JSON.stringify(wb)));
+  const sheet = book.sheets[sheetIdx];
+  if (!sheet) throw new Error('That sheet does not exist.');
+  const rules = [...(sheet.conditional || [])];
+  if (!(index >= 0 && index < rules.length)) {
+    throw new Error('That highlight rule no longer exists.');
+  }
+  rules.splice(index, 1);
+  if (rules.length) sheet.conditional = rules;
+  else delete sheet.conditional;
+  return normalizeWorkbook(book);
 }
 
 /** Find & replace in one sheet's typed values (P13): literal,

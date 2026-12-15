@@ -4,21 +4,23 @@
  * Keyboard navigation, in-cell + formula-bar editing, copy/paste,
  * fill handle + fill down/right, insert/delete rows and columns
  * (formulas follow), column widths, number/currency/percent/date
- * formats, multiple sheets, undo, CSV/Excel import. The model and
+ * formats, multiple sheets, undo, CSV/Excel import, and plain
+ * highlight-rule authoring (P26-OFFICE). The model and
  * formula engine live in spreadsheet_core.js (mirrors the backend).
  * Every change serializes the workbook and hands it to onChange, so
  * the existing artifact save/version/draft flow owns persistence.
  */
 import { escapeHtml } from '../../shared/utils.js';
 import {
-  chartData, chartSvg, colToLetters, conditionalDescription,
-  conditionalStyles, deleteCol,
+  buildConditionalRule, chartData, chartSvg, colToLetters,
+  conditionalDescription, conditionalRuleSpec, conditionalStyles,
+  deleteCol, deleteConditionalRule,
   deleteRow, evaluateWorkbook, fillRange, formatValue, insertCol,
   insertRow, lettersToCol, listOptions, makeRef, mergeAt,
   normalizeWorkbook, parseCsv, parseWorkbook, rangeBounds,
   replaceInSheet, rewriteFormula, rowHiddenByFilter, serializeWorkbook,
-  sortRange, validationAt, validationCheck, validationDescription,
-  valueToText,
+  sortRange, upsertConditionalRule, validationAt, validationCheck,
+  validationDescription, valueToText,
 } from './spreadsheet_core.js';
 
 console.log('[Module] create/spreadsheet.js loaded');
@@ -160,6 +162,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           title="Hide the selected columns (the data stays)">Hide column</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="show-hidden"
           title="Bring back every hidden row and column">Show hidden rows/columns</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="highlight-rules"
+          aria-expanded="false"
+          title="Add, edit or delete highlight rules (conditional formatting) for the selected cells">Highlight rules</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="remove-conditional"
           title="Remove every highlight rule (colour scales, data bars, icons, top-10) from this sheet; Undo brings them back">Remove highlight rules</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="remove-validations"
@@ -187,7 +192,72 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <select class="provider-key-input sheet-valid-list"
           aria-label="Choose a value for this cell" hidden></select>
       </div>
-      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down, Ctrl+F finds text. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column, or only the columns you name in Only columns; a pie chart uses the last number column. The filter is saved with the sheet: filter one column, then another, and rows must match every filter. Print areas can be added one selection at a time. Merged cells, hidden rows and checking/highlight rules from Excel or ODS files are kept — the status line names anything hidden, and Show hidden rows/columns brings it back.</p>
+      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down, Ctrl+F finds text. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column, or only the columns you name in Only columns; a pie chart uses the last number column. The filter is saved with the sheet: filter one column, then another, and rows must match every filter. Print areas can be added one selection at a time. Merged cells, hidden rows and checking/highlight rules from Excel or ODS files are kept — the status line names anything hidden, and Show hidden rows/columns brings it back. Select cells, then Highlight rules, to add your own.</p>
+      <div class="sheet-toolbar sheet-rules-panel" hidden role="region" aria-label="Highlight rules">
+        <label class="settings-hint">Cells
+          <input class="provider-key-input sheet-rule-range" type="text" size="10"
+            aria-label="Cells this rule covers, like A1:A20" placeholder="A1:A20">
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="rule-use-selection"
+          title="Use the cells selected in the grid">Use selected cells</button>
+        <label class="settings-hint">Highlight
+          <select class="provider-key-input sheet-rule-kind" aria-label="Kind of highlight rule">
+            <option value="cell_is">Number or date is…</option>
+            <option value="text">Text…</option>
+            <option value="duplicate">Duplicate values</option>
+            <option value="unique">Values that appear once</option>
+            <option value="top10">Top or bottom values</option>
+            <option value="average">Above or below average</option>
+            <option value="colour_scale">Colour scale (low to high)</option>
+            <option value="data_bar">Data bars</option>
+          </select>
+        </label>
+        <label class="settings-hint" data-rule-field="operator"><span class="sheet-rule-operator-label">When it</span>
+          <select class="provider-key-input sheet-rule-operator" aria-label="How the rule matches"></select>
+        </label>
+        <label class="settings-hint" data-rule-field="value"><span class="sheet-rule-value-label">Value</span>
+          <input class="provider-key-input sheet-rule-value" type="text" size="10"
+            aria-label="Value to compare with">
+        </label>
+        <label class="settings-hint" data-rule-field="value2">and
+          <input class="provider-key-input sheet-rule-value2" type="text" size="10"
+            aria-label="Second value">
+        </label>
+        <label class="settings-hint" data-rule-field="top10">How many
+          <input class="provider-key-input sheet-rule-rank" type="number" min="1" max="1000" size="5"
+            aria-label="How many values to highlight" value="10">
+        </label>
+        <label class="settings-hint sheet-check" data-rule-field="top10"><input type="checkbox" class="sheet-rule-percent"> percent of the values</label>
+        <label class="settings-hint sheet-check" data-rule-field="average"><input type="checkbox" class="sheet-rule-equal"> include values equal to the average</label>
+        <span data-rule-field="style">
+          <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-use-fill" checked> Fill
+            <input type="color" class="sheet-rule-fill" value="#ffc7ce" aria-label="Fill colour"></label>
+          <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-use-font"> Text colour
+            <input type="color" class="sheet-rule-font" value="#9c0006" aria-label="Text colour"></label>
+          <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-bold"> Bold</label>
+          <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-italic"> Italic</label>
+        </span>
+        <span data-rule-field="scale">
+          <label class="settings-hint">Low
+            <input type="color" class="sheet-rule-low" value="#f8696b" aria-label="Colour for low values"></label>
+          <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-use-mid" checked> Middle
+            <input type="color" class="sheet-rule-mid" value="#ffeb84" aria-label="Colour for middle values"></label>
+          <label class="settings-hint">High
+            <input type="color" class="sheet-rule-high" value="#63be7b" aria-label="Colour for high values"></label>
+        </span>
+        <span data-rule-field="bar">
+          <label class="settings-hint">Bar colour
+            <input type="color" class="sheet-rule-bar" value="#638ec6" aria-label="Data bar colour"></label>
+          <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-use-negative"> Negative bars
+            <input type="color" class="sheet-rule-negative" value="#ff0000" aria-label="Colour for negative bars"></label>
+          <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-show-value" checked> Show the number</label>
+        </span>
+        <button type="button" class="btn-secondary btn-sm sheet-rule-save" data-sheet-act="rule-save">Add rule</button>
+        <button type="button" class="btn-secondary btn-sm sheet-rule-cancel" data-sheet-act="rule-cancel" hidden>Cancel edit</button>
+        <span class="settings-hint sheet-rule-message" role="status"></span>
+        <p class="settings-hint" style="flex-basis:100%;margin:0">Rules are checked from the top of the list down; the first rule that matches a cell decides its colour. A new rule goes to the top. Formula and icon rules from a file keep working here, but the simple editor cannot change them — you can delete them.</p>
+        <div class="sheet-rule-list" style="flex-basis:100%"></div>
+      </div>
       <div class="sheet-scroll">
         <table class="sheet-grid" role="grid" aria-label="Spreadsheet grid"></table>
       </div>
@@ -209,6 +279,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   const formatSelect = container.querySelector('.sheet-format');
   const statusEl = container.querySelector('.sheet-status');
   const tabsEl = container.querySelector('.sheet-tabs');
+  const rulesPanel = container.querySelector('.sheet-rules-panel');
+  const ruleEl = (name) => rulesPanel.querySelector(`.sheet-rule-${name}`);
+  let editingRule = null;  // index into sheet().conditional, or null
   if (readOnly) {
     container.querySelectorAll('button, select, input').forEach((el) => { el.disabled = true; });
   }
@@ -292,6 +365,186 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     }
     return `<svg width="14" height="14" viewBox="0 0 14 14" `
       + `aria-hidden="true" style="vertical-align:middle">${shape}</svg> `;
+  }
+
+  // P26-OFFICE: highlight-rule authoring. The form speaks plain
+  // words; buildConditionalRule (core, mirrored in the backend)
+  // turns it into the stored rule or one plain refusal. Imported
+  // formula/icon rules are listed and deletable but not editable
+  // here — flattening them into the simple form would lose detail.
+  const RULE_OPERATOR_OPTIONS = {
+    cell_is: [['equal', 'is equal to'], ['not_equal', 'is not equal to'],
+      ['greater_than', 'is greater than'],
+      ['greater_than_or_equal', 'is at least'],
+      ['less_than', 'is less than'],
+      ['less_than_or_equal', 'is at most'],
+      ['between', 'is between'], ['not_between', 'is outside']],
+    text: [['contains', 'contains'], ['not_contains', 'does not contain'],
+      ['begins_with', 'begins with'], ['ends_with', 'ends with']],
+    top10: [['top', 'the top values'], ['bottom', 'the bottom values']],
+    average: [['above', 'values above average'],
+      ['below', 'values below average']],
+  };
+  const RULE_FIELDS = {
+    cell_is: ['operator', 'value', 'style'],
+    text: ['operator', 'value', 'style'],
+    duplicate: ['style'], unique: ['style'],
+    top10: ['operator', 'top10', 'style'],
+    average: ['operator', 'average', 'style'],
+    colour_scale: ['scale'], data_bar: ['bar'],
+  };
+
+  function selectionRangeText() {
+    const { r1, r2, c1, c2 } = range();
+    return r1 === r2 && c1 === c2 ? makeRef(r1, c1)
+      : `${makeRef(r1, c1)}:${makeRef(r2, c2)}`;
+  }
+
+  function syncRuleForm(keepOperator = null) {
+    const kind = ruleEl('kind').value;
+    const operator = ruleEl('operator');
+    const options = RULE_OPERATOR_OPTIONS[kind] || [];
+    const wanted = keepOperator || operator.value;
+    operator.innerHTML = options.map(([value, label]) =>
+      `<option value="${value}">${label}</option>`).join('');
+    if (options.some(([value]) => value === wanted)) {
+      operator.value = wanted;
+    }
+    ruleEl('operator-label').textContent = kind === 'text'
+      ? 'When the text' : kind === 'cell_is' ? 'When it' : 'Highlight';
+    ruleEl('value-label').textContent = kind === 'text'
+      ? 'Text' : 'Value';
+    const shown = new Set(RULE_FIELDS[kind] || []);
+    if (kind === 'cell_is'
+      && ['between', 'not_between'].includes(operator.value)) {
+      shown.add('value2');
+    }
+    rulesPanel.querySelectorAll('[data-rule-field]').forEach((el) => {
+      el.hidden = !shown.has(el.dataset.ruleField);
+    });
+  }
+
+  function renderRuleList() {
+    if (rulesPanel.hidden) return;
+    const rules = sheet().conditional || [];
+    const list = ruleEl('list');
+    if (!rules.length) {
+      list.innerHTML = '<p class="settings-hint" style="margin:0">'
+        + 'No highlight rules on this sheet yet.</p>';
+      return;
+    }
+    list.innerHTML = rules.map((rule, index) => {
+      const editable = conditionalRuleSpec(rule) !== null;
+      return `<div class="sheet-toolbar" style="margin-top:var(--space-2)">
+        <span class="settings-hint">${index + 1}. `
+        + `${escapeHtml(conditionalDescription(rule))}</span>
+        <button type="button" class="btn-secondary btn-sm" `
+        + `data-rule-edit="${index}"${editable && !readOnly ? '' : ' disabled'} `
+        + `title="${editable ? 'Edit this rule'
+          : 'This imported rule is too detailed for the simple editor — it keeps working, and you can delete it'}">Edit</button>
+        <button type="button" class="btn-secondary btn-sm" `
+        + `data-rule-delete="${index}"${readOnly ? ' disabled' : ''} `
+        + `title="Delete this rule; Undo brings it back">Delete</button>
+      </div>`;
+    }).join('');
+  }
+
+  function stopEditingRule(message = '') {
+    editingRule = null;
+    ruleEl('save').textContent = 'Add rule';
+    ruleEl('cancel').hidden = true;
+    ruleEl('message').textContent = message;
+  }
+
+  function editRule(index) {
+    const rule = (sheet().conditional || [])[index];
+    const spec = rule && conditionalRuleSpec(rule);
+    if (!spec) {
+      ruleEl('message').textContent = 'That rule is too detailed '
+        + 'for the simple editor — it keeps working, and you can '
+        + 'delete it.';
+      return;
+    }
+    editingRule = index;
+    ruleEl('range').value = spec.range;
+    ruleEl('kind').value = spec.kind;
+    syncRuleForm(spec.kind === 'top10'
+      ? (spec.bottom ? 'bottom' : 'top')
+      : spec.kind === 'average'
+        ? (spec.above ? 'above' : 'below') : spec.operator);
+    ruleEl('value').value = spec.value || '';
+    ruleEl('value2').value = spec.value2 || '';
+    ruleEl('rank').value = spec.rank || 10;
+    ruleEl('percent').checked = spec.percent === true;
+    ruleEl('equal').checked = spec.equal === true;
+    ruleEl('use-fill').checked = Boolean(spec.fill);
+    if (spec.fill) ruleEl('fill').value = spec.fill;
+    ruleEl('use-font').checked = Boolean(spec.font);
+    if (spec.font) ruleEl('font').value = spec.font;
+    ruleEl('bold').checked = spec.bold === true;
+    ruleEl('italic').checked = spec.italic === true;
+    if (spec.lowColour) ruleEl('low').value = spec.lowColour;
+    ruleEl('use-mid').checked = spec.useMid !== false;
+    if (spec.midColour) ruleEl('mid').value = spec.midColour;
+    if (spec.highColour) ruleEl('high').value = spec.highColour;
+    if (spec.barColour) ruleEl('bar').value = spec.barColour;
+    ruleEl('use-negative').checked = Boolean(spec.negativeColour);
+    if (spec.negativeColour) {
+      ruleEl('negative').value = spec.negativeColour;
+    }
+    ruleEl('show-value').checked = spec.showValue !== false;
+    ruleEl('save').textContent = 'Save rule';
+    ruleEl('cancel').hidden = false;
+    ruleEl('message').textContent = `Editing rule ${index + 1}: `
+      + conditionalDescription(rule);
+    ruleEl('range').focus();
+  }
+
+  function saveRule() {
+    const kind = ruleEl('kind').value;
+    const operator = ruleEl('operator').value;
+    const spec = {
+      range: ruleEl('range').value, kind,
+      operator: ['cell_is', 'text'].includes(kind)
+        ? operator : undefined,
+      value: ruleEl('value').value,
+      value2: ruleEl('value2').value,
+      rank: ruleEl('rank').value,
+      percent: ruleEl('percent').checked,
+      bottom: operator === 'bottom',
+      above: operator !== 'below',
+      equal: ruleEl('equal').checked,
+      fill: ruleEl('use-fill').checked ? ruleEl('fill').value : '',
+      font: ruleEl('use-font').checked ? ruleEl('font').value : '',
+      bold: ruleEl('bold').checked,
+      italic: ruleEl('italic').checked,
+      lowColour: ruleEl('low').value,
+      useMid: ruleEl('use-mid').checked,
+      midColour: ruleEl('mid').value,
+      highColour: ruleEl('high').value,
+      barColour: ruleEl('bar').value,
+      negativeColour: ruleEl('use-negative').checked
+        ? ruleEl('negative').value : '',
+      showValue: ruleEl('show-value').checked,
+    };
+    const built = buildConditionalRule(spec);
+    if (built.error) {
+      ruleEl('message').textContent = built.error;
+      return;
+    }
+    const wasEditing = editingRule !== null;
+    try {
+      commit(upsertConditionalRule(wb, sheetIdx, built.rule,
+        editingRule));
+    } catch (err) {
+      ruleEl('message').textContent = err.message;
+      return;
+    }
+    stopEditingRule(wasEditing ? 'Rule saved.' : 'Rule added.');
+    flashStatus = `${wasEditing ? 'Highlight rule saved'
+      : 'Highlight rule added'}: `
+      + `${conditionalDescription(built.rule)} — Undo undoes it.`;
+    render();
   }
 
   function render() {
@@ -498,7 +751,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         ? `, and ${current.conditional.length - 3} more` : '';
       layoutNotes.push(
         `Highlight rules: ${shown}${more} — `
-        + 'Remove highlight rules clears them');
+        + 'the Highlight rules button edits them');
     }
     if (current.validations?.length) {
       layoutNotes.push(
@@ -534,6 +787,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       ? flashStatus + (summary ? ` · ${summary}` : '')
       : summary;
 
+    renderRuleList();
     const chartsEl = container.querySelector('.sheet-charts');
     chartsEl.innerHTML = (current.charts || []).map((chart) => {
       let svg = ''; let seriesNote = '';
@@ -985,6 +1239,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
 
   function undo() {
     if (readOnly || !history.length) return;
+    stopEditingRule();
     wb = parseWorkbook(history.pop());
     sheetIdx = Math.min(sheetIdx, wb.sheets.length - 1);
     onChange(serializeWorkbook(wb));
@@ -1249,6 +1504,31 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
 
   // -------------------------------------------------------------- toolbar
   container.addEventListener('click', (event) => {
+    const ruleEdit = event.target.closest('[data-rule-edit]');
+    if (ruleEdit && !readOnly) {
+      editRule(Number(ruleEdit.dataset.ruleEdit));
+      return;
+    }
+    const ruleDelete = event.target.closest('[data-rule-delete]');
+    if (ruleDelete && !readOnly) {
+      const index = Number(ruleDelete.dataset.ruleDelete);
+      const gone = (sheet().conditional || [])[index];
+      try {
+        commit(deleteConditionalRule(wb, sheetIdx, index));
+      } catch (err) {
+        ruleEl('message').textContent = err.message;
+        return;
+      }
+      if (editingRule === index) stopEditingRule();
+      else if (editingRule !== null && editingRule > index) {
+        editingRule -= 1;
+      }
+      flashStatus = `Highlight rule deleted: `
+        + `${gone ? conditionalDescription(gone) : ''} `
+        + '— Undo brings it back.';
+      render();
+      return;
+    }
     const chartDelete = event.target.closest('[data-chart-delete]');
     if (chartDelete && !readOnly) {
       const next = JSON.parse(serializeWorkbook(wb));
@@ -1259,6 +1539,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     }
     const tab = event.target.closest('[data-sheet-tab]');
     if (tab) {
+      stopEditingRule();
       sheetIdx = Number(tab.dataset.sheetTab);
       wb.active = sheetIdx;
       sel = { row: 1, col: 1 };
@@ -1343,6 +1624,27 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       || act === 'remove-validations') {
       layoutAction(act);
       return;
+    } else if (act === 'highlight-rules') {
+      rulesPanel.hidden = !rulesPanel.hidden;
+      btn.setAttribute('aria-expanded',
+        String(!rulesPanel.hidden));
+      if (!rulesPanel.hidden) {
+        if (editingRule === null) {
+          ruleEl('range').value = selectionRangeText();
+        }
+        syncRuleForm(ruleEl('operator').value);
+        render();
+        ruleEl('kind').focus();
+      }
+      return;
+    } else if (act === 'rule-use-selection') {
+      ruleEl('range').value = selectionRangeText();
+      ruleEl('message').textContent = '';
+      return;
+    } else if (act === 'rule-save') { saveRule(); return; }
+    else if (act === 'rule-cancel') {
+      stopEditingRule('Edit cancelled — the rule is unchanged.');
+      return;
     } else if (act === 'print') { printSheet(); return; }
     else if (act === 'fill-down') { fillDown(); return; }
     else if (act === 'fill-right') { fillRight(); return; }
@@ -1369,6 +1671,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     } else return;
     focusCell();
   });
+
+  ruleEl('kind').addEventListener('change', () => syncRuleForm());
+  ruleEl('operator').addEventListener('change',
+    () => syncRuleForm(ruleEl('operator').value));
+  syncRuleForm();
 
   tabsEl.addEventListener('dblclick', (event) => {
     const tab = event.target.closest('[data-sheet-tab]');
