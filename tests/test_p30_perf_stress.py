@@ -290,7 +290,7 @@ def test_stored_json_readers_guard_recursion():  # noqa: PLR0912 — AST walk, r
                     break
             if not guarded:
                 offenders.append(
-                    f"{path.relative_to(backend)}:{node.lineno}")
+                    f"{path.relative_to(backend).as_posix()}:{node.lineno}")
     assert offenders == []
 
 

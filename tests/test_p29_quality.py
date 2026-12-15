@@ -142,7 +142,7 @@ def test_no_percent_style_logging_on_loguru_modules():
             continue
         for lineno, line in enumerate(source.splitlines(), 1):
             if re.search(r'logger\.\w+\(\s*f?"[^"]*%[dsfr]', line):
-                offenders.append(f"{path.relative_to(ROOT)}:{lineno}: {line.strip()}")
+                offenders.append(f"{path.relative_to(ROOT).as_posix()}:{lineno}: {line.strip()}")
     assert offenders == []
 
 
