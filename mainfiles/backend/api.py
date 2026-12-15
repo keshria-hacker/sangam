@@ -17,7 +17,7 @@ This facade keeps the historical import surface stable: ``backend.main`` mounts
 ``patch("backend.api.llm...")`` keeps working — the route modules import the
 very same module objects, so a patch on either path affects both.
 
-P29-PERF: handler names re-exported from lazy route modules (see
+P29-PERF/P30-PERF: handler names re-exported from lazy route modules (see
 ``backend.lazy_routes``) are not imported at startup; module-level
 ``__getattr__`` below loads the owning module on first attribute
 access and caches the name, so ``backend.api.<name>`` and
@@ -365,7 +365,12 @@ if not _lazy_routes_enabled():
     from .api_routes import everyday_routes  # noqa: F401 — P17-CAPABILITY everyday tools
 from .api_routes import polish_routes  # noqa: F401 — P7-17 notify ingress/OpenSearch/group chat/podcast
 from .api_routes import preferences_routes  # noqa: F401 — P7-11b title/tags, ghost completion, profile, retrieval tuning
-from .api_routes import chat_perfection_routes  # noqa: F401 — P8-CHAT-1 edit/versions, side/multi ask, code-run, folder export, avatar photo (before chats_routes so /chats/export-folder wins over /chats/{id})
+# P30-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. P29 kept it eager as ordering-sensitive
+# before chats_routes; P30 re-checked every path: no method+shape
+# collides with an eager chats route (no-shadow proof pins it).
+if not _lazy_routes_enabled():
+    from .api_routes import chat_perfection_routes  # noqa: F401 — P8-CHAT-1 edit/versions, side/multi ask, code-run, folder export, avatar photo
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import ledger_routes  # noqa: F401 — P7-18 proof/egress ledgers, abstention, improvement
@@ -391,11 +396,15 @@ if not _lazy_routes_enabled():
 if not _lazy_routes_enabled():
     from .api_routes import selfbuild_routes  # noqa: F401 — P3-43 self-build rule
 from .api_routes import chat_share_routes  # noqa: F401
-from .api_routes.compare_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    arena_leaderboard,
-    arena_vote,
-    compare_models,
-)
+# P30-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.compare_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        arena_leaderboard,
+        arena_vote,
+        compare_models,
+    )
 from .api_routes.chats_routes import (  # noqa: F401, I001 — registration order is load-bearing
     append_messages,
     create_chat,
@@ -438,13 +447,17 @@ from .api_routes.media_routes import (  # noqa: F401, I001 — registration orde
     load_media_attachment,
     upload_media,
 )
-from .api_routes.memory_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    create_memory,
-    get_memory_stats,
-    remove_memory,
-    run_consolidation,
-    search_memories,
-)
+# P30-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.memory_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        create_memory,
+        get_memory_stats,
+        remove_memory,
+        run_consolidation,
+        search_memories,
+    )
 # P29-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
 # __getattr__ below, loading the module on first access.
@@ -457,16 +470,20 @@ if not _lazy_routes_enabled():
         test_voice_engine,
         text_to_speech,
     )
-from .api_routes.image_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    describe_image_endpoint,
-    generate_image_endpoint,
-    get_image_status,
-    image_prompt_endpoint,
-    inpaint_image_endpoint,
-    outpaint_image_endpoint,
-    upscale_image_endpoint,
-    vary_image_endpoint,
-)
+# P30-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.image_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        describe_image_endpoint,
+        generate_image_endpoint,
+        get_image_status,
+        image_prompt_endpoint,
+        inpaint_image_endpoint,
+        outpaint_image_endpoint,
+        upscale_image_endpoint,
+        vary_image_endpoint,
+    )
 # P29-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
 # __getattr__ below, loading the module on first access.
@@ -549,11 +566,15 @@ from .api_routes.providers_routes import (  # noqa: F401, I001 — registration 
     refresh_provider_models,
     set_provider_key,
 )
-from .api_routes.gateway_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    gateway_config,
-    gateway_status,
-    gateway_sync,
-)
+# P30-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.gateway_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        gateway_config,
+        gateway_status,
+        gateway_sync,
+    )
 from .api_routes.agents_routes import (  # noqa: F401, I001 — registration order is load-bearing
     create_agent,
     delete_agent,
@@ -677,7 +698,7 @@ from .schemas import (  # noqa: F401, I001 — registration order is load-bearin
 )
 
 
-# P29-PERF: lazy re-exports. Names backend.api historically imported
+# P29-PERF/P30-PERF: lazy re-exports. Names backend.api historically imported
 # from route modules that now register lazily; __getattr__ loads the
 # owning module (registering its routes) on first access and caches
 # the resolved name in globals, so later access is a plain lookup.
@@ -691,23 +712,28 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "analytics_stats": ("analytics_routes", "analytics_stats"),
     "answer_feedback": ("learn_routes", "answer_feedback"),
     "approve_run": ("security_routes", "approve_run"),
+    "arena_leaderboard": ("compare_routes", "arena_leaderboard"),
+    "arena_vote": ("compare_routes", "arena_vote"),
     "build_report": ("security_routes", "build_report"),
     "build_spec_doc": ("spec_routes", "build_spec_doc"),
     "cancel_crew_run": ("crew_routes", "cancel_crew_run"),
     "chat_agent_run": ("code_agent_routes", "chat_agent_run"),
     "code_agent_run": ("code_agent_routes", "code_agent_run"),
     "compare_document_pair": ("document_capability_routes", "compare_document_pair"),
+    "compare_models": ("compare_routes", "compare_models"),
     "connector_authorize": ("connectors_routes", "connector_authorize"),
     "connector_callback": ("connectors_routes", "connector_callback"),
     "create_automation": ("automations_routes", "create_automation"),
     "create_dataset": ("data_analysis_routes", "create_dataset"),
     "create_lesson": ("learn_routes", "create_lesson"),
+    "create_memory": ("memory_routes", "create_memory"),
     "create_run": ("data_analysis_routes", "create_run"),
     "create_transcript": ("memory_v2_routes", "create_transcript"),
     "data_analysis_create_run": ("data_analysis_routes", "create_run"),
     "decompose_crew_task": ("crew_routes", "decompose_crew_task"),
     "delete_allowlist": ("security_routes", "delete_allowlist"),
     "delete_automation": ("automations_routes", "delete_automation"),
+    "describe_image_endpoint": ("image_routes", "describe_image_endpoint"),
     "disable_extension": ("extensions_routes", "disable_extension"),
     "disconnect_connector": ("connectors_routes", "disconnect_connector"),
     "document_segments": ("document_capability_routes", "document_segments"),
@@ -716,12 +742,18 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "extract_entities": ("memory_v2_routes", "extract_entities"),
     "extract_memory_llm": ("memory_v2_routes", "extract_memory_llm"),
     "extract_structured_document": ("document_capability_routes", "extract_structured_document"),
+    "gateway_config": ("gateway_routes", "gateway_config"),
+    "gateway_status": ("gateway_routes", "gateway_status"),
+    "gateway_sync": ("gateway_routes", "gateway_sync"),
+    "generate_image_endpoint": ("image_routes", "generate_image_endpoint"),
     "get_adhd_style": ("quality_routes", "get_adhd_style"),
     "get_automation": ("automations_routes", "get_automation"),
     "get_catalog": ("security_routes", "get_catalog"),
     "get_crew_run": ("crew_routes", "get_crew_run"),
     "get_entity_timeline": ("memory_v2_routes", "get_entity_timeline"),
     "get_image_overlays": ("image_overlays_routes", "get_image_overlays"),
+    "get_image_status": ("image_routes", "get_image_status"),
+    "get_memory_stats": ("memory_routes", "get_memory_stats"),
     "get_stepwise_session": ("image_overlays_routes", "get_stepwise_session"),
     "get_teams": ("teams_routes", "get_teams"),
     "get_voice_engine": ("voice_routes", "get_voice_engine"),
@@ -730,6 +762,8 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "get_worker_diff": ("crew_routes", "get_worker_diff"),
     "image_grid": ("image_overlays_routes", "image_grid"),
     "image_grid_png": ("image_overlays_routes", "image_grid_png"),
+    "image_prompt_endpoint": ("image_routes", "image_prompt_endpoint"),
+    "inpaint_image_endpoint": ("image_routes", "inpaint_image_endpoint"),
     "lint_quality": ("quality_routes", "lint_quality"),
     "list_allowlist": ("security_routes", "list_allowlist"),
     "list_audit": ("security_routes", "list_audit"),
@@ -740,14 +774,18 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "list_findings": ("security_routes", "list_findings"),
     "list_memory_entities": ("memory_v2_routes", "list_memory_entities"),
     "list_transcript_rows": ("memory_v2_routes", "list_transcript_rows"),
+    "outpaint_image_endpoint": ("image_routes", "outpaint_image_endpoint"),
     "preview_quality": ("quality_routes", "preview_quality"),
     "reflect_memories": ("memory_v2_routes", "reflect_memories"),
+    "remove_memory": ("memory_routes", "remove_memory"),
     "render_image_overlays": ("image_overlays_routes", "render_image_overlays"),
     "report_from_documents": ("document_capability_routes", "report_from_documents"),
     "run_automation_now": ("automations_routes", "run_automation_now"),
     "run_browser": ("security_routes", "run_browser"),
+    "run_consolidation": ("memory_routes", "run_consolidation"),
     "run_team_endpoint": ("teams_routes", "run_team_endpoint"),
     "save_image_overlays": ("image_overlays_routes", "save_image_overlays"),
+    "search_memories": ("memory_routes", "search_memories"),
     "security_create_run": ("security_routes", "create_run"),
     "security_get_run": ("security_routes", "get_run"),
     "security_list_runs": ("security_routes", "list_runs"),
@@ -763,7 +801,9 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "text_to_speech": ("voice_routes", "text_to_speech"),
     "update_automation": ("automations_routes", "update_automation"),
     "update_memory_endpoint": ("memory_v2_routes", "update_memory_endpoint"),
+    "upscale_image_endpoint": ("image_routes", "upscale_image_endpoint"),
     "validate_finding": ("security_routes", "validate_finding"),
+    "vary_image_endpoint": ("image_routes", "vary_image_endpoint"),
 }
 
 
