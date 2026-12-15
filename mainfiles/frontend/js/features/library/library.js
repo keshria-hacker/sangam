@@ -22,6 +22,17 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
 
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 console.log('[Module] library.js loaded');
 
 const TABS = [
@@ -1589,6 +1600,8 @@ async function loadMyPrompts(container) {
     };
     if (!payload.title || !payload.body.trim()) {
       showToast({ type: 'error', title: 'Title and prompt text are required' });
+      if (!payload.title) markInvalid(form.elements.title);
+      else markInvalid(form.elements.body);
       return;
     }
     try {

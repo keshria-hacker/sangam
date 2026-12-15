@@ -53,6 +53,19 @@
 - Shared workflow bundles, run history/exports, and the approval
   preview no longer carry webhook URLs, database connection
   strings, session ids, or signed-URL secrets. Counts 729/4/0,
+### Phase 25 P25-UI18 — UI round 18 (2026-12-15)
+
+- Submit fires once: the writing studio's paid rewrite buttons
+  and data-analysis load/run no longer double-fire on a
+  double-click (duplicate model calls, duplicate datasets,
+  orphaned runs); motion's Send-to-chat recovers after success
+  instead of staying disabled.
+- Validation tells the truth: research/debate submit no longer
+  silent on a whitespace-only question/topic, and toast-only
+  validation on compare, code-agent, design, motion, diagrams,
+  automations, agents, library, notebook transforms, and the
+  writing studio now marks and focuses the blamed field.
+  First-load unchanged at 454,951 B gz. Counts 729/4/0,
   local only.
 
 ### Phase 24 complete (2026-12-15)

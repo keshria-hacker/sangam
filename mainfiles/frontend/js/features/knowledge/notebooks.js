@@ -623,7 +623,12 @@ async function loadTransforms(panel, path) {
 function runTransform(bodyEl, panel, id, path) {
   const draft = rememberDraft(bodyEl, id, 'transform', panel);
   const [name, prompt] = draft.map((value) => value.trim());
-  if (!name || !prompt) { showToast({ type: 'error', message: 'Enter a transform name and prompt.' }); return; }
+  if (!name || !prompt) {
+    showToast({ type: 'error', message: 'Enter a transform name and prompt.' });
+    if (!name) markInvalid(el(panel, 'nbTransformName'));
+    else markInvalid(el(panel, 'nbTransformPrompt'));
+    return;
+  }
   return saveNotebookDraft(bodyEl, id, 'transform', draft, `${path}/transforms`,
     { name, prompt }, 'Transform saved as a note', (visible) => {
       loadTransforms(visible, path);
