@@ -72,15 +72,15 @@ def validate_automation(trigger: str, action: str) -> str | None:
     # Surrounding whitespace is tolerated (parse_schedule strips too).
     if not isinstance(trigger, str) or not isinstance(action, str):
         return ("Invalid trigger/action: both must be text. Use "
-                "hourly/daily/weekly/weekdays/weekends (optionally "
-                "@HH:MM UTC) or cron, with action "
+                "hourly/weekly, daily/weekdays/weekends (optionally "
+                "@HH:MM UTC), or cron, with action "
                 "agent/chat/briefing/backup/dependency-brief.")
     trigger = trigger.strip()
     valid_triggers = {"hourly", "weekly"}
     if trigger not in valid_triggers and not _is_day_trigger(trigger) \
             and not _is_cron(trigger):
-        return (f"Invalid trigger: {trigger}. Use hourly/daily/weekly/"
-                "weekdays/weekends (optionally @HH:MM UTC) or cron.")
+        return (f"Invalid trigger: {trigger}. Use hourly or weekly, "
+                "daily/weekdays/weekends (optionally @HH:MM UTC), or cron.")
     if action not in {"agent", "chat", "briefing", "backup", "dependency-brief"}:
         return f"Invalid action: {action}. Use agent/chat/briefing/backup/dependency-brief."
     return None

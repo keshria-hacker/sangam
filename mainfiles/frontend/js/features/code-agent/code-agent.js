@@ -280,7 +280,15 @@ async function renderCodeAgentView(bodyEl) {
       humanStatus.textContent = data.truncated
         ? `Opened ${data.path} — first part only (file is large). Saving is blocked so the rest is not lost; change the file name to save this part as a copy.`
         : `Opened ${data.path}.`;
-    } catch (err) { humanStatus.textContent = `Could not open: ${err.message}`; }
+    } catch (err) {
+      // BB-TABS: the default name (hello.py) does not exist on a fresh
+      // workspace, so the first Open click used to answer with backend
+      // jargon ("not a file: hello.py") and no next step.
+      const wanted = humanPath.value.trim();
+      humanStatus.textContent = /^not a file:/.test(err.message)
+        ? `No file named ${wanted || 'that'} yet — write your code below and press Save file to create it, or pick a file from Workspace below.`
+        : `Could not open: ${err.message}`;
+    }
   });
   const humanSave = async () => {
     if (caHumanTruncated()) {

@@ -8644,3 +8644,37 @@ Instagram remaining teams UNVERIFIED; 4 Partials stay Partial
 (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand (no push
 without fresh explicit instruction, no packaging, flagged
 untouched, language held).
+
+## BB-TABS verification (2026-12-15/16, branch bb-tabs from a0fbe66c)
+
+Black-box walk of all 29 feature sections + 12 Settings categories in
+Chromium (desktop 1280x900, mobile 375x812), fresh DB and data-filled
+DB (seeded via public API: chats+messages, docs/sheet/diagram/code/
+html artifacts, automations, calendar events, projects+task, workflow
++run, agents, prompts, notebook+notes, file uploads; mock provider
+only, no live keys). Every tab opened via the + picker, rendered real
+content, primary action clicked, 0 horizontal overflow in all
+4 walks x 41 surfaces; only console/HTTP error was Code > Open file
+on the default hello.py (422, handled). Design measured: paper light
+default rgb(243,237,224), logo 36px, composer 131px desktop /
+245px mobile (recorded wrap decision D-P4-A1-4), sidebar New chat +
+Search + profile (+ empty-history hint), no duplicate title bar
+(toolViewTitle is sr-only), welcome Krishna chalk + Namaste + shloka,
+Scenes default / Devotional secondary. Harness floor re-run on this
+branch: verify_workspace_tabs exit 0 (368 PASS lines; one timing
+check failed at 149-158ms under load 5.5, passed 61ms on base at
+lower load — artifact), verify_app_smoke exit 0 (154 PASS lines).
+
+Defects fixed: (1) Code missing-file message was backend jargon
+("not a file: hello.py") — now plain words + next step; (2) theme
+preset copy called Sangam Dark "the everyday default" while Paper
+Light is the default — corrected; (3) automation trigger error
+claimed weekly@HH:MM is valid — message now matches the validator;
+(4) tab strip grew 43px -> 46px when any destination tab opened
+(28px comfort-floor close button + space-3 tab padding = 41px tab)
+— tab vertical padding now space-1, strip stays 43px, close hit
+area unchanged. Pins in tests/test_bb_tabs_verification.py (4).
+Commits 4440da1d, 624192ed. Counts unchanged 729/4/0; no push.
+Remaining: mobile composer height (245px, recorded tradeoff),
+console.log module spam (87, dev-console only), Extensions/Reference
+long lists (showing-notes present), live legs still unexercised.
