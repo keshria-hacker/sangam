@@ -571,7 +571,11 @@ export async function renderDevicesSection(container, options = {}) {
           · last used ${d.last_used_at ? escapeHtml(fmtTime(d.last_used_at)) : 'never'}${d.revoked ? ' · revoked' : ''}</span></span>
         ${d.revoked ? '' : `<button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-device="${escapeHtml(d.id)}" aria-label="Revoke device ${escapeHtml(d.device_name)}">Revoke</button>`}
       </div>`).join('')
-      + `<p><button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-all>Revoke all devices</button></p>`;
+      // No revoke-all when every device is already revoked:
+      // clicking it revoked 0 and toasted success.
+      + (rows.some((d) => !d.revoked)
+        ? `<p><button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-all>Revoke all devices</button></p>`
+        : '');
     pairedList.querySelectorAll('[data-revoke-device]').forEach((btn) => {
       bindWrite(btn, 'Revoking device…', async () => {
         try {

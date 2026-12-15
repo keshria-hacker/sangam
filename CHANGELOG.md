@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Phase 30 P30-UI23 — UI round 23: unseen states tell the truth (2026-12-15)
+
+- Watched folders: a folder named "Disabled notes" could never be
+  disabled (state was read back from rendered text); submits and
+  card actions fire once, whitespace/poll validation marks the
+  field in plain words, refresh keeps focus. Everyday: notes no
+  longer duplicate on double-click or lose words typed while
+  saving, pin/share/undo fire once, editor drafts survive
+  refresh; CalDAV sync refusals now speak instead of failing
+  silently, and CalDAV/telemetry no longer wipe each other's
+  typed forms. Library: failed skills/packs/discovery loads no
+  longer render as "No skills registered" / "0 skills found",
+  proposal errors stop claiming teams are off, MCP and prompt
+  submits fire once, catalogue secrets clear after adding,
+  prompt categories survive filtering. Actions & filters load
+  failure offers retry and the unreadable-filters warning plus
+  preview sample survive row edits. Chat import same file can be
+  re-picked after a failure; revoke-all hides when nothing can
+  be revoked. First-load unchanged 444,790 B gz. Full record:
+  docs/planning/phase30/P30-UI23.md. Counts 729/4/0.
+
 ### Phase 29 COMPLETE — milestone verification (2026-12-15)
 
 - Ten batches merged (docs accuracy, office custom bounds,

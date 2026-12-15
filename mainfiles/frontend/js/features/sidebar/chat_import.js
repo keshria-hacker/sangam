@@ -1,6 +1,15 @@
 import { apiFetch } from '../../shared/http.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
 
+// P30-UI23: a refused file marks the picker, and the input resets
+// so picking the same file again actually retries.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  field.addEventListener('change', () => field.removeAttribute('aria-invalid'), { once: true });
+  field.focus();
+}
+
 const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
 
 // P7-1: import a Sangam transcript or a foreign chat export (a
@@ -48,6 +57,8 @@ export function openChatImportDialog(trigger) {
     if (!file) return;
     if (!file.size || file.size > MAX_TRANSCRIPT_BYTES) {
       status.textContent = 'Choose an export file up to 32 MiB.';
+      input.value = '';
+      markInvalid(input);
       return;
     }
     status.textContent = 'Reading the export…';
@@ -99,6 +110,8 @@ export function openChatImportDialog(trigger) {
     } catch (error) {
       if (!lifetime.signal.aborted && request === previewRequest) {
         status.textContent = error.message || 'Could not read this export file.';
+        input.value = '';
+        markInvalid(input);
       }
     }
   });
@@ -128,6 +141,7 @@ export function openChatImportDialog(trigger) {
       } else {
         status.textContent = 'Nothing new was imported — those conversations are already here.';
         previewFile = null;
+        input.value = '';
       }
     } catch (error) {
       if (!lifetime.signal.aborted) status.textContent = error.message || 'Could not import the conversations.';
