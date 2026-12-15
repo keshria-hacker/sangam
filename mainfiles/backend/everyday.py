@@ -512,8 +512,22 @@ def habit_out(habit: Habit, days: set[date], today: date) -> dict:
 
 
 # ------------------------------------------------- P18: money maths
-def _money(value: float) -> float:
-    return round(float(value) + 0.0, 2)
+def _paise(value):
+    """P27: exact money — Decimal, half-up to the paise.
+
+    Float + round() gave parts that did not add to totals (GST on
+    10.15 at 10% showed tax 1.01, total 11.17). Every money result
+    is now Decimal from the entered text form, rounded half-up
+    once, and totals are sums of the rounded parts.
+    """
+    from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
+
+    return Decimal(str(value)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _money(value) -> float:
+    return float(_paise(value))
 
 
 def _check_amount(amount: float, rate_percent: float) -> tuple[float, float]:
@@ -534,8 +548,11 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
 
     Currency is honest-offline: Sangam has no live rate feed, so it
     converts only at a rate the user enters and says so — never an
-    invented "today's rate".
+    invented "today's rate". All results are exact Decimal paise
+    (P27), parts summing to totals.
     """
+    from decimal import Decimal  # noqa: PLC0415 — leaf helper
+
     action = (action or "").strip().lower()
     if action == "currency":
         amount = float(amount)
@@ -550,26 +567,27 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
         dst = (to_currency or "to").strip().upper()[:8]
         return {"ok": True, "action": action, "amount": _money(amount),
                 "rate": rate, "from_currency": src, "to_currency": dst,
-                "total": _money(amount * rate),
+                "total": float(_paise(Decimal(str(amount))
+                                       * Decimal(str(rate)))),
                 "note": f"Converted at the rate you entered "
                         f"(1 {src} = {rate} {dst}). Sangam has no live "
                         "rate feed, so check the rate before relying "
                         "on this."}
     amount, rate_percent = _check_amount(amount, rate_percent)
+    amt = Decimal(str(amount))
+    pct = Decimal(str(rate_percent))
     if action == "sip":
         # P26-CREATIVE-EVERYDAY: monthly saving estimate (SIP/RD
         # shape). Exact Decimal annuity-due maths: the deposit lands
         # at the start of each month and growth compounds monthly.
         # An estimate at the return the user enters — never a
         # promised return, and bank RD rules may differ.
-        from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
-
         months = int(months)
         if months < 1 or months > 600:
             raise EverydayError(
                 "Saving length must be 1 to 600 months.")
-        monthly = Decimal(str(amount))
-        monthly_rate = Decimal(str(rate_percent)) / 1200
+        monthly = amt
+        monthly_rate = pct / 1200
         invested = monthly * months
         if monthly_rate == 0:
             total = invested
@@ -581,11 +599,10 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
             raise EverydayError(
                 "That estimate is too large — check the monthly "
                 "amount, return and months.")
-        paise = Decimal("0.01")
-        total_q = total.quantize(paise, rounding=ROUND_HALF_UP)
-        invested_q = invested.quantize(paise, rounding=ROUND_HALF_UP)
+        total_q = _paise(total)
+        invested_q = _paise(invested)
         return {"ok": True, "action": action,
-                "monthly": float(monthly.quantize(paise)),
+                "monthly": float(_paise(monthly)),
                 "months": months,
                 "invested": float(invested_q),
                 "total": float(total_q),
@@ -603,51 +620,60 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
         months = int(months)
         if months < 1 or months > 600:
             raise EverydayError("Loan length must be 1 to 600 months.")
-        monthly_rate = rate_percent / 1200
+        monthly_rate = pct / 1200
         if monthly_rate == 0:
-            payment = amount / months
+            exact_payment = amt / months
         else:
             factor = (1 + monthly_rate) ** months
-            payment = amount * monthly_rate * factor / (factor - 1)
-        # Year-by-year remaining balance, for a plain summary table.
-        yearly, balance = [], amount
+            exact_payment = amt * monthly_rate * factor / (factor - 1)
+        # P27: the EMI is rounded to paise first; totals are that
+        # EMI times months, so the figures a person multiplies
+        # agree exactly. The balance walk uses the rounded EMI.
+        payment = _paise(exact_payment)
+        yearly, balance = [], amt
         for month in range(1, months + 1):
             balance = balance * (1 + monthly_rate) - payment
             if month % 12 == 0 or month == months:
                 yearly.append({
                     "year": (month + 11) // 12,
-                    "paid_so_far": _money(payment * month),
-                    "still_owed": _money(max(balance, 0.0))})
+                    "paid_so_far": float(payment * month),
+                    "still_owed": float(_paise(max(balance, Decimal(0))))})
+        total_paid = payment * months
         return {"ok": True, "action": action,
-                "monthly_payment": _money(payment),
-                "total_paid": _money(payment * months),
-                "total_interest": _money(payment * months - amount),
+                "monthly_payment": float(payment),
+                "total_paid": float(total_paid),
+                "total_interest": float(total_paid - _paise(amt)),
                 "months": months, "yearly": yearly,
                 "note": "Fixed-rate estimate. Fees, insurance and "
-                        "floating rates are not included."}
+                        "floating rates are not included; a bank may "
+                        "adjust the last payment by a few paise."}
     if action == "interest":
         months = int(months)
         if months < 1 or months > 1200:
             raise EverydayError("Time must be 1 to 1200 months.")
-        total = amount * (1 + rate_percent / 100) ** (months / 12)
-        simple = amount * (1 + rate_percent / 100 * months / 12)
-        return {"ok": True, "action": action, "total": _money(total),
-                "interest": _money(total - amount),
-                "simple_total": _money(simple),
+        total = _paise(amt * (1 + pct / 100) ** (Decimal(months) / 12))
+        simple = _paise(amt * (1 + pct / 100 * months / 12))
+        return {"ok": True, "action": action, "total": float(total),
+                "interest": float(total - _paise(amt)),
+                "simple_total": float(simple),
                 "note": "Total assumes interest compounds once a year; "
-                        "simple_total is shown for comparison."}
+                        "simple_total is shown for comparison. A bank "
+                        "deposit may compound quarterly and differ."}
     if action == "gst_add":
-        tax = amount * rate_percent / 100
-        return {"ok": True, "action": action, "base": _money(amount),
-                "tax": _money(tax), "total": _money(amount + tax)}
+        base = _paise(amt)
+        tax = _paise(amt * pct / 100)
+        return {"ok": True, "action": action, "base": float(base),
+                "tax": float(tax), "total": float(base + tax)}
     if action == "gst_remove":
-        base = amount / (1 + rate_percent / 100)
-        return {"ok": True, "action": action, "base": _money(base),
-                "tax": _money(amount - base), "total": _money(amount)}
+        total = _paise(amt)
+        base = _paise(amt / (1 + pct / 100))
+        return {"ok": True, "action": action, "base": float(base),
+                "tax": float(total - base), "total": float(total)}
     if action == "discount":
-        saved = amount * rate_percent / 100
-        return {"ok": True, "action": action, "saved": _money(saved),
-                "total": _money(amount - saved)}
+        price = _paise(amt)
+        saved = _paise(amt * pct / 100)
+        return {"ok": True, "action": action, "saved": float(saved),
+                "total": float(price - saved)}
     raise EverydayError(
         "Choose loan, monthly saving (SIP), interest, GST add, "
         "GST remove, discount or currency.")
@@ -1991,6 +2017,306 @@ _SHARED_MODES = {"title", "upper", "lower", "sentence", "sort",
                  "all", "emails", "links", "phones"}
 
 
+# --------------------------------------- P27: fuel / electricity / marks
+def _plain_number(value, places: int = 2) -> str:
+    """Trimmed plain number for everyday output (no trailing 0)."""
+    from decimal import Decimal  # noqa: PLC0415
+
+    rounded = Decimal(str(value)).quantize(
+        Decimal(1).scaleb(-places))
+    text = f"{rounded:,.2f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _fuel(text: str) -> dict:
+    """Fuel mileage, trip fuel/cost, budget distance (P27).
+
+    "450 km in 15 litres" (mileage), "450 km at 15 km/l, petrol
+    ₹105/litre" (trip), "₹2000 at ₹105/litre, 15 km/l" (budget).
+    Exact Decimal; price only ever the one the user enters —
+    Sangam has no live fuel price and will not invent one.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    raw = " ".join(raw.replace("₹", " rs ")
+                   .replace("rs.", "rs").split())
+    num = r"([\d,]+(?:\.\d+)?)"
+
+    def dec(value: str) -> Decimal:
+        return Decimal(value.replace(",", ""))
+
+    def positive(value: Decimal, what: str) -> Decimal:
+        if value <= 0 or value > Decimal(10) ** 9:
+            raise EverydayError(f"Enter {what} above zero.")
+        return value
+
+    mileage = re.fullmatch(
+        rf"{num}\s*(?:km|kilometres?|kilometers?)\s*"
+        rf"(?:in|using|on|,)?\s*{num}\s*(?:litres?|liters?|l)\b",
+        raw)
+    if mileage:
+        distance = positive(dec(mileage.group(1)), "a distance")
+        litres = positive(dec(mileage.group(2)), "litres used")
+        per_litre = distance / litres
+        per_100 = litres * 100 / distance
+        return {"ok": True, "action": "fuel",
+                "distance_km": float(distance),
+                "litres": float(_paise(litres)),
+                "km_per_litre": float(_paise(per_litre)),
+                "litres_per_100km": float(_paise(per_100)),
+                "output": f"{_plain_number(distance)} km in "
+                          f"{_plain_number(litres)} litres is "
+                          f"{_plain_number(per_litre)} km per litre "
+                          f"({_plain_number(per_100)} litres per "
+                          "100 km).",
+                "note": "Worked out from the distance and fuel you "
+                        "entered; real mileage varies with traffic, "
+                        "load and driving."}
+    trip = re.fullmatch(
+        rf"{num}\s*(?:km|kilometres?|kilometers?)\s*(?:at|,)?\s*"
+        rf"{num}\s*km\s*(?:/|per)\s*(?:litre|liter|l)"
+        rf"(?:\s*,?\s*(?:petrol|diesel|fuel)?\s*(?:rs\s*)?{num}"
+        rf"\s*(?:/|per)\s*(?:litre|liter|l))?",
+        raw)
+    if trip:
+        distance = positive(dec(trip.group(1)), "a distance")
+        per_litre = positive(dec(trip.group(2)), "mileage")
+        litres = distance / per_litre
+        result = {"ok": True, "action": "fuel",
+                  "distance_km": float(distance),
+                  "km_per_litre": float(per_litre),
+                  "litres": float(_paise(litres)),
+                  "output": f"{_plain_number(distance)} km at "
+                            f"{_plain_number(per_litre)} km per litre "
+                            f"needs about {_plain_number(litres)} "
+                            "litres.",
+                  "note": "Estimate from the mileage you entered; "
+                          "real mileage varies with traffic, load "
+                          "and driving."}
+        if trip.group(3):
+            price = positive(dec(trip.group(3)), "a fuel price")
+            cost = _paise(litres * price)
+            result["cost"] = float(cost)
+            result["output"] += (f" At ₹{_plain_number(price)} a "
+                                 f"litre that is ₹{cost:,.2f}.")
+            result["note"] += (" Price is the one you entered — "
+                               "Sangam has no live fuel price.")
+        return result
+    budget = re.fullmatch(
+        rf"(?:rs\s*)?{num}\s*(?:of\s+(?:petrol|diesel|fuel)\s*)?"
+        rf"at\s*(?:rs\s*)?{num}\s*(?:/|per)\s*(?:litre|liter|l)"
+        rf"\s*,?\s*{num}\s*km\s*(?:/|per)\s*(?:litre|liter|l)",
+        raw)
+    if budget:
+        money = positive(dec(budget.group(1)), "an amount")
+        price = positive(dec(budget.group(2)), "a fuel price")
+        per_litre = positive(dec(budget.group(3)), "mileage")
+        litres = money / price
+        distance = litres * per_litre
+        return {"ok": True, "action": "fuel",
+                "litres": float(_paise(litres)),
+                "distance_km": float(_paise(distance)),
+                "km_per_litre": float(per_litre),
+                "output": f"₹{_plain_number(money)} at "
+                          f"₹{_plain_number(price)} a litre is "
+                          f"{_plain_number(litres)} litres — about "
+                          f"{_plain_number(distance)} km at "
+                          f"{_plain_number(per_litre)} km per litre.",
+                "note": "Estimate from the price and mileage you "
+                        "entered; Sangam has no live fuel price."}
+    raise EverydayError(
+        "Write it like: 450 km in 15 litres, 450 km at 15 km/l "
+        "petrol ₹105/litre, or ₹2000 at ₹105/litre, 15 km/l.")
+
+
+def _electricity(text: str) -> dict:
+    """Electricity units and cost (P27).
+
+    "250 units at ₹7.50 per unit", "75 W for 10 hours a day for
+    30 days at ₹7.50/unit", "1.5 kW for 8 hours". One unit is
+    1 kWh. Exact Decimal. The rate is the user's own: real bills
+    have slab rates, fixed charges and taxes that vary by state
+    and connection, so those are named as excluded, never guessed.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    raw = " ".join(raw.replace("₹", " rs ")
+                   .replace("rs.", "rs").split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    rate = (rf"(?:\s*,?\s*(?:at\s*)?(?:rs\s*)?{num}"
+            rf"\s*(?:/|per)\s*unit)?")
+
+    def dec(value: str) -> Decimal:
+        return Decimal(value.replace(",", ""))
+
+    def finish(units: Decimal, price: str | None, lead: str) -> dict:
+        if units <= 0 or units > Decimal(10) ** 9:
+            raise EverydayError("That electricity use is out of range.")
+        result = {"ok": True, "action": "electricity",
+                  "units_kwh": float(_paise(units)),
+                  "output": f"{lead}: {_plain_number(units, 3)} "
+                            "units (kWh).",
+                  "note": "One unit is 1 kWh. A real bill also has "
+                          "slab rates, fixed charges and taxes that "
+                          "vary by state and connection — those are "
+                          "not included, so check your bill."}
+        if price:
+            per_unit = dec(price)
+            if per_unit <= 0 or per_unit > 10000:
+                raise EverydayError("Enter a price per unit above zero.")
+            cost = _paise(units * per_unit)
+            result["cost"] = float(cost)
+            result["output"] += (f" At ₹{_plain_number(per_unit)} a "
+                                 f"unit that is ₹{cost:,.2f}.")
+        return result
+
+    bill = re.fullmatch(
+        rf"{num}\s*(?:units?|kwh)\s*(?:at\s*)?(?:rs\s*)?{num}"
+        rf"\s*(?:/|per)\s*unit", raw)
+    if bill:
+        units = dec(bill.group(1))
+        return finish(units, bill.group(2),
+                      "Electricity used")
+    appliance = re.fullmatch(
+        rf"{num}\s*(kw|w|watts?)\s+for\s+{num}\s*"
+        rf"(?:hours?|hrs?|h)(?:\s+a\s+day\s+for\s+{num}\s*days?)?"
+        + rate, raw)
+    if appliance:
+        watts = dec(appliance.group(1)) * (
+            1000 if appliance.group(2) == "kw" else 1)
+        hours = dec(appliance.group(3))
+        days = dec(appliance.group(4)) if appliance.group(4) else Decimal(1)
+        if watts <= 0 or hours <= 0 or days <= 0 or hours > 24 * 366 \
+                or days > 3660 or watts > Decimal(10) ** 7:
+            raise EverydayError(
+                "Enter watts, hours and days above zero, in range.")
+        units = watts * hours * days / 1000
+        lead = (f"{_plain_number(watts)} W for "
+                f"{_plain_number(hours)} hours"
+                + (f" a day for {_plain_number(days)} days"
+                   if appliance.group(4) else ""))
+        result = finish(units, appliance.group(5), lead)
+        result["note"] += (" Watts are the label (nameplate) figure; "
+                           "things like ACs and fridges switch on "
+                           "and off, so real use is usually less.")
+        return result
+    raise EverydayError(
+        "Write it like: 250 units at ₹7.50 per unit, or 75 W for "
+        "10 hours a day for 30 days at ₹7.50/unit.")
+
+
+def _marks(text: str) -> dict:
+    """Marks, average and attendance (P27).
+
+    "85/100, 42/50" (total + percent), "85, 90, 78" (average only —
+    no maximum given, so no percent invented), "450/500", and
+    "attended 68 of 80, need 75%" (exact can-miss / must-attend
+    counts, Fraction maths; 100% after a miss is impossible and
+    says so plainly).
+    """
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    attendance = re.fullmatch(
+        r"(?:attended|present)\s+(\d+)\s+(?:of|out of|/)\s*(\d+)"
+        r"\s*,?\s*(?:need|needed|required|target)\s*"
+        r"([\d.]+)\s*(?:%|percent)", raw)
+    if attendance:
+        attended, total = int(attendance.group(1)), int(attendance.group(2))
+        need = Fraction(attendance.group(3)) / 100
+        if total <= 0 or attended < 0 or attended > total \
+                or total > 100000:
+            raise EverydayError(
+                "Attended classes cannot be more than the total.")
+        if need <= 0 or need > 1:
+            raise EverydayError("Needed attendance must be 1 to 100%.")
+        percent = Fraction(attended * 100, total)
+        result = {"ok": True, "action": "marks",
+                  "attended": attended, "total_classes": total,
+                  "percent": float(_paise(percent.numerator
+                                          / percent.denominator)),
+                  "needed_percent": float(need * 100)}
+        shown = _plain_number(result["percent"])
+        if need == 1 and attended < total:
+            result["must_attend_next"] = None
+            result["output"] = (
+                f"{attended} of {total} is {shown}%. 100% cannot "
+                "be reached after a missed class — not possible "
+                "from here.")
+        elif percent / 100 >= need:
+            # Largest misses x with attended/(total+x) >= need.
+            can_miss = int(Fraction(attended, 1) / need) - total
+            result["can_miss"] = max(can_miss, 0)
+            result["output"] = (
+                f"{attended} of {total} is {shown}%, at or above the "
+                f"{_plain_number(float(need * 100))}% needed. You "
+                f"can miss {result['can_miss']} more class(es) "
+                "and stay at or above it.")
+        else:
+            # Smallest y with (attended+y)/(total+y) >= need.
+            shortfall = need * total - attended
+            must = -(-shortfall // (1 - need))
+            result["must_attend_next"] = int(must)
+            result["output"] = (
+                f"{attended} of {total} is {shown}%, below the "
+                f"{_plain_number(float(need * 100))}% needed. "
+                f"Attend the next {int(must)} class(es) in a row "
+                "to reach it.")
+        result["note"] = ("Counts only the classes you entered; "
+                          "check how your school or college rounds "
+                          "and counts leave.")
+        return result
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    if not parts or len(parts) > 100:
+        raise EverydayError(
+            "Write marks like 85/100, 42/50 — or attended 68 of "
+            "80, need 75%.")
+    scored = [re.fullmatch(r"([\d.]+)\s*/\s*([\d.]+)", part)
+              for part in parts]
+    plain = [re.fullmatch(r"[\d.]+", part) for part in parts]
+    from decimal import Decimal, InvalidOperation  # noqa: PLC0415
+
+    try:
+        if all(scored):
+            total = sum(Decimal(m.group(1)) for m in scored if m)
+            maximum = sum(Decimal(m.group(2)) for m in scored if m)
+            if maximum <= 0 or total < 0 or total > maximum:
+                raise EverydayError(
+                    "Marks cannot be more than the maximum.")
+            percent = _paise(total * 100 / maximum)
+            return {"ok": True, "action": "marks",
+                    "total": float(total), "maximum": float(maximum),
+                    "percent": float(percent),
+                    "average": float(_paise(total / len(parts))),
+                    "output": f"{_plain_number(total)} of "
+                              f"{_plain_number(maximum)} is "
+                              f"{_plain_number(percent)}%.",
+                    "note": "Worked out exactly from the marks you "
+                            "entered."}
+        if all(plain):
+            values = [Decimal(part) for part in parts]
+            if any(v < 0 or v > Decimal(10) ** 9 for v in values):
+                raise EverydayError("Marks are out of range.")
+            total = sum(values)
+            average = _paise(total / len(values))
+            return {"ok": True, "action": "marks",
+                    "total": float(total),
+                    "average": float(average),
+                    "output": f"Total {_plain_number(total)} over "
+                              f"{len(values)} mark(s); average "
+                              f"{_plain_number(average)}.",
+                    "note": "No maximum was given, so no percentage "
+                            "is invented. Add it like 85/100 for a "
+                            "percentage."}
+    except InvalidOperation as exc:
+        raise EverydayError("Those marks are not readable numbers.") from exc
+    raise EverydayError(
+        "Write marks like 85/100, 42/50 — or attended 68 of 80, "
+        "need 75%.")
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -2057,6 +2383,12 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _time_calc(text)
     if action == "fraction":
         return _fraction(text)
+    if action == "fuel":
+        return _fuel(text)
+    if action == "electricity":
+        return _electricity(text)
+    if action == "marks":
+        return _marks(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -2266,7 +2598,8 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "transcript", "extract", "subtitles", "regex",
                   "subtitle_shift", "units", "number_words",
                   "percent", "subtitle_check", "ratio", "roman",
-                  "time_calc", "fraction"):
+                  "time_calc", "fraction", "fuel", "electricity",
+                  "marks"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -2276,7 +2609,8 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "convert units, write an amount in words, work out a "
         "percent, check subtitles, work out a ratio or picture "
         "size, convert Roman numerals, work out clock time, "
-        "work out fractions, or test a pattern.")
+        "work out fractions, fuel and mileage, electricity "
+        "units, marks and attendance, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour

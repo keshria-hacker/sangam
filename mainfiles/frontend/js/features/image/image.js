@@ -377,6 +377,7 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsTrim">Trim plain edges</button>
           <button class="btn-secondary btn-sm" type="button" id="opsWarmer">Warmer</button>
           <button class="btn-secondary btn-sm" type="button" id="opsCooler">Cooler</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsScan">Scan look</button>
           <button class="btn-secondary btn-sm" type="button" id="opsWatermark">Add text to photo</button>
         </div>
         <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
@@ -731,6 +732,8 @@ export async function renderImageTab(bodyEl) {
   // P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
   bindOperation('#opsWarmer', 'edit', { fields: () => ({ instruction: 'warmer' }) });
   bindOperation('#opsCooler', 'edit', { fields: () => ({ instruction: 'cooler' }) });
+  // P27-CREATIVE-EVERYDAY: scan look for notes/receipts.
+  bindOperation('#opsScan', 'edit', { fields: () => ({ instruction: 'scan look' }) });
   // P22-CREATIVE-EVERYDAY: name/date watermark from the prompt box.
   bindOperation('#opsWatermark', 'edit', { requiresPrompt: true,
     fields: ({ prompt }) => ({ instruction: `add text "${String(prompt || '').replace(/"/g, '')}"` }) });

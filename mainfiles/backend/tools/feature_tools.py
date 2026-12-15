@@ -913,7 +913,8 @@ edit_photo_tool = ToolDefinition(
         "sepia, invert colours, duotone, vignette, pencil sketch, "
         "posterize [4|8|16 levels], fix dull photo (auto "
         "contrast), trim plain edges (cut plain/clear margins), "
-        "warmer/cooler (colour balance), "
+        "warmer/cooler (colour balance), scan look (black on "
+        "white for notes/receipts), "
         "add white/black border, rounded corners, "
         "fit square or 16:9 (no crop), "
         "add text \"your words\" (watermark, bottom-right). "
@@ -1759,7 +1760,14 @@ everyday_tool_tool = ToolDefinition(
         "'9:30 to 17:45' or '9:30 + 2h 15m', overnight named), "
         "works out fractions exactly (fraction, like "
         "'3/4 + 1/6' or '0.75 to fraction'), tests a pattern "
-        "(regex in other, flags i/m/s/x in mode); "
+        "(regex in other, flags i/m/s/x in mode), works out fuel "
+        "and mileage (fuel, like '450 km in 15 litres' or '450 km "
+        "at 15 km/l, petrol ₹105/litre'; price only as entered), "
+        "electricity units and cost (electricity, like '250 units "
+        "at ₹7.50 per unit' or '75 W for 10 hours a day for 30 "
+        "days at ₹7.50/unit'; slab/fixed/tax excluded), marks and "
+        "attendance (marks, like '85/100, 42/50' or 'attended 68 "
+        "of 80, need 75%'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1797,7 +1805,8 @@ everyday_tool_tool = ToolDefinition(
                                  "number_words", "percent",
                                  "subtitle_check", "ratio",
                                  "roman", "time_calc",
-                                 "fraction"]},
+                                 "fraction", "fuel", "electricity",
+                                 "marks"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

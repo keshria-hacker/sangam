@@ -444,6 +444,9 @@ export function renderEverydaySection(container) {
           <option value="roman">Roman numerals (2026)</option>
           <option value="time_calc">Time between / add time (9:30 to 17:45)</option>
           <option value="fraction">Fractions (3/4 + 1/6)</option>
+          <option value="fuel">Fuel &amp; mileage (450 km in 15 litres)</option>
+          <option value="electricity">Electricity (250 units at ₹7.50)</option>
+          <option value="marks">Marks &amp; attendance (450/500)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

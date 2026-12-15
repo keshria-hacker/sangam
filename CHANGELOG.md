@@ -91,6 +91,19 @@
   cannot overwrite newer ones, and focus survives delete/close.
   First-load unchanged at 444,695 B gz. Counts 729/4/0, local
   only. Record: `docs/planning/phase27/P27-UI20.md`.
+### Phase 27 P27-CREATIVE-EVERYDAY — exact money, fuel, electricity, marks, scan look (2026-12-15)
+
+- Money maths is now exact to the paise (Decimal, half-up):
+  GST/discount parts add to their totals and EMI × months
+  equals total paid — float rounding previously showed tax
+  1.01 with total 11.17 on ₹10.15 at 10%. New no-AI everyday
+  tools, all local and agent-drivable: fuel & mileage/trip
+  cost (price only as entered), electricity units and
+  appliance cost (slab/fixed/tax honestly excluded), marks
+  percentage/average and attendance can-miss/must-attend
+  counts (100% after a miss says not possible), and a scan
+  look photo finish (black on white for notes/receipts).
+  Counts 729/4/0, local only.
 
 ### Phase 26 complete (2026-12-15)
 
