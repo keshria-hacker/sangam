@@ -29,7 +29,9 @@ function clearSelection() {
 }
 
 export function inspectMessage(message, { origin, subscribeMessages, chatId }) {
-  if (!document.getElementById('inspectorPanel') || !origin.getClientRects().length) return;
+  // P26-PERF: the panel is created on first use, not at app init
+  // (this module is lazy-loaded; see app.js). No workspace, no panel.
+  if (!ensurePanel() || !origin.getClientRects().length) return;
   releaseSelection();
   const unsubscribe = subscribeMessages((messages) => {
     if (!messages.includes(message)) clearSelection();
@@ -40,7 +42,7 @@ export function inspectMessage(message, { origin, subscribeMessages, chatId }) {
 }
 
 export function inspectFailedTurn(attempt, { origin, signal, firstTurn }) {
-  if (!document.getElementById('inspectorPanel') || signal.aborted || !origin.getClientRects().length) return;
+  if (!ensurePanel() || signal.aborted || !origin.getClientRects().length) return;
   releaseSelection();
   const close = () => {
     if (selection === current) clearSelection();
@@ -216,7 +218,7 @@ async function loadReplyFailure(current) {
 /** REF-10 (D-REF-16-E): exported so the visible Inspector button and the
  *  palette action can toggle the panel; the keyboard shortcut is unchanged. */
 export function toggleInspector(origin = document.activeElement, focusId = 'inspectorTitle') {
-  const panel = document.getElementById('inspectorPanel');
+  const panel = ensurePanel();
   if (!panel) return;
   visible = !visible;
   panel.classList.toggle('hidden', !visible);
@@ -420,14 +422,22 @@ async function loadProofLedger(message) {
 
 export function initInspector() {
   // App-shell hook (UX-refine wave): the LAN HTTP-fallback warning must
-  // render globally, not only inside Settings → Devices. initInspector
-  // runs unconditionally in app init; the call is idempotent, so moving
-  // it to app.js later is safe. See settings/http-banner.js.
+  // render globally, not only inside Settings \u2192 Devices. P26-PERF:
+  // app.js now calls showGlobalHttpBanner() itself and lazy-loads this
+  // module on first Inspector use, so initInspector only remains for
+  // callers that want the panel built eagerly; the banner call stays
+  // (idempotent) so either entry point is safe alone.
   showGlobalHttpBanner();
-  // D-SB-3: the sidebar-footer Inspector button is gone — the panel is
-  // reached via Ctrl+Shift+I, the palette "Toggle Inspector" action, or
-  // auto-open on inspect / failed-turn. Nothing to wire here any more.
-  if (document.getElementById('inspectorPanel')) return;
+  ensurePanel();
+}
+
+// P26-PERF: panel DOM + listeners, built once on first use instead of
+// at app init. The Ctrl+Shift+I shortcut itself lives in app.js (a
+// tiny handler that lazy-loads this module), so it works before the
+// panel exists and can never double-toggle after it does.
+function ensurePanel() {
+  const existing = document.getElementById('inspectorPanel');
+  if (existing) return existing;
   const panel = document.createElement('aside');
   panel.id = 'inspectorPanel';
   panel.className = 'inspector-panel hidden';
@@ -443,7 +453,7 @@ export function initInspector() {
       <section class="insp-section" id="inspectorLiveRuns"></section>
     </div>`;
   const workspace = document.querySelector('.workspace-content');
-  if (!workspace) return;
+  if (!workspace) return null;
   workspace.appendChild(panel);
   panel.querySelector('#inspectorClose').addEventListener('click', () => toggleInspector());
   panel.addEventListener('keydown', (event) => {
@@ -452,16 +462,11 @@ export function initInspector() {
     event.stopPropagation();
     toggleInspector();
   });
-  document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'i') {
-      e.preventDefault();
-      toggleInspector();
-    }
-  });
   document.addEventListener('sangam:workspace-visibility-changed', () => {
     if (selection && !selection.origin.getClientRects().length) clearSelection();
   });
   const refreshOverview = () => { if (visible) renderOverview(); };
   document.addEventListener('sangam:jobs-changed', refreshOverview);
   subscribeSelectedModel(refreshOverview);
+  return panel;
 }

@@ -17,7 +17,6 @@ import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from
 import { trapFocus } from '../../shared/focus_trap.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
-import { openShareDialog } from './chat_sharing.js';
 console.log('[Module] sidebar.js loaded');
 
 // Dynamic imports to break circular dependency with chat.js
@@ -376,7 +375,12 @@ function showContextMenu(chatId, x, y, trigger) {
         if (tabId) document.getElementById(`tab-${tabId}`)?.focus();
       } else if (action === 'rename') startInlineRename(chatId);
       else if (action === 'group') openGroupDialog(chatId, trigger);
-      else if (action === 'share') openShareDialog(chatId, trigger);
+      else if (action === 'share') {
+        // P26-PERF: share dialog module loads on first Share click.
+        import('./chat_sharing.js')
+          .then((m) => m.openShareDialog(chatId, trigger))
+          .catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
+      }
       else if (action === 'archive') archiveChat(chatId, archive);
       else if (action === 'pin') togglePin(chatId);
       else if (action === 'delete') deleteChat(chatId);

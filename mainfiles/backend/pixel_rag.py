@@ -52,6 +52,7 @@ from urllib.parse import urlparse
 TILE_HEIGHT = 900
 TILE_OVERLAP = 100
 MAX_TILES = 10
+MAX_SLICE_PIXELS = 40_000_000  # P26: header pixel cap, see slice_tiles
 
 #: A research source whose extracted text is shorter than this is
 #: "thin" — the observable signal that the page's content lives in
@@ -146,6 +147,14 @@ def slice_tiles(png_bytes: bytes, *, tile_height: int = TILE_HEIGHT,
         raise PixelRenderError("Pillow is not installed for tile slicing.") from exc
     try:
         with Image.open(io.BytesIO(png_bytes)) as img:
+            # P26-PERF/STRESS: same 40 MP declared-pixel cap as the
+            # other local image paths, checked from the header
+            # before load() inflates a crafted screenshot.
+            if img.width * img.height > MAX_SLICE_PIXELS:
+                raise PixelRenderError(  # noqa: TRY301 — refusal, re-raised below
+                    f"Screenshot is too large to slice "
+                    f"({img.width}x{img.height}; at most "
+                    f"{MAX_SLICE_PIXELS // 1_000_000} megapixels).")
             img.load()
             width, height = img.size
             rgb = img.convert("RGB")

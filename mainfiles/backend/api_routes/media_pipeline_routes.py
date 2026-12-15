@@ -255,7 +255,22 @@ def _load_design_system(sid: str, user) -> dict:
     path = _design_dir() / f"{sid}.json"
     if not sid.startswith(f"{user.id}-") or not path.exists():
         raise HTTPException(status_code=404, detail="Design system not found")
-    return json.loads(path.read_text(encoding="utf-8"))
+    # P26-PERF/STRESS: a corrupt stored contract degrades plainly,
+    # like the list endpoint skipping it — never an unhandled 500.
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError, RecursionError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="This saved design system is unreadable "
+                   "(its stored file is damaged). Create it again.",
+        ) from exc
+    if not isinstance(data, dict):
+        raise HTTPException(
+            status_code=422,
+            detail="This saved design system is unreadable "
+                   "(its stored file is damaged). Create it again.")
+    return data
 
 
 @router.get("/design-systems")
