@@ -78,6 +78,19 @@
   are repaired syntactically, validated, and still never saved or
   activated; an empty explain reply fails plainly. Counts
   729/4/0, local only.
+### Phase 27 P27-UI20 — UI round 20 unseen states (2026-12-15)
+
+- Email, calendar, routing/eval tasks, sharing/distribution,
+  notifications, and voice studio: duplicate submits that
+  created/sent/spent twice now fire once (email send opened two
+  confirms and could send twice; publish double-click made two
+  public links), silent failures speak in plain words,
+  whitespace-only fields mark and focus the blamed box,
+  notifications `aria-disabled` buttons really disable and the
+  latest-50 cap is said honestly (badge "50+"), stale searches
+  cannot overwrite newer ones, and focus survives delete/close.
+  First-load unchanged at 444,695 B gz. Counts 729/4/0, local
+  only. Record: `docs/planning/phase27/P27-UI20.md`.
 
 ### Phase 26 complete (2026-12-15)
 

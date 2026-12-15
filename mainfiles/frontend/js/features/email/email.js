@@ -12,6 +12,26 @@ import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 console.log('[Module] email/email.js loaded');
+// P27-UI20: mark + focus the blamed field (toast/status words stay);
+// typing or picking clears it. Copied per lazy module, as rounds 17-19.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+// One submit in flight per form: returns a release function, or
+// null when this submit is a duplicate of one still running.
+function guardSubmit(ev) {
+  const btn = ev.target.querySelector('[type="submit"]');
+  if (!btn || btn.disabled) return null;
+  btn.disabled = true;
+  return () => { btn.disabled = false; };
+}
+
 
 const CATEGORIES = ['urgent', 'action_needed', 'finance', 'travel',
   'receipt', 'newsletter', 'social', 'spam_suspect', 'personal', 'other'];
@@ -42,6 +62,7 @@ export async function renderEmailPage(bodyEl) {
     accountId: '', folder: 'INBOX', q: '', category: '',
     selected: null, drafts: [], editingDraft: null, draftLimit: 50,
     total: 0, unreadOnly: false, checked: new Set(),
+    sendingDrafts: new Set(), loadingMore: false,
   };
   bodyEl.innerHTML = `
     <div class="email-page">
@@ -162,7 +183,15 @@ export async function renderEmailPage(bodyEl) {
       `${state.checked.size} selected`;
   }
 
+  let messageSeq = 0;
   async function loadMessages({ append = false } = {}) {
+    // A double-click on Load more fetched the same page twice and
+    // appended duplicates; a slow earlier search could also land
+    // after a newer one and overwrite it.
+    if (append && state.loadingMore) return;
+    if (append) state.loadingMore = true;
+    const seq = append ? messageSeq : ++messageSeq;
+    try {
     const offset = append ? state.messages.length : 0;
     if (!append) state.checked.clear();
     const params = new URLSearchParams({ limit: '50', offset: String(offset) });
@@ -172,6 +201,7 @@ export async function renderEmailPage(bodyEl) {
     if (state.category) params.set('category', state.category);
     if (state.unreadOnly) params.set('unread', 'true');
     const data = await json(`/email/messages?${params}`);
+    if (seq !== messageSeq) return;
     state.total = data.total || 0;
     state.messages = append
       ? [...state.messages, ...(data.messages || [])]
@@ -227,11 +257,18 @@ export async function renderEmailPage(bodyEl) {
     countEl.textContent =
       `Showing ${state.messages.length} of ${state.total} messages`;
     moreBtn.hidden = state.messages.length >= state.total;
+    } finally {
+      if (append) state.loadingMore = false;
+    }
   }
 
-  async function bulkSetSeen(seen) {
+  async function bulkSetSeen(seen, btn) {
     const ids = [...state.checked];
-    if (!ids.length) return;
+    if (!ids.length || btn.disabled) return;
+    const bulkBtns = bodyEl.querySelectorAll(
+      '[data-email-bulk-read], [data-email-bulk-unread]');
+    bulkBtns.forEach((b) => { b.disabled = true; });
+    try {
     let done = 0;
     for (const id of ids) {
       try {
@@ -247,10 +284,23 @@ export async function renderEmailPage(bodyEl) {
           title: `Only ${done} of ${ids.length} could be updated` });
     await loadFolders();
     await loadMessages();
+    } finally {
+      bulkBtns.forEach((b) => { b.disabled = false; });
+    }
   }
 
+  let openSeq = 0;
   async function openMessage(id) {
-    const m = await json(`/email/messages/${encodeURIComponent(id)}`);
+    const seq = ++openSeq;
+    let m;
+    try {
+      m = await json(`/email/messages/${encodeURIComponent(id)}`);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not open that message',
+        message: err?.message || String(err) });
+      return;
+    }
+    if (seq !== openSeq) return;
     state.selected = m;
     const reader = $('[data-email-reader]');
     reader.innerHTML = `
@@ -282,62 +332,98 @@ export async function renderEmailPage(bodyEl) {
       <p class="settings-hint" data-email-reader-status></p>`;
     reader.querySelectorAll('[data-email-att]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const res = await apiFetch(
-          `/email/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(btn.dataset.emailAtt)}`);
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = btn.textContent.trim().split(' (')[0];
-        a.click();
-        URL.revokeObjectURL(url);
+        if (btn.disabled) return;
+        btn.disabled = true;
+        try {
+          const res = await apiFetch(
+            `/email/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(btn.dataset.emailAtt)}`);
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = btn.textContent.trim().split(' (')[0];
+          a.click();
+          URL.revokeObjectURL(url);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not download that attachment',
+            message: err?.message || String(err) });
+        } finally {
+          btn.disabled = false;
+        }
       });
     });
     reader.querySelector('[data-email="reply"]').addEventListener('click',
-      () => replyDraft(false));
+      (event) => replyDraft(false, event.currentTarget));
     reader.querySelector('[data-email="ai-reply"]').addEventListener('click',
-      () => replyDraft(true));
+      (event) => replyDraft(true, event.currentTarget));
     reader.querySelector('[data-email="ai-triage"]').addEventListener('click',
-      async () => {
-        const out = await post(
-          `/email/messages/${encodeURIComponent(m.id)}/triage`,
-          { use_model: true });
-        showToast({ type: 'success',
-          title: `Triaged: ${out.triage.category} (${out.triage.source})` });
-        if (out.triage.note) {
-          reader.querySelector('[data-email-reader-status]').textContent =
-            out.triage.note;
+      async (event) => {
+        const btn = event.currentTarget;
+        if (btn.disabled) return;
+        btn.disabled = true;
+        try {
+          const out = await post(
+            `/email/messages/${encodeURIComponent(m.id)}/triage`,
+            { use_model: true });
+          showToast({ type: 'success',
+            title: `Triaged: ${out.triage.category} (${out.triage.source})` });
+          if (out.triage.note) {
+            reader.querySelector('[data-email-reader-status]').textContent =
+              out.triage.note;
+          }
+          await loadMessages();
+          await openMessage(m.id);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not triage that message',
+            message: err?.message || String(err) });
+          btn.disabled = false;
         }
-        await loadMessages();
-        await openMessage(m.id);
       });
     reader.querySelector('[data-email="toggle-seen"]').addEventListener('click',
-      async () => {
-        await post(`/email/messages/${encodeURIComponent(m.id)}/flags`,
-          { seen: !m.seen });
-        await loadMessages();
-        await openMessage(m.id);
+      async (event) => {
+        const btn = event.currentTarget;
+        if (btn.disabled) return;
+        btn.disabled = true;
+        try {
+          await post(`/email/messages/${encodeURIComponent(m.id)}/flags`,
+            { seen: !m.seen });
+          await loadMessages();
+          await openMessage(m.id);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not update that message',
+            message: err?.message || String(err) });
+          btn.disabled = false;
+        }
       });
     if (!m.seen) {
-      await post(`/email/messages/${encodeURIComponent(m.id)}/flags`,
-        { seen: true });
-      await loadMessages();
+      try {
+        await post(`/email/messages/${encodeURIComponent(m.id)}/flags`,
+          { seen: true });
+        await loadMessages();
+      } catch { /* the message is open; the unread flag is cosmetic */ }
     }
   }
 
-  async function replyDraft(useModel) {
+  async function replyDraft(useModel, btn) {
     const m = state.selected;
-    if (!m) return;
-    const draft = await post(
-      `/email/messages/${encodeURIComponent(m.id)}/reply-draft`,
-      { use_model: useModel });
-    showToast({ type: 'success',
-      title: useModel ? 'Reply draft created' : 'Reply draft created' });
-    if (draft.note) {
-      $('[data-email-reader-status]').textContent = draft.note;
+    if (!m || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const draft = await post(
+        `/email/messages/${encodeURIComponent(m.id)}/reply-draft`,
+        { use_model: useModel });
+      showToast({ type: 'success', title: 'Reply draft created' });
+      if (draft.note) {
+        $('[data-email-reader-status]').textContent = draft.note;
+      }
+      await loadDrafts();
+      openEditor(draft);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not create the reply draft',
+        message: err?.message || String(err) });
+    } finally {
+      btn.disabled = false;
     }
-    await loadDrafts();
-    openEditor(draft);
   }
 
   async function loadDrafts() {
@@ -401,7 +487,7 @@ export async function renderEmailPage(bodyEl) {
     });
     wrap.querySelectorAll('[data-draft-send]').forEach((btn) => {
       btn.addEventListener('click', () => sendDraft(
-        state.drafts.find((d) => d.id === btn.dataset.draftSend)));
+        state.drafts.find((d) => d.id === btn.dataset.draftSend), btn));
     });
     wrap.querySelectorAll('[data-draft-duplicate]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -423,13 +509,15 @@ export async function renderEmailPage(bodyEl) {
     });
     wrap.querySelectorAll('[data-draft-delete]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        btn.disabled = true;
         const subject = btn.getAttribute('aria-label').replace('Delete draft ', '');
         const ok = await showConfirmDialog({
           title: 'Delete this draft?',
           message: `“${subject}” will be permanently deleted. Nothing is sent.`,
           confirmLabel: 'Delete',
         });
-        if (!ok) return;
+        if (!ok) { btn.disabled = false; return; }
         try {
           await apiFetch(`/email/drafts/${encodeURIComponent(btn.dataset.draftDelete)}`,
             { method: 'DELETE' });
@@ -437,13 +525,19 @@ export async function renderEmailPage(bodyEl) {
         } catch (err) {
           showToast({ type: 'error', title: 'Draft could not be deleted',
             message: err?.message || String(err) });
+          btn.disabled = false;
         }
       });
     });
   }
 
-  async function sendDraft(draft) {
-    if (!draft) return;
+  async function sendDraft(draft, btn) {
+    // One confirm and one send per draft: a double-click used to
+    // open two confirms, and confirming both sent the mail twice.
+    if (!draft || state.sendingDrafts.has(draft.id)) return;
+    state.sendingDrafts.add(draft.id);
+    if (btn) btn.disabled = true;
+    try {
     const ok = await showConfirmDialog({
       title: 'Send this email?',
       message: `“${draft.subject || '(no subject)'}” will be sent to `
@@ -459,6 +553,10 @@ export async function renderEmailPage(bodyEl) {
       showToast({ type: 'error', title: err?.message || String(err) });
     }
     await loadDrafts();
+    } finally {
+      state.sendingDrafts.delete(draft.id);
+      if (btn && btn.isConnected) btn.disabled = false;
+    }
   }
 
   function openEditor(draft) {
@@ -495,6 +593,16 @@ export async function renderEmailPage(bodyEl) {
     editor.querySelector('[data-email-draft-form]')
       .addEventListener('submit', async (event) => {
         event.preventDefault();
+        const toInput = event.target.querySelector('[name="to"]');
+        if (!toInput.value.split(',').some((s) => s.trim())) {
+          editor.querySelector('[data-email-editor-status]').textContent =
+            'Write who this draft is to first.';
+          markInvalid(toInput);
+          return;
+        }
+        const release = guardSubmit(event);
+        if (!release) return;
+        try {
         const form = new FormData(event.target);
         const files = [...event.target.querySelector('[name="files"]').files];
         const attachments = [];
@@ -531,6 +639,9 @@ export async function renderEmailPage(bodyEl) {
         } catch (err) {
           editor.querySelector('[data-email-editor-status]').textContent =
             err?.message || String(err);
+        }
+        } finally {
+          release();
         }
       });
     editor.scrollIntoView({ block: 'nearest' });
@@ -580,8 +691,18 @@ export async function renderEmailPage(bodyEl) {
     wrap.querySelector('[data-email-connect-form]')
       .addEventListener('submit', async (event) => {
         event.preventDefault();
-        const form = new FormData(event.target);
         const status = wrap.querySelector('[data-email-connect-status]');
+        const blank = ['email_address', 'password', 'imap_host']
+          .map((name) => event.target.querySelector(`[name="${name}"]`))
+          .find((input) => !input.value.trim());
+        if (blank) {
+          status.textContent = 'Fill in the marked box first.';
+          markInvalid(blank);
+          return;
+        }
+        const release = guardSubmit(event);
+        if (!release) return;
+        const form = new FormData(event.target);
         status.textContent = 'Connecting…';
         try {
           const acct = await post('/email/accounts', {
@@ -604,6 +725,8 @@ export async function renderEmailPage(bodyEl) {
           await refresh();
         } catch (err) {
           status.textContent = err?.message || String(err);
+        } finally {
+          release();
         }
       });
   }
@@ -650,9 +773,9 @@ export async function renderEmailPage(bodyEl) {
   bodyEl.querySelector('[data-email="load-more"]')
     .addEventListener('click', () => loadMessages({ append: true }));
   $('[data-email-bulk-read]').addEventListener('click',
-    () => bulkSetSeen(true));
+    (event) => bulkSetSeen(true, event.currentTarget));
   $('[data-email-bulk-unread]').addEventListener('click',
-    () => bulkSetSeen(false));
+    (event) => bulkSetSeen(false, event.currentTarget));
   $('[data-email-bulk-clear]').addEventListener('click', () => {
     state.checked.clear();
     bodyEl.querySelectorAll('[data-email-check]').forEach((box) => {
@@ -665,11 +788,14 @@ export async function renderEmailPage(bodyEl) {
   bodyEl.querySelector('[data-email="compose"]')
     .addEventListener('click', () => openEditor(null));
   bodyEl.querySelector('[data-email="sync"]')
-    .addEventListener('click', async () => {
+    .addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
       if (!state.accountId) {
         showToast({ type: 'error', title: 'Connect an account first' });
         return;
       }
+      if (btn.disabled) return;
+      btn.disabled = true;
       try {
         const out = await post(
           `/email/accounts/${encodeURIComponent(state.accountId)}/sync`,
@@ -680,20 +806,27 @@ export async function renderEmailPage(bodyEl) {
         await loadMessages();
       } catch (err) {
         showToast({ type: 'error', title: err?.message || String(err) });
+      } finally {
+        btn.disabled = false;
       }
     });
   bodyEl.querySelector('[data-email="server-search"]')
-    .addEventListener('click', async () => {
+    .addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
       if (!state.accountId) {
         showToast({ type: 'error', title: 'Connect an account first' });
         return;
       }
-      const query = $('[data-email-q]').value.trim();
+      const searchInput = $('[data-email-q]');
+      const query = searchInput.value.trim();
       if (!query) {
         showToast({ type: 'info',
           title: 'Type a search first — try from:, subject: or unseen' });
+        markInvalid(searchInput);
         return;
       }
+      if (btn.disabled) return;
+      btn.disabled = true;
       try {
         const out = await post(
           `/email/accounts/${encodeURIComponent(state.accountId)}/search`,
@@ -706,15 +839,35 @@ export async function renderEmailPage(bodyEl) {
         await loadMessages();
       } catch (err) {
         showToast({ type: 'error', title: err?.message || String(err) });
+      } finally {
+        btn.disabled = false;
       }
     });
   bodyEl.querySelector('[data-email="triage-all"]')
-    .addEventListener('click', async () => {
-      const out = await post('/email/triage',
-        { account_id: state.accountId || null, all: true });
-      showToast({ type: 'success', title: `Triaged ${out.triaged} messages` });
-      await loadMessages();
+    .addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try {
+        const out = await post('/email/triage',
+          { account_id: state.accountId || null, all: true });
+        showToast({ type: 'success', title: `Triaged ${out.triaged} messages` });
+        await loadMessages();
+      } catch (err) {
+        showToast({ type: 'error', title: 'Triage failed',
+          message: err?.message || String(err) });
+      } finally {
+        btn.disabled = false;
+      }
     });
 
-  await refresh();
+  try {
+    await refresh();
+  } catch (err) {
+    const list = $('[data-email-list]');
+    list.innerHTML = `<p class="settings-hint" role="alert">Could not load your mail: ${escapeHtml(err?.message || String(err))}</p>
+      <button type="button" class="btn-secondary btn-sm" data-email-retry>Try again</button>`;
+    list.querySelector('[data-email-retry]').addEventListener('click',
+      () => renderEmailPage(bodyEl));
+  }
 }

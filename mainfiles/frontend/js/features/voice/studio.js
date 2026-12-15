@@ -8,6 +8,17 @@ import { showToast } from '../../shared/toast.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { finishJob, startJob, stopJob } from '../../core/jobs.js';
 console.log('[Module] voice/studio.js loaded');
+// P27-UI20: mark + focus the blamed field (toast/status words stay);
+// typing or picking clears it. Copied per lazy module, as rounds 17-19.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 
 export function renderVoiceStudio(bodyEl) {
   bodyEl.innerHTML = `
@@ -92,8 +103,15 @@ export function renderVoiceStudio(bodyEl) {
   };
   textEl.addEventListener('input', () => { syncDraft(); syncCount(); });
   syncCount();
-  bodyEl.querySelector('#vsClean').addEventListener('click', async () => {
-    if (!textEl.value.trim()) { ttsStatus.textContent = 'Enter text first, then clean it.'; return; }
+  bodyEl.querySelector('#vsClean').addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    if (!textEl.value.trim()) {
+      ttsStatus.textContent = 'Enter text first, then clean it.';
+      markInvalid(textEl);
+      return;
+    }
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
       const res = await apiFetch('/everyday/text', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -107,6 +125,8 @@ export function renderVoiceStudio(bodyEl) {
         + (data.part_count > 1 ? `, in ${data.part_count} parts.` : '.');
     } catch (err) {
       ttsStatus.textContent = `Could not clean the text. ${err.message}`;
+    } finally {
+      btn.disabled = false;
     }
   });
   voiceSel.addEventListener('change', syncDraft);
@@ -134,6 +154,7 @@ export function renderVoiceStudio(bodyEl) {
     if (synthesis) return;
     if (!text) {
       showToast({ type: 'info', title: 'Enter text first' });
+      markInvalid(textEl);
       return;
     }
     const submitted = fingerprint();
@@ -321,8 +342,15 @@ export function renderVoiceStudio(bodyEl) {
   // P21-CREATIVE-EVERYDAY: tidy the transcript on this device
   // (filler sounds, stutters, timestamps, capitalisation). The text
   // is replaced only on success; failure leaves it untouched.
-  bodyEl.querySelector('#vsTidyTranscript').addEventListener('click', async () => {
-    if (!output.value.trim()) { recStatus.textContent = 'Nothing to tidy yet.'; return; }
+  bodyEl.querySelector('#vsTidyTranscript').addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    if (!output.value.trim()) {
+      recStatus.textContent = 'Nothing to tidy yet.';
+      markInvalid(output);
+      return;
+    }
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
       const res = await apiFetch('/everyday/text', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -334,6 +362,8 @@ export function renderVoiceStudio(bodyEl) {
       recStatus.textContent = `Transcript tidied: ${data.fillers_removed} filler sound(s) and ${data.repeats_removed} repeat(s) removed. Check names and numbers.`;
     } catch (err) {
       recStatus.textContent = `Could not tidy the transcript. ${err.message}`;
+    } finally {
+      btn.disabled = false;
     }
   });
   // P15-CREATIVE: transcript is editable; copy/download what is shown.
@@ -354,8 +384,15 @@ export function renderVoiceStudio(bodyEl) {
   // P22-CREATIVE-EVERYDAY: subtitles from the transcript, timed
   // from its timestamps when present, estimated (and said so) when
   // not. The transcript itself is never replaced.
-  bodyEl.querySelector('#vsDownloadSubtitles').addEventListener('click', async () => {
-    if (!output.value.trim()) { recStatus.textContent = 'Nothing to subtitle yet.'; return; }
+  bodyEl.querySelector('#vsDownloadSubtitles').addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    if (!output.value.trim()) {
+      recStatus.textContent = 'Nothing to subtitle yet.';
+      markInvalid(output);
+      return;
+    }
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
       const res = await apiFetch('/everyday/text', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -370,6 +407,8 @@ export function renderVoiceStudio(bodyEl) {
       recStatus.textContent = data.note;
     } catch (err) {
       recStatus.textContent = `Could not make subtitles. ${err.message}`;
+    } finally {
+      btn.disabled = false;
     }
   });
   void (async () => {

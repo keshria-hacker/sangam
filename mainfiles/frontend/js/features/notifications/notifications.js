@@ -17,7 +17,8 @@ let wired = false;
 function setBadge(unread) {
   for (const badge of document.querySelectorAll('[data-notifications-badge]')) {
     badge.hidden = !(unread > 0);
-    badge.textContent = String(unread);
+    // The API returns at most the latest 50, so 50 means "50 or more".
+    badge.textContent = unread >= 50 ? '50+' : String(unread);
   }
 }
 
@@ -33,9 +34,11 @@ function renderList(panel, notes) {
   if (!list || !status) return;
   const unread = notes.filter((n) => !n.read).length;
   setBadge(unread);
-  status.textContent = notes.length
-    ? `${notes.length} notification${notes.length === 1 ? '' : 's'} · ${unread} unread`
-    : 'No notifications yet.';
+  status.textContent = !notes.length
+    ? 'No notifications yet.'
+    : notes.length >= 50
+      ? `Showing the latest 50 notifications · ${unread} unread in these`
+      : `${notes.length} notification${notes.length === 1 ? '' : 's'} · ${unread} unread`;
   list.replaceChildren(...notes.map((note) => {
     const item = document.createElement('li');
     item.className = 'notif-item' + (note.read ? '' : ' notif-unread');
@@ -51,14 +54,15 @@ function renderList(panel, notes) {
       mark.textContent = 'Mark read';
       mark.setAttribute('aria-label', `Mark “${note.title || note.kind || 'notification'}” read`);
       mark.addEventListener('click', async () => {
-        mark.setAttribute('aria-disabled', 'true');
+        // aria-disabled alone does not stop clicks.
+        if (mark.disabled) return;
+        mark.disabled = true;
         try {
           await apiPost(`/notifications/${encodeURIComponent(note.id)}/read`, {});
           await loadNotifications(panel);
         } catch (error) {
           status.textContent = `Could not mark the notification read. ${error.message}`;
-        } finally {
-          mark.removeAttribute('aria-disabled');
+          mark.disabled = false;
         }
       });
       item.append(mark);
@@ -87,8 +91,14 @@ export function initNotifications() {
   if (!bells.length) return;
 
   const close = () => {
+    const hadFocus = panel.contains(document.activeElement);
     panel.hidden = true;
     setExpanded(false);
+    if (hadFocus) restoreFocus();
+  };
+  const restoreFocus = () => {
+    const bell = bells.find((b) => b.offsetParent !== null) || bells[0];
+    bell?.focus();
   };
   const toggle = () => {
     const willOpen = panel.hidden;
@@ -115,14 +125,15 @@ export function initNotifications() {
   panel.querySelector('[data-notifications-reconcile]')?.addEventListener('click', async (event) => {
     const button = event.currentTarget;
     const status = panel.querySelector('[data-notifications-status]');
-    button.setAttribute('aria-disabled', 'true');
+    if (button.disabled) return;
+    button.disabled = true;
     try {
       await apiPost('/notifications/reconcile', {});
       await loadNotifications(panel);
     } catch (error) {
       if (status) status.textContent = `Could not reconcile notifications. ${error.message}`;
     } finally {
-      button.removeAttribute('aria-disabled');
+      button.disabled = false;
     }
   });
   document.addEventListener('click', (event) => {
