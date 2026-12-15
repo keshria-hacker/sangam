@@ -1000,7 +1000,9 @@ async def _fetch_github_entries(source: WatchedFolder, existing_shas: dict,  # n
             raise WatchedFolderError(
                 f"{entry.rel_path} exceeds the per-file sync cap; "
                 "previous mirror kept")
-        entry.text = body.decode("utf-8", errors="replace")
+        from .ingest_url import decode_body  # noqa: PLC0415
+
+        entry.text = decode_body(body)
         entry.size_bytes = len(body)
     tree_sha = str(tree.get("sha") or "")[:12]
     return entries, skipped, f"{branch}@{tree_sha}" if tree_sha else branch

@@ -376,9 +376,15 @@ def test_knowledge_preview_offers_table_csv_download():
     assert "entries" in js  # feed entries shown in the preview
 
 
-def test_deeply_nested_markup_is_honest_error():
+def test_deeply_nested_markup_is_flattened_not_refused():
+    # P24-EXTRACT-RAG: the parser flattens past a depth cap and
+    # keeps the text (with a stated warning) instead of refusing
+    # the whole page — Word/email HTML nests this deep around
+    # real content. The honest-error contract this pin used to
+    # assert is deliberately superseded.
     html = ("<html><body><article>" + "<div>" * 3000
             + "<p>" + " ".join(["word"] * 40) + "</p>"
             + "</div>" * 3000 + "</article></body></html>")
-    with pytest.raises(ExtractError):
-        extract_html(html, "https://example.com/deep")
+    result = extract_html(html, "https://example.com/deep")
+    assert result["word_count"] == 40
+    assert any("nested" in w for w in result["warnings"])

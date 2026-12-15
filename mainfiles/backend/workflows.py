@@ -1722,21 +1722,29 @@ async def _run_node(
         import httpx
 
         from .config import http_fetch_timeout
-        from .ingest_url import html_to_text, validate_url
+        from .ingest_url import (
+            charset_from_content_type,
+            decode_body,
+            html_to_text,
+            validate_url,
+        )
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
         validate_url(url)  # raises IngestUrlError (a ValueError) on rejection
         from .ingest_url import MAX_BODY_BYTES, BodyTooLarge, get_capped
 
         try:
-            status, _headers, body = await get_capped(
+            status, headers, body = await get_capped(
                 url, max_bytes=MAX_BODY_BYTES,
                 headers={"User-Agent": "Sangam/1.0 (+local-first)"})
         except BodyTooLarge:
             raise WorkflowError("http_fetch page exceeds 2 MB limit") from None
         if status != 200:
             raise WorkflowError(f"http_fetch returned HTTP {status}")
-        return html_to_text(body.decode("utf-8", errors="replace"))[:4000]
+        decoded = decode_body(
+            body, charset_from_content_type(
+                headers.get("content-type") or ""))
+        return html_to_text(decoded)[:4000]
     if ntype == "web_extract":
         # P17-EXTRACT: structured page read for later steps. The
         # extractor owns SSRF pinning, robots, caps and honest
