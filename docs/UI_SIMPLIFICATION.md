@@ -21,6 +21,8 @@
 > **Refresh (2026-12-14, Phase 23 P23-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **7,027 passed-equivalent / 112 skipped** (Phase 22 close; UI round 15 slide/Create keyboard journeys). The Oct-26 record below stays historical.
 >
 > **Refresh (2026-12-15, Phase 24 P24-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **7,101 passed-equivalent / 112 skipped** (Phase 23 close; UI round 16 dialog focus truth, compact composer, sidebar toggle, no duplicate title bar). The Oct-26 record below stays historical.
+>
+> **Refresh (2026-12-15, Phase 25 P25-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **7,182 passed-equivalent / 112 skipped** (Phase 24 close; UI round 17 validation marks and focuses the blamed field, Generate fires once). The Oct-26 record below stays historical.
 
 **Branch:** `integration/full-program` · **Base:** `85a8784` (post-all-in-one)
 **Scope:** frontend/UI ONLY. No new features, no new backend routes, no new
