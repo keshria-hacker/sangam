@@ -37,6 +37,40 @@ export function escapeHtml(str) {
 }
 
 /**
+ * Plain words for a tool name (owner law: plain language first,
+ * developer depth one click deeper). Approval prompts and the agent
+ * run log showed raw names like "create_automation" to beginners;
+ * the technical name stays available as a title/tooltip.
+ */
+const PLAIN_TOOL_NAMES = {
+  create_note: 'create a note',
+  update_note: 'update your note',
+  delete_note: 'delete your note',
+  create_automation: 'set up an automation draft',
+  set_automation_enabled: 'turn an automation on or off',
+  delete_automation: 'delete an automation',
+  create_artifact: 'create it for you',
+  update_artifact: 'update your saved work',
+  delete_artifact: 'delete your saved work',
+  publish_artifact: 'publish your page',
+  email_create_draft: 'draft an email (not sent)',
+  calendar_create_event: 'create a calendar event',
+  calendar_delete_event: 'delete a calendar event',
+  memory_save: 'save this to memory',
+  create_task: 'add a task',
+  create_goal: 'set a goal',
+  create_project: 'create a project',
+  delete_life_entry: 'delete a life entry',
+  add_life_entry: 'add a life entry',
+};
+
+export function plainToolName(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return 'do this';
+  return PLAIN_TOOL_NAMES[raw] || raw.replace(/[_-]+/g, ' ');
+}
+
+/**
  * Format bytes to human-readable string.
  */
 export function formatBytes(bytes) {

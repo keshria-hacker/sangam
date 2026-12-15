@@ -3955,11 +3955,17 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .insp-prov-meta{font-size:var(--text-xs); color:var(--text-tertiary);}
 
 /* ---------- Approval gate ---------- */
-.rl-approval{display:flex; align-items:center; gap:var(--space-5); background:var(--bg-elevated);
+/* REQ-LAWS: long argument text (nowrap .rl-args) pushed Approve/Deny
+   off the card — the button was clipped and unclickable in Chromium.
+   Wrap the card, let the text shrink/wrap, keep buttons whole. */
+.rl-approval{display:flex; align-items:center; gap:var(--space-5); flex-wrap:wrap; background:var(--bg-elevated);
   border:1px solid var(--warning); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6);}
-.rl-approval i{color:var(--warning);}
+.rl-approval i{color:var(--warning); flex:none;}
+.rl-approval-main{flex:1 1 220px; min-width:0; overflow-wrap:anywhere;}
+.rl-approval .rl-args{white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere;}
 .rl-approval code{background:var(--surface-raised); padding:var(--space-1) var(--space-3); border-radius:var(--radius-4); font-size:var(--text-meta);}
-.rl-approval-btns{margin-left:auto; display:flex; gap:var(--space-4);}
+.rl-approval-btns{margin-left:auto; display:flex; gap:var(--space-4); flex:none;}
+.rl-undo{margin-top:var(--space-3);}
 
 /* ---------- Knowledge view ---------- */
 .knowledge-view{padding:var(--space-9) var(--space-10); max-width:1200px; margin:0 auto;}
@@ -4899,6 +4905,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .approval-strip-list{display:flex; flex-direction:column; gap:var(--space-3); flex:1; min-width:0;}
 .approval-strip-item{display:flex; gap:var(--space-4); align-items:flex-start; justify-content:space-between; flex-wrap:wrap;}
 .approval-strip-main{display:flex; flex-direction:column; gap:var(--space-1); min-width:0;}
+/* REQ-LAWS: long argument previews must wrap, and the fixed sidebar
+   toggle (top:56px when closed) sat on top of the strip's first
+   words — reserve its lane while the sidebar is closed. */
+.approval-strip-main .settings-hint{overflow-wrap:anywhere; margin:0;}
+.app-shell.sidebar-closed .approval-strip{padding-left:56px;}
 .approval-strip-actions{display:flex; gap:var(--space-2); flex-wrap:wrap;}
 .approval-question{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-3); margin:var(--space-2) 0 0; display:flex; flex-direction:column; gap:var(--space-2);}
 .approval-option{display:flex; gap:var(--space-2); align-items:center;}

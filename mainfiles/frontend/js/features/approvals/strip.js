@@ -11,7 +11,7 @@
  * exposes quota — unknown renders nothing, never an invented number.
  */
 import { apiFetch } from '../../shared/http.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plainToolName } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { onLiveEvent } from '../../shared/live_events.js';
 
@@ -52,7 +52,7 @@ function itemHtml(item) {
   const isQuestion = Array.isArray(item.questions) && item.questions.length;
   const title = isQuestion
     ? 'A run has questions for you'
-    : `Approve ${escapeHtml(item.tool || 'tool call')}?`;
+    : `Allow Sangam to ${escapeHtml(plainToolName(item.tool))}?`;
   const context = [
     item.run_title ? escapeHtml(item.run_title) : '',
     item.args_preview ? escapeHtml(item.args_preview) : '',
