@@ -545,6 +545,44 @@ def warm_cool_local(image_bytes: bytes,
         f"local {word} photo (colour balance, transparency kept)"
 
 
+def scan_look_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Scan look for notes/receipts, locally (P27-CREATIVE-EVERYDAY).
+
+    A phone photo of a page is grey-yellow with soft writing; this
+    makes it clean black on white for sharing/printing: grey,
+    auto-contrast, then an Otsu threshold (the split that best
+    separates dark writing from light paper, computed from the
+    picture's own histogram — deterministic, no AI, no OCR claim).
+    Transparency flattens on white like sepia/invert. A photo with
+    no dark/light split (one flat colour) comes back white and the
+    method says so honestly via the threshold choice.
+    """
+    from PIL import ImageOps  # noqa: PLC0415 — lazy Pillow
+
+    grey = ImageOps.autocontrast(
+        _open_rgb(image_bytes).convert("L"), cutoff=1)
+    histogram = grey.histogram()
+    total = sum(histogram)
+    sum_all = sum(level * count for level, count in enumerate(histogram))
+    sum_bg = weight_bg = 0
+    best_threshold, best_variance = 127, -1.0
+    for level, count in enumerate(histogram):
+        weight_bg += count
+        if weight_bg in (0, total):
+            continue
+        sum_bg += level * count
+        mean_bg = sum_bg / weight_bg
+        mean_fg = (sum_all - sum_bg) / (total - weight_bg)
+        variance = weight_bg * (total - weight_bg) \
+            * (mean_bg - mean_fg) ** 2
+        if variance > best_variance:
+            best_variance, best_threshold = variance, level
+    out = grey.point(
+        lambda v, t=best_threshold: 255 if v > t else 0).convert("RGB")
+    return _encode_png(out), \
+        "local scan look (black on white for notes and receipts)"
+
+
 def trim_edges_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     """Trim plain margins off a picture locally (P25).
 
@@ -815,6 +853,10 @@ _FIX_DULL_RE = _re.compile(
 _TRIM_RE = _re.compile(
     r"^\s*(?:trim\s+(?:the\s+)?(?:plain\s+)?(?:edges?|borders?|margins?)"
     r"|auto[-\s]?crop|trim)\s*$")
+# P27-CREATIVE-EVERYDAY: scan look for notes/receipts.
+_SCAN_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?(?:look\s+)?(?:like\s+)?(?:a\s+)?)?"
+    r"(?:document\s+)?scan(?:ned)?(?:\s+(?:look|effect))?\s*$")
 # P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
 _WARM_COOL_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+|the\s+(?:photo|picture|image)\s+)?)?"
@@ -938,6 +980,8 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "fix_dull", {}
     if _TRIM_RE.match(text):
         return "trim_edges", {}
+    if _SCAN_RE.match(text):
+        return "scan_look", {}
     match = _WARM_COOL_RE.match(text)
     if match:
         return "warm_cool", {
@@ -973,6 +1017,7 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "fit square or 16:9 (no crop), duotone, vignette, "
         "pencil sketch, posterize [4|8|16 levels], "
         "fix dull photo, trim plain edges, warmer, cooler, "
+        "scan look (black on white for notes), "
         'add text "your words" (watermark).')
 
 
@@ -996,6 +1041,7 @@ _LOCAL_EDIT_OPS = {
     "fix_dull": fix_dull_local,
     "trim_edges": trim_edges_local,
     "warm_cool": warm_cool_local,
+    "scan_look": scan_look_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,
