@@ -159,6 +159,130 @@ def _mock_ocr_dependencies():
 _mock_ocr_dependencies()
 
 
+# --- P26-HARNESS: mock-provider env isolation -------------------------------
+# ~20 test files set SANGAM_MOCK_PROVIDER=1 at module level (the mock
+# needs TEST_MODE=1 + SANGAM_MOCK_PROVIDER=1). Collection imports every
+# file in a section before any test runs, so that one assignment leaked
+# into the whole process: files that never asked for the mock saw it
+# registered (the Phase 3 close-out "mock-provider registry leak"
+# family; the registry itself already reconciles live via
+# providers._reconcile_mock, but the env var stayed set). Isolation:
+# a module that declares the var at module level (source scan, cached
+# per path — collection import timing makes env-diff attribution
+# unreliable, as pytest imports a module inside Module.collect, after
+# pytest_pycollect_makemodule returns) gets it re-applied for its own
+# tests only; every other test runs at the pre-collection baseline.
+# The setup hook is authoritative per test, so a monkeypatch restore
+# of the leaked value cannot re-leak past the next test. An
+# operator-supplied baseline (var already set before collection) is
+# honoured as-is: no isolation is applied then.
+import re as _re
+
+_MOCK_PROVIDER_BASELINE = os.environ.get("SANGAM_MOCK_PROVIDER")
+_MOCK_PROVIDER_DECLARED: dict[str, bool] = {}
+_MOCK_PROVIDER_DECLARATION = _re.compile(
+    r"^os\.environ(?:\.setdefault\(|\[)[\"']SANGAM_MOCK_PROVIDER[\"']",
+    _re.MULTILINE)
+
+
+def _restore_mock_provider_baseline():
+    if _MOCK_PROVIDER_BASELINE is None:
+        os.environ.pop("SANGAM_MOCK_PROVIDER", None)
+    else:
+        os.environ["SANGAM_MOCK_PROVIDER"] = _MOCK_PROVIDER_BASELINE
+
+
+def _module_declares_mock_provider(path):
+    if path not in _MOCK_PROVIDER_DECLARED:
+        try:
+            source = Path(path).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            source = ""
+        _MOCK_PROVIDER_DECLARED[path] = bool(
+            _MOCK_PROVIDER_DECLARATION.search(source))
+    return _MOCK_PROVIDER_DECLARED[path]
+
+
+def pytest_collection_finish(session):
+    # Collection imports have leaked any module-level declaration
+    # into the process env; reset to baseline before the first test.
+    if _MOCK_PROVIDER_BASELINE != "1":
+        _restore_mock_provider_baseline()
+
+
+def pytest_runtest_setup(item):
+    if _MOCK_PROVIDER_BASELINE != "1":
+        path = str(Path(item.path).resolve()) if getattr(item, "path", None) else ""
+        if path and _module_declares_mock_provider(path):
+            os.environ["SANGAM_MOCK_PROVIDER"] = "1"
+        else:
+            _restore_mock_provider_baseline()
+    _arm_test_timeout(item)
+
+
+def pytest_runtest_teardown(item):
+    _disarm_test_timeout()
+    if _MOCK_PROVIDER_BASELINE != "1":
+        _restore_mock_provider_baseline()
+
+
+# --- P26-HARNESS: per-test timeout (s15 section-order hang bound) ------------
+# A section run that hangs used to eat the isolated runner's whole
+# timeout and die with a truncated dot log naming no test (the s15
+# fragility recorded at the Phase 25 close). Bound each test instead:
+# on expiry, dump every thread's stack (so the hang site is in the
+# log) and fail that one test by name. Default 300 s — above every
+# legitimate single test (the subprocess startup probes cap their
+# child at 120 s) — overridable via SANGAM_TEST_TIMEOUT_SECONDS,
+# 0 disables. SIGALRM is Unix/main-thread only; elsewhere (Windows
+# laptop runs) this is a no-op and the runner timeout still applies.
+import faulthandler as _faulthandler
+import signal as _signal
+import threading as _threading
+
+_test_timeout_state = {"previous_handler": None}
+
+
+def _test_timeout_seconds():
+    raw = os.environ.get("SANGAM_TEST_TIMEOUT_SECONDS", "").strip()
+    if not raw:
+        return 300
+    try:
+        value = int(raw)
+    except ValueError:
+        return 300
+    return value if value > 0 else None
+
+
+def _arm_test_timeout(item):
+    limit = _test_timeout_seconds()
+    if limit is None or not hasattr(_signal, "SIGALRM"):
+        return
+    if _threading.current_thread() is not _threading.main_thread():
+        return
+
+    def _on_timeout(signum, frame):
+        _faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+        raise TimeoutError(
+            f"P26-HARNESS per-test timeout: {item.nodeid} exceeded "
+            f"{limit}s (SANGAM_TEST_TIMEOUT_SECONDS overrides, 0 disables)")
+
+    _test_timeout_state["previous_handler"] = _signal.signal(
+        _signal.SIGALRM, _on_timeout)
+    _signal.setitimer(_signal.ITIMER_REAL, limit)
+
+
+def _disarm_test_timeout():
+    if not hasattr(_signal, "SIGALRM"):
+        return
+    if _threading.current_thread() is not _threading.main_thread():
+        return
+    _signal.setitimer(_signal.ITIMER_REAL, 0)
+    if _test_timeout_state["previous_handler"] is not None:
+        _signal.signal(_signal.SIGALRM, _test_timeout_state["previous_handler"])
+        _test_timeout_state["previous_handler"] = None
+
+
 @pytest.fixture
 def real_pil():
     """Use the installed Pillow for a media test and restore the OCR stubs afterward."""
