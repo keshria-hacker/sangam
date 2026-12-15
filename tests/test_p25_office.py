@@ -364,7 +364,9 @@ def test_export_notes_name_what_formats_cannot_carry():
          "max": {"type": "num", "value": "100"}}])
     xlsx_note = export_document(
         "Book", serialize_workbook(wb), "sheet", "xlsx").note
-    assert "negative" in xlsx_note
+    # P29-OFFICE: the negative colour rides Excel's x14
+    # extension now, so nothing is named as missing.
+    assert "negative" not in xlsx_note
     csv_note = export_document(
         "Book", serialize_workbook(_rich_wb()), "sheet", "csv").note
     assert "highlight rules" in csv_note

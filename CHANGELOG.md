@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 29 P29-OFFICE — colour-scale and data-bar custom bounds (2026-12-15)
+
+- Colour-scale stops (low/middle/high, 2- or 3-colour) and
+  data-bar shortest/longest bounds are authorable and editable
+  in the grid in plain words — lowest value, highest value, a
+  number, percent of the span, percentile, or a formula typed
+  with `=` — with plain refusals naming the end; imported
+  custom bounds edit without flattening, and a bound Sangam
+  cannot read stays uneditable. Sibling fidelity: a data bar's
+  negative colour, axis and solid-vs-fading fill now round-trip
+  XLSX as Excel's x14 extension (LibreOffice-verified both
+  ways; the old "not in this Excel file" note is gone), axis
+  and bar lengths are authorable and honoured when drawing
+  (middle-axis bars grow from the centre), and ODS names the
+  fading it cannot carry. Counts 729/4/0.
+
 ### Phase 28 COMPLETE — milestone verification (2026-12-15)
 
 - Seven batches merged (docs accuracy, office cross-sheet/expression/

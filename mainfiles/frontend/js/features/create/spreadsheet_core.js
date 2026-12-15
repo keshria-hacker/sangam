@@ -356,6 +356,8 @@ function cleanConditional(raw) {
       if (axisColour && axisColour !== '#000000') {
         rule.axis_colour = axisColour;
       }
+      // A fading (gradient) bar (P29-OFFICE); absent is solid.
+      if (item.gradient === true) rule.gradient = true;
     } else if (kind === 'icon_set') {
       const thresholds = Array.isArray(item.thresholds)
         ? item.thresholds.map((t) => cleanCfvo(t)) : [];
@@ -1734,12 +1736,33 @@ function conditionalMatch(sheet, values, rule, row, col, ev,
   return compareRule(rule.operator || 'equal', left, right[0], right[1]);
 }
 
+function boundWords(bound) {
+  switch (bound?.type) {
+    case 'min': return 'the lowest value';
+    case 'max': return 'the highest value';
+    case 'percent': return `${bound.value}% of the span`;
+    case 'percentile': return `the ${bound.value} percentile`;
+    case 'formula': return `=${bound.value}`;
+    default: return String(bound?.value || '');
+  }
+}
+
 /** A highlight rule in plain words, for the status line. */
 export function conditionalDescription(rule) {
   const where = ` on ${rule.range}`;
   switch (rule.kind) {
-    case 'colour_scale': return `a colour scale${where}`;
-    case 'data_bar': return `data bars${where}`;
+    case 'colour_scale': {
+      const stops = rule.stops || [];
+      return stops.length >= 2
+        ? `a colour scale from ${boundWords(stops[0])} to `
+          + `${boundWords(stops[stops.length - 1])}${where}`
+        : `a colour scale${where}`;
+    }
+    case 'data_bar':
+      return rule.min && rule.max
+        ? `data bars from ${boundWords(rule.min)} to `
+          + `${boundWords(rule.max)}${where}`
+        : `data bars${where}`;
     case 'icon_set': {
       const name = String(rule.icon_set || '').toLowerCase();
       const label = name.includes('traffic') ? 'traffic-light icons'
@@ -1885,21 +1908,35 @@ function gradedStyles(rule, values, ev, sheetIdx = 0) {
     const low = cfvoValue(rule.min, numbers, rule, ev, sheetIdx);
     const high = cfvoValue(rule.max, numbers, rule, ev, sheetIdx);
     if (low === null || high === null || high === low) return {};
+    // Axis (P29-OFFICE): 'middle' always grows bars either way
+    // from a middle line; 'automatic' only when the span
+    // crosses zero; no axis named grows from the left.
+    const middle = rule.axis_position === 'middle'
+      || (rule.axis_position === 'automatic' && low < 0 && high > 0);
     for (const [ref, number] of pairs) {
       let fraction;
-      if (low < 0 && high > 0) {
-        fraction = number >= 0 ? number / high
-          : number / Math.abs(low);
-        fraction = Math.max(-1, Math.min(1, fraction));
+      if (middle) {
+        fraction = number >= 0
+          ? (high > 0 ? Math.max(0, Math.min(1, number / high)) : 1)
+          : (low < 0
+            ? Math.max(-1, Math.min(0, number / Math.abs(low))) : -1);
       } else {
         fraction = Math.max(0, Math.min(1,
           (number - low) / (high - low)));
       }
       const bar = {
         fraction,
-        colour: fraction >= 0 ? rule.colour
-          : (rule.negative_colour || rule.colour),
+        colour: number < 0 && rule.negative_colour
+          ? rule.negative_colour : rule.colour,
       };
+      if (middle) {
+        bar.axis = 'middle';
+        if (rule.axis_colour) bar.axis_colour = rule.axis_colour;
+      }
+      if (rule.gradient) bar.gradient = true;
+      for (const key of ['min_length', 'max_length']) {
+        if (rule[key] !== undefined) bar[key] = rule[key];
+      }
       if (rule.show_value === false) bar.show_value = false;
       out[ref] = { bar };
     }
@@ -2081,6 +2118,44 @@ function authoredValue(text) {
     ? text : `"${text.replace(/"/g, '""')}"`;
 }
 
+/** One colour-scale stop / data-bar bound from the editor
+ * (P29-OFFICE): [bound, null] or [null, plain error]. */
+function authoredBound(kind, value, label) {
+  if (!CFVO_TYPES.includes(kind)) {
+    return [null, `Choose how the ${label} is measured: lowest `
+      + 'value, highest value, a number, percent of the span, '
+      + 'percentile or a formula.'];
+  }
+  if (kind === 'min' || kind === 'max') return [{ type: kind }, null];
+  const text = String(value ?? '').trim();
+  if (kind === 'formula') {
+    if (!text) {
+      return [null, `Type a formula for the ${label}, like =$D$2/2.`];
+    }
+    const [stored, error] = authoredFormula(text);
+    return error ? [null, error]
+      : [{ type: 'formula', value: stored }, null];
+  }
+  if (!text) return [null, `Type a value for the ${label}.`];
+  const number = aggNumber(text);
+  if (number === null) {
+    return [null, `The ${label} must be a number.`];
+  }
+  if ((kind === 'percent' || kind === 'percentile')
+    && (number < 0 || number > 100)) {
+    return [null, `A percent or percentile for the ${label} `
+      + 'runs from 0 to 100.'];
+  }
+  return [{ type: kind, value: numText(number) }, null];
+}
+
+function boundsIncreasing(bounds) {
+  return bounds.every((bound, i) => i === 0
+    || bound.type !== bounds[i - 1].type
+    || !['num', 'percent', 'percentile'].includes(bound.type)
+    || aggNumber(bounds[i - 1].value) < aggNumber(bound.value));
+}
+
 /** Build one highlight rule from the simple editor's fields:
  * {rule} or {error} in plain words, never a half-built rule.
  * Mirrors conditional_rule_from_spec in the backend. */
@@ -2228,12 +2303,29 @@ export function buildConditionalRule(spec) {
       return { error: 'Choose a colour for the low and high '
         + 'ends of the scale.' };
     }
-    rule.stops = [{ type: 'min', colour: low }];
+    // Each end's bound is authorable (P29-OFFICE); absent bound
+    // fields keep the old lowest / 50th percentile / highest.
+    const ends = [['low end', spec.lowType || 'min',
+      spec.lowValue, low]];
     if (mid) {
-      rule.stops.push({ type: 'percentile', value: '50',
-        colour: mid });
+      ends.push(['middle', spec.midType || 'percentile',
+        spec.midValue === undefined || spec.midValue === ''
+          ? '50' : spec.midValue, mid]);
     }
-    rule.stops.push({ type: 'max', colour: high });
+    ends.push(['high end', spec.highType || 'max',
+      spec.highValue, high]);
+    const stops = [];
+    for (const [label, boundKind, boundValue, colour] of ends) {
+      const [bound, error] = authoredBound(
+        boundKind, boundValue, label);
+      if (error) return { error };
+      stops.push({ ...bound, colour });
+    }
+    if (!boundsIncreasing(stops)) {
+      return { error: 'The scale bounds must be increasing, '
+        + 'low end first — check the values and try again.' };
+    }
+    rule.stops = stops;
     return { rule: cleanConditional([rule])[0] };
   } else if (kind === 'data_bar') {
     const colour = cleanColour(spec.barColour);
@@ -2241,8 +2333,57 @@ export function buildConditionalRule(spec) {
     rule.colour = colour;
     const negative = cleanColour(spec.negativeColour);
     if (negative) rule.negative_colour = negative;
-    rule.min = { type: 'min' };
-    rule.max = { type: 'max' };
+    const bounds = {};
+    for (const [key, label, typeKey, valueKey, fallback] of [
+      ['min', 'shortest bar', 'barMinType', 'barMinValue', 'min'],
+      ['max', 'longest bar', 'barMaxType', 'barMaxValue', 'max']]) {
+      const [bound, error] = authoredBound(
+        spec[typeKey] || fallback, spec[valueKey], label);
+      if (error) return { error };
+      bounds[key] = bound;
+    }
+    if (!boundsIncreasing([bounds.min, bounds.max])) {
+      return { error: 'The bar bounds must be increasing, '
+        + 'shortest bar first — check the values and try again.' };
+    }
+    rule.min = bounds.min;
+    rule.max = bounds.max;
+    if (['middle', 'automatic'].includes(spec.axisPosition)) {
+      rule.axis_position = spec.axisPosition;
+    } else if (spec.axisPosition
+      && spec.axisPosition !== 'none') {
+      return { error: 'Choose where the bars start: from the '
+        + 'left, from a middle line, or automatically.' };
+    }
+    if (spec.axisColour) {
+      const axisColour = cleanColour(spec.axisColour);
+      if (!axisColour) {
+        return { error: 'Choose a colour for the middle line.' };
+      }
+      if (axisColour !== '#000000') rule.axis_colour = axisColour;
+    }
+    if (spec.gradient === true) rule.gradient = true;
+    const lengths = {};
+    for (const [key, specKey] of [['min_length', 'minLength'],
+      ['max_length', 'maxLength']]) {
+      let raw = spec[specKey];
+      if (raw === undefined || raw === null || raw === '') continue;
+      if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) {
+        raw = Number(raw.trim());
+      }
+      if (!Number.isInteger(raw) || raw < 0 || raw > 100) {
+        return { error: 'Bar lengths run from 0 to 100 percent '
+          + 'of the cell.' };
+      }
+      lengths[key] = raw;
+    }
+    if (lengths.min_length !== undefined
+      && lengths.max_length !== undefined
+      && lengths.min_length > lengths.max_length) {
+      return { error: 'The shortest bar cannot be longer than '
+        + 'the longest bar.' };
+    }
+    Object.assign(rule, lengths);
     if (spec.showValue === false) rule.show_value = false;
     return { rule: cleanConditional([rule])[0] };
   }
@@ -2262,10 +2403,10 @@ export function buildConditionalRule(spec) {
 }
 
 /** The simple editor's fields for a stored rule, or null when the
- * rule is too detailed to edit without losing something (icon
- * thresholds that are formulas, a colour scale with custom
- * stops, data bars with custom bounds, an average with standard
- * deviations). */
+ * rule is too detailed to edit without losing something (mixed
+ * icon thresholds, a bound formula Sangam cannot read, an
+ * average with standard deviations). Colour-scale stops and
+ * data-bar bounds edit since P29-OFFICE. */
 export function conditionalRuleSpec(rule) {
   if (!rule || !AUTHORABLE_CONDITIONAL_KINDS.includes(rule.kind)) {
     return null;
@@ -2330,24 +2471,49 @@ export function conditionalRuleSpec(rule) {
     spec.above = rule.above !== false;
     spec.equal = rule.equal === true;
   } else if (rule.kind === 'colour_scale') {
+    // Custom bounds edit in the form since P29-OFFICE; a bound
+    // whose formula Sangam cannot read, or a strict-greater
+    // bound, stays uneditable rather than flattened.
     const stops = rule.stops || [];
-    const simple = (stops.length === 2 || stops.length === 3)
-      && stops[0].type === 'min'
-      && stops[stops.length - 1].type === 'max'
-      && (stops.length === 2 || (stops[1].type === 'percentile'
-        && String(stops[1].value) === '50'));
-    if (!simple) return null;
+    const editable = (bound) => bound && bound.gte !== false
+      && (['min', 'max'].includes(bound.type)
+        || (bound.type === 'formula'
+          ? !authoredFormula(`=${bound.value}`)[1]
+          : aggNumber(bound.value) !== null));
+    if (![2, 3].includes(stops.length)
+      || !stops.every(editable)) return null;
+    const shown = (bound) => (bound.type === 'formula'
+      ? `=${bound.value}` : String(bound.value ?? ''));
     spec.lowColour = stops[0].colour;
+    spec.lowType = stops[0].type;
+    spec.lowValue = shown(stops[0]);
     spec.useMid = stops.length === 3;
     spec.midColour = stops.length === 3 ? stops[1].colour : '#ffeb84';
+    spec.midType = stops.length === 3 ? stops[1].type : 'percentile';
+    spec.midValue = stops.length === 3 ? shown(stops[1]) : '50';
     spec.highColour = stops[stops.length - 1].colour;
+    spec.highType = stops[stops.length - 1].type;
+    spec.highValue = shown(stops[stops.length - 1]);
   } else if (rule.kind === 'data_bar') {
-    if (rule.min?.type !== 'min' || rule.max?.type !== 'max'
-      || rule.min_length !== undefined
-      || rule.max_length !== undefined || rule.axis_position
-      || rule.axis_colour) return null;
+    const editable = (bound) => bound && bound.gte !== false
+      && (['min', 'max'].includes(bound.type)
+        || (bound.type === 'formula'
+          ? !authoredFormula(`=${bound.value}`)[1]
+          : aggNumber(bound.value) !== null));
+    if (!editable(rule.min) || !editable(rule.max)) return null;
+    const shown = (bound) => (bound.type === 'formula'
+      ? `=${bound.value}` : String(bound.value ?? ''));
     spec.barColour = rule.colour;
     spec.negativeColour = rule.negative_colour || '';
+    spec.barMinType = rule.min.type;
+    spec.barMinValue = shown(rule.min);
+    spec.barMaxType = rule.max.type;
+    spec.barMaxValue = shown(rule.max);
+    spec.axisPosition = rule.axis_position || '';
+    spec.axisColour = rule.axis_colour || '';
+    spec.gradient = rule.gradient === true;
+    spec.minLength = rule.min_length ?? '';
+    spec.maxLength = rule.max_length ?? '';
     spec.showValue = rule.show_value !== false;
   }
   return spec;
