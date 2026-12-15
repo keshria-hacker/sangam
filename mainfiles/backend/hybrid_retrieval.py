@@ -63,11 +63,18 @@ _STOPWORDS = frozenset({
 # tokenised to "caf" and Devanagari/CJK text to nothing at all.
 # Continuation marks (vowel signs, accents, ZWJ) belong to the token:
 # a bare [^\W_] split Devanagari words at every vowel sign.
+# P25-EXTRACT-RAG: Lao/Khmer/Myanmar/Tibetan marks join the list —
+# without them those words fragmented at every vowel/tone sign and
+# the signs themselves (Khmer subscript consonants included) were
+# dropped, so distinct words collided into the same fragments.
 _TOKEN_RE = re.compile(
     r"[^\W_](?:[^\W_]|\u200c|\u200d|[\u0300-\u036f\u0591-\u05c7"
     r"\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0d7f"
-    r"\u0e31-\u0e3a\u0e47-\u0e4e\u1ab0-\u1aff\u1dc0-\u1dff"
-    r"\u20d0-\u20ff\ufe20-\ufe2f])*",
+    r"\u0e31-\u0e3a\u0e47-\u0e4e\u0eb1\u0eb4-\u0eb9\u0ebb-\u0ebc"
+    r"\u0ec8-\u0ecd\u0f18-\u0f19\u0f35\u0f37\u0f39\u0f71-\u0f84"
+    r"\u0f86-\u0f87\u102b-\u103e\u105e-\u1060\u1071-\u1074\u1082"
+    r"\u1085-\u1086\u108d\u109d\u17b4-\u17d3\u17dd\u1ab0-\u1aff"
+    r"\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*",
     re.UNICODE)
 
 BM25_K1 = 1.5
@@ -293,42 +300,174 @@ _CJK_RE = re.compile(
     "[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
     "\uac00-\ud7af]")
 
+# P25-EXTRACT-RAG: the other spaceless scripts — Thai, Lao, Khmer,
+# Myanmar, Yi. Thai tokenised as one long run (BM25 0 for any word
+# query, the recorded P24 leftover). No dictionary segmenter is
+# bundled (and none is faked): runs emit grapheme-cluster n-grams —
+# trigrams, then bigrams, then unigrams, most distinctive first for
+# the $contains prefilter budget. Measured on a Thai fixture, a
+# phrase query outranked a document holding the same words scattered
+# by 1.23x with trigrams vs 1.09x with bigrams alone; unigrams keep
+# one-syllable queries (น้ำ) findable inside a long run. Clusters
+# (base + combining marks, preposed vowels pulled in, Khmer coeng /
+# Myanmar virama pulling their subscript consonant in) keep every
+# n-gram a true substring of the run, so a word query's n-grams are
+# a subset of any document run containing that word. This is search
+# correctness for text already stored, not UI language expansion.
+_SPACELESS_RE = re.compile(
+    "[\u0e01-\u0e4e\u0e81-\u0ecf\u1000-\u103f\u1050-\u109f"
+    "\u1780-\u17d3\u17dd\ua000-\ua48f]")
+_PREPOSED_VOWELS = frozenset(
+    "\u0e40\u0e41\u0e42\u0e43\u0e44"          # Thai เ แ โ ใ ไ
+    "\u0ec0\u0ec1\u0ec2\u0ec3\u0ec4"          # Lao ເ ແ ໂ ໃ ໄ
+    "\u17c1\u17c2\u17c3"                      # Khmer េ ែ ៃ
+    "\u1031")                                 # Myanmar ေ
+_SUBSCRIPT_JOINERS = frozenset({"\u17d2", "\u1039"})  # coeng, virama
+
+
+def _clusters(run: str) -> list[str]:
+    """Grapheme-ish clusters of a spaceless run (see above)."""
+    clusters: list[str] = []
+    i, n = 0, len(run)
+    while i < n:
+        start = i
+        i += 1
+        if run[start] in _PREPOSED_VOWELS and i < n:
+            i += 1
+        while i < n:
+            ch = run[i]
+            if ch == "\u200d" and i + 1 < n:  # ZWJ joins the next base
+                i += 2
+                continue
+            if not (unicodedata.combining(ch)
+                    or unicodedata.category(ch) in ("Mn", "Mc", "Me")):
+                break
+            i += 1
+            if ch in _SUBSCRIPT_JOINERS and i < n:
+                i += 1  # subscript consonant belongs to this cluster
+        clusters.append(run[start:i])
+    return clusters
+
+
+def _char_class(ch: str) -> str:
+    if _CJK_RE.match(ch):
+        return "cjk"
+    if _SPACELESS_RE.match(ch):
+        return "spaceless"
+    return "other"
+
 
 def _expand_token(token: str) -> list[str]:
-    if not _CJK_RE.search(token):
+    if not (_CJK_RE.search(token) or _SPACELESS_RE.search(token)):
         return [token]
     out: list[str] = []
     run: list[str] = []
+    run_class = ""
 
     def flush() -> None:
         if not run:
             return
-        if all(_CJK_RE.match(ch) for ch in run):
-            out.extend("".join(run[i:i + 2])
-                       for i in range(len(run) - 1))
-            out.extend(run)
+        text = "".join(run)
+        if run_class == "cjk":
+            out.extend(text[i:i + 2] for i in range(len(text) - 1))
+            out.extend(text)
+        elif run_class == "spaceless":
+            clusters = _clusters(text)
+            if len(clusters) == 1:
+                out.append(clusters[0])
+            else:
+                for size in (3, 2, 1):
+                    out.extend("".join(clusters[i:i + size])
+                               for i in range(len(clusters) - size + 1))
         else:
-            out.append("".join(run))
+            out.append(text)
         run.clear()
 
     for ch in token:
-        if run and bool(_CJK_RE.match(ch)) != bool(_CJK_RE.match(run[0])):
+        # A combining mark (or joiner) stays with the run it marks,
+        # whatever script range it sits in.
+        if run and (unicodedata.combining(ch)
+                    or unicodedata.category(ch) in ("Mn", "Mc", "Me")
+                    or ch in ("\u200c", "\u200d")):
+            run.append(ch)
+            continue
+        cls = _char_class(ch)
+        if run and cls != run_class:
             flush()
+        run_class = cls
         run.append(ch)
     flush()
     return out
 
 
-def tokenize(text: str) -> list[str]:
-    """Case-folded Unicode word tokens, stopwords removed."""
+def content_terms(text: str) -> list[str]:
+    """Folded content terms WITHOUT n-gram expansion.
+
+    For query rewriting: joining expanded tokens turned a Thai/CJK
+    query into n-gram soup whose embedding and re-tokenisation were
+    both worse than the phrase the user typed. Spaced-script terms
+    are exactly what ``tokenize`` returned before expansion existed.
+    """
     if not text:
         return []
-    tokens: list[str] = []
+    terms = []
     for raw in _TOKEN_RE.findall(text):
         folded = _fold_token(raw)
-        if folded:
-            tokens.extend(_expand_token(folded))
+        if folded and folded not in _STOPWORDS:
+            terms.append(folded)
+    return terms
+
+
+def tokenize(text: str) -> list[str]:
+    """Case-folded Unicode word tokens, stopwords removed.
+
+    Spaceless-script runs (CJK, Thai, Lao, Khmer, Myanmar, Yi)
+    expand to character/cluster n-grams so substring word search
+    works without a dictionary segmenter."""
+    tokens: list[str] = []
+    for term in content_terms(text):
+        tokens.extend(_expand_token(term))
     return [t for t in tokens if t and t not in _STOPWORDS]
+
+
+def count_words(text: str) -> int:
+    """Word count that does not call a Thai/CJK article one word.
+
+    Whitespace tokens of spaced scripts count 1 each, exactly as
+    ``len(text.split())`` always did. A spaceless/CJK run counts
+    roughly one word per two clusters/characters (a Thai or CJK
+    word averages about two syllables/characters), and Tibetan
+    counts its tsheg-separated syllables the same way. This is an
+    estimate for reading time and extraction thresholds — stated
+    as such, never a claim of dictionary segmentation.
+    """
+    total = 0
+    for token in (text or "").split():
+        units = 0
+        other = False
+        run: list[str] = []
+        for ch in token:
+            cls = _char_class(ch)
+            if cls == "spaceless":
+                run.append(ch)
+                continue
+            if run:
+                units += len(_clusters("".join(run)))
+                run = []
+            if cls == "cjk":
+                units += 1
+            elif "\u0f00" <= ch <= "\u0fff":  # Tibetan: tsheg syllables
+                if ch == "\u0f0b":
+                    units += 1
+            elif ch.isalnum():
+                other = True
+        if run:
+            units += len(_clusters("".join(run)))
+        if units:
+            total += max(1, (units + 1) // 2) + (1 if other else 0)
+        else:
+            total += 1
+    return total
 
 
 # Abbreviations whose period does not end a sentence (P21-EXTRACT).

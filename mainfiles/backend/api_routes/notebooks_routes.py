@@ -747,7 +747,14 @@ async def _structural_entries(
     """
     summary: dict = {"enabled": True, "seeds": [], "added": 0,
                      "trimmed": False}
-    terms = tokenize(q)
+    # P25-EXTRACT-RAG: maximal terms only. Spaceless expansion emits
+    # trigrams/bigrams/unigrams of the same run; seeding on a lone
+    # unigram syllable would seed nearly every note. A term that is
+    # a substring of another query term adds no seed the longer
+    # term does not already imply more precisely.
+    all_terms = list(dict.fromkeys(tokenize(q)))
+    terms = [t for t in all_terms
+             if not any(t != other and t in other for other in all_terms)]
     if not terms:
         return [], summary
     notes = (await db.execute(

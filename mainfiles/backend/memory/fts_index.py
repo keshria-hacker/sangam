@@ -21,7 +21,6 @@ only, so user text can never inject FTS5 syntax.
 from __future__ import annotations
 
 import hashlib
-import re
 import sqlite3
 
 # ---------------------------------------------------------------------------
@@ -45,8 +44,23 @@ def pool_fingerprint(docs: list[tuple[str, str]]) -> str:
     return digest.hexdigest()
 
 
+def _tokens(text: str) -> list[str]:
+    from ..hybrid_retrieval import tokenize  # noqa: PLC0415, TID252 — lazy, cycle-free
+
+    return tokenize(text or "")
+
+
 def build_fts(docs: list[tuple[str, str]]) -> sqlite3.Connection:
-    """Build a fresh in-memory FTS5 index over (id, text) pairs."""
+    """Build a fresh in-memory FTS5 index over (id, text) pairs.
+
+    P25-EXTRACT-RAG: the indexed content is the shared tokenizer's
+    output, space-joined — accent-folded terms and spaceless-script
+    cluster n-grams as individual FTS tokens. Indexing the raw text
+    left unicode61 holding one giant Thai token that no word query
+    could prefix-match, and accented terms unmatched by folded
+    queries. The pool text itself is never altered; only this
+    throwaway index sees the segmented form.
+    """
     conn = sqlite3.connect(":memory:")
     conn.execute(
         "CREATE VIRTUAL TABLE memory_fts USING fts5("
@@ -54,7 +68,7 @@ def build_fts(docs: list[tuple[str, str]]) -> sqlite3.Connection:
     )
     conn.executemany(
         "INSERT INTO memory_fts (id, content) VALUES (?, ?)",
-        [(doc_id, text or "") for doc_id, text in docs],
+        [(doc_id, " ".join(_tokens(text or ""))) for doc_id, text in docs],
     )
     conn.commit()
     return conn
@@ -63,13 +77,17 @@ def build_fts(docs: list[tuple[str, str]]) -> sqlite3.Connection:
 def _fts_query_terms(query: str) -> list[str]:
     """Tokenise a query into safe FTS5 prefix terms.
 
-    Only [a-z0-9] runs survive, so quotes, parens, colons and every
-    other FTS5 operator character are stripped before the query is
-    built — user text can never inject FTS5 syntax. Terms shorter
-    than 2 characters carry no signal and are dropped.
+    P25-EXTRACT-RAG: the shared hybrid tokenizer, not [a-z0-9] runs
+    — the ASCII-only version dropped every Thai/CJK/accented/
+    Devanagari term, so this whole ladder served nothing for that
+    text. Tokenizer output contains no quotes or FTS5 operator
+    characters, so user text still can never inject FTS5 syntax
+    (quotes are escaped again when the expression is built).
+    One-character ASCII terms carry no signal and are dropped;
+    one-character spaceless/CJK terms are whole syllables and stay.
     """
-    words = re.findall(r"[a-z0-9]+", (query or "").lower())
-    return [w for w in words if len(w) >= 2]
+    terms = dict.fromkeys(_tokens(query or ""))
+    return [t for t in terms if len(t) >= 2 or not t.isascii()]
 
 
 def _fts_match_expression(query: str) -> str | None:
@@ -77,7 +95,8 @@ def _fts_match_expression(query: str) -> str | None:
     terms = _fts_query_terms(query)
     if not terms:
         return None
-    return " OR ".join(f'"{term}"*' for term in terms)
+    return " OR ".join(
+        '"' + term.replace('"', '""') + '"*' for term in terms)
 
 
 def fts_search(conn: sqlite3.Connection, query: str, limit: int = 10) -> list[str]:
@@ -113,7 +132,12 @@ def substring_coverage(query: str, text: str) -> float:
     if not terms:
         return 0.0
     lowered = (text or "").lower()
-    hits = sum(1 for term in terms if term in lowered)
+    # P25-EXTRACT-RAG: a folded term ("cafe") is not a substring of
+    # the accented text ("café"), and a spaceless n-gram is — count
+    # either signal, so both scripts keep their coverage.
+    present = set(_tokens(text or ""))
+    hits = sum(1 for term in terms
+               if term in lowered or term in present)
     return hits / len(terms)
 
 

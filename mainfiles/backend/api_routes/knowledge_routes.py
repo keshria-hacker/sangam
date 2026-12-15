@@ -156,10 +156,11 @@ def rewrite_query(query: str) -> str:
     """Deterministic query rewrite for the corrective retry:
     stopword-stripped content terms (the hybrid tokenizer's own
     stopword set). Falls back to the original query when nothing
-    survives stripping."""
-    from ..hybrid_retrieval import tokenize
+    survives stripping. P25-EXTRACT-RAG: unexpanded terms — joining
+    spaceless n-grams made the retry query soup."""
+    from ..hybrid_retrieval import content_terms
 
-    terms = tokenize(query)
+    terms = content_terms(query)
     return " ".join(terms) if terms else query
 
 

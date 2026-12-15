@@ -1016,7 +1016,7 @@ def retrieve_corrective_chunks(
     the explicit chunks are returned and ambient chunks (sources the
     system chose) stay withheld behind the refusal. With no explicit
     ids the behaviour is exactly the pre-P4-G5 ambient gate."""
-    from .hybrid_retrieval import tokenize
+    from .hybrid_retrieval import content_terms
 
     explicit = {str(fid) for fid in (explicit_file_ids or []) if fid}
 
@@ -1024,7 +1024,8 @@ def retrieve_corrective_chunks(
         return str(chunk.get("file_id") or "") in explicit
 
     def rewrite_query(q: str) -> str:
-        terms = tokenize(q)
+        # P25-EXTRACT-RAG: unexpanded terms, not n-gram soup.
+        terms = content_terms(q)
         return " ".join(terms) if terms else q
 
     def settle(chunks: list[dict[str, Any]], grade: str, top: float,
