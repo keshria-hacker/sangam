@@ -107,7 +107,7 @@ def task_out(row: DurableTask) -> dict:
     caller's own task input, never another account's)."""
     try:
         payload = json.loads(row.payload_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         payload = {}
     return {
         "id": row.id,
@@ -377,7 +377,7 @@ async def save_document_progress(db: Any, *, task_id: str, user_id: str,  # noqa
         return False
     try:
         payload = json.loads(row.payload_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         payload = {}
     if not isinstance(payload, dict):
         payload = {}
@@ -414,7 +414,7 @@ async def load_document_progress(db: Any, *, task_id: str,
         return None
     try:
         payload = json.loads(row.payload_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return {}
     if not isinstance(payload, dict):
         return {}

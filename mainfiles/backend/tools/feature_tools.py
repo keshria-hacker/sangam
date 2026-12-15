@@ -1382,7 +1382,7 @@ async def set_automation_enabled_handler(
         if auto.enabled:
             try:
                 config = json.loads(auto.config_json or "{}")
-            except ValueError:
+            except (ValueError, RecursionError):
                 config = {}
             auto.next_run = compute_next_run(
                 auto.trigger, auto.expires_at,

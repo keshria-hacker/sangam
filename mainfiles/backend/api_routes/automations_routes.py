@@ -71,13 +71,13 @@ def _validate(payload: AutomationIn) -> datetime | None:
 def _serialize(a: Automation) -> dict:
     try:
         config = json.loads(a.config_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         config = {}
     if not isinstance(config, dict):
         config = {}
     try:
         check_state = json.loads(a.check_state_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         check_state = {}
     if not isinstance(check_state, dict):
         check_state = {}

@@ -582,7 +582,7 @@ async def chat_stream(  # noqa: PLR0912
                 stored_generation = json.loads(response.generation_json or "{}")
                 if isinstance(stored_generation, dict):
                     saved_settings = stored_generation
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 pass
             if saved_settings.get("audio_input") is True:
                 raise HTTPException(422, "Attach the original WAV to a new message to use it again.")

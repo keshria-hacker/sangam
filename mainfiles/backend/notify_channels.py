@@ -130,14 +130,14 @@ class NotifyChannel(Base):
     def config(self) -> dict:
         try:
             value = json.loads(self.config_json or "{}")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             return {}
         return value if isinstance(value, dict) else {}
 
     def events_out(self) -> dict[str, bool]:
         try:
             stored = json.loads(self.events_json or "{}")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             stored = {}
         if not isinstance(stored, dict):
             stored = {}

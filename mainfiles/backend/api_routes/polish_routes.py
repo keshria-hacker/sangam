@@ -52,6 +52,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 from .common import public_router, router
 
 
@@ -317,7 +318,7 @@ async def group_turn(group_id: str, payload: GroupTurnIn,
     if not payload.content.strip():
         raise HTTPException(status_code=422, detail="content is required")
     if payload.only:
-        known = {p["id"] for p in json.loads(group.participants_json or "[]")}
+        known = {p["id"] for p in loads_or(group.participants_json, [])}
         unknown = [s for s in payload.only if s not in known]
         if unknown:
             raise HTTPException(status_code=422,
@@ -439,7 +440,7 @@ async def patch_podcast(episode_id: str, payload: PodcastPatchIn,
             ep.script_json = json.dumps(validate_script(payload.script, speakers))
             ep.script_source = "manual"
             ep.status = "scripted"
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.title is not None:
         ep.title = payload.title.strip()[:200] or ep.title
@@ -511,11 +512,11 @@ async def render_podcast(episode_id: str, payload: PodcastRenderIn | None = None
     from backend.voice import VoiceError  # noqa: PLC0415 — lazy: engines load on first use
 
     ep = await _own_episode(db, user.id, episode_id)
-    script = json.loads(ep.script_json or "[]")
+    script = loads_or(ep.script_json, [])
     if not script:
         raise HTTPException(status_code=422,
                             detail="Generate or write a script before rendering.")
-    speakers = json.loads(ep.speakers_json or "[]")
+    speakers = loads_or(ep.speakers_json, [])
     payload = payload or PodcastRenderIn()
     if payload.music_bed not in ("none", "calm", "bright"):
         raise HTTPException(status_code=422,
@@ -557,10 +558,10 @@ async def render_podcast_line(episode_id: str, index: int,
     from backend.voice import VoiceError  # noqa: PLC0415 — lazy: engines load on first use
 
     ep = await _own_episode(db, user.id, episode_id)
-    script = json.loads(ep.script_json or "[]")
+    script = loads_or(ep.script_json, [])
     if not 0 <= index < len(script):
         raise HTTPException(status_code=404, detail="Script line not found")
-    speakers = json.loads(ep.speakers_json or "[]")
+    speakers = loads_or(ep.speakers_json, [])
     try:
         audio, mime = await asyncio.to_thread(_render_lines, script, speakers, index)
     except VoiceError as exc:

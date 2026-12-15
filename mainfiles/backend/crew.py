@@ -149,7 +149,7 @@ class CrewRun(Base):
     def workers(self) -> list[dict]:
         try:
             parsed = json.loads(self.workers_json or "[]")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             return []
         return parsed if isinstance(parsed, list) else []
 
@@ -971,7 +971,7 @@ async def _append_coordinator_steps(coordinator_run_id: str, user_id: str,
                 return
             try:
                 steps = json.loads(row.steps_json or "[]")
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 steps = []
             if not isinstance(steps, list):
                 steps = []

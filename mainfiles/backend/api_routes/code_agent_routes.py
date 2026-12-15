@@ -455,7 +455,7 @@ async def code_agent_plan_decide(payload: PlanDecideIn,
         raise HTTPException(status_code=404, detail="Plan not found")
     try:
         recorded = json.loads(run.steps_json or "[]")
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         recorded = []
     if not isinstance(recorded, list):
         recorded = []

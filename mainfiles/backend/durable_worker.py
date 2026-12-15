@@ -180,7 +180,7 @@ async def execute_task(db: Any, *, task_id: str, user_id: str,  # noqa: PLR0912,
 
     try:
         payload = json.loads(row.payload_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         payload = {}
     try:
         task_text, model, tool_names, max_iterations = _agent_task_params(

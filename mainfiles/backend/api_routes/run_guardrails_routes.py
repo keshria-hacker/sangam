@@ -44,6 +44,7 @@ from ..run_guardrails import (
 )
 from ..token_hash import hash_token
 from .common import public_router, router
+from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 
 
 # ---------------------------------------------------------------- budgets
@@ -177,7 +178,7 @@ def _trigger_out(row: RunTrigger) -> dict:
     return {
         "id": row.id, "name": row.name, "kind": row.kind,
         "target_kind": row.target_kind, "target_id": row.target_id,
-        "config": json.loads(row.config_json or "{}"),
+        "config": loads_or(row.config_json, {}),
         "cron_expr": row.cron_expr, "enabled": row.enabled,
         "concurrency_policy": row.concurrency_policy,
         "catchup_policy": row.catchup_policy,
@@ -407,7 +408,7 @@ def _gate_plan_direction(row, run, payload: DecideIn,
                    "edit, not both — one direction would be lost.")
     try:
         summary = json.loads(row.args_json or "{}")
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         summary = {}
     plan_steps = summary.get("plan_steps") \
         if isinstance(summary, dict) else None

@@ -681,7 +681,7 @@ class TeamPipelineRun(Base):
 def verdict_to_dict(row: TeamVerdict) -> dict[str, Any]:
     try:
         findings = json.loads(row.findings_json or "[]")
-    except ValueError:
+    except (ValueError, RecursionError):
         findings = []
     return {
         "id": row.id,
@@ -697,11 +697,11 @@ def verdict_to_dict(row: TeamVerdict) -> dict[str, Any]:
 def goal_artifact_to_dict(row: TeamGoalArtifact) -> dict[str, Any]:
     try:
         checkpoints = json.loads(row.checkpoints_json or "[]")
-    except ValueError:
+    except (ValueError, RecursionError):
         checkpoints = []
     try:
         evidence = json.loads(row.evidence_json or "[]")
-    except ValueError:
+    except (ValueError, RecursionError):
         evidence = []
     return {
         "id": row.id,
@@ -869,7 +869,7 @@ class _PipelineRun:
             return
         try:
             checkpoints = json.loads(self.artifact.checkpoints_json or "[]")
-        except ValueError:
+        except (ValueError, RecursionError):
             checkpoints = []
         for checkpoint in checkpoints:
             if checkpoint.get("label") == f"{stage} stage":

@@ -40,6 +40,8 @@ import socket
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
 
+from .jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
+
 MAX_SPEC_BYTES = 2_000_000
 MAX_OPERATIONS = 200
 MAX_RESPONSE_BYTES = 1_000_000
@@ -468,7 +470,7 @@ def sync_server_tools(server: Any) -> list[str]:
         return []
     try:
         operations = json.loads(server.operations_json or "[]")
-    except ValueError:
+    except (ValueError, RecursionError):
         operations = []
     names: list[str] = []
     for operation in operations:
@@ -488,7 +490,7 @@ def sync_server_tools(server: Any) -> list[str]:
                 row = await db.get(OpenAPIToolServer, _server_id)
             if row is None or row.user_id != owner_id or not row.enabled:
                 return {"error": "Tool server is disabled or not yours."}
-            ops = json.loads(row.operations_json or "[]")
+            ops = loads_or(row.operations_json, [])
             op = next((o for o in ops if o["operation_id"] == _op_id), None)
             if op is None or not op.get("enabled", True):
                 return {"error": "Operation is disabled."}

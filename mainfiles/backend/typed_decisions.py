@@ -308,19 +308,19 @@ def decision_to_dict(record: DecisionRecord | dict) -> dict:
         return dict(record)
     try:
         allowed = json.loads(record.allowed_answers_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         allowed = []
     try:
         probabilities = json.loads(record.probabilities_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         probabilities = {}
     try:
         evidence = json.loads(record.evidence_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         evidence = {}
     try:
         score_range = json.loads(record.score_range_json or "null")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         score_range = None
     return {
         "id": record.id,

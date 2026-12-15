@@ -177,7 +177,7 @@ def resolve_media_json(
 def read_media_items(media_json: str | None) -> list[dict]:
     try:
         attachments = json.loads(media_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return []
     return [item for item in attachments if isinstance(item, dict)] if isinstance(attachments, list) else []
 

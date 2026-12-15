@@ -201,11 +201,11 @@ class RagRecallIn(BaseModel):
 def _finding_dict(row: HuntCampaignFinding) -> dict:
     try:
         gate_evidence = json.loads(row.gate_evidence_json or "{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         gate_evidence = {}
     try:
         gate_failed = json.loads(row.gate_failed_json or "[]")
-    except ValueError:
+    except (ValueError, RecursionError):
         gate_failed = []
     return {
         "id": row.id,
@@ -240,7 +240,7 @@ def _brain_dict(row: HuntBrainEndpoint) -> dict:
 def _chain_dict(row: HuntChain) -> dict:
     try:
         links = json.loads(row.link_ids_json or "[]")
-    except ValueError:
+    except (ValueError, RecursionError):
         links = []
     return {
         "id": row.id,
@@ -274,7 +274,7 @@ async def _get_campaign(db: AsyncSession, campaign_id: str,
 def _scope_of(campaign: HuntCampaign) -> dict:
     try:
         return json.loads(campaign.scope_json or "{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
 
 
@@ -1012,7 +1012,7 @@ async def check_campaign_render(campaign_id: str, payload: RenderCheckIn,
             detail="no canonical report yet — render one first")
     try:
         report = json.loads(campaign.report_json)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise HTTPException(
             status_code=422,
             detail="stored canonical report is unreadable") from None
@@ -1078,7 +1078,7 @@ async def execute_dry_run_plan(campaign_id: str, plan_id: str,
                             detail="plan already executed; a plan runs once")
     try:
         operations = json.loads(plan.operations_json or "[]")
-    except ValueError:
+    except (ValueError, RecursionError):
         raise HTTPException(status_code=422,
                             detail="stored plan is unreadable") from None
     executed: list[str] = []

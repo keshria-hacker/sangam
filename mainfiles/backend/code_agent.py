@@ -2077,7 +2077,7 @@ async def run_agent(task: str, model_id: str, db: Any,
                             and claim.get("result_json"):
                         try:
                             journaled_result = json.loads(claim["result_json"])
-                        except (ValueError, TypeError):
+                        except (ValueError, TypeError, RecursionError):
                             journaled_result = None
                     elif claim.get("status") != "completed":
                         journal_interrupted = True

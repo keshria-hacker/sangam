@@ -259,7 +259,7 @@ class MessageOut(BaseModel):
                 parsed = json.loads(media_json)
                 if isinstance(parsed, list):
                     attachments = parsed
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 attachments = []
         return {
             "id": getattr(data, "id", None),

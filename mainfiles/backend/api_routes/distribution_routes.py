@@ -399,7 +399,7 @@ async def _validate_embed_binding(db: AsyncSession, user_id: str, pat_id: str,
 def _widget_origins(widget: EmbedWidget) -> list[str]:
     try:
         origins = json.loads(widget.origins_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return []
     return [o for o in origins if isinstance(o, str)]
 
@@ -1171,7 +1171,7 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
                 continue
             try:
                 legs = json.loads(run.results_json or "[]")
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 legs = []
             leg = next((entry for entry in legs if isinstance(entry, dict)
                         and entry.get("model") == ann.model), None)
@@ -1209,7 +1209,7 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
 def _dataset_out(dataset: EvalDataset, case_count: int = 0) -> dict:
     try:
         source = json.loads(dataset.source_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         source = {}
     return {"id": dataset.id, "name": dataset.name,
             "approved": bool(dataset.approved), "case_count": case_count,
@@ -1381,7 +1381,7 @@ async def dataset_results(dataset_id: str, db: AsyncSession = Depends(get_db),
     for row in rows:
         try:
             checks = json.loads(row.checks_json or "[]")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             checks = []
         results.append({"id": row.id, "case_id": row.case_id, "model": row.model,
                         "score": row.score, "passed": bool(row.passed),

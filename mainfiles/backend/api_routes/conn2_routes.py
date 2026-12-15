@@ -228,7 +228,7 @@ async def _bindings(db: AsyncSession, artifact_id: str) -> list[dict]:
         return []
     try:
         value = json.loads(entry.value_json)
-    except ValueError:
+    except (ValueError, RecursionError):
         return []
     return value if isinstance(value, list) else []
 

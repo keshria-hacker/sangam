@@ -162,7 +162,7 @@ async def load_conversation_checkpoint(db: Any, *, run_id: str,
         return None
     try:
         data = json.loads(row.messages_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return []
     return [m for m in data if isinstance(m, dict)] if isinstance(data, list) else []
 

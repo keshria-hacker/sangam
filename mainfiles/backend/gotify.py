@@ -203,7 +203,7 @@ class GotifyChannel(Base):
         """Per-event override when set, else the default priority."""
         try:
             overrides = json.loads(self.priority_overrides_json or "{}")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             overrides = {}
         value = overrides.get(event_type) if isinstance(overrides, dict) else None
         if isinstance(value, int) and not isinstance(value, bool) \
