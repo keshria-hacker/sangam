@@ -130,7 +130,8 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
     countable = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", markdown)
     countable = re.sub(r"[#>*`|-]", " ", countable)
     word_count = extra.pop("word_count", count_words(countable))
-    truncated = len(markdown) > MAX_MARKDOWN_CHARS
+    full_chars = len(markdown)
+    truncated = full_chars > MAX_MARKDOWN_CHARS
     if truncated:
         markdown = markdown[:MAX_MARKDOWN_CHARS].rstrip()
     result = {
@@ -155,8 +156,12 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
     }
     result.update(extra)
     if truncated and not any("truncated" in w for w in result["warnings"]):
+        # P28-EXTRACT-RAG: state the true total, not only the cap.
         result["warnings"] = [*result["warnings"],
-                              "Text was truncated at 100,000 characters."]
+                              f"Text was truncated at "
+                              f"{MAX_MARKDOWN_CHARS:,} characters "
+                              f"(the full text is {full_chars:,} "
+                              f"characters)."]
     return result
 
 
@@ -397,6 +402,49 @@ def _sanitize_json(value, depth: int = 0):
     return str(value)[:2_000]
 
 
+def _sanitize_cap_warnings(value, subject: str = "The JSON") -> list:
+    """Warnings for what _sanitize_json caps, with true totals
+    (P28-EXTRACT-RAG: strings/lists/dicts/depth were capped
+    silently, so a truncated value read as the whole value)."""
+    longest_string = largest_list = largest_dict = 0
+    too_deep = False
+    stack = [(value, 0)]
+    seen = 0
+    while stack and seen < 100_000:
+        current, depth = stack.pop()
+        seen += 1
+        if depth > 6:
+            too_deep = True
+            continue
+        if isinstance(current, str):
+            longest_string = max(longest_string, len(current))
+        elif isinstance(current, list):
+            largest_list = max(largest_list, len(current))
+            stack.extend((v, depth + 1) for v in current[:50])
+        elif isinstance(current, dict):
+            largest_dict = max(largest_dict, len(current))
+            stack.extend((v, depth + 1)
+                         for v in list(current.values())[:50])
+    warnings = []
+    if longest_string > 2_000:
+        warnings.append(
+            f"{subject} has a value of {longest_string:,} "
+            f"characters; values are truncated at 2,000 characters.")
+    if largest_list > 50:
+        warnings.append(
+            f"{subject} has a list of {largest_list} items; only "
+            f"the first 50 are included.")
+    if largest_dict > 50:
+        warnings.append(
+            f"{subject} has an object of {largest_dict} fields; "
+            f"only the first 50 are included.")
+    if too_deep:
+        warnings.append(
+            f"{subject} is nested deeper than 6 levels; deeper "
+            f"values are omitted.")
+    return warnings
+
+
 def _microdata_items(root: _Node) -> list:
     """Top-level microdata items (itemscope/itemprop) as plain dicts,
     for product/recipe/event pages that carry no JSON-LD. Nested
@@ -489,6 +537,14 @@ def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
                     article_body = body[:MAX_MARKDOWN_CHARS]
                 if len(items) < MAX_STRUCTURED_ITEMS:
                     items.append(_sanitize_json(cand))
+                    # articleBody is read in full above, so its
+                    # length is not a sanitising truncation.
+                    probe = {k: v for k, v in cand.items()
+                             if k != "articleBody"}
+                    for warning in _sanitize_cap_warnings(
+                            probe, subject="The structured data"):
+                        if warning not in warnings:
+                            warnings.append(warning)
     for item in _microdata_items(root):
         total += 1
         if len(items) < MAX_STRUCTURED_ITEMS:
@@ -799,9 +855,16 @@ def _make_table(caption: str, headers: list, rows: list,
     records (duplicate/blank headers disambiguated), and CSV text
     with proper quoting. Rows are capped; the cap is stated."""
     footer_rows = footer_rows or []
-    width = max([len(headers), *(len(r) for r in rows),
-                 *(len(r) for r in footer_rows)], default=0)
-    width = min(width, MAX_TABLE_COLS)
+    # P28-EXTRACT-RAG: every cap carries its true total —
+    # column_count is the shown grid width, total_columns the
+    # table's real width; likewise the longest cell and the
+    # footer row count, so no cap is a silent drop.
+    total_columns = max([len(headers), *(len(r) for r in rows),
+                         *(len(r) for r in footer_rows)], default=0)
+    width = min(total_columns, MAX_TABLE_COLS)
+    longest_cell = max(
+        [len(str(c)) for r in [*rows, *footer_rows] for c in r],
+        default=0)
     headers = (list(headers) + [""] * width)[:width]
     total_rows = len(rows)
     capped = [[str(c)[:MAX_TABLE_CELL_CHARS] for c in
@@ -832,8 +895,34 @@ def _make_table(caption: str, headers: list, rows: list,
                         for r in footer_rows[:10]],
         "row_count": total_rows,
         "column_count": width,
+        "total_columns": total_columns,
+        "longest_cell_chars": longest_cell,
+        "footer_row_count": len(footer_rows),
         "truncated": total_rows > MAX_TABLE_ROWS,
     }
+
+
+def _table_cap_warnings(data: dict, subject: str = "A table") -> list:
+    """Cap warnings with true totals for one table (P28)."""
+    warnings = []
+    if data["truncated"]:
+        warnings.append(
+            f"{subject} has {data['row_count']} rows; only the "
+            f"first {MAX_TABLE_ROWS} are included.")
+    if data.get("total_columns", 0) > MAX_TABLE_COLS:
+        warnings.append(
+            f"{subject} has {data['total_columns']} columns; only "
+            f"the first {MAX_TABLE_COLS} are included.")
+    if data.get("longest_cell_chars", 0) > MAX_TABLE_CELL_CHARS:
+        warnings.append(
+            f"A table cell has {data['longest_cell_chars']:,} "
+            f"characters; cell text is truncated at "
+            f"{MAX_TABLE_CELL_CHARS:,} characters.")
+    if data.get("footer_row_count", 0) > 10:
+        warnings.append(
+            f"{subject} has {data['footer_row_count']} footer "
+            f"rows; only the first 10 are included.")
+    return warnings
 
 
 def _span(node: _Node, attr: str) -> int:
@@ -1026,27 +1115,44 @@ def _list_items(node: _Node, base_url: str, root_is_body: bool,
     return items
 
 
-def _collect_lists(main: _Node, base_url: str, root_is_body: bool) -> list:
-    """Top-level lists only; nested lists ride inside their item."""
+def _collect_lists(main: _Node, base_url: str, root_is_body: bool):
+    """Top-level lists only; nested lists ride inside their item.
+
+    Returns (lists, total_lists, total_items, kept_items) so the
+    caps can be stated with true totals (P28-EXTRACT-RAG: the
+    50-list and 200-item caps were silent drops)."""
     lists = []
+    totals = [0, 0]  # lists, items
 
     def visit(node: _Node, is_root: bool) -> None:
-        if len(lists) >= MAX_LISTS:
-            return
         if not is_root and _is_boilerplate(node, root_is_body):
             return
         if node.tag in ("ul", "ol", "dl") and not is_root:
-            items = _list_items(node, base_url, root_is_body,
-                                [MAX_LIST_ITEMS])
-            if items:
-                lists.append({"ordered": node.tag == "ol", "items": items})
+            item_count = sum(
+                1 for desc in _walk(node)
+                if desc is not node and desc.tag in ("li", "dd"))
+            if item_count:
+                totals[0] += 1
+                totals[1] += item_count
+                if len(lists) < MAX_LISTS:
+                    items = _list_items(node, base_url, root_is_body,
+                                        [MAX_LIST_ITEMS])
+                    if items:
+                        lists.append({"ordered": node.tag == "ol",
+                                      "items": items})
             return  # nested lists already captured inside items
         for child in node.children:
             if isinstance(child, _Node):
                 visit(child, False)
 
     visit(main, True)
-    return lists
+
+    def kept(items: list) -> int:
+        return sum(1 + kept(item.get("children") or [])
+                   for item in items)
+
+    kept_items = sum(kept(entry["items"]) for entry in lists)
+    return lists, totals[0], totals[1], kept_items
 
 
 def _list_markdown(node: _Node, base_url: str, root_is_body: bool,
@@ -1413,6 +1519,132 @@ _LOCAL_BUSINESS_KINDS = frozenset({
     "ShoppingCenter", "SportsActivityLocation", "TravelAgency",
 })
 
+# P28-EXTRACT-RAG: subtype families that publish the same shape
+# as their parent type. Enumerating one type per phase left every
+# sibling shell refused (SportsEvent, TouristAttraction,
+# GovernmentOrganization, AudioObject, Drug, FinancialProduct…);
+# families plus a generic name+description fallback below close
+# the class instead of whack-a-mole. Site-chrome and value-object
+# types are never page content, however much description they
+# carry.
+_EVENT_KINDS = frozenset({
+    "Event", "SportsEvent", "ExhibitionEvent", "BusinessEvent",
+    "ChildrensEvent", "ComedyEvent", "DanceEvent", "DeliveryEvent",
+    "EducationEvent", "Festival", "FoodEvent", "LiteraryEvent",
+    "MusicEvent", "PublicationEvent", "SaleEvent", "ScreeningEvent",
+    "SocialEvent", "TheaterEvent", "VisualArtsEvent", "Hackathon",
+    "CourseInstance", "BroadcastEvent",
+})
+_ORG_KINDS = frozenset({
+    "Organization", "Corporation", "NGO", "GovernmentOrganization",
+    "EducationalOrganization", "NewsMediaOrganization",
+    "ResearchOrganization", "SportsTeam", "PerformingGroup",
+    "DanceGroup", "TheaterGroup", "LibrarySystem", "Consortium",
+    "FundingAgency", "Airline", "WorkersUnion", "PoliticalParty",
+    "School", "CollegeOrUniversity", "ElementarySchool",
+    "HighSchool", "MiddleSchool", "Preschool", "ArchiveOrganization",
+    "Project", "ResearchProject",
+})
+_PLACE_KINDS = frozenset({
+    "Place", "TouristAttraction", "TouristDestination",
+    "LandmarksOrHistoricalBuildings", "Museum", "Park", "Cemetery",
+    "CivicStructure", "GovernmentBuilding", "PlaceOfWorship",
+    "Church", "Mosque", "HinduTemple", "BuddhistTemple", "Synagogue",
+    "StadiumOrArena", "Aquarium", "Zoo", "Beach", "Mountain",
+    "LakeBodyOfWater", "RiverBodyOfWater", "Waterfall", "Volcano",
+    "Landform", "AdministrativeArea", "City", "State", "Country",
+    "Continent", "Residence", "House", "ApartmentComplex",
+    "SingleFamilyResidence", "GatedResidenceCommunity", "Library",
+    "Playground", "RVPark", "Campground", "Bridge", "Airport",
+    "BusStation", "TrainStation", "SubwayStation",
+})
+_CREATIVE_KINDS = frozenset({
+    "AudioObject", "ImageObject", "MediaObject", "Photograph",
+    "Painting", "Sculpture", "CreativeWork", "CreativeWorkSeries",
+    "TVSeason", "TVEpisode", "RadioSeries", "RadioEpisode",
+    "BookSeries", "MovieSeries", "VideoGame", "Game",
+    "SoftwareSourceCode", "Thesis", "Manuscript", "Periodical",
+    "Newspaper", "Map", "ComicStory", "ShortStory", "Poem", "Play",
+    "Screenplay", "ClaimReview", "SpecialAnnouncement",
+    "LearningResource", "Syllabus", "DigitalDocument",
+    "PresentationDigitalDocument", "TextDigitalDocument",
+    "SpreadsheetDigitalDocument", "NoteDigitalDocument", "CoverArt",
+    "MusicVideoObject", "VideoGallery", "ImageGallery", "Clip",
+    "WebPage", "ProfilePage", "CollectionPage", "AboutPage",
+    "ContactPage", "ItemPage", "MedicalWebPage", "DataCatalog",
+    "HowToSection", "DefinedTerm", "Quotation", "Message",
+    "EmailMessage", "Conversation",
+})
+_PRODUCT_KINDS = frozenset({
+    "Product", "IndividualProduct", "ProductGroup", "ProductModel",
+    "SomeProducts", "FinancialProduct", "BankAccount",
+    "LoanOrCredit", "CreditCard", "MortgageLoan",
+    "InvestmentOrDeposit", "InsurancePlan", "Drug",
+    "DietarySupplement", "MedicalDevice", "Vehicle", "Car",
+    "Motorcycle", "Bicycle", "Boat", "HouseProduct",
+})
+_MEDICAL_KINDS = frozenset({
+    "MedicalCondition", "InfectiousDisease", "MedicalProcedure",
+    "MedicalTherapy", "MedicalTest", "AnatomicalStructure",
+    "MedicalSignOrSymptom", "MedicalGuideline", "MedicalStudy",
+    "MedicalEntity", "MedicalCause", "MedicalRiskFactor",
+    "MedicalIndication", "MedicalContraindication",
+})
+_SOFTWARE_KINDS = frozenset({
+    "SoftwareApplication", "MobileApplication", "WebApplication",
+    "VideoGameApplication",
+})
+_NON_CONTENT_KINDS = frozenset({
+    "WebSite", "BreadcrumbList", "SiteNavigationElement",
+    "WPHeader", "WPFooter", "WPSidebar", "SearchAction",
+    "EntryPoint", "PostalAddress", "GeoCoordinates", "GeoShape",
+    "OpeningHoursSpecification", "AggregateRating", "Rating",
+    "Offer", "AggregateOffer", "PriceSpecification",
+    "QuantitativeValue", "MonetaryAmount", "UnitPriceSpecification",
+    "ContactPoint", "Question", "Answer", "ListItem", "HowToStep",
+    "HowToDirection", "HowToTip", "PropertyValue", "DefinedTermSet",
+    "Order", "Invoice", "ParcelDelivery", "Ticket", "Permit",
+    "Reservation", "FlightReservation", "HotelReservation",
+    "SearchResultsPage", "CheckoutPage", "Thing", "Intangible",
+    "StructuredValue", "Enumeration", "Action", "InteractAction",
+})
+_KNOWN_KINDS = frozenset(
+    _EVENT_KINDS | _ORG_KINDS | _PLACE_KINDS | _CREATIVE_KINDS
+    | _PRODUCT_KINDS | _MEDICAL_KINDS | _SOFTWARE_KINDS
+    | _LOCAL_BUSINESS_KINDS | {
+        "FAQPage", "QAPage", "Recipe", "HowTo", "ItemList",
+        "JobPosting", "Course", "Book", "VideoObject", "Review",
+        "Article", "NewsArticle", "BlogPosting", "ScholarlyArticle",
+        "TechArticle", "Report", "DiscussionForumPosting",
+        "SocialMediaPosting", "LiveBlogPosting", "Person", "Movie",
+        "TVSeries", "MusicAlbum", "MusicRecording", "MusicGroup",
+        "PodcastEpisode", "PodcastSeries", "Service", "Dataset",
+        "RealEstateListing", "Apartment",
+    })
+
+
+def _place_text(value) -> str:
+    """A location/address value as one line, keeping every place
+    in a list (P28-EXTRACT-RAG: an Event with a hall and a
+    virtual location dropped the virtual one, and a named place
+    with an address lost its name)."""
+    if isinstance(value, list):
+        places = []
+        for entry in value:
+            text = _place_text(entry)
+            if text and text not in places:
+                places.append(text)
+        return "; ".join(places)
+    if isinstance(value, dict):
+        name = _ld_plain(value.get("name"))
+        address = _ld_address(value)
+        if name and address and name not in address:
+            return f"{name}, {address}"
+        return name or address or _ld_plain(value.get("url")) \
+            or _ld_plain(value)
+    return _ld_plain(value)
+
+
 
 def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
         items: list) -> str:
@@ -1426,6 +1658,11 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
     P27-EXTRACT-RAG adds Article/Person/Organization/Movie/Music/
     Podcast/Service/Dataset/RealEstate/Discussion/ItemList shells
     and JobPosting salary, aggregate rating and Event offers.
+    P28-EXTRACT-RAG adds subtype families (Event/Organization/
+    Place/CreativeWork/Product/Medical kinds) and a generic
+    fallback: any other named type with a published description
+    or facts extracts, while site-chrome/value-object types and
+    name-only data stay refused.
     Only fields actually present — nothing is composed or guessed,
     and a price/date is rendered exactly as published. Used when
     the visible page is a shell/preview but the page itself
@@ -1436,7 +1673,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
             continue
         raw_kind = item.get("@type")
         if isinstance(raw_kind, list):
-            raw_kind = next((k for k in raw_kind if isinstance(k, str)), "")
+            # A type list names several types; the first one this
+            # extractor knows decides the shape (["Thing",
+            # "Product"] is a product, not a generic thing).
+            raw_kind = next(
+                (k for k in raw_kind
+                 if isinstance(k, str) and k in _KNOWN_KINDS),
+                next((k for k in raw_kind if isinstance(k, str)), ""))
         kind = str(raw_kind or "")
         if kind in ("FAQPage", "QAPage"):
             entities = item.get("mainEntity")
@@ -1453,12 +1696,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     or _ld_plain(entity.get("suggestedAnswer"))
                 if question and answer:
                     sections.append(f"## {question}\n\n{answer}")
-        elif kind in ("Recipe", "HowTo"):
+        elif kind in ("Recipe", "HowTo", "HowToSection"):
             name = _ld_plain(item.get("name"))
             description = _ld_plain(item.get("description"))
             ingredients = item.get("recipeIngredient") or []
             steps_raw = (item.get("recipeInstructions")
-                         or item.get("step") or [])
+                         or item.get("step")
+                         or item.get("itemListElement") or [])
             if isinstance(steps_raw, (str, dict)):
                 steps_raw = [steps_raw]
             steps: list[str] = []
@@ -1524,47 +1768,50 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     lines.append(f"{len(lines) + 1}. {label}"
                                  + (f" ({url})" if url else ""))
             if len(lines) >= 2:
+                # P28-EXTRACT-RAG: the 50-item cap states its
+                # true total (numberOfItems as published, else
+                # the entries the page carried).
+                total_items = item.get("numberOfItems")
+                if not isinstance(total_items, int) \
+                        or total_items < len(lines):
+                    total_items = max(len(entries), len(lines))
+                if total_items > len(lines):
+                    lines.append(
+                        f"Showing {len(lines)} of {total_items} items.")
                 heading = f"# {name}\n\n" if name else ""
                 sections.append(heading + "\n".join(lines))
-        elif kind in ("Product", "Event", "JobPosting", "Course",
-                      "Book", "VideoObject", "Review",
-                      "SoftwareApplication", "MobileApplication",
-                      "WebApplication",
-                      "Article", "NewsArticle", "BlogPosting",
-                      "ScholarlyArticle", "TechArticle", "Report",
-                      "DiscussionForumPosting", "SocialMediaPosting",
-                      "LiveBlogPosting",
-                      "Person", "Organization", "Corporation", "NGO",
-                      "Movie", "TVSeries", "MusicAlbum",
-                      "MusicRecording", "MusicGroup",
-                      "PodcastEpisode", "PodcastSeries",
-                      "Service", "Dataset", "RealEstateListing",
-                      "Apartment", "Vehicle", "Car") \
-                or kind in _LOCAL_BUSINESS_KINDS:
+        elif kind in _KNOWN_KINDS or (
+                kind and kind not in _NON_CONTENT_KINDS):
             name = _ld_plain(item.get("name") or item.get("title")
                              or item.get("headline"))
             description = _ld_plain(item.get("description"))
             facts: list[str] = []
-            if kind == "Product":
-                brand = _ld_plain(item.get("brand"))
-                if brand:
-                    facts.append(f"Brand: {brand}")
+            if kind in _PRODUCT_KINDS:
+                for label, key in (("Brand", "brand"),
+                                   ("Provider", "provider"),
+                                   ("Category", "category"),
+                                   ("Active ingredient",
+                                    "activeIngredient"),
+                                   ("Model", "model")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
-            elif kind == "Event":
+            elif kind in _EVENT_KINDS:
                 for label, key in (("Starts", "startDate"),
                                    ("Ends", "endDate")):
                     when = _ld_plain(item.get(key))
                     if when:
                         facts.append(f"{label}: {when}")
-                location = item.get("location")
-                place = _ld_address(location) \
-                    or _ld_plain(location)
-                if not place and isinstance(location, dict):
-                    # VirtualLocation publishes a URL, not an address.
-                    place = _ld_plain(location.get("url"))
+                place = _place_text(item.get("location"))
                 if place:
                     facts.append(f"Location: {place}")
+                for label, key in (("Organiser", "organizer"),
+                                   ("Performer", "performer")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
                 facts.extend(_offer_facts(item.get("offers")))
             elif kind == "JobPosting":
                 org = _ld_plain(item.get("hiringOrganization"))
@@ -1671,13 +1918,15 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
-            elif kind in ("Organization", "Corporation", "NGO"):
-                place = _ld_address(item.get("address"))
+            elif kind in _ORG_KINDS:
+                place = _place_text(item.get("address")
+                                    or item.get("location"))
                 if place:
                     facts.append(f"Address: {place}")
                 for label, key in (("Phone", "telephone"),
                                    ("Email", "email"),
-                                   ("Founded", "foundingDate")):
+                                   ("Founded", "foundingDate"),
+                                   ("Sport", "sport")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -1726,9 +1975,8 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
-            elif kind in ("RealEstateListing", "Apartment",
-                          "Vehicle", "Car"):
-                place = _ld_address(item.get("address"))
+            elif kind in ("RealEstateListing", "Apartment"):
+                place = _place_text(item.get("address"))
                 if place:
                     facts.append(f"Address: {place}")
                 for label, key in (("Rooms", "numberOfRooms"),
@@ -1738,7 +1986,46 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     if value:
                         facts.append(f"{label}: {value}")
                 facts.extend(_offer_facts(item.get("offers")))
-            else:  # SoftwareApplication and kin
+            elif kind in _PLACE_KINDS:
+                place = _place_text(item.get("address")
+                                    or item.get("location"))
+                if place:
+                    facts.append(f"Address: {place}")
+                for label, key in (("Phone", "telephone"),
+                                   ("Hours", "openingHours"),
+                                   ("Price range", "priceRange")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+                facts.extend(_rating_facts(item))
+            elif kind in _MEDICAL_KINDS:
+                for label, key in (
+                        ("Symptoms", "signOrSymptom"),
+                        ("Treatment", "possibleTreatment"),
+                        ("Active ingredient", "activeIngredient"),
+                        ("Dosage form", "dosageForm")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+            elif kind in _CREATIVE_KINDS:
+                for label, key in (("Author", "author"),
+                                   ("Creator", "creator"),
+                                   ("Published", "datePublished"),
+                                   ("Publisher", "publisher"),
+                                   ("Genre", "genre")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+                duration = _ld_duration(item.get("duration"))
+                if duration:
+                    facts.append(f"Duration: {duration}")
+                for key in ("contentUrl", "embedUrl"):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"Media: {value}")
+                        break
+                facts.extend(_rating_facts(item))
+            elif kind in _SOFTWARE_KINDS:
                 for label, key in (
                         ("Category", "applicationCategory"),
                         ("Operating system", "operatingSystem"),
@@ -1746,6 +2033,33 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                facts.extend(_offer_facts(item.get("offers")))
+                facts.extend(_rating_facts(item))
+            else:
+                # Generic published thing: common facts only,
+                # exactly as published; name alone still refuses
+                # below (no description and no facts, no section).
+                for label, key in (
+                        ("Author", "author"), ("Creator", "creator"),
+                        ("Provider", "provider"),
+                        ("Publisher", "publisher"),
+                        ("Funder", "funder"),
+                        ("Published", "datePublished"),
+                        ("Starts", "startDate"), ("Ends", "endDate"),
+                        ("Phone", "telephone"), ("Email", "email"),
+                        ("Genre", "genre"), ("Category", "category"),
+                        ("Sport", "sport"),
+                        ("Active ingredient", "activeIngredient")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+                place = _place_text(item.get("address")
+                                    or item.get("location"))
+                if place:
+                    facts.append(f"Location: {place}")
+                duration = _ld_duration(item.get("duration"))
+                if duration:
+                    facts.append(f"Duration: {duration}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
             parts = []
@@ -1958,7 +2272,7 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
     seen_links, seen_images = set(), set()
     totals = {"headings": 0, "links": 0, "images": 0, "tables": 0,
               "code_blocks": 0}
-    code_truncated = False
+    longest_code = 0
     for node in _walk_clean(main, root_is_body):
         if node.tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
             text = _text_of(node)
@@ -2042,16 +2356,12 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                 totals["tables"] += 1
                 if len(tables) < MAX_TABLES:
                     tables.append(data)
-                if data["truncated"]:
-                    warnings.append(
-                        f"A table has {data['row_count']} rows; only the "
-                        f"first {MAX_TABLE_ROWS} are included.")
+                warnings.extend(_table_cap_warnings(data))
         elif node.tag == "pre":
             code = "".join(_walk_text(node)).strip("\n")
             if code.strip():
                 totals["code_blocks"] += 1
-                if len(code) > MAX_CODE_CHARS:
-                    code_truncated = True
+                longest_code = max(longest_code, len(code))
                 if len(code_blocks) < MAX_CODE_BLOCKS:
                     code_blocks.append({
                         "language": _code_language(node),
@@ -2067,10 +2377,21 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
             warnings.append(
                 f"The page has {totals[key]} {label}; only the "
                 f"first {cap} are included.")
-    if code_truncated:
+    if longest_code > MAX_CODE_CHARS:
         warnings.append(
-            f"A code block was truncated at {MAX_CODE_CHARS:,} characters.")
-    lists = _collect_lists(main, base_url, root_is_body)
+            f"A code block has {longest_code:,} characters; code "
+            f"blocks are truncated at {MAX_CODE_CHARS:,} characters.")
+    lists, total_lists, total_items, kept_items = _collect_lists(
+        main, base_url, root_is_body)
+    if total_lists > MAX_LISTS:
+        warnings.append(
+            f"The page has {total_lists} lists; only the first "
+            f"{MAX_LISTS} are included.")
+    if total_items > kept_items and total_lists <= MAX_LISTS:
+        warnings.append(
+            f"The page's lists have {total_items} items; only "
+            f"{kept_items} are included (at most {MAX_LIST_ITEMS} "
+            f"per list).")
     return _result(
         "page", base_url,
         page_title or (headings[0]["text"] if headings else ""),
@@ -2136,10 +2457,27 @@ def _entry(**fields) -> dict:
     return entry
 
 
+def _entry_cap_warnings(summary_truncated: int,
+                        content_truncated: int) -> list:
+    """Feed entry text caps stated with counts (P28-EXTRACT-RAG:
+    summaries/contents were sliced at 2,000/20,000 silently)."""
+    warnings = []
+    if summary_truncated:
+        warnings.append(
+            f"{summary_truncated} entry summary(s) were truncated "
+            f"at 2,000 characters.")
+    if content_truncated:
+        warnings.append(
+            f"{content_truncated} entry content(s) were truncated "
+            f"at 20,000 characters.")
+    return warnings
+
+
 def _feed_result(  # noqa: PLR0913 — one result shape for every feed kind
         url: str, title: str, description: str, entries: list,
         language: str = "", *, kind: str = "feed",
-        total_entries: int | None = None) -> dict:
+        total_entries: int | None = None,
+        extra_warnings: list | None = None) -> dict:
     # Callers build only the first MAX_FEED_ENTRIES entries and pass
     # the true total (P21-STRESS: building every entry of a 20k-item
     # feed just to discard all but 100); the warning stays exact.
@@ -2147,7 +2485,7 @@ def _feed_result(  # noqa: PLR0913 — one result shape for every feed kind
     if not entries:
         raise ExtractError("empty",
                            "That feed has no entries Sangam can read.")
-    warnings = []
+    warnings = list(extra_warnings or [])
     total = len(entries) if total_entries is None else total_entries
     if total > MAX_FEED_ENTRIES:
         warnings.append(f"The feed has {total} entries; only the "
@@ -2205,6 +2543,7 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
         language = root.attrib.get(
             "{http://www.w3.org/XML/1998/namespace}lang", "")
         total = 0
+        summary_cut = content_cut = 0
         for entry in root:
             if _local(entry.tag) != "entry":
                 continue
@@ -2242,9 +2581,12 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
                         "url": urljoin(url, child.attrib["href"]),
                         "type": child.attrib.get("type", "")})
             summary = _strip_html_fragment(
-                _child_text(entry, "summary"))[:2_000]
+                _child_text(entry, "summary"))
             content = _strip_html_fragment(
-                _child_text(entry, "content"))[:20_000]
+                _child_text(entry, "content"))
+            summary_cut += len(summary) > 2_000
+            content_cut += len(content) > 20_000
+            summary, content = summary[:2_000], content[:20_000]
             entries.append({
                 "title": _child_text(entry, "title") or "Untitled",
                 "url": urljoin(url, link) if link else "",
@@ -2255,8 +2597,11 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
                 "content": content,
                 "categories": categories[:20],
                 "attachments": attachments[:10]})
-        return _feed_result(url, title, description, entries, language,
-                            total_entries=total)
+        return _feed_result(
+            url, title, description, entries, language,
+            total_entries=total,
+            extra_warnings=_entry_cap_warnings(summary_cut,
+                                               content_cut))
     if root_kind in ("urlset", "sitemapindex"):
         total = 0
         for node in root:
@@ -2300,6 +2645,7 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
     description = _child_text(scope, "description")
     language = _child_text(scope, "language")
     items = [c for c in root.iter() if _local(c.tag) == "item"]
+    summary_cut = content_cut = 0
     for item in items[:MAX_FEED_ENTRIES]:
         link = _child_text(item, "link")
         if not link:
@@ -2327,9 +2673,12 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
                     seen_attachments.add(key)
                     attachments.append(attachment)
         summary = _strip_html_fragment(
-            _child_text(item, "description", "summary"))[:2_000]
+            _child_text(item, "description", "summary"))
         content = _strip_html_fragment(
-            _child_text(item, "encoded", "content"))[:20_000]
+            _child_text(item, "encoded", "content"))
+        summary_cut += len(summary) > 2_000
+        content_cut += len(content) > 20_000
+        summary, content = summary[:2_000], content[:20_000]
         entries.append({
             "title": _child_text(item, "title") or "Untitled",
             "url": urljoin(url, link) if link else "",
@@ -2340,8 +2689,10 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
             "content": content,
             "categories": categories[:20],
             "attachments": attachments[:10]})
-    return _feed_result(url, title, description, entries, language,
-                        total_entries=len(items))
+    return _feed_result(
+        url, title, description, entries, language,
+        total_entries=len(items),
+        extra_warnings=_entry_cap_warnings(summary_cut, content_cut))
 
 
 def extract_feed(text: str, url: str) -> dict:
@@ -2390,6 +2741,7 @@ def extract_json_document(text: str, url: str) -> dict:
                  or "home_page_url" in parsed):
         entries = []
         total = 0
+        summary_cut = content_cut = 0
         for item in parsed["items"]:
             if not isinstance(item, dict):
                 continue
@@ -2404,8 +2756,11 @@ def extract_json_document(text: str, url: str) -> dict:
             content = str(item.get("content_text")
                           or _strip_html_fragment(
                               str(item.get("content_html") or "")))
-            content = " ".join(content.split())[:20_000]
+            content = " ".join(content.split())
             summary = " ".join(str(item.get("summary") or "").split())
+            summary_cut += len(summary) > 2_000
+            content_cut += len(content) > 20_000
+            content = content[:20_000]
             categories, attachments = _json_feed_lists(item, url)
             entries.append({
                 "title": str(item.get("title") or "Untitled"),
@@ -2420,10 +2775,12 @@ def extract_json_document(text: str, url: str) -> dict:
                 "content": content,
                 "categories": categories,
                 "attachments": attachments})
-        return _feed_result(url, str(parsed.get("title") or ""),
-                            str(parsed.get("description") or ""), entries,
-                            str(parsed.get("language") or ""),
-                            total_entries=total)
+        return _feed_result(
+            url, str(parsed.get("title") or ""),
+            str(parsed.get("description") or ""), entries,
+            str(parsed.get("language") or ""), total_entries=total,
+            extra_warnings=_entry_cap_warnings(summary_cut,
+                                               content_cut))
     title = ""
     if isinstance(parsed, dict):
         title = str(parsed.get("title") or parsed.get("name") or "")
@@ -2433,10 +2790,12 @@ def extract_json_document(text: str, url: str) -> dict:
                         ensure_ascii=False)
     markdown = f"# {title}\n\n```json\n{pretty}\n```"
     return _result("json", url, title, markdown,
-                   structured_data=[_sanitize_json(parsed)])
+                   structured_data=[_sanitize_json(parsed)],
+                   warnings=_sanitize_cap_warnings(parsed))
 
 
-def extract_markdown_document(text: str, url: str) -> dict:
+def extract_markdown_document(  # noqa: PLR0912 — one branch per element kind
+        text: str, url: str) -> dict:
     """A Markdown document URL: title/headings/links/images read
     from the Markdown itself, body kept verbatim."""
     body = (text or "").strip().lstrip("\ufeff").strip()
@@ -2444,6 +2803,10 @@ def extract_markdown_document(text: str, url: str) -> dict:
         raise ExtractError("empty")
     headings, links, images = [], [], []
     seen_links, seen_images = set(), set()
+    # P28-EXTRACT-RAG: caps stated with true totals (headings were
+    # uncapped here, links/images capped silently).
+    totals = {"headings": 0, "links": 0, "images": 0}
+    title = ""
     in_fence = False
     for line in body.splitlines():
         if line.strip().startswith("```"):
@@ -2453,31 +2816,46 @@ def extract_markdown_document(text: str, url: str) -> dict:
             continue
         match = re.match(r"(#{1,6})\s+(.+?)\s*#*$", line)
         if match:
-            headings.append({"level": len(match.group(1)),
-                             "text": match.group(2).strip(),
-                             "id": "", "url": ""})
+            totals["headings"] += 1
+            if len(match.group(1)) == 1 and not title:
+                title = match.group(2).strip()
+            if len(headings) < MAX_HEADINGS:
+                headings.append({"level": len(match.group(1)),
+                                 "text": match.group(2).strip(),
+                                 "id": "", "url": ""})
     for alt, target in re.findall(r"!\[([^\]]*)\]\(([^)\s]+)", body):
         absolute = urljoin(url, target)
-        if absolute not in seen_images and len(images) < MAX_IMAGES:
+        if absolute not in seen_images:
             seen_images.add(absolute)
-            images.append({"alt": alt, "url": absolute, "caption": "",
-                           "width": None, "height": None})
+            totals["images"] += 1
+            if len(images) < MAX_IMAGES:
+                images.append({"alt": alt, "url": absolute, "caption": "",
+                               "width": None, "height": None})
     for label, target in re.findall(
             r"(?<!!)\[([^\]]+)\]\(([^)\s]+)", body):
         if target.startswith(("#", "javascript:", "data:")):
             continue
         absolute = (target if target.lower().startswith(("mailto:", "tel:"))
                     else urljoin(url, target))
-        if absolute not in seen_links and len(links) < MAX_LINKS:
+        if absolute not in seen_links:
             seen_links.add(absolute)
-            links.append({"text": label, "url": absolute,
-                          "kind": _link_kind(target, absolute, url),
-                          "rel": [], "title": ""})
-    title = next((h["text"] for h in headings if h["level"] == 1), "")
+            totals["links"] += 1
+            if len(links) < MAX_LINKS:
+                links.append({"text": label, "url": absolute,
+                              "kind": _link_kind(target, absolute, url),
+                              "rel": [], "title": ""})
     if not title:
         title = urlparse(url).path.rsplit("/", 1)[-1] or url
+    warnings = [
+        f"The document has {totals[key]} {label}; only the first "
+        f"{cap} are included."
+        for key, cap, label in (
+            ("headings", MAX_HEADINGS, "headings"),
+            ("links", MAX_LINKS, "links"),
+            ("images", MAX_IMAGES, "images"))
+        if totals[key] > cap]
     return _result("markdown", url, title, body, headings=headings,
-                   links=links, images=images)
+                   links=links, images=images, warnings=warnings)
 
 
 def extract_csv_document(text: str, url: str) -> dict:
@@ -2515,9 +2893,7 @@ def extract_csv_document(text: str, url: str) -> dict:
         warnings.append(f"{ragged} short or long row(s) were padded or "
                         "trimmed to the header width.")
     table = _make_table("", [h.strip() for h in headers], body)
-    if table["truncated"]:
-        warnings.append(f"The file has {table['row_count']} rows; only "
-                        f"the first {MAX_TABLE_ROWS} are included.")
+    warnings.extend(_table_cap_warnings(table, subject="The file"))
     title = urlparse(url).path.rsplit("/", 1)[-1] or url
     markdown = f"# {title}\n\n{_table_markdown(table)}"
     return _result("csv", url, title, markdown, tables=[table],

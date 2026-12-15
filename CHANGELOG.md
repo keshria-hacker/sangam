@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Phase 28 P28-EXTRACT-RAG — ligature/soft-hyphen search, shells, true-total caps (2026-12-15)
+
+- Knowledge/memory keyword search now prefetches ligature-only
+  spellings (ﷲ for "الله", oﬃce for "office") and
+  soft-hyphen-split words (hel­lo) — the Phase 27 leftovers —
+  plus mathematical/circled letters (𝐡𝐞𝐥𝐥𝐨, Ⓗⓔⓛⓛⓞ),
+  multi-letter folds (straße, æon) and two-accent words
+  (dvořák, łódź), via spelling regex prefilter clauses verified
+  against real Chroma.
+- Structured-data shells extract for whole subtype families
+  (events, organisations, places, creative works, products,
+  medical kinds) and any other named type with a published
+  description; site-chrome and name-only data stay refused, and
+  no JavaScript rendering is faked. Event location lists keep
+  every location.
+- Decoding recognises BOM-less UTF-16 in non-Latin scripts and
+  BOM-less UTF-32, and ignores lying single-byte declarations
+  over UTF-8 bodies; duplicate query parameters no longer
+  dedupe-collide. Extraction caps (text, code, lists, tables,
+  feed entries, JSON, ItemList) are stated with true totals,
+  and citation offsets are validated. Counts 729/4/0, local
+  only. Full record: docs/planning/phase28/P28-EXTRACT-RAG.md.
+
 ### Phase 27 complete (2026-12-15)
 
 - Seven batches merged (docs accuracy, office rule authoring +

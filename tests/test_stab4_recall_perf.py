@@ -49,7 +49,8 @@ def test_prefilter_clause_covers_case_variants():
     clause = _keyword_where_document("quasiflobber nightly")
     assert clause is not None
     ors = clause["$or"]
-    terms = {c["$contains"] for c in ors}
+    # P28: spelling terms also carry a $regex clause.
+    terms = {c["$contains"] for c in ors if "$contains" in c}
     # lowercase, sentence-initial Capitalised, UPPER per term
     assert {"quasiflobber", "Quasiflobber", "QUASIFLOBBER"} <= terms
     assert {"nightly", "Nightly", "NIGHTLY"} <= terms
@@ -63,7 +64,8 @@ def test_prefilter_clause_drops_stopwords_and_dedupes():
     clause = _keyword_where_document("xwz xwz XWZ")
     assert clause is not None
     ors = clause.get("$or", [clause])
-    assert len({c["$contains"] for c in ors}) == 6  # case + fullwidth, once each
+    assert len({c["$contains"] for c in ors
+                if "$contains" in c}) == 6  # case + fullwidth, once each
 
 
 def test_prefilter_clause_caps_terms():
@@ -180,7 +182,8 @@ async def test_recall_pool_fetch_is_prefiltered_and_bounded(monkeypatch):
     assert all(kw.get("limit", 9999) <= 500 for kw in pool_gets)
     assert any(kw.get("where_document") for kw in pool_gets)
     clause = next(kw["where_document"] for kw in pool_gets if kw.get("where_document"))
-    terms = {c["$contains"] for c in clause["$or"]}
+    terms = {c["$contains"] for c in clause["$or"]
+             if "$contains" in c}
     assert "quasiflobber" in terms and "Quasiflobber" in terms
 
 
