@@ -7131,3 +7131,222 @@ skipped**; tabs 406 PASS, smoke 155 PASS, slop 0 FAIL/1 WARN,
 arch exit 0. Shape 1,327 routes/111 modules/182 tables/
 Alembic 66/155 JS/485 test files/65 tools. Leftovers and
 gates as in RESUME Phase 22 section. Phase 23 next, non-stop.
+
+## Phase 23 P23-OFFICE (2026-12-14; branch `phase23/office`, base `cfbe1150`)
+
+Imported sheets keep what they say, no new route/tool/table/
+Alembic: cell `link` (web/mail only) + `note` and sheet `hidden`
+join the workbook model (both engines preserve them; grid shows
+note dot/tooltip and `(hidden)` tab label); XLSX/ODS import and
+export carry links, comments, hidden sheets and date-time times
+(LibreOffice-verified round-trip); leading-zero codes stay text
+while aggregates/charts still read them as numbers; Excel text
+mark is `quotePrefix`, not a visible apostrophe; CSV import reads
+UTF-16/cp1252/pipe and CSV export labels what it cannot carry.
+Record `docs/planning/phase23/P23-OFFICE.md`. Tests: new
+`test_p23_office.py` 10 (8 failing-first) passed; neighbours
+283 passed + 2 embedding-env failures proven with
+`--cached-embeddings`; first-load budget passed (sheet JS lazy);
+modules 155/155; slop 0 FAIL/1 WARN; ruff no new findings.
+Counts 729/4/0, i18n held, flagged untouched, local only, no
+push, coordinator merges.
+## Phase 23 P23-RAG-EXTRACT (2026-12-14)
+
+Branch `phase23/rag` (base `cfbe1150`), local only, no push.
+Closes both closable P22 leftovers: two-accent keyword misses —
+fragment `$contains` clauses (window with at most one accentable
+letter, accented/case/interior-capital forms) prefetch résumé for
+"resume" and GitHub/iPhone for lowercase queries, raw query tokens
+ride as typed, decomposed accents fold via NFC, citation quotes
+window around accented evidence; and the panel-local resume
+cursor — search-index refresh checkpoints cursor + failed list to
+account-scoped browser storage after every batch, restored with
+validation and a plain "paused after N files" note on next visit.
+Extraction honesty: a JS app shell (empty mount container or
+noscript notice + script) is `js_only` below 10 words even with
+one script, and warns "may be incomplete" at 10–149 words instead
+of presenting a shell as the whole page; no JS rendering claimed.
+No route/tool/step/table shape change. Record:
+`docs/planning/phase23/P23-RAG-EXTRACT.md`. Counts 729/4/0
+verified; language held; flagged untouched; coordinator merges.
+Evidence: new tests 6 failing-first + 1 guard -> 7 passed;
+neighbours 27 + 66 + 110 + 26 passed in sections (cached
+embeddings); modules 155/155, slop 0/1, ruff at base (3 B905),
+first-load 454,972 B gz. Leftovers: no-fragment-window
+two-accent/casing forms, ≥150-word shell teaser unwarned, resume
+per-browser not per-device, no JS rendering, live leg
+unexercised.
+## Phase 23 P23-AUTO-AGENT (2026-12-14)
+
+Branch `phase23/auto`, base `cfbe1150`, not merged. Automation +
+agent reliability unseen-states hunt, failing-first (6 failed / 1
+email-guard passed pre-fix): approval tray preview leaked bare
+provider-shaped keys, encryption/signing/ssh key fields, and
+set/bytes/dict-key shapes (now canonical redactor + segment names +
+shape handling, ordinary values stay readable); workflow history/
+bundle scrubbing missed nested credential objects and
+session/private/signing names (nested objects under a secret name
+redact/blank whole and are named in `scrubbed`; pin/otp
+segment-bounded so `pinned_output` stays); template refs could not
+address hyphenated node ids/input keys or list items (literal
+`{{...}}` reached the step — hyphen segments + numeric list index,
+unresolved-refs and save-time check share the lookup); code node
+silently dropped kwargs and `**` unpacking (wrong result as
+success — honoured/merged, bad keyword fails honestly) and
+bytes/complex/non-finite results crashed run finalize (step fails
+plainly; skill `number` rejects nan/inf/1e999); automation check
+excerpt/diff/detail/state stored observed secrets verbatim (canonical
+scrub at the record boundary, change hash still raw); email/chat
+event trigger missed same-stamp same-count replacements
+(newest-row id hash tie-break; replacement fires, deletion silent,
+pre-P23 fingerprints re-baseline). No new routes/tools/tables/
+Alembic (66 stays), no frontend change. Email still has NO send
+tool; AI drafts never auto-activate. Counts 729/4/0; i18n held;
+flagged untouched; local only, no push. Evidence: isolated new +
+P17–P22 auto/agent 76 passed; P10/P11/P13-stress/P7-10/phase3/
+task-controls/redaction 94 passed + 1 pin delta-verified; ruff new file clean, touched
+backend at base backlog count (216). Record:
+`docs/planning/phase23/P23-AUTO-AGENT.md`.
+## Phase 23 P23-UI16 (2026-12-14)
+
+Branch `phase23/ui`, base `cfbe1150`, not merged. UI round 16
+dialogs tell the truth: the shared focus trap listened on the
+dialog and only wrapped at its edges, so clicking plain dialog
+text dropped focus to `<body>` and Tab walked the page behind an
+aria-modal — now a document listener re-enters the dialog, newest
+trap only (confirm over skill import holds, then hands back);
+palette's trap copy fixed the same way. Search overlay (`/?q=`)
+gained trap + focus restore, empty query speaks and marks the
+field (was silent with stale results), failure offers Try again,
+stale replies guarded. Prompt variables: required in the
+accessible name, missing fields aria-invalid/describedby clearing
+on type. Skill import opens on the URL field not Close, empty/bad
+address validation speaks+marks+focuses, disabled Save draft
+states its 20-character reason, labels associated. Shortcuts
+modal re-open no longer stacks traps. New tests 5 failing-first;
+neighbours 48 + 19 passed (incl. first-load budget: 454,962 B gz
+< 455,000, funded by compacting the trap); modules 155/155, slop
+0 FAIL/1 WARN, ruff clean; Chromium probe 26/26 (internal, none
+sent). Counts 729/4/0; i18n held; flagged untouched; local only,
+no push. Record: `docs/planning/phase23/P23-UI16.md`.
+## Phase 23 P23-CREATIVE-EVERYDAY (2026-12-14; branch `phase23/creative`, base `cfbe1150`)
+
+Creative/everyday/voice/code depth, no-AI first, no new route/tool/
+table/Alembic: unit converter in plain words ("5 km to miles",
+temperature/data-note honest, `text_tool` action `units`); duotone
+(ink/paper/marigold) + vignette photo finishing in the instruction
+vocabulary with Image-tab buttons; WebVTT subtitles (mode `vtt`)
+and `subtitle_shift` (move .srt cues earlier/later, drops counted);
+`add_working` working-days date maths (weekends skipped, holidays
+stated unknown); readability estimate in word count (labelled
+estimate, none invented for empty). Record
+`docs/planning/phase23/P23-CREATIVE-EVERYDAY.md`. Tests: new
+`test_p23_creative_everyday.py` 6 failing-first -> passed;
+neighbours P22+P21+P20+P18 30 passed, P16+schemas+voice+perf 42
+passed; modules 155/155, slop 0/1, arch exit 0, ruff at base 201.
+Counts 729/4/0, i18n held, flagged untouched (voice cloning not
+built), local only, no push, coordinator merges.
+## Phase 23 P23-PERF-STRESS (2026-12-14)
+
+Branch `phase23/perf`, base `cfbe1150`, not merged. Cold start
+re-profiled, no new repeat (create_model_field 953/878 distinct,
+route regexes 2,138/1,918 distinct; breadth-bound ~3.9 s stands,
+no claim). Quadratics fixed exact: JS completeness balance +
+stub checks (367 KB 4.51 -> 0.136 s CPU; 2,000 nested functions
+30 KB 4.12 -> 0.012 s; fuzzed byte-identical vs old algorithms),
+structure robotic-rhythm find/count per paragraph (503 KB
+3.40 -> 0.267 s; identical paragraphs still reported once, only
+substring-of-earlier-paragraph line now its own), JS document
+symbols (294 KB 0.69 -> 0.018 s, fuzz exact), skill checklist
+duplicate list.count (20,000 items 5.23 s -> Counter). Atomic
+writes: hive/council/cassette unique tmp names with cleanup
+(P22 fixed-.tmp leftover), hive registry create/archive
+serialised in-process (16 concurrent creates keep all 16;
+cross-process still last-writer-wins, recorded). New tests 9
+(failing-first); neighbours 158 + 106 passed; ruff new file
+clean, touched files at base counts; first-load untouched.
+Counts 729/4/0; i18n held; flagged untouched; local only, no
+push. Record: `docs/planning/phase23/P23-PERF-STRESS.md`.
+## Phase 23 P23-UI-COMPACT (2026-12-14)
+
+Branch `phase23/uicompact`, base `39b4a726`, not merged. Direct
+Abhishek requirements: composer compact (desktop 176->131px,
+mobile 312->245px; auto-grow cap/scroll and draft preservation
+untouched, coarse targets 44px); one sidebar open/close system
+(toggle outside sidebar, reachable closed, plain label,
+aria-expanded/controls, desktop persists in sangam-sidebar-layout,
+mobile drawer same state code, content law stands — supersedes
+D-SB-15 collapse removal at his request); logo bigger (sidebar
+30->36, mobile 24->28, welcome 68->76, auth 48->54); duplicate
+title+cross bar under tab strip removed everywhere (sr-only h2
+kept, Close split relocated in-page, strip cross closes, dead
+.topbar CSS gone, harnesses updated honestly); tab strip slimmer
+51->43px (hit areas kept, coarse tab/+ 40px). First-load
+454,957 B gz (<455,000). Tests: test_p23_ui_compact 5
+failing-first -> passed; neighbours UI12-16+palette+draft+
+sidebar+budget 62 passed; modules 155/155, slop 0/1, icons
+clean, ruff clean; Chromium probe 34/34, 0 page errors.
+Counts 729/4/0; i18n held; flagged untouched; local only, no
+push. Record: `docs/planning/phase23/P23-UI-COMPACT.md`.
+## Phase 23 P23-QA-WINDOWS (2026-12-15)
+
+Branch `phase23/qa`, base `39b4a726`, not merged. Windows laptop QA
+defects fixed: QA-01 direct pytest bound live DB (early-env in both
+conftests + session guard + sentinel probe; sibling audit: chroma,
+hook/phone/notes/learnings/artifact stores redirected, .env secrets
+blanked), QA-06 flag overrides env-redirected out of mainfiles,
+QA-02 resource guarded (psapi RSS fallback), QA-03 encoding sweep
+414 calls/101 test files + AST guard, QA-04 fork->spawn, QA-05
+relative_to as_posix sweep + pin, QA-08 runner filesystem-walk
+fallback for non-git copies (live state excluded), QA-07 slop
+waivers: true cause backslash Finding.file vs forward-slash waiver
+(CRLF disproved on converted tree), OBS-01 review_graph quadratic
+19.6 s -> 0.011 s warm, findings identical (1,264). New tests 12;
+neighbours 29+88+96+171 passed; slop 0/1; ruff tests clean.
+Counts 729/4/0; i18n held; flagged untouched; local only, no push.
+Record: `docs/planning/phase23/P23-QA-WINDOWS.md`.
+## Phase 23 P23-LINK-DEVICE (2026-12-15)
+
+Branch `phase23/link`, base `39b4a726`, not merged. Real defect:
+phone scans QR, page does not open. Root causes: normal start
+(start.bat, no --lan) bound loopback-only yet panel/backend still
+issued a dead QR; LAN IPs lexicographically sorted so
+virtual/APIPA adapters could win the QR over real Wi-Fi; loopback
+QR fallback when no LAN address; TLS-required dead QR; firewall/
+same-Wi-Fi guidance gaps. Fixes: ranked adapter selection
+(psutil names + default route, virtual/VPN last, loopback/
+link-local dropped), pairing start 409 plain-language blocks for
+loopback/no-address/TLS-not-serving, LAN-mode marker so the next
+usual start binds Wi-Fi (LanGate toggle still enforced per
+request; --no-lan escape), panel reachability gating + exact QR
+URL + "Phone page not opening?" checklist. New tests 13
+(failing-first, simulated Windows adapter lists); neighbours
+P7-2b/Batch6/P7-2/settings/P14-perf 55 passed; modules 155/155,
+slop 0/1, first-load 454,948 B gz; internal Chromium probe
+confirmed loopback 409 live. Unproven: real phone/Windows
+firewall/router legs. Counts 729/4/0; i18n held; flagged
+untouched; local only, no push. Record:
+`docs/planning/phase23/P23-LINK-DEVICE.md`.
+
+
+## Phase 23 COMPLETE (2026-12-15)
+
+Base `cfbe1150` -> merge head `39b4a726` + UI-COMPACT/QA/
+LINK merges + seam fixes, local only, counts 729/4/0. Ten
+batches: OFFICE `80d4fbc4`, RAG-EXTRACT `071005b9`,
+AUTO-AGENT `5dd15118`, UI16 `4cfc4e5e`, CREATIVE-EVERYDAY
+`f9fcd287`, PERF-STRESS `926fb9ad`, DOCS `131d9cb1`,
+UI-COMPACT `30fe4b53` (Abhishek's five UI requirements),
+QA-WINDOWS `a9e04a27` (QA-01..08 + OBS-01 from his laptop),
+LINK-DEVICE `4b361642` (phone QR page opens). Milestone:
+7,183 collected at `39b4a726`, raw 7,067/4/112 reconciled
+24 sections + integration 42/42, 4 artifacts standalone,
+0 genuine = 7,071 passed-equivalent; late-batch delta
+118 files/1,697 tests, 2 seam fixes (`25a98f08`,
+`f3cc7fab`), new tests 30/30 = **effective 7,101
+passed-equivalent / 0 genuine / 112 skipped of 7,213**;
+tabs 406 PASS, smoke 155 PASS on new UI, slop 0/1, arch 0,
+first-load 454,951 B gz. Shape 1,327 routes/111 modules/
+182 tables/Alembic 66/155 JS/494 test files/65 tools.
+Leftovers and gates as in RESUME Phase 23 section.
+Phase 24 next, non-stop.
