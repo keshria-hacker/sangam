@@ -526,10 +526,11 @@ def _check_amount(amount: float, rate_percent: float) -> tuple[float, float]:
     return amount, rate_percent
 
 
-def money_tool(action: str, amount: float = 0, rate_percent: float = 0,
+def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job table
+        action: str, amount: float = 0, rate_percent: float = 0,
                months: int = 12, rate: float = 0,
                from_currency: str = "", to_currency: str = "") -> dict:
-    """Loan EMI, interest, GST, discount, currency at the user's rate.
+    """Loan EMI, monthly saving, interest, GST, discount, currency.
 
     Currency is honest-offline: Sangam has no live rate feed, so it
     converts only at a rate the user enters and says so — never an
@@ -555,6 +556,49 @@ def money_tool(action: str, amount: float = 0, rate_percent: float = 0,
                         "rate feed, so check the rate before relying "
                         "on this."}
     amount, rate_percent = _check_amount(amount, rate_percent)
+    if action == "sip":
+        # P26-CREATIVE-EVERYDAY: monthly saving estimate (SIP/RD
+        # shape). Exact Decimal annuity-due maths: the deposit lands
+        # at the start of each month and growth compounds monthly.
+        # An estimate at the return the user enters — never a
+        # promised return, and bank RD rules may differ.
+        from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
+
+        months = int(months)
+        if months < 1 or months > 600:
+            raise EverydayError(
+                "Saving length must be 1 to 600 months.")
+        monthly = Decimal(str(amount))
+        monthly_rate = Decimal(str(rate_percent)) / 1200
+        invested = monthly * months
+        if monthly_rate == 0:
+            total = invested
+        else:
+            total = (monthly
+                     * ((1 + monthly_rate) ** months - 1)
+                     / monthly_rate * (1 + monthly_rate))
+        if total > Decimal(10) ** 15:
+            raise EverydayError(
+                "That estimate is too large — check the monthly "
+                "amount, return and months.")
+        paise = Decimal("0.01")
+        total_q = total.quantize(paise, rounding=ROUND_HALF_UP)
+        invested_q = invested.quantize(paise, rounding=ROUND_HALF_UP)
+        return {"ok": True, "action": action,
+                "monthly": float(monthly.quantize(paise)),
+                "months": months,
+                "invested": float(invested_q),
+                "total": float(total_q),
+                "gain": float(total_q - invested_q),
+                "note": f"You put in {float(invested_q):,.2f} over "
+                        f"{months} months; estimated gain "
+                        f"{float(total_q - invested_q):,.2f}. "
+                        "Estimate only, not guaranteed: it assumes "
+                        "the return you entered, a deposit at the "
+                        "start of each month and monthly "
+                        "compounding. Tax, fees and inflation are "
+                        "not included, and a bank RD may work "
+                        "slightly differently."}
     if action == "loan":
         months = int(months)
         if months < 1 or months > 600:
@@ -605,8 +649,8 @@ def money_tool(action: str, amount: float = 0, rate_percent: float = 0,
         return {"ok": True, "action": action, "saved": _money(saved),
                 "total": _money(amount - saved)}
     raise EverydayError(
-        "Choose loan, interest, GST add, GST remove, discount or "
-        "currency.")
+        "Choose loan, monthly saving (SIP), interest, GST add, "
+        "GST remove, discount or currency.")
 
 
 # ----------------------------------------------------- P18: dates
@@ -1719,6 +1763,225 @@ def _roman(text: str) -> dict:
         "Write a number like 2026, or Roman numerals like MMXXVI.")
 
 
+# P26-CREATIVE-EVERYDAY: clock maths + fraction maths. Exact integer
+# seconds / Fraction arithmetic; overnight and repeating decimals are
+# named, never silently wrapped or faked exact.
+_CLOCK = r"(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?"
+
+
+def _clock_seconds(hour: str, minute: str, second: str | None,
+                   meridiem: str | None) -> int:
+    hours, minutes = int(hour), int(minute)
+    seconds = int(second or 0)
+    if minutes > 59 or seconds > 59:
+        raise EverydayError(
+            "Minutes and seconds on a clock go up to 59 — check "
+            "the time.")
+    if meridiem:
+        if not 1 <= hours <= 12:
+            raise EverydayError(
+                "With am/pm the hour is 1 to 12 — like 5:45 pm.")
+        hours = hours % 12 + (12 if meridiem == "pm" else 0)
+    elif hours > 23:
+        raise EverydayError(
+            "The hour is 0 to 23, or 1 to 12 with am/pm — "
+            "like 17:45 or 5:45 pm.")
+    return hours * 3600 + minutes * 60 + seconds
+
+
+def _clock_shown(total_seconds: int) -> str:
+    total_seconds %= 86400
+    return (f"{total_seconds // 3600:02d}:"
+            f"{total_seconds % 3600 // 60:02d}")
+
+
+def _span_shown(total_seconds: int) -> str:
+    hours, rest = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(rest, 60)
+    parts = []
+    if hours:
+        parts.append(f"{hours} hour" + ("s" if hours != 1 else ""))
+    if minutes or (not parts and not seconds):
+        parts.append(f"{minutes} minute"
+                     + ("s" if minutes != 1 else ""))
+    if seconds:
+        parts.append(f"{seconds} second"
+                     + ("s" if seconds != 1 else ""))
+    return " ".join(parts)
+
+
+def _time_calc(text: str) -> dict:
+    raw = " ".join((text or "").strip().lower().split())
+    match = re.fullmatch(rf"{_CLOCK}\s+to\s+{_CLOCK}", raw)
+    if match:
+        start = _clock_seconds(*match.groups()[:4])
+        end = _clock_seconds(*match.groups()[4:])
+        overnight = end < start
+        span = end - start + (86400 if overnight else 0)
+        minutes = span // 60 if span % 60 == 0 else span / 60
+        output = (f"{_clock_shown(start)} to {_clock_shown(end)}"
+                  + (" (next day)" if overnight else "")
+                  + f" is {_span_shown(span)} ({minutes} minutes)")
+        return {"ok": True, "action": "time_calc",
+                "minutes": minutes, "seconds": span,
+                "overnight": overnight, "output": output,
+                "note": "Counted forward from the first time; an "
+                        "end earlier than the start is read as "
+                        "the next day." if overnight else
+                        "Counted forward from the first time."}
+    match = re.fullmatch(
+        rf"{_CLOCK}\s*([+-])\s*"
+        r"(?:(\d+)\s*(?:h|hr|hrs|hour|hours))?\s*"
+        r"(?:(\d+)\s*(?:m|min|mins|minute|minutes))?\s*"
+        r"(?:(\d+)\s*(?:s|sec|secs|second|seconds))?", raw)
+    if match and any(match.groups()[5:]):
+        start = _clock_seconds(*match.groups()[:4])
+        sign = 1 if match.group(5) == "+" else -1
+        delta = sign * (int(match.group(6) or 0) * 3600
+                        + int(match.group(7) or 0) * 60
+                        + int(match.group(8) or 0))
+        if abs(delta) > 7 * 86400:
+            raise EverydayError(
+                "That is more than a week of time — check the "
+                "amount to add.")
+        total = start + delta
+        day_offset = total // 86400
+        when = ("the next day" if day_offset == 1 else
+                "the previous day" if day_offset == -1 else
+                f"{abs(day_offset)} days "
+                + ("later" if day_offset > 0 else "earlier")
+                if day_offset else "the same day")
+        output = (f"{_clock_shown(start)} "
+                  f"{'+' if sign > 0 else '-'} "
+                  f"{_span_shown(abs(delta))} is "
+                  f"{_clock_shown(total)}"
+                  + (f" ({when})" if day_offset else ""))
+        return {"ok": True, "action": "time_calc",
+                "result": _clock_shown(total),
+                "day_offset": day_offset,
+                "minutes": abs(delta) // 60
+                if delta % 60 == 0 else abs(delta) / 60,
+                "output": output,
+                "note": f"The result is on {when}."}
+    raise EverydayError(
+        "Write it like: 9:30 to 17:45, 9:30 am to 5:45 pm, "
+        "or 9:30 + 2h 15m.")
+
+
+def _fraction(text: str) -> dict:  # noqa: PLR0912, PLR0915 — grammar table
+    from fractions import Fraction  # noqa: PLC0415 — small stdlib
+
+    raw = " ".join((text or "").strip().lower().split())
+    part = r"(-?\d{1,12})(?:\s+(\d{1,12})/(\d{1,12})|/(\d{1,12}))?"
+
+    def value(groups) -> Fraction:
+        whole, mixed_num, mixed_den, den = groups
+        if mixed_den is not None:
+            if int(mixed_den) == 0:
+                raise EverydayError(
+                    "The bottom number of a fraction cannot be "
+                    "zero.")
+            sign = -1 if whole.startswith("-") else 1
+            return Fraction(int(whole)) + sign * Fraction(
+                int(mixed_num), int(mixed_den))
+        if den is not None:
+            if int(den) == 0:
+                raise EverydayError(
+                    "The bottom number of a fraction cannot be "
+                    "zero.")
+            return Fraction(int(whole), int(den))
+        return Fraction(int(whole))
+
+    def shown(frac: Fraction) -> str:
+        if frac.denominator == 1:
+            return str(frac.numerator)
+        whole, rest = divmod(abs(frac.numerator), frac.denominator)
+        sign = "-" if frac < 0 else ""
+        if whole and rest:
+            return f"{sign}{whole} {rest}/{frac.denominator}"
+        return f"{frac.numerator}/{frac.denominator}"
+
+    def decimal_shown(frac: Fraction) -> tuple[str, bool]:
+        # Terminating only when the reduced denominator's prime
+        # factors are 2s and 5s; anything else is marked ≈.
+        den, twos, fives = frac.denominator, 0, 0
+        while den % 2 == 0:
+            den //= 2
+            twos += 1
+        while den % 5 == 0:
+            den //= 5
+            fives += 1
+        exact = den == 1
+        # Exact decimals get every place they need; repeating ones
+        # are rounded half-up at 6 places and marked ≈ by caller.
+        places = max(twos, fives, 1) if exact else 6
+        scaled_frac = (abs(frac) * 10 ** places
+                       + Fraction(1, 2))
+        scaled = scaled_frac.numerator // scaled_frac.denominator
+        digits = f"{scaled:0{places + 1}d}"
+        body = (digits[:-places] + "." + digits[-places:])
+        body = body.rstrip("0").rstrip(".") or "0"
+        return ("-" if frac < 0 else "") + body, exact
+
+    match = re.fullmatch(
+        r"(-?\d+(?:\.\d+)?)\s*(%)?\s+(?:to|as)\s+(?:a\s+)?fraction",
+        raw)
+    if match:
+        from decimal import Decimal  # noqa: PLC0415
+
+        if len(match.group(1).replace("-", "").replace(".", "")) > 15:
+            raise EverydayError("That number is too large.")
+        result = Fraction(Decimal(match.group(1)))
+        if match.group(2):
+            result /= 100
+        label = match.group(1) + (match.group(2) or "")
+    else:
+        match = re.fullmatch(
+            rf"{part}(?:\s*([+\-*/x])\s*{part})?", raw)
+        if not match or ("/" not in raw and not match.group(5)):
+            raise EverydayError(
+                "Write it like: 12/18, 3/4 + 1/6, 1 1/2 + 2 3/4, "
+                "or 0.75 to fraction.")
+        first = value(match.groups()[:4])
+        if match.group(5):
+            second = value(match.groups()[5:9])
+            op = match.group(5)
+            if op == "+":
+                result = first + second
+            elif op == "-":
+                result = first - second
+            elif op in ("*", "x"):
+                result = first * second
+            elif second == 0:
+                raise EverydayError(
+                    "Dividing by zero has no answer — check the "
+                    "second fraction.")
+            else:
+                result = first / second
+            label = (f"{shown(first)} "
+                     f"{'×' if op in ('*', 'x') else op} "
+                     f"{shown(second)}")
+        else:
+            result, label = first, raw
+    if abs(result.numerator) > 10 ** 15 \
+            or result.denominator > 10 ** 15:
+        raise EverydayError("That answer is too large.")
+    decimal, exact = decimal_shown(result)
+    output = (f"{label} = {shown(result)}"
+              + (f" ({result.numerator}/{result.denominator})"
+                 if result.denominator != 1
+                 and " " in shown(result) else "")
+              + f" = {'' if exact else '≈ '}{decimal}")
+    return {"ok": True, "action": "fraction",
+            "numerator": result.numerator,
+            "denominator": result.denominator,
+            "exact": exact, "output": output,
+            "note": "Worked out exactly; the decimal is exact."
+                    if exact else
+                    "The fraction is exact; the decimal repeats, "
+                    "so it is rounded and marked ≈."}
+
+
 _REGEX_FLAG_LETTERS = {"i": re.IGNORECASE, "m": re.MULTILINE,
                        "s": re.DOTALL, "x": re.VERBOSE}
 # Modes belonging to the other text jobs in the shared UI select.
@@ -1790,6 +2053,10 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _ratio(text)
     if action == "roman":
         return _roman(text)
+    if action == "time_calc":
+        return _time_calc(text)
+    if action == "fraction":
+        return _fraction(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -1998,7 +2265,8 @@ def text_tool(action: str, text: str = "", mode: str = "",
     if action in ("speakable", "encode", "decode", "hash", "compare",
                   "transcript", "extract", "subtitles", "regex",
                   "subtitle_shift", "units", "number_words",
-                  "percent", "subtitle_check", "ratio", "roman"):
+                  "percent", "subtitle_check", "ratio", "roman",
+                  "time_calc", "fraction"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -2007,7 +2275,8 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "and phone numbers, make subtitles, move subtitles, "
         "convert units, write an amount in words, work out a "
         "percent, check subtitles, work out a ratio or picture "
-        "size, convert Roman numerals, or test a pattern.")
+        "size, convert Roman numerals, work out clock time, "
+        "work out fractions, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour
