@@ -388,14 +388,29 @@ def parse_schedule(trigger: str, now: datetime | None = None,
     zone = automation_zone(tz_name)
     if zone is not None and trigger not in ("hourly", "weekly"):
         local_now = now.astimezone(zone)
-        local_next = parse_schedule(trigger, local_now.replace(tzinfo=UTC))
-        if local_next is None:
-            return None
-        # Re-attach the zone to the wall-clock result. A wall time in a
-        # DST gap resolves with the pre-transition offset (ZoneInfo
-        # fold=0); it still fires that day, never silently skips.
-        wall = local_next.replace(tzinfo=None)
-        return wall.replace(tzinfo=zone).astimezone(UTC)
+        # fold must not leak through replace(): the wall clock is
+        # read as a plain wall time, first occurrence (fold=0).
+        base_wall = local_now.replace(tzinfo=UTC, fold=0)
+        # P24-AUTO-AGENT: ambiguous wall times (the repeated hour at
+        # DST fall-back) fire once, at their first occurrence
+        # (fold=0). During the repeat that first occurrence is already
+        # past, so a single wall-clock computation returned a
+        # next_run in the PAST — the scheduler fired, advanced to
+        # another past time, and burst duplicate runs. Advance the
+        # wall clock past each already-passed first occurrence until
+        # the instant is genuinely in the future. A wall time in a
+        # DST gap resolves with the pre-transition offset (fold=0);
+        # it still fires that day, never silently skips.
+        for _ in range(500):
+            local_next = parse_schedule(trigger, base_wall)
+            if local_next is None:
+                return None
+            wall = local_next.replace(tzinfo=None, fold=0)
+            instant = wall.replace(tzinfo=zone, fold=0).astimezone(UTC)
+            if instant > now:
+                return instant
+            base_wall = local_next
+        return None
     if trigger == "hourly":
         return now + timedelta(hours=1)
     if trigger == "weekly":
@@ -493,6 +508,27 @@ def missed_runs_note(missed: int) -> str:
 # P7-10: running the cheap check
 # ---------------------------------------------------------------------------
 
+def decode_workspace_text(raw: bytes) -> str:
+    """Decode a workspace text file the way Windows tools wrote it.
+
+    P24-AUTO-AGENT: Windows Notepad and PowerShell ``Out-File``
+    default to UTF-16LE with a BOM; decoding that as UTF-8 produced
+    NUL-riddled mojibake presented as a successful read/check, so a
+    ``contains`` check or a downstream step silently worked on
+    garbage. BOM-marked UTF-32/16/8 decode as marked; anything else
+    is UTF-8 with replacement (the established behaviour).
+    """
+    import codecs
+
+    if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        return raw.decode("utf-32", errors="replace")
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode("utf-16", errors="replace")
+    if raw.startswith(codecs.BOM_UTF8):
+        return raw.decode("utf-8-sig", errors="replace")
+    return raw.decode("utf-8", errors="replace")
+
+
 def _check_state(auto: Any) -> dict:
     try:
         state = json.loads(getattr(auto, "check_state_json", None) or "{}")
@@ -529,7 +565,7 @@ async def _check_value(auto: Any, db: Any, check: dict,
             raise RuntimeError(f"File check: no such file: {check['path']}")
         if candidate.stat().st_size > MAX_CHECK_BYTES:
             raise RuntimeError("File check: file exceeds the 2 MB check limit.")
-        return candidate.read_bytes().decode("utf-8", errors="replace")
+        return decode_workspace_text(candidate.read_bytes())
     # internal: owner-scoped counts + latest row id, so both a count
     # change and a same-count replacement register as a change.
     from sqlalchemy import func, select

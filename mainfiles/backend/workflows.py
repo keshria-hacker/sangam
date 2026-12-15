@@ -1069,8 +1069,8 @@ def _append_once(path: Any, content: str, key: str | None,
 
     encoded = content.encode("utf-8")
     if not key:
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(content)
+        with path.open("ab") as handle:
+            handle.write(encoded)
         return {"path": display_path, "bytes": len(encoded),
                 "size": path.stat().st_size}
     root = Path(settings.WORKSPACE_ROOT).resolve()
@@ -1114,8 +1114,8 @@ def _append_once(path: Any, content: str, key: str | None,
                             "deduplicated": True}
             # The file changed some other way since the interrupted
             # append: append and say so, rather than guess.
-            with path.open("a", encoding="utf-8") as handle:
-                handle.write(content)
+            with path.open("ab") as handle:
+                handle.write(encoded)
             _write_intent_record(record_path, record, "done")
             return {"path": display_path, "bytes": len(encoded),
                     "size": path.stat().st_size,
@@ -1126,8 +1126,8 @@ def _append_once(path: Any, content: str, key: str | None,
               "size_before": path.stat().st_size if path.is_file() else 0,
               "content_sha256": hashlib.sha256(encoded).hexdigest()}
     _write_intent_record(record_path, record, "pending")
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(content)
+    with path.open("ab") as handle:
+        handle.write(encoded)
     _write_intent_record(record_path, record, "done")
     return {"path": display_path, "bytes": len(encoded),
             "size": path.stat().st_size}
@@ -1466,14 +1466,49 @@ def _render_value(value: Any, run_input: dict, node_outputs: dict) -> Any:
     return value
 
 
-def _workspace_path(raw: str):
-    """Resolve a step's file path inside the workspace — never outside."""
+# Windows reserved device names: a file step writing "con.txt" or
+# "notes/NUL" succeeds on Linux but fails (or talks to a device) on
+# Windows, so the same flow breaks by OS.
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)})
+
+
+def _workspace_path(raw: str, *, for_write: bool = False):
+    """Resolve a step's file path inside the workspace — never outside.
+
+    P24-AUTO-AGENT Windows traps: a backslash is a folder separator
+    on Windows but a literal filename character elsewhere, so
+    ``notes\\today.txt`` (what an AI draft commonly emits) wrote a
+    subfolder on one OS and a backslash-named file on the other —
+    backslashes are separators on every OS here. A write whose name
+    Windows would mangle or refuse (reserved device names, trailing
+    dots/spaces it silently strips, ``:`` alternate-data-stream
+    syntax, other invalid filename characters) is refused plainly
+    instead of succeeding on one OS and corrupting on another.
+    Reads stay permissive: an existing oddly-named file is readable.
+    """
     from pathlib import Path
 
     from .config import settings
 
+    normalised = str(raw).replace("\\", "/")
+    if for_write:
+        for part in normalised.split("/"):
+            if part in ("", ".", ".."):
+                continue
+            stem = part.split(".", 1)[0].strip().lower()
+            if stem in _WINDOWS_RESERVED_NAMES \
+                    or part != part.rstrip(". ") \
+                    or any(ch in part for ch in '<>:"|?*'):
+                raise WorkflowError(
+                    f"file step path {raw!r} uses a name Windows "
+                    "cannot store as written (reserved name, "
+                    "trailing dot/space, or invalid character) — "
+                    "rename it so the flow works on every computer")
     root = Path(settings.WORKSPACE_ROOT).resolve()
-    target = (root / raw).resolve()
+    target = (root / normalised).resolve()
     if target != root and root not in target.parents:
         raise WorkflowError(
             "file steps stay inside your Sangam workspace folder")
@@ -2314,12 +2349,17 @@ async def _run_node(
         # read_bytes()[:cap] loaded a huge file whole first.
         with path.open("rb") as handle:
             raw = handle.read(262_145)
+        # P24-AUTO-AGENT: UTF-16/BOM files (Windows defaults) decode
+        # as written, not as UTF-8 mojibake.
+        from .automations import decode_workspace_text
+
         return {"path": config["path"],
-                "content": raw[:262_144].decode("utf-8", errors="replace"),
+                "content": decode_workspace_text(raw[:262_144]),
                 "truncated": len(raw) > 262_144}
     if ntype == "file_write":
         path = _workspace_path(
-            render_template(config["path"], run_input, node_outputs))
+            render_template(config["path"], run_input, node_outputs),
+            for_write=True)
         content = render_template(config.get("content", ""),
                                   run_input, node_outputs)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -2335,12 +2375,15 @@ async def _run_node(
         # must not truncate the previous file.
         tmp_path = path.with_name(f".{path.name}.tmp-{uuid.uuid4().hex[:8]}")
         try:
-            tmp_path.write_text(content, encoding="utf-8")
+            # P24-AUTO-AGENT: binary write — text mode on Windows
+            # translates \n to \r\n, so the bytes on disk never
+            # matched the dedupe comparison or the reported count.
+            tmp_path.write_bytes(encoded)
             os.replace(tmp_path, path)
         except BaseException:
             tmp_path.unlink(missing_ok=True)
             raise
-        return {"path": config["path"], "bytes": len(content.encode())}
+        return {"path": config["path"], "bytes": len(encoded)}
     if ntype == "knowledge_search":
         # Search your own saved knowledge/memory; no files chosen means
         # memory recall, chosen files mean cited retrieval (retrieve).
@@ -2516,7 +2559,7 @@ async def _run_node(
     if ntype == "file_append":
         rendered_path = render_template(config["path"], run_input,
                                         node_outputs)
-        path = _workspace_path(rendered_path)
+        path = _workspace_path(rendered_path, for_write=True)
         content = render_template(config.get("content", ""),
                                   run_input, node_outputs)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -4505,8 +4548,25 @@ _SECRET_KEY_RE = re.compile(
     r"(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|"
     r"password|passwd|secret|cookie|bearer|auth|token|credential|"
     r"session|private[_-]?key|signing[_-]?key|encryption[_-]?key|"
-    r"master[_-]?key|(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
+    # P24-AUTO-AGENT: ssh/pgp/gpg key names rode along like the
+    # signing/encryption names did before P23.
+    r"master[_-]?key|ssh[_-]?key|pgp[_-]?key|gpg[_-]?key|"
+    r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
+# P24-AUTO-AGENT: a numeric value under a secret name is still a
+# secret (pin: 123456, api_key: 12345678) — but a count/limit that
+# merely mentions tokens (token_count, max_tokens) is bookkeeping,
+# not a credential, and stays readable.
+_BENIGN_NUMERIC_SUFFIX_RE = re.compile(
+    r"(?i)(?:^|[_-])(?:count|counts|limit|limits|usage|max|min|"
+    r"length|size|ttl|tokens|budget|total)$")
+
+
+def _is_numeric_secret(key: Any, item: Any) -> bool:
+    return (isinstance(item, (int, float))
+            and not isinstance(item, bool)
+            and bool(_SECRET_KEY_RE.search(str(key)))
+            and not _BENIGN_NUMERIC_SUFFIX_RE.search(str(key)))
 # Literal credentials hide inside plain strings too (P10-STRESS): a
 # URL query (?api_key=...), a header line in a list ("Authorization:
 # Bearer ..."), a JSON body ("password": "..."). Template references
@@ -4586,10 +4646,22 @@ def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
     if isinstance(value, dict):
         out = {}
         for key, item in value.items():
-            child = f"{path}.{key}" if path else str(key)
+            # P24-AUTO-AGENT: a secret used as a dict KEY rode along
+            # verbatim (and into the scrubbed-path list). Scrub the
+            # key text first; paths are built from the cleaned key.
+            scrubbed_key, key_changed = _scrub_secret_text(str(key))
+            clean_key = scrubbed_key if key_changed else key
+            if key_changed:
+                scrubbed.append(f"{path}.<key>" if path else "<key>")
+            child = f"{path}.{clean_key}" if path else clean_key
             if _SECRET_KEY_RE.search(str(key)) and isinstance(item, str) \
                     and item.strip() and "{{" not in item:
-                out[key] = ""
+                out[clean_key] = ""
+                scrubbed.append(child)
+            elif _is_numeric_secret(key, item):
+                # P24-AUTO-AGENT: pin/otp/api_key as a NUMBER was
+                # not a string, so it was never blanked.
+                out[clean_key] = ""
                 scrubbed.append(child)
             elif _SECRET_KEY_RE.search(str(key)) \
                     and isinstance(item, (dict, list)) and item:
@@ -4597,10 +4669,10 @@ def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
                 # (credentials: {pass: …}) recursed past the check —
                 # "pass" matches no secret name — and rode along.
                 # The whole object goes; the importer refills it.
-                out[key] = {} if isinstance(item, dict) else []
+                out[clean_key] = {} if isinstance(item, dict) else []
                 scrubbed.append(child)
             else:
-                out[key] = _scrub_secrets(item, child, scrubbed)
+                out[clean_key] = _scrub_secrets(item, child, scrubbed)
         return out
     if isinstance(value, list):
         return [_scrub_secrets(item, f"{path}[{i}]", scrubbed)
@@ -4622,21 +4694,42 @@ def _redact_for_history(value: Any) -> Any:
     Execution never sees this copy.
     """
     if isinstance(value, dict):
-        return {
-            key: ("[redacted]"
-                  if _SECRET_KEY_RE.search(str(key))
-                  and ((isinstance(item, (str, int, float))
-                        and str(item).strip())
-                       # P23-AUTO-AGENT: nested credential objects
-                       # redact whole, like the bundle scrub.
-                       or (isinstance(item, (dict, list)) and item))
-                  else _redact_for_history(item))
-            for key, item in value.items()}
-    if isinstance(value, list):
+        out = {}
+        for key, item in value.items():
+            # P24-AUTO-AGENT: dict keys are history text too — a
+            # secret used as a key leaked verbatim (the approval
+            # tray learned this in P23; history had not).
+            scrubbed_key, key_changed = _scrub_secret_text(str(key))
+            clean_key = scrubbed_key if key_changed else key
+            if _SECRET_KEY_RE.search(str(key)) and (
+                    (isinstance(item, str) and item.strip())
+                    or _is_numeric_secret(key, item)
+                    # P23-AUTO-AGENT: nested credential objects
+                    # redact whole, like the bundle scrub.
+                    or (isinstance(item, (dict, list)) and item)):
+                out[clean_key] = "[redacted]"
+            else:
+                out[clean_key] = _redact_for_history(item)
+        return out
+    if isinstance(value, (list, tuple, set, frozenset)):
         return [_redact_for_history(item) for item in value]
+    if isinstance(value, (bytes, bytearray)):
+        return f"[{len(value)} bytes]"
     if isinstance(value, str) and value.strip():
         return _scrub_secret_text(value)[0]
     return value
+
+
+def scrub_for_export(value: Any) -> Any:
+    """Copy of a run-export document safe to hand to someone else.
+
+    P24-AUTO-AGENT: the run export carried the raw definition, raw
+    run input/output and raw event details — literal step secrets
+    included — while the workflow bundle scrubbed them. The export
+    is evidence for another person, so it gets the same history
+    redaction; the owner's own run view stays untouched.
+    """
+    return _redact_for_history(value)
 
 
 def workflow_bundle(name: str, definition: dict) -> dict:
@@ -4649,7 +4742,12 @@ def workflow_bundle(name: str, definition: dict) -> dict:
     """
     scrubbed: list[str] = []
     clean = _scrub_secrets(definition, "definition", scrubbed)
-    core = {"name": name, "definition": clean}
+    # P24-AUTO-AGENT: the workflow NAME is part of the bundle too —
+    # "deploy sk-…" rode along while the readme claimed no secrets.
+    clean_name, name_changed = _scrub_secret_text(str(name))
+    if name_changed:
+        scrubbed.append("name")
+    core = {"name": clean_name, "definition": clean}
     checksum = hashlib.sha256(
         json.dumps(core, sort_keys=True).encode()).hexdigest()
     return {"format": BUNDLE_FORMAT, "version": 1, **core,

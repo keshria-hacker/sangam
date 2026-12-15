@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Phase 24 P24-AUTO-AGENT — scheduler, secret and Windows file reliability (2026-12-15)
+
+- A timezone schedule no longer fires repeatedly during the
+  repeated hour when clocks go back: the next run is always a
+  real future time, and a daily time fires once that day.
+- Shared workflow bundles, run history and run exports no longer
+  carry numeric PINs/OTPs/keys, SSH/PGP key fields, secrets used
+  as field names, or a secret in the workflow name.
+- File steps read Windows UTF-16/BOM text files correctly, treat
+  backslash paths as folders on every computer, refuse names
+  Windows cannot store as written, and write exact bytes so
+  retry recognition and byte counts stay honest on Windows.
+  Counts 729/4/0, local only.
+
 ### Phase 23 complete (2026-12-15)
 
 - Ten batches: sheets keep links/notes/hidden/times/codes,
