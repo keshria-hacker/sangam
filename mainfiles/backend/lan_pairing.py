@@ -412,6 +412,32 @@ def lan_ipv4_addresses() -> list[str]:
     return rank_lan_addresses(_lan_candidates())
 
 
+def only_virtual_lan_addresses(candidates=None) -> bool:
+    """True when every usable LAN address belongs to a known virtual /
+    VPN adapter (VirtualBox, WSL, VMware, Tailscale…) — a phone on
+    the Wi-Fi cannot reach any of them, so a QR would be dead on
+    arrival (P29-LINK). An address with an unknown adapter name is
+    never guessed virtual; no usable address at all is False (that
+    is the separate no_lan_address state)."""
+    candidates = _lan_candidates() if candidates is None else candidates
+    usable = rank_lan_addresses(candidates)
+    if not usable:
+        return False
+    names: dict[str, str] = {}
+    for ip, adapter, _is_default in candidates:
+        if adapter and str(ip).strip() not in names:
+            names[str(ip).strip()] = str(adapter).lower()
+    return all(
+        ip in names and any(tok in names[ip] for tok in _VIRTUAL_ADAPTER_TOKENS)
+        for ip in usable
+    )
+
+
+def lan_only_virtual() -> bool:
+    """Live-machine wrapper around only_virtual_lan_addresses."""
+    return only_virtual_lan_addresses()
+
+
 # Marker the launcher reads: LAN mode was turned on in Settings, so the
 # next NORMAL start (start.bat / python start.py, no --lan flag a
 # beginner would never know) binds the Wi-Fi too. The LanGate still
