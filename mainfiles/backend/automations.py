@@ -542,19 +542,37 @@ async def _check_value(auto: Any, db: Any, check: dict,
     """The raw value a check observes. Raises on honest failure
     (unreachable URL, missing/escaping file) — never invents a value."""
     kind = check.get("kind")
+    # P26-AUTO-AGENT: an unknown kind/source in a stored config
+    # silently fell through to the internal/workflows watch — the
+    # automation fired (or never fired) for a thing the owner never
+    # asked to watch. Unknown shapes fail plainly, like a missing
+    # file does, and the failure lands in run history.
+    if kind not in CHECK_KINDS:
+        raise RuntimeError(
+            f"Check kind {kind!r} is not one of: "
+            f"{', '.join(CHECK_KINDS)}. Edit the automation check.")
     if kind == "url":
+        url = str(check.get("url") or "").strip()
+        if not url:
+            raise RuntimeError("URL check needs a URL to watch.")
         if fetcher is not None:
-            text = await fetcher(str(check["url"]))
+            text = await fetcher(url)
             return text[0] if isinstance(text, tuple) else str(text)
         from .ingest_url import fetch_page_text
 
-        text, _content_type = await fetch_page_text(str(check["url"]))
+        text, _content_type = await fetch_page_text(url)
         return text
     if kind == "file":
         from .config import settings
 
         root = Path(settings.WORKSPACE_ROOT).resolve()
-        raw = Path(str(check["path"])).expanduser()
+        # P26-AUTO-AGENT: backslash is a folder separator on every
+        # OS (the P24 file-step trap) — a check saved on Windows
+        # missed its file everywhere else.
+        raw_path = str(check.get("path") or "").strip()
+        if not raw_path:
+            raise RuntimeError("File check needs a path to watch.")
+        raw = Path(raw_path.replace("\\", "/")).expanduser()
         candidate = (raw if raw.is_absolute() else root / raw).resolve()
         try:
             candidate.relative_to(root)
@@ -621,13 +639,17 @@ async def _check_value(auto: Any, db: Any, check: dict,
             CalendarEvent.user_id == user_id,
             CalendarEvent.starts_at >= lo, CalendarEvent.starts_at < hi)
         label = "events today"
-    else:  # workflows needing attention
+    elif source == "workflows":
         from .models import WorkflowRun
 
         stmt = select(func.count(), func.max(WorkflowRun.id)).where(
             WorkflowRun.user_id == user_id,
             WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES))
         label = "workflow runs needing attention"
+    else:
+        raise RuntimeError(
+            f"Internal check source {source!r} is not one of: "
+            f"{', '.join(CHECK_SOURCES)}. Edit the automation check.")
     count, latest = (await db.execute(stmt)).one()
     return f"{label}: {count} (latest {latest or 'none'})"
 
@@ -659,6 +681,11 @@ def _condition(check: dict, extracted: str) -> bool | None:
     failure, not a silent False.
     """
     compare = check.get("compare", "changed")
+    if compare not in CHECK_COMPARES:
+        # P26-AUTO-AGENT: was a bare KeyError in run history.
+        raise RuntimeError(
+            f"Check compare {compare!r} is not one of: "
+            f"{', '.join(CHECK_COMPARES)}. Edit the automation check.")
     if compare == "changed":
         return None
     if compare in ("contains", "not_contains"):
@@ -1121,6 +1148,19 @@ async def _execute_automation_once(auto: Any, db: Any,
         from .run_guardrails import worst_case_estimate
 
         ceiling = config.get("budget_usd_per_run")
+        if ceiling is not None and (
+                not isinstance(ceiling, (int, float))
+                or isinstance(ceiling, bool)
+                or not math.isfinite(float(ceiling))
+                or float(ceiling) <= 0):
+            # P26-AUTO-AGENT: a stored NaN/Infinity budget (config
+            # JSON carries both) compared false against every
+            # estimate, so the spend gate silently never fired.
+            # Spend caps fail closed, like privacy filters (P25):
+            # a broken cap blocks the model call, plainly.
+            return (f"'{auto_name}' did not call the model: its "
+                    "per-run budget setting is not a valid amount. "
+                    "Fix it in the automation settings.")
         if isinstance(ceiling, (int, float)) and not isinstance(ceiling, bool):
             estimate = worst_case_estimate(
                 str(config.get("task") or "") + diff, steps=5,
@@ -1131,6 +1171,12 @@ async def _execute_automation_once(auto: Any, db: Any,
                         f"worst-case estimate ${float(est_cost):.4f} is "
                         f"above its per-run budget ${float(ceiling):.2f}.")
         daily_cap = config.get("max_model_runs_per_day")
+        if daily_cap is not None and (
+                not isinstance(daily_cap, int)
+                or isinstance(daily_cap, bool) or daily_cap < 1):
+            return (f"'{auto_name}' did not call the model: its "
+                    "daily model-run cap setting is not a valid "
+                    "number. Fix it in the automation settings.")
         if isinstance(daily_cap, int) and not isinstance(daily_cap, bool):
             from sqlalchemy import func, select
 
@@ -1292,8 +1338,11 @@ async def _execute_automation_once(auto: Any, db: Any,
             # A done step carrying real content is also a finish
             # (plan/lifecycle paths end that way); the max-steps
             # sentinel is not.
+            # P26-AUTO-AGENT: an empty/whitespace answer is not a
+            # finish either (the done branch already required real
+            # content) — it recorded "completed" for no work.
             finished = any(
-                s["kind"] == "answer" or (
+                (s["kind"] == "answer" and s["content"].strip()) or (
                     s["kind"] == "done" and s["content"].strip()
                     and not s["content"].startswith("Reached max steps"))
                 for s in steps)
