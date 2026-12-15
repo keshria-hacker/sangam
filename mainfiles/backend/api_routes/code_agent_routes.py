@@ -557,8 +557,19 @@ async def _resolve_agent_model(model_id, db, user_id=None):
         return None
     if any(resolved is entry for entry in CURATED_MODELS.values()):
         return resolved
-    return replace(resolved, capabilities=_infer_capabilities(
-        resolved.litellm_id or model_id, resolved.provider_id))
+    inferred = _infer_capabilities(
+        resolved.litellm_id or model_id, resolved.provider_id)
+    # BB-FLOWS: a provider-declared capability (e.g. the mock provider's
+    # supports_tools=True, P9-AGENT-LIVE) is evidence, not a guess — the
+    # name heuristic must not erase it, or Agent mode rejects a model
+    # that can in fact drive tools.
+    if resolved.supports_tools and not inferred.tools:
+        inferred = inferred.model_copy(update={'tools': True})
+    if resolved.supports_vision and not inferred.vision:
+        inferred = inferred.model_copy(update={'vision': True})
+    if resolved.supports_reasoning and not inferred.reasoning:
+        inferred = inferred.model_copy(update={'reasoning': True})
+    return replace(resolved, capabilities=inferred)
 
 
 @router.post("/agent/run")

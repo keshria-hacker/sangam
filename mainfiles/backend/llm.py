@@ -26,7 +26,7 @@ from .providers import (
     registry,
 )
 from .providers.base import ProviderStreamChunk
-from .providers.mock_provider import MOCK_MODEL_ID, mock_enabled
+from .providers.mock_provider import MOCK_MODEL_ID, mock_enabled, mock_model_info
 from .providers.model_discovery import (
     cleanup_ollama,
     fetch_ollama_models,
@@ -74,8 +74,11 @@ def recipient_for_model(model_id: str | None) -> dict[str, str] | None:
 
 def _resolve_model(model_id: str) -> ModelInfo | None:
     """Resolve a model ID string to a ModelInfo (None for unknown formats)."""
-    if model_id == MOCK_MODEL_ID and not mock_enabled():
-        return None
+    if model_id == MOCK_MODEL_ID:
+        # BB-FLOWS: return the mock's declared ModelInfo (supports_tools)
+        # instead of the generic fallback below, which reported
+        # tools=False and made Agent mode reject the mock with 422.
+        return mock_model_info() if mock_enabled() else None
     # Handle ollama:<model> format
     if model_id.startswith("ollama:") and not model_id.startswith("ollama::"):
         model_name = model_id.split(":", 1)[1]
