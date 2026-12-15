@@ -73,11 +73,14 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # P26-AUTO-AGENT: passphrase/pwd/totp/mnemonic carried
     # credentials under no recognised secret segment.
     "passphrase", "pwd", "totp", "mnemonic",
+    # P27-AUTO-AGENT: jwt/signature/salt/keystore siblings.
+    "jwt", "signature", "salt", "keystore",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
                       "encryptionkey", "masterkey",
-                      "connectionstring", "seedphrase")
+                      "connectionstring", "seedphrase",
+                      "databaseurl", "redisurl", "mongodburl")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -90,7 +93,12 @@ _SECRET_IN_TEXT_RES = (
                # access-key names.
                r"session[_-]?id|session|(?:csrf|xsrf)(?:[_-]?token)?|"
                r"private[_-]?key|passphrase|pwd|otp|"
-               r"secret[_-]?access[_-]?key|access[_-]?key)"
+               r"secret[_-]?access[_-]?key|access[_-]?key|"
+               # P27-AUTO-AGENT labelled siblings (see workflows).
+               r"jwt|signature|salt|webhook|dsn|"
+               r"connection[_-]?string|"
+               r"(?:database|redis|mongodb|postgres|mysql|amqp)"
+               r"[_-]?url)"
                r"([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
     # P25-AUTO-AGENT: signed-URL query secrets (?sig= / ?key=).
     re.compile(r"(?i)([?&](?:key|sig|signature))([=])"

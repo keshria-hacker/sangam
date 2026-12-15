@@ -1117,7 +1117,15 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
         raise HTTPException(status_code=404, detail="Workflow not found")
     if not wf.enabled:
         raise HTTPException(status_code=422, detail="Workflow is disabled")
-    run = await run_workflow_row(wf, db, payload if isinstance(payload, dict) else {})
+    try:
+        run = await run_workflow_row(
+            wf, db, payload if isinstance(payload, dict) else {})
+    except WorkflowError as exc:
+        # P27-AUTO-AGENT: the daily cap (and a corrupt definition)
+        # now refuse here too — plainly, not as a 500.
+        raise HTTPException(
+            status_code=429 if "daily cap" in str(exc) else 422,
+            detail=str(exc)) from exc
     return _run_out(run, _definition_of(wf))
 
 
