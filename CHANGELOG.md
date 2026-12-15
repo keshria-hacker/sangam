@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 24 P24-OFFICE — sheet layout and rules survive import (2026-12-15)
+
+- Merged cells, hidden rows and columns, checking rules (data
+  validation) and highlight rules (conditional formatting) now
+  survive Excel and ODS import, show honestly in the grid, and
+  export back to both formats — verified through real
+  LibreOffice conversions in both directions.
+- The grid gains plain Merge cells / Unmerge / Hide row / Hide
+  column / Show hidden rows/columns buttons; anything hidden is
+  named in the status line with the way back, checking rules are
+  enforced with plain messages and a choice picker for list
+  cells, and cells breaking a rule are marked.
+- Exports that cannot carry layout or rules (CSV, HTML, text,
+  Markdown) now say so instead of dropping them silently.
+  Counts 729/4/0, local only.
+
 ### Phase 23 complete (2026-12-15)
 
 - Ten batches: sheets keep links/notes/hidden/times/codes,

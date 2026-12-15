@@ -11,11 +11,13 @@
  */
 import { escapeHtml } from '../../shared/utils.js';
 import {
-  chartData, chartSvg, colToLetters, deleteCol, deleteRow,
-  evaluateWorkbook, fillRange, formatValue, insertCol, insertRow,
-  lettersToCol, makeRef, normalizeWorkbook, parseCsv, parseWorkbook,
+  chartData, chartSvg, colToLetters, conditionalStyles, deleteCol,
+  deleteRow, evaluateWorkbook, fillRange, formatValue, insertCol,
+  insertRow, lettersToCol, listOptions, makeRef, mergeAt,
+  normalizeWorkbook, parseCsv, parseWorkbook, rangeBounds,
   replaceInSheet, rewriteFormula, rowHiddenByFilter, serializeWorkbook,
-  sortRange, valueToText,
+  sortRange, validationAt, validationCheck, validationDescription,
+  valueToText,
 } from './spreadsheet_core.js';
 
 console.log('[Module] create/spreadsheet.js loaded');
@@ -40,6 +42,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   let editing = null;                  // {row, col} while in-cell editing
   let renderRows = RENDER_ROW_CAP;
   const history = [];
+  let flashStatus = '';  // one plain message kept across a render
   let internalClip = null;             // {text, cells, fromRow, fromCol}
   // The row filter is saved on the sheet (P12): sheet().filter.
 
@@ -51,6 +54,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   });
 
   function commit(nextWb, { keepHistory = true } = {}) {
+    flashStatus = '';
     if (keepHistory) {
       history.push(serializeWorkbook(wb));
       if (history.length > 100) history.shift();
@@ -63,6 +67,15 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   }
 
   function setCell(row, col, raw, fmt) {
+    // Checking rules are enforced, plainly: the typed value is not
+    // saved and the message says what the cell must be.
+    const problem = validationCheck(sheet(), makeRef(row, col), raw);
+    if (problem) {
+      flashStatus = problem;
+      render();
+      focusCell();
+      return false;
+    }
     const next = JSON.parse(serializeWorkbook(wb));
     const ref = makeRef(row, col);
     const entry = { v: raw };
@@ -77,6 +90,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     next.sheets[sheetIdx].rows = Math.max(next.sheets[sheetIdx].rows, row);
     next.sheets[sheetIdx].cols = Math.max(next.sheets[sheetIdx].cols, col);
     commit(next);
+    return true;
   }
 
   // ------------------------------------------------------------ rendering
@@ -135,6 +149,16 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           title="Add the selected cells as another print area">Add print area</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="print-area-clear">Clear print area</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="print">Print</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="merge"
+          title="Join the selected cells into one">Merge cells</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="unmerge"
+          title="Split merged cells in the selection back apart">Unmerge</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="hide-row"
+          title="Hide the selected rows (the data stays)">Hide row</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="hide-col"
+          title="Hide the selected columns (the data stays)">Hide column</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="show-hidden"
+          title="Bring back every hidden row and column">Show hidden rows/columns</button>
       </div>
       <div class="sheet-toolbar sheet-toolbar-3" role="toolbar" aria-label="Find and replace">
         <label class="settings-hint">Find
@@ -155,8 +179,10 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <input class="provider-key-input sheet-formula" type="text" spellcheck="false"
           aria-label="Formula bar — type a value or a formula like =SUM(B2:B5)"
           placeholder="Type a value, or a formula like =SUM(B2:B5)">
+        <select class="provider-key-input sheet-valid-list"
+          aria-label="Choose a value for this cell" hidden></select>
       </div>
-      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down, Ctrl+F finds text. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column, or only the columns you name in Only columns; a pie chart uses the last number column. The filter is saved with the sheet: filter one column, then another, and rows must match every filter. Print areas can be added one selection at a time.</p>
+      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down, Ctrl+F finds text. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column, or only the columns you name in Only columns; a pie chart uses the last number column. The filter is saved with the sheet: filter one column, then another, and rows must match every filter. Print areas can be added one selection at a time. Merged cells, hidden rows and checking/highlight rules from Excel or ODS files are kept — the status line names anything hidden, and Show hidden rows/columns brings it back.</p>
       <div class="sheet-scroll">
         <table class="sheet-grid" role="grid" aria-label="Spreadsheet grid"></table>
       </div>
@@ -182,71 +208,184 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     container.querySelectorAll('button, select, input').forEach((el) => { el.disabled = true; });
   }
 
+  // P24-OFFICE: merged cells, hidden rows/columns, checking rules
+  // (data validation) and highlight rules (conditional formatting)
+  // render honestly; hidden things are always named in the status
+  // line and Show hidden rows/columns brings them back.
+  const hiddenRowSet = () => new Set(sheet().hidden_rows || []);
+  const hiddenColSet = () => new Set(sheet().hidden_cols || []);
+
+  function normalizeSel() {
+    const current = sheet();
+    const area = mergeAt(current, sel.row, sel.col);
+    if (area) {
+      const { r1, c1 } = rangeBounds(area);
+      sel = { row: r1, col: c1 };
+    }
+    const hiddenRows = hiddenRowSet();
+    const hiddenCols = hiddenColSet();
+    if (hiddenRows.has(sel.row)) {
+      let row = sel.row;
+      while (row <= current.rows && hiddenRows.has(row)) row += 1;
+      if (row > current.rows) {
+        row = sel.row;
+        while (row >= 1 && hiddenRows.has(row)) row -= 1;
+      }
+      if (row >= 1) sel = { ...sel, row };
+    }
+    if (hiddenCols.has(sel.col)) {
+      let col = sel.col;
+      while (col <= current.cols && hiddenCols.has(col)) col += 1;
+      if (col > current.cols) {
+        col = sel.col;
+        while (col >= 1 && hiddenCols.has(col)) col -= 1;
+      }
+      if (col >= 1) sel = { ...sel, col };
+    }
+    const area2 = mergeAt(current, sel.row, sel.col);
+    if (area2) {
+      const { r1, c1 } = rangeBounds(area2);
+      sel = { row: r1, col: c1 };
+    }
+  }
+
   function render() {
+    normalizeSel();
     const current = sheet();
     const values = evaluateWorkbook(wb)[sheetIdx];
     const { r1, r2, c1, c2 } = range();
     const rowsShown = Math.min(current.rows, renderRows);
-    let html = '<thead><tr><th class="sheet-corner" aria-hidden="true"></th>';
+    const hiddenRows = hiddenRowSet();
+    const hiddenCols = hiddenColSet();
+    const visibleCols = [];
     for (let col = 1; col <= current.cols; col += 1) {
-      const letters = colToLetters(col);
-      const width = current.col_widths[letters] || 120;
-      const frozenCol = col <= (current.freeze_cols || 0);
-      let frozenLeft = 44;
-      for (let c = 1; c < col; c += 1) {
-        frozenLeft += current.col_widths[colToLetters(c)] || 120;
+      if (!hiddenCols.has(col)) visibleCols.push(col);
+    }
+    const visibleRows = [];
+    for (let row = 1; row <= rowsShown; row += 1) {
+      if (!hiddenRows.has(row)) visibleRows.push(row);
+    }
+    const condStyles = conditionalStyles(current, values);
+    // Cells whose value breaks their checking rule get a marker;
+    // only rule ranges are scanned, never the whole grid.
+    const invalid = {};
+    for (const rule of current.validations || []) {
+      const b = rangeBounds(rule.range);
+      if ((b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1) > 10000) continue;
+      for (let row = b.r1; row <= b.r2; row += 1) {
+        for (let col = b.c1; col <= b.c2; col += 1) {
+          const ref = makeRef(row, col);
+          const cell = current.cells[ref];
+          if (!cell?.v) continue;
+          const raw = cell.v.startsWith('=')
+            ? valueToText(values[ref]) : cell.v;
+          const problem = raw && !String(raw).startsWith('#')
+            ? validationCheck(current, ref, raw) : null;
+          if (problem) invalid[ref] = problem;
+        }
       }
+    }
+    // Merged display: the first visible cell of a merge carries the
+    // value and spans the visible part; covered cells are not drawn.
+    const mergeRender = new Map();
+    const coveredVisible = new Set();
+    for (const area of current.merges || []) {
+      const b = rangeBounds(area);
+      const rows = visibleRows.filter((r) => r >= b.r1 && r <= b.r2);
+      const cols = visibleCols.filter((c) => c >= b.c1 && c <= b.c2);
+      if (!rows.length || !cols.length) continue;
+      mergeRender.set(`${rows[0]},${cols[0]}`, {
+        area, colspan: cols.length, rowspan: rows.length,
+        topRow: b.r1, topCol: b.c1,
+      });
+      for (const r of rows) {
+        for (const c of cols) {
+          if (r !== rows[0] || c !== cols[0]) {
+            coveredVisible.add(`${r},${c}`);
+          }
+        }
+      }
+    }
+    const freezeRows = current.freeze_rows || 0;
+    const freezeCols = current.freeze_cols || 0;
+    const colWidth = (col) => current.col_widths[colToLetters(col)] || 120;
+    const colLeft = (col) => {
+      let left = 44;
+      for (const c of visibleCols) {
+        if (c >= col) break;
+        left += colWidth(c);
+      }
+      return left;
+    };
+    const frozenRowIndex = new Map(
+      visibleRows.filter((r) => r <= freezeRows)
+        .map((r, i) => [r, i]));
+    let html = '<thead><tr><th class="sheet-corner" aria-hidden="true"></th>';
+    for (const col of visibleCols) {
+      const letters = colToLetters(col);
+      const width = colWidth(col);
+      const frozenCol = col <= freezeCols;
       html += `<th class="sheet-colhead${col >= c1 && col <= c2 ? ' sheet-head-active' : ''}${frozenCol ? ' sheet-frozen' : ''}"
-        style="width:${width}px;min-width:${width}px${frozenCol ? `;left:${frozenLeft}px` : ''}" data-col="${col}">
+        style="width:${width}px;min-width:${width}px${frozenCol ? `;left:${colLeft(col)}px` : ''}" data-col="${col}">
         <span>${letters}</span><span class="sheet-col-resize" data-resize="${col}"
         title="Drag to change column width" aria-hidden="true"></span></th>`;
     }
     html += '</tr></thead><tbody>';
-    const freezeRows = current.freeze_rows || 0;
-    const freezeCols = current.freeze_cols || 0;
-    const colLeft = (col) => {
-      let left = 44;
-      for (let c = 1; c < col; c += 1) {
-        left += current.col_widths[colToLetters(c)] || 120;
-      }
-      return left;
-    };
     const filter = current.filter || null;
     const filterInput = container.querySelector('.sheet-filter');
     if (filterInput && document.activeElement !== filterInput) {
       // Show this column's own condition, if it has one.
       filterInput.value = filter?.find((c) => c.col === sel.col)?.text || '';
     }
-    let hiddenRows = 0;
-    for (let row = 1; row <= rowsShown; row += 1) {
+    let filterHiddenRows = 0;
+    for (const row of visibleRows) {
       if (filter && row > Math.max(1, freezeRows)
         && rowHiddenByFilter(current, values, row)) {
-        hiddenRows += 1; continue;
+        filterHiddenRows += 1; continue;
       }
       const frozenRow = row <= freezeRows;
+      const frozenTop = 31 + (frozenRowIndex.get(row) || 0) * 31;
       html += `<tr><th class="sheet-rowhead${row >= r1 && row <= r2 ? ' sheet-head-active' : ''}${frozenRow ? ' sheet-frozen' : ''}"
-        ${frozenRow ? `style="top:${31 + (row - 1) * 31}px"` : ''}
+        ${frozenRow ? `style="top:${frozenTop}px"` : ''}
         data-row="${row}">${row}</th>`;
-      for (let col = 1; col <= current.cols; col += 1) {
-        const ref = makeRef(row, col);
+      for (const col of visibleCols) {
+        if (coveredVisible.has(`${row},${col}`)) continue;
+        const merge = mergeRender.get(`${row},${col}`);
+        const cellRow = merge ? merge.topRow : row;
+        const cellCol = merge ? merge.topCol : col;
+        const ref = makeRef(cellRow, cellCol);
         const cell = current.cells[ref];
         const value = values[ref];
         const text = cell ? formatValue(value, cell.fmt || 'general') : '';
         const numeric = typeof value === 'number';
         const isError = typeof value === 'string' && value.startsWith('#');
-        const selected = row >= r1 && row <= r2 && col >= c1 && col <= c2;
-        const active = row === sel.row && col === sel.col;
+        const selected = cellRow >= r1 && cellRow <= r2
+          && cellCol >= c1 && cellCol <= c2;
+        const active = cellRow === sel.row && cellCol === sel.col;
         const frozen = row <= freezeRows || col <= freezeCols;
-        const frozenStyle = frozen
-          ? ` style="${row <= freezeRows ? `top:${31 + (row - 1) * 31}px;` : ''}${col <= freezeCols ? `left:${colLeft(col)}px;` : ''}"`
-          : '';
-        const cellTitle = [cell?.note ? `Note: ${cell.note}` : '',
-          cell?.link || ''].filter(Boolean).join(' · ');
-        html += `<td class="sheet-cell${selected ? ' sheet-selected' : ''}${active ? ' sheet-active' : ''}${frozen ? ' sheet-frozen' : ''}"
-          role="gridcell" aria-selected="${active}" data-row="${row}" data-col="${col}"${frozenStyle}
+        const cond = condStyles[ref] || {};
+        const rule = validationAt(current, cellRow, cellCol);
+        const styleParts = [];
+        if (row <= freezeRows) styleParts.push(`top:${frozenTop}px`);
+        if (col <= freezeCols) styleParts.push(`left:${colLeft(col)}px`);
+        if (cond.fill) styleParts.push(`background:${cond.fill}`);
+        if (cond.font) styleParts.push(`color:${cond.font}`);
+        if (cond.bold) styleParts.push('font-weight:700');
+        if (cond.italic) styleParts.push('font-style:italic');
+        const cellTitle = [
+          invalid[ref] || '',
+          rule ? `Rule: ${validationDescription(rule)}` : '',
+          merge ? `Merged cells ${merge.area}` : '',
+          cell?.note ? `Note: ${cell.note}` : '',
+          cell?.link || '',
+        ].filter(Boolean).join(' · ');
+        html += `<td class="sheet-cell${selected ? ' sheet-selected' : ''}${active ? ' sheet-active' : ''}${frozen ? ' sheet-frozen' : ''}${cond.fill || cond.font ? ' sheet-cond' : ''}${invalid[ref] ? ' sheet-invalid' : ''}${merge ? ' sheet-merged' : ''}"
+          role="gridcell" aria-selected="${active}" data-row="${cellRow}" data-col="${cellCol}"
+          ${merge ? `colspan="${merge.colspan}" rowspan="${merge.rowspan}" data-merge="${merge.area}"` : ''}
+          ${styleParts.length ? `style="${styleParts.join(';')}"` : ''}
           ${cellTitle ? `title="${escapeHtml(cellTitle)}"` : ''}
           tabindex="${active ? '0' : '-1'}">
-          <span class="sheet-cell-text${numeric ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}">${escapeHtml(text)}${cell?.note ? ' <span aria-label="has a note">•</span>' : ''}</span>
+          <span class="sheet-cell-text${numeric && !merge ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}">${escapeHtml(text)}${cell?.note ? ' <span aria-label="has a note">•</span>' : ''}</span>
           ${active && !readOnly ? '<span class="sheet-fill-handle" title="Drag to fill" aria-hidden="true"></span>' : ''}
         </td>`;
       }
@@ -260,8 +399,23 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       formulaInput.value = cellAt(sel.row, sel.col).v || '';
     }
     formatSelect.value = cellAt(sel.row, sel.col).fmt || 'general';
+    // Choice-list picker for the active cell, when its rule has one.
+    const listSelect = container.querySelector('.sheet-valid-list');
+    if (listSelect) {
+      const rule = validationAt(current, sel.row, sel.col);
+      if (rule?.kind === 'list' && !readOnly) {
+        const options = listOptions(current, rule);
+        const currentValue = cellAt(sel.row, sel.col).v || '';
+        listSelect.innerHTML = '<option value="">Choose…</option>'
+          + options.map((option) => `<option value="${escapeHtml(option)}"${option === currentValue ? ' selected' : ''}>${escapeHtml(option)}</option>`).join('');
+        listSelect.hidden = false;
+      } else {
+        listSelect.hidden = true;
+        listSelect.innerHTML = '';
+      }
+    }
 
-    // Status: honest summary of the selection.
+    // Status: honest summary of the selection and the layout.
     const nums = [];
     for (let row = r1; row <= r2; row += 1) {
       for (let col = c1; col <= c2; col += 1) {
@@ -269,18 +423,45 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         if (typeof v === 'number') nums.push(v);
       }
     }
-    statusEl.textContent = (nums.length
+    const activeRule = validationAt(current, sel.row, sel.col);
+    const layoutNotes = [];
+    if (current.hidden_rows?.length || current.hidden_cols?.length) {
+      layoutNotes.push(
+        `Hidden: ${current.hidden_rows?.length || 0} row(s), `
+        + `${current.hidden_cols?.length || 0} column(s) — `
+        + 'Show hidden rows/columns brings them back');
+    }
+    if (current.merges?.length) {
+      layoutNotes.push(`${current.merges.length} merged area(s)`);
+    }
+    if (activeRule) {
+      layoutNotes.push(
+        `${makeRef(sel.row, sel.col)} must be `
+        + validationDescription(activeRule));
+    }
+    if (Object.keys(invalid).length) {
+      layoutNotes.push(
+        `${Object.keys(invalid).length} cell(s) do not match `
+        + 'their checking rule');
+    }
+    const summary = (nums.length
       ? `Sum ${formatValue(nums.reduce((a, b) => a + b, 0), 'number')} · Average ${
         formatValue(nums.reduce((a, b) => a + b, 0) / nums.length, 'number')} · ${nums.length} numbers`
       : '')
       + (filter ? `${nums.length ? ' · ' : ''}Saved filter (${
         filter.map((c) => `${colToLetters(c.col)} has “${c.text}”`).join(', ')
-      }): ${hiddenRows} rows hidden` : '')
+      }): ${filterHiddenRows} rows hidden` : '')
       + (current.print_areas?.length
         ? ` · Print area${current.print_areas.length > 1 ? 's' : ''} ${
           current.print_areas.join(', ')}` : '')
       + ((current.freeze_rows || current.freeze_cols)
-        ? ` · Frozen: ${current.freeze_rows} row(s), ${current.freeze_cols} column(s)` : '');
+        ? ` · Frozen: ${current.freeze_rows} row(s), ${current.freeze_cols} column(s)` : '')
+      + (layoutNotes.length
+        ? `${nums.length || filter ? ' · ' : ''}${layoutNotes.join(' · ')}`
+        : '');
+    statusEl.textContent = flashStatus
+      ? flashStatus + (summary ? ` · ${summary}` : '')
+      : summary;
 
     const chartsEl = container.querySelector('.sheet-charts');
     chartsEl.innerHTML = (current.charts || []).map((chart) => {
@@ -307,14 +488,64 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   }
 
   function focusCell() {
-    grid.querySelector(`td[data-row="${sel.row}"][data-col="${sel.col}"]`)?.focus();
+    const exact = grid.querySelector(
+      `td[data-row="${sel.row}"][data-col="${sel.col}"]`);
+    if (exact) { exact.focus(); return; }
+    const area = mergeAt(sheet(), sel.row, sel.col);
+    if (area) {
+      grid.querySelector(`td[data-merge="${area}"]`)?.focus();
+    }
   }
 
   function move(row, col, extend = false) {
-    sel = {
-      row: Math.max(1, Math.min(sheet().rows, row)),
-      col: Math.max(1, Math.min(sheet().cols, col)),
+    flashStatus = '';
+    const current = sheet();
+    const dRow = Math.sign(row - sel.row);
+    const dCol = Math.sign(col - sel.col);
+    let target = {
+      row: Math.max(1, Math.min(current.rows, row)),
+      col: Math.max(1, Math.min(current.cols, col)),
     };
+    // Arrow keys step over hidden rows/columns and across merged
+    // areas instead of landing where nothing can be seen or edited.
+    for (let guard = 0; guard < 10000; guard += 1) {
+      if ((current.hidden_rows || []).includes(target.row) && dRow) {
+        target = { ...target, row: target.row + dRow };
+        if (target.row < 1 || target.row > current.rows) {
+          target = { ...target, row: sel.row };
+          break;
+        }
+        continue;
+      }
+      if ((current.hidden_cols || []).includes(target.col) && dCol) {
+        target = { ...target, col: target.col + dCol };
+        if (target.col < 1 || target.col > current.cols) {
+          target = { ...target, col: sel.col };
+          break;
+        }
+        continue;
+      }
+      const area = mergeAt(current, target.row, target.col);
+      if (area && !extend) {
+        const b = rangeBounds(area);
+        const inside = sel.row >= b.r1 && sel.row <= b.r2
+          && sel.col >= b.c1 && sel.col <= b.c2;
+        if (inside && (dRow || dCol)) {
+          target = dCol
+            ? { ...target, col: dCol > 0 ? b.c2 + 1 : b.c1 - 1 }
+            : { ...target, row: dRow > 0 ? b.r2 + 1 : b.r1 - 1 };
+          if (target.row < 1 || target.row > current.rows
+            || target.col < 1 || target.col > current.cols) {
+            target = { row: b.r1, col: b.c1 };
+            break;
+          }
+          continue;
+        }
+        target = { row: b.r1, col: b.c1 };
+      }
+      break;
+    }
+    sel = target;
     if (!extend) anchor = { ...sel };
     if (sel.row > renderRows) renderRows = sel.row + 50;
     render();
@@ -325,8 +556,12 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   function startEdit(row, col, initial = null) {
     if (readOnly) return;
     editing = { row, col };
-    const td = grid.querySelector(`td[data-row="${row}"][data-col="${col}"]`);
-    if (!td) return;
+    const area = mergeAt(sheet(), row, col);
+    const td = grid.querySelector(
+      `td[data-row="${row}"][data-col="${col}"]`)
+      || (area
+        ? grid.querySelector(`td[data-merge="${area}"]`) : null);
+    if (!td) { editing = null; return; }
     const input = document.createElement('input');
     input.className = 'sheet-cell-editor';
     input.value = initial ?? (cellAt(row, col).v || '');
@@ -338,11 +573,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     input.addEventListener('input', () => { formulaInput.value = input.value; });
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
-      if (event.key === 'Enter') { finishEdit(input.value); move(sel.row + 1, sel.col); }
-      else if (event.key === 'Tab') {
+      if (event.key === 'Enter') {
+        if (finishEdit(input.value)) move(sel.row + 1, sel.col);
+      } else if (event.key === 'Tab') {
         event.preventDefault();
-        finishEdit(input.value);
-        move(sel.row, sel.col + (event.shiftKey ? -1 : 1));
+        if (finishEdit(input.value)) {
+          move(sel.row, sel.col + (event.shiftKey ? -1 : 1));
+        }
       } else if (event.key === 'Escape') { editing = null; render(); focusCell(); }
     });
     input.addEventListener('blur', () => {
@@ -351,23 +588,35 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   }
 
   function finishEdit(raw) {
-    if (!editing) return;
+    if (!editing) return true;
     const { row, col } = editing;
     editing = null;
-    if (raw !== (cellAt(row, col).v || '')) setCell(row, col, raw);
-    else render();
+    if (raw !== (cellAt(row, col).v || '')) {
+      return setCell(row, col, raw);
+    }
+    render();
+    return true;
   }
 
   formulaInput.addEventListener('keydown', (event) => {
     if (readOnly) return;
     if (event.key === 'Enter') {
-      setCell(sel.row, sel.col, formulaInput.value);
-      move(sel.row + 1, sel.col);
+      if (setCell(sel.row, sel.col, formulaInput.value)) {
+        move(sel.row + 1, sel.col);
+      }
     } else if (event.key === 'Escape') {
       formulaInput.value = cellAt(sel.row, sel.col).v || '';
       focusCell();
     }
   });
+
+  container.querySelector('.sheet-valid-list')
+    ?.addEventListener('change', (event) => {
+      if (readOnly || !event.target.value) return;
+      if (setCell(sel.row, sel.col, event.target.value)) {
+        focusCell();
+      }
+    });
 
   formatSelect.addEventListener('change', () => {
     if (readOnly) return;
@@ -510,6 +759,19 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     pasteText(text);
   });
 
+  function checkChanged(next, r1, r2, c1, c2) {
+    const target = next.sheets[sheetIdx];
+    for (let row = r1; row <= r2; row += 1) {
+      for (let col = c1; col <= c2; col += 1) {
+        const raw = target.cells[makeRef(row, col)]?.v || '';
+        const problem = validationCheck(
+          target, makeRef(row, col), raw);
+        if (problem) return problem;
+      }
+    }
+    return null;
+  }
+
   function pasteText(text) {
     const next = JSON.parse(serializeWorkbook(wb));
     const target = next.sheets[sheetIdx];
@@ -546,6 +808,15 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         target.cols = Math.max(target.cols, col);
       }));
     }
+    const problem = checkChanged(next, sel.row,
+      next.sheets[sheetIdx].rows, sel.col,
+      next.sheets[sheetIdx].cols);
+    if (problem) {
+      flashStatus = `Nothing was pasted — ${problem}`;
+      render();
+      focusCell();
+      return;
+    }
     commit(next);
     focusCell();
   }
@@ -559,6 +830,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       next = fillRange(next, sheetIdx, makeRef(r1, col),
         `${makeRef(r1, col)}:${makeRef(Math.max(r2, r1 + 1), col)}`);
     }
+    const problem = checkChanged(next, r1, Math.max(r2, r1 + 1), c1, c2);
+    if (problem) {
+      flashStatus = `Nothing was filled — ${problem}`;
+      render();
+      focusCell();
+      return;
+    }
     commit(next);
     focusCell();
   }
@@ -570,6 +848,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     for (let row = r1; row <= r2; row += 1) {
       next = fillRange(next, sheetIdx, makeRef(row, c1),
         `${makeRef(row, c1)}:${makeRef(row, Math.max(c2, c1 + 1))}`);
+    }
+    const problem = checkChanged(next, r1, r2, c1, Math.max(c2, c1 + 1));
+    if (problem) {
+      flashStatus = `Nothing was filled — ${problem}`;
+      render();
+      focusCell();
+      return;
     }
     commit(next);
     focusCell();
@@ -704,23 +989,61 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         + 'print in one page — export as Excel instead.';
       return;
     }
+    // Print follows the grid (P24-OFFICE): hidden rows/columns and
+    // filter-hidden rows stay out, merged cells span, highlight
+    // rules colour their cells.
+    const condStyles = conditionalStyles(current, values);
     const tables = areas.map(({ r1, c1, r2, c2 }) => {
-      let table = '<table><thead><tr>';
+      const rows = [];
+      for (let row = r1; row <= r2; row += 1) {
+        if ((current.hidden_rows || []).includes(row)) continue;
+        if (row > r1 && rowHiddenByFilter(current, values, row)) {
+          continue;
+        }
+        rows.push(row);
+      }
+      const cols = [];
       for (let col = c1; col <= c2; col += 1) {
-        const ref = makeRef(r1, col);
-        table += `<th>${escapeHtml(formatValue(values[ref],
-          current.cells[ref]?.fmt || 'general'))}</th>`;
+        if (!(current.hidden_cols || []).includes(col)) cols.push(col);
+      }
+      const cellHtml = (row, col, tag) => {
+        const area = mergeAt(current, row, col);
+        let span = '';
+        let cellRow = row;
+        let cellCol = col;
+        if (area) {
+          const b = rangeBounds(area);
+          const spanRows = rows.filter(
+            (r) => r >= b.r1 && r <= b.r2);
+          const spanCols = cols.filter(
+            (c) => c >= b.c1 && c <= b.c2);
+          if (row !== spanRows[0] || col !== spanCols[0]) return '';
+          span = ` colspan="${spanCols.length}"`
+            + ` rowspan="${spanRows.length}"`;
+          cellRow = b.r1;
+          cellCol = b.c1;
+        }
+        const ref = makeRef(cellRow, cellCol);
+        const numeric = typeof values[ref] === 'number' && !area;
+        const cond = condStyles[ref] || {};
+        const style = [
+          cond.fill ? `background:${cond.fill}` : '',
+          cond.font ? `color:${cond.font}` : '',
+          cond.bold ? 'font-weight:700' : '',
+        ].filter(Boolean).join(';');
+        return `<${tag}${numeric ? ' class="num"' : ''}${span}`
+          + `${style ? ` style="${style}"` : ''}>${escapeHtml(
+            formatValue(values[ref],
+              current.cells[ref]?.fmt || 'general'))}</${tag}>`;
+      };
+      let table = '<table><thead><tr>';
+      if (rows.length) {
+        for (const col of cols) table += cellHtml(rows[0], col, 'th');
       }
       table += '</tr></thead><tbody>';
-      for (let row = r1 + 1; row <= r2; row += 1) {
-        if (rowHiddenByFilter(current, values, row)) continue;
+      for (const row of rows.slice(1)) {
         table += '<tr>';
-        for (let col = c1; col <= c2; col += 1) {
-          const ref = makeRef(row, col);
-          const numeric = typeof values[ref] === 'number';
-          table += `<td${numeric ? ' class="num"' : ''}>${escapeHtml(
-            formatValue(values[ref], current.cells[ref]?.fmt || 'general'))}</td>`;
-        }
+        for (const col of cols) table += cellHtml(row, col, 'td');
         table += '</tr>';
       }
       return `${table}</tbody></table>`;
@@ -746,6 +1069,90 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       </style></head><body><h1>${escapeHtml(current.name)}</h1>${tables}${charts}
       <script>window.onload=()=>window.print()<\/script></body></html>`);
     win.document.close();
+  }
+
+
+  function layoutAction(act) {
+    const { r1, r2, c1, c2 } = range();
+    const next = JSON.parse(serializeWorkbook(wb));
+    const target = next.sheets[sheetIdx];
+    const refuse = (message) => {
+      flashStatus = message;
+      render();
+      focusCell();
+    };
+    if (act === 'merge') {
+      if (r1 === r2 && c1 === c2) {
+        refuse('Select two or more cells first, then Merge cells.');
+        return;
+      }
+      const area = `${makeRef(r1, c1)}:${makeRef(r2, c2)}`;
+      const overlap = (target.merges || []).find((existing) => {
+        const b = rangeBounds(existing);
+        return b.r1 <= r2 && r1 <= b.r2 && b.c1 <= c2 && c1 <= b.c2;
+      });
+      if (overlap) {
+        refuse(`Cells ${overlap} are already merged — unmerge `
+          + 'them first.');
+        return;
+      }
+      // Only the top-left value can show in a merge; never discard
+      // the others silently.
+      for (let row = r1; row <= r2; row += 1) {
+        for (let col = c1; col <= c2; col += 1) {
+          if (row === r1 && col === c1) continue;
+          if (target.cells[makeRef(row, col)]?.v) {
+            refuse(`${makeRef(row, col)} has a value that would `
+              + 'be hidden inside the merge — clear it first, or '
+              + 'move it to the top-left cell.');
+            return;
+          }
+        }
+      }
+      target.merges = [...(target.merges || []), area];
+      sel = { row: r1, col: c1 };
+      anchor = { ...sel };
+      commit(next);
+    } else if (act === 'unmerge') {
+      const kept = (target.merges || []).filter((existing) => {
+        const b = rangeBounds(existing);
+        return !(b.r1 <= r2 && r1 <= b.r2 && b.c1 <= c2 && c1 <= b.c2);
+      });
+      if (kept.length === (target.merges || []).length) {
+        refuse('No merged cells in the selection to unmerge.');
+        return;
+      }
+      target.merges = kept;
+      commit(next);
+    } else if (act === 'hide-row' || act === 'hide-col') {
+      const key = act === 'hide-row' ? 'hidden_rows' : 'hidden_cols';
+      const total = act === 'hide-row' ? target.rows : target.cols;
+      const picked = [];
+      for (let n = act === 'hide-row' ? r1 : c1;
+        n <= (act === 'hide-row' ? r2 : c2); n += 1) picked.push(n);
+      const hidden = new Set([...(target[key] || []), ...picked]);
+      if (hidden.size >= total) {
+        refuse('That would hide every '
+          + `${act === 'hide-row' ? 'row' : 'column'} — keep at `
+          + 'least one visible.');
+        return;
+      }
+      target[key] = [...hidden].sort((a, b) => a - b);
+      commit(next);
+    } else if (act === 'show-hidden') {
+      const count = (target.hidden_rows?.length || 0)
+        + (target.hidden_cols?.length || 0);
+      if (!count) {
+        refuse('No hidden rows or columns on this sheet.');
+        return;
+      }
+      delete target.hidden_rows;
+      delete target.hidden_cols;
+      commit(next);
+      flashStatus = 'Hidden rows and columns are shown again.';
+      render();
+    }
+    focusCell();
   }
 
   // -------------------------------------------------------------- toolbar
@@ -837,6 +1244,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         ? `Replaced in ${changed} cell${changed === 1 ? '' : 's'}. `
           + 'Formulas were not changed.'
         : `No typed cell contains “${find}” — formulas are not searched.`;
+      return;
+    } else if (act === 'merge' || act === 'unmerge'
+      || act === 'hide-row' || act === 'hide-col'
+      || act === 'show-hidden') {
+      layoutAction(act);
       return;
     } else if (act === 'print') { printSheet(); return; }
     else if (act === 'fill-down') { fillDown(); return; }

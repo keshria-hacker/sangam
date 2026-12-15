@@ -267,6 +267,11 @@ create_note_tool = ToolDefinition(
 # (artifact_capability ARTIFACT_TYPES). Content formats match the hub
 # hints: sheet is CSV rows or workbook JSON (cells, freeze_rows/cols,
 # filter [{col, text}, ...] (every condition must match),
+# merges ["A1:C1"], hidden_rows/hidden_cols [4], validations
+# [{range, kind: list|whole|decimal|date|time|text_length|custom,
+# operator, values}], conditional [{range, kind: cell_is|text|
+# formula|duplicate|unique, operator, values, fill, font, bold}]
+# (P24-OFFICE, carried through XLSX/ODS import/export),
 # print_areas ["A1:C9", ...], charts [{kind: bar|line|pie, title,
 # range, multi, cols}] — labels first column; single/pie numbers
 # last, a multi bar/line compares every number column as its own

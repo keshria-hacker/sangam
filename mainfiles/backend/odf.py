@@ -43,7 +43,11 @@ NS = (
     'xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0" '
     # The of: prefix in table:formula values must be declared or
     # LibreOffice reads every formula as Err:510 (proven live).
-    'xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2"'
+    'xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" '
+    # Conditional-format ranges in ODS sheets (P24-OFFICE), the
+    # shape LibreOffice writes alongside style:map.
+    'xmlns:calcext="urn:org:documentfoundation:names:experimental:'
+    'calc:xmlns:calcext:1.0"'
 )
 
 
