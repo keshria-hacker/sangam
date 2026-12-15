@@ -16,6 +16,22 @@
   that cannot start now say so in plain words and that Sangam
   will still run. Full record:
   docs/planning/phase29/P29-QUALITY.md. Counts 729/4/0.
+### Phase 29 P29-LINK-DEVICE — QR code visible in phone linking (2026-12-15)
+
+- Real defect #2: "I can't see any QR code in phone link device
+  setting." The Devices section now opens with a "Link your phone"
+  card in every state: when pairing is ready the QR code, 6-digit
+  code and exact address show immediately; when it is not, the card
+  says why in plain words with the one next step as a button right
+  there — turn on phone linking, check again after the one restart,
+  connect to Wi-Fi, or turn off the encrypted-LAN requirement —
+  instead of a hidden form buried in text. Turning LAN mode on in
+  the page now actually unblocks pairing (it previously never
+  re-checked the server), virtual-adapter-only laptops get a named
+  explanation instead of a QR that cannot open, and an expired or
+  completed QR is replaced by "Show a new QR" / "Phone linked".
+  Pairing on a real phone still needs Abhishek's retest. Counts
+  729/4/0. Full record: docs/planning/phase29/P29-LINK-DEVICE.md.
 
 ### Phase 29 P29-REF — design-guide import, lint and token export (2026-12-15)
 

@@ -82,6 +82,7 @@ from ..lan_pairing import (
     is_loopback_host,
     lan_flags_from_blob,
     lan_ipv4_addresses,
+    lan_only_virtual,
     sync_lan_marker,
     tls_serving,
 )
@@ -283,6 +284,11 @@ _PROBLEM_DETAILS = {
         "No Wi-Fi address was found on this laptop. Connect the laptop "
         "to your Wi-Fi (a VPN or virtual adapter alone is not enough), "
         "make sure the phone is on the same Wi-Fi, then try again."),
+    "virtual_only": (
+        "Only virtual network adapters were found on this laptop "
+        "(for example VirtualBox, WSL or a VPN) — a phone on your "
+        "Wi-Fi cannot reach those addresses. Connect the laptop to "
+        "your Wi-Fi, keep the phone on the same Wi-Fi, then try again."),
     "tls_required_not_serving": (
         "Encrypted LAN (TLS) is required, but this server is not serving "
         "it yet, so the phone would be turned away. Generate a "
@@ -300,6 +306,8 @@ def _lan_problem(require_tls: bool, ips: list[str]) -> str | None:
         return "loopback_only"
     if not ips:
         return "no_lan_address"
+    if lan_only_virtual():
+        return "virtual_only"
     if require_tls and not tls_serving():
         return "tls_required_not_serving"
     return None
@@ -621,7 +629,7 @@ async def lan_info(request: Request, db: AsyncSession = Depends(get_db),
         "problem": problem,
         "reachable": True if state == "reachable" else
                      False if state in ("off", "loopback_only",
-                                        "no_lan_address",
+                                        "no_lan_address", "virtual_only",
                                         "tls_required_not_serving") else None,
         "pair_url_base": _pair_url_base(request, ips),
         "mdns_hostname": "sangam.local",

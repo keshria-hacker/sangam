@@ -260,7 +260,7 @@ const CUSTOM_CONTROLS = {
     ['Web search test query', 'Enter a sample query to test the configured search provider.', '[data-search-query]', 'sample test connection'],
   ],
   devices: [
-    ['Device name for pairing', 'Name another device before starting pairing. It appears after you allow devices on your Wi-Fi.', '[data-pair-name]', 'phone laptop'],
+    ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop'],
     ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
     ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],
   ],

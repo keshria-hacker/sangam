@@ -25,7 +25,7 @@
 import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
-import { getSetting } from '../../shared/settings_store.js';
+import { getSetting, setSetting } from '../../shared/settings_store.js';
 
 console.log('[Module] settings/devices.js loaded');
 
@@ -68,6 +68,8 @@ function showHttpBanner() {
   banner.textContent = 'LAN connection is not encrypted — anyone on this Wi-Fi can read your traffic.';
   document.body.prepend(banner);
 }
+
+let lastPairingQr = null;
 
 let qrLoadPromise = null;
 function ensureQrLibrary() {
@@ -124,7 +126,7 @@ async function fetchJson(path) {
   return { ok: resp.ok, status: resp.status, data };
 }
 
-export async function renderDevicesSection(container) {
+export async function renderDevicesSection(container, options = {}) {
   showHttpBanner();
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section devices-section';
@@ -210,31 +212,20 @@ export async function renderDevicesSection(container) {
       ? `<div class="lan-banner">LAN connection is not encrypted — anyone on this Wi-Fi can read your traffic.</div>` : ''}
     <p class="settings-hint">The same Sangam UI on another device over Wi-Fi — no new account.
       Your laptop stays the host; the phone just talks to it.</p>
+    <h4>Link your phone</h4>
+    <div data-link-card></div>
+    <p class="settings-hint" data-device-status role="status"></p>
+    <h4>Pairings waiting for you <button type="button" class="btn-secondary btn-sm" data-pairings-refresh>Refresh</button></h4>
+    <div data-pairings-list></div>
+    <h4>Paired devices</h4>
+    <div data-paired-list></div>
     <h4>Your LAN addresses</h4>
     <ul class="lan-url-list">${urlList}</ul>
-    ${lanState === 'off'
-      ? `<p class="settings-hint devices-note">LAN mode is off — nothing on your Wi-Fi can reach Sangam.
-         Turn it on above, then restart Sangam the usual way (start.bat or
-         <code>python start.py</code>) so it also listens on your Wi-Fi.</p>`
-      : lanState === 'loopback_only'
-        ? `<div class="lan-banner"><strong>One restart needed.</strong> LAN mode is on, but Sangam
-           is only listening on this laptop, so a phone page will not open. Close Sangam and start
-           it again the usual way (start.bat or <code>python start.py</code>) — with LAN mode on it
-           now also listens on your Wi-Fi. On Windows, if the firewall asks, allow Python on
-           <strong>Private networks</strong>. Then come back here and scan a fresh QR.</div>`
-        : lanState === 'no_lan_address'
-          ? `<div class="lan-banner"><strong>No Wi-Fi address found on this laptop.</strong>
-             Connect the laptop to your Wi-Fi (a VPN alone is not enough), keep the phone on the
-             same Wi-Fi, then reopen this page.</div>`
-          : lanState === 'tls_required_not_serving'
-            ? `<div class="lan-banner"><strong>Encrypted LAN is required but not serving yet</strong> —
-               the phone would be turned away. Generate a certificate below and restart Sangam,
-               or turn off “Require encrypted LAN (TLS)” above.</div>`
-            : `<p class="settings-hint devices-note">${lanState === 'unknown'
-              ? 'Pair a device below — if the phone page does not open, work through the checklist under the QR.'
-              : `Reachable on your Wi-Fi${lanData.tls ? ' over TLS' : ''} — scan the QR below with your phone camera.`}
-               Phone and laptop must be on the same Wi-Fi (not guest Wi-Fi or mobile data).
-               Do not port-forward Sangam to the internet.</p>`}
+    <p class="settings-hint devices-note">${lanState === 'reachable'
+      ? `Reachable on your Wi-Fi${lanData.tls ? ' over TLS' : ''}. Phone and laptop must be on the same Wi-Fi (not guest Wi-Fi or mobile data). Do not port-forward Sangam to the internet.`
+      : lanState === 'unknown'
+        ? 'If the phone page does not open, work through the checklist under the QR. Do not port-forward Sangam to the internet.'
+        : 'Phone linking is not ready yet — the step to fix it is in “Link your phone” at the top of this page.'}</p>
     ${requireTls
       ? `<p class="settings-hint devices-note">Encrypted LAN (TLS) is required: unencrypted phone
          connections are rejected. ${lanData.tls ? 'This server is serving TLS.' :
@@ -247,21 +238,6 @@ export async function renderDevicesSection(container) {
       ? `<p class="settings-hint devices-note">Diagnostics: service worker unavailable here
          (${escapeHtml(window.__sangamSwError)}). Install/offline needs HTTPS or localhost;
          pairing and chat still work.</p>` : ''}
-    <h4>Pair a new device</h4>
-    <form class="devices-pair-form" ${lanEnabled ? '' : 'hidden'}>
-      <input type="text" class="provider-key-input" data-pair-name placeholder="Device name (e.g. My phone)" aria-label="Device name">
-      <button type="submit" class="btn-secondary" data-device-write>Pair a new device</button>
-    </form>
-    <p class="settings-hint devices-note" data-pair-disabled ${lanEnabled ? 'hidden' : ''}>
-      Turn on “Allow devices on my Wi-Fi (LAN mode)” above to pair a device.
-      Pairing still needs your approval here on the laptop — the code alone is never enough.
-    </p>
-    <p class="settings-hint" data-device-status role="status"></p>
-    <div data-pair-card></div>
-    <h4>Pairings waiting for you <button type="button" class="btn-secondary btn-sm" data-pairings-refresh>Refresh</button></h4>
-    <div data-pairings-list></div>
-    <h4>Paired devices</h4>
-    <div data-paired-list></div>
     <h4>Certificate (TLS)</h4>
     <div data-cert-block></div>
     <h4>If the laptop's address changes</h4>
@@ -270,43 +246,212 @@ export async function renderDevicesSection(container) {
       (mDNS rediscovery), or just scan a fresh QR code here — the QR doubles as rediscovery.
       Some guest Wi-Fi networks block device-to-device traffic entirely; use your main network.</p>
     <p class="settings-hint devices-note">Resetting your password revokes every paired device.
-      Use Revoke below to remove one phone immediately (for example a stolen phone).</p>
+      Use Revoke above to remove one phone immediately (for example a stolen phone).</p>
     ${THREAT_HTML}`;
 
-  const pairCard = body.querySelector('[data-pair-card]');
+  const linkCard = body.querySelector('[data-link-card]');
   const pairingsList = body.querySelector('[data-pairings-list]');
   const pairedList = body.querySelector('[data-paired-list]');
   const certBlock = body.querySelector('[data-cert-block]');
-  const pairForm = body.querySelector('.devices-pair-form');
-  const nameInput = body.querySelector('[data-pair-name]');
-  const disabledHint = body.querySelector('[data-pair-disabled]');
   const status = body.querySelector('[data-device-status]');
   const lifetime = new AbortController();
+  let pairCard = null;
+  let pairForm = null;
+  let nameInput = null;
   let submittedName = '';
   let writing = false;
   let pairingsRequest = 0;
   let countdown;
+  let pollTimer;
+  let currentPairingId = null;
+  let ownSettingsChange = false;
+  let settingsRerenderTimer;
 
-  function syncPairAvailability() {
-    const enabled = Boolean(getSetting('LAN_ENABLED'));
-    // P23-LINK: also require reachability — a QR issued while the
-    // server only listens on this laptop can never open on a phone.
-    const canPair = enabled && lanReachable;
-    pairForm.hidden = !canPair;
-    pairCard.hidden = !canPair;
-    disabledHint.hidden = canPair;
-    if (!canPair) {
-      disabledHint.textContent = !enabled
-        ? 'Turn on “Allow devices on my Wi-Fi (LAN mode)” above to pair a device. '
-          + 'Pairing still needs your approval here on the laptop — the code alone is never enough.'
-        : 'Pairing is paused until the step above is done — a QR shown now would not open on the phone.';
+  const syncDraft = () => setWorkspaceDraftStatus(
+    wrap, Boolean(nameInput) && nameInput.value.trim() !== submittedName);
+
+  function rerenderSection() {
+    // Fresh server state, same place: used after enabling LAN, a
+    // re-check, or a LAN settings toggle. The typed device name and
+    // a still-valid QR (module cache) survive the re-render.
+    clearInterval(countdown);
+    clearTimeout(pollTimer);
+    clearTimeout(settingsRerenderTimer);
+    lifetime.abort();
+    const deviceName = nameInput ? nameInput.value : (options.deviceName || '');
+    wrap.remove();
+    void renderDevicesSection(container, { ...options, deviceName });
+  }
+
+  function syncSchemaToggle(key, value) {
+    const input = document.querySelector(
+      `.sp-setting-row[data-key="${key}"] input[type="checkbox"]`);
+    if (input) input.checked = value;
+  }
+
+  async function waitForServerLan(predicate) {
+    // Settings save is debounced; poll /devices/lan until the server
+    // itself reports the new state (or give up and re-render with
+    // whatever the server honestly says).
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      try {
+        const r = await fetchJson('/devices/lan');
+        if (r.ok && predicate(r.data || {})) return true;
+      } catch { /* server busy/restarting: keep waiting briefly */ }
+      await new Promise((resolve) => { setTimeout(resolve, 400); });
+      if (!wrap.isConnected) return false;
+    }
+    return false;
+  }
+
+  async function applyLanSetting(key, value, predicate, busyText) {
+    ownSettingsChange = true;
+    status.textContent = busyText;
+    setSetting(key, value);
+    syncSchemaToggle(key, value);
+    await waitForServerLan(predicate);
+    ownSettingsChange = false;
+    if (wrap.isConnected) rerenderSection();
+  }
+
+  async function recheckLink(button) {
+    button.disabled = true;
+    status.textContent = 'Checking again…';
+    try {
+      const r = await fetchJson('/devices/lan');
+      if (!wrap.isConnected) return;
+      const nextState = r.ok ? (r.data?.state || 'unknown') : null;
+      if (nextState && nextState !== lanState) {
+        rerenderSection();
+        return;
+      }
+      status.textContent = nextState
+        ? 'Checked just now — still the same. Do the step above, then check again.'
+        : 'Could not check just now. If Sangam is restarting, wait a few seconds and check again.';
+    } catch {
+      if (wrap.isConnected) {
+        status.textContent = 'Cannot reach Sangam yet — if it is restarting, wait a few seconds and check again.';
+      }
+    } finally {
+      if (button.isConnected) button.disabled = false;
     }
   }
-  const syncDraft = () => setWorkspaceDraftStatus(wrap, nameInput.value.trim() !== submittedName);
-  nameInput.addEventListener('input', syncDraft);
-  document.addEventListener('sangam:settings-changed', syncPairAvailability, { signal: lifetime.signal });
-  syncPairAvailability();
-  syncDraft();
+
+  // P29-LINK: the card is ALWAYS here, in every state. When pairing
+  // can work the QR shows (auto when provably reachable); when it
+  // cannot, plain words + the one next step as a button right here —
+  // never a blank area where a QR was expected (defect #2).
+  function renderLinkCard() {
+    const pairedCount = devices.ok
+      ? (devices.data?.devices || []).filter((d) => !d.revoked).length : 0;
+    if (lanState === 'off') {
+      linkCard.innerHTML = `<div class="pair-card">
+        <p><strong>Phone linking is off.</strong></p>
+        <p class="settings-hint">Turn it on and a QR code appears here for your phone
+          camera. Phone and laptop stay on the same Wi-Fi, and pairing still needs
+          your approval here on the laptop — the code alone is never enough.</p>
+        <button type="button" class="btn-secondary" data-enable-lan>Turn on phone linking</button>
+        <p class="settings-hint">If Sangam then asks for one restart, it will say so here.</p>
+      </div>`;
+      linkCard.querySelector('[data-enable-lan]').addEventListener('click', (event) => {
+        event.currentTarget.disabled = true;
+        void applyLanSetting('LAN_ENABLED', true,
+          (d) => d.lan_enabled === true, 'Turning on phone linking…');
+      });
+      return;
+    }
+    if (lanState === 'loopback_only') {
+      linkCard.innerHTML = `<div class="pair-card">
+        <p><strong>One restart needed — then your QR appears here.</strong></p>
+        <p class="settings-hint">Phone linking is on, but this run of Sangam is only
+          listening on this laptop, so a phone page cannot open yet.</p>
+        <ol class="threat-list">
+          <li>Close Sangam.</li>
+          <li>Start it again the usual way (start.bat or <code>python start.py</code>) —
+            with phone linking on, it now also listens on your Wi-Fi.</li>
+          <li>Come back to this page — the QR code will be here.</li>
+        </ol>
+        <p class="settings-hint">On Windows, if the firewall asks, allow Python on
+          <strong>Private networks</strong>.</p>
+        <button type="button" class="btn-secondary" data-link-recheck>Check again</button>
+      </div>`;
+    } else if (lanState === 'no_lan_address' || lanState === 'virtual_only') {
+      linkCard.innerHTML = `<div class="pair-card">
+        <p><strong>${lanState === 'virtual_only'
+          ? 'Only virtual network adapters were found on this laptop.'
+          : 'No Wi-Fi address found on this laptop.'}</strong></p>
+        <p class="settings-hint">${lanState === 'virtual_only'
+          ? 'Adapters like VirtualBox, WSL or a VPN cannot be reached by a phone on your Wi-Fi, so no QR is shown — it would not open.'
+          : 'A VPN alone is not enough for the phone to reach Sangam.'}
+          Connect the laptop to your Wi-Fi, keep the phone on the
+          <strong>same Wi-Fi</strong> (not guest Wi-Fi or mobile data), then check again.</p>
+        <button type="button" class="btn-secondary" data-link-recheck>Check again</button>
+      </div>`;
+    } else if (lanState === 'tls_required_not_serving') {
+      linkCard.innerHTML = `<div class="pair-card">
+        <p><strong>Encrypted LAN is required but not serving yet</strong> — the phone
+          would be turned away, so no QR is shown.</p>
+        <p class="settings-hint">Either turn the requirement off for now, or generate
+          a certificate below and restart Sangam the usual way.</p>
+        <button type="button" class="btn-secondary" data-disable-tls-requirement>Turn off encrypted-LAN requirement</button>
+        <button type="button" class="btn-secondary" data-goto-cert>Generate a certificate instead</button>
+      </div>`;
+      linkCard.querySelector('[data-disable-tls-requirement]')
+        .addEventListener('click', (event) => {
+          event.currentTarget.disabled = true;
+          void applyLanSetting('LAN_REQUIRE_TLS', false,
+            (d) => d.require_tls === false, 'Turning off the requirement…');
+        });
+      linkCard.querySelector('[data-goto-cert]').addEventListener('click', () => {
+        certBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        certBlock.querySelector('button')?.focus({ preventScroll: true });
+      });
+      return;
+    } else {
+      // reachable / unknown bind: QR lives here.
+      linkCard.innerHTML = `
+        ${pairedCount ? `<p class="settings-hint">${pairedCount} device${pairedCount === 1 ? '' : 's'}
+          already linked — scan to link another.</p>` : ''}
+        <form class="devices-pair-form">
+          <input type="text" class="provider-key-input" data-pair-name placeholder="Device name (e.g. My phone)" aria-label="Device name">
+          <button type="submit" class="btn-secondary" data-device-write data-show-qr>Pair a new device</button>
+        </form>
+        <p class="settings-hint devices-note">${lanState === 'reachable'
+          ? 'Scan the QR code with your phone camera — Sangam opens on the phone. Then approve it here.'
+          : 'Tap “Pair a new device” and the QR code appears here. Scan it with your phone camera, then approve it here.'}</p>
+        <p class="settings-hint" data-link-error role="alert" hidden></p>
+        <div data-pair-card></div>`;
+      pairForm = linkCard.querySelector('.devices-pair-form');
+      nameInput = linkCard.querySelector('[data-pair-name]');
+      pairCard = linkCard.querySelector('[data-pair-card]');
+      if (options.deviceName) nameInput.value = options.deviceName;
+      nameInput.addEventListener('input', syncDraft);
+      pairForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        void startPairing(true);
+      });
+      syncDraft();
+      return;
+    }
+    const recheck = linkCard.querySelector('[data-link-recheck]');
+    if (recheck) {
+      recheck.addEventListener('click', () => { void recheckLink(recheck); });
+    }
+  }
+  renderLinkCard();
+
+  // P29-LINK: reachability is server state, not a render-time
+  // snapshot. Toggling LAN settings above re-reads /devices/lan and
+  // re-renders this section (the old code captured reachability once,
+  // so turning LAN on in-page left pairing hidden forever).
+  document.addEventListener('sangam:settings-changed', (event) => {
+    const key = event.detail?.key;
+    if (ownSettingsChange || (key !== 'LAN_ENABLED' && key !== 'LAN_REQUIRE_TLS')) return;
+    clearTimeout(settingsRerenderTimer);
+    settingsRerenderTimer = setTimeout(() => {
+      if (wrap.isConnected && !writing) rerenderSection();
+    }, 1400);
+  }, { signal: lifetime.signal });
 
   function syncWriteControls() {
     for (const button of body.querySelectorAll('[data-device-write]')) button.disabled = writing;
@@ -398,7 +543,10 @@ export async function renderDevicesSection(container) {
     try {
       const [r, d] = await Promise.all([fetchJson('/devices/pairing'), fetchJson('/devices')]);
       if (!wrap.isConnected || request !== pairingsRequest) return true;
-      if (r.ok) renderPairings(r.data?.pairings || []);
+      if (r.ok) {
+        renderPairings(r.data?.pairings || []);
+        syncQrLiveState(r.data?.pairings || []);
+      }
       // P7-2b: a just-claimed phone must appear (revocable) without
       // reopening Settings.
       if (d.ok) renderPaired(d.data?.devices || []);
@@ -488,7 +636,9 @@ export async function renderDevicesSection(container) {
         if (!wrap.isConnected) return;
         clearInterval(countdown);
         wrap.removeAttribute('data-settings-retain');
-        pairCard.replaceChildren();
+        lastPairingQr = null;
+        currentPairingId = null;
+        if (pairCard) pairCard.replaceChildren();
         showToast({ type: 'success', message: data.warning || 'Certificate regenerated.' });
         renderCert(data);
         const r = await fetchJson('/devices');
@@ -526,11 +676,131 @@ export async function renderDevicesSection(container) {
     } finally { btn.disabled = false; }
   });
 
-  pairForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (pairForm.hidden) return;
-    const draft = nameInput.value.trim();
-    void trackWrite('Starting pairing…', async () => {
+  function showLinkError(message) {
+    const el = linkCard.querySelector('[data-link-error]');
+    if (el) {
+      el.textContent = message;
+      el.hidden = !message;
+    }
+  }
+
+  function renderQrFinished(title, text, buttonLabel) {
+    // Expired / denied / linked: the QR comes down (a scannable-looking
+    // dead code is a trap) and the next step is a button right here.
+    clearInterval(countdown);
+    wrap.removeAttribute('data-settings-retain');
+    lastPairingQr = null;
+    currentPairingId = null;
+    if (!pairCard) return;
+    pairCard.innerHTML = `<div class="pair-card">
+      <p><strong>${escapeHtml(title)}</strong></p>
+      <p class="settings-hint">${escapeHtml(text)}</p>
+      <button type="button" class="btn-secondary" data-new-qr>${escapeHtml(buttonLabel)}</button>
+    </div>`;
+    pairCard.querySelector('[data-new-qr]').addEventListener('click', () => {
+      void startPairing(true);
+    });
+  }
+
+  function syncQrLiveState(list) {
+    if (!currentPairingId || !pairCard) return;
+    const mine = (list || []).find((row) => row.pairing_id === currentPairingId);
+    if (!mine) return;
+    const note = pairCard.querySelector('[data-pair-live-note]');
+    if (mine.status === 'requested' && note) {
+      note.textContent = 'Phone found — approve it under “Pairings waiting for you” below.';
+    } else if (mine.status === 'approved' && note) {
+      note.textContent = 'Approved — the phone is signing in…';
+    } else if (mine.status === 'claimed') {
+      renderQrFinished('Phone linked.',
+        'The phone is signed in to this Sangam. It is listed under “Paired devices” below — revoke it there any time.',
+        'Link another phone');
+    } else if (mine.status === 'denied') {
+      renderQrFinished('Pairing denied.',
+        'That pairing was denied on this laptop. Show a fresh QR to try again.',
+        'Show a new QR');
+    } else if (mine.status === 'expired') {
+      renderQrFinished('This QR expired.',
+        'Codes last 5 minutes. Show a fresh QR and scan it with the phone camera.',
+        'Show a new QR');
+    }
+  }
+
+  function renderQr(data) {
+    if (!pairCard) return;
+    currentPairingId = data.pairing_id || null;
+    showLinkError('');
+    const expiresAt = new Date(data.expires_at);
+    const fingerprint = data.fingerprint || '';
+    pairCard.innerHTML = `
+      <div class="pair-card">
+        <div class="qr-wrap"><canvas data-qr-canvas width="220" height="220" role="img" aria-label="Pairing QR code"></canvas></div>
+        <p class="settings-hint">Scan this QR code with the phone camera — Sangam opens on the phone.
+          Or open <code>${escapeHtml(data.lan_url)}/pair</code> on the phone and type the code:</p>
+        <div class="pair-code" data-pair-code>${escapeHtml(data.code)}</div>
+        <p class="settings-hint" data-pair-countdown>Code expires at ${escapeHtml(fmtTime(data.expires_at))}</p>
+        <p class="settings-hint" data-pair-live-note></p>
+        <p class="settings-hint">Exact address in the QR (type it on the phone if scanning
+          fails):<br><code class="cert-fingerprint">${escapeHtml(data.pair_url || data.payload)}</code></p>
+        <p class="settings-hint">Certificate fingerprint: <code>${fingerprint
+          ? escapeHtml(fingerprint) : 'none yet — generate a certificate below'}</code></p>
+        <p class="settings-hint">The phone will appear in “Pairings waiting for you” below with its
+          name and address — approve it there. The code alone is never enough; it is single-use
+          and expires in 5 minutes.</p>
+        <h4>Phone page not opening?</h4>
+        <ul class="threat-list">
+          <li>Phone and laptop on the <strong>same Wi-Fi</strong> — not guest Wi-Fi,
+            mobile data, or a VPN on either device.</li>
+          <li>Windows firewall: if it asked about Python, allow it on
+            <strong>Private networks</strong> (Windows Security → Firewall → Allow an app).</li>
+          <li>Type the exact address above into the phone browser instead of scanning.</li>
+          ${data.tls ? `<li>Certificate warning on the phone? Compare the fingerprint above,
+            then tap Advanced / Show details → Proceed.</li>` : ''}
+          <li>Still stuck? Restart Sangam the usual way, then scan a fresh QR —
+            addresses change when the router reassigns them.</li>
+        </ul>
+      </div>`;
+    const canvas = pairCard.querySelector('[data-qr-canvas]');
+    const countdownEl = pairCard.querySelector('[data-pair-countdown]');
+    clearInterval(countdown);
+    wrap.setAttribute('data-settings-retain', '');
+    const tick = () => {
+      if (!countdownEl.isConnected) {
+        clearInterval(countdown);
+        return;
+      }
+      const left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
+      if (left <= 0) {
+        renderQrFinished('This QR expired.',
+          'Codes last 5 minutes. Show a fresh QR and scan it with the phone camera.',
+          'Show a new QR');
+      } else {
+        countdownEl.textContent = `Code expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      }
+    };
+    tick();
+    countdown = setInterval(tick, 1000);
+    void ensureQrLibrary().then((ok) => {
+      if (!canvas.isConnected) return;
+      if (ok && window.SangamQR?.drawToCanvas(canvas, data.pair_url || data.payload, 4)) return;
+      canvas.parentElement.innerHTML = `<p class="settings-hint">QR unavailable. Open this address on the phone:</p>
+        <p><code>${escapeHtml(data.pair_url || data.payload)}</code></p>`;
+    });
+  }
+
+  async function startPairing(forceNew = false) {
+    if (!pairForm || !pairCard) return;
+    // Reopening Devices inside the code's 5 minutes re-shows the same
+    // QR (pairing starts are rate-limited); a manual click is a fresh
+    // code. The cached QR is only reused for the same LAN address.
+    if (!forceNew && lastPairingQr
+        && new Date(lastPairingQr.expires_at) > new Date()
+        && (!lanData.pair_url_base || lastPairingQr.lan_url === lanData.pair_url_base)) {
+      renderQr(lastPairingQr);
+      return;
+    }
+    const draft = nameInput ? nameInput.value.trim() : '';
+    await trackWrite('Starting pairing…', async () => {
       try {
         const resp = await apiPost('/devices/pairing/start', { device_name: draft || 'Phone' }, false);
         const data = await resp.json();
@@ -538,70 +808,30 @@ export async function renderDevicesSection(container) {
         if (!wrap.isConnected) return;
         submittedName = draft;
         syncDraft();
-        const expiresAt = new Date(data.expires_at);
-        const fingerprint = data.fingerprint || '';
-        pairCard.innerHTML = `
-          <div class="pair-card">
-            <div class="qr-wrap"><canvas data-qr-canvas width="220" height="220" role="img" aria-label="Pairing QR code"></canvas></div>
-            <p class="settings-hint">Scan this QR code with the phone camera — Sangam opens on the phone.
-              Or open <code>${escapeHtml(data.lan_url)}/pair</code> on the phone and type the code:</p>
-            <div class="pair-code" data-pair-code>${escapeHtml(data.code)}</div>
-            <p class="settings-hint" data-pair-countdown>Code expires at ${escapeHtml(fmtTime(data.expires_at))}</p>
-            <p class="settings-hint">LAN address: <code>${escapeHtml(data.lan_url)}</code></p>
-            <p class="settings-hint">Exact address in the QR (type it on the phone if scanning
-              fails):<br><code class="cert-fingerprint">${escapeHtml(data.pair_url || data.payload)}</code></p>
-            <p class="settings-hint">Certificate fingerprint: <code>${fingerprint
-              ? escapeHtml(fingerprint) : 'none yet — generate a certificate below'}</code></p>
-            <p class="settings-hint">The phone will appear in “Pairings waiting for you” above with its
-              name and address — approve it there. The code alone is never enough; it is single-use
-              and expires in 5 minutes.</p>
-            <h4>Phone page not opening?</h4>
-            <ul class="threat-list">
-              <li>Phone and laptop on the <strong>same Wi-Fi</strong> — not guest Wi-Fi,
-                mobile data, or a VPN on either device.</li>
-              <li>Windows firewall: if it asked about Python, allow it on
-                <strong>Private networks</strong> (Windows Security → Firewall → Allow an app).</li>
-              <li>Type the exact address above into the phone browser instead of scanning.</li>
-              ${data.tls ? `<li>Certificate warning on the phone? Compare the fingerprint above,
-                then tap Advanced / Show details → Proceed.</li>` : ''}
-              <li>Still stuck? Restart Sangam the usual way, then scan a fresh QR —
-                addresses change when the router reassigns them.</li>
-            </ul>
-          </div>`;
-        const canvas = pairCard.querySelector('[data-qr-canvas]');
-        const countdownEl = pairCard.querySelector('[data-pair-countdown]');
-        clearInterval(countdown);
-        wrap.setAttribute('data-settings-retain', '');
-        countdown = setInterval(() => {
-          if (!countdownEl.isConnected) {
-            clearInterval(countdown);
-            return;
-          }
-          const left = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
-          if (left <= 0) {
-            countdownEl.textContent = 'Code expired — start a new pairing.';
-            wrap.removeAttribute('data-settings-retain');
-            clearInterval(countdown);
-          } else {
-            countdownEl.textContent = `Code expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-          }
-        }, 1000);
-        void ensureQrLibrary().then((ok) => {
-          if (!canvas.isConnected) return;
-          if (ok && window.SangamQR?.drawToCanvas(canvas, data.pair_url || data.payload, 4)) return;
-          canvas.parentElement.innerHTML = `<p class="settings-hint">QR unavailable. Open this address on the phone:</p>
-            <p><code>${escapeHtml(data.pair_url || data.payload)}</code></p>`;
-        });
+        lastPairingQr = data;
+        renderQr(data);
         await refreshPairings();
       } catch (e) {
-        if (wrap.isConnected) showToast({ type: 'error', message: `Could not start pairing: ${e.message || e}` });
+        // In-card, not toast-only: a failed start must not leave a
+        // blank QR area with no explanation or retry.
+        if (wrap.isConnected) {
+          showLinkError(`Could not show a QR code: ${e.message || e} Tap “Pair a new device” to try again.`);
+        }
       }
     });
-  });
+  }
+
+  // P29-LINK defect #2: opening Devices on the laptop with phone
+  // linking ready shows the QR immediately — no hunting for a button.
+  // Only when provably reachable (known Wi-Fi bind) and loaded on the
+  // laptop itself; an unknown bind keeps one explicit click, and a
+  // paired phone opening Settings does not mint codes for itself.
+  if (lanState === 'reachable' && isLoopbackHost(window.location.hostname)) {
+    void startPairing(false);
+  }
 
   // Poll pairings while this section is on screen: 3 s while a
   // pairing is live (approval should feel instant), else 15 s.
-  let pollTimer;
   const poll = () => {
     if (!wrap.isConnected) {
       clearInterval(countdown);
@@ -610,7 +840,7 @@ export async function renderDevicesSection(container) {
     }
     if (!writing && !wrap.closest('[hidden], .hidden')) void refreshPairings();
     const live = pairingsList.querySelector('[data-pairing-row]') !== null
-      || pairCard.querySelector('[data-pair-code]') !== null;
+      || (pairCard && pairCard.querySelector('[data-pair-code]') !== null);
     pollTimer = setTimeout(poll, live ? 3000 : 15000);
   };
   pollTimer = setTimeout(poll, 3000);
