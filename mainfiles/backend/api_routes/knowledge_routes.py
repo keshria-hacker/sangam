@@ -13,11 +13,12 @@ endpoint fall back to web search. The response always shows
 so a weak answer is visible, not silent.
 """
 import asyncio
+import time
 from datetime import UTC, datetime
 from itertools import zip_longest
 from typing import Literal
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
@@ -1481,9 +1482,22 @@ async def kb_status(db: AsyncSession = Depends(get_db),
     }
 
 
+# Q3: one reindex request is time-budgeted. The default batch is
+# 200 files embedded sequentially — a direct caller (or a mistyped
+# request whose unknown parameters were silently ignored) held the
+# request open >15 s with no progress. The batch is already
+# resumable (next_after), so the request stops at the budget,
+# reports the partial batch plainly, and the caller continues.
+# At least one file is always processed, so progress never stalls.
+REINDEX_BUDGET_S = 20.0
+_REINDEX_QUERY_PARAMS = frozenset({
+    "file_id", "mode", "separator", "limit", "after", "only_outdated"})
+
+
 @router.post("/knowledge/reindex")
 async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params, one per documented knob
-    file_id: str = Query(default=""),
+    request: Request,
+    file_id: str = Query(default="", max_length=200),
     mode: Literal["paragraph", "sentence", "heading", "separator"] | None = Query(
         default=None),
     separator: str = Query(default="", max_length=200),
@@ -1511,6 +1525,15 @@ async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params,
     (safe swap in ``rag.index_document``), and a file whose text
     is now empty has its stale chunks cleared and says so.
     """
+    # Q3: unknown query parameters are a plain 422, fast — they used
+    # to be ignored while the full (slow) reindex ran anyway, so a
+    # mistyped knob silently did different work than asked.
+    unknown = sorted(set(request.query_params) - _REINDEX_QUERY_PARAMS)
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown parameter(s): {', '.join(unknown)}. "
+                   f"Allowed: {', '.join(sorted(_REINDEX_QUERY_PARAMS))}.")
     from starlette.concurrency import run_in_threadpool
 
     from ..rag import chunk_index_summary, delete_document_chunks, index_document  # noqa: PLC0415, TID252 — lazy rag import (file convention)
@@ -1553,7 +1576,12 @@ async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params,
             select(UserFile).where(UserFile.id.in_(batch_ids))
         )).scalars().all()}
     outcomes = []
+    budget_exceeded = False
+    deadline = time.monotonic() + REINDEX_BUDGET_S
     for fid in batch_ids:
+        if outcomes and time.monotonic() >= deadline:
+            budget_exceeded = True
+            break
         record = records.get(fid)
         if record is None:  # deleted between listing and batch
             outcomes.append({"file_id": fid, "filename": "",
@@ -1578,13 +1606,21 @@ async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params,
             "status": "indexed" if isinstance(chunks, int) and chunks > 0
                       else "failed",
         })
+    if budget_exceeded:
+        last_done = outcomes[-1]["file_id"]
+        remaining = sum(1 for fid in eligible if fid > last_done)
+        next_after = last_done if remaining else None
+    else:
+        next_after = batch_ids[-1] if remaining else None
     return {"mode": effective_mode, "files": len(outcomes),
             "indexed": sum(1 for o in outcomes if o["status"] == "indexed"),
             "failed": sum(1 for o in outcomes if o["status"] == "failed"),
             "total": total, "remaining": remaining,
-            "next_after": batch_ids[-1] if remaining else None,
+            "next_after": next_after,
             "done": remaining == 0,
             "only_outdated": only_outdated,
+            "budget_exceeded": budget_exceeded,
+            "budget_seconds": REINDEX_BUDGET_S,
             "outcomes": outcomes}
 
 

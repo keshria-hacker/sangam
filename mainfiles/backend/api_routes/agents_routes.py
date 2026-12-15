@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import llm
 from ..auth import get_current_user
 from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent
+from ..agent_access import _get_owned  # noqa: F401 — re-export (Q3-PERF)
 from ..agent_templates import agent_to_dict
 from ..database import get_db
 from ..agent_depth import (
@@ -100,13 +101,6 @@ def _policy_to_require_approval(policy: str, tool_names: list[str]) -> list[str]
     if p in ("always_ask", "ask_all", "always"):
         return tool_names or list(CHAT_AGENT_TOOLS)
     return None
-
-
-async def _get_owned(agent_id: str, user_id: str, db: AsyncSession) -> CustomAgent:
-    agent = await db.get(CustomAgent, agent_id)
-    if not agent or agent.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Agent not found")
-    return agent
 
 
 async def _snapshot_version(db: AsyncSession, agent: CustomAgent) -> None:

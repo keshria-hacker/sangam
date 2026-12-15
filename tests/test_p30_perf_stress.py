@@ -46,7 +46,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 77
+    assert len(names) == 79  # Q3-PERF +2 (notebooks, agents)
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -75,7 +75,7 @@ def test_core_traffic_triggers_no_lazy_loads(monkeypatch):
                  "/api/artifacts", "/api/artifacts/sample",
                  "/api/knowledge/graph", "/api/media",
                  "/api/media/sample", "/api/approvals",
-                 "/api/notebooks/sample", "/api/notifications",
+                 "/api/notifications",
                  "/api/user/settings", "/api/models",
                  "/api/gateway/info", "/api/gateway/aliases",
                  "/api/chat/temporary/stream", "/api/health"):
@@ -119,9 +119,9 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 855
+    assert sum(len(v) for v in by_module.values()) == 916  # Q3-PERF +61 (notebooks 28 + agents 33)
     # 405 eager routes at import, one a websocket without methods.
-    assert len(eager) == 404
+    assert len(eager) == 343  # Q3-PERF
     assert {name: len(by_module[name]) for name in NEW_MODULES} == {
         "image_routes": 17, "memory_routes": 18,
         "gateway_routes": 3, "compare_routes": 7,
@@ -185,7 +185,7 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import router
 from backend.database import Base
-assert len(router.routes) == 405, len(router.routes)
+assert len(router.routes) == 344  # Q3-PERF, len(router.routes)
 assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
 for mod in ("image_routes", "memory_routes", "gateway_routes",
             "compare_routes", "chat_perfection_routes"):

@@ -47,7 +47,9 @@
 // of each action iteration (after the cancel marker) and stops with a
 // `paused` marker result carrying the first unexecuted action index,
 // so the route can store the remainder for resume.
+import dns from 'node:dns';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -207,6 +209,47 @@ function buildAxTree(nodes) {
   return converted[0] || null;
 }
 
+// Q3 SSRF: is this IP a public (globally routable) address? Mirrors
+// Python ingest_url._is_public_ip (IANA special registry: private,
+// loopback, link-local, CGNAT shared space, documentation,
+// benchmarking, multicast, reserved, unspecified are NOT public).
+// Pure top-level function so it can be exercised without a browser
+// (same extraction pattern as isUrlInScope).
+function isPublicIp(ip) {
+  const kind = net.isIP(String(ip || ''));
+  if (kind === 4) {
+    const [a, b, c] = String(ip).split('.').map(Number);
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false; // CGNAT
+    if (a === 169 && b === 254) return false; // link-local
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return false;
+    if (a === 192 && b === 88 && c === 99) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 198 && (b === 18 || b === 19)) return false;
+    if (a === 198 && b === 51 && c === 100) return false;
+    if (a === 203 && b === 0 && c === 113) return false;
+    if (a >= 224) return false; // multicast + reserved
+    return true;
+  }
+  if (kind === 6) {
+    const lower = String(ip).toLowerCase();
+    if (lower === '::' || lower === '::1') return false;
+    // IPv4-mapped / compatible: judge the embedded IPv4.
+    const mapped = lower.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return isPublicIp(mapped[1]);
+    const head = lower.split(':')[0];
+    const first = parseInt(head || '0', 16);
+    if ((first & 0xfe00) === 0xfc00) return false; // ULA fc00::/7
+    if ((first & 0xffc0) === 0xfe80) return false; // link-local fe80::/10
+    if ((first & 0xff00) === 0xff00) return false; // multicast
+    if (lower.startsWith('2001:db8:') || lower === '2001:db8::') return false;
+    if ((first & 0xe000) !== 0x2000) return false; // only global unicast 2000::/3
+    return true;
+  }
+  return false;
+}
+
 function findChromiumExecutable() {
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
     return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
@@ -241,6 +284,22 @@ const main = async () => {
   // "deny everything" — a run that reaches the driver without patterns
   // stops at its first navigation rather than browsing unscoped.
   const allowedPatterns = Array.isArray(payload.allowedPatterns) ? payload.allowedPatterns : [];
+  // Q3 SSRF: pinnedHosts maps a hostname to the ONE address Python
+  // already validated as public (ingest_url.resolve_url); Chromium
+  // is told to use exactly that address (--host-resolver-rules), so
+  // the browser never re-resolves the name and a DNS-rebinding
+  // answer cannot move the connection. blockPrivateRequests (the
+  // pixel-RAG render of untrusted research URLs) additionally
+  // intercepts every request: non-http(s), localhost/.local names,
+  // literal non-public IPs, and names resolving to any non-public
+  // address are aborted at fetch time — redirects and subresources
+  // included. Residual, stated plainly: for a NON-pinned subresource
+  // host the driver's DNS check and Chromium's own resolution are
+  // still two lookups (a narrow rebinding window remains); the main
+  // host is pinned and has no such window.
+  const pinnedHosts = (payload.pinnedHosts && typeof payload.pinnedHosts === 'object')
+    ? payload.pinnedHosts : {};
+  const blockPrivateRequests = payload.blockPrivateRequests === true;
   // SG-0655: on-disk cancel marker, polled at the top of each action
   // iteration. The route creates it under the run's profile dir;
   // payload.cancelFile carries the exact path, defaulting to
@@ -284,10 +343,64 @@ const main = async () => {
     // this environment at all (probed 2026-12-05: refused as root,
     // SIGTRAP as a non-root user). On a host where the agent runs
     // non-root on a sandbox-capable kernel, drop the flag.
+    const launchArgs = ['--no-sandbox', '--disable-dev-shm-usage'];
+    const pinRules = Object.entries(pinnedHosts)
+      .filter(([host, ip]) => host && net.isIP(String(ip || '')))
+      .map(([host, ip]) => `MAP ${host} ${ip}`);
+    if (pinRules.length) {
+      launchArgs.push(`--host-resolver-rules=${pinRules.join(',')}`);
+    }
+    if (pinRules.length || blockPrivateRequests) {
+      // A proxy would re-resolve the name and defeat the pin (the
+      // ingest_url trust_env=False reasoning): guarded renders
+      // connect directly to the validated address.
+      launchArgs.push('--no-proxy-server');
+    }
     context = await chromium.launchPersistentContext(profileDir, {
       headless: true, executablePath,
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
+      args: launchArgs,
+      // A service worker could fetch outside route interception.
+      ...(blockPrivateRequests ? { serviceWorkers: 'block' } : {}),
     });
+    if (blockPrivateRequests) {
+      const dnsCache = new Map();
+      const resolvesPublic = (host) => {
+        if (!dnsCache.has(host)) {
+          dnsCache.set(host, dns.promises.lookup(host, { all: true })
+            .then((addrs) => addrs.length > 0
+              && addrs.every((a) => isPublicIp(a.address)))
+            .catch(() => false));
+        }
+        return dnsCache.get(host);
+      };
+      await context.route('**/*', async (route) => {
+        try {
+          const reqUrl = new URL(route.request().url());
+          if (['data:', 'blob:', 'about:'].includes(reqUrl.protocol)) {
+            return route.continue();
+          }
+          if (!['http:', 'https:', 'ws:', 'wss:'].includes(reqUrl.protocol)) {
+            return route.abort('blockedbyclient');
+          }
+          const host = reqUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+          if (Object.prototype.hasOwnProperty.call(pinnedHosts, host)) {
+            return route.continue(); // pinned to a validated address
+          }
+          if (host === 'localhost' || host.endsWith('.localhost')
+              || host.endsWith('.local') || host.endsWith('.internal')) {
+            return route.abort('blockedbyclient');
+          }
+          if (net.isIP(host)) {
+            return isPublicIp(host)
+              ? route.continue() : route.abort('blockedbyclient');
+          }
+          return (await resolvesPublic(host))
+            ? route.continue() : route.abort('blockedbyclient');
+        } catch {
+          return route.abort('blockedbyclient');
+        }
+      });
+    }
   } catch (err) {
     fail(`driver: failed to launch Chromium: ${err.message}`);
     return;

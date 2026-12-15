@@ -110,8 +110,10 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
     # route loads on a fresh database.
     database_source = (ROOT / "mainfiles" / "backend"
                        / "database.py").read_text(encoding="utf-8")
-    assert database_source.count(
-        "automation_integrations, durable_tasks, hunt_campaign") == 2
+    # WB-CODE unified init/reset registration into _register_models.
+    for _mod in ("automation_integrations", "durable_tasks",
+                 "hunt_campaign"):
+        assert database_source.count(f"        {_mod},\n") == 1
     assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
     for table in ("automation_integrations", "durable_tasks",
                   "hunt_campaigns"):

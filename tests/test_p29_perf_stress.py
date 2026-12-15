@@ -49,7 +49,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 77  # P30-PERF: +5 modules
+    assert len(names) == 79  # Q3-PERF +2 (notebooks, agents)  # P30-PERF: +5 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -77,7 +77,7 @@ def test_core_traffic_triggers_no_lazy_loads(monkeypatch):
                  "/api/projects/sample", "/api/skills",
                  "/api/artifacts", "/api/artifacts/sample",
                  "/api/knowledge/graph", "/api/media",
-                 "/api/approvals", "/api/notebooks/sample",
+                 "/api/approvals",
                  "/api/notifications", "/api/user/settings",
                  "/api/models", "/api/health"):  # P30: /memory lazy
         assert lazy_routes.modules_for_path(core) == [], core
@@ -120,10 +120,10 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 855  # P30 (791+64)
+    assert sum(len(v) for v in by_module.values()) == 916  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30 (791+64)
     # 405 eager routes at import (P30-PERF), one of them a
     # websocket route without methods, hence 404 here.
-    assert len(eager) == 404
+    assert len(eager) == 343  # Q3-PERF
     for order in (lazy_names, list(reversed(lazy_names))):
         served = eager + [r for name in order for r in by_module[name]]
         for route in served:
@@ -159,7 +159,10 @@ def test_new_lazy_tables_registered_at_import():
         assert table in Base.metadata.tables, table
     database_source = (ROOT / "mainfiles" / "backend"
                        / "database.py").read_text(encoding="utf-8")
-    assert database_source.count("diagrams, spec_chain") == 2
+    # WB-CODE unified the duplicated init/reset registration lists
+    # into _register_models: each domain module appears once.
+    assert database_source.count("        diagrams,\n") == 1
+    assert database_source.count("        spec_chain,\n") == 1
 
 
 def test_new_lazy_first_hit_reaches_handler_not_404():
@@ -197,7 +200,7 @@ from backend import api
 from backend.api import router
 from backend.database import Base
 assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
-assert len(router.routes) == 405, len(router.routes)  # P30-PERF
+assert len(router.routes) == 344  # Q3-PERF, len(router.routes)  # P30-PERF
 for mod in ("automations_routes", "security_routes",
             "data_analysis_routes", "code_agent_routes"):
     assert f"backend.api_routes.{mod}" not in sys.modules, mod

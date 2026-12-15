@@ -13,9 +13,13 @@ names now resolve through a module-level ``__getattr__`` in
 access, so the facade surface is unchanged while import stays
 lazy. P30-PERF extends it to 77 modules (855 routes; the P29
 late design-guide batch had already taken the lazy total to
-791 before this slice). All lazy modules' paths live under prefixes nothing at
-first paint needs, own no public (unauthenticated) routes, and
-run no top-level side effects beyond route registration. They are imported on first
+791 before this slice). Q3-PERF extends it to 79 modules (916
+routes; notebooks + agents, whose eager reasons were single
+helpers now in light modules). All lazy modules' paths live under
+prefixes nothing at first paint needs and run no top-level side
+effects beyond route registration; agents owns one public
+(link-shared card) route, served identically because the
+middleware loads the module before routing regardless of auth. They are imported on first
 request to their prefix instead of at startup. Prefixes may carry
 a ``*`` segment matching exactly one path segment, for routes
 under a parameterised parent (``/projects/{id}/specs``).
@@ -260,6 +264,18 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("gateway_routes", ("gateway/status", "gateway/config",
                         "gateway/sync")),
     ("compare_routes", ("compare", "arena")),
+    # Q3-PERF: notebooks + agents. Their recorded eager reasons
+    # (notebooks via chat_stream, agents via agent_mcp) were single
+    # helpers; those now live in light modules
+    # (backend.notebook_sources / backend.agent_access), so nothing
+    # eager imports either route module. agents owns one public
+    # route (/agents/shared/{token}, link-shared card, no auth by
+    # design) — the lazy middleware loads the module before routing
+    # regardless of auth, so the public card is served identically;
+    # pinned in tests/test_q3_quality.py. notebooks also owns the
+    # bare /notes list route.
+    ("notebooks_routes", ("notebooks", "notes")),
+    ("agents_routes", ("agents", "delegated-runs")),
     ("chat_perfection_routes", ("chats/*/messages",
                                 "chats/*/side-ask",
                                 "chats/*/multi-ask",
