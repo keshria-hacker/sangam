@@ -471,6 +471,10 @@ async def platform_analytics_event(payload: AnyIn, user=Depends(get_current_user
 @router.post("/devqa/platform/analytics/funnel")
 async def platform_analytics_funnel(payload: AnyIn, user=Depends(get_current_user)):
     d = payload.data()
+    if not isinstance(d.get("events", []), list) \
+            or not isinstance(d.get("steps", []), list):
+        raise HTTPException(status_code=422,
+                            detail="events and steps must be arrays")
     return {"funnel": devqa.funnel(d.get("events") or [], d.get("steps") or [])}
 
 

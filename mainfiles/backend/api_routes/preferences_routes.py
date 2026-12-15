@@ -240,7 +240,6 @@ async def post_retrieval_preview(payload: RetrievalPreviewIn,
 # ------------------------------------------------- P8-PREF-1 personalization
 from datetime import UTC, datetime  # noqa: E402
 
-from fastapi.responses import JSONResponse  # noqa: E402
 
 from ..personalization import (  # noqa: E402
     IMPORTABLE_SETTING_KEYS,

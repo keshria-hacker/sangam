@@ -80,7 +80,6 @@ async def run_jupyter(code: str, timeout_s: int = 10) -> dict:
             "use the sandbox engine.")
     token = settings.JUPYTER_TOKEN or ""
     headers = {"Authorization": f"token {token}"} if token else {}
-    import httpx
     started = time.monotonic()
     kernel_id = None
     try:

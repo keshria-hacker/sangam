@@ -56,11 +56,28 @@ def _add_log_sink(sink, **kwargs) -> None:
 
 
 logger.remove()
+<<<<<<< HEAD
 _add_log_sink(
+=======
+# WB-CODE: diagnose/backtrace OFF on both sinks. Loguru's defaults
+# (diagnose=True) print every frame's local variable VALUES in an
+# exception traceback — a login/provider-key handler frame carries
+# the password / api_key local, so a 500 wrote the secret verbatim
+# to stdout and logs/app.log, bypassing the message redactor below
+# (which only sees the formatted message). The plain traceback
+# (file/line/exception) is kept; locals are not.
+logger.add(
+>>>>>>> wb-code
     sys.stdout,
     format="<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>",
     level="INFO",
     colorize=True,
+<<<<<<< HEAD
+=======
+    enqueue=True,
+    diagnose=False,
+    backtrace=False,
+>>>>>>> wb-code
 )
 # Also log to file with rotation for persistence
 try:
@@ -74,6 +91,12 @@ _add_log_sink(
     compression="gz",
     format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {name}:{function}:{line} - {message}",
     level="DEBUG",
+<<<<<<< HEAD
+=======
+    enqueue=True,
+    diagnose=False,
+    backtrace=False,
+>>>>>>> wb-code
 )
 
 # SG-0543/SG-0582 (decision D-S2): redact secrets + machine-pattern PII at

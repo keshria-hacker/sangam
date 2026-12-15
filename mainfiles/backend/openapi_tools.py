@@ -359,7 +359,6 @@ async def call_operation(server: Any, operation: dict,  # noqa: PLR0912, PLR0915
     ``server`` is the ORM row (duck-typed for tests). Auth is decrypted
     here and sent only to the base host; the result is compacted.
     """
-    import httpx  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
 
     from .programmatic_tools import compact  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
     from .security import decrypt_field  # noqa: PLC0415 — lazy: avoids import cycle / startup weight

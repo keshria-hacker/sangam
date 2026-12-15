@@ -279,7 +279,8 @@ def _normalize_for_hash(text: str) -> str:
 
 def md5_dedup_key(text: str) -> str:
     """memory-op exact-text dedup key (normalized md5)."""
-    return hashlib.md5(_normalize_for_hash(text).encode("utf-8")).hexdigest()
+    return hashlib.md5(_normalize_for_hash(text).encode("utf-8"),
+                       usedforsecurity=False).hexdigest()
 
 
 def _turns_from_messages(messages: list[Any]) -> list[dict[str, str]]:

@@ -888,7 +888,6 @@ async def _github_get(path: str, token: str, *, accept: str):
     """One GET against the fixed GitHub API host. Returns (status, body).
     Redirects are not followed: a renamed repo must be updated by the
     user, not silently chased. The token is never logged."""
-    import httpx  # noqa: PLC0415 — lazy, only on remote sync
 
     from .config import http_fetch_timeout  # noqa: PLC0415 — lazy
 

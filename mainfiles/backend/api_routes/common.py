@@ -24,6 +24,34 @@ from ..response_events import ResponseEvent
 router = APIRouter()
 public_router = APIRouter()
 
+
+async def json_body(request) -> dict:
+    """Request JSON body as a dict, or a plain 422 (WB-CODE).
+
+    Handlers that read ``await request.json()`` directly used to 500
+    on a malformed, empty, or non-object body (``"text"``, ``42``,
+    ``null``) where pydantic-model handlers answer 422. Every manual
+    body read goes through here so the error is plain and honest.
+    An empty body is ``{}`` (handlers then report their own missing
+    fields), matching the old ``await request.json() or {}`` sites.
+    """
+    raw = await request.body()
+    if not raw or not raw.strip():
+        return {}
+    try:
+        payload = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise HTTPException(
+            status_code=422,
+            detail="Request body is not valid JSON") from None
+    if payload is None:
+        return {}
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=422,
+            detail="Request body must be a JSON object")
+    return payload
+
 logger = logging.getLogger(__name__)
 
 # Phase 5: strong references to fire-and-forget tasks so the event loop
