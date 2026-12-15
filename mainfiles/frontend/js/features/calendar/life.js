@@ -556,6 +556,12 @@ export function renderEverydaySection(container) {
           <option value="pay">Pay (₹6,00,000 a year)</option>
           <option value="tip">Tip &amp; split (₹1,250 bill, 10% tip, split 4)</option>
           <option value="subtitle_convert">Convert subtitles (.srt to .vtt)</option>
+          <option value="print_size">Print size (3000x2000 pixels at 300 dpi)</option>
+          <option value="fabric">Curtain fabric (window 6 ft wide, 7 ft drop)</option>
+          <option value="knitting">Knitting gauge (20 stitches per 10 cm)</option>
+          <option value="garden">Garden bed (bed 10 ft x 4 ft, spacing 12 inch)</option>
+          <option value="tempo">Music tempo (120 bpm, 32 bars)</option>
+          <option value="tank">Water tank (tank 4 ft x 3 ft x 3 ft)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

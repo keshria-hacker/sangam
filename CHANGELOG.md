@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Phase 29 P29-CREATIVE-EVERYDAY — print/curtain/knitting/garden/tempo/tank/mirror (2026-12-15)
+
+- Six new no-AI everyday tools on existing surfaces (no new
+  route/tool/table): print size & pixels at a DPI incl. A-paper,
+  curtain fabric panels/length, knitting/crochet gauge, garden
+  bed plants + soil litres, music tempo (bars/beats/delay ms),
+  water-tank litres + fill time — exact Decimal/Fraction maths,
+  assumptions named, exclusions in notes — plus mirror-half
+  photo art in the image tab. Agent-drivable via `everyday_tool`
+  / `edit_photo`. Counts 729/4/0, local only. Full record:
+  docs/planning/phase29/P29-CREATIVE-EVERYDAY.md.
+
 ### Phase 28 COMPLETE — milestone verification (2026-12-15)
 
 - Seven batches merged (docs accuracy, office cross-sheet/expression/

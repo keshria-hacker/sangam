@@ -2884,6 +2884,461 @@ def _subtitle_convert(text: str, mode: str) -> dict:
                     "settings are not carried across."}
 
 
+
+# --------------------------------------- P29: creative/everyday depth
+_LENGTH_UNIT = r"(ft|feet|foot|inch|inches|in|cm|m|metres?|meters?)"
+
+
+def _length_cm(value: str, unit: str):
+    """Exact length in cm (1 inch = 2.54 cm, 1 foot = 30.48 cm)."""
+    from decimal import Decimal  # noqa: PLC0415
+
+    amount = Decimal(value.replace(",", ""))
+    factor = {"ft": "30.48", "feet": "30.48", "foot": "30.48",
+              "inch": "2.54", "inches": "2.54", "in": "2.54",
+              "cm": "1", "m": "100", "metre": "100",
+              "metres": "100", "meter": "100", "meters": "100"}
+    cm = amount * Decimal(factor[unit])
+    if cm <= 0 or cm > 100000:
+        raise EverydayError("Enter a size above zero (up to 1 km).")
+    return cm
+
+
+def _print_size(text: str) -> dict:
+    """Print size <-> pixels at a DPI, plus A-paper (P29).
+
+    "3000x2000 pixels at 300 dpi", "6x4 inch at 300 dpi",
+    "15x10 cm at 300 dpi", "a4 at 300 dpi". Exact Decimal
+    (1 inch = 2.54 cm); pixels rounded half-up to whole pixels
+    and named as rounded. Printer margins/bleed not included.
+    """
+    from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    note = ("Print size only: printer margins and bleed (extra "
+            "picture past the edge) are not included, and DPI "
+            "does not change how big it looks on a screen.")
+
+    def dpi_of(value: str) -> Decimal:
+        dpi = Decimal(value.replace(",", ""))
+        if dpi < 10 or dpi > 2400:
+            raise EverydayError("DPI must be between 10 and 2400.")
+        return dpi
+
+    def whole(value) -> int:
+        return int(value.quantize(Decimal("1"),
+                                  rounding=ROUND_HALF_UP))
+
+    pixels = re.fullmatch(
+        rf"{num}\s*x\s*{num}\s*(?:pixels?|px)\s+at\s+"
+        rf"{num}\s*dpi", raw)
+    if pixels:
+        width_px, height_px = (Decimal(pixels.group(1).replace(",", "")),
+                               Decimal(pixels.group(2).replace(",", "")))
+        if not (1 <= width_px <= 100000 and 1 <= height_px <= 100000):
+            raise EverydayError("Pixel sizes must be 1 to 100,000.")
+        dpi = dpi_of(pixels.group(3))
+        width_in, height_in = width_px / dpi, height_px / dpi
+        return {"ok": True, "action": "print_size",
+                "width_in": float(_paise(width_in)),
+                "height_in": float(_paise(height_in)),
+                "output": f"{_plain_number(width_px)}x"
+                          f"{_plain_number(height_px)} pixels at "
+                          f"{_plain_number(dpi)} dpi prints at "
+                          f"{_plain_number(width_in)} x "
+                          f"{_plain_number(height_in)} inch "
+                          f"({_plain_number(width_in * Decimal('2.54'))}"
+                          f" x "
+                          f"{_plain_number(height_in * Decimal('2.54'))}"
+                          " cm).",
+                "note": note}
+    paper = re.fullmatch(rf"(a3|a4|a5|a6)\s+at\s+{num}\s*dpi", raw)
+    sizes = {"a3": (297, 420), "a4": (210, 297),
+             "a5": (148, 210), "a6": (105, 148)}
+    if paper:
+        dpi = dpi_of(paper.group(2))
+        width_mm, height_mm = sizes[paper.group(1)]
+        width_px = whole(Decimal(width_mm) / Decimal("25.4") * dpi)
+        height_px = whole(Decimal(height_mm) / Decimal("25.4") * dpi)
+        return {"ok": True, "action": "print_size",
+                "width_px": width_px, "height_px": height_px,
+                "output": f"{paper.group(1).upper()} is {width_mm} x "
+                          f"{height_mm} mm. At "
+                          f"{_plain_number(dpi)} dpi that is "
+                          f"{width_px:,} x {height_px:,} pixels "
+                          "(rounded to whole pixels).",
+                "note": note}
+    want = re.fullmatch(
+        rf"{num}\s*x\s*{num}\s*(inch|inches|in|cm)\s+at\s+"
+        rf"{num}\s*dpi", raw)
+    if want:
+        width_cm = _length_cm(want.group(1), want.group(3))
+        height_cm = _length_cm(want.group(2), want.group(3))
+        dpi = dpi_of(want.group(4))
+        width_px = whole(width_cm / Decimal("2.54") * dpi)
+        height_px = whole(height_cm / Decimal("2.54") * dpi)
+        return {"ok": True, "action": "print_size",
+                "width_px": width_px, "height_px": height_px,
+                "output": f"{_plain_number(Decimal(want.group(1).replace(',', '')))}"
+                          f"x{_plain_number(Decimal(want.group(2).replace(',', '')))} "
+                          f"{want.group(3)} at {_plain_number(dpi)} "
+                          f"dpi needs {width_px:,} x {height_px:,} "
+                          "pixels (rounded to whole pixels).",
+                "note": note}
+    raise EverydayError(
+        "Write it like: 3000x2000 pixels at 300 dpi, 6x4 inch "
+        "at 300 dpi, or a4 at 300 dpi.")
+
+
+def _fabric(text: str) -> dict:  # noqa: PLR0915 — curtain table
+    """Curtain fabric panels and length (P29).
+
+    "window 6 ft wide, 7 ft drop, fabric 54 inch wide,
+    fullness 2, hem 6 inch". Panels rounded up; fullness
+    defaults to 2 and is named when assumed; no hem is added
+    unless entered. Pattern repeat, shrinkage and seam
+    allowances are not included (note says so).
+    """
+    from decimal import ROUND_CEILING, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"window\s+{num}\s*{_LENGTH_UNIT}\s+wide\s*,\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s+drop\s*,\s*"
+        rf"fabric\s+{num}\s*{_LENGTH_UNIT}\s+wide"
+        rf"(?:\s*,\s*fullness\s+{num})?"
+        rf"(?:\s*,\s*hem\s+{num}\s*{_LENGTH_UNIT})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: window 6 ft wide, 7 ft drop, fabric "
+            "54 inch wide, fullness 2, hem 6 inch.")
+    window = _length_cm(match.group(1), match.group(2))
+    drop = _length_cm(match.group(3), match.group(4))
+    fabric_wide = _length_cm(match.group(5), match.group(6))
+    assumed = match.group(7) is None
+    fullness = Decimal(match.group(7).replace(",", "")) \
+        if match.group(7) else Decimal(2)
+    if fullness < 1 or fullness > 4:
+        raise EverydayError(
+            "Fullness is usually 1.5 to 2.5 (1 is flat, 4 is "
+            "very gathered). Enter 1 to 4.")
+    hem = _length_cm(match.group(8), match.group(9)) \
+        if match.group(8) else Decimal(0)
+    panels = int((window * fullness / fabric_wide).to_integral_value(
+        rounding=ROUND_CEILING))
+    if panels > 1000:
+        raise EverydayError("That is over 1,000 panels — check "
+                            "the sizes.")
+    total_cm = panels * (drop + hem)
+    metres = total_cm / 100
+    return {"ok": True, "action": "fabric", "panels": panels,
+            "fabric_metres": float(_paise(metres)),
+            "output": f"At fullness {_plain_number(fullness)}"
+                      + (" (assumed — add 'fullness 1.5' to "
+                         "change it)" if assumed else "")
+                      + f" you need {_plain_number(window * fullness / 100)}"
+                        f" m of curtain width: {panels} panel(s) "
+                        f"of your fabric, each "
+                        f"{_plain_number((drop + hem) / 100)} m "
+                        f"long — {_plain_number(metres)} m of "
+                        "fabric in total.",
+            "note": "Hem is "
+                    + ("included as you entered it. "
+                       if hem else
+                       "not added — add 'hem 6 inch' if you "
+                       "want it counted. ")
+                    + "Pattern repeat matching, shrinkage and "
+                      "seam allowances are not included; buy a "
+                      "little extra."}
+
+
+def _knitting(text: str) -> dict:
+    """Knitting/crochet gauge -> stitches and rows (P29).
+
+    "20 stitches and 28 rows per 10 cm, want 50 cm wide and
+    60 cm long". Counts rounded to whole stitches/rows, with
+    the exact figure shown when rounding happens. Pattern
+    repeats and edge stitches are not included.
+    """
+    from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"{num}\s+stitches(?:\s+and\s+{num}\s+rows)?\s+per\s+"
+        rf"{num}\s*(cm|inch|inches|in)\s*,\s*want\s+"
+        rf"{num}\s*{_LENGTH_UNIT}\s+wide"
+        rf"(?:\s+and\s+{num}\s*{_LENGTH_UNIT}\s+long)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: 20 stitches and 28 rows per 10 cm, "
+            "want 50 cm wide and 60 cm long.")
+    stitches_gauge = Decimal(match.group(1).replace(",", ""))
+    rows_gauge = Decimal(match.group(2).replace(",", "")) \
+        if match.group(2) else None
+    basis_cm = _length_cm(match.group(3), match.group(4))
+    want_wide = _length_cm(match.group(5), match.group(6))
+    want_long = _length_cm(match.group(7), match.group(8)) \
+        if match.group(7) else None
+    if stitches_gauge <= 0 or stitches_gauge > 1000 or \
+            (rows_gauge is not None and not 0 < rows_gauge <= 1000):
+        raise EverydayError("Gauge counts must be above zero.")
+    if (rows_gauge is None) != (want_long is None):
+        raise EverydayError(
+            "Give both the rows gauge and the length you want, "
+            "or neither — like: 20 stitches and 28 rows per "
+            "10 cm, want 50 cm wide and 60 cm long.")
+
+    def count(gauge, want):
+        exact = gauge * want / basis_cm
+        whole = int(exact.quantize(Decimal("1"),
+                                   rounding=ROUND_HALF_UP))
+        if whole < 1 or whole > 1000000:
+            raise EverydayError("That count is out of range — "
+                                "check the gauge and size.")
+        shown = _plain_number(exact)
+        return whole, (f"{whole} ({shown} before rounding)"
+                       if Decimal(shown.replace(",", "")) != whole
+                       else f"{whole}")
+
+    stitches, stitches_shown = count(stitches_gauge, want_wide)
+    result = {"ok": True, "action": "knitting",
+              "stitches": stitches,
+              "output": f"Cast on about {stitches_shown} stitches "
+                        f"for {_plain_number(want_wide)} cm wide.",
+              "note": "From your gauge swatch as entered. "
+                      "Pattern repeats and edge stitches are "
+                      "not included — adjust to the nearest "
+                      "whole repeat your pattern needs, and "
+                      "wash/block the swatch the way the "
+                      "finished piece will be treated."}
+    if rows_gauge is not None and want_long is not None:
+        rows, rows_shown = count(rows_gauge, want_long)
+        result["rows"] = rows
+        result["output"] += (
+            f" Work about {rows_shown} rows for "
+            f"{_plain_number(want_long)} cm long.")
+    return result
+
+
+def _garden(text: str) -> dict:
+    """Garden bed plant count and soil volume (P29).
+
+    "bed 10 ft x 4 ft, spacing 12 inch, soil depth 6 inch".
+    Square grid, first plants half a spacing from the edge
+    (count = whole spacings that fit). Soil is exact volume;
+    it settles, so the note says buy a little more.
+    """
+    from decimal import ROUND_FLOOR, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"bed\s+{num}\s*{_LENGTH_UNIT}\s*x\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s*,\s*spacing\s+"
+        rf"{num}\s*{_LENGTH_UNIT}"
+        rf"(?:\s*,\s*soil\s+depth\s+{num}\s*{_LENGTH_UNIT})?",
+        raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: bed 10 ft x 4 ft, spacing 12 inch, "
+            "soil depth 6 inch.")
+    length = _length_cm(match.group(1), match.group(2))
+    width = _length_cm(match.group(3), match.group(4))
+    spacing = _length_cm(match.group(5), match.group(6))
+    along = int((length / spacing).to_integral_value(
+        rounding=ROUND_FLOOR))
+    across = int((width / spacing).to_integral_value(
+        rounding=ROUND_FLOOR))
+    if along < 1 or across < 1:
+        raise EverydayError(
+            "That spacing is bigger than the bed — no whole "
+            "spacing fits. Check the sizes.")
+    if along * across > 1000000:
+        raise EverydayError("That is over a million plants — "
+                            "check the spacing.")
+    result = {"ok": True, "action": "garden", "along": along,
+              "across": across, "plants": along * across,
+              "output": f"{along} along x {across} across = "
+                        f"{along * across} plants in a square "
+                        "grid.",
+              "note": "Square grid with the first plants half "
+                      "a spacing from the edge. Paths, bed "
+                      "edges and how wide each plant spreads "
+                      "are yours to allow for."}
+    if match.group(7):
+        depth = _length_cm(match.group(7), match.group(8))
+        litres = length * width * depth / 1000
+        cubic_feet = litres / Decimal("28.316846592")
+        result["soil_litres"] = float(_paise(litres))
+        result["output"] += (
+            f" Soil {_plain_number(depth)} cm deep is "
+            f"{_plain_number(litres)} litres "
+            f"({_plain_number(cubic_feet)} cubic feet).")
+        result["note"] += (" Soil settles after watering, so "
+                           "buy a little more than this.")
+    return result
+
+
+def _tempo(text: str) -> dict:
+    """Music tempo: bpm <-> bars, beats and delay times (P29).
+
+    "120 bpm, 32 bars, 4 beats per bar", "120 bpm", or
+    "420 beats in 3 minutes 30 seconds". Exact Fraction maths;
+    a steady tempo is assumed and named.
+    """
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+
+    def bpm_of(value: str):
+        bpm = Fraction(value.replace(",", ""))
+        if bpm < 10 or bpm > 400:
+            raise EverydayError("Tempo must be 10 to 400 bpm.")
+        return bpm
+
+    def shown(value) -> str:
+        return _plain_number(value.numerator / value.denominator) \
+            if isinstance(value, Fraction) else _plain_number(value)
+
+    def span(seconds) -> str:
+        total = Fraction(seconds)
+        if total.denominator == 1:
+            return _span_shown(int(total))
+        return f"{shown(total)} seconds"
+
+    bars = re.fullmatch(
+        rf"{num}\s*bpm\s*,\s*(\d+)\s+bars?\s*,\s*"
+        rf"(\d+)\s+beats?\s+per\s+bar", raw)
+    plain = re.fullmatch(rf"{num}\s*bpm", raw)
+    if bars or plain:
+        bpm = bpm_of((bars or plain).group(1))
+        beat_ms = Fraction(60000, 1) / bpm
+        result = {"ok": True, "action": "tempo",
+                  "bpm": float(_paise(bpm.numerator
+                                      / bpm.denominator)),
+                  "beat_ms": float(_paise(beat_ms.numerator
+                                          / beat_ms.denominator)),
+                  "output": f"At {shown(bpm)} bpm one beat is "
+                            f"{shown(beat_ms)} ms (eighth note "
+                            f"{shown(beat_ms / 2)} ms, sixteenth "
+                            f"{shown(beat_ms / 4)} ms).",
+                  "note": "Steady tempo assumed; a live player "
+                          "will drift a little either way."}
+        if bars:
+            bar_count, per_bar = int(bars.group(2)), int(bars.group(3))
+            if not 1 <= bar_count <= 100000 or not 1 <= per_bar <= 32:
+                raise EverydayError(
+                    "Bars 1 to 100,000, beats per bar 1 to 32.")
+            beats = bar_count * per_bar
+            seconds = Fraction(beats * 60, 1) / bpm
+            result["beats"] = beats
+            result["seconds"] = float(_paise(
+                seconds.numerator / seconds.denominator))
+            result["output"] += (
+                f" {bar_count} bars of {per_bar} beats is "
+                f"{beats} beats — {span(seconds)}.")
+        return result
+    back = re.fullmatch(
+        rf"{num}\s+beats?\s+in\s+(?:{num}\s+minutes?\s*)?"
+        rf"(?:{num}\s+seconds?)?", raw)
+    if back and (back.group(2) or back.group(3)):
+        beats = Fraction(back.group(1).replace(",", ""))
+        seconds = Fraction(0)
+        if back.group(2):
+            seconds += Fraction(back.group(2).replace(",", "")) * 60
+        if back.group(3):
+            seconds += Fraction(back.group(3).replace(",", ""))
+        if beats <= 0 or seconds <= 0:
+            raise EverydayError("Beats and time must be above zero.")
+        bpm = beats * 60 / seconds
+        if bpm < 10 or bpm > 400:
+            raise EverydayError(
+                "That works out outside 10 to 400 bpm — check "
+                "the beats and time.")
+        return {"ok": True, "action": "tempo",
+                "bpm": float(_paise(bpm.numerator / bpm.denominator)),
+                "output": f"{shown(beats)} beats in {span(seconds)} "
+                          f"is {shown(bpm)} bpm.",
+                "note": "Average tempo over the whole time; "
+                        "steady tempo assumed."}
+    raise EverydayError(
+        "Write it like: 120 bpm, 32 bars, 4 beats per bar — "
+        "or 420 beats in 3 minutes 30 seconds.")
+
+
+def _tank(text: str) -> dict:  # noqa: PLR0915 — tank shapes
+    """Water-tank litres and fill time (P29).
+
+    "tank 4 ft x 3 ft x 3 ft", "round tank diameter 4 ft,
+    height 3 ft", optional ", fills at 20 litres per minute".
+    Exact cm maths (round tank uses pi, marked "about").
+    Enter inside measurements — walls, lid and outlet space
+    make the usable amount less, and the note says so.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    fill = rf"(?:\s*,\s*fills\s+at\s+{num}\s+litres?\s+per\s+minute)?"
+    box = re.fullmatch(
+        rf"tank\s+{num}\s*{_LENGTH_UNIT}\s*x\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s*x\s*"
+        rf"{num}\s*{_LENGTH_UNIT}{fill}", raw)
+    round_tank = re.fullmatch(
+        rf"round\s+tank\s+diameter\s+{num}\s*{_LENGTH_UNIT}"
+        rf"\s*,\s*height\s+{num}\s*{_LENGTH_UNIT}{fill}", raw)
+    if not box and not round_tank:
+        raise EverydayError(
+            "Write it like: tank 4 ft x 3 ft x 3 ft — or round "
+            "tank diameter 4 ft, height 3 ft. Add ', fills at "
+            "20 litres per minute' for fill time.")
+    about = ""
+    if box:
+        litres = (_length_cm(box.group(1), box.group(2))
+                  * _length_cm(box.group(3), box.group(4))
+                  * _length_cm(box.group(5), box.group(6)) / 1000)
+        rate = box.group(7)
+    else:
+        diameter = _length_cm(round_tank.group(1),
+                              round_tank.group(2))
+        height = _length_cm(round_tank.group(3),
+                            round_tank.group(4))
+        litres = (Decimal("3.141592653589793238462643383279")
+                  * (diameter / 2) ** 2 * height / 1000)
+        rate = round_tank.group(5)
+        about = "about "
+    if litres > 10 ** 9:
+        raise EverydayError("That tank is out of range — check "
+                            "the sizes.")
+    result = {"ok": True, "action": "tank",
+              "litres": float(_paise(litres)),
+              "output": f"That tank holds {about}"
+                        f"{_plain_number(litres)} litres when "
+                        "filled right to the top.",
+              "note": "Worked out from the sizes you entered — "
+                      "enter the inside measurements. Walls, "
+                      "the lid and the outlet space mean the "
+                      "usable water is a little less."}
+    if rate:
+        per_minute = Decimal(rate.replace(",", ""))
+        if per_minute <= 0 or per_minute > 10 ** 6:
+            raise EverydayError(
+                "Fill rate must be above zero litres per minute.")
+        minutes = litres / per_minute
+        result["fill_minutes"] = float(_paise(minutes))
+        result["output"] += (
+            f" At {_plain_number(per_minute)} litres per "
+            f"minute it fills from empty in "
+            f"{_plain_number(minutes)} minutes.")
+        result["note"] += (" Fill time assumes the rate stays "
+                           "the same the whole way.")
+    return result
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -2968,6 +3423,18 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _tip(text)
     if action == "subtitle_convert":
         return _subtitle_convert(text, mode)
+    if action == "print_size":
+        return _print_size(text)
+    if action == "fabric":
+        return _fabric(text)
+    if action == "knitting":
+        return _knitting(text)
+    if action == "garden":
+        return _garden(text)
+    if action == "tempo":
+        return _tempo(text)
+    if action == "tank":
+        return _tank(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -3182,7 +3649,9 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "percent", "subtitle_check", "ratio", "roman",
                   "time_calc", "fraction", "fuel", "electricity",
                   "marks", "recipe", "home", "travel", "pay",
-                  "tip", "subtitle_convert"):
+                  "tip", "subtitle_convert", "print_size",
+                  "fabric", "knitting", "garden", "tempo",
+                  "tank"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -3195,7 +3664,9 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "work out fractions, fuel and mileage, electricity "
         "units, marks and attendance, scale a recipe, paint "
         "and tiles, travel speed and time, pay, tip and "
-        "split, convert subtitles, or test a pattern.")
+        "split, convert subtitles, work out print size, "
+        "curtain fabric, knitting gauge, a garden bed, music "
+        "tempo, water-tank litres, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour
