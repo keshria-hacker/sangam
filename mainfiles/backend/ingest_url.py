@@ -429,7 +429,56 @@ def _utf16_without_bom(body: bytes) -> str:
     return ""
 
 
-def decode_body(  # noqa: PLR0911 — one return per decoding rule
+def _wide_without_bom(body: bytes) -> str:
+    """Detect BOM-less UTF-16/32 beyond the ASCII NUL pattern
+    (P28-EXTRACT-RAG).
+
+    The P27 pattern only fires when nearly every high byte is
+    NUL — true for Latin text, false for Hindi/CJK UTF-16 (high
+    byte 0x09/0x4E) and for UTF-32. A text body containing NULs
+    is not UTF-8/cp1252 text at all, so when NULs are present
+    each wide codec is tried on the sample and scored by how
+    much of it decodes to real characters; only a clear winner
+    counts, so binary bodies stay untouched."""
+    import unicodedata  # noqa: PLC0415 — stdlib, local
+
+    sample = body[:4096]
+    if len(sample) < 32 or sample.count(b"\x00") < 2:
+        return _utf16_without_bom(body)
+    scores = []
+    for codec, unit in (("utf-32-le", 4), ("utf-32-be", 4),
+                        ("utf-16-le", 2), ("utf-16-be", 2)):
+        trimmed = sample[:len(sample) - len(sample) % unit]
+        text = trimmed.decode(codec, errors="replace")
+        if not text:
+            continue
+        # Weighted: a wrong-endian reading also decodes to real
+        # characters (Hindi UTF-16LE read as BE is braille/CJK/
+        # symbols), so letters/marks/numbers/punctuation and
+        # ordinary spaces score full, symbols and exotic spaces
+        # (the BE reading of a space is U+2000) score little.
+        def weight(ch: str) -> float:
+            if ch in " \t\n\r":
+                return 1.0
+            category = unicodedata.category(ch)
+            if category[0] in "LMNP":
+                return 1.0
+            if category == "Zs":
+                return 0.3
+            if category[0] == "S":
+                return 0.1
+            return 0.0
+
+        scores.append(
+            (sum(weight(ch) for ch in text) / len(text), codec))
+    scores.sort(reverse=True)
+    if scores and scores[0][0] >= 0.95 and (
+            len(scores) == 1 or scores[0][0] - scores[1][0] >= 0.05):
+        return scores[0][1]
+    return _utf16_without_bom(body)
+
+
+def decode_body(  # noqa: PLR0911, PLR0912 — one branch per decoding rule
         body: bytes, declared_charset: str = "") -> str:
     """Decode a text body with its own charset when known.
 
@@ -447,6 +496,13 @@ def decode_body(  # noqa: PLR0911 — one return per decoding rule
     utf-16/utf-32 declaration over a body with no NUL pattern
     that is valid UTF-8 is a lying declaration — honouring it
     produced CJK soup, so the UTF-8 reading wins.
+    P28-EXTRACT-RAG: BOM-less UTF-16 in non-Latin scripts and
+    BOM-less UTF-32 are recognised by decode scoring (their high
+    bytes are not NUL), a wide body wins over a lying utf-8
+    declaration, and a single-byte declaration over a body that
+    is valid UTF-8 with mojibake markers under that declaration
+    (cafÃ©) is likewise lying — the UTF-8 reading wins. Genuine
+    single-byte bytes are not valid UTF-8 and are untouched.
     """
     import codecs  # noqa: PLC0415 — stdlib, local to keep top tidy
 
@@ -482,15 +538,33 @@ def decode_body(  # noqa: PLR0911 — one return per decoding rule
         if not charset:
             # No declaration anywhere: a BOM-less UTF-16 body
             # would otherwise come in as NUL soup.
-            charset = _utf16_without_bom(body) or "utf-8"
+            charset = _wide_without_bom(body) or "utf-8"
+    wide = _wide_without_bom(body)
+    if wide and charset.replace("_", "-") not in (
+            "utf-16", "utf-16-le", "utf-16-be",
+            "utf-32", "utf-32-le", "utf-32-be"):
+        # NUL-bearing wide text under a utf-8/single-byte
+        # declaration is NUL soup if the declaration is honoured.
+        charset = wide
     if charset.replace("_", "-") in (
             "utf-16", "utf-16-le", "utf-16-be",
             "utf-32", "utf-32-le", "utf-32-be") \
-            and not _utf16_without_bom(body) and b"\x00" not in body[:4096]:
+            and not wide and b"\x00" not in body[:4096]:
         try:
             return body.decode("utf-8")
         except UnicodeDecodeError:
             pass  # declaration may be right after all; fall through
+    if charset.startswith(("cp125", "windows-125", "iso8859",
+                           "iso-8859", "latin", "koi8", "mac")):
+        try:
+            utf8_text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            utf8_text = ""
+        if utf8_text and sum(ord(ch) > 127 for ch in utf8_text) >= 2:
+            declared_text = body.decode(charset, errors="replace")
+            if re.search(r"Ã[\u0080-\u00bf]|â€|Â[\u0080-\u00bf]",
+                         declared_text):
+                return utf8_text
     try:
         return body.decode(charset)
     except (UnicodeDecodeError, LookupError, ValueError):
@@ -660,7 +734,13 @@ def normalize_url(url: str) -> str:
             and key.lower() not in _TRACKING_PARAMS
         ]
         if pairs:
-            out += "?" + urlencode(sorted(pairs), quote_via=quote)
+            # P28-EXTRACT-RAG: sort by key only (stable), so
+            # duplicate parameters keep their order — ?a=1&a=2
+            # and ?a=2&a=1 are different pages where the first
+            # value wins, and sorting pairs collided them.
+            out += "?" + urlencode(
+                sorted(pairs, key=lambda pair: pair[0]),
+                quote_via=quote)
         return out
     except (ValueError, TypeError):
         return (url or "").strip()

@@ -70,8 +70,13 @@ _STOPWORDS = frozenset({
 # dropped, so distinct words collided into the same fragments.
 # P26-EXTRACT-RAG: Javanese/Balinese (the recorded P25 leftover)
 # join the same way — their vowel signs fragmented every word.
+# P28-EXTRACT-RAG: enclosed/letterlike/square-unit characters
+# (Ⓗ, ℎ, ㎏) are category So, so [^\W_] dropped them and a
+# circled-letter word tokenised to nothing at all.
 _TOKEN_RE = re.compile(
-    r"[^\W_](?:[^\W_]|\u200c|\u200d|[\u0300-\u036f\u0591-\u05c7"
+    r"(?:[^\W_]|[\u2100-\u214f\u2460-\u24ff\u3300-\u33ff])"
+    r"(?:[^\W_]|[\u2100-\u214f\u2460-\u24ff\u3300-\u33ff]"
+    r"|\u200c|\u200d|[\u0300-\u036f\u0591-\u05c7"
     r"\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0d7f"
     r"\u0e31-\u0e3a\u0e47-\u0e4e\u0eb1\u0eb4-\u0eb9\u0ebb-\u0ebc"
     r"\u0ec8-\u0ecd\u0f18-\u0f19\u0f35\u0f37\u0f39\u0f71-\u0f84"
@@ -182,7 +187,7 @@ def _fragment_variants(term: str) -> list[str]:
     # P26: Greek terms fragment too (Αθήνα for "αθηνα"); other
     # scripts' document forms differ by inserted marks, which no
     # substring window can spell — P27 gives those a $regex clause
-    # instead (see _marked_regex).
+    # instead (see _spelling_regex).
     if not all(ord(ch) < 0x250 or 0x370 <= ord(ch) <= 0x3FF
                for ch in term):
         return []
@@ -234,11 +239,17 @@ def _fragment_variants(term: str) -> list[str]:
 # optionally between letters. That spells every vocalisation of
 # the word and the unmarked form too (marks are optional), so
 # marked query / unmarked document and the reverse both prefetch.
-# Only terms $contains cannot spell get a regex — a regex clause
-# scans, so ordinary Latin terms keep the cheaper substring
-# clauses. Every caller already falls back to the unfiltered pool
-# if a clause fails, so an older store without $regex degrades to
-# the Phase 26 behaviour instead of breaking retrieval.
+# P28-EXTRACT-RAG: the Phase 27 leftovers close the same way, and
+# the regex now covers the first few terms of every spaced script,
+# not only marked ones — a soft hyphen can be inserted into any
+# Latin word ("hel\u00adlo"), a ligature can replace any letter
+# run ("oﬃce", "ﷲ" for "الله"), and multi-letter folds (ß->ss,
+# æ->ae) and compatibility letters (𝐡, Ⓗ) are document forms no
+# substring clause spells either. Bounded to the same first
+# _PREFILTER_ACCENT_TERMS terms as accent enumeration (a regex
+# clause scans); later terms keep substring clauses, and every
+# caller already falls back to the unfiltered pool if a clause
+# fails, so a store without $regex degrades instead of breaking.
 _REGEX_MARKS = (
     "[\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u0640"
     "\u064b-\u065f\u0670\u06d6-\u06ed"
@@ -264,34 +275,129 @@ for _lo, _hi in ((0xFB50, 0xFDFF), (0xFE70, 0xFEFF)):
             _PRESENTATION_FORMS[_base] = \
                 _PRESENTATION_FORMS.get(_base, "") + chr(_code)
 
+# P28-EXTRACT-RAG: compatibility spellings of one folded letter
+# (𝐡/Ⓗ/ℎ/ʰ/ｈ for "h", ⓶/⑹ for "6") and ligature spellings of a
+# folded letter run (ﬃ for "ffi", ﷲ for "الله", ß for "ss").
+_COMPAT_FORMS: dict[str, str] = {}
+_LIGATURE_FORMS: dict[str, str] = {
+    "ss": "ßẞ", "ae": "æÆ", "oe": "œŒ", "th": "þÞ",
+}
+_EQUIV_REVERSE = {form: base for base, forms in _REGEX_EQUIV.items()
+                  for form in forms}
+for _lo, _hi in ((0x00C0, 0x024F), (0x02B0, 0x02FF),
+                 (0x0370, 0x04FF), (0x1E00, 0x1EFF),
+                 (0x2070, 0x209F),
+                 (0x2100, 0x214F), (0x2460, 0x24FF),
+                 (0x3300, 0x33FF), (0xFB00, 0xFB4F),
+                 (0xFB50, 0xFDFF), (0xFE70, 0xFEFF),
+                 (0xFF01, 0xFF5E), (0x1D400, 0x1D7FF)):
+    for _code in range(_lo, _hi + 1):
+        _char = chr(_code)
+        _base = unicodedata.normalize("NFKC", _char)
+        _decomposed = unicodedata.normalize("NFKD", _char)
+        if len(_decomposed) > 1 and _decomposed[0].isalnum() \
+                and all(unicodedata.combining(c)
+                        for c in _decomposed[1:]):
+            # Accented letter (ř, š, ğ, ѐ) folding to its base:
+            # the regex class for the base must spell it, or a
+            # two-accent word (dvořák) is never prefetched.
+            _key = _EQUIV_REVERSE.get(
+                _decomposed[0], _decomposed[0].casefold())
+            if _char not in _COMPAT_FORMS.get(_key, ""):
+                _COMPAT_FORMS[_key] = \
+                    _COMPAT_FORMS.get(_key, "") + _char
+            continue
+        _digit = unicodedata.digit(_char, None)
+        if _digit is not None and _base == _char:
+            # Circled digits ⓵-⓾ have a numeric value but no
+            # decomposition; they still fold to the digit.
+            _key = str(_digit)
+            if _char not in _COMPAT_FORMS.get(_key, ""):
+                _COMPAT_FORMS[_key] = \
+                    _COMPAT_FORMS.get(_key, "") + _char
+            continue
+        _stripped = "".join(
+            ch for ch in _base.strip("().")
+            if not unicodedata.combining(ch))
+        if len(_stripped) == 1 and _stripped.isalnum() \
+                and _base != _char:
+            _key = _EQUIV_REVERSE.get(_stripped, _stripped.casefold())
+            if _char not in _COMPAT_FORMS.get(_key, ""):
+                _COMPAT_FORMS[_key] = \
+                    _COMPAT_FORMS.get(_key, "") + _char
+        elif len(_base) > 1 and all(
+                ch.isalnum() or unicodedata.combining(ch)
+                for ch in _base):
+            _key = "".join(
+                _EQUIV_REVERSE.get(ch, ch)
+                for ch in _base.casefold()
+                if not unicodedata.combining(ch))
+            if len(_key) > 1 and _char not in \
+                    _LIGATURE_FORMS.get(_key, ""):
+                _LIGATURE_FORMS[_key] = \
+                    _LIGATURE_FORMS.get(_key, "") + _char
 
-def _marked_regex(term: str) -> str | None:
-    """A $regex pattern spelling every marked form of *term*, or
-    None when $contains variants already spell its document forms."""
+
+def _char_class_pattern(ch: str) -> str:
+    equiv = _REGEX_EQUIV.get(ch) or _ACCENT_VARIANTS.get(ch, "")
+    forms = {ch, *equiv, *_COMPAT_FORMS.get(ch, "")}
+    for form in list(forms):
+        forms.update(_PRESENTATION_FORMS.get(form, ""))
+        upper = form.upper()
+        if len(upper) == 1:
+            forms.add(upper)
+    if len(forms) == 1:
+        return re.escape(ch)
+    return "[" + "".join(
+        re.escape(form) for form in sorted(forms)) + "]"
+
+
+def _spelling_regex(term: str) -> str | None:
+    """A $regex pattern spelling every folded document form of
+    *term*: marks/invisibles optionally between letters, each
+    letter as its fold-equivalence class, and ligature/multi-
+    letter-fold characters in place of the run they fold from.
+    None for terms the substring clauses already spell (one
+    character, spaceless-script n-grams, very long terms)."""
     if not 2 <= len(term) <= 40:
         return None
-    marked_script = any(
-        0x590 <= ord(ch) <= 0x8FF or 0x900 <= ord(ch) <= 0xD7F
-        for ch in term)
-    if not marked_script and not (
-            sum(ch in _FRAGMENT_ACCENTABLE for ch in term) >= 2
-            and not _fragment_variants(term)):
+    if not all(ord(ch) < 0x250 or 0x370 <= ord(ch) <= 0x52F
+               or 0x590 <= ord(ch) <= 0xD7F
+               or 0x1E00 <= ord(ch) <= 0x1FFF for ch in term):
         return None
-    parts = []
-    for ch in term:
-        equiv = _REGEX_EQUIV.get(ch) or _ACCENT_VARIANTS.get(ch, "")
-        forms = {ch, *equiv}
-        for form in list(forms):
-            forms.update(_PRESENTATION_FORMS.get(form, ""))
-            upper = form.upper()
-            if len(upper) == 1:
-                forms.add(upper)
-        if len(forms) == 1:
-            parts.append(re.escape(ch))
-        else:
-            parts.append("[" + "".join(
-                re.escape(form) for form in sorted(forms)) + "]")
-    return _REGEX_MARKS.join(parts)
+    # Ligature alternatives branch the pattern; real words carry
+    # at most a couple. Past that, keep the mark/class spelling.
+    multi_at = [pos for pos in range(len(term))
+                for size in range(2, min(9, len(term) - pos + 1))
+                if term[pos:pos + size] in _LIGATURE_FORMS]
+    use_multi = len(multi_at) <= 4
+    memo: dict[int, str] = {}
+
+    def build(pos: int) -> str:
+        if pos == len(term):
+            return ""
+        if pos in memo:
+            return memo[pos]
+        alternatives = []
+        if use_multi:
+            for size in range(2, min(9, len(term) - pos + 1)):
+                ligatures = _LIGATURE_FORMS.get(term[pos:pos + size])
+                if ligatures:
+                    rest = build(pos + size)
+                    marks = _REGEX_MARKS if rest else ""
+                    alternatives.append(
+                        "[" + "".join(re.escape(c) for c in ligatures)
+                        + "]" + marks + rest)
+        rest = build(pos + 1)
+        marks = _REGEX_MARKS if rest else ""
+        alternatives.append(
+            _char_class_pattern(term[pos]) + marks + rest)
+        pattern = alternatives[0] if len(alternatives) == 1 else \
+            "(?:" + "|".join(alternatives) + ")"
+        memo[pos] = pattern
+        return pattern
+
+    return build(0)
 
 
 def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spelling family
@@ -305,14 +411,16 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
     each term (see ``_case_variants``), the raw query tokens as
     typed, fragment clauses and one-accent variants of the first
     few terms (P22/P23-RAG-EXTRACT; clause count capped), plus a
-    ``$regex`` clause for terms whose document form inserts marks
-    between letters (P27-EXTRACT-RAG: vocalised Arabic/Hebrew,
-    tatweel, Indic nukta/ZWJ, two-folded-letter words).
+    ``$regex`` spelling clause for the first few terms
+    (P27-EXTRACT-RAG marked forms; P28-EXTRACT-RAG soft-hyphen
+    insertion, ligature-only spellings, multi-letter and
+    compatibility-letter folds in every spaced script).
 
     The clause is a SUPERSET filter for the BM25>0 set modulo the
-    documented gaps: a mixed-case form whose interior casing also
-    differs, or a ligature-only spelling (``ﷲ`` for "الله"), can
-    still be missed by the keyword side. The vector side is
+    documented gaps: terms past the first few, one-character
+    terms and spaceless-script n-grams rely on substring clauses,
+    so an exotic spelling of those can still be missed by the
+    keyword side. The vector side is
     case/accent-insensitive (embedding), so such a document is
     still found semantically unless it is also outside the vector
     pool; and callers fall back to the unfiltered pool when the
@@ -340,6 +448,19 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
     for term in terms:
         for variant in _case_variants(term):
             add(variant)
+    # P28-EXTRACT-RAG: spelling regex clauses early, so the cap
+    # cannot starve them — they are the only clauses that can
+    # spell a vocalised, soft-hyphen-split or ligature document.
+    for term in terms[:_PREFILTER_ACCENT_TERMS]:
+        pattern = _spelling_regex(term)
+        if pattern:
+            add_regex(pattern)
+        elif len(term) == 1:
+            # One-character terms get no regex (it would match
+            # everywhere); their compatibility spellings (⓶ for
+            # "6") are cheap substring clauses instead.
+            for form in _COMPAT_FORMS.get(term, ""):
+                add(form)
     # Raw query tokens keep their accents ("résumé" typed with
     # accents prefetches the accented chunk BM25 will score) and
     # their exact casing (P23: "GitHub"/"iPhone" as typed — the
@@ -395,13 +516,6 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
                     for ch in term)
                 for cased in _case_variants(variant):
                     add(cased)
-    # P27-EXTRACT-RAG: marked-form regex clauses before fragment /
-    # accent enumeration, so the cap cannot starve them — they are
-    # the only clauses that can spell a vocalised document.
-    for term in terms[:_PREFILTER_ACCENT_TERMS]:
-        pattern = _marked_regex(term)
-        if pattern:
-            add_regex(pattern)
     # Fragment clauses before one-accent enumeration, so the cap
     # cannot starve a later term's multi-accent cover.
     for term in terms[:_PREFILTER_ACCENT_TERMS]:
@@ -501,13 +615,34 @@ def _fold_token(token: str) -> str:  # noqa: PLR0912 — one branch per script f
             out.append(_fold_token(
                 unicodedata.normalize("NFKC", ch)))
             continue
-        if 0x2460 <= code <= 0x24B5 or 0x2070 <= code <= 0x2079 \
-                or 0x2080 <= code <= 0x2089 \
-                or 0x2160 <= code <= 0x2188:
-            # Circled/subscript/superscript digits and Roman
-            # numerals (①, CO₂, Ⅷ) fold to what a searcher types.
-            out.append(_fold_token(
-                unicodedata.normalize("NFKC", ch)))
+        if 0x2160 <= code <= 0x2188 or 0x02B0 <= code <= 0x02FF \
+                or 0x2070 <= code <= 0x209F \
+                or 0x2100 <= code <= 0x214F \
+                or 0x2460 <= code <= 0x24FF \
+                or 0x3300 <= code <= 0x33FF \
+                or 0xFB00 <= code <= 0xFB4F \
+                or 0x1D400 <= code <= 0x1D7FF:
+            # P28-EXTRACT-RAG: compatibility letters/digits are the
+            # base letters in disguise — mathematical alphanumerics
+            # (𝐡), circled/parenthesised letters and digits past
+            # ⓪ (Ⓗ, ⒜, ⓶, ⑴), letterlike forms (ℎ), modifier
+            # letters (ʰ), square units (㎏), Latin/Hebrew
+            # ligatures (ﬃ, שׁ) and Roman numerals (Ⅷ) fold to
+            # what a searcher types. Only a decomposition that is
+            # letters/digits (plus combining marks, or the
+            # parentheses/dot of ⑴/⒈) folds; ℃/½ stay as they are.
+            compat = unicodedata.normalize("NFKC", ch)
+            if compat == ch:
+                digit = unicodedata.digit(ch, None)
+                out.append(str(digit) if digit is not None else ch)
+                continue
+            stripped = compat.strip("().")
+            if stripped and all(
+                    c.isalnum() or unicodedata.combining(c)
+                    for c in stripped):
+                out.append(_fold_token(stripped))
+                continue
+            out.append(ch)
             continue
         if ch in _NUKTA:
             continue
@@ -1106,6 +1241,15 @@ def make_citation(candidate: dict[str, Any],
                   query: str = "") -> dict[str, Any]:
     """Provenance for one retrieved chunk: what to cite, where it came from."""
     text = candidate.get("text", "") or ""
+    # P28-EXTRACT-RAG: offsets are provenance only when they form a
+    # real span; None / reversed / negative spans from a stale
+    # metadata row claimed a position that does not exist.
+    char_start = candidate.get("char_start", -1)
+    char_end = candidate.get("char_end", -1)
+    if not (isinstance(char_start, int)
+            and isinstance(char_end, int)
+            and 0 <= char_start <= char_end):
+        char_start, char_end = -1, -1
     return {
         "file_id": candidate.get("file_id", ""),
         "filename": candidate.get("filename", ""),
@@ -1113,8 +1257,8 @@ def make_citation(candidate: dict[str, Any],
         "excerpt": text[:200],
         "quote": best_quote(query, text),
         "section_title": candidate.get("section_title") or "",
-        "char_start": candidate.get("char_start", -1),
-        "char_end": candidate.get("char_end", -1),
+        "char_start": char_start,
+        "char_end": char_end,
         "source": candidate.get("source", "vector"),
     }
 
