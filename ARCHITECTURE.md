@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 26, Phase 25, Phase 24, Phase 23, Phase 22, Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-26-phase-25-phase-24-phase-23-phase-22-phase-21-phase-20-phase-19-phase-18-phase-17-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 27, Phase 26, Phase 25, Phase 24, Phase 23, Phase 22, Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-26-phase-25-phase-24-phase-23-phase-22-phase-21-phase-20-phase-19-phase-18-phase-17-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -1362,17 +1362,17 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (513 `test_*.py` files: 507 top-level,
+The test suite is a single unified tree at `tests/` (519 `test_*.py` files: 513 top-level,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`).
-Latest milestone (Phase 26 close,
-2026-12-15): **7,326 passed-equivalent / 0 genuine
-failures / 112 skipped** of 7,438 collected (full reconciliation
+Latest milestone (Phase 27 close,
+2026-12-15): **7,409 passed-equivalent / 0 genuine
+failures / 112 skipped** of 7,521 collected (full reconciliation
 in 24 sequential sections round-robin + integration 42/42; no single green full run
 claimed); smoke 155 PASS,
-tabs 406 PASS, browser release passed. The Phase 25 milestone
-(7,202 passed-equivalent of 7,314) is the prior record; the
-Phase 26 total above supersedes it. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+tabs 406 PASS, browser release passed. The Phase 26 milestone
+(7,326 passed-equivalent of 7,438) is the prior record; the
+Phase 27 total above supersedes it. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -3270,7 +3270,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 26, Phase 25, Phase 24, Phase 23, Phase 22, Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 27, Phase 26, Phase 25, Phase 24, Phase 23, Phase 22, Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 

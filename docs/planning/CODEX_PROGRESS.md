@@ -1,6 +1,6 @@
 # Sangam persistent implementation checkpoint
 
-Updated 2026-12-14 (Asia/Calcutta; Phase 19 COMPLETE — 6,852 passed-equivalent / 0 genuine / 112 skipped of 6,964 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 65, 155 frontend JS, 467 test files, 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 453,988 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 19 section at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
+Updated 2026-12-15 (Asia/Calcutta; Phase 27 COMPLETE — 7,409 passed-equivalent / 0 genuine / 112 skipped of 7,521 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 519 test files (513 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,695 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 27 section at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
 
 ## Working history
 
@@ -7461,3 +7461,28 @@ retest; extraction no JS rendering; formula/icon rules not
 authorable; cold start breadth-bound; Instagram teams
 UNVERIFIED; 4 Partials SG-0095/0184/0189/0676). Phase 27 next,
 non-stop.
+
+
+## Phase 27 COMPLETE (2026-12-15)
+
+Seven batches merged on base `3f3b5b2d` (P27-DOCS `f0a164c1`,
+P27-OFFICE `d013897e`, P27-EXTRACT-RAG `08178e7a`, P27-AUTO-AGENT
+`2ca29830`, P27-UI20 `09197f50`, P27-CREATIVE-EVERYDAY `184fffd2`,
+P27-PERF-STRESS `22dc3d55`; merge head `f4745ce7`; seam fixes
+`41143dd7`, `dc26f681`; final HEAD `dc26f681` before this docs
+consolidation). Formula/icon-set + checking rules authorable,
+indexed colours, mark-inserted Arabic/Hebrew search prefilter,
+daily-cap on all entry paths, email double-send fixed, exact paise
+money + fuel/electricity/marks/scan-look, lazy routes (import CPU
+median 3.88→3.29 s, OpenAPI byte-identical). Milestone: raw
+7,407/2/112 = 7,521 exact, 1 artifact standalone, 1 genuine pin
+regenerated, delta 40/1 — **7,409 passed-equivalent / 0 genuine /
+112 skipped**; tabs 406 + smoke 155 PASS; gates green; shape
+1,327 routes / 111 modules / 182 tables / Alembic 66 / 155 JS /
+519 test files (513 top-level) / 29 tabs / 65 tools / 46 steps /
+135 settings / 20 artwork / 68 variants / 179 icons / 46 skills /
+first-load 444,695 B gz. Counts 729/4/0. Honest leftovers in
+RESUME Phase 27 section (live legs unexercised; Windows/link-device
+await Abhishek's retest, pairing not claimed; extraction no JS
+rendering; Instagram teams UNVERIFIED; 4 Partials). Phase 28 next,
+non-stop; gates stand.

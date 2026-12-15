@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Phase 27 complete (2026-12-15)
+
+- Seven batches merged (docs accuracy, office rule authoring +
+  indexed colours, mark-inserted Arabic/Hebrew search, automation
+  daily-cap/fake-success honesty, UI round 20, exact paise money +
+  fuel/electricity/marks/scan-look, lazy routes + patience diff);
+  milestone 7,409 passed-equivalent / 0 genuine / 112 skipped of
+  7,521 collected, tabs 406 + smoke 155 PASS, counts 729/4/0,
+  local only. Full record: RESUME.md Phase 27 COMPLETE section.
+
 ### Phase 27 P27-DOCS — docs accuracy vs Phase 26 tree (2026-12-15)
 
 - Docs-only sweep against the measured Phase 26 tree (1,327 routes,

@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-15, Asia/Calcutta (Phase 26 COMPLETE: 7,326 passed-equivalent / 0 genuine / 112 skipped of 7,438 collected — full milestone reconciliation in 24 sequential sections round-robin (507 top-level files) + integration 42/42 at seam head `be7864dd` (raw 7,320/6/112; 2 artifacts proven standalone file-green, 4 genuine seam/pin failures fixed in `e13e1441` and delta-verified 67 passed, plus browser-found inspector aria seam fixed in `be7864dd`; no single green full run claimed); smoke 155 PASS, tabs 406 PASS (561 total), desktop+mobile, fresh-DB, 0 page errors, lazy Inspector + share dialog first-click proven in smoke; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 513 test files (507 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,695 B gz (<455,000; 10,305 B headroom). Counts 729/4/0 traced to the 733 requirements, reference/credit inventory clean (95 entries), i18n held, flagged decisions untouched, local only, no push (Phase 22/23 snapshot pushes created no standing permission). Autonomous non-stop building per Abhishek 2026-12-13 — do not stop to ask choices; gates stand. All given projects/links are the builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 26 COMPLETE section at the end of this file.)
+Updated 2026-12-15, Asia/Calcutta (Phase 27 COMPLETE: 7,409 passed-equivalent / 0 genuine / 112 skipped of 7,521 collected — full milestone reconciliation in 24 sequential sections round-robin (513 top-level files) + integration 42/42 at merge head `f4745ce7` (raw 7,407/2/112; 1 artifact proven standalone file-green, 1 genuine stale pin fixed in `41143dd7`, smoke slug pin re-based in `dc26f681`, both delta-verified; no single green full run claimed); smoke 155 PASS, tabs 406 PASS (561 total), desktop+mobile, fresh-DB, 0 page errors, lazy-route areas exercised by tabs harness; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 519 test files (513 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,695 B gz (<455,000; 10,305 B headroom). Counts 729/4/0 traced to the 733 requirements, reference/credit inventory clean (95 entries), i18n held, flagged decisions untouched, local only, no push (snapshot pushes created no standing permission; Abhishek's laptop at Phase 23 + binaries `f2a282a`). Autonomous non-stop building per Abhishek 2026-12-13 — do not stop to ask choices; gates stand. "No compromise with software" (2026-12-15). All given projects/links are the builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 27 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 26 COMPLETE section at the end (shape 1,327 routes / 111 modules / 182 tables / Alembic 66 / 155 JS / 513 test files (507 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 444,695 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 27 COMPLETE section at the end (shape 1,327 routes / 111 modules / 182 tables / Alembic 66 / 155 JS / 519 test files (513 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 444,695 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -8408,3 +8408,71 @@ SG-0189, SG-0676). Next phase dispatches automatically under
 non-stop mode; gates stand (no push — snapshot pushes created no
 standing permission — no packaging, white-box/black-box not
 started, flagged untouched, language held).
+
+
+## Phase 27 COMPLETE (2026-12-15)
+
+Non-stop phase on base `3f3b5b2d` (Phase 26 close); seven batches
+merged (P27-DOCS `f0a164c1`, P27-OFFICE `d013897e`,
+P27-EXTRACT-RAG `08178e7a`, P27-AUTO-AGENT `2ca29830`, P27-UI20
+`09197f50`, P27-CREATIVE-EVERYDAY `184fffd2`, P27-PERF-STRESS
+`22dc3d55`; merge head `f4745ce7`, only CHANGELOG union conflicts;
+seam fixes `41143dd7` + `dc26f681`). Formula/icon-set highlight
+rules and checking (data-validation) rules are now authorable in
+the grid, indexed XLSX colours import with colour, real LibreOffice
+verified both ways. Search prefilter spells mark-inserted
+Arabic/Hebrew document forms (marked-form regex clauses, verified
+against real Chroma); fold gaps closed (Hebrew final forms,
+Persian/Arabic variants, presentation forms, ZWNJ, circled digits);
+more structured shells; decoding/dedupe/citation honesty.
+Automation/agent: daily run cap enforced on every entry path (was
+manual-route only), invalid stored caps/checks fail closed,
+rendered-empty fake-success closed across steps, event fingerprints
+see in-place/subfolder edits, secret-scrub siblings, weaker-model
+draft repair. UI round 20: email double-send and duplicate
+submit/spend guards across email/calendar/routing/distribution,
+notifications honest latest-50, validation mark+focus. Everyday:
+money maths exact Decimal paise (parts add to totals), fuel/mileage,
+electricity, marks/attendance, scan-look photo — all no-AI. Perf:
+lazy-route slice landed (30 modules, 271 routes register on first
+request + background preload; import CPU median 3.88→3.29 s,
+OpenAPI canonical byte-identical, no shadowing proven), patience
+line diff (40k alternating lines 0.23 s), memory grouping index.
+Docs accuracy vs measured Phase 26 tree (16 stale claims fixed).
+
+**Milestone verification:** full isolated suite reconciled in 24
+sequential sections round-robin (513 top-level files, each exactly
+once) + integration 42/42 at `f4745ce7` — raw 7,407 passed / 2
+failed / 112 skipped = 7,521 collected exactly; 1 artifact proven
+standalone file-green (workflow pause/resume timing), 1 genuine
+stale duplication-audit pin regenerated in `41143dd7`, smoke slug
+pin re-based in `dc26f681` (lossy-slug digest suffix is intended),
+delta-verified 40 passed / 1 skipped — **7,409 passed-equivalent /
+0 genuine / 112 skipped**; no single green full run claimed.
+test_p3_2_memory_upgrade's 6 known failures did not reproduce under
+`--cached-embeddings` in-section, standalone, or on base.
+**Browser release: tabs 406 PASS + smoke 155 PASS (561 total)**,
+desktop+mobile, fresh-DB, 0 page errors; lazy-route areas exercised
+by tabs harness (71 PASS lines), indistinguishable with preload.
+Slop 0 FAIL/1 deliberate WARN, arch exit 0, modules 155/155,
+icons/skills (46)/reference (95) clean, ruff tests/ clean. Shape at
+close: **1,327 `/api` routes, 111 route modules, 182 tables,
+Alembic 66 (`p22auto1a2b3`), 155 frontend JS, 519 test files (513
+top-level), 29 feature tabs, Settings 12x33/135, 65 agent tools,
+46 step types / 47-entry catalogue, 20 artwork / 68 variants, 179
+icons, 46 skills, first-load 444,695 B gz** (<455,000).
+
+**Honest leftovers:** live legs unexercised here (real providers,
+mailbox, local engines, OAuth, video/music, physical screen
+reader); Windows QA + link-device fixes still await Abhishek's
+real laptop/phone retest (pairing not claimed working; his laptop
+at Phase 23 + binaries); extraction has no JS rendering, ligature-
+only and soft-hyphen-inserted forms not prefetched; cross-sheet
+choice sources, expression bounds and newer icon sets not
+authorable; daily-cap count+create not atomic; cold start still
+breadth-bound on 987 eager routes; Instagram remaining teams
+UNVERIFIED (no names invented); 4 Partials stay Partial (SG-0095,
+SG-0184, SG-0189, SG-0676). Next phase dispatches automatically
+under non-stop mode; gates stand (no push without fresh explicit
+instruction, no packaging, white-box/black-box not started, flagged
+untouched, language held).
