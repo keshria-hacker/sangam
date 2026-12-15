@@ -258,6 +258,17 @@ _REGEX_MARKS = (
     "\u1ab0-\u1aff\u1dc0-\u1dff\u200c\u200d"
     "\u20d0-\u20ff\ufe20-\ufe2f]*"
 )
+# P29-EXTRACT-RAG: a compound separator between letters is the
+# same word spelled joined or split (well-known/wellknown,
+# Node.js/nodejs, e-mail/email, snake_case, TCP/IP) — the
+# recorded P28 leftover. tokenize emits the joined compound, so
+# the prefilter must spell the split form or the chunk BM25
+# would score is never fetched. A space is NOT a separator
+# here: "hell o" is two words, not "hello".
+_REGEX_BETWEEN = (
+    f"(?:{_REGEX_MARKS}|[-._/'\u2019\u2010\u2011\u2013\u2014"
+    f"\u00b7]+{_REGEX_MARKS})"
+)
 # Fold-equivalence classes beyond _ACCENT_VARIANTS: the Arabic and
 # Hebrew spellings _fold_token maps together.
 _REGEX_EQUIV = {
@@ -384,12 +395,12 @@ def _spelling_regex(term: str) -> str | None:
                 ligatures = _LIGATURE_FORMS.get(term[pos:pos + size])
                 if ligatures:
                     rest = build(pos + size)
-                    marks = _REGEX_MARKS if rest else ""
+                    marks = _REGEX_BETWEEN if rest else ""
                     alternatives.append(
                         "[" + "".join(re.escape(c) for c in ligatures)
                         + "]" + marks + rest)
         rest = build(pos + 1)
-        marks = _REGEX_MARKS if rest else ""
+        marks = _REGEX_BETWEEN if rest else ""
         alternatives.append(
             _char_class_pattern(term[pos]) + marks + rest)
         pattern = alternatives[0] if len(alternatives) == 1 else \
@@ -398,6 +409,32 @@ def _spelling_regex(term: str) -> str | None:
         return pattern
 
     return build(0)
+
+
+# P29-EXTRACT-RAG: hiragana/katakana are two spellings of one
+# word (とうきょう/トウキョウ); _fold_token folds katakana to
+# hiragana, so the prefilter needs the katakana (and halfwidth
+# katakana) substring forms of a kana term or the chunk is
+# never fetched for BM25 to score.
+_HALFWIDTH_KANA = {}
+for _code in range(0xFF66, 0xFFA0):
+    _full = unicodedata.normalize("NFKC", chr(_code))
+    if len(_full) == 1 and _full not in _HALFWIDTH_KANA:
+        _HALFWIDTH_KANA[_full] = chr(_code)
+
+
+def _kana_variants(term: str) -> list[str]:
+    if not any("\u3041" <= ch <= "\u3096" for ch in term):
+        return []
+    katakana = "".join(
+        chr(ord(ch) + 0x60) if "\u3041" <= ch <= "\u3096" else ch
+        for ch in term)
+    variants = [katakana]
+    if all(ch in _HALFWIDTH_KANA or not ("\u30a1" <= ch <= "\u30ff")
+           for ch in katakana):
+        variants.append("".join(
+            _HALFWIDTH_KANA.get(ch, ch) for ch in katakana))
+    return variants
 
 
 def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spelling family
@@ -447,6 +484,9 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
 
     for term in terms:
         for variant in _case_variants(term):
+            add(variant)
+    for term in terms:
+        for variant in _kana_variants(term):
             add(variant)
     # P28-EXTRACT-RAG: spelling regex clauses early, so the cap
     # cannot starve them — they are the only clauses that can
@@ -569,7 +609,7 @@ _NUKTA = frozenset("\u093c\u09bc\u0a3c\u0abc\u0b3c\u0cbc")
 
 
 @lru_cache(maxsize=8192)
-def _fold_token(token: str) -> str:  # noqa: PLR0912 — one branch per script family
+def _fold_token(token: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per script family
     """Case-fold one token for search: strip the diacritics a
     searcher omits so "cafe" finds "café", "tieng" finds "Tiếng",
     "αθηνα" finds "Αθήνα", "елка" finds "Ёлка", "كتاب" finds
@@ -648,11 +688,18 @@ def _fold_token(token: str) -> str:  # noqa: PLR0912 — one branch per script f
             continue
         if any(lo <= code <= hi for lo, hi in _FOLD_DROP_RANGES):
             continue
+        if 0x30A1 <= code <= 0x30F6:
+            # P29-EXTRACT-RAG: katakana folds to hiragana — two
+            # spellings of one Japanese word, like final sigma.
+            out.append(chr(code - 0x60))
+            continue
         if 0xFF01 <= code <= 0xFF5E:  # fullwidth ASCII
             ch = chr(code - 0xFEE0)  # noqa: PLW2901 — folded form
             code = ord(ch)
         elif 0xFF66 <= code <= 0xFF9D:  # halfwidth katakana
-            out.append(unicodedata.normalize("NFKC", ch))
+            # Through the fold, so ｶﾀｶﾅ lands on hiragana too.
+            out.append(_fold_token(
+                unicodedata.normalize("NFKC", ch)))
             continue
         if unicodedata.category(ch) == "Nd":
             out.append(str(unicodedata.digit(ch)))
@@ -826,11 +873,8 @@ def _join_invisible(text: str) -> str:
     return text
 
 
-def _raw_terms(text: str) -> list[tuple[str, str]]:
-    """(raw, folded) content terms of *text*, stopwords removed."""
-    if not text:
-        return []
-    prepared = text
+def _prepare(text: str) -> str:
+    prepared = text or ""
     if any(mark in prepared for mark in ("\u00ad", "\u200b", "\u2060")):
         prepared = _join_invisible(prepared)
     if "," in prepared:
@@ -838,6 +882,14 @@ def _raw_terms(text: str) -> list[tuple[str, str]]:
             lambda m: m.group(1).replace(",", ""), prepared)
     if "'" in prepared or "\u2019" in prepared:
         prepared = _CONTRACTION_RE.sub("", prepared)
+    return prepared
+
+
+def _raw_terms(text: str) -> list[tuple[str, str]]:
+    """(raw, folded) content terms of *text*, stopwords removed."""
+    if not text:
+        return []
+    prepared = _prepare(text)
     terms = []
     for raw in _TOKEN_RE.findall(prepared):
         folded = _fold_token(raw)
@@ -885,13 +937,51 @@ def _camel_parts(raw: str) -> list[str]:
             if len(folded := _fold_token(part)) >= 2]
 
 
+# P29-EXTRACT-RAG: separator-joined compounds are one word
+# spelled two ways (well-known/wellknown, Node.js/nodejs,
+# e-mail/email, snake_case, TCP/IP, mother-in-law) — the
+# recorded P28 leftover scored BM25 0 in both directions.
+# tokenize keeps the parts (existing recall) and also emits
+# the joined compound, mirroring camelCase whole+parts.
+# Pure-number joins (2026-12-15, 3.14) are dates/decimals,
+# not compounds, and a space never joins ("hell o" != hello).
+_COMPOUND_SEP = "[-._/'\u2019\u2010\u2011\u2013\u2014\u00b7]"
+_COMPOUND_RE = re.compile(
+    _TOKEN_RE.pattern + f"(?:{_COMPOUND_SEP}" + _TOKEN_RE.pattern + ")+",
+    re.UNICODE)
+
+
+def _compounds(text: str) -> list[tuple[str, list[str]]]:
+    """(joined, folded non-stopword parts) per compound in *text*."""
+    if not text or not any(sep in text for sep in "-._/'\u2019"
+                           "\u2010\u2011\u2013\u2014\u00b7"):
+        return []
+    out: list[tuple[str, list[str]]] = []
+    for match in _COMPOUND_RE.finditer(_prepare(text)):
+        raw_parts = re.split(_COMPOUND_SEP, match.group(0))
+        if not 2 <= len(raw_parts) <= 5:
+            continue
+        folded = [_fold_token(part) for part in raw_parts]
+        joined = "".join(folded)
+        if len(joined) < 3 or joined in _STOPWORDS:
+            continue
+        if not any(ch.isalpha() for ch in joined):
+            continue
+        parts = [part for part in folded
+                 if part and part not in _STOPWORDS]
+        out.append((joined, parts))
+    return out
+
+
 def tokenize(text: str) -> list[str]:
     """Case-folded Unicode word tokens, stopwords removed.
 
     Spaceless-script runs (CJK, Thai, Lao, Khmer, Myanmar, Yi,
     Javanese, Balinese) expand to character/cluster n-grams so
     substring word search works without a dictionary segmenter;
-    camelCase identifiers also emit their parts (whole kept)."""
+    camelCase identifiers also emit their parts (whole kept),
+    and separator compounds emit their joined form (parts kept,
+    P29-EXTRACT-RAG)."""
     tokens: list[str] = []
     for raw, term in _raw_terms(text):
         tokens.extend(_expand_token(term))
@@ -899,6 +989,8 @@ def tokenize(text: str) -> list[str]:
             for part in _camel_parts(raw):
                 if part != term:
                     tokens.append(part)
+    for joined, _parts in _compounds(text):
+        tokens.append(joined)
     return [t for t in tokens if t and t not in _STOPWORDS]
 
 
@@ -1011,13 +1103,30 @@ def query_term_coverage(query: str, text: str) -> float:
     caller grades it by score alone (the floor is skipped, not
     failed). An empty text covers 0.0.
     """
-    terms = set(tokenize(query))
+    query_tokens = list(dict.fromkeys(tokenize(query)))
+    terms = set(query_tokens)
     if not terms:
         return 1.0
     if not text:
         return 0.0
     present = set(tokenize(text))
-    return len(terms & present) / len(terms)
+    covered = terms & present
+    # P29-EXTRACT-RAG: a compound and its parts are one piece of
+    # evidence, not three terms — "well-known" against a
+    # "wellknown" chunk (or the reverse) is fully covered, while
+    # counting parts+joined graded it 1/3.
+    compounds = _compounds(query)
+    joined_forms = {joined for joined, parts in compounds if parts}
+    for joined, parts in compounds:
+        if joined in present:
+            covered.update(part for part in parts if part in terms)
+    effective = terms - joined_forms
+    if not effective:
+        effective = terms
+    if len(effective) > 1 and "".join(
+            t for t in query_tokens if t in effective) in present:
+        covered.update(effective)
+    return len(covered & effective) / len(effective)
 
 
 # OPT-4 (D-OPT4-5): "strong" requires the top evidence to cover a
@@ -1246,14 +1355,25 @@ def make_citation(candidate: dict[str, Any],
     # metadata row claimed a position that does not exist.
     char_start = candidate.get("char_start", -1)
     char_end = candidate.get("char_end", -1)
+    # P29-EXTRACT-RAG: bool is an int subclass (True claimed
+    # offset 1), and an honest span is exactly the chunk text
+    # (rag.py claims verbatim slices) — a span far longer than
+    # the chunk cannot be its position in the source.
     if not (isinstance(char_start, int)
+            and not isinstance(char_start, bool)
             and isinstance(char_end, int)
-            and 0 <= char_start <= char_end):
+            and not isinstance(char_end, bool)
+            and 0 <= char_start <= char_end
+            and char_end - char_start <= len(text)):
         char_start, char_end = -1, -1
+    chunk_index = candidate.get("chunk_index")
+    if isinstance(chunk_index, bool) or (
+            isinstance(chunk_index, int) and chunk_index < 0):
+        chunk_index = None
     return {
         "file_id": candidate.get("file_id", ""),
         "filename": candidate.get("filename", ""),
-        "chunk_index": candidate.get("chunk_index"),
+        "chunk_index": chunk_index,
         "excerpt": text[:200],
         "quote": best_quote(query, text),
         "section_title": candidate.get("section_title") or "",

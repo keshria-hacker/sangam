@@ -144,7 +144,9 @@ def test_camel_case_parts_searchable_whole_kept():
     assert bm25_scores("http server", ["the HTTPServer class", "other"])[0] > 0
     assert _prefetched("user", "call getUserById now")
     # Pinned shapes stay: snake_case splits, HTTP2 stays one token.
-    assert tokenize("snake_case HTTP2") == ["snake", "case", "http2"]
+    # P29-EXTRACT-RAG: parts kept, joined compound added.
+    assert tokenize("snake_case HTTP2") == [
+        "snake", "case", "http2", "snakecase"]
 
 
 def test_grouped_numbers_and_apostrophes():
