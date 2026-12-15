@@ -1205,7 +1205,7 @@ async def chat_stream(  # noqa: PLR0912
                     _settings: dict = {}
                     try:
                         _settings = json.loads(pref.settings_json) if pref.settings_json else {}
-                    except (ValueError, TypeError):
+                    except (ValueError, TypeError, RecursionError):
                         _settings = {}
                     if not isinstance(_settings, dict):
                         _settings = {}

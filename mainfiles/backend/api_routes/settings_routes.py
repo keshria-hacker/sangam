@@ -52,7 +52,7 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
         return {"settings": {}, "migrated": False, "migration": None}
     try:
         stored = json.loads(pref.settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return {"settings": {}, "migrated": False, "migration": None}
     if not isinstance(stored, dict):
         return {"settings": {}, "migrated": False, "migration": None}
@@ -103,7 +103,7 @@ async def put_user_settings(payload: SettingsIn, db: AsyncSession = Depends(get_
         if pref is not None and pref.settings_json:
             try:
                 stored = json.loads(pref.settings_json)
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 stored = {}
             if isinstance(stored, dict):
                 for key in INTERNAL_SETTINGS_KEYS:

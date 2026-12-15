@@ -3,15 +3,19 @@
 Cold start is breadth-bound: importing ``backend.main`` registers
 1,346 routes, and route registration + pydantic model construction
 inside those modules is the largest single slice. The only real
-lever recorded since Phase 21 is lazy-route architecture. This
-module lands a bounded, measured slice of it: 30 route modules
-(271 routes) whose paths live under prefixes nothing at first
-paint needs, which re-export no names through ``backend.api``, own
+lever recorded since Phase 21 is lazy-route architecture. P27-PERF
+landed a bounded, measured slice of it (30 route modules, 271
+routes); P28-PERF extends the same mechanism to 53 modules (584
+routes) whose paths live under prefixes nothing at first paint
+needs, which re-export no names through ``backend.api``, own
 no public (unauthenticated) routes, and run no top-level side
-effects beyond route registration, are imported on first request
-to their prefix instead of at startup.
+effects beyond route registration. They are imported on first
+request to their prefix instead of at startup. Prefixes may carry
+a ``*`` segment matching exactly one path segment, for routes
+under a parameterised parent (``/projects/{id}/specs``).
 
-Safety properties, each pinned by ``tests/test_p27_perf_stress.py``:
+Safety properties, each pinned by ``tests/test_p27_perf_stress.py``
+and ``tests/test_p28_perf_stress.py``:
 
 - First-hit equivalence: the middleware imports the module before
   routing, so the request is served by the real handler (auth
@@ -67,7 +71,11 @@ logger = logging.getLogger(__name__)
 # the segment itself or anything under it. Two-segment prefixes are
 # used where the first segment is shared with eager core routes
 # (/agent, /memory, /writing, /library) so ordinary traffic to
-# those areas never pays for a module it does not use.
+# those areas never pays for a module it does not use. A ``*``
+# segment (P28-PERF) matches exactly one path segment, for routes
+# under a parameterised parent (``/projects/{id}/specs``) where a
+# literal prefix would either miss the route or load the module on
+# core traffic to the parent collection.
 LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("diagrams_routes", ("diagrams",)),
     ("posters_routes", ("posters",)),
@@ -100,6 +108,68 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("budget_routes", ("budgets",)),
     ("declarative_ext_routes", ("ext",)),
     ("context_efficiency_routes", ("context-efficiency",)),
+    # P28-PERF: 23 more modules (313 routes). Same selection rules
+    # as P27 (unique prefixes, no names re-exported through
+    # backend.api, no public routes, no top-level side effects
+    # beyond registration); public-route modules (distribution,
+    # polish, deferred, chat-share, run-guardrails, devices),
+    # gateway_v1 (imported by main for its own routers) and
+    # startup-polled notifications stay eager.
+    ("failure_modes_routes", ("projects/*/diagnose",
+                              "projects/*/glossary",
+                              "projects/*/grill",
+                              "projects/*/handoff")),
+    ("writing_routes", ("writing/citation", "writing/polish",
+                        "writing/purge-invisible", "writing/rewrite",
+                        "writing/rewrite-comments")),
+    ("account_security_routes", ("security/api-tokens",
+                                 "security/totp")),
+    ("calendar_routes", ("calendar",)),
+    ("email_routes", ("email",)),
+    ("prompts_routes", ("prompts",)),
+    ("artifact_kv_routes", ("artifacts/*/kv",)),
+    ("conn2_routes", ("artifacts/*/mcp",
+                      "knowledge/entities/classify", "knowledge/seed",
+                      "media-history", "research/prediction-report",
+                      "writing/dictionary", "writing/tag",
+                      "writing/wordlist")),
+    ("tools_routes", ("tools",)),
+    ("life_routes", ("life",)),
+    ("everyday_routes", ("everyday",)),
+    ("prompt_ide_routes", ("prompt-ide", "prompts/*/versions")),
+    ("project_plan_routes", ("projects/*/plan",)),
+    ("team_pipeline_routes", ("teams/pipeline",)),
+    ("team_mailbox_routes", ("teams/*/board", "teams/*/mailbox",
+                             "teams/*/monitor",
+                             "crew/runs/*/monitor")),
+    ("agent_templates_routes", ("agent-templates", "team-templates",
+                                "teams/export", "teams/import")),
+    ("spec_workflow_routes", ("engineering/*/chain",
+                              "projects/*/specs")),
+    ("code_graph_routes", ("code-graph", "knowledge/graph/check")),
+    ("deep_routes", ("lessons", "skills/creator", "skills/import",
+                     "skills/personas", "teams/council",
+                     "teams/debate", "teams/hive", "teams/hooks",
+                     "teams/worktrees")),
+    ("goals_routes", ("goals", "tasks")),
+    ("memory_research_routes", ("research", "memory/notes",
+                                "memory/observations",
+                                "memory/observations-context",
+                                "memory/ops", "knowledge/catalogue",
+                                "knowledge/code-map", "knowledge/packs",
+                                "notebooks/*/deep-research",
+                                "notebooks/*/timeline")),
+    ("ambient_routes", ("approvals/questions", "approvals/strip",
+                        "approvals/*/always", "approvals/*/answer",
+                        "insights", "plan-usage",
+                        "repo-agent-templates", "routine-templates",
+                        "teams/pipeline/*/lead-report",
+                        "voice/dictation-stats")),
+    ("media_pipeline_routes", ("design-systems", "diagrams/validate",
+                               "diagrams/verify", "diagrams/export",
+                               "media/graph", "media/overlay",
+                               "media/storyboard", "voice/audiobook",
+                               "voice/dub", "voice/tts")),
 )
 
 _lock = threading.Lock()
@@ -143,6 +213,17 @@ def _candidate_tails(path: str) -> list[str]:
     return tails
 
 
+def _prefix_matches(prefix: str, tail: str) -> bool:
+    if "*" not in prefix:
+        return tail == prefix or tail.startswith(prefix + "/")
+    prefix_parts = prefix.split("/")
+    tail_parts = tail.split("/") if tail else []
+    return (len(tail_parts) >= len(prefix_parts)
+            and all(part in ("*", segment)
+                    for part, segment in zip(prefix_parts, tail_parts,
+                                             strict=False)))
+
+
 def modules_for_path(path: str) -> list[str]:
     tails = _candidate_tails(path)
     out: list[str] = []
@@ -150,7 +231,7 @@ def modules_for_path(path: str) -> list[str]:
         if name in _loaded:
             continue
         for tail in tails:
-            if any(tail == prefix or tail.startswith(prefix + "/")
+            if any(_prefix_matches(prefix, tail)
                    for prefix in prefixes):
                 out.append(name)
                 break

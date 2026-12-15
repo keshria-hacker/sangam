@@ -619,7 +619,7 @@ def lan_flags_from_blob(settings_json: str | None) -> tuple[bool, bool]:
         return False, False
     try:
         values = json.loads(settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return False, False
     if not isinstance(values, dict):
         return False, False

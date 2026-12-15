@@ -375,7 +375,7 @@ async def _external_base_url(db: AsyncSession, user_id: str) -> str | None:
         return None
     try:
         stored = json.loads(pref.settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(stored, dict):
         return None

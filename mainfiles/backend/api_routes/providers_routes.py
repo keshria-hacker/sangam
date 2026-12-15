@@ -588,7 +588,7 @@ async def _websearch_choice(db, current_user) -> str:
     pref = await db.get(UserPreference, current_user.id)
     try:
         blob = _json.loads(pref.settings_json) if pref and pref.settings_json else {}
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         blob = {}
     return str(blob.get("webSearchProvider") or "auto") if isinstance(blob, dict) else "auto"
 

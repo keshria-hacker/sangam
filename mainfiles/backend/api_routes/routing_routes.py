@@ -92,7 +92,7 @@ async def evaluate_routing(
             settings = json.loads(pref.settings_json)
             rules_raw = settings.get("routingRules", "[]")
             rules = json.loads(rules_raw) if isinstance(rules_raw, str) else rules_raw
-        except (ValueError, TypeError, AttributeError):
+        except (ValueError, TypeError, AttributeError, RecursionError):
             rules = []
 
     model_id = evaluate_routing_rules(payload.message, rules)

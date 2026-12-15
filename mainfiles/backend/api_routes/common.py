@@ -90,7 +90,7 @@ async def account_allows_web_search(db: AsyncSession, user_id: str, request=None
     if preference and preference.settings_json:
         try:
             values = json.loads(preference.settings_json)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             return True
         return not isinstance(values, dict) or values.get("webSearchEnabled") is not False
     return True
@@ -105,7 +105,7 @@ async def account_allows_pixel_rag(db: AsyncSession, user_id: str, request=None)
     if preference and preference.settings_json:
         try:
             values = json.loads(preference.settings_json)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             return False
         return isinstance(values, dict) and values.get("pixelRagEnabled") is True
     return False

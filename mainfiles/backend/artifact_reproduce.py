@@ -32,7 +32,6 @@ match and never an invented rebuild.
 from __future__ import annotations
 
 import os
-from difflib import unified_diff
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +41,7 @@ from .artifact_capability import ARTIFACT_TYPES, regenerate_content
 from .config import APP_VERSION, BASE_DIR
 from .document_capability import DocumentCapabilityError
 from .json_store import atomic_update, read_json
+from .line_diff import unified_diff  # P28-PERF: bounded diff
 
 _DEFAULT_STORE = BASE_DIR / "history" / "artifact_reproduce.json"
 _DIFF_LINE_LIMIT = 40
