@@ -321,8 +321,10 @@ _REAL_ADAPTER_TOKENS = (
     "wi-fi", "wifi", "wlan", "wireless", "ethernet", "eth", "en0", "en1",
 )
 # Host-only ranges a phone on Wi-Fi cannot reach (mild penalty: the
-# adapter name usually already says virtual).
-_HOST_ONLY_NETWORKS = ("192.168.56.0/24", "172.17.0.0/16")
+# adapter name usually already says virtual). 198.18.0.0/15 is the
+# benchmarking range VPN/proxy fake-IP modes live in (BB-FLOWS: it was
+# offered as a LAN address with a dead QR when it was the only one).
+_HOST_ONLY_NETWORKS = ("192.168.56.0/24", "172.17.0.0/16", "198.18.0.0/15")
 
 
 def rank_lan_addresses(candidates) -> list[str]:
@@ -427,10 +429,17 @@ def only_virtual_lan_addresses(candidates=None) -> bool:
     for ip, adapter, _is_default in candidates:
         if adapter and str(ip).strip() not in names:
             names[str(ip).strip()] = str(adapter).lower()
-    return all(
-        ip in names and any(tok in names[ip] for tok in _VIRTUAL_ADAPTER_TOKENS)
-        for ip in usable
-    )
+    def _virtual(ip: str) -> bool:
+        # BB-FLOWS: an address in a host-only/benchmarking range is
+        # virtual by range even when the adapter name says nothing
+        # (VPN fake-IP 198.18.x) — a QR for it is dead on arrival.
+        addr = ipaddress.IPv4Address(ip)
+        if addr in ipaddress.IPv4Network("198.18.0.0/15"):
+            return True
+        return ip in names and any(
+            tok in names[ip] for tok in _VIRTUAL_ADAPTER_TOKENS)
+
+    return all(_virtual(ip) for ip in usable)
 
 
 def lan_only_virtual() -> bool:
