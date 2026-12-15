@@ -991,8 +991,9 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
     # raising inside the generator could not become one). A warn-only
     # budget is surfaced as a first thought step instead of refusing.
     from ..run_guardrails import (
-        check_budget, record_resume_link, record_run_spend,
-        tightest_token_cap, worst_case_estimate,
+        record_resume_link, reserve_budget,
+        settle_budget_reservations, tightest_token_cap,
+        worst_case_estimate,
     )
 
     # P3-71: worst-case estimate for the whole run (prompt re-sent
@@ -1003,14 +1004,22 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
         "\n".join(part for part in
                   (agent.system_prompt or "", task) if part),
         steps=max_steps, model_id=model_id)
+    # P30-AUTO-AGENT: reserve the worst case atomically on both
+    # scopes (a check alone raced concurrent runs past the cap);
+    # settled with actual usage in the stream's finally. A denial
+    # on the second scope releases the first.
     budget_warnings: list[str] = []
+    budget_reservation_ids: list[str] = []
     for _scope, _scope_id in (("agent", agent.id), ("global", None)):
-        _verdict = await check_budget(
-            db, current_user.id, _scope, _scope_id,
+        _verdict = await reserve_budget(
+            current_user.id, _scope, _scope_id,
             estimated_tokens=_estimate["estimated_tokens"],
             estimated_cost_usd=_estimate["estimated_cost_usd"])
         if not _verdict.allowed:
+            await settle_budget_reservations(
+                budget_reservation_ids, 0, 0.0)
             raise HTTPException(status_code=429, detail=_verdict.reason)
+        budget_reservation_ids.extend(_verdict.reservation_ids)
         if _verdict.warning:
             budget_warnings.append(_verdict.warning)
     max_tokens = await tightest_token_cap(
@@ -1126,10 +1135,8 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
             # budget ledgers (no-op when no budget row exists).
             _tokens = int(latest_usage.get("total_tokens") or 0)
             _cost = float(latest_usage.get("cost_usd") or 0.0)
-            await record_run_spend(current_user.id, "agent", agent.id,
-                                   _tokens, _cost)
-            await record_run_spend(current_user.id, "global", None,
-                                   _tokens, _cost)
+            await settle_budget_reservations(
+                budget_reservation_ids, _tokens, _cost)
             # P8-BIG-1: egress ledger beyond chat turns.
             from ..ledgers import record_agent_run_egress
             await record_agent_run_egress(
@@ -1159,10 +1166,12 @@ class DelegateIn(BaseModel):
 
 
 async def _run_delegated(*, agent_id: str, user_id: str, task: str,
-                         model_id: str, run_id: str | None) -> None:
+                         model_id: str, run_id: str | None,
+                         budget_reservation_ids: tuple = ()) -> None:
     from ..database import AsyncSessionLocal
     from ..ledgers import record_agent_run_egress
-    from ..run_guardrails import record_run_spend, tightest_token_cap
+    from ..run_guardrails import (
+        settle_budget_reservations, tightest_token_cap)
 
     steps: list[dict] = []
     status, error = "done", None
@@ -1225,8 +1234,8 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
         await _record_run_diary(agent_id, user_id, task, status)
         _tokens = int(latest_usage.get("total_tokens") or 0)
         _cost = float(latest_usage.get("cost_usd") or 0.0)
-        await record_run_spend(user_id, "agent", agent_id, _tokens, _cost)
-        await record_run_spend(user_id, "global", None, _tokens, _cost)
+        await settle_budget_reservations(
+            budget_reservation_ids, _tokens, _cost)
         await record_agent_run_egress(
             user_id=user_id, run_id=run_id or "", model_id=model_id,
             task_chars=len(task), tool_names=tool_names)
@@ -1263,19 +1272,26 @@ async def delegate_task(agent_id: str, payload: DelegateIn,
         db, user_id=current_user.id)
     if not model_id:
         raise HTTPException(status_code=400, detail="No model available")
-    from ..run_guardrails import check_budget, worst_case_estimate
+    from ..run_guardrails import (
+        reserve_budget, settle_budget_reservations, worst_case_estimate)
 
     max_steps = max(1, min(int(agent.max_steps or 8), 25))
     estimate = worst_case_estimate(
         "\n".join(p for p in (agent.system_prompt or "", task) if p),
         steps=max_steps, model_id=model_id)
+    # P30-AUTO-AGENT: reserve both scopes before the background
+    # task starts; the runner settles with actual usage.
+    budget_reservation_ids: list[str] = []
     for scope, scope_id in (("agent", agent.id), ("global", None)):
-        verdict = await check_budget(
-            db, current_user.id, scope, scope_id,
+        verdict = await reserve_budget(
+            current_user.id, scope, scope_id,
             estimated_tokens=estimate["estimated_tokens"],
             estimated_cost_usd=estimate["estimated_cost_usd"])
         if not verdict.allowed:
+            await settle_budget_reservations(
+                budget_reservation_ids, 0, 0.0)
             raise HTTPException(status_code=429, detail=verdict.reason)
+        budget_reservation_ids.extend(verdict.reservation_ids)
     full_task = task
     if payload.goal and payload.goal.strip():
         full_task = f"Why this matters: {payload.goal.strip()}\n\n{full_task}"
@@ -1288,7 +1304,8 @@ async def delegate_task(agent_id: str, payload: DelegateIn,
                              model=model_id, agent_id=agent.id)
     bg = asyncio.create_task(_run_delegated(
         agent_id=agent.id, user_id=current_user.id, task=full_task,
-        model_id=model_id, run_id=run_id))
+        model_id=model_id, run_id=run_id,
+        budget_reservation_ids=tuple(budget_reservation_ids)))
     _delegated_tasks.add(bg)
     bg.add_done_callback(_delegated_tasks.discard)
     return JSONResponse(status_code=202, content={

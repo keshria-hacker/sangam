@@ -28,6 +28,7 @@ from pathlib import Path
 from backend.api_routes.common import router
 from backend.auth import get_current_user
 from backend.crew import (
+    DEFAULT_MAX_ITERATIONS,
     MAX_WORKERS,
     CrewError,
     CrewRun,
@@ -41,7 +42,13 @@ from backend.crew import (
 from backend.database import get_db
 from backend.llm import default_model_id
 from backend.models import AgentRun
-from backend.run_guardrails import check_budget, record_run_spend, tightest_token_cap
+from backend.run_guardrails import (
+    check_budget,
+    reserve_budget,
+    settle_budget_reservations,
+    tightest_token_cap,
+    worst_case_estimate,
+)
 from backend.tools.builtin import _get_workspace_root
 from backend.worktrees import ReviewComment, WorktreeError, annotate_diff, list_worktrees
 from fastapi import Depends, HTTPException
@@ -58,8 +65,8 @@ class CrewStartIn(BaseModel):
     repo: str = Field(min_length=1, max_length=500)
     subtasks: list[str] | None = None
     model: str | None = None
-    token_budget: int = Field(default=0, ge=0)
-    cost_budget_usd: float = Field(default=0.0, ge=0.0)
+    token_budget: int = Field(default=0, ge=0, le=10**9)
+    cost_budget_usd: float = Field(default=0.0, ge=0.0, le=10**9)
     keep_worktrees: bool = False
 
 
@@ -165,12 +172,26 @@ async def decompose_crew_task(payload: DecomposeIn,
     the raw text and decides; nothing is invented here.
     """
     model_id = await _resolve_model_id(payload.model, db, user.id)
+    # P30-AUTO-AGENT: decomposition is a model call — reserve its
+    # worst case against the global budget like every other path
+    # (usage is not reported back, so settle releases the hold).
+    _estimate = worst_case_estimate(payload.task, steps=1,
+                                    model_id=model_id)
+    _verdict = await reserve_budget(
+        user.id, "global", None,
+        estimated_tokens=_estimate["estimated_tokens"],
+        estimated_cost_usd=_estimate["estimated_cost_usd"])
+    if not _verdict.allowed:
+        raise HTTPException(status_code=409, detail=_verdict.reason)
     try:
         result = await decompose_task(payload.task, model_id, db,
                                       user_id=user.id)
     except Exception as exc:  # noqa: BLE001 — a failed split is a 502, not a crash
         raise HTTPException(status_code=502,
                             detail=f"Decomposition failed: {exc}") from exc
+    finally:
+        await settle_budget_reservations(
+            _verdict.reservation_ids, 0, 0.0)
     return {"task": payload.task, "subtasks": result["subtasks"],
             "raw": result["raw"], "source": result["source"],
             "max_workers": MAX_WORKERS}
@@ -224,6 +245,22 @@ async def start_crew_run(payload: CrewStartIn,
     caps = [c for c in (payload.token_budget,
                         await tightest_token_cap(db, user.id)) if c > 0]
     per_worker_max_tokens = min(caps) if caps else 0
+    # P30-AUTO-AGENT: reserve the crew's worst case (workers x
+    # per-worker iterations; a payload token budget bounds it)
+    # atomically — the pre-check above had no estimate, so
+    # concurrent crews could overshoot the global cap together.
+    _estimate = worst_case_estimate(
+        payload.task + "\n" + "\n".join(subtasks),
+        steps=len(subtasks) * DEFAULT_MAX_ITERATIONS,
+        model_id=model_id)
+    _est_tokens = _estimate["estimated_tokens"]
+    if payload.token_budget > 0:
+        _est_tokens = min(_est_tokens, payload.token_budget)
+    _verdict = await reserve_budget(
+        user.id, "global", None, estimated_tokens=_est_tokens,
+        estimated_cost_usd=_estimate["estimated_cost_usd"])
+    if not _verdict.allowed:
+        raise HTTPException(status_code=409, detail=_verdict.reason)
     try:
         crew = await run_crew(
             user_id=user.id, task=payload.task, repo=str(repo),
@@ -234,12 +271,15 @@ async def start_crew_run(payload: CrewStartIn,
             per_worker_max_tokens=per_worker_max_tokens,
             decomposition=decomposition)
     except CrewError as exc:
+        await settle_budget_reservations(
+            _verdict.reservation_ids, 0, 0.0)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    # Accumulate the crew's reported spend into the P3-3 global ledger
+    # Settle the reservation with the crew's reported spend
     # (best-effort; the ledger never breaks the response).
-    await record_run_spend(user.id, "global", None,
-                           int(crew.get("tokens") or 0),
-                           float(crew.get("cost_usd") or 0.0))
+    await settle_budget_reservations(
+        _verdict.reservation_ids,
+        int(crew.get("tokens") or 0),
+        float(crew.get("cost_usd") or 0.0))
     return crew
 
 
@@ -324,18 +364,32 @@ async def add_review_notes(crew_id: str, payload: ReviewNotesIn,
                     else None) or await _resolve_model_id(None, db, user.id)
         caps = [c for c in (crew.token_budget,
                             await tightest_token_cap(db, user.id)) if c > 0]
+        # P30-AUTO-AGENT: a worker rerun spends the model like a
+        # crew start — it previously had no budget gate at all.
+        _estimate = worst_case_estimate(
+            crew.task + "\n" + "\n".join(
+                str(n.get("comment") or "") for n in kept),
+            steps=DEFAULT_MAX_ITERATIONS, model_id=model_id)
+        _verdict = await reserve_budget(
+            user.id, "global", None,
+            estimated_tokens=_estimate["estimated_tokens"],
+            estimated_cost_usd=_estimate["estimated_cost_usd"])
+        if not _verdict.allowed:
+            raise HTTPException(status_code=409, detail=_verdict.reason)
         try:
             rerun = await rerun_worker_with_notes(
                 crew_id=crew_id, worker_id=worker["id"], notes=kept,
                 model_id=model_id, db=db, user_id=user.id,
                 per_worker_max_tokens=min(caps) if caps else 0)
         except CrewError as exc:
+            await settle_budget_reservations(
+                _verdict.reservation_ids, 0, 0.0)
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         reran = True
         rerun_tokens = int(rerun.get("tokens") or 0)
         rerun_cost = float(rerun.get("cost_usd") or 0.0)
-        await record_run_spend(user.id, "global", None,
-                               rerun_tokens, rerun_cost)
+        await settle_budget_reservations(
+            _verdict.reservation_ids, rerun_tokens, rerun_cost)
         fresh = await _crew_or_404(crew_id, user.id)
         return {"crew": fresh.to_dict(), "kept": kept,
                 "rejected": verdict["rejected"], "reran": reran,

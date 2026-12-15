@@ -198,20 +198,24 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     # (a 429 here is a clean refusal). The token cap is closed over
     # for the build runner below.
     from ..run_guardrails import (
-        check_budget, record_resume_link, record_run_spend,
-        tightest_token_cap, worst_case_estimate,
+        record_resume_link, reserve_budget,
+        settle_budget_reservations, tightest_token_cap,
+        worst_case_estimate,
     )
 
     # P3-71: worst-case estimate before any model call (see
     # run_guardrails.worst_case_estimate).
     _estimate = worst_case_estimate(task, steps=max_iter,
                                     model_id=model_id)
-    _verdict = await check_budget(
-        db, user.id, "global", None,
+    # P30-AUTO-AGENT: reserve the worst case atomically; settled
+    # with actual usage in the stream's finally.
+    _verdict = await reserve_budget(
+        user.id, "global", None,
         estimated_tokens=_estimate["estimated_tokens"],
         estimated_cost_usd=_estimate["estimated_cost_usd"])
     if not _verdict.allowed:
         raise HTTPException(status_code=429, detail=_verdict.reason)
+    budget_reservation_ids = _verdict.reservation_ids
     max_tokens = await tightest_token_cap(db, user.id)
 
     async def _stream():  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
@@ -409,8 +413,8 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                         exc_info=True)
             # P3-3: accumulate this run's spend into the global budget
             # ledger (no-op when no budget row exists).
-            await record_run_spend(
-                user.id, "global", None,
+            await settle_budget_reservations(
+                budget_reservation_ids,
                 int(latest_usage.get("total_tokens") or 0),
                 float(latest_usage.get("cost_usd") or 0.0))
 
@@ -605,20 +609,21 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     # P3-3: global-budget hard stop + token cap, checked BEFORE the
     # stream starts (a 429 here is a clean refusal).
     from ..run_guardrails import (
-        check_budget as _check_budget,
-        record_run_spend as _record_run_spend,
+        reserve_budget as _reserve_budget,
+        settle_budget_reservations as _settle_budget_reservations,
         tightest_token_cap as _tightest_token_cap,
         worst_case_estimate as _worst_case_estimate,
     )
 
     _estimate = _worst_case_estimate(message, steps=max_steps,
                                      model_id=model_id)
-    _verdict = await _check_budget(
-        db, user.id, "global", None,
+    _verdict = await _reserve_budget(
+        user.id, "global", None,
         estimated_tokens=_estimate["estimated_tokens"],
         estimated_cost_usd=_estimate["estimated_cost_usd"])
     if not _verdict.allowed:
         raise HTTPException(status_code=429, detail=_verdict.reason)
+    _budget_reservation_ids = _verdict.reservation_ids
     _max_tokens = await _tightest_token_cap(db, user.id)
 
     async def _stream():
@@ -682,8 +687,8 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
                             latest_usage)
             # P3-3: accumulate this run's spend into the global budget
             # ledger (no-op when no budget row exists).
-            await _record_run_spend(
-                user.id, "global", None,
+            await _settle_budget_reservations(
+                _budget_reservation_ids,
                 int(latest_usage.get("total_tokens") or 0),
                 float(latest_usage.get("cost_usd") or 0.0))
 

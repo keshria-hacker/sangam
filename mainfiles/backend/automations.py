@@ -1443,6 +1443,10 @@ async def _execute_automation_once(auto: Any, db: Any,
     # recording must not count the run a second time.
     total_claimed = False
     model_claimed = False
+    # P30-AUTO-AGENT: global-budget reservation for this run's
+    # worst-case estimate, settled with actual usage at close.
+    budget_reservation_ids: tuple = ()
+    budget_usage: dict = {}
 
     def _advance(target: Any) -> None:
         """Stamp last/next run; disable when a cap is now reached."""
@@ -1774,10 +1778,37 @@ async def _execute_automation_once(auto: Any, db: Any,
                     hour=0, minute=0, second=0, microsecond=0)
                 _daily_lo = _day_start.astimezone(UTC).replace(
                     tzinfo=None)
+            # P30-AUTO-AGENT: reserve the global budget worst case
+            # atomically before the model call (the pre-checks
+            # above are the friendly fast path; this is the
+            # authority a concurrent run cannot race — estimate-
+            # then-record let two runs overshoot together). A
+            # refusal preserves the pending check change and does
+            # not consume the model-cap slot.
+            from .run_guardrails import reserve_budget, worst_case_estimate
+
+            _estimate = worst_case_estimate(
+                task, steps=5, model_id=model_id or None)
+            _verdict = await reserve_budget(
+                user_id or "", "global",
+                estimated_tokens=_estimate["estimated_tokens"],
+                estimated_cost_usd=_estimate["estimated_cost_usd"])
+            if not _verdict.allowed:
+                return await _finish_early(
+                    "budget_blocked", ok=False, notify=True,
+                    detail=(f"'{auto_name}' did not call the model: "
+                            f"{_verdict.reason}"))
+            budget_reservation_ids = _verdict.reservation_ids
             _outcome, _used_today = await _claim_model_run(
                 db, auto, auto_id=auto_id, user_id=user_id,
                 run_id=run_id, lifetime_cap=_lifetime_cap,
                 daily_cap=_daily_cap, daily_lo=_daily_lo)
+            if _outcome in ("lifetime", "daily"):
+                from .run_guardrails import settle_budget_reservations
+
+                await settle_budget_reservations(
+                    budget_reservation_ids, 0, 0.0)
+                budget_reservation_ids = ()
             if _outcome == "lifetime":
                 return await _finish_early(
                     "capped", ok=True, disable=True, notify=True,
@@ -1795,7 +1826,22 @@ async def _execute_automation_once(auto: Any, db: Any,
             model_claimed = _outcome == "claimed"
             steps = []
             agent_model_invoked = True
-            async for step in run_agent(task, model_id, db, user_id=user_id, max_iterations=5):
+            # Capture actual usage to settle the budget reservation
+            # (automation runs previously never recorded spend into
+            # the global ledger at all). Signature-guarded: test
+            # fakes without the kwarg simply report no usage.
+            import inspect as _inspect
+
+            _agent_kwargs: dict = {}
+            try:
+                _params = _inspect.signature(run_agent).parameters
+            except (TypeError, ValueError):
+                _params = {}
+            if "on_usage_detail" in _params or any(
+                    p.kind is _inspect.Parameter.VAR_KEYWORD
+                    for p in _params.values()):
+                _agent_kwargs["on_usage_detail"] = budget_usage.update
+            async for step in run_agent(task, model_id, db, user_id=user_id, max_iterations=5, **_agent_kwargs):
                 steps.append({"kind": step.kind, "content": step.content[:500]})
             # P17-AUTO-AGENT: run_agent reports provider/budget/loop
             # failures as error steps, not exceptions — recording
@@ -1904,6 +1950,16 @@ async def _execute_automation_once(auto: Any, db: Any,
             # poison row due every tick, starving later automations.
             raise RuntimeError(f"Unknown automation action: {auto_action!r}")
     except Exception as exc:
+        # P30-AUTO-AGENT: settle the budget reservation with
+        # whatever usage really happened (zero releases it).
+        if budget_reservation_ids:
+            from .run_guardrails import settle_budget_reservations
+
+            await settle_budget_reservations(
+                budget_reservation_ids,
+                int(budget_usage.get("total_tokens") or 0),
+                float(budget_usage.get("cost_usd") or 0.0))
+            budget_reservation_ids = ()
         detail = missed_note + str(exc)[:500]
         # The session may be dirty from the failed action; roll it back
         # first so the recording happens in a cleaned session. The
@@ -2003,6 +2059,16 @@ async def _execute_automation_once(auto: Any, db: Any,
         await db.commit()
         raise
 
+    # P30-AUTO-AGENT: settle the budget reservation with actual
+    # usage (exactly once; the failure path settles its own).
+    if budget_reservation_ids:
+        from .run_guardrails import settle_budget_reservations
+
+        await settle_budget_reservations(
+            budget_reservation_ids,
+            int(budget_usage.get("total_tokens") or 0),
+            float(budget_usage.get("cost_usd") or 0.0))
+        budget_reservation_ids = ()
     if auto.action == "agent":
         detail = f"{result.get('steps', 0)} step(s)"
     elif auto.action == "briefing":
