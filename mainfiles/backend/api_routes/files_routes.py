@@ -12,7 +12,7 @@ from anyio import CancelScope
 from fastapi import Depends, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import String, case, cast, delete, func, literal, or_, select, text, update
+from sqlalchemy import String, case, cast, delete, func, literal, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 

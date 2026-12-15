@@ -74,7 +74,6 @@ from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
     run_crawl,
 )
 from ..database import get_db
-from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..knowledge_graph import build_knowledge_graph
 from ..memory import list_memories
 from ..models import Chat, UploadedFile as UserFile
@@ -364,8 +363,10 @@ async def enrich_graph_node(
     user=Depends(get_current_user),
 ):
     """Run one enricher on one graph node; return the delta to append."""
-    node_id = (payload.get("node_id") or "").strip()
-    enricher_id = (payload.get("enricher") or "").strip()
+    node_id = payload.get("node_id")
+    node_id = node_id.strip() if isinstance(node_id, str) else ""
+    enricher_id = payload.get("enricher")
+    enricher_id = enricher_id.strip() if isinstance(enricher_id, str) else ""
     if not node_id or not enricher_id:
         raise HTTPException(
             status_code=400, detail="node_id and enricher are required")
@@ -583,7 +584,8 @@ async def ingest_url(
     )
     from ..rag import index_document
 
-    url = (payload.get("url") or "").strip()
+    url = payload.get("url")
+    url = url.strip() if isinstance(url, str) else ""
     filename = slug_from_url(url)
     existing = (await db.execute(
         select(UserFile).where(UserFile.filename == filename, UserFile.visible_to(user.id))
@@ -766,8 +768,8 @@ async def create_watched_folder(
     resolved path is a 409. Returns the source + its sync-status row
     and the initial sync summary."""
     raw_kind = str((payload or {}).get("kind") or "folder").strip().lower()
-    raw_path = ((payload or {}).get("path")
-                or (payload or {}).get("url") or "").strip()
+    raw_path = (payload or {}).get("path") or (payload or {}).get("url")
+    raw_path = raw_path.strip() if isinstance(raw_path, str) else ""
     name = str((payload or {}).get("name") or "").strip()[:200]
     if not raw_path:
         raise HTTPException(status_code=422, detail="path is required")
@@ -1009,7 +1011,8 @@ async def start_crawl(
     from ..ingest_url import IngestUrlError, slug_from_url, validate_url
     from ..rag import index_document
 
-    seed_url = ((payload or {}).get("seed_url") or "").strip()
+    seed_url = (payload or {}).get("seed_url")
+    seed_url = seed_url.strip() if isinstance(seed_url, str) else ""
     resume_job_id = (payload or {}).get("resume_job_id") or ""
     resume_job_id = str(resume_job_id).strip() or None
     if not seed_url and not resume_job_id:

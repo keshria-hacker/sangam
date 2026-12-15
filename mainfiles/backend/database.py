@@ -797,6 +797,72 @@ async def ensure_perf_indexes(conn: Any) -> None:
     for key in _FTS_SPECS:
         await _ensure_one_fts(conn, key)
 
+
+def _register_models() -> None:
+    """Import every table-defining module so Base.metadata is complete.
+
+    WB-CODE: this list used to exist twice (init_db + reset_db) and
+    had drifted from reality — 12 tables (crawl_jobs/pages/resume,
+    goals, tasks, group_conversations/messages, model_benchmarks,
+    note_link_index, paired_devices, pending_pairings,
+    podcast_episodes) were registered only because main.py imports
+    backend.api before the lifespan runs init_db. Any other entry
+    point calling init_db first (scripts, tests, a future lazy
+    startup) created a database missing those tables and the first
+    device/crawl/podcast request 500'd with "no such table".
+    One list, both callers; test_wb_code_whitebox pins the count
+    against the full app metadata.
+    """
+    from . import (  # noqa: F401 — registration imports, see docstring
+        account_security,
+        automation_integrations,
+        backup_jobs,
+        budgets,
+        caldav_sync,
+        calendar_events,
+        crawl_job,
+        crew,
+        diagrams,
+        distribution,
+        durable_conversations,
+        durable_tasks,
+        email_inbox,
+        embedding_guard,
+        engineering_pipeline,
+        eval_depth,
+        eval_suites,
+        everyday,
+        goal_models,
+        gotify,
+        hook_monitor,
+        hunt_campaign,
+        lan_pairing,
+        ledgers,
+        life_data,
+        mcp_catalogue,
+        model_fit,
+        models,
+        note_graph,
+        notify_channels,
+        phone_approval,
+        polish_cluster,
+        quality_loop,
+        quick_notes,
+        run_file_snapshots,
+        run_memory,
+        spec_chain,
+        team_mailbox,
+        team_pipeline,
+        telemetry_export,
+        typed_decisions,
+        workflows,
+    )
+    from .learn import pbl as _learn_pbl  # noqa: F401, PLC0415
+    from .learn import progress as _learn_progress  # noqa: F401
+    from .memory import transcripts as _memory_transcripts  # noqa: F401, PLC0415
+    from .research import deep_research as _deep_research  # noqa: F401, PLC0415
+
+
 async def init_db() -> None:
     """Create / upgrade tables on startup — the live schema path.
 
@@ -807,45 +873,7 @@ async def init_db() -> None:
     startup never runs Alembic. Any model change affecting an existing
     database needs its column here AND a new Alembic revision.
     """
-    # Import models to register them with Base.metadata
-    # These two modules define tables (hook_approvals,
-    # phone_approval_tokens) but nothing imported them at startup, so
-    # create_all never created them; deep_routes imported them lazily
-    # inside handlers. Importing here registers them before create_all.
-    # Phase 3 P3-59: same trap for durable_conversations — the loop
-    # and the worker import it lazily inside functions, so it is
-    # registered here or the checkpoint table never exists.
-    from . import (  # noqa: F401 — D-STAB6-5
-        account_security,  # noqa: F401 — P7-2: PAT/TOTP tables registration
-        crew,
-        durable_conversations,  # noqa: F401
-        embedding_guard,  # noqa: F401 — P3-64: same lazy-import trap
-        backup_jobs,  # noqa: F401 — P3-74: backup_runs table registration
-        gotify,  # noqa: F401 — P3-66: same lazy-import trap (hook import)
-        notify_channels,  # noqa: F401 — P3-74: channel tables registration
-        hook_monitor,
-        phone_approval,
-        quality_loop,  # noqa: F401 — P3-63: same lazy-import trap as durable_conversations
-        run_file_snapshots,  # noqa: F401 — P4-E1: same lazy-import trap
-        run_memory,  # noqa: F401 — P3-64: same lazy-import trap
-        team_pipeline,  # noqa: F401 — P3-65: same lazy-import trap
-        typed_decisions,  # noqa: F401 — P3-68: same lazy-import trap
-        calendar_events, email_inbox,  # noqa: F401 — P7-8/P7-9 tables registration
-        budgets,  # noqa: F401 — P7-3: budget/ledger tables registration
-        distribution,  # noqa: F401 — P7-14: publish/embed/eval-loop tables
-        ledgers,  # noqa: F401 — P7-18: proof/egress/abstention tables
-        mcp_catalogue,  # noqa: F401 — P8-BIG-1: mcp_servers table registration
-        quick_notes, caldav_sync, telemetry_export,  # noqa: F401 — P8-GAP-2 tables
-        eval_suites, eval_depth,  # noqa: F401 — P8-EVAL-1/2: eval + trained_models tables
-        life_data, workflows, everyday,  # noqa: F401 — P8-LIFE-1 + P17 habits tables
-        automation_integrations, durable_tasks, hunt_campaign,  # noqa: F401 — P27-PERF: their route modules are lazy, so register tables here or create_all misses them
-        engineering_pipeline, team_mailbox,  # noqa: F401 — P28-PERF: same lazy-route trap
-        diagrams, spec_chain,  # noqa: F401 — P29-PERF: same lazy-route trap
-    )
-    from .learn import pbl as _learn_pbl  # noqa: F401, PLC0415 — P29-PERF: same lazy-route trap
-    from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
-    from .memory import transcripts as _memory_transcripts  # noqa: F401, PLC0415 — P29-PERF: same lazy-route trap
-    from .research import deep_research as _deep_research  # noqa: F401 — P28-PERF: research tables, lazy route module
+    _register_models()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _add_missing_columns(conn)
@@ -855,39 +883,7 @@ async def init_db() -> None:
 
 async def reset_db() -> None:
     """Drop and recreate all tables (for testing)."""
-    # Import models to register them with Base.metadata
-    from . import (  # noqa: F401 — D-STAB6-5 + P3-59 (durable_conversations: same lazy-import trap as init_db)
-        account_security,  # noqa: F401 — P7-2: same trap as init_db
-        crew,
-        durable_conversations,
-        embedding_guard,
-        backup_jobs,  # P3-74: same trap as init_db
-        gotify,  # P3-66: same lazy-import trap as init_db
-        notify_channels,  # P3-74: same trap as init_db
-        hook_monitor,
-        models,
-        phone_approval,
-        quality_loop,  # P3-63: same trap as durable_conversations
-        run_file_snapshots,  # P4-E1: same trap as durable_conversations
-        run_memory,
-        team_pipeline,  # P3-65: same trap as durable_conversations
-        typed_decisions,  # P3-68: same trap as durable_conversations
-        calendar_events, email_inbox,  # noqa: F401 — P7-8/P7-9 tables registration
-        budgets,  # P7-3: same trap as init_db
-        distribution,  # P7-14: same trap as init_db
-        ledgers,  # P7-18: same trap as init_db
-        mcp_catalogue,  # P8-BIG-1: same trap as init_db
-        quick_notes, caldav_sync, telemetry_export,  # noqa: F401 — P8-GAP-2 tables
-        eval_suites, eval_depth,  # noqa: F401 — P8-EVAL-1/2: same trap as init_db
-        life_data, workflows, everyday,  # noqa: F401 — P8-LIFE-1/P17: same trap as init_db
-        automation_integrations, durable_tasks, hunt_campaign,  # noqa: F401 — P27-PERF: same lazy-route trap as init_db
-        engineering_pipeline, team_mailbox,  # noqa: F401 — P28-PERF: same lazy-route trap as init_db
-        diagrams, spec_chain,  # noqa: F401 — P29-PERF: same lazy-route trap as init_db
-    )
-    from .learn import pbl as _learn_pbl  # noqa: F401, PLC0415 — P29-PERF: same lazy-route trap as init_db
-    from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
-    from .memory import transcripts as _memory_transcripts  # noqa: F401, PLC0415 — P29-PERF: same lazy-route trap as init_db
-    from .research import deep_research as _deep_research  # noqa: F401 — P28-PERF: same lazy-route trap as init_db
+    _register_models()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)

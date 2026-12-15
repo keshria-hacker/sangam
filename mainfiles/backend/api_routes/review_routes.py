@@ -136,7 +136,7 @@ async def post_commit_history(payload: AnyIn,
         return commit_history(str(d.get("repo") or ""),
                               str(d.get("file") or ""),
                               limit=min(100, int(d.get("limit") or 50)))
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from exc
 
 

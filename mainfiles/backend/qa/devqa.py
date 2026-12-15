@@ -971,7 +971,7 @@ def validate_event(name: str, props: dict) -> list[str]:
     """Unknown event names are rejected (dev) / logged (prod route
     returns 422 — single-user analytics must still be honest about
     what was recorded). Required props are checked; '?' props optional."""
-    if name not in EVENT_TAXONOMY:
+    if not isinstance(name, str) or name not in EVENT_TAXONOMY:
         return [f"unknown analytics event: {name!r} (declare it in EVENT_TAXONOMY first)"]
     errors = []
     for prop in EVENT_TAXONOMY[name]:
@@ -987,9 +987,12 @@ def funnel(events: list[dict], steps: list[str]) -> list[dict]:
     what fraction of the previous step that is. Sessions are the
     'session' property on each event; events without one are ignored
     rather than counted as a session."""
+    steps = [s for s in steps if isinstance(s, str)] \
+        if isinstance(steps, list) else []
     reached: dict[str, set] = {s: set() for s in steps}
-    for e in events or []:
-        if e.get("name") in reached and e.get("session"):
+    for e in events if isinstance(events, list) else []:
+        if isinstance(e, dict) and e.get("name") in reached \
+                and isinstance(e.get("session"), (str, int)):
             reached[e["name"]].add(e["session"])
     out, prev = [], None
     for s in steps:

@@ -40,12 +40,21 @@ from .skills.api_skills import router as skills_router
 # largest per-request cost in the stack. Log content, levels,
 # rotation and redaction are unchanged; only who formats changes.
 logger.remove()
+# WB-CODE: diagnose/backtrace OFF on both sinks. Loguru's defaults
+# (diagnose=True) print every frame's local variable VALUES in an
+# exception traceback — a login/provider-key handler frame carries
+# the password / api_key local, so a 500 wrote the secret verbatim
+# to stdout and logs/app.log, bypassing the message redactor below
+# (which only sees the formatted message). The plain traceback
+# (file/line/exception) is kept; locals are not.
 logger.add(
     sys.stdout,
     format="<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>",
     level="INFO",
     colorize=True,
     enqueue=True,
+    diagnose=False,
+    backtrace=False,
 )
 # Also log to file with rotation for persistence
 logger.add(
@@ -56,6 +65,8 @@ logger.add(
     format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {name}:{function}:{line} - {message}",
     level="DEBUG",
     enqueue=True,
+    diagnose=False,
+    backtrace=False,
 )
 
 # SG-0543/SG-0582 (decision D-S2): redact secrets + machine-pattern PII at

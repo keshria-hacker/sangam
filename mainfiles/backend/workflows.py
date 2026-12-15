@@ -125,7 +125,6 @@ import asyncio
 import json
 import json as _json
 
-from .http_client import async_client  # P9-PERF: shared SSL context
 from .jsonutil import loads_or
 import os
 import re
@@ -1847,7 +1846,6 @@ async def _run_node(
             raise WorkflowError("memory step could not save the memory")
         return {"memory_id": record.id}
     if ntype == "http_fetch":
-        import httpx
 
         from .config import http_fetch_timeout
         from .ingest_url import (
@@ -2063,7 +2061,6 @@ async def _run_node(
                 await asyncio.sleep(0)
         return out
     if ntype == "crawl":
-        import httpx
         from urllib.parse import urljoin, urlparse
 
         from .config import http_fetch_timeout
