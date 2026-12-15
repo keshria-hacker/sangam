@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-15, Asia/Calcutta (Phase 23 COMPLETE: 7,101 passed-equivalent / 0 genuine / 112 skipped of 7,213 collected — full milestone reconciliation at merge head 39b4a726 (7,071 of 7,183) + changed-file/neighbour delta 1,697 tests on merged tree after Abhishek's UI/QA/link-device batches, seam fixes re-verified, no single green full run claimed for final head; smoke 155 PASS, tabs 406 PASS, browser release passed on new UI; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 494 test files (488 test_*.py), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 454,951 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push (Phase 22 snapshot push 2026-12-14 created no standing permission). Autonomous non-stop building per Abhishek 2026-12-13 — do not stop to ask choices; gates stand. All given projects/links are the builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 23 COMPLETE section at the end of this file.)
+Updated 2026-12-15, Asia/Calcutta (Phase 24 COMPLETE: 7,182 passed-equivalent / 0 genuine / 112 skipped of 7,294 collected — full milestone reconciliation in 24 sections + integration at HEAD `18b2e872` (raw 7,165/17/112; 9 mock-provider-leak artifacts proven standalone, 8 genuine seam/pin failures fixed in `18b2e872` and delta-re-verified; no single green full run claimed); smoke 155 PASS, tabs 406 PASS, browser release passed; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 500 test files (494 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 454,951 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push (Phase 22 snapshot push 2026-12-14 created no standing permission). Autonomous non-stop building per Abhishek 2026-12-13 — do not stop to ask choices; gates stand. All given projects/links are the builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 24 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 23 COMPLETE section at the end (shape 1,327 routes / 111 modules / 182 tables / Alembic 66 / 155 JS / 494 test files / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 454,951 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 24 COMPLETE section at the end (shape 1,327 routes / 111 modules / 182 tables / Alembic 66 / 155 JS / 500 test files (494 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 454,951 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -8186,6 +8186,75 @@ plainly stated); extraction has no JS rendering; cold start
 breadth-bound ~3.9s CPU; merged cells/hidden rows/data
 validation/conditional formatting still not carried on sheet
 import; Instagram remaining teams UNVERIFIED (no names
+invented); 4 Partials stay Partial (SG-0095, SG-0184,
+SG-0189, SG-0676). Next phase dispatches automatically
+under non-stop mode; gates stand (no push — Phase 22
+snapshot push created no standing permission — no
+packaging, white-box/black-box not started, flagged
+untouched, language held).
+
+## Phase 24 COMPLETE (2026-12-15)
+
+Non-stop phase on base `362c93cc`; seven batches merged
+(P24-OFFICE `6c23dc97`, P24-EXTRACT-RAG `52ea0a70`,
+P24-AUTO-AGENT `116817aa`, P24-UI17 `f9b3addd`,
+P24-CREATIVE-EVERYDAY `4e2f4abd`, P24-PERF-STRESS
+`0b3cd707`, P24-DOCS `f69553fe`; merge head `6b1fe21b`;
+seam fixes `2ba34d5b` first-load, `18b2e872` milestone
+pins). Sheet-import leftover closed: merged cells, hidden
+rows/columns, data validation and conditional formatting
+survive XLSX+ODS import, grid, print/PDF and export back
+(real LibreOffice both directions); extraction keeps bare
+inline runs, one cp1252-correct decoder on every ingest
+path, structured-data-first shells, CJK keyword search;
+automation DST fall-back duplicate burst fixed, numeric/
+key-material/workflow-name secret scrubbing, run-export
+scrubbed, Windows file-step traps (UTF-16 BOM, backslash
+paths, reserved names, byte-exact writes); UI round 17
+fixed a duplicate-spend Generate handler (Retry/Approve
+re-registered it), aria-invalid now drawn, validation
+marks+focuses the blamed field; everyday amount-in-words
+(Indian lakh/crore first), plain percents, subtitle
+check, pencil sketch/posterize — all no-AI; user-regex
+hangs bounded at three sites, ODS sniff zip-bomb closed,
+reflection/auto-routing quadratics cut; docs accuracy vs
+Phase 23 + plain Windows run/link/test guidance (README +
+runbook). Abhishek's Phase 23 UI requirements kept
+(compact composer, sidebar toggle, bigger logo, no
+duplicate title bar, slimmer tab strip).
+
+**Milestone verification:** full isolated suite reconciled
+in 24 sequential sections + integration at `18b2e872` —
+raw 7,165 passed / 17 failed / 112 skipped = 7,294
+collected exactly; 9 mock-provider-leak artifacts proven
+standalone, 8 genuine seam/pin failures fixed (FIN-4/UI
+pins re-based same literals, duplication audit regen) and
+delta-re-verified 36 passed/1 skipped — **7,182
+passed-equivalent / 0 genuine / 112 skipped**; no single
+green full run claimed. **Browser release: tabs 406 PASS +
+smoke 155 PASS (561 total)**, desktop+mobile, fresh-DB,
+0 page errors. Slop 0 FAIL/1 deliberate WARN, arch exit 0,
+modules 155/155, icons/skills/reference clean, ruff
+tests/ clean. Shape at close: **1,327 `/api` routes, 111
+route modules, 182 tables, Alembic 66 (`p22auto1a2b3`),
+155 frontend JS, 500 test files (494 top-level), 29
+feature tabs, Settings 12x33/135, 65 agent tools, 46
+automation step types / 47-entry catalogue, 20 artwork /
+68 variants, 179 icons, 46 skills, first-load 454,951 B
+gz** (<455,000; office+UI17 combined growth trimmed back
+by comment-only seam fix).
+
+**Honest leftovers:** live legs unexercised here (real
+providers, mailbox, local engines, OAuth, video/music,
+physical screen reader); Windows QA + link-device fixes
+still await Abhishek's real laptop/phone retest (docs now
+say so plainly); extraction has no JS rendering, Thai/Lao
+spaceless search still long-run tokens; cold start
+breadth-bound ~3.9s CPU (lazy-route architecture is the
+lever); colour scales/data bars/icon sets/top-10
+conditional rules not carried on sheet import; inlet-filter
+timeout still sends unredacted (fail-closed is a product
+decision); Instagram remaining teams UNVERIFIED (no names
 invented); 4 Partials stay Partial (SG-0095, SG-0184,
 SG-0189, SG-0676). Next phase dispatches automatically
 under non-stop mode; gates stand (no push — Phase 22

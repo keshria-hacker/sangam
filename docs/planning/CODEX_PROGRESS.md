@@ -7350,3 +7350,28 @@ first-load 454,951 B gz. Shape 1,327 routes/111 modules/
 182 tables/Alembic 66/155 JS/494 test files/65 tools.
 Leftovers and gates as in RESUME Phase 23 section.
 Phase 24 next, non-stop.
+
+## Phase 24 COMPLETE (2026-12-15)
+
+Base `362c93cc` -> merge head `6b1fe21b` + seam fixes
+`2ba34d5b`/`18b2e872`, local only, counts 729/4/0. Seven
+batches: OFFICE `6c23dc97` (merged cells/hidden
+rows-columns/validation/conditional formatting XLSX+ODS
+round-trip, LibreOffice-verified), EXTRACT-RAG `52ea0a70`
+(inline runs, cp1252 decoder everywhere, structured-first,
+CJK search), AUTO-AGENT `116817aa` (DST duplicate burst,
+secret scrubbing depth, run-export scrub, Windows file
+steps), UI17 `f9b3addd` (duplicate-spend Generate handler,
+aria-invalid drawn, validation focus), CREATIVE-EVERYDAY
+`4e2f4abd` (amount in words, percents, subtitle check,
+sketch/posterize), PERF-STRESS `0b3cd707` (bounded
+user-regex, ODS sniff bomb, quadratics), DOCS `f69553fe`
+(accuracy vs Phase 23 + Windows guidance). Milestone:
+7,294 collected, raw 7,165/17/112 reconciled 24 sections
++ integration, 9 artifacts standalone, 8 genuine seam
+pins fixed + delta 36/1 = **7,182 passed-equivalent /
+0 genuine / 112 skipped**; tabs 406 PASS, smoke 155 PASS,
+slop 0/1, arch 0, first-load 454,951 B gz. Shape 1,327
+routes/111 modules/182 tables/Alembic 66/155 JS/500 test
+files (494 top-level)/65 tools. Leftovers and gates as in
+RESUME Phase 24 section. Phase 25 next, non-stop.

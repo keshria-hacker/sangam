@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Phase 24 complete (2026-12-15)
+
+- Seven batches: sheet layout/rules survive import/export,
+  extraction + search depth, automation/agent reliability,
+  UI round 17, everyday/creative depth, measured perf +
+  stress hardening, docs accuracy + Windows guidance.
+  Verified 7,182 passed-equivalent / 0 genuine / 112
+  skipped of 7,294; tabs 406, smoke 155. Counts 729/4/0,
+  local only.
+
 ### Phase 24 P24-OFFICE — sheet layout and rules survive import (2026-12-15)
 
 - Merged cells, hidden rows and columns, checking rules (data
