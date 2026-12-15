@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Phase 23 complete (2026-12-15)
+
+- Ten batches: sheets keep links/notes/hidden/times/codes,
+  accent search + persisted reindex resume, secret scrubbing,
+  dialog focus truth, everyday/creative depth, linear-time
+  checks, docs accuracy — plus Abhishek's compact composer,
+  sidebar toggle, bigger logo, no duplicate title bar, slimmer
+  tabs; Windows QA fixes (tests can no longer touch live data);
+  link-device QR page opens. Verified 7,101 passed-equivalent /
+  0 genuine / 112 skipped of 7,213; tabs 406, smoke 155.
+  Counts 729/4/0, local only.
+
 ### Phase 23 P23-UI-COMPACT — smaller chat box, sidebar toggle, no duplicate title bar (2026-12-14)
 
 - The chat box is noticeably more compact and still grows as

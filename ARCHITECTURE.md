@@ -174,7 +174,7 @@
 │   ├── history/                # SQLite database (sangam.db)
 │   ├── uploads/                # Uploaded file storage
 │   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Unified test tree (485 `test_*.py` files: unit, integration/, e2e/, manual/ — count from `scripts/count_docs_numbers.py`)
+├── tests/                      # Unified test tree (488 `test_*.py` files: unit, integration/, e2e/, manual/ — count from `scripts/count_docs_numbers.py`)
 │   ├── conftest.py             # Shared fixtures
 │   ├── integration/            # HTTP-level API tests
 │   ├── e2e/                    # Playwright golden paths
@@ -1358,16 +1358,17 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (485 `test_*.py` files: 479 top-level,
+The test suite is a single unified tree at `tests/` (488 `test_*.py` files: 482 top-level,
 4 in `integration/`, plus `manual/` and a fixture project, both excluded
 from collection by `norecursedirs`).
-Latest milestone (Phase 22 close,
-2026-12-14): **7,027 passed-equivalent / 0 genuine
-failures / 112 skipped** of 7,139 collected, reconciled in 24 sections
-+ integration 42/42 (no single green full run claimed); smoke 155 PASS,
-tabs 406 PASS, browser release passed. The Phase 21 milestone
-(6,944 passed-equivalent of 7,056) is the prior record; the
-Phase 22 total above supersedes it. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+Latest milestone (Phase 23 close,
+2026-12-15): **7,101 passed-equivalent / 0 genuine
+failures / 112 skipped** of 7,213 collected (full reconciliation
+at merge head + changed-file delta; no single green full run
+claimed for final head); smoke 155 PASS,
+tabs 406 PASS, browser release passed. The Phase 22 milestone
+(7,027 passed-equivalent of 7,139) is the prior record; the
+Phase 23 total above supersedes it. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -3391,10 +3392,11 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-14 at Phase 22 close (milestone-verified: suite 7,027
-passed-equivalent / 0 genuine / 112 skipped of 7,139 collected,
-reconciled in 24 sections + integration 42/42, no single green full run
-claimed; smoke 155 PASS, tabs 406 PASS; Phase 21 close was suite
+2026-12-15 at Phase 23 close (verified: suite 7,101
+passed-equivalent / 0 genuine / 112 skipped of 7,213 collected,
+full reconciliation at merge head + delta, no single green full run
+claimed for final head; smoke 155 PASS, tabs 406 PASS; Phase 22 close was suite
+7,027 passed-equivalent of 7,139, Phase 21 close was suite
 6,944 passed-equivalent of 7,056, Phase 19 close was suite
 6,852 passed-equivalent of 6,964, Phase 18 close was suite
 6,794 passed-equivalent of 6,906, Phase 17 close was suite 6,728
@@ -3419,13 +3421,13 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P19-EVERYDAY +3: life import, quick-notes export/import), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **182 tables**, **66 Alembic revisions** (single head
-`p22auto1a2b3`), **485 test files**, **155 frontend JS
+`p22auto1a2b3`), **494 test files**, **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, first-load text wire 454,972 B gzipped at Phase 22
+46 indexed skills, first-load text wire 454,951 B gzipped at Phase 23
 close (budget <455,000 B, pinned by `tests/test_p12_perf.py` and
 `tests/test_p14_perf.py`). (Historical
 P7-19 part B

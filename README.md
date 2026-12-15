@@ -250,7 +250,15 @@ route modules, 182 tables, Alembic 66, 155 frontend JS, 485 test
 files, 65 agent tools, 46 step types, first-load 454,972 B
 gzipped; milestone-verified 7,027 passed-equivalent / 0 genuine /
 112 skipped of 7,139 collected, reconciled in sections; smoke 155
-PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
+PASS, tabs 406 PASS) and Phase 23 is complete (sheets keep
+links/notes/hidden/times/codes, accent search, secret
+scrubbing, dialog focus, compact composer + sidebar toggle +
+no duplicate title bar, Windows QA fixes, link-device QR
+opens; shape 1,327 `/api` routes, 111 route modules, 182
+tables, Alembic 66, 155 frontend JS, 494 test files, 65 agent
+tools, 46 step types, first-load 454,951 B gzipped;
+verified 7,101 passed-equivalent / 0 genuine / 112 skipped of
+7,213 collected; smoke 155 PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
