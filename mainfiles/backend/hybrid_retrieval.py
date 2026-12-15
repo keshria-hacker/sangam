@@ -73,16 +73,40 @@ _STOPWORDS = frozenset({
 # P28-EXTRACT-RAG: enclosed/letterlike/square-unit characters
 # (Ⓗ, ℎ, ㎏) are category So, so [^\W_] dropped them and a
 # circled-letter word tokenised to nothing at all.
+# P30-EXTRACT-RAG: the same for Kangxi/CJK radicals (⼀) and
+# squared Latin letters (🄰), and the continuation-mark list
+# gains the scripts it still fragmented — Sinhala (ශ්‍රී split
+# at every vowel sign and dropped them), Syriac, Thaana, NKo,
+# Samaritan, Mandaic, Philippine, Mongolian, Limbu, Buginese/
+# Tai Tham, Sundanese, Batak, Lepcha, Syloti, Saurashtra,
+# Devanagari Extended, Kayah Li, Rejang, Cham, Tai Viet and
+# Meetei Mayek marks.
 _TOKEN_RE = re.compile(
-    r"(?:[^\W_]|[\u2100-\u214f\u2460-\u24ff\u3300-\u33ff])"
-    r"(?:[^\W_]|[\u2100-\u214f\u2460-\u24ff\u3300-\u33ff]"
+    r"(?:[^\W_]|[\u2100-\u214f\u2460-\u24ff\u2e80-\u2fdf"
+    r"\u3300-\u33ff\U0001f100-\U0001f1ff])"
+    r"(?:[^\W_]|[\u2100-\u214f\u2460-\u24ff\u2e80-\u2fdf"
+    r"\u3300-\u33ff\U0001f100-\U0001f1ff]"
     r"|\u200c|\u200d|[\u0300-\u036f\u0591-\u05c7"
-    r"\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0d7f"
+    r"\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0711"
+    r"\u0730-\u074a\u07a6-\u07b0\u07eb-\u07f3\u07fd"
+    r"\u0816-\u0819\u081b-\u0823\u0825-\u0827\u0829-\u082d"
+    r"\u0859-\u085b\u0900-\u0d7f\u0d81-\u0d83\u0dca"
+    r"\u0dcf-\u0dd4\u0dd6\u0dd8-\u0ddf\u0df2-\u0df3"
     r"\u0e31-\u0e3a\u0e47-\u0e4e\u0eb1\u0eb4-\u0eb9\u0ebb-\u0ebc"
     r"\u0ec8-\u0ecd\u0f18-\u0f19\u0f35\u0f37\u0f39\u0f71-\u0f84"
     r"\u0f86-\u0f87\u102b-\u103e\u105e-\u1060\u1071-\u1074\u1082"
-    r"\u1085-\u1086\u108d\u109d\u17b4-\u17d3\u17dd\u1ab0-\u1aff"
-    r"\u1b00-\u1b7f\u1dc0-\u1dff\u20d0-\u20ff\ua980-\ua9df"
+    r"\u1085-\u1086\u108d\u109d\u135d-\u135f"
+    r"\u1712-\u1715\u1732-\u1734\u1752-\u1753\u1772-\u1773"
+    r"\u17b4-\u17d3\u17dd\u180b-\u180d\u180f\u1885-\u1886\u18a9"
+    r"\u1920-\u192b\u1930-\u193b\u1a17-\u1a1b\u1a55-\u1a5e"
+    r"\u1a60-\u1a7c\u1a7f\u1ab0-\u1aff\u1b00-\u1b7f"
+    r"\u1b80-\u1b82\u1ba1-\u1bad\u1be6-\u1bf3\u1c24-\u1c37"
+    r"\u1dc0-\u1dff\u20d0-\u20ff\ua802\ua806\ua80b"
+    r"\ua823-\ua827\ua82c\ua880-\ua881\ua8b4-\ua8c5"
+    r"\ua8e0-\ua8f1\ua8ff\ua926-\ua92d\ua947-\ua953"
+    r"\ua980-\ua9df\ua9e5\uaa29-\uaa36\uaa43\uaa4c-\uaa4d"
+    r"\uaa7b-\uaa7d\uaab0\uaab2-\uaab4\uaab7-\uaab8"
+    r"\uaabe-\uaabf\uaac1\uabe3-\uabea\uabec-\uabed"
     r"\ufe20-\ufe2f])*",
     re.UNICODE)
 
@@ -255,6 +279,12 @@ _REGEX_MARKS = (
     "\u064b-\u065f\u0670\u06d6-\u06ed"
     "\u093c\u09bc\u0a3c\u0abc\u0b3c\u0cbc"
     "\u00ad\u200b\u2060"
+    # P30-EXTRACT-RAG: bidi/format controls and variation
+    # selectors inside a word are extraction decoration, like
+    # the soft hyphen — tokenize joins across them, so the
+    # prefilter must spell across them too.
+    "\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff"
+    "\ufe00-\ufe0f"
     "\u1ab0-\u1aff\u1dc0-\u1dff\u200c\u200d"
     "\u20d0-\u20ff\ufe20-\ufe2f]*"
 )
@@ -266,15 +296,69 @@ _REGEX_MARKS = (
 # would score is never fetched. A space is NOT a separator
 # here: "hell o" is two words, not "hello".
 _REGEX_BETWEEN = (
-    f"(?:{_REGEX_MARKS}|[-._/'\u2019\u2010\u2011\u2013\u2014"
-    f"\u00b7]+{_REGEX_MARKS})"
+    f"(?:{_REGEX_MARKS}|[-._/'\u2019\u02bc\u2010\u2011\u2012"
+    f"\u2013\u2014\u2015\u00b7\u2024\u2212\u2044\uff0f\uff3f]"
+    f"+{_REGEX_MARKS})"
 )
 # Fold-equivalence classes beyond _ACCENT_VARIANTS: the Arabic and
 # Hebrew spellings _fold_token maps together.
 _REGEX_EQUIV = {
-    "ا": "اأإآٱ", "ه": "هةہ", "ي": "يىئی", "و": "وؤ", "ك": "كک",
+    "ا": "اأإآٱ", "ه": "هةہھ", "ي": "يىئیےۓ", "و": "وؤ", "ك": "كک",
     "כ": "כך", "מ": "מם", "נ": "נן", "פ": "פף", "צ": "צץ",
 }
+# P30-EXTRACT-RAG: variant-letter families _fold_token maps
+# together, spelled here so the prefilter can fetch them —
+# Ethiopic homophone series (ሠ/ሰ, ሐ/ኀ/ሀ, ዐ/አ, ጸ/ፀ), the three
+# Georgian scripts (Mkhedruli/Asomtavruli/Nuskhuri/Mtavruli),
+# and multi-character spellings of a folded run: Malayalam
+# chillu letters (ൻ for ന്) and Indic anusvara spellings
+# (हिंदी for हिन्दी, candrabindu हँसी for हंसी).
+_ETHIOPIC_FOLD: dict[str, str] = {}
+for _variant, _base in ((0x1220, 0x1230), (0x1210, 0x1200),
+                        (0x1280, 0x1200), (0x12D0, 0x12A0),
+                        (0x1338, 0x1340)):
+    for _offset in range(8):
+        _ETHIOPIC_FOLD[chr(_variant + _offset)] = \
+            chr(_base + _offset)
+        _REGEX_EQUIV[chr(_base + _offset)] = \
+            _REGEX_EQUIV.get(chr(_base + _offset),
+                             chr(_base + _offset)) \
+            + chr(_variant + _offset)
+_GEORGIAN_FOLD: dict[str, str] = {}
+for _code in range(0x10D0, 0x1100):
+    _forms = ""
+    if _code <= 0x10F5:
+        _forms += chr(_code - 0x30)      # Asomtavruli
+    if _code <= 0x10FA:
+        _forms += chr(_code + 0x1C30)    # Nuskhuri
+    _forms += chr(_code + 0xBC0)         # Mtavruli
+    _REGEX_EQUIV[chr(_code)] = chr(_code) + _forms
+    for _form in _forms:
+        _GEORGIAN_FOLD[_form] = chr(_code)
+_CHILLU = {"ൺ": "ണ്", "ൻ": "ന്", "ർ": "ര്",
+           "ൽ": "ല്", "ൾ": "ള്", "ൿ": "ക്"}
+_SPELLING_ALTERNATIVES: dict[str, list[str]] = {
+    folded: [chillu] for chillu, folded in _CHILLU.items()}
+_INDIC_BASES = (0x0900, 0x0980, 0x0A00, 0x0A80, 0x0B00,
+                0x0C00, 0x0C80, 0x0D00)
+# Nasal of each varga, by the consonant that follows it.
+_VARGA_NASAL = {}
+for _nasal, _members in ((0x19, (0x15, 0x16, 0x17, 0x18)),
+                         (0x1E, (0x1A, 0x1B, 0x1C, 0x1D)),
+                         (0x23, (0x1F, 0x20, 0x21, 0x22)),
+                         (0x28, (0x24, 0x25, 0x26, 0x27)),
+                         (0x2E, (0x2A, 0x2B, 0x2C, 0x2D))):
+    for _member in _members:
+        _VARGA_NASAL[_member] = _nasal
+for _base in _INDIC_BASES:
+    _anusvara = chr(_base + 0x02)
+    _SPELLING_ALTERNATIVES.setdefault(_anusvara, []).append(
+        chr(_base + 0x01))  # candrabindu spelling
+    for _member, _nasal in _VARGA_NASAL.items():
+        _SPELLING_ALTERNATIVES.setdefault(
+            _anusvara + chr(_base + _member), []).append(
+            chr(_base + _nasal) + chr(_base + 0x4D)
+            + chr(_base + _member))
 # Arabic presentation forms (ﻛﺘﺎﺏ in old PDFs) fold to their base
 # letters, so the regex class for a letter includes its
 # presentation spellings.
@@ -291,7 +375,12 @@ for _lo, _hi in ((0xFB50, 0xFDFF), (0xFE70, 0xFEFF)):
 # folded letter run (ﬃ for "ffi", ﷲ for "الله", ß for "ss").
 _COMPAT_FORMS: dict[str, str] = {}
 _LIGATURE_FORMS: dict[str, str] = {
-    "ss": "ßẞ", "ae": "æÆ", "oe": "œŒ", "th": "þÞ",
+    "ss": "ßẞ", "ae": "æÆäÄ", "oe": "œŒöÖøØ", "th": "þÞ",
+    # P30-EXTRACT-RAG: Germanic digraph spellings (Mueller for
+    # Müller, Soeren for Søren, Schaefer for Schäfer) — tokenize
+    # emits the digraph variant, the prefilter spells the
+    # umlaut form.
+    "ue": "üÜ", "aa": "åÅ",
 }
 _EQUIV_REVERSE = {form: base for base, forms in _REGEX_EQUIV.items()
                   for form in forms}
@@ -299,9 +388,11 @@ for _lo, _hi in ((0x00C0, 0x024F), (0x02B0, 0x02FF),
                  (0x0370, 0x04FF), (0x1E00, 0x1EFF),
                  (0x2070, 0x209F),
                  (0x2100, 0x214F), (0x2460, 0x24FF),
+                 (0x2E80, 0x2FDF),
                  (0x3300, 0x33FF), (0xFB00, 0xFB4F),
                  (0xFB50, 0xFDFF), (0xFE70, 0xFEFF),
-                 (0xFF01, 0xFF5E), (0x1D400, 0x1D7FF)):
+                 (0xFF01, 0xFF5E), (0x1D400, 0x1D7FF),
+                 (0x1F100, 0x1F1FF)):
     for _code in range(_lo, _hi + 1):
         _char = chr(_code)
         _base = unicodedata.normalize("NFKC", _char)
@@ -349,6 +440,21 @@ for _lo, _hi in ((0x00C0, 0x024F), (0x02B0, 0x02FF),
                     _LIGATURE_FORMS.get(_key, "") + _char
 
 
+# P30-EXTRACT-RAG: degree units fold to the plain letter
+# (30℃ -> 30c) and fraction characters expand to their digits
+# (½ -> 1/2); spell both document forms in the prefilter.
+_COMPAT_FORMS["c"] = _COMPAT_FORMS.get("c", "") + "℃"
+_COMPAT_FORMS["f"] = _COMPAT_FORMS.get("f", "") + "℉"
+_FRACTIONS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3",
+              "⅔": "2/3", "⅛": "1/8", "⅜": "3/8", "⅝": "5/8",
+              "⅞": "7/8", "⅕": "1/5", "⅖": "2/5", "⅗": "3/5",
+              "⅘": "4/5", "⅙": "1/6", "⅚": "5/6", "⅐": "1/7",
+              "⅑": "1/9", "⅒": "1/10", "↉": "0/3"}
+for _fraction, _digits in _FRACTIONS.items():
+    _COMPAT_FORMS[_digits[0]] = \
+        _COMPAT_FORMS.get(_digits[0], "") + _fraction
+
+
 def _char_class_pattern(ch: str) -> str:
     equiv = _REGEX_EQUIV.get(ch) or _ACCENT_VARIANTS.get(ch, "")
     forms = {ch, *equiv, *_COMPAT_FORMS.get(ch, "")}
@@ -373,14 +479,17 @@ def _spelling_regex(term: str) -> str | None:
     if not 2 <= len(term) <= 40:
         return None
     if not all(ord(ch) < 0x250 or 0x370 <= ord(ch) <= 0x52F
-               or 0x590 <= ord(ch) <= 0xD7F
+               or 0x590 <= ord(ch) <= 0xDFF
+               or 0x10A0 <= ord(ch) <= 0x10FF
+               or 0x1200 <= ord(ch) <= 0x137F
                or 0x1E00 <= ord(ch) <= 0x1FFF for ch in term):
         return None
     # Ligature alternatives branch the pattern; real words carry
     # at most a couple. Past that, keep the mark/class spelling.
     multi_at = [pos for pos in range(len(term))
-                for size in range(2, min(9, len(term) - pos + 1))
-                if term[pos:pos + size] in _LIGATURE_FORMS]
+                for size in range(1, min(9, len(term) - pos + 1))
+                if term[pos:pos + size] in _LIGATURE_FORMS
+                or term[pos:pos + size] in _SPELLING_ALTERNATIVES]
     use_multi = len(multi_at) <= 4
     memo: dict[int, str] = {}
 
@@ -391,7 +500,7 @@ def _spelling_regex(term: str) -> str | None:
             return memo[pos]
         alternatives = []
         if use_multi:
-            for size in range(2, min(9, len(term) - pos + 1)):
+            for size in range(1, min(9, len(term) - pos + 1)):
                 ligatures = _LIGATURE_FORMS.get(term[pos:pos + size])
                 if ligatures:
                     rest = build(pos + size)
@@ -399,6 +508,14 @@ def _spelling_regex(term: str) -> str | None:
                     alternatives.append(
                         "[" + "".join(re.escape(c) for c in ligatures)
                         + "]" + marks + rest)
+                # P30-EXTRACT-RAG: multi-character spellings of
+                # a folded run (chillu, anusvara conjuncts).
+                for spelling in _SPELLING_ALTERNATIVES.get(
+                        term[pos:pos + size], []):
+                    rest = build(pos + size)
+                    marks = _REGEX_BETWEEN if rest else ""
+                    alternatives.append(
+                        re.escape(spelling) + marks + rest)
         rest = build(pos + 1)
         marks = _REGEX_BETWEEN if rest else ""
         alternatives.append(
@@ -434,6 +551,18 @@ def _kana_variants(term: str) -> list[str]:
            for ch in katakana):
         variants.append("".join(
             _HALFWIDTH_KANA.get(ch, ch) for ch in katakana))
+    # P30-EXTRACT-RAG: _fold_token folds homophone kana
+    # (づ->ず, ぢ->じ, を->お) and small kana to large
+    # (ゃ->や); spell the unfolded document forms too.
+    homophone = term.translate(str.maketrans(
+        {"ず": "づ", "じ": "ぢ", "お": "を"}))
+    if homophone != term:
+        variants.append(homophone)
+    small = term.translate(str.maketrans(
+        {"あ": "ぁ", "い": "ぃ", "う": "ぅ", "え": "ぇ", "お": "ぉ",
+         "つ": "っ", "や": "ゃ", "ゆ": "ゅ", "よ": "ょ", "わ": "ゎ"}))
+    if small != term:
+        variants.append(small)
     return variants
 
 
@@ -529,9 +658,16 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
             elif term.endswith(("s", "d", "m")) and len(term) > 2:
                 cut = len(term) - 1
             if cut:
-                for mark in ("'", "\u2019"):
+                for mark in ("'", "\u2019", "\u02bc"):
                     add(term[:cut] + mark + term[cut:])
                     add((term[:cut] + mark + term[cut:]).capitalize())
+        # P30-EXTRACT-RAG: tech spellings tokenize folds
+        # (C++ -> cpp, .NET -> dotnet); spell the document form.
+        for variant in {"cpp": ("C++", "c++"),
+                        "csharp": ("C#", "c#"),
+                        "fsharp": ("F#", "f#"),
+                        "dotnet": (".NET", ".net")}.get(term, ()):
+            add(variant)
         if term.isdigit() and len(term) >= 4 and not term.startswith("0"):
             add(f"{int(term):,}")
             head, tail = term[:-3], term[-3:]
@@ -542,6 +678,11 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
             if head:
                 groups.insert(0, head)
             add(",".join([*groups, tail]))
+            # P30-EXTRACT-RAG: NBSP-grouped numbers (1 000 with
+            # a narrow/no-break space) fold to the digits too.
+            western = f"{int(term):,}"
+            for space in ("\u00a0", "\u202f", "\u2009"):
+                add(western.replace(",", space))
         if term.isdigit():
             for zero in ("\u0966", "\u0660"):  # Devanagari, Arabic-Indic
                 add("".join(chr(ord(zero) + int(ch)) for ch in term))
@@ -588,6 +729,9 @@ _FOLD_TRANSLATE = str.maketrans({
     # decoration inside a word, never a letter.
     "ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ",
     "ک": "ك", "ی": "ي", "ہ": "ه", "\u00ad": "",
+    # P30-EXTRACT-RAG: Urdu do-chashmi he and bari ye are the
+    # same letters as ہ/ی typed on another keyboard.
+    "ھ": "ه", "ے": "ي", "ۓ": "ي",
 })
 
 # P26-EXTRACT-RAG: marks that are vocalisation/decoration in their
@@ -606,6 +750,28 @@ _FOLD_DROP_RANGES = (
 # Indic nukta signs (क़/क): the dot distinguishes loanword sounds
 # many typists omit, so search folds it like an accent.
 _NUKTA = frozenset("\u093c\u09bc\u0a3c\u0abc\u0b3c\u0cbc")
+
+
+# P30-EXTRACT-RAG: Indic anusvara spellings — हिंदी and हिन्दी,
+# संगम and सङ्गम are one word spelled two ways, and candrabindu
+# (हँसी) is typed as anusvara (हंसी) on most keyboards. The
+# nasal+virama conjunct canonicalises to anusvara in the fold;
+# the prefilter spells the conjunct back (see
+# _SPELLING_ALTERNATIVES).
+_ANUSVARA_RES = tuple(
+    (re.compile(
+        "[" + "".join(chr(base + nasal)
+                      for nasal in (0x19, 0x1E, 0x23, 0x28, 0x2E))
+        + "]" + chr(base + 0x4D)
+        + "(?=[" + chr(base + 0x15) + "-" + chr(base + 0x39) + "])"),
+     chr(base + 0x02), chr(base + 0x01))
+    for base in _INDIC_BASES)
+_KANA_FOLD = str.maketrans({
+    "ぁ": "あ", "ぃ": "い", "ぅ": "う", "ぇ": "え", "ぉ": "お",
+    "っ": "つ", "ゃ": "や", "ゅ": "ゆ", "ょ": "よ", "ゎ": "わ",
+    "づ": "ず", "ぢ": "じ", "を": "お", "ゐ": "い", "ゑ": "え",
+    "ゕ": "か", "ゖ": "け",
+})
 
 
 @lru_cache(maxsize=8192)
@@ -627,12 +793,23 @@ def _fold_token(token: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per
     # failing the range check and staying unfolded. NFC also
     # recomposes decomposed Hangul jamo.
     folded = unicodedata.normalize("NFC", token.casefold())
+    # P30-EXTRACT-RAG: a micro unit (µg, µl) is typed "ug" on
+    # an ASCII keyboard; only the unit shape folds, Greek words
+    # containing μ are untouched.
+    if len(folded) >= 2 and folded[0] in ("µ", "μ") \
+            and folded[1:].isascii() and folded[1:].isalpha() \
+            and len(folded) <= 4:
+        return "u" + folded[1:]
     if all(ord(ch) < 0x250 for ch in folded):
         folded = "".join(
             ch for ch in unicodedata.normalize("NFKD", folded)
             if not unicodedata.combining(ch))
         return folded.translate(_FOLD_TRANSLATE)
-    indic = any(0x900 <= ord(ch) <= 0xD7F for ch in folded)
+    indic = any(0x900 <= ord(ch) <= 0xDFF for ch in folded)
+    if indic:
+        for pattern, anusvara, candrabindu in _ANUSVARA_RES:
+            folded = pattern.sub(anusvara, folded).replace(
+                candrabindu, anusvara)
     # P27-EXTRACT-RAG: joiner spellings fold in Arabic-script words
     # too (Persian می‌خواهم typed with or without ZWNJ is one word).
     joiner_folds = indic or any(
@@ -647,8 +824,34 @@ def _fold_token(token: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per
             if not joiner_folds:
                 out.append(ch)
             continue
-        if ch in ("\u00ad", "\u200b", "\u2060", "\ufeff"):
+        if ch in ("\u00ad", "\u200b", "\u2060", "\ufeff",
+                  "\u061c", "\u200e", "\u200f") \
+                or 0x202A <= code <= 0x202E \
+                or 0x2066 <= code <= 0x2069 \
+                or 0xFE00 <= code <= 0xFE0F:
             continue  # extraction decoration, never a letter
+        if ch in _CHILLU:
+            # P30-EXTRACT-RAG: Malayalam chillu letters are the
+            # consonant+virama spelling in one codepoint.
+            out.append(_CHILLU[ch])
+            continue
+        if ch in _ETHIOPIC_FOLD:
+            out.append(_ETHIOPIC_FOLD[ch])
+            continue
+        if ch in _GEORGIAN_FOLD:
+            out.append(_GEORGIAN_FOLD[ch])
+            continue
+        if ch in ("℃", "℉"):
+            out.append("c" if ch == "℃" else "f")
+            continue
+        if ch in ("々", "ゝ", "ゞ", "ヽ", "ヾ") and out:
+            # Iteration marks repeat the previous character
+            # (人々 is 人人 spelled short).
+            out.append(out[-1][-1])
+            continue
+        if ch == "〻" and out:
+            out.append("".join(out)[-2:])
+            continue
         if 0xFB50 <= code <= 0xFDFF or 0xFE70 <= code <= 0xFEFF:
             # P27-EXTRACT-RAG: Arabic presentation forms (ﻛﺘﺎﺏ, ﷲ
             # in old PDFs) are the base letters in disguise.
@@ -659,9 +862,11 @@ def _fold_token(token: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per
                 or 0x2070 <= code <= 0x209F \
                 or 0x2100 <= code <= 0x214F \
                 or 0x2460 <= code <= 0x24FF \
+                or 0x2E80 <= code <= 0x2FDF \
                 or 0x3300 <= code <= 0x33FF \
                 or 0xFB00 <= code <= 0xFB4F \
-                or 0x1D400 <= code <= 0x1D7FF:
+                or 0x1D400 <= code <= 0x1D7FF \
+                or 0x1F100 <= code <= 0x1F1FF:
             # P28-EXTRACT-RAG: compatibility letters/digits are the
             # base letters in disguise — mathematical alphanumerics
             # (𝐡), circled/parenthesised letters and digits past
@@ -688,10 +893,13 @@ def _fold_token(token: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per
             continue
         if any(lo <= code <= hi for lo, hi in _FOLD_DROP_RANGES):
             continue
-        if 0x30A1 <= code <= 0x30F6:
+        if 0x3041 <= code <= 0x30F6:
             # P29-EXTRACT-RAG: katakana folds to hiragana — two
             # spellings of one Japanese word, like final sigma.
-            out.append(chr(code - 0x60))
+            # P30-EXTRACT-RAG: homophone kana (づ/ず, ぢ/じ,
+            # を/お) and small kana (ゃ/や) fold too.
+            hira = chr(code - 0x60) if code >= 0x30A1 else ch
+            out.append(hira.translate(_KANA_FOLD))
             continue
         if 0xFF01 <= code <= 0xFF5E:  # fullwidth ASCII
             ch = chr(code - 0xFEE0)  # noqa: PLW2901 — folded form
@@ -843,11 +1051,25 @@ def _expand_token(token: str) -> list[str]:
 # ("100, 200") is untouched, and a year pair ("2026,2027") cannot
 # match: the first group is at most three digits at a word edge.
 _GROUPED_NUMBER_RE = re.compile(r"(?<!\w)(\d{1,3}(?:,\d{2,3})+)(?!\w)")
+# P30-EXTRACT-RAG: NBSP/narrow-NBSP/thin-space grouping is the
+# European spelling of the same number ("1 000" with a no-break
+# space); a plain-space list ("100 200") stays a list.
+_SPACE_GROUPED_RE = re.compile(
+    r"(?<!\w)(\d{1,3}(?:[\u00a0\u202f\u2009]\d{3})+)(?!\w)")
 # Contraction apostrophes join ("don't" -> "dont", so the typed
 # "dont" finds it); elision apostrophes do not ("l'homme" keeps
 # "homme" searchable, as before).
 _CONTRACTION_RE = re.compile(
-    r"(?<=\w)['\u2019](?=(?:t|ll|re|ve|d|s|m)\b)", re.IGNORECASE)
+    r"(?<=\w)['\u2019\u02bc](?=(?:t|ll|re|ve|d|s|m)\b)",
+    re.IGNORECASE)
+# P30-EXTRACT-RAG: tech names whose punctuation is the name —
+# a searcher types cpp/csharp/dotnet for C++/C#/.NET.
+_TECH_SPELLINGS = (
+    (re.compile(r"\bc\+\+", re.IGNORECASE), "cpp"),
+    (re.compile(r"\bc#", re.IGNORECASE), "csharp"),
+    (re.compile(r"\bf#", re.IGNORECASE), "fsharp"),
+    (re.compile(r"(?<![\w.])\.net\b", re.IGNORECASE), "dotnet"),
+)
 
 
 # P27-EXTRACT-RAG: a soft hyphen / zero-width space / word joiner
@@ -855,8 +1077,14 @@ _CONTRACTION_RE = re.compile(
 # ("hel\u00adlo"); left in, it split the word and BM25 scored the
 # plain query 0. In spaceless scripts ZWSP is a real word
 # separator, so the join only fires between spaced-script letters.
+# P30-EXTRACT-RAG: bidi/format controls and variation selectors
+# are the same decoration (RTL extraction inserts them mid-word).
 _INVISIBLE_JOIN_RE = re.compile(
-    r"([^\W_])[\u00ad\u200b\u2060]+([^\W_])", re.UNICODE)
+    r"([^\W_])[\u00ad\u200b\u2060\u061c\u200e\u200f"
+    r"\u202a-\u202e\u2066-\u2069\ufeff\ufe00-\ufe0f]+([^\W_])",
+    re.UNICODE)
+_INVISIBLE_MARKS = ("\u00ad", "\u200b", "\u2060", "\u061c",
+                    "\u200e", "\u200f", "\ufeff")
 
 
 def _join_invisible(text: str) -> str:
@@ -875,13 +1103,27 @@ def _join_invisible(text: str) -> str:
 
 def _prepare(text: str) -> str:
     prepared = text or ""
-    if any(mark in prepared for mark in ("\u00ad", "\u200b", "\u2060")):
+    if any(mark in prepared for mark in _INVISIBLE_MARKS) or any(
+            "\u202a" <= ch <= "\u202e" or "\u2066" <= ch <= "\u2069"
+            or "\ufe00" <= ch <= "\ufe0f" for ch in prepared):
         prepared = _join_invisible(prepared)
     if "," in prepared:
         prepared = _GROUPED_NUMBER_RE.sub(
             lambda m: m.group(1).replace(",", ""), prepared)
-    if "'" in prepared or "\u2019" in prepared:
+    if any(space in prepared
+           for space in ("\u00a0", "\u202f", "\u2009")):
+        prepared = _SPACE_GROUPED_RE.sub(
+            lambda m: re.sub(r"[\u00a0\u202f\u2009]", "",
+                             m.group(1)), prepared)
+    if "'" in prepared or "\u2019" in prepared \
+            or "\u02bc" in prepared:
         prepared = _CONTRACTION_RE.sub("", prepared)
+    if any(fraction in prepared for fraction in _FRACTIONS):
+        prepared = prepared.translate(
+            {ord(k): v for k, v in _FRACTIONS.items()})
+    if "+" in prepared or "#" in prepared or "." in prepared:
+        for pattern, replacement in _TECH_SPELLINGS:
+            prepared = pattern.sub(replacement, prepared)
     return prepared
 
 
@@ -945,7 +1187,8 @@ def _camel_parts(raw: str) -> list[str]:
 # the joined compound, mirroring camelCase whole+parts.
 # Pure-number joins (2026-12-15, 3.14) are dates/decimals,
 # not compounds, and a space never joins ("hell o" != hello).
-_COMPOUND_SEP = "[-._/'\u2019\u2010\u2011\u2013\u2014\u00b7]"
+_COMPOUND_SEP = ("[-._/'\u2019\u02bc\u2010\u2011\u2012\u2013"
+                 "\u2014\u2015\u00b7\u2024\u2212\u2044\uff0f\uff3f]")
 _COMPOUND_RE = re.compile(
     _TOKEN_RE.pattern + f"(?:{_COMPOUND_SEP}" + _TOKEN_RE.pattern + ")+",
     re.UNICODE)
@@ -954,7 +1197,9 @@ _COMPOUND_RE = re.compile(
 def _compounds(text: str) -> list[tuple[str, list[str]]]:
     """(joined, folded non-stopword parts) per compound in *text*."""
     if not text or not any(sep in text for sep in "-._/'\u2019"
-                           "\u2010\u2011\u2013\u2014\u00b7"):
+                           "\u02bc\u2010\u2011\u2012\u2013\u2014"
+                           "\u2015\u00b7\u2024\u2212\u2044"
+                           "\uff0f\uff3f"):
         return []
     out: list[tuple[str, list[str]]] = []
     for match in _COMPOUND_RE.finditer(_prepare(text)):
@@ -973,6 +1218,34 @@ def _compounds(text: str) -> list[tuple[str, list[str]]]:
     return out
 
 
+# P30-EXTRACT-RAG: Germanic digraph spellings — Müller is
+# written Mueller, Søren Soeren, Schäfer Schaefer when the
+# umlaut is unavailable. tokenize emits the digraph variant
+# beside the folded form (mirroring camelCase whole+parts),
+# and a "ue" between consonants also emits its collapsed form
+# so the plain-ASCII query (muller) meets the digraph document
+# (Mueller). "oe"/"ae" do not collapse — poet/Michael are not
+# pöt/Michäl.
+_DIGRAPH = {"ä": "ae", "ö": "oe", "ü": "ue", "å": "aa",
+            "ø": "oe", "æ": "ae", "œ": "oe"}
+_UE_COLLAPSE_RE = re.compile(
+    r"(?<=[bcdfghjklmnpqrstvwxz])ue(?=[bcdfghjklmnpqrstvwxz])")
+
+
+def _variant_group(raw: str, term: str) -> set[str]:
+    """Alternative spellings of one term, for tokenize/coverage."""
+    group = {term}
+    lowered = raw.casefold()
+    if any(ch in _DIGRAPH for ch in lowered):
+        variant = "".join(
+            _DIGRAPH.get(ch) or _fold_token(ch) for ch in lowered)
+        if len(variant) >= 3:
+            group.add(variant)
+    if _UE_COLLAPSE_RE.search(term):
+        group.add(_UE_COLLAPSE_RE.sub("u", term))
+    return group
+
+
 def tokenize(text: str) -> list[str]:
     """Case-folded Unicode word tokens, stopwords removed.
 
@@ -985,6 +1258,9 @@ def tokenize(text: str) -> list[str]:
     tokens: list[str] = []
     for raw, term in _raw_terms(text):
         tokens.extend(_expand_token(term))
+        for variant in _variant_group(raw, term):
+            if variant != term:
+                tokens.append(variant)
         if raw != term:  # only cased/accented tokens can be camelCase
             for part in _camel_parts(raw):
                 if part != term:
@@ -1126,7 +1402,17 @@ def query_term_coverage(query: str, text: str) -> float:
     if len(effective) > 1 and "".join(
             t for t in query_tokens if t in effective) in present:
         covered.update(effective)
-    return len(covered & effective) / len(effective)
+    score = len(covered & effective) / len(effective)
+    # P30-EXTRACT-RAG: digraph variants are one piece of
+    # evidence, not two terms — "mueller report" against a
+    # "Müller report" chunk is fully covered.
+    groups = [_variant_group(raw, term)
+              for raw, term in _raw_terms(query)]
+    if groups and any(len(group) > 1 for group in groups):
+        group_score = sum(
+            1 for group in groups if group & present) / len(groups)
+        score = max(score, group_score)
+    return score
 
 
 # OPT-4 (D-OPT4-5): "strong" requires the top evidence to cover a
@@ -1256,9 +1542,15 @@ def rerank(
         return []
     texts = [c.get("text", "") for c in candidates]
     kw = bm25_scores(query, texts, tokenized=tokenized)
+    # P30-EXTRACT-RAG: a distance is a finite non-negative
+    # number; a corrupt -1 crashed the rerank outright and a
+    # NaN silently poisoned every score it touched.
     vec_sim = [
         (1.0 / (1.0 + c["vector_score"]))
-        if isinstance(c.get("vector_score"), (int, float)) else None
+        if isinstance(c.get("vector_score"), (int, float))
+        and not isinstance(c.get("vector_score"), bool)
+        and math.isfinite(c["vector_score"])
+        and c["vector_score"] >= 0 else None
         for c in candidates
     ]
     kw_max = max(kw) if kw else 0.0
@@ -1349,7 +1641,9 @@ def best_quote(query: str, text: str) -> str:
 def make_citation(candidate: dict[str, Any],
                   query: str = "") -> dict[str, Any]:
     """Provenance for one retrieved chunk: what to cite, where it came from."""
-    text = candidate.get("text", "") or ""
+    text = candidate.get("text", "")
+    if not isinstance(text, str):
+        text = ""
     # P28-EXTRACT-RAG: offsets are provenance only when they form a
     # real span; None / reversed / negative spans from a stale
     # metadata row claimed a position that does not exist.
@@ -1367,19 +1661,27 @@ def make_citation(candidate: dict[str, Any],
             and char_end - char_start <= len(text)):
         char_start, char_end = -1, -1
     chunk_index = candidate.get("chunk_index")
-    if isinstance(chunk_index, bool) or (
-            isinstance(chunk_index, int) and chunk_index < 0):
+    # P30-EXTRACT-RAG: only a real non-negative integer index
+    # is provenance; a float/string/dict from a stale row
+    # claimed a position that cannot be addressed.
+    if not isinstance(chunk_index, int) \
+            or isinstance(chunk_index, bool) or chunk_index < 0:
         chunk_index = None
+
+    def _text_field(key: str, default: str = "") -> str:
+        value = candidate.get(key)
+        return value if isinstance(value, str) else default
+
     return {
-        "file_id": candidate.get("file_id", ""),
-        "filename": candidate.get("filename", ""),
+        "file_id": _text_field("file_id"),
+        "filename": _text_field("filename"),
         "chunk_index": chunk_index,
         "excerpt": text[:200],
         "quote": best_quote(query, text),
-        "section_title": candidate.get("section_title") or "",
+        "section_title": _text_field("section_title"),
         "char_start": char_start,
         "char_end": char_end,
-        "source": candidate.get("source", "vector"),
+        "source": _text_field("source", "vector"),
     }
 
 

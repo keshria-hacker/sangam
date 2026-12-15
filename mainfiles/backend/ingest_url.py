@@ -388,11 +388,20 @@ _CP1252_LABELS = frozenset({
 _CHARSET_ALIASES = {
     "windows-31j": "cp932", "shift-jis": "cp932", "sjis": "cp932",
     "ms932": "cp932", "x-sjis": "cp932",
-    "gb2312": "gbk", "gb_2312": "gbk", "gb_2312-80": "gbk",
-    "iso-ir-58": "gbk", "chinese": "gbk", "csiso58gb231280": "gbk",
+    # P30-EXTRACT-RAG: the WHATWG decoders for these labels are
+    # the superset codecs — GB18030 for gbk/gb2312, windows-949
+    # for euc-kr, Big5-HKSCS for big5. The strict codecs turned
+    # superset-only characters into replacement soup.
+    "gb2312": "gb18030", "gb_2312": "gb18030",
+    "gb_2312-80": "gb18030", "gbk": "gb18030",
+    "iso-ir-58": "gb18030", "chinese": "gb18030",
+    "csiso58gb231280": "gb18030",
     "x-mac-cyrillic": "mac_cyrillic", "x-mac-ukrainian": "mac_cyrillic",
-    "ks_c_5601-1987": "euc_kr", "ksc5601": "euc_kr",
-    "ksc_5601": "euc_kr", "windows-949": "euc_kr",
+    "ks_c_5601-1987": "cp949", "ksc5601": "cp949",
+    "ksc_5601": "cp949", "windows-949": "cp949",
+    "euc-kr": "cp949", "cseuckr": "cp949",
+    "big5": "big5hkscs", "big5-hkscs": "big5hkscs",
+    "cn-big5": "big5hkscs", "csbig5": "big5hkscs",
     "iso-8859-8-i": "iso8859_8", "iso-8859-8-e": "iso8859_8",
     "utf-7": "", "csiso2022kr": "iso2022_kr",
 }
@@ -502,11 +511,18 @@ _COMMON_SCRIPT = {
     "hebrew": frozenset("הויתלמנאבשרדקעפצחטסגכזםןףץך"),
     "arabic": frozenset("المنهيورتبعدسفقكجحخضغطظزذثشصؤئءآأإةى"),
     "thai": frozenset("ารนเอยงกมวดตสบปทหลคชพฟะิีึืุู่้๊๋็ัแโใไฤำๆฯ"),
-    "latin": frozenset("éàèùçäöüßáíóúñâêîôûëïÿæœøå"),
+    # P30-EXTRACT-RAG: central/east-European and Turkish
+    # letters are common Latin too — without them a Czech
+    # cp1250 body scored as Cyrillic soup and was "recovered"
+    # into the wrong script.
+    "latin": frozenset(
+        "éàèùçäöüßáíóúñâêîôûëïÿæœøå"
+        "šžčřěňďťľĺŕőűşğışiāēīōūăâîșțąćęłńśźżőű"),
 }
 _LEGACY_CANDIDATES = (
-    "cp932", "gb18030", "big5", "euc_kr", "euc_jp",
+    "cp932", "gb18030", "big5hkscs", "cp949", "euc_jp",
     "cp1251", "cp1256", "cp1255", "cp1253", "cp874",
+    "koi8_r", "cp1250", "cp1254", "cp1257", "mac_roman",
 )
 
 
@@ -589,23 +605,38 @@ def _decode_score(  # noqa: PLR0911, PLR0912 — one branch per script family
     return score, nonascii
 
 
-def _legacy_recovery(body: bytes) -> str | None:
+def _legacy_recovery(body: bytes,
+                     baseline_codec: str = "cp1252",
+                     margin: float = 0.15) -> str | None:
     """The legacy reading of a body that is not valid UTF-8, or
-    None when windows-1252 remains the honest fallback."""
+    None when the baseline reading remains the honest fallback.
+
+    P30-EXTRACT-RAG: the baseline can be a declared legacy
+    charset, not only windows-1252 — legacy bytes under a
+    different legacy declaration (EUC-JP declared Shift_JIS,
+    Big5 declared GBK, cp1251 declared windows-1252) were
+    indexed as soup. The declared reading is only displaced by
+    a clear winner (a wider margin than the undeclared case),
+    and the minority-accent guard still protects genuine
+    western text."""
     sample = body[:16_384]
-    baseline = sample.decode("cp1252", errors="replace")
+    baseline = sample.decode(baseline_codec, errors="replace")
     base_score, base_nonascii = _decode_score(baseline)
     letters = sum(1 for ch in baseline if ch.isalpha())
     nonascii_letters = sum(
         1 for ch in baseline if ord(ch) > 127 and ch.isalpha())
+    broken = baseline.count("\ufffd") >= 5
     if base_nonascii < 10 or not letters \
-            or nonascii_letters / letters < 0.35:
+            or (nonascii_letters / letters < 0.35
+                and not broken):
         # Too little evidence, or accented letters are a
         # minority — genuine western cp1252, never second-guessed.
         return None
     base_per = base_score / base_nonascii
     best: tuple[float, str] | None = None
     for codec in _LEGACY_CANDIDATES:
+        if codec == baseline_codec:
+            continue
         text = None
         for trim in range(4):
             try:
@@ -619,7 +650,7 @@ def _legacy_recovery(body: bytes) -> str | None:
         if nonascii < 10:
             continue
         per = score / nonascii
-        if per >= 1.4 and per > base_per + 0.15 and (
+        if per >= 1.4 and per > base_per + margin and (
                 best is None or per > best[0]):
             best = (per, codec)
     if best is None:
@@ -627,8 +658,37 @@ def _legacy_recovery(body: bytes) -> str | None:
     return body.decode(best[1], errors="replace")
 
 
+def _iso2022_recovery(body: bytes) -> str | None:
+    """Decode an undeclared ISO-2022 body by its escape
+    designators (P30-EXTRACT-RAG).
 
-def decode_body(  # noqa: PLR0911, PLR0912 — one branch per decoding rule
+    ESC $ B / ESC ( J is unambiguously Japanese, ESC $ ) C
+    Korean, ESC $ ) A/G Chinese — no other encoding emits
+    these sequences in text. Without this the body came in as
+    escape-sequence soup and search found none of its words."""
+    sample = body[:65_536]
+    if b"\x1b" not in sample:
+        return None
+    codec = ""
+    if b"\x1b$B" in sample or b"\x1b$(B" in sample \
+            or b"\x1b$(D" in sample or b"\x1b(J" in sample \
+            or b"\x1b(I" in sample:
+        codec = "iso2022_jp"
+    elif b"\x1b$)C" in sample:
+        codec = "iso2022_kr"
+    elif b"\x1b$)A" in sample or b"\x1b$)G" in sample \
+            or b"\x1b$(A" in sample or b"\x1b$(G" in sample:
+        codec = "iso2022_cn"
+    if not codec:
+        return None
+    text = body.decode(codec, errors="replace")
+    if "\x1b" in text or not any(ord(ch) > 127 for ch in text):
+        return None
+    return text
+
+
+
+def decode_body(  # noqa: PLR0911, PLR0912, PLR0915 — one branch per decoding rule
         body: bytes, declared_charset: str = "") -> str:
     """Decode a text body with its own charset when known.
 
@@ -731,19 +791,46 @@ def decode_body(  # noqa: PLR0911, PLR0912 — one branch per decoding rule
             declared_text = body.decode(charset, errors="replace")
             # UTF-8 lead+continuation bytes seen through a
             # single-byte lens (cafÃ©, à¤¹, Ð°), generalised
-            # from the P28 Ã/Â-only markers.
-            if re.search(r"[Â-ô][\u0080-\u00bf]|â€",
+            # from the P28 Ã/Â-only markers. P30-EXTRACT-RAG:
+            # the cp1251 lens reads the pair as Г©/Ð° — a
+            # Cyrillic capital plus a Latin-1 symbol.
+            if re.search(r"[Â-ô][\u0080-\u00bf]|â€"
+                         r"|[ÐÑÃÂВГ][\u0080-\u00ff]",
                          declared_text):
                 return utf8_text
+    if charset.replace("_", "-") in ("utf-8", "utf8"):
+        iso2022 = _iso2022_recovery(body)
+        if iso2022 is not None:
+            return iso2022
     try:
-        return body.decode(charset)
+        text = body.decode(charset)
     except (UnicodeDecodeError, LookupError, ValueError):
         if charset.replace("_", "-") in ("utf-8", "utf8"):
             recovered = _legacy_recovery(body)
             if recovered is not None:
                 return recovered
             return body.decode("cp1252", errors="replace")
+        # P30-EXTRACT-RAG: a declared legacy charset the bytes
+        # do not even decode under is lying; a scored candidate
+        # reading beats replacement soup.
+        recovered = _legacy_recovery(
+            body, baseline_codec=charset, margin=0.5)
+        if recovered is not None:
+            return recovered
         return body.decode(charset, errors="replace")
+    if charset.replace("_", "-") not in ("utf-8", "utf8") \
+            and not charset.startswith(("iso2022", "utf-16",
+                                        "utf-32")) \
+            and sum(ord(ch) > 127 for ch in text[:16_384]) >= 10:
+        # P30-EXTRACT-RAG: decodable but wrong — EUC-JP bytes
+        # decode as halfwidth soup under Shift_JIS, Big5 as
+        # mixed kana/Han under GBK. Only a clear scored winner
+        # displaces the declared reading.
+        recovered = _legacy_recovery(
+            body, baseline_codec=charset, margin=0.5)
+        if recovered is not None:
+            return recovered
+    return text
 
 
 _TAG_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
