@@ -27,7 +27,11 @@ from datetime import UTC, datetime
 # D-OPT6-4: absolute import (OPT-4 precedent) so the new name adds no
 # TID252 to the relative-import block below.
 from backend.workflows import (  # noqa: F401
+    DailyCapReached,
     WorkflowVersion,
+    _daily_cap_refusal,
+    claim_workflow_run,
+    daily_cap_from_definition,
     app_form_schema,
     check_template_refs,
     clear_workflow_run_controls,
@@ -160,13 +164,26 @@ def _definition_of(wf: Workflow) -> dict:
 async def _queue_background_run(db: AsyncSession, wf: Workflow, run_input: dict,
                                 background_tasks: BackgroundTasks, user,
                                 *, replay_of: str | None = None,
-                                idempotency_key: str | None = None) -> WorkflowRun:
+                                idempotency_key: str | None = None,
+                                definition: dict | None = None) -> WorkflowRun:
     """Create a run row (status running) and queue background execution
     (D-WF-2). The row exists before the response returns, so the run
-    is pollable from any workspace while it executes."""
+    is pollable from any workspace while it executes.
+
+    P28-AUTO-AGENT: a NEW run (manual / App Mode / bulk — callers
+    pass ``definition``) claims its daily-cap slot atomically with
+    the row creation; a stored invalid cap fails closed. Replay
+    passes no definition: it is the owner's explicit action on an
+    existing run and stays uncapped by design (P27). Raises
+    DailyCapReached / WorkflowError for the route to translate.
+    """
+    wf_id = wf.id  # scalar: a rollback below expires the row
+    wf_name = wf.name
+    cap = daily_cap_from_definition(definition, wf_name) \
+        if definition is not None else None
     run = WorkflowRun(
         id=f"wfr-{uuid.uuid4().hex[:12]}",
-        workflow_id=wf.id,
+        workflow_id=wf_id,
         user_id=wf.user_id,
         status="running",
         input_json=json.dumps(run_input),
@@ -174,9 +191,18 @@ async def _queue_background_run(db: AsyncSession, wf: Workflow, run_input: dict,
         replay_of=replay_of,
         started_at=datetime.now(UTC),
     )
-    wf_id = wf.id  # scalar: a rollback below expires the row
-    db.add(run)
     try:
+        claimed = await claim_workflow_run(db, run, cap)
+        if claimed is None:
+            # Same-key concurrent winner claimed the last slot:
+            # return its run, do not queue a duplicate (P28).
+            if idempotency_key:
+                existing = await _existing_idempotent_run(
+                    db, wf_id, idempotency_key)
+                if existing is not None:
+                    return existing
+            raise await _daily_cap_refusal(db, wf_id, wf_name, cap)
+        run = claimed
         await db.commit()
     except IntegrityError:
         # P19-AUTO-AGENT: a concurrent request with the same
@@ -610,24 +636,19 @@ async def run_workflow(workflow_id: str, payload: RunIn,
             db, wf.id, payload.idempotency_key)
         if existing:
             return _run_out(existing, definition)
-    cap = (definition.get("settings") or {}).get("max_runs_per_day")
-    if isinstance(cap, int) and cap > 0:
-        from sqlalchemy import func as _func
-
-        today = datetime.now(UTC).date()
-        count = (await db.execute(
-            select(_func.count()).where(
-                WorkflowRun.workflow_id == wf.id,
-                _func.date(WorkflowRun.started_at) == today.isoformat())
-        )).scalar_one()
-        if count >= cap:
-            raise HTTPException(
-                status_code=429,
-                detail=f"This automation already ran {count} time(s) "
-                       f"today (its daily cap is {cap}).")
-    run = await _queue_background_run(
-        db, wf, payload.input, background_tasks, user,
-        idempotency_key=payload.idempotency_key)
+    # P28-AUTO-AGENT: the cap claim is atomic with run creation in
+    # _queue_background_run; this route's old count-then-create
+    # copy also failed open on a stored invalid cap ("5", 0, true)
+    # where every other path fails closed.
+    try:
+        run = await _queue_background_run(
+            db, wf, payload.input, background_tasks, user,
+            idempotency_key=payload.idempotency_key,
+            definition=definition)
+    except DailyCapReached as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _run_out(run, definition)
 
 
@@ -783,7 +804,16 @@ async def workflow_app_run(workflow_id: str, payload: AppRunIn,
             run_input[name] = item["default"]
         elif item.get("required"):
             raise HTTPException(status_code=422, detail=f"Missing required input: {name}")
-    run = await _queue_background_run(db, wf, run_input, background_tasks, user)
+    # P28-AUTO-AGENT: App Mode is a new run — the daily cap applies
+    # (it bypassed the cap entirely before).
+    try:
+        run = await _queue_background_run(
+            db, wf, run_input, background_tasks, user,
+            definition=_definition_of(wf))
+    except DailyCapReached as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except WorkflowError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {**_run_out(run, _definition_of(wf)), "app_title": schema["title"]}
 
 
@@ -1123,8 +1153,10 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
     except WorkflowError as exc:
         # P27-AUTO-AGENT: the daily cap (and a corrupt definition)
         # now refuse here too — plainly, not as a 500.
+        # P28-AUTO-AGENT: 429 only when the cap is reached; a broken
+        # cap setting is a 422 to fix.
         raise HTTPException(
-            status_code=429 if "daily cap" in str(exc) else 422,
+            status_code=429 if isinstance(exc, DailyCapReached) else 422,
             detail=str(exc)) from exc
     return _run_out(run, _definition_of(wf))
 
@@ -1224,10 +1256,31 @@ async def bulk_run_workflow(workflow_id: str, payload: BulkRunIn,
                             background_tasks: BackgroundTasks,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
-    """Queue one run per input (max 20); ids returned for polling."""
+    """Queue one run per input (max 20); ids returned for polling.
+
+    P28-AUTO-AGENT: each bulk input is a new run and claims a
+    daily-cap slot atomically (bulk bypassed the cap entirely).
+    When the cap runs out mid-bulk the queued runs stand and the
+    remainder is refused plainly in the response — never a
+    fake-success count, never a silent partial.
+    """
     wf = await _get_owned_workflow(db, user, workflow_id)
+    definition = _definition_of(wf)
     runs = []
-    for run_input in payload.inputs:
-        run = await _queue_background_run(db, wf, run_input, background_tasks, user)
+    refused = 0
+    refused_reason = None
+    for index, run_input in enumerate(payload.inputs):
+        try:
+            run = await _queue_background_run(
+                db, wf, run_input, background_tasks, user,
+                definition=definition)
+        except DailyCapReached as exc:
+            refused = len(payload.inputs) - index
+            refused_reason = str(exc)
+            break
+        except WorkflowError as exc:
+            raise HTTPException(
+                status_code=422, detail=str(exc)) from exc
         runs.append({"id": run.id, "status": run.status})
-    return {"workflow_id": wf.id, "runs": runs, "count": len(runs)}
+    return {"workflow_id": wf.id, "runs": runs, "count": len(runs),
+            "refused": refused, "refused_reason": refused_reason}

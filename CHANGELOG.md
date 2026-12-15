@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 28 P28-AUTO-AGENT — daily-cap atomic claim + entry-path honesty (2026-12-15)
+
+- The workflow daily run cap is now one atomic database claim
+  (`INSERT ... SELECT` carrying today's count), closing the
+  Phase 27 leftover where concurrent runs could both pass the
+  count and both spend; no schema change. App Mode, bulk and
+  sub-workflow runs — which bypassed the cap entirely, the child
+  invisibly with no run row — claim under the same cap, bulk
+  reports a mid-bulk refusal honestly, and the manual route fails
+  closed on a stored invalid cap like every other path.
+  Licence/payment secret names scrub from bundles/history/tray,
+  more Windows file-name traps refuse plainly, and weaker-model
+  drafts with id-keyed nodes / pair edges repair then validate
+  (still never saved or activated). Counts 729/4/0, local only.
+  Record: `docs/planning/phase28/P28-AUTO-AGENT.md`.
+
 ### Phase 27 complete (2026-12-15)
 
 - Seven batches merged (docs accuracy, office rule authoring +
