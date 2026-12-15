@@ -503,7 +503,14 @@ async def _efficiency_prepare(
         "config": config, "messages": messages, "report": None,
         "cache_key": None, "cached": None,
     }
-    if not user_id:
+    if not user_id or db is None:
+        # No account store to read filters from (internal/test
+        # calls pass db=None with a user id; load_config treats it
+        # the same way). Fail-closed below guards a REAL store
+        # whose filters cannot be read or run — with no store
+        # there are no saved filters to honour. (Phase 25
+        # milestone seam: db=None raised AttributeError inside
+        # load_filters_strict and blocked every such send.)
         return prepared
     # P8-EXT-1 inlet filters: the owner's redact rules run before
     # compression/cache/budget so every downstream step (and the
