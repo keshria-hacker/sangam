@@ -617,6 +617,39 @@ def passport_size_local(
         f"background unchanged{soft})")
 
 
+
+def mirror_half_local(image_bytes: bytes,
+                      side: str = "left") -> tuple[list[GeneratedImage], str]:
+    """Mirror-half photo art, locally (P29-CREATIVE-EVERYDAY).
+
+    One half of the photo is mirrored onto the other half —
+    the symmetry-art effect for faces, buildings and patterns.
+    Size and transparency are kept exactly; an odd width keeps
+    its centre column. This is not a flip (the whole picture
+    does not turn around) and no face is detected.
+    """
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_image(image_bytes).convert("RGBA")
+    half = img.width // 2
+    if half < 1:
+        raise UnsupportedOp(
+            "This photo is too narrow to mirror (1 pixel wide).")
+    out = img.copy()
+    if side == "right":
+        source = img.crop((img.width - half, 0, img.width, img.height))
+        out.paste(source.transpose(Image.FLIP_LEFT_RIGHT), (0, 0))
+    else:
+        source = img.crop((0, 0, half, img.height))
+        out.paste(source.transpose(Image.FLIP_LEFT_RIGHT),
+                  (img.width - half, 0))
+    if out.getchannel("A").getextrema()[0] == 255:
+        out = out.convert("RGB")
+    return _encode_png(out), (
+        f"local mirror art ({side} half mirrored onto the "
+        "other half; size unchanged)")
+
+
 def trim_edges_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     """Trim plain margins off a picture locally (P25).
 
@@ -894,6 +927,10 @@ _SCAN_RE = _re.compile(
 # P28-CREATIVE-EVERYDAY: passport-size photo (size only).
 _PASSPORT_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+)?)?passport(?:\s+photo)?\s+size\s*$")
+# P29-CREATIVE-EVERYDAY: mirror-half symmetry art.
+_MIRROR_RE = _re.compile(
+    r"^\s*(?:make\s+)?mirror(?:\s+(?P<side>left|right)\s+half"
+    r"|\s+art)?\s*$")
 # P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
 _WARM_COOL_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+|the\s+(?:photo|picture|image)\s+)?)?"
@@ -1021,6 +1058,9 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "scan_look", {}
     if _PASSPORT_RE.match(text):
         return "passport_size", {}
+    match = _MIRROR_RE.match(text)
+    if match:
+        return "mirror_half", {"side": match.group("side") or "left"}
     match = _WARM_COOL_RE.match(text)
     if match:
         return "warm_cool", {
@@ -1058,7 +1098,8 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "fix dull photo, trim plain edges, warmer, cooler, "
         "scan look (black on white for notes), "
         "passport size (35x45 mm, centre crop, background "
-        "unchanged), "
+        "unchanged), mirror art (one half mirrored onto the "
+        "other), "
         'add text "your words" (watermark).')
 
 
@@ -1084,6 +1125,7 @@ _LOCAL_EDIT_OPS = {
     "warm_cool": warm_cool_local,
     "scan_look": scan_look_local,
     "passport_size": passport_size_local,
+    "mirror_half": mirror_half_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,

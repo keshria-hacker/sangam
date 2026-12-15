@@ -915,7 +915,8 @@ edit_photo_tool = ToolDefinition(
         "contrast), trim plain edges (cut plain/clear margins), "
         "warmer/cooler (colour balance), scan look (black on "
         "white for notes/receipts), passport size (35x45 mm "
-        "centre crop, background unchanged), "
+        "centre crop, background unchanged), mirror art "
+        "(left or right half mirrored onto the other), "
         "add white/black border, rounded corners, "
         "fit square or 16:9 (no crop), "
         "add text \"your words\" (watermark, bottom-right). "
@@ -1782,7 +1783,17 @@ everyday_tool_tool = ToolDefinition(
         "tip and split a bill with shares summing exactly "
         "(tip, like '₹1,250 bill, 10% tip, split 4'), converts "
         "subtitles .srt to .vtt or back (subtitle_convert, "
-        "mode=vtt or srt, words/timings unchanged); "
+        "mode=vtt or srt, words/timings unchanged), print "
+        "size and pixels at a DPI (print_size, like "
+        "'3000x2000 pixels at 300 dpi' or 'a4 at 300 dpi'), "
+        "curtain fabric panels/length (fabric, like 'window "
+        "6 ft wide, 7 ft drop, fabric 54 inch wide'), "
+        "knitting/crochet gauge (knitting, like '20 stitches "
+        "per 10 cm, want 50 cm wide'), garden bed plants and "
+        "soil (garden, like 'bed 10 ft x 4 ft, spacing 12 "
+        "inch'), music tempo (tempo, like '120 bpm, 32 bars, "
+        "4 beats per bar'), water-tank litres (tank, like "
+        "'tank 4 ft x 3 ft x 3 ft'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1823,7 +1834,10 @@ everyday_tool_tool = ToolDefinition(
                                  "fraction", "fuel", "electricity",
                                  "marks", "recipe", "home",
                                  "travel", "pay", "tip",
-                                 "subtitle_convert"]},
+                                 "subtitle_convert",
+                                 "print_size", "fabric",
+                                 "knitting", "garden", "tempo",
+                                 "tank"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
