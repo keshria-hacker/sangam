@@ -327,6 +327,17 @@ routes, 111 route modules, 182 tables, Alembic 66, 155 frontend
 JS, 519 test files (513 top-level), 65 agent tools, 46 step types,
 first-load 444,695 B gzipped; verified 7,409 passed-equivalent / 0
 genuine / 112 skipped of 7,521 collected; smoke 155 PASS, tabs 406
+PASS) and Phase 28 is complete (cross-sheet choice sources, expression
+bounds and newer icon sets authorable + LibreOffice round-trip,
+ligature/soft-hyphen search forms, atomic daily-cap claim on every
+entry path, UI round 21 unseen-state honesty, recipe/paint/travel/
+pay/tip/subtitle-convert/passport everyday tools, lazy routes
+extended to 53 modules / 584 routes cutting import CPU median
+4.21→3.63 s with OpenAPI byte-identical; shape 1,327 `/api` routes,
+111 route modules, 182 tables, Alembic 66, 155 frontend JS, 525 test
+files (519 top-level), 65 agent tools, 46 step types, first-load
+444,695 B gzipped; verified 7,481 passed / 0 failed / 112 skipped of
+7,593 collected reconciled in sections; smoke 155 PASS, tabs 406
 PASS). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set

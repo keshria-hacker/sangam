@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Phase 28 COMPLETE — milestone verification (2026-12-15)
+
+- Seven batches merged (docs accuracy, office cross-sheet/expression/
+  icon-set depth, extract/RAG ligature forms, atomic daily-cap claim,
+  UI round 21, everyday recipe/paint/travel/pay/tip/subtitle/passport,
+  lazy routes 53 modules / 584 routes). Milestone: 7,481 passed /
+  0 failed / 112 skipped of 7,593 collected reconciled in 24 sections
+  + integration 42/42; tabs 406 PASS, smoke 155 PASS; counts 729/4/0,
+  local only. Full record: docs/planning/RESUME.md Phase 28 section.
+
 ### Phase 28 P28-DOCS — docs accuracy vs Phase 27 tree (2026-12-15)
 
 - Docs-only sweep against the measured Phase 27 tree (1,327 routes,

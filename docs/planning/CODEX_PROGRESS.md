@@ -7486,3 +7486,28 @@ RESUME Phase 27 section (live legs unexercised; Windows/link-device
 await Abhishek's retest, pairing not claimed; extraction no JS
 rendering; Instagram teams UNVERIFIED; 4 Partials). Phase 28 next,
 non-stop; gates stand.
+
+## Phase 28 COMPLETE (2026-12-15)
+
+Seven batches merged on base `0243ff00` (P28-DOCS `18ad63d2`,
+P28-OFFICE `8906ed25`, P28-EXTRACT-RAG `16290899`, P28-AUTO-AGENT
+`97e8964f`, P28-UI21 `dc90103a`, P28-CREATIVE-EVERYDAY `9c127e27`,
+P28-PERF-STRESS `1dc07e9e`; merge head `757924bd`, only CHANGELOG
+union conflicts; seam fix `9a3d7c21` tabs pin plain-words theme
+error). Cross-sheet choices/expression bounds/newer icon sets
+authorable + LibreOffice round-trip; ligature/soft-hyphen search
+forms; atomic daily-cap claim every entry path; UI21 unseen-state
+honesty; recipe/paint/travel/pay/tip/subtitle-convert/passport
+no-AI; lazy routes 53 modules/584 routes, import CPU median
+4.21→3.63 s, OpenAPI byte-identical. Milestone: 24 sections
+round-robin (519 top-level) + integration 42/42 — **7,481 passed /
+0 failed / 112 skipped = 7,593 collected exact**; no single green
+full run claimed; tabs 406 + smoke 155 PASS; gates green; shape
+1,327 routes / 111 modules / 182 tables / Alembic 66 / 155 JS /
+525 test files (519 top-level) / 29 tabs / 65 tools / 46 steps /
+135 settings / 20 artwork (68 variants) / 179 icons / 46 skills /
+first-load 444,695 B gz. Counts 729/4/0. Honest leftovers in
+RESUME Phase 28 section (live legs unexercised; Windows/link-device
+await Abhishek's retest, pairing not claimed; extraction no JS
+rendering; Instagram teams UNVERIFIED; 4 Partials). Phase 29 next,
+non-stop; gates stand.
