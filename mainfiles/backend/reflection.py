@@ -143,6 +143,28 @@ def reflect_read_only(
     }
 
 
+
+def _is_near_dup(matcher: difflib.SequenceMatcher, candidate: str,
+                 target: str) -> bool:
+    """Exact ``ratio() >= NEAR_DUP_RATIO`` with cheap upper bounds first.
+
+    P24-PERF-STRESS: consolidation compares every record against
+    every kept record; a fresh SequenceMatcher per pair cost 17.3 s
+    CPU at 400 records (~210-char contents) and grows quadratically.
+    ``matcher`` is reused with ``target`` as seq2 (its char index is
+    built once per target, not once per pair), the length bound
+    (``ratio <= 2*min/(la+lb)``) and ``quick_ratio`` (a documented
+    upper bound on ``ratio``) skip pairs that cannot reach the
+    threshold. Every decision is identical to the plain ratio.
+    """
+    la, lb = len(candidate), len(target)
+    if 2 * min(la, lb) < NEAR_DUP_RATIO * (la + lb):
+        return False
+    matcher.set_seq1(candidate)
+    if matcher.quick_ratio() < NEAR_DUP_RATIO:
+        return False
+    return matcher.ratio() >= NEAR_DUP_RATIO
+
 def triage_new(text: str, existing: list[dict[str, Any]]) -> str:
     """Classify one candidate memory against existing records:
     ``chatter`` (generic acknowledgement), ``restates`` (exact or
@@ -154,19 +176,20 @@ def triage_new(text: str, existing: list[dict[str, Any]]) -> str:
         return "chatter"
     if _CHATTER_RES.match(stripped) or len(stripped) < 12:
         return "chatter"
-    for rec in existing:
-        content = (rec.get("content") or "").strip()
+    contents = [(rec.get("content") or "").strip() for rec in existing]
+    matcher = difflib.SequenceMatcher(None, "", stripped)
+    for content in contents:
         if not content:
             continue
         if content == stripped:
             return "restates"
-        if difflib.SequenceMatcher(None, content, stripped).ratio() >= NEAR_DUP_RATIO:
+        if _is_near_dup(matcher, content, stripped):
             return "restates"
     # "Changes": shares most content words with an existing record
     # but is not a near-duplicate — a candidate update, not a create.
     new_tokens = set(re.findall(r"[a-z0-9]+", stripped.lower()))
-    for rec in existing:
-        old_tokens = set(re.findall(r"[a-z0-9]+", (rec.get("content") or "").lower()))
+    for content in contents:
+        old_tokens = set(re.findall(r"[a-z0-9]+", content.lower()))
         if old_tokens and new_tokens and len(new_tokens & old_tokens) / len(new_tokens | old_tokens) >= 0.5:
             return "changes"
     return "new"
@@ -187,6 +210,7 @@ def plan_consolidation(records: list[dict[str, Any]]) -> dict[str, Any]:
                             "decisions": []}
     seen_exact: dict[str, dict[str, Any]] = {}
     kept: list[dict[str, Any]] = []
+    kept_contents: list[str] = []  # stripped once, not per comparison
     for rec in sorted(records, key=lambda r: str(r.get("created_at") or "")):
         content = (rec.get("content") or "").strip()
         rid = str(rec.get("id"))
@@ -204,13 +228,15 @@ def plan_consolidation(records: list[dict[str, Any]]) -> dict[str, Any]:
             plan["decisions"].append({"id": rid, "verdict": "chatter"})
             continue
         merged_into = None
-        for kept_rec in kept:
-            kept_content = (kept_rec.get("content") or "").strip()
-            if difflib.SequenceMatcher(None, kept_content, content).ratio() >= NEAR_DUP_RATIO:
+        merged_content = ""
+        matcher = difflib.SequenceMatcher(None, "", content)
+        for kept_rec, kept_content in zip(kept, kept_contents, strict=True):
+            if _is_near_dup(matcher, kept_content, content):
                 merged_into = kept_rec
+                merged_content = kept_content
                 break
         if merged_into is not None:
-            kept_content = (merged_into.get("content") or "").strip()
+            kept_content = merged_content
             winner = content if len(content) > len(kept_content) else kept_content
             plan["update"].append({"id": str(merged_into.get("id")), "content": winner})
             plan["delete"].append(rid)
@@ -219,6 +245,7 @@ def plan_consolidation(records: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         seen_exact[content] = rec
         kept.append(rec)
+        kept_contents.append(content)
         plan["decisions"].append({"id": rid, "verdict": "new"})
     return plan
 

@@ -86,6 +86,20 @@ def validate_actions(payload: Any) -> list[dict[str, Any]]:
     return out
 
 
+
+def _check_replacement(index: int, label: str, pattern: str,
+                       replacement: str) -> None:
+    """P24-PERF-STRESS: a replacement naming a group the pattern
+    does not have (``\9``) used to save fine and then crash every
+    apply — which the chat path swallows, sending the message
+    unredacted. Refuse it at save."""
+    try:
+        re.compile(pattern).sub(replacement, "")
+    except re.error as exc:
+        raise DeclarativeExtError(
+            f"filters[{index}] ({label}) replacement is not "
+            f"valid for its pattern: {exc.msg}") from None
+
 def validate_filters(payload: Any) -> list[dict[str, Any]]:
     if payload is None:
         return []
@@ -125,6 +139,8 @@ def validate_filters(payload: Any) -> list[dict[str, Any]]:
             raise DeclarativeExtError(
                 f"filters[{index}] ({label}) replacement is longer than "
                 f"{MAX_REPLACEMENT} characters")
+        if kind == "regex":
+            _check_replacement(index, label, pattern, replacement)
         out.append({
             "id": _clean_id(item.get("id")),
             "label": label,
@@ -137,13 +153,32 @@ def validate_filters(payload: Any) -> list[dict[str, Any]]:
 
 
 def apply_filters(text: str, filters: list[dict[str, Any]]) -> tuple[str, list[str]]:
-    """Apply enabled filters in order; returns (text, labels that hit)."""
+    """Apply enabled filters in order; returns (text, labels that hit).
+
+    P24-PERF-STRESS: regex filters run through the bounded engine.
+    The save-time catastrophic check is crude — ``(a|aa)+$`` and
+    ``(\\w+\\s?)*$`` pass it and hang exponentially — and this runs
+    on every user message before it leaves for a provider, so a
+    runaway pattern must fail honestly (DeclarativeExtError) within
+    the budget instead of hanging Sangam. Output expansion is
+    bounded too: a zero-width pattern with a 100-char replacement
+    must not turn one message into a hundred.
+    """
+    from .resource_limits import UserRegexError, user_regex_sub  # noqa: PLC0415 — bounded engine
+
     applied: list[str] = []
     for item in filters:
         if not item.get("enabled", True):
             continue
         if item["kind"] == "regex":
-            new, count = re.subn(item["pattern"], item["replacement"], text)
+            try:
+                new, count = user_regex_sub(
+                    item["pattern"], item["replacement"], text,
+                    max_output_chars=max(4 * len(text), len(text) + 10_000))
+            except UserRegexError as exc:
+                raise DeclarativeExtError(
+                    f"filter ({item.get('label') or 'unnamed'}) could "
+                    f"not run: {exc}") from None
         else:
             count = text.count(item["pattern"])
             new = text.replace(item["pattern"], item["replacement"]) if count else text

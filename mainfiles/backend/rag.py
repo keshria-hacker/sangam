@@ -280,13 +280,19 @@ def _chunk_units(text: str, mode: str, separator: str) -> list[str] | None:
             units.append("\n".join(current).strip())
         return [u for u in units if u] or None
     if mode == "separator" and separator:
+        # P24-EXTRACT-RAG + P24-PERF-STRESS: the separator is a user
+        # regex over a whole document; a catastrophic one ((a|aa)+$)
+        # must fall back to the paragraph path — refused up front by
+        # the shape check, and bounded by the regex budget if it
+        # slips through — instead of hanging indexing.
         if not _separator_pattern_safe(separator[:200]):
             return None
+        from .resource_limits import UserRegexError, user_regex_split  # noqa: PLC0415
+
         try:
-            pattern = re.compile(separator[:200])
-        except re.error:
+            parts = user_regex_split(separator[:200], text)
+        except UserRegexError:
             return None
-        parts = pattern.split(text)
         units = [p.strip() for p in parts if p and p.strip()]
         # P21-EXTRACT: no silent 5,000-unit cap dropping the tail of
         # the document from the index; accrual bounds chunk size.

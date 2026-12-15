@@ -74,6 +74,18 @@
 - Photo finishing gains a pencil-sketch look and poster colours
   (flat levels), on this device like duotone and vignette.
   Counts 729/4/0, local only.
+### Phase 24 P24-PERF-STRESS — runaway patterns and big files stay bounded (2026-12-15)
+
+- A badly written redaction filter, code-search pattern or
+  document separator can no longer hang Sangam: each runs with a
+  time budget and fails with a plain message (or falls back to
+  normal paragraph chunking). A filter replacement that names a
+  missing group is refused when you save it, not at chat time.
+- Opening a crafted spreadsheet file no longer inflates a hidden
+  50 MB part just to check its type.
+- Memory tidy-up planning is about 3.6x faster with identical
+  decisions; model-combo ordering no longer slows down
+  quadratically with many models. Counts 729/4/0, local only.
 
 ### Phase 23 complete (2026-12-15)
 
