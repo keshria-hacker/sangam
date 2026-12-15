@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Phase 26 complete (2026-12-15)
+
+- Seven batches: test-harness fragilities fixed (in-memory DB,
+  mock isolation, per-test timeout bound), highlight rules can
+  be authored in the sheet grid + theme colours on import,
+  deeper search folding and structured-page reading, automation
+  fake-success/sentinel/spend-cap honesty, UI round 19 unseen
+  states, everyday SIP/clock/fraction/warmer-cooler tools (no
+  AI), first-load headroom reclaimed (444,695 B gz). Verified
+  7,326 passed-equivalent / 0 genuine / 112 skipped of 7,438;
+  tabs 406, smoke 155. Counts 729/4/0, local only.
+
 ### Phase 25 complete (2026-12-15)
 
 - Seven batches: graded highlight rules (colour scales,
