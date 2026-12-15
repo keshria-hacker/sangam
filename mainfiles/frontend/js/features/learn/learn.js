@@ -17,6 +17,17 @@ import { mountLessonNarration } from './lesson_narration.js';
 import { lessonDisplay, splitLessonScenes } from './lesson_text.js';
 console.log('[Module] learn.js loaded');
 
+// P24-UI17: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking a file clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 const studyStates = new WeakMap();
 
 export async function initLearn() {
@@ -216,7 +227,12 @@ function showLesson(root, lesson, { scene = false } = {}) {
 async function startLesson(root, outline) {
   const state = studyStates.get(root);
   const topic = outline ? state.outlineTopic : root.querySelector('#learnTopic').value.trim();
-  if (state.pending || !topic) return;
+  if (state.pending) return;
+  if (!topic) {
+    showToast({ type: 'info', title: 'Enter a topic first' });
+    markInvalid(root.querySelector('#learnTopic'));
+    return;
+  }
   if (hasAnswerDraft(root, state)) {
     const approvedDiscard = await showConfirmDialog({
       title: 'Discard your unfinished answers?',
@@ -499,6 +515,7 @@ function renderPbl(root) {
       const text = row.querySelector('[data-submission]').value.trim();
       if (!text) {
         showToast({ type: 'info', title: 'Write your submission first' });
+        markInvalid(row.querySelector('[data-submission]'));
         return;
       }
       await runStudyRequest(root, 'Submitting milestone…', 'Submit failed', async () => {
@@ -578,6 +595,7 @@ async function generateOutline(root) {
   const topic = root.querySelector('#learnTopic').value.trim();
   if (!topic) {
     showToast({ type: 'info', title: 'Enter a topic first' });
+    markInvalid(root.querySelector('#learnTopic'));
     return;
   }
   const wrap = root.querySelector('#learnOutlineWrap');
@@ -628,11 +646,24 @@ async function generateOutline(root) {
     });
     wrap.querySelector('#learnOutlineUse').addEventListener('click', () => {
       const sections = outlineSections(root);
+      const rows = [...wrap.querySelectorAll('.learn-outline-sec')];
+      let badField = null;
+      sections.forEach((section, i) => {
+        if (badField || !rows[i]) return;
+        if (!section.title) badField = rows[i].querySelector('[data-title]');
+        else if (section.points.length > 6 || section.points.some((point) => point.length > 250)) {
+          badField = rows[i].querySelector('[data-points]');
+        } else if (!Number.isInteger(section.duration_min)
+          || section.duration_min < 1 || section.duration_min > 60) {
+          badField = rows[i].querySelector('[data-duration]');
+        }
+      });
       if (!sections.length || sections.some((section) => !section.title)) {
         showToast({ type: 'info', title: 'Add at least one section and give each section a title' });
-      } else if (sections.some((section) => section.points.length > 6 || section.points.some((point) => point.length > 250)
-        || !Number.isInteger(section.duration_min) || section.duration_min < 1 || section.duration_min > 60)) {
+        if (badField) markInvalid(badField);
+      } else if (badField) {
         showToast({ type: 'info', title: 'Use 1–60 minutes and up to 6 points of 250 characters per section' });
+        markInvalid(badField);
       } else {
         startLesson(root, sections);
       }
