@@ -861,7 +861,7 @@ button:active, .model-option:active, .suggestion-card:active,
    mobile role, nothing more. Hidden on desktop (the sidebar is always
    visible there); shown in the mobile media query below. */
 .sidebar-drawer-close{display:none;}
-/* P23-UI-COMPACT sidebar toggle: header row open, floats below the tab strip closed; hidden on mobile. */
+/* P23-UI-COMPACT sidebar toggle: floats below tab strip when closed; hidden on mobile. */
 .sidebar-toggle{position:absolute; top:var(--space-5); left:calc(var(--sidebar-w) - 48px); z-index:var(--z-sticky); color:var(--text-secondary); transition:left var(--dur-med) var(--ease), top var(--dur-med) var(--ease);}
 .app-shell.sidebar-closed .sidebar{width:0; border-right:none;}
 .app-shell.sidebar-closed .sidebar-toggle{left:var(--space-4); top:56px; background:var(--surface-panel); border:1px solid var(--border-soft); box-shadow:var(--shadow-2);}
@@ -939,7 +939,7 @@ button:active, .model-option:active, .suggestion-card:active,
 .chat-history-label:first-child{padding-top:var(--space-2);}
 .chat-history-label i{font-size:var(--text-micro); margin-right:var(--space-2);}
 
-/* Sidebar tools nav — grouped feature entry points (Skills, Teams, Learn, Analytics) */
+/* Sidebar tools nav — grouped feature entry points */
 .tools-nav{
   display:flex; flex-direction:column; gap:var(--space-1); padding:var(--space-2) var(--space-4) var(--space-4);
   border-bottom:1px solid var(--border-soft); margin-bottom:var(--space-2);
@@ -4188,7 +4188,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .create-new-menu button i{width:18px; color:var(--accent);}
 /* REF-13: header inside the "+ New blank" menu stating it makes blank things. */
 .create-new-menu-head{padding:var(--space-3) var(--space-5) var(--space-4); border-bottom:1px solid var(--border); margin-bottom:var(--space-3);}
-/* REF-13: one-line job statement under the Create tablist; editor hint above the source. */
+/* REF-13: job statement under Create tablist; editor hint above source. */
 .create-subview-job{margin:var(--space-4) 0 0;}
 .create-ed-hint{margin:var(--space-4) 0 0;}
 .create-tpl{cursor:pointer; text-align:left; color:var(--text-primary); font:inherit;}
@@ -4423,7 +4423,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .learn-scene-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:var(--space-5);}
 .learn-scene-card{background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-6); display:flex; flex-direction:column; gap:var(--space-4);}
 
-/* ---------- Learn: P3-61 classroom (roundtable, slides, PBL, scenario, @-mention) ---------- */
+/* ---------- Learn: P3-61 classroom ---------- */
 .learn-mention-list{display:flex; flex-direction:column; border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--surface-raised); max-width:520px; overflow:hidden;}
 .learn-mention-item{display:flex; gap:var(--space-4); align-items:baseline; text-align:left; padding:var(--space-4) var(--space-5); font-size:var(--text-sm); color:var(--text-primary); background:none; border:0; cursor:pointer;}
 .learn-mention-item:hover{background:var(--surface-muted);}
