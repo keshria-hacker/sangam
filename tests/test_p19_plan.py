@@ -234,11 +234,11 @@ def test_plan_first_off_by_default_and_route_shape():
 
 def test_frontend_plan_first_surface():
     popovers = (_ROOT / "mainfiles/frontend/js/features/composer"
-                / "popovers.js").read_text()
+                / "popovers.js").read_text(encoding="utf-8")
     agent_mode = (_ROOT / "mainfiles/frontend/js/features/chat"
-                  / "agent_mode.js").read_text()
+                  / "agent_mode.js").read_text(encoding="utf-8")
     runlog = (_ROOT / "mainfiles/frontend/js/shared"
-              / "runlog.js").read_text()
+              / "runlog.js").read_text(encoding="utf-8")
     assert "Plan first" in popovers
     assert "getAgentPlanFirst" in popovers
     assert "plan_first" in agent_mode

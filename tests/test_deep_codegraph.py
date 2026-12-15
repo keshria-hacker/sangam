@@ -81,18 +81,18 @@ from backend.note_graph import (  # noqa: E402
 
 def _py_tree(tmp_path: Path) -> Path:
     (tmp_path / "a.py").write_text(
-        "def foo():\n    bar()\n\ndef bar():\n    pass\n")
+        "def foo():\n    bar()\n\ndef bar():\n    pass\n", encoding="utf-8")
     (tmp_path / "b.py").write_text(
-        "from a import foo\ndef baz():\n    foo()\n")
+        "from a import foo\ndef baz():\n    foo()\n", encoding="utf-8")
     return tmp_path
 
 
 def _js_tree(tmp_path: Path) -> Path:
     (tmp_path / "app.js").write_text(
         "import { helper } from './util.js';\n"
-        "export function main() {\n  helper();\n}\n")
+        "export function main() {\n  helper();\n}\n", encoding="utf-8")
     (tmp_path / "util.js").write_text(
-        "export function helper() {\n  return 1;\n}\n")
+        "export function helper() {\n  return 1;\n}\n", encoding="utf-8")
     return tmp_path
 
 
@@ -115,7 +115,7 @@ def test_cross_file_unique_is_inferred(tmp_path):
 
 def test_ambiguous_call_dropped_and_counted_not_guessed(tmp_path):
     root = _py_tree(tmp_path)
-    (root / "c.py").write_text("def foo():\n    pass\n")
+    (root / "c.py").write_text("def foo():\n    pass\n", encoding="utf-8")
     g = build_graph(root)
     # baz -> foo is ambiguous (a.py#foo vs c.py#foo): dropped, counted.
     assert g["stats"]["dropped_ambiguous"] == 1
@@ -129,7 +129,7 @@ def test_ambiguous_call_dropped_and_counted_not_guessed(tmp_path):
 
 
 def test_unresolved_call_dropped_and_counted(tmp_path):
-    (tmp_path / "a.py").write_text("def f():\n    nosuchfn()\n")
+    (tmp_path / "a.py").write_text("def f():\n    nosuchfn()\n", encoding="utf-8")
     g = build_graph(tmp_path)
     assert g["stats"]["dropped_unresolved"] == 1
     assert not [e for e in g["edges"] if e["type"] == "calls"]
@@ -137,7 +137,7 @@ def test_unresolved_call_dropped_and_counted(tmp_path):
 
 def test_find_path_ambiguous_endpoint_reports_candidates(tmp_path):
     root = _py_tree(tmp_path)
-    (root / "c.py").write_text("def foo():\n    pass\n")
+    (root / "c.py").write_text("def foo():\n    pass\n", encoding="utf-8")
     g = build_graph(root)
     res = find_path("baz", "foo", g)
     assert "candidates" in res
@@ -145,7 +145,7 @@ def test_find_path_ambiguous_endpoint_reports_candidates(tmp_path):
 
 def test_find_path_same_file_chain(tmp_path):
     (tmp_path / "a.py").write_text(
-        "def alpha():\n    beta()\ndef beta():\n    gamma()\ndef gamma():\n    pass\n")
+        "def alpha():\n    beta()\ndef beta():\n    gamma()\ndef gamma():\n    pass\n", encoding="utf-8")
     g = build_graph(tmp_path)
     p = find_path("alpha", "gamma", g)
     assert p["hops"] == 2
@@ -175,7 +175,7 @@ def test_class_methods_owner_qualified(tmp_path):
     (tmp_path / "a.py").write_text(
         "class A:\n    def get(self):\n        pass\n\n"
         "class B:\n    def get(self):\n        pass\n\n"
-        "def use():\n    A().get()\n")
+        "def use():\n    A().get()\n", encoding="utf-8")
     g = build_graph(tmp_path)
     # A().get() is ambiguous (A.get vs B.get): the `get` call must be
     # dropped, not guessed — while the A() constructor call itself
@@ -206,7 +206,7 @@ def test_freshness_reports_edit_without_restart(tmp_path):
     g = build_graph(root)
     assert check_freshness(root, g)["fresh"] is True
     (root / "a.py").write_text(
-        "def foo():\n    bar()\n\ndef bar():\n    pass\n\ndef extra():\n    pass\n")
+        "def foo():\n    bar()\n\ndef bar():\n    pass\n\ndef extra():\n    pass\n", encoding="utf-8")
     drift = check_freshness(root, g)
     assert drift["fresh"] is False and drift["changed"] == ["a.py"]
 
@@ -288,7 +288,7 @@ def test_rebuild_failure_serves_stale_with_warning(tmp_path, monkeypatch):
     import backend.code_graph as cg
     monkeypatch.setattr(cg, "build_graph",
                         lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("boom")))
-    (root / "a.py").write_text("def foo():\n    pass\n")
+    (root / "a.py").write_text("def foo():\n    pass\n", encoding="utf-8")
     stale, warning = ensure_fresh_graph(root)
     assert stale is graph  # same object: stale served
     assert warning and "boom" in warning
@@ -314,7 +314,7 @@ def test_js_extraction_defs_calls_imports(tmp_path):
 def test_js_class_methods(tmp_path):
     (tmp_path / "w.js").write_text(
         "export class Widget {\n  render() {\n    this.draw();\n  }\n"
-        "  draw() {\n    return 1;\n  }\n}\n")
+        "  draw() {\n    return 1;\n  }\n}\n", encoding="utf-8")
     g = build_graph(tmp_path)
     assert "w.js#Widget.render" in g["symbols"]
     assert g["symbols"]["w.js#Widget.render"]["kind"] == "method"
@@ -332,7 +332,7 @@ def test_dogfood_real_sangam_frontend_file():
 # ------------------------------------------------------------------ 6. query tools
 def _rich(tmp_path: Path):
     (tmp_path / "a.py").write_text(
-        "def alpha():\n    beta()\ndef beta():\n    gamma()\ndef gamma():\n    pass\n")
+        "def alpha():\n    beta()\ndef beta():\n    gamma()\ndef gamma():\n    pass\n", encoding="utf-8")
     return build_graph(tmp_path)
 
 
@@ -377,7 +377,7 @@ def test_affected_blast_radius(tmp_path):
 def test_graph_diff_on_body_hash(tmp_path):
     g1 = _rich(tmp_path)
     (tmp_path / "a.py").write_text(
-        "def alpha():\n    beta()\ndef beta():\n    gamma()\ndef gamma():\n    return 42\n")
+        "def alpha():\n    beta()\ndef beta():\n    gamma()\ndef gamma():\n    return 42\n", encoding="utf-8")
     g2 = build_graph(tmp_path)
     diff = graph_diff(g1, g2)
     assert diff["changed"] == ["a.py#gamma"]
@@ -399,8 +399,8 @@ def test_exports_json_directed_and_html_standalone(tmp_path):
 # ------------------------------------------------------------------ 7. diagram IR
 def _diagram(tmp_path: Path):
     (tmp_path / "pkg").mkdir(exist_ok=True)
-    (tmp_path / "a.py").write_text("from pkg.b import helper\ndef main():\n    helper()\n")
-    (tmp_path / "pkg" / "b.py").write_text("def helper():\n    pass\n")
+    (tmp_path / "a.py").write_text("from pkg.b import helper\ndef main():\n    helper()\n", encoding="utf-8")
+    (tmp_path / "pkg" / "b.py").write_text("def helper():\n    pass\n", encoding="utf-8")
     g = build_graph(tmp_path)
     return diagram_from_code_graph(g, repo_root=tmp_path)
 
@@ -443,7 +443,7 @@ def test_diagram_measured_evidence_pinned_to_git_revision(tmp_path):
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "config", "user.email", "t@t"], cwd=tmp_path, check=True)
     subprocess.run(["git", "config", "user.name", "t"], cwd=tmp_path, check=True)
-    (tmp_path / "a.py").write_text("def f():\n    pass\n")
+    (tmp_path / "a.py").write_text("def f():\n    pass\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
     subprocess.run(["git", "commit", "-qm", "x"], cwd=tmp_path, check=True)
     g = build_graph(tmp_path)
@@ -540,7 +540,7 @@ def test_graph_check_route_reports_drift_without_rebuilding(tmp_path):
         first = client.get("/knowledge/graph/check")
         assert first.status_code == 200 and first.json()["fresh"] is True
         (tmp_path / "a.py").write_text(
-            "def foo():\n    bar()\n\ndef bar():\n    pass\n\ndef extra():\n    pass\n")
+            "def foo():\n    bar()\n\ndef bar():\n    pass\n\ndef extra():\n    pass\n", encoding="utf-8")
         drift = client.get("/knowledge/graph/check").json()
         assert drift["fresh"] is False and drift["changed"] == ["a.py"]
         exp = client.get("/code-graph/export?format=json")

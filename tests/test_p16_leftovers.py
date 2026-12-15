@@ -481,14 +481,14 @@ def test_edit_photo_from_uploaded_file(tmp_path, monkeypatch):
 
 def test_frontend_leftovers_wiring():
     js = _ROOT / "mainfiles" / "frontend" / "js"
-    schema = (js / "shared" / "settings_schema.js").read_text()
+    schema = (js / "shared" / "settings_schema.js").read_text(encoding="utf-8")
     assert "filesFastSearch" in schema and "emailFastSearch" in schema
     assert "disk" in schema.lower()
     assert "SANGAM_FILES_FTS" in schema  # developer depth one click deeper
-    memory_ui = (js / "features" / "settings" / "memory-ui.js").read_text()
+    memory_ui = (js / "features" / "settings" / "memory-ui.js").read_text(encoding="utf-8")
     assert "data-mem-more" in memory_ui
     assert "Load more memories" in memory_ui
     assert "x-sangam-total" in memory_ui
-    message_view = (js / "features" / "chat" / "message_view.js").read_text()
+    message_view = (js / "features" / "chat" / "message_view.js").read_text(encoding="utf-8")
     assert "edit_photo" in message_view
     assert "Editing your photo" in message_view

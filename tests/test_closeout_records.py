@@ -100,7 +100,7 @@ def test_module_area_names_are_descriptive():
             scanned += 1
             stem = path.stem
             if len(stem) < 2 or stem in PLACEHOLDER_STEMS:
-                bad.append(str(path.relative_to(_ROOT)))
+                bad.append(path.relative_to(_ROOT).as_posix())
     assert scanned >= 100, f"expected to scan >=100 modules, scanned {scanned}"
     assert bad == [], f"placeholder/cryptic module names present: {bad}"
 

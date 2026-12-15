@@ -349,7 +349,7 @@ def test_slide_huge_numbers_do_not_crash():
 # ------------------------------------------------------------------- palette
 def test_palette_search_abuse_is_bounded():
     src = (_ROOT / "mainfiles/frontend/js/features/workflows/"
-           "workflows.js").read_text()
+           "workflows.js").read_text(encoding="utf-8")
     assert 'maxlength="80"' in src  # search box cannot take a paste-bomb
     assert ".slice(0, 80)" in src   # matcher itself caps the query
     assert "new Set(" in src.split("paletteRecentTypes")[1][:600]  # dedupe
@@ -357,12 +357,12 @@ def test_palette_search_abuse_is_bounded():
 
 def test_sheet_print_and_sort_js_mirror_guards():
     core = (_ROOT / "mainfiles/frontend/js/features/create/"
-            "spreadsheet_core.js").read_text()
+            "spreadsheet_core.js").read_text(encoding="utf-8")
     # Descending sort must not reverse equal-key rows (stable both ways).
     assert "reverse()" not in core.split("export function sortRange")[1] \
         .split("export function sheetTemplate")[0]
     grid = (_ROOT / "mainfiles/frontend/js/features/create/"
-            "spreadsheet.js").read_text()
+            "spreadsheet.js").read_text(encoding="utf-8")
     assert "250000" in grid  # print view grid-cell cap, like the backend
 
 

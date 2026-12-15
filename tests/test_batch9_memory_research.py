@@ -384,9 +384,9 @@ def test_research_checks_reviewed_provider_and_account_search_setting(client, mo
 def test_pack_filters_secrets_and_reassembles(client, monkeypatch, tmp_path):
     pack_root = tmp_path / "proj"
     (pack_root / "sub").mkdir(parents=True)
-    (pack_root / "main.py").write_text("def hello():\n    return 1\n")
-    (pack_root / "sub" / "util.py").write_text("x = 1\n")
-    (pack_root / ".env").write_text("API_KEY=supersecret123456\n")
+    (pack_root / "main.py").write_text("def hello():\n    return 1\n", encoding="utf-8")
+    (pack_root / "sub" / "util.py").write_text("x = 1\n", encoding="utf-8")
+    (pack_root / ".env").write_text("API_KEY=supersecret123456\n", encoding="utf-8")
     (pack_root / "blob.bin").write_bytes(b"\x00\x01\x02binary")
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", pack_root)
     with client:
@@ -421,18 +421,18 @@ def test_code_memory_refresh_change_impact_hubs_pure(tmp_path):
     root = tmp_path / "code"
     (root / "app").mkdir(parents=True)
     (root / "tests").mkdir(parents=True)
-    (root / "app" / "core.py").write_text("def helper():\n    return 1\n")
+    (root / "app" / "core.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
     (root / "app" / "main.py").write_text(
-        "from app.core import helper\n\n\ndef run():\n    return helper()\n")
+        "from app.core import helper\n\n\ndef run():\n    return helper()\n", encoding="utf-8")
     (root / "tests" / "test_core.py").write_text(
-        "from app.core import helper\n\n\ndef test_helper():\n    assert helper() == 1\n")
+        "from app.core import helper\n\n\ndef test_helper():\n    assert helper() == 1\n", encoding="utf-8")
     first = refresh_if_stale(root)
     assert first["rebuilt"] is True
     second = refresh_if_stale(root)
     assert second["stale"] is False and second["rebuilt"] is False
     # Different length on purpose: the probe is stat-based (size+mtime),
     # so a same-size, same-second edit is legitimately invisible to it.
-    (root / "app" / "core.py").write_text("def helper():\n    return 22222\n")
+    (root / "app" / "core.py").write_text("def helper():\n    return 22222\n", encoding="utf-8")
     third = refresh_if_stale(root)
     assert third["stale"] is True and third["rebuilt"] is True
     assert any("core.py" in f for f in third["changed_files"])

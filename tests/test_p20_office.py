@@ -352,13 +352,13 @@ def test_odf_magic_bytes_match_allowlist(tmp_path):
 
 
 def test_frontend_accept_lists_include_odf():
-    index = (_ROOT / "mainfiles/frontend/index.html").read_text()
+    index = (_ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
     files = (_ROOT / "mainfiles/frontend/js/features/knowledge/"
-             "files.js").read_text()
+             "files.js").read_text(encoding="utf-8")
     constants = (_ROOT / "mainfiles/frontend/js/shared/"
-                 "constants.js").read_text()
+                 "constants.js").read_text(encoding="utf-8")
     sheet = (_ROOT / "mainfiles/frontend/js/features/create/"
-             "spreadsheet.js").read_text()
+             "spreadsheet.js").read_text(encoding="utf-8")
     for ext in (".odt", ".ods", ".odp"):
         assert ext in index and ext in files
     for ext in ("odt", "ods", "odp"):

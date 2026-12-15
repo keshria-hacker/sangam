@@ -345,7 +345,7 @@ ALL_SOURCE_IDS = {
 
 def _dir_snapshot(root: Path) -> dict:
     return {
-        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in sorted(root.rglob("*")) if p.is_file()
     }
 
@@ -871,7 +871,7 @@ def test_cli_review_and_remove_design_roundtrip(seeded, tmp_path, capsys):
                  "--note", "operator reviewed 2026-12-04",
                  "--output", str(remove_path)]) == 0
     capsys.readouterr()
-    result = json.loads(remove_path.read_text())
+    result = json.loads(remove_path.read_text(encoding="utf-8"))
     assert result["audit_action"] == "legacy.quarantine.remove"
     assert result["removed"]["row_id"] == "design-old-unknown"
     assert result["disk_removed"] is True
@@ -1035,7 +1035,7 @@ def test_cli_review_and_remove_roundtrip(seeded, tmp_path, capsys):
                  "--confirm", "--note", "operator reviewed 2026-12-04",
                  "--output", str(remove_path)]) == 0
     capsys.readouterr()
-    result = json.loads(remove_path.read_text())
+    result = json.loads(remove_path.read_text(encoding="utf-8"))
     assert result["audit_action"] == "legacy.quarantine.remove"
     assert result["removed"]["row_id"] == "ufoldplace01"
     assert _db_rows(db, "SELECT COUNT(*) FROM uploaded_files WHERE id='ufoldplace01'") == [(0,)]
@@ -1415,7 +1415,7 @@ def test_cli_set_review_date_roundtrip(seeded, tmp_path, capsys):
                  "--review-dates", str(dates_path),
                  "--output", str(remove_path)]) == 0
     capsys.readouterr()
-    result = json.loads(remove_path.read_text())
+    result = json.loads(remove_path.read_text(encoding="utf-8"))
     assert result["audit_action"] == "legacy.quarantine.remove"
     assert result["removed"]["row_id"] == "media/9876543210fe.png"
     assert result["removed"]["created_at_source"] == "operator"
@@ -1803,7 +1803,7 @@ def test_cli_uploads_disk_roundtrip(seeded, tmp_path, capsys):
                  "--review-dates", str(dates_path),
                  "--output", str(remove_path)]) == 0
     capsys.readouterr()
-    result = json.loads(remove_path.read_text())
+    result = json.loads(remove_path.read_text(encoding="utf-8"))
     assert result["audit_action"] == "legacy.quarantine.remove"
     assert result["removed"]["row_id"] == "orphan123.bin"
     assert result["removed"]["created_at_source"] == "operator"
@@ -2304,7 +2304,7 @@ def test_cli_orphan_design_dir_roundtrip(seeded, tmp_path, capsys):
                  "--review-dates", str(dates_path),
                  "--output", str(remove_path)]) == 0
     capsys.readouterr()
-    result = json.loads(remove_path.read_text())
+    result = json.loads(remove_path.read_text(encoding="utf-8"))
     assert result["audit_action"] == "legacy.quarantine.remove"
     assert result["removed"]["row_id"] == ORPHAN_DIR
     assert result["removed"]["created_at_source"] == "operator"

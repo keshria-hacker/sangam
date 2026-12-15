@@ -445,7 +445,7 @@ def test_file_trigger_ignores_deletion_but_fires_on_appearance(
     from backend.workflows import poll_event_triggers
 
     watched = tmp_path / "watched.txt"
-    watched.write_text("one")
+    watched.write_text("one", encoding="utf-8")
     monkeypatch.setattr(wfmod, "_workspace_path", lambda _raw: watched)
     definition = {"nodes": [
         {"id": "start", "type": "trigger",
@@ -466,7 +466,7 @@ def test_file_trigger_ignores_deletion_but_fires_on_appearance(
             baseline = await poll_event_triggers(db)
             watched.unlink()
             fired_delete = await poll_event_triggers(db)
-            watched.write_text("two")
+            watched.write_text("two", encoding="utf-8")
             fired_appear = await poll_event_triggers(db)
             return baseline, fired_delete, fired_appear
 

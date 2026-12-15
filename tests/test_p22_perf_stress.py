@@ -164,10 +164,10 @@ def test_write_and_edit_file_still_work(tmp_path, monkeypatch):
     monkeypatch.setattr(builtin, "_get_workspace_root", lambda: tmp_path)
     result = asyncio.run(builtin.write_file_handler("a/b.py", "x = 1\n"))
     assert result["ok"] is True
-    assert (tmp_path / "a" / "b.py").read_text() == "x = 1\n"
+    assert (tmp_path / "a" / "b.py").read_text(encoding="utf-8") == "x = 1\n"
     result = asyncio.run(builtin.edit_file_handler("a/b.py", "x = 1", "x = 2"))
     assert result["ok"] is True and result["replacements"] == 1
-    assert (tmp_path / "a" / "b.py").read_text() == "x = 2\n"
+    assert (tmp_path / "a" / "b.py").read_text(encoding="utf-8") == "x = 2\n"
     assert not list(tmp_path.rglob("*.tmp"))
 
 
@@ -194,21 +194,21 @@ def test_hive_corrupt_stores_degrade(tmp_path):
     from backend.hive import Hive
 
     hive = Hive(tmp_path)
-    (tmp_path / "registry.json").write_text('["not", "a", "dict"]')
+    (tmp_path / "registry.json").write_text('["not", "a", "dict"]', encoding="utf-8")
     assert hive.load_registry() == {}
     (tmp_path / "registry.json").write_bytes(b"\xff\xfe not utf-8")
     assert hive.load_registry() == {}
-    (tmp_path / "registry.json").write_text("[" * 5000 + "]" * 5000)
+    (tmp_path / "registry.json").write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
     assert hive.load_registry() == {}
     # Wrong-shape message files are skipped, good ones still read.
     hive.create_agent("agent1", "worker")
     inbox = tmp_path / "agents" / "agent1" / "inbox"
-    (inbox / "bad1.json").write_text('["not", "a", "dict"]')
+    (inbox / "bad1.json").write_text('["not", "a", "dict"]', encoding="utf-8")
     (inbox / "bad2.json").write_bytes(b"\xff\xfe")
-    (inbox / "bad3.json").write_text("[" * 5000 + "]" * 5000)
+    (inbox / "bad3.json").write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
     (inbox / "good.json").write_text(json.dumps(
         {"id": "m1", "sender": "god", "recipient": "agent1",
-         "subject": "hi", "body": "hello"}))
+         "subject": "hi", "body": "hello"}), encoding="utf-8")
     messages = hive.inbox_messages("agent1")
     assert [m.id for m in messages] == ["m1"]
 
@@ -219,13 +219,13 @@ def test_hive_recreate_agent_keeps_existing_files(tmp_path):
     hive = Hive(tmp_path)
     hive.create_agent("agent1", "worker", identity="# Agent One\n")
     adir = tmp_path / "agents" / "agent1"
-    (adir / "memory.md").write_text("precious memory\n")
-    (adir / "cursor.json").write_text(json.dumps({"last_drained": "m9"}))
+    (adir / "memory.md").write_text("precious memory\n", encoding="utf-8")
+    (adir / "cursor.json").write_text(json.dumps({"last_drained": "m9"}), encoding="utf-8")
     # Registry entry lost (corrupt store starts empty): re-creating
     # the agent must not truncate what is already on disk.
-    (tmp_path / "registry.json").write_text("corrupt{")
+    (tmp_path / "registry.json").write_text("corrupt{", encoding="utf-8")
     hive.create_agent("agent1", "worker")
-    assert (adir / "memory.md").read_text() == "precious memory\n"
-    assert (adir / "identity.md").read_text() == "# Agent One\n"
-    assert json.loads((adir / "cursor.json").read_text()) == {
+    assert (adir / "memory.md").read_text(encoding="utf-8") == "precious memory\n"
+    assert (adir / "identity.md").read_text(encoding="utf-8") == "# Agent One\n"
+    assert json.loads((adir / "cursor.json").read_text(encoding="utf-8")) == {
         "last_drained": "m9"}

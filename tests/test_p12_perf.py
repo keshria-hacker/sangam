@@ -108,7 +108,7 @@ def test_first_load_text_budget_after_subset():
         if path in seen or not path.is_file():
             continue
         seen.add(path)
-        for match in import_re.finditer(path.read_text(errors="ignore")):
+        for match in import_re.finditer(path.read_text(errors="ignore", encoding="utf-8")):
             stack.append((path.parent / (match.group(1)
                                          or match.group(2))).resolve())
     files = list(seen) + [FRONTEND / rel for rel in (

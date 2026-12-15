@@ -235,8 +235,8 @@ def test_features_fetched_from_exactly_one_call_site():
             continue
         text = path.read_text(encoding="utf-8")
         if "apiFetch('/features')" in text or 'apiFetch("/features")' in text:
-            offenders.append(str(path.relative_to(_ROOT)))
-    assert offenders == [str(FEATURES_JS.relative_to(_ROOT))], (
+            offenders.append(path.relative_to(_ROOT).as_posix())
+    assert offenders == [FEATURES_JS.relative_to(_ROOT).as_posix()], (
         f"GET /api/features must live only in shared/features.js, found in: {offenders}"
     )
 

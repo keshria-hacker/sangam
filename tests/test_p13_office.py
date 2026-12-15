@@ -239,15 +239,15 @@ def test_replace_in_sheet_text_only_never_formulas():
 # ------------------------------------------------------------------- frontend
 def test_frontend_office_surface_p13():
     js = _ROOT / "mainfiles/frontend/js/features/create"
-    grid = (js / "spreadsheet.js").read_text()
-    core = (js / "spreadsheet_core.js").read_text()
+    grid = (js / "spreadsheet.js").read_text(encoding="utf-8")
+    core = (js / "spreadsheet_core.js").read_text(encoding="utf-8")
     for needle in ("Only columns", "Add print area", "Replace all",
                    "formulas are not changed"):
         assert needle in grid, needle
     for needle in ("cols", "print_areas", "rowHiddenByFilter",
                    "replaceInSheet"):
         assert needle in core, needle
-    tools = (_ROOT / "mainfiles/backend/tools/feature_tools.py").read_text()
+    tools = (_ROOT / "mainfiles/backend/tools/feature_tools.py").read_text(encoding="utf-8")
     assert "print_areas" in tools and "cols" in tools
 
 

@@ -390,7 +390,7 @@ def test_notify_on_change_off_sends_no_notification(tmp_path, monkeypatch):
     from backend.models import Automation, AutomationRun, Notification
     from sqlalchemy import select
 
-    (tmp_path / "ws" / "watched.txt").write_text("new value")
+    (tmp_path / "ws" / "watched.txt").write_text("new value", encoding="utf-8")
 
     async def _probe():
         async with AsyncSessionLocal() as db:

@@ -36,16 +36,16 @@ from backend.code_graph import (  # noqa: E402
 
 def _opt1_tree(tmp_path: Path) -> Path:
     (tmp_path / "a.py").write_text(
-        "def foo():\n    bar()\n\ndef bar():\n    pass\n")
+        "def foo():\n    bar()\n\ndef bar():\n    pass\n", encoding="utf-8")
     (tmp_path / "vendor").mkdir()
     (tmp_path / "vendor" / "lib.js").write_text(
-        "function vendored() { return 1; }\n")
+        "function vendored() { return 1; }\n", encoding="utf-8")
     (tmp_path / "app.min.js").write_text(
-        "function minified() { return 2; }\n")
-    (tmp_path / "big.js").write_text("x" * 2_000_000 + "\n")
+        "function minified() { return 2; }\n", encoding="utf-8")
+    (tmp_path / "big.js").write_text("x" * 2_000_000 + "\n", encoding="utf-8")
     (tmp_path / "longline.js").write_text(
-        "var q = '" + "y" * 150_000 + "';\nfunction ll() {}\n")
-    (tmp_path / "ok.js").write_text("export function okFn() { return 3; }\n")
+        "var q = '" + "y" * 150_000 + "';\nfunction ll() {}\n", encoding="utf-8")
+    (tmp_path / "ok.js").write_text("export function okFn() { return 3; }\n", encoding="utf-8")
     return tmp_path
 
 
@@ -124,7 +124,7 @@ async def test_stale_graph_served_while_rebuild_runs(tmp_path):
     graph, _ = await ensure_fresh_graph_async(root)
     assert graph is not None
     (tmp_path / "a.py").write_text(
-        "def foo():\n    bar()\n\ndef bar():\n    pass\n\ndef extra():\n    pass\n")
+        "def foo():\n    bar()\n\ndef bar():\n    pass\n\ndef extra():\n    pass\n", encoding="utf-8")
     t0 = time.time()
     stale, warning = await ensure_fresh_graph_async(root)
     assert time.time() - t0 < 1.0
@@ -287,6 +287,6 @@ def test_files_endpoint_is_lightweight_and_building_first(tmp_path):
 def test_chat_render_does_not_fetch_full_export():
     """D-OPT1-3: markdown.js must fetch the lightweight file list,
     never the 7.3 MB export, for file-linking."""
-    text = (_ROOT / "mainfiles" / "frontend" / "js" / "shared" / "markdown.js").read_text()
+    text = (_ROOT / "mainfiles" / "frontend" / "js" / "shared" / "markdown.js").read_text(encoding="utf-8")
     assert "/code-graph/files" in text
     assert "/code-graph/export" not in text
