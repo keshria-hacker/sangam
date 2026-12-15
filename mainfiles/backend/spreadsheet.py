@@ -949,7 +949,11 @@ class _Parser:
             return ("ref", sheet, value)
         if kind == "ident":
             upper = value.upper()
-            if upper in ("TRUE", "FALSE") and self.peek() != ("op", "("):
+            if upper in ("TRUE", "FALSE"):
+                if self.peek() == ("op", "("):
+                    # ODS spells booleans TRUE()/FALSE() (P30).
+                    self.next()
+                    self.expect(")")
                 return ("bool", upper == "TRUE")
             if self.peek() == ("op", "("):
                 return self.call(value, sheet)
@@ -967,7 +971,15 @@ class _Parser:
                 self.next()
                 args.append(self.comparison())
         self.expect(")")
-        return ("call", name.upper(), args)
+        # P30-OFFICE: Excel stores newer functions with an
+        # _xlfn. prefix and LibreOffice ODS with COM.MICROSOFT.;
+        # both spell the same function Sangam evaluates.
+        upper = name.upper()
+        for prefix in ("_XLFN._XLWS.", "_XLFN.", "COM.MICROSOFT."):
+            if upper.startswith(prefix):
+                upper = upper[len(prefix):]
+                break
+        return ("call", upper, args)
 
 
 def _parse_formula(formula: str):
@@ -1078,6 +1090,154 @@ def _guard(value):
     if isinstance(value, str) and len(value) > MAX_RESULT_CHARS:
         raise _CellError("#VALUE!")
     return value
+
+
+# P30-OFFICE: daily-driver formula parity. Excel/LibreOffice
+# wildcard patterns (* any run, ? one character, ~ escapes the
+# next character) drive SEARCH, COUNTIF-style criteria and exact
+# MATCH/VLOOKUP text lookups; criteria text may carry a comparison
+# (">=100", "<>apple", "a*").
+def _wildcard_regex(pattern: str) -> str:
+    out, i = [], 0
+    while i < len(pattern):
+        char = pattern[i]
+        if char == "~" and i + 1 < len(pattern) \
+                and pattern[i + 1] in "*?~":
+            out.append(re.escape(pattern[i + 1]))
+            i += 2
+        elif char == "*":
+            out.append(".*")
+            i += 1
+        elif char == "?":
+            out.append(".")
+            i += 1
+        else:
+            out.append(re.escape(char))
+            i += 1
+    return "".join(out)
+
+
+def _wildcard_match(pattern: str, text: str) -> bool:
+    return re.fullmatch(_wildcard_regex(pattern), text,
+                        re.IGNORECASE | re.DOTALL) is not None
+
+
+def _criteria_operand(text: str):
+    """The value a criteria string compares against: a number,
+    a date, a boolean, or the text itself."""
+    stripped = text.strip()
+    if _NUM_RE.match(stripped):
+        return _to_number(stripped)
+    if _DATE_RE.match(stripped):
+        with contextlib.suppress(ValueError):
+            return date.fromisoformat(stripped)
+    if stripped.upper() in ("TRUE", "FALSE"):
+        return stripped.upper() == "TRUE"
+    return text
+
+
+def _criteria_match(value, criteria) -> bool:  # noqa: PLR0911 — one return per criteria shape
+    """One COUNTIF/SUMIF-style test, Excel semantics: a bare
+    criteria is equality (wildcards for text), a leading
+    comparison compares, "" / "=" mean empty, "<>" non-empty."""
+    if isinstance(criteria, str):
+        text = criteria
+        op = "="
+        for prefix in (">=", "<=", "<>", ">", "<", "="):
+            if text.startswith(prefix):
+                op, text = prefix, text[len(prefix):]
+                break
+        if text == "" and op in ("=", "<>"):
+            empty = value is None or value == ""
+            return empty if op == "=" else not empty
+        operand = _criteria_operand(text)
+    else:
+        op, operand = "=", criteria
+    if value is None or value == "":
+        # A blank is only "not equal to" a real operand, as in
+        # Excel; it never satisfies an ordering comparison here
+        # (COUNTIF(range,">0") does not count blanks).
+        return op == "<>"
+    if op in ("=", "<>") and isinstance(operand, str) \
+            and isinstance(value, str):
+        matched = _wildcard_match(operand, value)
+        return matched if op == "=" else not matched
+    if isinstance(operand, (int, float)) \
+            and not isinstance(operand, bool):
+        number = _agg_number(value)
+        if number is not None:
+            return _Evaluator.compare(op, number, operand)
+        if op in ("=", "<>"):
+            return op == "<>"
+    if isinstance(operand, date) and isinstance(value, date):
+        return _Evaluator.compare(op, value, operand)
+    return _Evaluator.compare(op, value, operand)
+
+
+def _lookup_equal(left, right, wildcards: bool = False) -> bool:
+    """Exact-match lookup equality: text ignores case (and may
+    carry wildcards), a number matches numeric text, dates and
+    booleans match their own kind."""
+    if isinstance(left, str) and isinstance(right, str):
+        if wildcards:
+            return _wildcard_match(left, right)
+        return left.lower() == right.lower()
+    left_num, right_num = _agg_number(left), _agg_number(right)
+    if left_num is not None and right_num is not None:
+        return left_num == right_num
+    if isinstance(left, date) and isinstance(right, date):
+        return left == right
+    if isinstance(left, bool) and isinstance(right, bool):
+        return left == right
+    return False
+
+
+def _round_half_away(value, digits: int):
+    """Excel ROUND: halves go away from zero (2.5 -> 3), read
+    through the decimal spelling so 2.675 rounds to 2.68."""
+    from decimal import ROUND_HALF_UP  # noqa: PLC0415 — local
+
+    number = _to_number(value)
+    if not isinstance(number, float) or number.is_integer():
+        quantum = Decimal(1).scaleb(-digits)
+        return float(Decimal(number).quantize(
+            quantum, rounding=ROUND_HALF_UP))
+    quantum = Decimal(1).scaleb(-digits)
+    try:
+        return float(Decimal(repr(number)).quantize(
+            quantum, rounding=ROUND_HALF_UP))
+    except Exception:  # noqa: BLE001 — huge digits: fall back
+        factor = 10.0 ** digits
+        return math.copysign(math.floor(abs(number) * factor + 0.5),
+                             number) / factor
+
+
+def _add_months(day: date, months: int) -> date:
+    total = (day.year * 12 + day.month - 1) + months
+    year, month = divmod(total, 12)
+    month += 1
+    if not 1 <= year <= 9999:
+        raise _CellError("#NUM!")
+    # Clamp to the target month's last day (31 Jan + 1 month is
+    # the end of February, as EDATE/EOMONTH do).
+    if month == 12:
+        next_first = date(year + 1, 1, 1) if year < 9999 else None
+    else:
+        next_first = date(year, month + 1, 1)
+    last = (next_first - timedelta(days=1)).day \
+        if next_first else 31
+    return date(year, month, min(day.day, last))
+
+
+def _as_date(value) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str) and _DATE_RE.match(value.strip()):
+        with contextlib.suppress(ValueError):
+            return date.fromisoformat(value.strip())
+    raise _CellError("#VALUE!")
 
 
 class _Evaluator:
@@ -1408,6 +1568,93 @@ class _Evaluator:
         return {"=": a == b, "<>": a != b, "<": a < b, "<=": a <= b,
                 ">": a > b, ">=": a >= b}[op]
 
+    def _grid(self, node, sheet_idx):
+        """A range/ref argument as rows of values (P30-OFFICE
+        lookup and criteria functions need the shape, not just
+        the flattened walk)."""
+        if node[0] == "range":
+            idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
+            return [[self.cell_value(idx, make_ref(r, c))
+                     for c in range(c1, c2 + 1)]
+                    for r in range(r1, r2 + 1)]
+        if node[0] == "ref":
+            return [[self.node(node, sheet_idx)]]
+        value = self.node(node, sheet_idx)
+        if isinstance(value, list):
+            return [value]
+        return [[value]]
+
+    def _grid_sized(self, node, sheet_idx, rows: int, cols: int):
+        """SUMIF/AVERAGEIF sum range: Excel reads it at the
+        criteria range's size from its top-left corner, even
+        when the written range is smaller."""
+        if node[0] in ("range", "ref"):
+            if node[0] == "range":
+                idx, r1, c1, _r2, _c2 = self._range_bounds(
+                    node, sheet_idx)
+            else:
+                idx = self.sheet_index(node[1], sheet_idx)
+                r1, c1 = parse_ref(node[2])
+            if rows * cols > MAX_RANGE_CELLS:
+                raise _CellError("#VALUE!")
+            return [[self.cell_value(idx, make_ref(r1 + dr,
+                                                    c1 + dc))
+                     for dc in range(cols)]
+                    for dr in range(rows)]
+        return self._grid(node, sheet_idx)
+
+    def _criteria_mask(self, pairs, sheet_idx):
+        """(rows, cols, [bool per cell]) for criteria pairs;
+        every range must share one shape, as in Excel."""
+        grids = []
+        shape = None
+        for range_node, criteria_node in pairs:
+            grid = self._grid(range_node, sheet_idx)
+            dims = (len(grid), len(grid[0]) if grid else 0)
+            if shape is None:
+                shape = dims
+            elif dims != shape:
+                raise _CellError("#VALUE!")
+            criteria = self.scalar(criteria_node, sheet_idx)
+            grids.append((grid, criteria))
+        rows, cols = shape
+        mask = [all(_criteria_match(grid[r][c], criteria)
+                    for grid, criteria in grids)
+                for r in range(rows) for c in range(cols)]
+        return rows, cols, mask
+
+    @staticmethod
+    def _lookup_position(lookup, line, mode):
+        """Index into ``line`` or None. Modes: "exact" (text
+        wildcards), "exact_plain", "floor" (largest <= lookup,
+        ascending), "ceil" (smallest >= lookup, descending for
+        MATCH -1 / ascending scan for XLOOKUP next-larger is
+        handled by the caller passing the line as written)."""
+        if mode in ("exact", "exact_plain"):
+            for i, value in enumerate(line):
+                if _lookup_equal(lookup, value,
+                                 wildcards=mode == "exact"):
+                    return i
+            return None
+        # Approximate match assumes the line is sorted (ascending
+        # for "floor", descending for "ceil_desc") and stops at
+        # the first value past the lookup, as Excel's search
+        # does on a sorted line.
+        best = None
+        for i, value in enumerate(line):
+            if value is None or value == "":
+                continue
+            if mode == "floor":
+                if _Evaluator.compare("<=", value, lookup):
+                    best = i
+                else:
+                    break
+            elif _Evaluator.compare(">=", value, lookup):
+                best = i
+            else:
+                break
+        return best
+
     def flat(self, args, sheet_idx) -> list:
         out = []
         for arg in args:
@@ -1442,6 +1689,25 @@ class _Evaluator:
                 self.scalar(args[0], sheet_idx)
             except _CellError:
                 return True
+            return False
+        if name == "IFNA":
+            # Like IFERROR but only #N/A is caught (P30-OFFICE):
+            # a #DIV/0! inside must stay visible.
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            try:
+                return self.scalar(args[0], sheet_idx)
+            except _CellError as exc:
+                if exc.code != "#N/A":
+                    raise
+                return self.scalar(args[1], sheet_idx)
+        if name == "ISNA":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            try:
+                self.scalar(args[0], sheet_idx)
+            except _CellError as exc:
+                return exc.code == "#N/A"
             return False
         if name in ("ROW", "COLUMN"):
             # No argument: the cell being read/checked (the classic
@@ -1485,12 +1751,12 @@ class _Evaluator:
             return not _to_bool(scalar(0))
         if name == "ROUND" and len(args) in (1, 2):
             digits = int(num(1)) if len(args) == 2 else 0
-            return round(float(num(0)), digits)
+            return _round_half_away(num(0), digits)
         if name == "ABS" and len(args) == 1:
             return abs(num(0))
         if name == "SQRT" and len(args) == 1:
             if num(0) < 0:
-                raise _CellError("#VALUE!")
+                raise _CellError("#NUM!")
             return math.sqrt(num(0))
         if name == "POWER" and len(args) == 2:
             return self.binary("^", args[0], args[1], sheet_idx)
@@ -1520,10 +1786,22 @@ class _Evaluator:
                 raise _CellError("#VALUE!")
             return text[start - 1:start - 1 + n]
         if name == "DATE" and len(args) == 3:
+            # Excel rolls overflow: DATE(2024,13,1) is 1 Jan
+            # 2025, DATE(2024,1,32) is 1 Feb (P30-OFFICE).
+            year, month, day = int(num(0)), int(num(1)), int(num(2))
+            if year < 0:
+                raise _CellError("#NUM!")
+            if year < 1900:
+                year += 1900
+            total = year * 12 + month - 1
+            year, month = divmod(total, 12)
+            month += 1
+            if not 1 <= year <= 9999:
+                raise _CellError("#NUM!")
             try:
-                return date(int(num(0)), int(num(1)), int(num(2)))
-            except ValueError:
-                raise _CellError("#VALUE!") from None
+                return date(year, month, 1) + timedelta(days=day - 1)
+            except (ValueError, OverflowError):
+                raise _CellError("#NUM!") from None
         if name in ("YEAR", "MONTH", "DAY") and len(args) == 1:
             value = scalar(0)
             if isinstance(value, str) and _DATE_RE.match(value.strip()):
@@ -1536,12 +1814,14 @@ class _Evaluator:
         if name == "NOW" and not args:
             return datetime.now().replace(microsecond=0)
         if name == "TIME" and len(args) == 3:
+            # Excel rolls overflow past midnight: TIME(25,70,0)
+            # is 02:10 (P30-OFFICE).
             hour, minute, second = (int(num(0)), int(num(1)),
                                     int(num(2)))
-            if not (0 <= hour <= 23 and 0 <= minute <= 59
-                    and 0 <= second <= 59):
-                raise _CellError("#VALUE!")
-            return (hour * 3600 + minute * 60 + second) / 86400
+            total = hour * 3600 + minute * 60 + second
+            if total < 0:
+                raise _CellError("#NUM!")
+            return (total % 86400) / 86400
         if name in ("ISBLANK", "ISNUMBER", "ISTEXT") \
                 and len(args) == 1:
             value = scalar(0)
@@ -1555,16 +1835,358 @@ class _Evaluator:
             needle = _to_text(scalar(0))
             haystack = _to_text(scalar(1))
             start = int(num(2)) if len(args) == 3 else 1
-            if start < 1:
+            if start < 1 or start > len(haystack) + 1:
                 raise _CellError("#VALUE!")
-            found = (haystack.lower().find(needle.lower(),
-                                            start - 1)
-                     if name == "SEARCH"
-                     else haystack.find(needle, start - 1))
+            if name == "SEARCH":
+                # Wildcards, as in Excel (P27 leftover, closed
+                # P30): * any run, ? one character, ~ escapes.
+                match = re.search(_wildcard_regex(needle),
+                                  haystack[start - 1:],
+                                  re.IGNORECASE | re.DOTALL)
+                if match is None:
+                    raise _CellError("#VALUE!")
+                return start + match.start()
+            found = haystack.find(needle, start - 1)
             if found < 0:
                 raise _CellError("#VALUE!")
             return found + 1
+        # ---- P30-OFFICE daily-driver families ----
+        if name in ("COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS",
+                    "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS"):
+            return self._criteria_call(name, args, sheet_idx)
+        if name in ("VLOOKUP", "HLOOKUP", "INDEX", "MATCH",
+                    "XLOOKUP"):
+            return self._lookup_call(name, args, sheet_idx)
+        if name in ("MEDIAN", "LARGE", "SMALL", "COUNTBLANK",
+                    "SUMPRODUCT"):
+            return self._stats_call(name, args, sheet_idx)
+        if name in ("TEXTJOIN", "SUBSTITUTE", "REPT", "EXACT",
+                    "PROPER", "VALUE"):
+            return self._text_call(name, args, sheet_idx)
+        if name in ("EDATE", "EOMONTH", "WEEKDAY", "DATEVALUE"):
+            return self._date_call(name, args, sheet_idx)
         raise _CellError("#NAME?")
+
+    def _criteria_call(self, name, args, sheet_idx):
+        if name in ("COUNTIF", "SUMIF", "AVERAGEIF"):
+            if len(args) not in ((2,) if name == "COUNTIF"
+                                 else (2, 3)):
+                raise _CellError("#VALUE!")
+            rows, cols, mask = self._criteria_mask(
+                [(args[0], args[1])], sheet_idx)
+            if name == "COUNTIF":
+                return sum(mask)
+            grid = self._grid_sized(args[2], sheet_idx, rows, cols) \
+                if len(args) == 3 else self._grid(args[0], sheet_idx)
+            flat = [grid[r][c] for r in range(rows)
+                    for c in range(cols)]
+        else:
+            # SUMIFS/AVERAGEIFS/MAXIFS/MINIFS lead with the value
+            # range; COUNTIFS is pairs only.
+            lead = 0 if name == "COUNTIFS" else 1
+            rest = args[lead:]
+            if not rest or len(rest) % 2:
+                raise _CellError("#VALUE!")
+            pairs = [(rest[i], rest[i + 1])
+                     for i in range(0, len(rest), 2)]
+            rows, cols, mask = self._criteria_mask(pairs, sheet_idx)
+            if name == "COUNTIFS":
+                return sum(mask)
+            grid = self._grid(args[0], sheet_idx)
+            if (len(grid), len(grid[0]) if grid else 0) != (rows, cols):
+                raise _CellError("#VALUE!")
+            flat = [grid[r][c] for r in range(rows)
+                    for c in range(cols)]
+        nums = [n for value, keep in zip(flat, mask, strict=True) if keep
+                and (n := _agg_number(value)) is not None]
+        if name in ("SUMIF", "SUMIFS"):
+            return _guard(sum(nums))
+        if name in ("AVERAGEIF", "AVERAGEIFS"):
+            if not nums:
+                raise _CellError("#DIV/0!")
+            return _guard(sum(nums) / len(nums))
+        if not nums:
+            return 0
+        return max(nums) if name == "MAXIFS" else min(nums)
+
+    def _lookup_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per lookup shape
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+        if name in ("VLOOKUP", "HLOOKUP"):
+            if len(args) not in (3, 4):
+                raise _CellError("#VALUE!")
+            grid = self._grid(args[1], sheet_idx)
+            pick = int(num(2))
+            if pick < 1:
+                raise _CellError("#VALUE!")
+            exact = len(args) == 4 and not _to_bool(scalar(3))
+            if name == "VLOOKUP":
+                if pick > len(grid[0]):
+                    raise _CellError("#REF!")
+                line = [row[0] for row in grid]
+                pos = self._lookup_position(
+                    scalar(0), line, "exact" if exact else "floor")
+                if pos is None:
+                    raise _CellError("#N/A")
+                value = grid[pos][pick - 1]
+            else:
+                if pick > len(grid):
+                    raise _CellError("#REF!")
+                pos = self._lookup_position(
+                    scalar(0), grid[0], "exact" if exact else "floor")
+                if pos is None:
+                    raise _CellError("#N/A")
+                value = grid[pick - 1][pos]
+            return 0 if value is None else value
+        if name == "INDEX":
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+            grid = self._grid(args[0], sheet_idx)
+            rows, cols = len(grid), len(grid[0])
+            row = int(num(1))
+            col = int(num(2)) if len(args) == 3 else None
+            if col is None:
+                if rows == 1 and cols > 1:
+                    row, col = 1, row
+                elif cols == 1:
+                    col = 1
+                else:
+                    col = 0
+            if row < 0 or col < 0 or row > rows or col > cols:
+                raise _CellError("#REF!")
+            if row == 0 and col == 0:
+                raise _CellError("#VALUE!")
+            if row == 0:
+                return [grid[r][col - 1] for r in range(rows)]
+            if col == 0:
+                return list(grid[row - 1])
+            value = grid[row - 1][col - 1]
+            return 0 if value is None else value
+        if name == "MATCH":
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+            grid = self._grid(args[1], sheet_idx)
+            if len(grid) > 1 and len(grid[0]) > 1:
+                raise _CellError("#N/A")
+            line = [row[0] for row in grid] if len(grid) > 1 \
+                else list(grid[0])
+            kind = int(num(2)) if len(args) == 3 else 1
+            mode = {0: "exact", 1: "floor",
+                    -1: "ceil_desc"}.get(kind)
+            if mode is None:
+                raise _CellError("#VALUE!")
+            pos = self._lookup_position(scalar(0), line, mode)
+            if pos is None:
+                raise _CellError("#N/A")
+            return pos + 1
+        # XLOOKUP(lookup, lookup_array, return_array,
+        # [if_not_found], [match_mode], [search_mode])
+        if not 3 <= len(args) <= 6:
+            raise _CellError("#VALUE!")
+        lookup = scalar(0)
+        look_grid = self._grid(args[1], sheet_idx)
+        return_grid = self._grid(args[2], sheet_idx)
+        vertical = len(look_grid) >= len(look_grid[0])
+        line = [row[0] for row in look_grid] if vertical \
+            else list(look_grid[0])
+        match_mode = int(num(4)) if len(args) >= 5 else 0
+        search_mode = int(num(5)) if len(args) == 6 else 1
+        if match_mode not in (0, -1, 1, 2) \
+                or search_mode not in (1, -1, 2, -2):
+            raise _CellError("#VALUE!")
+        pos = None
+        if match_mode in (0, 2):
+            order = range(len(line) - 1, -1, -1) \
+                if search_mode == -1 else range(len(line))
+            for i in order:
+                if _lookup_equal(lookup, line[i],
+                                 wildcards=match_mode == 2):
+                    pos = i
+                    break
+        else:
+            # Exact or next smaller (-1) / next larger (1): the
+            # nearest value on the asked side, wherever it sits.
+            best = None
+            for i, value in enumerate(line):
+                if value is None or value == "":
+                    continue
+                if _lookup_equal(lookup, value):
+                    best = i
+                    break
+                side = "<=" if match_mode == -1 else ">="
+                if self.compare(side, value, lookup) and (
+                        best is None or self.compare(
+                            ">=" if match_mode == -1 else "<=",
+                            value, line[best])):
+                    best = i
+            pos = best
+        if pos is None:
+            if len(args) >= 4:
+                return scalar(3)
+            raise _CellError("#N/A")
+        if vertical:
+            if pos >= len(return_grid):
+                raise _CellError("#VALUE!")
+            row = return_grid[pos]
+            return row[0] if len(row) == 1 else list(row)
+        if pos >= len(return_grid[0]):
+            raise _CellError("#VALUE!")
+        column = [row[pos] for row in return_grid]
+        return column[0] if len(column) == 1 else column
+
+    def _stats_call(self, name, args, sheet_idx):  # noqa: PLR0912 — one branch per stat shape
+        if name == "SUMPRODUCT":
+            if not args:
+                raise _CellError("#VALUE!")
+            grids = [self._grid(arg, sheet_idx) for arg in args]
+            shape = (len(grids[0]), len(grids[0][0]))
+            if any((len(g), len(g[0])) != shape for g in grids):
+                raise _CellError("#VALUE!")
+            total = 0
+            for r in range(shape[0]):
+                for c in range(shape[1]):
+                    product = 1
+                    for grid in grids:
+                        number = _agg_number(grid[r][c])
+                        product *= number if number is not None else 0
+                    total += product
+            return _guard(total)
+        if name == "COUNTBLANK":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            return sum(1 for v in self.flat(args, sheet_idx)
+                       if v is None or v == "")
+        if name in ("LARGE", "SMALL"):
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            nums = sorted(
+                n for v in self.flat(args[:1], sheet_idx)
+                if (n := _agg_number(v)) is not None)
+            k = int(_to_number(self.scalar(args[1], sheet_idx)))
+            if k < 1 or k > len(nums):
+                raise _CellError("#NUM!")
+            return nums[-k] if name == "LARGE" else nums[k - 1]
+        # MEDIAN
+        nums = sorted(n for v in self.flat(args, sheet_idx)
+                      if (n := _agg_number(v)) is not None)
+        if not nums:
+            raise _CellError("#NUM!")
+        middle = len(nums) // 2
+        if len(nums) % 2:
+            return nums[middle]
+        return _guard((nums[middle - 1] + nums[middle]) / 2)
+
+    def _text_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per text shape
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        if name == "TEXTJOIN":
+            if len(args) < 3:
+                raise _CellError("#VALUE!")
+            delimiter = _to_text(scalar(0))
+            ignore = _to_bool(scalar(1))
+            parts = [_to_text(v)
+                     for v in self.flat(args[2:], sheet_idx)]
+            if ignore:
+                parts = [p for p in parts if p != ""]
+            return _guard(delimiter.join(parts))
+        if name == "SUBSTITUTE":
+            if len(args) not in (3, 4):
+                raise _CellError("#VALUE!")
+            text, old, new = (_to_text(scalar(0)),
+                              _to_text(scalar(1)),
+                              _to_text(scalar(2)))
+            if old == "":
+                return text
+            if len(args) == 3:
+                return _guard(text.replace(old, new))
+            which = int(_to_number(scalar(3)))
+            if which < 1:
+                raise _CellError("#VALUE!")
+            seen, start = 0, 0
+            while True:
+                found = text.find(old, start)
+                if found < 0:
+                    return text
+                seen += 1
+                if seen == which:
+                    return _guard(text[:found] + new
+                                  + text[found + len(old):])
+                start = found + len(old)
+        if name == "REPT":
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            text = _to_text(scalar(0))
+            count = int(_to_number(scalar(1)))
+            if count < 0 or len(text) * count > MAX_RESULT_CHARS:
+                raise _CellError("#VALUE!")
+            return text * count
+        if name == "EXACT":
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            return _to_text(scalar(0)) == _to_text(scalar(1))
+        if name == "PROPER":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            return _guard(re.sub(
+                r"[A-Za-z]+",
+                lambda m: m.group(0).capitalize(),
+                _to_text(scalar(0)).lower()))
+        # VALUE: a number, a percent, a date or a time as text.
+        if len(args) != 1:
+            raise _CellError("#VALUE!")
+        value = scalar(0)
+        if isinstance(value, (int, float)) \
+                and not isinstance(value, bool):
+            return value
+        text = _to_text(value).strip()
+        if text.endswith("%") and _NUM_RE.match(text[:-1].strip()):
+            return _to_number(text[:-1].strip()) / 100
+        if _DATE_RE.match(text):
+            with contextlib.suppress(ValueError):
+                return date.fromisoformat(text)
+        clock = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}))?",
+                             text)
+        if clock:
+            hour, minute = int(clock.group(1)), int(clock.group(2))
+            second = int(clock.group(3) or 0)
+            if hour <= 23 and minute <= 59 and second <= 59:
+                return (hour * 3600 + minute * 60 + second) / 86400
+        if _NUM_RE.match(text):
+            return _to_number(text)
+        raise _CellError("#VALUE!")
+
+    def _date_call(self, name, args, sheet_idx):
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        if name == "DATEVALUE":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            text = _to_text(scalar(0)).strip().replace("/", "-")
+            if _DATE_RE.match(text):
+                with contextlib.suppress(ValueError):
+                    return date.fromisoformat(text)
+            raise _CellError("#VALUE!")
+        if name == "WEEKDAY":
+            if len(args) not in (1, 2):
+                raise _CellError("#VALUE!")
+            day = _as_date(scalar(0))
+            kind = int(_to_number(scalar(1))) \
+                if len(args) == 2 else 1
+            # Python: Monday 0 .. Sunday 6.
+            if kind == 1:
+                return (day.weekday() + 1) % 7 + 1
+            if kind == 2:
+                return day.weekday() + 1
+            if kind == 3:
+                return day.weekday()
+            raise _CellError("#NUM!")
+        if len(args) != 2:
+            raise _CellError("#VALUE!")
+        day = _as_date(scalar(0))
+        months = int(_to_number(scalar(1)))
+        shifted = _add_months(day.replace(day=1), months) \
+            if name == "EOMONTH" else _add_months(day, months)
+        if name == "EDATE":
+            return shifted
+        return _add_months(shifted, 1) - timedelta(days=1)
 
 
 def evaluate_workbook(wb: dict) -> list[dict]:
@@ -2766,6 +3388,13 @@ KNOWN_FUNCTIONS = frozenset({
     "LOWER", "TRIM", "LEFT", "RIGHT", "MID", "DATE", "YEAR",
     "MONTH", "DAY", "TODAY", "NOW", "TIME", "ISBLANK",
     "ISNUMBER", "ISTEXT", "SEARCH", "FIND",
+    # P30-OFFICE daily-driver families.
+    "IFNA", "ISNA", "COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS",
+    "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "VLOOKUP",
+    "HLOOKUP", "INDEX", "MATCH", "XLOOKUP", "MEDIAN", "LARGE",
+    "SMALL", "COUNTBLANK", "SUMPRODUCT", "TEXTJOIN",
+    "SUBSTITUTE", "REPT", "EXACT", "PROPER", "VALUE", "EDATE",
+    "EOMONTH", "WEEKDAY", "DATEVALUE",
 })
 
 
@@ -3903,6 +4532,24 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one bran
                 "an icon set Sangam does not know is not in this "
                 "Excel file — export as ODS to keep it")
         return notes
+    if fmt == "ods":
+        # P30-OFFICE: LibreOffice (24.2, verified) cannot
+        # calculate XLOOKUP from an ODS file yet; the formula
+        # is written and Sangam/Excel read it, but name it.
+        for sheet in sheets:
+            found = sorted({
+                match.group(1).upper()
+                for cell in sheet["cells"].values()
+                for match in re.finditer(
+                    r"(?i)\b(XLOOKUP|MAXIFS|MINIFS)\s*\(",
+                    cell.get("v", ""))})
+            if found:
+                names = " and ".join(found)
+                notes.append(
+                    f"{names} formulas are in this ODS file, "
+                    "but LibreOffice may show them as #NAME? — "
+                    f"export as Excel for {names} there")
+                break
     return notes
 
 
@@ -4254,6 +4901,32 @@ def _xlsx_add_x14(data: bytes, wb: dict) -> bytes:  # noqa: PLR0915 — icon and
             target.writestr(info, payload)
     return out.getvalue()
 
+
+# P30-OFFICE: functions Excel added after the 2007 format are
+# stored with an _xlfn. prefix; written bare, Excel repairs the
+# file or shows #NAME?. Imported formulas may already carry it.
+_XLFN_FUNCTIONS = frozenset({
+    "XLOOKUP", "TEXTJOIN", "CONCAT", "MAXIFS", "MINIFS", "IFS",
+    "IFNA",
+})
+
+
+def _xlsx_formula(raw: str) -> str:
+    try:
+        tokens = _tokenize(raw[1:])
+    except _CellError:
+        return raw
+    out, changed = [], False
+    for i, (kind, text) in enumerate(tokens):
+        if kind == "ident" and text.upper() in _XLFN_FUNCTIONS \
+                and tokens[i + 1] == ("op", "("):
+            out.append(f"_xlfn.{text.upper()}")
+            changed = True
+        elif kind != "end":
+            out.append(text)
+    return "=" + "".join(out) if changed else raw
+
+
 def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, print setup and charts in one pass
     from openpyxl import Workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
     from openpyxl.chart import BarChart, LineChart, PieChart, Reference  # noqa: PLC0415
@@ -4278,7 +4951,7 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
             stamp = None if raw.startswith("=") else \
                 _parse_datetime_text(xml_safe(raw))
             if raw.startswith("="):
-                target.value = xml_safe(raw)
+                target.value = xml_safe(_xlsx_formula(raw))
             elif stamp is not None:
                 target.value = stamp
                 target.number_format = "yyyy-mm-dd hh:mm:ss"
@@ -6443,7 +7116,7 @@ _ODS_DATA_STYLE_NAMES = {"percent": "Npct", "currency": "Ncur",
                          "date": "Ndate", "number": "Nnum"}
 
 
-def excel_formula_to_odf(formula: str) -> str | None:
+def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one branch per token shape
     """``=SUM(B2:B3)+Notes!A1`` -> ``of:=SUM([.B2:.B3])+[Notes.A1]``.
 
     The inverse of document.odf_formula_to_excel, token-based so string
@@ -6495,6 +7168,22 @@ def excel_formula_to_odf(formula: str) -> str | None:
         elif kind == "ident" and text.upper() in ("TRUE", "FALSE") \
                 and (i + 1 >= len(tokens) or tokens[i + 1] != ("op", "(")):
             out.append(f"{text.upper()}()")  # ODF spells these as calls
+        elif kind == "ident" and i + 1 < len(tokens) \
+                and tokens[i + 1] == ("op", "("):
+            # P30-OFFICE ODS spellings, verified against real
+            # LibreOffice conversions: TEXTJOIN/CONCAT ride the
+            # COM.MICROSOFT. namespace, Excel's _xlfn. prefix
+            # drops, everything else shares its name.
+            upper = text.upper()
+            for prefix in ("_XLFN._XLWS.", "_XLFN.",
+                           "COM.MICROSOFT."):
+                if upper.startswith(prefix):
+                    upper = upper[len(prefix):]
+                    break
+            if upper in ("TEXTJOIN", "CONCAT"):
+                out.append(f"COM.MICROSOFT.{upper}")
+            else:
+                out.append(upper)
         elif kind == "op" and text == ",":
             out.append(";")  # ODF argument separator
         else:

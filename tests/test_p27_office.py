@@ -80,8 +80,8 @@ def test_formula_rule_refuses_plainly():
         ({"range": "A1:A5", "kind": "formula", "value": "=A1>",
           "fill": "#ffc7ce"}, "could not be read"),
         ({"range": "A1:A5", "kind": "formula",
-          "value": "=VLOOKUP(A1,B1:B5,1)", "fill": "#ffc7ce"},
-         "VLOOKUP"),
+          "value": "=OFFSET(A1,1,0)", "fill": "#ffc7ce"},
+         "OFFSET"),
         ({"range": "A1:A5", "kind": "formula",
           "value": "=" + "A1+" * 200 + "1",
           "fill": "#ffc7ce"}, "too long"),
@@ -146,8 +146,8 @@ def test_icon_rule_refuses_plainly():
           "thresholds": "0, 50, 120"}, "100"),
         ({"range": "A1:A5", "kind": "icon_set",
           "iconSet": "3Arrows", "thresholdType": "formula",
-          "thresholds": "=0; =VLOOKUP(A1,B1:B5,1); =80"},
-         "VLOOKUP"),
+          "thresholds": "=0; =OFFSET(A1,1,0); =80"},
+         "OFFSET"),
         ({"range": "A1:A5", "kind": "icon_set",
           "iconSet": "3Arrows", "thresholdType": "num",
           "thresholds": "0, x, 80"}, "number"),
@@ -519,7 +519,7 @@ import { buildConditionalRule, conditionalRuleSpec,
 const formula = buildConditionalRule({range: 'A1:B5',
   kind: 'formula', value: '=MOD(ROW(),2)=0', fill: '#ddebf7'});
 const badFormula = buildConditionalRule({range: 'A1:A5',
-  kind: 'formula', value: '=VLOOKUP(A1,B1:B5,1)',
+  kind: 'formula', value: '=OFFSET(A1,1,0)',
   fill: '#ffc7ce'});
 const icons = buildConditionalRule({range: 'A1:A5',
   kind: 'icon_set', iconSet: '3TrafficLights1',
@@ -573,7 +573,7 @@ console.log(JSON.stringify({
     assert out.returncode == 0, out.stderr
     got = json.loads(out.stdout.strip().splitlines()[-1])
     assert got["formulaValues"] == ["MOD(ROW(),2)=0"]
-    assert "VLOOKUP" in got["badFormula"]
+    assert "OFFSET" in got["badFormula"]
     assert got["iconSet"] == "3TrafficLights1"
     assert [t["value"] for t in got["thresholds"]] == ["0", "50", "80"]
     assert got["kinds"] == [s["kind"] for s in _validation_specs()]

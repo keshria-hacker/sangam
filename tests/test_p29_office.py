@@ -145,7 +145,7 @@ def test_bound_refusals_are_plain():
         ({**SCALE_SPEC, "lowValue": ""}, "low"),
         ({**SCALE_SPEC, "lowValue": "banana"}, "number"),
         ({**SCALE_SPEC, "highValue": "140"}, "0 to 100"),
-        ({**SCALE_SPEC, "midValue": "=VLOOKUP(A1)"}, "VLOOKUP"),
+        ({**SCALE_SPEC, "midValue": "=OFFSET(A1,1,0)"}, "OFFSET"),
         ({**SCALE_SPEC, "midValue": "=SUM("}, "could not be read"),
         ({**SCALE_SPEC, "lowType": "banana"}, "measured"),
         ({**SCALE_SPEC, "lowType": "num", "lowValue": "80",
@@ -354,7 +354,7 @@ const scaleSpec = conditionalRuleSpec(imported);
 const barSpec = conditionalRuleSpec(importedBar);
 const unknown = conditionalRuleSpec({range: 'A1:A5',
   kind: 'colour_scale', values: [], stops: [
-    {type: 'formula', value: 'VLOOKUP(A1)', colour: '#f8696b'},
+    {type: 'formula', value: 'OFFSET(A1,1,0)', colour: '#f8696b'},
     {type: 'max', colour: '#63be7b'}]});
 console.log(JSON.stringify({
   scale: scale.rule, bar: bar.rule, bad: bad.error,

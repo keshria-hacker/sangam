@@ -3604,7 +3604,14 @@ owns the model, a hand-written tokenizer/parser/evaluator (arithmetic,
 comparisons, concatenation, cell/range/cross-sheet refs, SUM/AVERAGE/
 MIN/MAX/COUNT/COUNTA/IF/IFERROR/AND/OR/NOT/ROUND/ABS/SQRT/POWER/MOD/
 INT/LEN/UPPER/LOWER/TRIM/CONCAT/LEFT/RIGHT/MID/DATE/YEAR/MONTH/DAY/
-TODAY; errors are values — `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`,
+TODAY, plus P30-OFFICE daily-driver families — COUNTIF/COUNTIFS/
+SUMIF/SUMIFS/AVERAGEIF/AVERAGEIFS/MAXIFS/MINIFS, VLOOKUP/HLOOKUP/
+INDEX/MATCH/XLOOKUP/IFNA/ISNA, MEDIAN/LARGE/SMALL/COUNTBLANK/
+SUMPRODUCT, TEXTJOIN/SUBSTITUTE/REPT/EXACT/PROPER/VALUE, EDATE/
+EOMONTH/WEEKDAY/DATEVALUE — with Excel semantics for ROUND halves,
+SEARCH/criteria wildcards and DATE/TIME overflow, and `_xlfn.`/
+`COM.MICROSOFT.` file spellings written and read; errors are values
+— `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`,
 `#CIRC!` — and arbitrary code is never evaluated), number/currency (₹,
 Indian digit grouping)/percent/date formatting, structural edits with
 reference shifting (insert/delete row/column, fill with relative-ref

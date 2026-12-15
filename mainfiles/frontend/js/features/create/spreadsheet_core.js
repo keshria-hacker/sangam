@@ -647,7 +647,8 @@ class Parser {
     }
     if (kind === 'ident') {
       const upper = text.toUpperCase();
-      if ((upper === 'TRUE' || upper === 'FALSE') && !this.isOp('(')) {
+      if (upper === 'TRUE' || upper === 'FALSE') {
+        if (this.isOp('(')) { this.next(); this.expect(')'); }
         return { k: 'bool', v: upper === 'TRUE' };
       }
       if (this.isOp('(')) return this.call(text, sheet);
@@ -664,7 +665,11 @@ class Parser {
       while (this.isOp(',')) { this.next(); args.push(this.comparison()); }
     }
     this.expect(')');
-    return { k: 'call', name: name.toUpperCase(), args };
+    let upper = name.toUpperCase();
+    for (const prefix of ['_XLFN._XLWS.', '_XLFN.', 'COM.MICROSOFT.']) {
+      if (upper.startsWith(prefix)) { upper = upper.slice(prefix.length); break; }
+    }
+    return { k: 'call', name: upper, args };
   }
 }
 
@@ -703,6 +708,118 @@ function toBool(value) {
   if (typeof value === 'number') return value !== 0;
   if (typeof value === 'string' && /^(TRUE|FALSE)$/i.test(value.trim())) {
     return value.trim().toUpperCase() === 'TRUE';
+  }
+  throw new CellError('#VALUE!');
+}
+
+// P30-OFFICE daily-driver formula parity, mirroring
+// backend/spreadsheet.py: wildcards, criteria, lookups.
+function compareValues(op, left, right) {
+  let a; let b;
+  let l = left; let r = right;
+  if (l === null || l === undefined) l = typeof r === 'string' ? '' : 0;
+  if (r === null || r === undefined) r = typeof l === 'string' ? '' : 0;
+  if ((typeof l === 'string') !== (typeof r === 'string')
+    && typeof l !== 'boolean' && typeof r !== 'boolean') {
+    a = typeof l === 'string' ? 1 : 0;
+    b = typeof r === 'string' ? 1 : 0;
+    if (op === '=') return false;
+    if (op === '<>') return true;
+  } else if (typeof l === 'string' && typeof r === 'string') {
+    a = l.toLowerCase(); b = r.toLowerCase();
+  } else if (l instanceof Date && r instanceof Date) {
+    a = l.getTime(); b = r.getTime();
+  } else if (typeof l === 'boolean' || typeof r === 'boolean') {
+    a = toBool(l); b = toBool(r);
+  } else { a = toNumber(l); b = toNumber(r); }
+  return { '=': a === b, '<>': a !== b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b }[op];
+}
+function wildcardRegex(pattern) {
+  let out = '';
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === '~' && i + 1 < pattern.length && '*?~'.includes(pattern[i + 1])) {
+      out += pattern[i + 1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      i += 1;
+    } else if (ch === '*') out += '.*';
+    else if (ch === '?') out += '.';
+    else out += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return out;
+}
+function wildcardMatch(pattern, text) {
+  return new RegExp(`^${wildcardRegex(pattern)}$`, 'is').test(text);
+}
+function criteriaOperand(text) {
+  const stripped = text.trim();
+  if (NUM_RE.test(stripped)) return Number(stripped);
+  if (DATE_RE.test(stripped)) {
+    const d = new Date(`${stripped}T00:00:00Z`);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  if (/^(TRUE|FALSE)$/i.test(stripped)) return stripped.toUpperCase() === 'TRUE';
+  return text;
+}
+function criteriaMatch(value, criteria) {
+  let op = '='; let operand = criteria;
+  if (typeof criteria === 'string') {
+    let text = criteria;
+    for (const prefix of ['>=', '<=', '<>', '>', '<', '=']) {
+      if (text.startsWith(prefix)) {
+        op = prefix; text = text.slice(prefix.length); break;
+      }
+    }
+    if (text === '' && (op === '=' || op === '<>')) {
+      const empty = value === null || value === undefined || value === '';
+      return op === '=' ? empty : !empty;
+    }
+    operand = criteriaOperand(text);
+  }
+  if (value === null || value === undefined || value === '') return op === '<>';
+  if ((op === '=' || op === '<>') && typeof operand === 'string'
+      && typeof value === 'string') {
+    const matched = wildcardMatch(operand, value);
+    return op === '=' ? matched : !matched;
+  }
+  if (typeof operand === 'number') {
+    const number = aggNumber(value);
+    if (number !== null) return compareValues(op, number, operand);
+    if (op === '=' || op === '<>') return op === '<>';
+  }
+  return compareValues(op, value, operand);
+}
+function lookupEqual(left, right, wildcards = false) {
+  if (typeof left === 'string' && typeof right === 'string') {
+    return wildcards ? wildcardMatch(left, right)
+      : left.toLowerCase() === right.toLowerCase();
+  }
+  const ln = aggNumber(left); const rn = aggNumber(right);
+  if (ln !== null && rn !== null) return ln === rn;
+  if (left instanceof Date && right instanceof Date) {
+    return left.getTime() === right.getTime();
+  }
+  if (typeof left === 'boolean' && typeof right === 'boolean') return left === right;
+  return false;
+}
+function roundHalfAway(value, digits) {
+  // Excel ROUND through the decimal spelling: 2.675 -> 2.68.
+  const shifted = Number(`${Math.abs(value)}e${digits}`);
+  const rounded = Math.round(shifted);
+  return Math.sign(value) * Number(`${rounded}e${-digits}`);
+}
+function addMonths(day, months) {
+  const total = day.getUTCFullYear() * 12 + day.getUTCMonth() + months;
+  const year = Math.floor(total / 12);
+  const month = total - year * 12;
+  if (year < 1 || year > 9999) throw new CellError('#NUM!');
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(day.getUTCDate(), last)));
+}
+function asDate(value) {
+  if (value instanceof Date) return value;
+  if (typeof value === 'string' && DATE_RE.test(value.trim())) {
+    const d = new Date(`${value.trim()}T00:00:00Z`);
+    if (!Number.isNaN(d.getTime())) return d;
   }
   throw new CellError('#VALUE!');
 }
@@ -908,24 +1025,7 @@ class Evaluator {
     const { op } = node;
     if (op === '&') return guard(valueToText(left) + valueToText(right));
     if (['=', '<>', '<', '<=', '>', '>='].includes(op)) {
-      let a; let b;
-      let l = left; let r = right;
-      if (l === null || l === undefined) l = typeof r === 'string' ? '' : 0;
-      if (r === null || r === undefined) r = typeof l === 'string' ? '' : 0;
-      if ((typeof l === 'string') !== (typeof r === 'string')
-        && typeof l !== 'boolean' && typeof r !== 'boolean') {
-        a = typeof l === 'string' ? 1 : 0;
-        b = typeof r === 'string' ? 1 : 0;
-        if (op === '=') return false;
-        if (op === '<>') return true;
-      } else if (typeof l === 'string' && typeof r === 'string') {
-        a = l.toLowerCase(); b = r.toLowerCase();
-      } else if (l instanceof Date && r instanceof Date) {
-        a = l.getTime(); b = r.getTime();
-      } else if (typeof l === 'boolean' || typeof r === 'boolean') {
-        a = toBool(l); b = toBool(r);
-      } else { a = toNumber(l); b = toNumber(r); }
-      return { '=': a === b, '<>': a !== b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b }[op];
+      return compareValues(op, left, right);
     }
     const day = 86400000;
     if (left instanceof Date && (op === '+' || op === '-') && !(right instanceof Date)) {
@@ -951,6 +1051,370 @@ class Evaluator {
       return result;
     }
     throw new CellError('#VALUE!');
+  }
+  grid(node, sheetIdx) {
+    if (node.k === 'range') {
+      const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
+      const out = [];
+      for (let r = r1; r <= r2; r += 1) {
+        const row = [];
+        for (let c = c1; c <= c2; c += 1) row.push(this.cellValue(idx, makeRef(r, c)));
+        out.push(row);
+      }
+      return out;
+    }
+    if (node.k === 'ref') return [[this.node(node, sheetIdx)]];
+    const value = this.node(node, sheetIdx);
+    return Array.isArray(value) ? [value] : [[value]];
+  }
+  gridSized(node, sheetIdx, rows, cols) {
+    if (node.k === 'range' || node.k === 'ref') {
+      let idx; let r1; let c1;
+      if (node.k === 'range') {
+        ({ idx, r1, c1 } = this.rangeBounds(node, sheetIdx));
+      } else {
+        idx = this.sheetIndex(node.sheet, sheetIdx);
+        ({ row: r1, col: c1 } = parseRef(node.ref));
+      }
+      if (rows * cols > MAX_RANGE_CELLS) throw new CellError('#VALUE!');
+      const out = [];
+      for (let dr = 0; dr < rows; dr += 1) {
+        const row = [];
+        for (let dc = 0; dc < cols; dc += 1) {
+          row.push(this.cellValue(idx, makeRef(r1 + dr, c1 + dc)));
+        }
+        out.push(row);
+      }
+      return out;
+    }
+    return this.grid(node, sheetIdx);
+  }
+  criteriaMask(pairs, sheetIdx) {
+    let shape = null;
+    const grids = [];
+    for (const [rangeNode, criteriaNode] of pairs) {
+      const grid = this.grid(rangeNode, sheetIdx);
+      const dims = [grid.length, grid.length ? grid[0].length : 0];
+      if (shape === null) shape = dims;
+      else if (dims[0] !== shape[0] || dims[1] !== shape[1]) {
+        throw new CellError('#VALUE!');
+      }
+      grids.push([grid, this.scalar(criteriaNode, sheetIdx)]);
+    }
+    const [rows, cols] = shape;
+    const mask = [];
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        mask.push(grids.every(([grid, criteria]) => criteriaMatch(grid[r][c], criteria)));
+      }
+    }
+    return { rows, cols, mask };
+  }
+  lookupPosition(lookup, line, mode) {
+    if (mode === 'exact' || mode === 'exact_plain') {
+      for (let i = 0; i < line.length; i += 1) {
+        if (lookupEqual(lookup, line[i], mode === 'exact')) return i;
+      }
+      return null;
+    }
+    let best = null;
+    for (let i = 0; i < line.length; i += 1) {
+      const value = line[i];
+      if (value === null || value === undefined || value === '') continue;
+      if (mode === 'floor') {
+        if (compareValues('<=', value, lookup)) best = i; else break;
+      } else if (compareValues('>=', value, lookup)) best = i;
+      else break;
+    }
+    return best;
+  }
+  criteriaCall(name, args, sheetIdx) {
+    let rows; let cols; let mask; let flat;
+    if (['COUNTIF', 'SUMIF', 'AVERAGEIF'].includes(name)) {
+      const ok = name === 'COUNTIF' ? args.length === 2
+        : args.length === 2 || args.length === 3;
+      if (!ok) throw new CellError('#VALUE!');
+      ({ rows, cols, mask } = this.criteriaMask([[args[0], args[1]]], sheetIdx));
+      if (name === 'COUNTIF') return mask.filter(Boolean).length;
+      const grid = args.length === 3
+        ? this.gridSized(args[2], sheetIdx, rows, cols)
+        : this.grid(args[0], sheetIdx);
+      flat = grid.flat();
+    } else {
+      const lead = name === 'COUNTIFS' ? 0 : 1;
+      const rest = args.slice(lead);
+      if (!rest.length || rest.length % 2) throw new CellError('#VALUE!');
+      const pairs = [];
+      for (let i = 0; i < rest.length; i += 2) pairs.push([rest[i], rest[i + 1]]);
+      ({ rows, cols, mask } = this.criteriaMask(pairs, sheetIdx));
+      if (name === 'COUNTIFS') return mask.filter(Boolean).length;
+      const grid = this.grid(args[0], sheetIdx);
+      if (grid.length !== rows || (grid.length ? grid[0].length : 0) !== cols) {
+        throw new CellError('#VALUE!');
+      }
+      flat = grid.flat();
+    }
+    const nums = flat.filter((v, i) => mask[i])
+      .map(aggNumber).filter((v) => v !== null);
+    if (name === 'SUMIF' || name === 'SUMIFS') {
+      return guard(nums.reduce((a, b) => a + b, 0));
+    }
+    if (name === 'AVERAGEIF' || name === 'AVERAGEIFS') {
+      if (!nums.length) throw new CellError('#DIV/0!');
+      return guard(nums.reduce((a, b) => a + b, 0) / nums.length);
+    }
+    if (!nums.length) return 0;
+    return name === 'MAXIFS' ? Math.max(...nums) : Math.min(...nums);
+  }
+  lookupCall(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    if (name === 'VLOOKUP' || name === 'HLOOKUP') {
+      if (args.length < 3 || args.length > 4) throw new CellError('#VALUE!');
+      const grid = this.grid(args[1], sheetIdx);
+      const pick = Math.trunc(num(2));
+      if (pick < 1) throw new CellError('#VALUE!');
+      const exact = args.length === 4 && !toBool(scalar(3));
+      let value;
+      if (name === 'VLOOKUP') {
+        if (pick > grid[0].length) throw new CellError('#REF!');
+        const pos = this.lookupPosition(scalar(0), grid.map((r) => r[0]),
+          exact ? 'exact' : 'floor');
+        if (pos === null) throw new CellError('#N/A');
+        value = grid[pos][pick - 1];
+      } else {
+        if (pick > grid.length) throw new CellError('#REF!');
+        const pos = this.lookupPosition(scalar(0), grid[0],
+          exact ? 'exact' : 'floor');
+        if (pos === null) throw new CellError('#N/A');
+        value = grid[pick - 1][pos];
+      }
+      return value === null || value === undefined ? 0 : value;
+    }
+    if (name === 'INDEX') {
+      if (args.length < 2 || args.length > 3) throw new CellError('#VALUE!');
+      const grid = this.grid(args[0], sheetIdx);
+      const rows = grid.length; const cols = grid[0].length;
+      let row = Math.trunc(num(1));
+      let col = args.length === 3 ? Math.trunc(num(2)) : null;
+      if (col === null) {
+        if (rows === 1 && cols > 1) { col = row; row = 1; }
+        else if (cols === 1) col = 1;
+        else col = 0;
+      }
+      if (row < 0 || col < 0 || row > rows || col > cols) {
+        throw new CellError('#REF!');
+      }
+      if (row === 0 && col === 0) throw new CellError('#VALUE!');
+      if (row === 0) return grid.map((r) => r[col - 1]);
+      if (col === 0) return [...grid[row - 1]];
+      const value = grid[row - 1][col - 1];
+      return value === null || value === undefined ? 0 : value;
+    }
+    if (name === 'MATCH') {
+      if (args.length < 2 || args.length > 3) throw new CellError('#VALUE!');
+      const grid = this.grid(args[1], sheetIdx);
+      if (grid.length > 1 && grid[0].length > 1) throw new CellError('#N/A');
+      const line = grid.length > 1 ? grid.map((r) => r[0]) : [...grid[0]];
+      const kind = args.length === 3 ? Math.trunc(num(2)) : 1;
+      const mode = { 0: 'exact', 1: 'floor', '-1': 'ceil_desc' }[kind];
+      if (!mode) throw new CellError('#VALUE!');
+      const pos = this.lookupPosition(scalar(0), line, mode);
+      if (pos === null) throw new CellError('#N/A');
+      return pos + 1;
+    }
+    // XLOOKUP
+    if (args.length < 3 || args.length > 6) throw new CellError('#VALUE!');
+    const lookup = scalar(0);
+    const lookGrid = this.grid(args[1], sheetIdx);
+    const returnGrid = this.grid(args[2], sheetIdx);
+    const vertical = lookGrid.length >= lookGrid[0].length;
+    const line = vertical ? lookGrid.map((r) => r[0]) : [...lookGrid[0]];
+    const matchMode = args.length >= 5 ? Math.trunc(num(4)) : 0;
+    const searchMode = args.length === 6 ? Math.trunc(num(5)) : 1;
+    if (![0, -1, 1, 2].includes(matchMode)
+        || ![1, -1, 2, -2].includes(searchMode)) {
+      throw new CellError('#VALUE!');
+    }
+    let pos = null;
+    if (matchMode === 0 || matchMode === 2) {
+      const order = line.map((_, i) => i);
+      if (searchMode === -1) order.reverse();
+      for (const i of order) {
+        if (lookupEqual(lookup, line[i], matchMode === 2)) { pos = i; break; }
+      }
+    } else {
+      let best = null;
+      for (let i = 0; i < line.length; i += 1) {
+        const value = line[i];
+        if (value === null || value === undefined || value === '') continue;
+        if (lookupEqual(lookup, value)) { best = i; break; }
+        const side = matchMode === -1 ? '<=' : '>=';
+        if (compareValues(side, value, lookup)
+            && (best === null || compareValues(
+              matchMode === -1 ? '>=' : '<=', value, line[best]))) {
+          best = i;
+        }
+      }
+      pos = best;
+    }
+    if (pos === null) {
+      if (args.length >= 4) return scalar(3);
+      throw new CellError('#N/A');
+    }
+    if (vertical) {
+      if (pos >= returnGrid.length) throw new CellError('#VALUE!');
+      const row = returnGrid[pos];
+      return row.length === 1 ? row[0] : [...row];
+    }
+    if (pos >= returnGrid[0].length) throw new CellError('#VALUE!');
+    const column = returnGrid.map((r) => r[pos]);
+    return column.length === 1 ? column[0] : column;
+  }
+  statsCall(name, args, sheetIdx) {
+    if (name === 'SUMPRODUCT') {
+      if (!args.length) throw new CellError('#VALUE!');
+      const grids = args.map((a) => this.grid(a, sheetIdx));
+      const rows = grids[0].length; const cols = grids[0][0].length;
+      if (grids.some((g) => g.length !== rows || g[0].length !== cols)) {
+        throw new CellError('#VALUE!');
+      }
+      let total = 0;
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          let product = 1;
+          for (const grid of grids) {
+            const number = aggNumber(grid[r][c]);
+            product *= number === null ? 0 : number;
+          }
+          total += product;
+        }
+      }
+      return guard(total);
+    }
+    if (name === 'COUNTBLANK') {
+      if (args.length !== 1) throw new CellError('#VALUE!');
+      return this.flat(args, sheetIdx)
+        .filter((v) => v === null || v === undefined || v === '').length;
+    }
+    if (name === 'LARGE' || name === 'SMALL') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      const nums = this.flat(args.slice(0, 1), sheetIdx)
+        .map(aggNumber).filter((v) => v !== null)
+        .sort((a, b) => a - b);
+      const k = Math.trunc(toNumber(this.scalar(args[1], sheetIdx)));
+      if (k < 1 || k > nums.length) throw new CellError('#NUM!');
+      return name === 'LARGE' ? nums[nums.length - k] : nums[k - 1];
+    }
+    const nums = this.flat(args, sheetIdx)
+      .map(aggNumber).filter((v) => v !== null)
+      .sort((a, b) => a - b);
+    if (!nums.length) throw new CellError('#NUM!');
+    const middle = Math.floor(nums.length / 2);
+    return nums.length % 2 ? nums[middle]
+      : guard((nums[middle - 1] + nums[middle]) / 2);
+  }
+  textCall(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    if (name === 'TEXTJOIN') {
+      if (args.length < 3) throw new CellError('#VALUE!');
+      const delimiter = valueToText(scalar(0));
+      const ignore = toBool(scalar(1));
+      let parts = this.flat(args.slice(2), sheetIdx).map(valueToText);
+      if (ignore) parts = parts.filter((part) => part !== '');
+      return guard(parts.join(delimiter));
+    }
+    if (name === 'SUBSTITUTE') {
+      if (args.length < 3 || args.length > 4) throw new CellError('#VALUE!');
+      const text = valueToText(scalar(0));
+      const oldText = valueToText(scalar(1));
+      const newText = valueToText(scalar(2));
+      if (oldText === '') return text;
+      if (args.length === 3) return guard(text.split(oldText).join(newText));
+      const which = Math.trunc(toNumber(scalar(3)));
+      if (which < 1) throw new CellError('#VALUE!');
+      let seen = 0; let start = 0;
+      for (;;) {
+        const found = text.indexOf(oldText, start);
+        if (found < 0) return text;
+        seen += 1;
+        if (seen === which) {
+          return guard(text.slice(0, found) + newText
+            + text.slice(found + oldText.length));
+        }
+        start = found + oldText.length;
+      }
+    }
+    if (name === 'REPT') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      const text = valueToText(scalar(0));
+      const count = Math.trunc(toNumber(scalar(1)));
+      if (count < 0 || text.length * count > MAX_RESULT_CHARS) {
+        throw new CellError('#VALUE!');
+      }
+      return text.repeat(count);
+    }
+    if (name === 'EXACT') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      return valueToText(scalar(0)) === valueToText(scalar(1));
+    }
+    if (name === 'PROPER') {
+      if (args.length !== 1) throw new CellError('#VALUE!');
+      return guard(valueToText(scalar(0)).toLowerCase()
+        .replace(/[a-z]+/g, (m) => m[0].toUpperCase() + m.slice(1)));
+    }
+    // VALUE
+    if (args.length !== 1) throw new CellError('#VALUE!');
+    const value = scalar(0);
+    if (typeof value === 'number') return value;
+    const text = valueToText(value).trim();
+    if (text.endsWith('%') && NUM_RE.test(text.slice(0, -1).trim())) {
+      return Number(text.slice(0, -1).trim()) / 100;
+    }
+    if (DATE_RE.test(text)) {
+      const d = new Date(`${text}T00:00:00Z`);
+      if (!Number.isNaN(d.getTime())) return d;
+    }
+    const clock = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
+    if (clock) {
+      const hour = Number(clock[1]); const minute = Number(clock[2]);
+      const second = Number(clock[3] || 0);
+      if (hour <= 23 && minute <= 59 && second <= 59) {
+        return (hour * 3600 + minute * 60 + second) / 86400;
+      }
+    }
+    if (NUM_RE.test(text)) return Number(text);
+    throw new CellError('#VALUE!');
+  }
+  dateCall(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    if (name === 'DATEVALUE') {
+      if (args.length !== 1) throw new CellError('#VALUE!');
+      const text = valueToText(scalar(0)).trim().replaceAll('/', '-');
+      if (DATE_RE.test(text)) {
+        const d = new Date(`${text}T00:00:00Z`);
+        if (!Number.isNaN(d.getTime())) return d;
+      }
+      throw new CellError('#VALUE!');
+    }
+    if (name === 'WEEKDAY') {
+      if (args.length < 1 || args.length > 2) throw new CellError('#VALUE!');
+      const day = asDate(scalar(0));
+      const kind = args.length === 2 ? Math.trunc(toNumber(scalar(1))) : 1;
+      const monday0 = (day.getUTCDay() + 6) % 7;
+      if (kind === 1) return (monday0 + 1) % 7 + 1;
+      if (kind === 2) return monday0 + 1;
+      if (kind === 3) return monday0;
+      throw new CellError('#NUM!');
+    }
+    if (args.length !== 2) throw new CellError('#VALUE!');
+    const day = asDate(scalar(0));
+    const months = Math.trunc(toNumber(scalar(1)));
+    if (name === 'EDATE') return addMonths(day, months);
+    const first = new Date(Date.UTC(
+      day.getUTCFullYear(), day.getUTCMonth(), 1));
+    const shifted = addMonths(first, months);
+    return new Date(addMonths(shifted, 1).getTime() - 86400000);
   }
   flat(args, sheetIdx) {
     const out = [];
@@ -980,6 +1444,20 @@ class Evaluator {
       if (args.length !== 1) throw new CellError('#VALUE!');
       try { scalar(0); return false; } catch (err) {
         if (err instanceof CellError) return true;
+        throw err;
+      }
+    }
+    if (name === 'IFNA') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      try { return scalar(0); } catch (err) {
+        if (err instanceof CellError && err.code === '#N/A') return scalar(1);
+        throw err;
+      }
+    }
+    if (name === 'ISNA') {
+      if (args.length !== 1) throw new CellError('#VALUE!');
+      try { scalar(0); return false; } catch (err) {
+        if (err instanceof CellError) return err.code === '#N/A';
         throw err;
       }
     }
@@ -1018,12 +1496,11 @@ class Evaluator {
     if (name === 'NOT' && args.length === 1) return !toBool(scalar(0));
     if (name === 'ROUND' && args.length >= 1 && args.length <= 2) {
       const digits = args.length === 2 ? Math.trunc(num(1)) : 0;
-      const factor = 10 ** digits;
-      return Math.round(num(0) * factor) / factor;
+      return roundHalfAway(num(0), digits);
     }
     if (name === 'ABS' && args.length === 1) return Math.abs(num(0));
     if (name === 'SQRT' && args.length === 1) {
-      if (num(0) < 0) throw new CellError('#VALUE!');
+      if (num(0) < 0) throw new CellError('#NUM!');
       return Math.sqrt(num(0));
     }
     if (name === 'POWER' && args.length === 2) {
@@ -1055,8 +1532,14 @@ class Evaluator {
       return valueToText(scalar(0)).slice(start - 1, start - 1 + count);
     }
     if (name === 'DATE' && args.length === 3) {
-      const d = new Date(Date.UTC(Math.trunc(num(0)), Math.trunc(num(1)) - 1, Math.trunc(num(2))));
-      if (d.getUTCMonth() !== Math.trunc(num(1)) - 1) throw new CellError('#VALUE!');
+      // Excel rolls overflow (P30-OFFICE).
+      let year = Math.trunc(num(0));
+      const month = Math.trunc(num(1));
+      const day = Math.trunc(num(2));
+      if (year < 0) throw new CellError('#NUM!');
+      if (year < 1900) year += 1900;
+      const d = new Date(Date.UTC(year, month - 1, day));
+      if (Number.isNaN(d.getTime())) throw new CellError('#NUM!');
       return d;
     }
     if (['YEAR', 'MONTH', 'DAY'].includes(name) && args.length === 1) {
@@ -1072,14 +1555,10 @@ class Evaluator {
     }
     if (name === 'NOW' && args.length === 0) return new Date();
     if (name === 'TIME' && args.length === 3) {
-      const hour = Math.trunc(num(0));
-      const minute = Math.trunc(num(1));
-      const second = Math.trunc(num(2));
-      if (hour < 0 || hour > 23 || minute < 0 || minute > 59
-        || second < 0 || second > 59) {
-        throw new CellError('#VALUE!');
-      }
-      return (hour * 3600 + minute * 60 + second) / 86400;
+      const total = Math.trunc(num(0)) * 3600
+        + Math.trunc(num(1)) * 60 + Math.trunc(num(2));
+      if (total < 0) throw new CellError('#NUM!');
+      return (total % 86400) / 86400;
     }
     if (['ISBLANK', 'ISNUMBER', 'ISTEXT'].includes(name)
       && args.length === 1) {
@@ -1097,13 +1576,37 @@ class Evaluator {
       const needle = valueToText(scalar(0));
       const haystack = valueToText(scalar(1));
       const start = args.length === 3 ? Math.trunc(num(2)) : 1;
-      if (start < 1) throw new CellError('#VALUE!');
-      const found = name === 'SEARCH'
-        ? haystack.toLowerCase().indexOf(needle.toLowerCase(),
-          start - 1)
-        : haystack.indexOf(needle, start - 1);
+      if (start < 1 || start > haystack.length + 1) {
+        throw new CellError('#VALUE!');
+      }
+      if (name === 'SEARCH') {
+        const match = new RegExp(wildcardRegex(needle), 'is')
+          .exec(haystack.slice(start - 1));
+        if (!match) throw new CellError('#VALUE!');
+        return start + match.index;
+      }
+      const found = haystack.indexOf(needle, start - 1);
       if (found < 0) throw new CellError('#VALUE!');
       return found + 1;
+    }
+    if (['COUNTIF', 'COUNTIFS', 'SUMIF', 'SUMIFS', 'AVERAGEIF',
+      'AVERAGEIFS', 'MAXIFS', 'MINIFS'].includes(name)) {
+      return this.criteriaCall(name, args, sheetIdx);
+    }
+    if (['VLOOKUP', 'HLOOKUP', 'INDEX', 'MATCH', 'XLOOKUP']
+        .includes(name)) {
+      return this.lookupCall(name, args, sheetIdx);
+    }
+    if (['MEDIAN', 'LARGE', 'SMALL', 'COUNTBLANK', 'SUMPRODUCT']
+        .includes(name)) {
+      return this.statsCall(name, args, sheetIdx);
+    }
+    if (['TEXTJOIN', 'SUBSTITUTE', 'REPT', 'EXACT', 'PROPER',
+      'VALUE'].includes(name)) {
+      return this.textCall(name, args, sheetIdx);
+    }
+    if (['EDATE', 'EOMONTH', 'WEEKDAY', 'DATEVALUE'].includes(name)) {
+      return this.dateCall(name, args, sheetIdx);
     }
     throw new CellError('#NAME?');
   }
@@ -2067,7 +2570,12 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'POWER', 'MOD', 'INT', 'LEN', 'UPPER', 'LOWER', 'TRIM', 'LEFT',
   'RIGHT', 'MID', 'DATE', 'YEAR', 'MONTH', 'DAY', 'TODAY',
   'NOW', 'TIME', 'ISBLANK', 'ISNUMBER', 'ISTEXT', 'SEARCH',
-  'FIND']);
+  'FIND', 'IFNA', 'ISNA', 'COUNTIF', 'COUNTIFS', 'SUMIF',
+  'SUMIFS', 'AVERAGEIF', 'AVERAGEIFS', 'MAXIFS', 'MINIFS',
+  'VLOOKUP', 'HLOOKUP', 'INDEX', 'MATCH', 'XLOOKUP', 'MEDIAN',
+  'LARGE', 'SMALL', 'COUNTBLANK', 'SUMPRODUCT', 'TEXTJOIN',
+  'SUBSTITUTE', 'REPT', 'EXACT', 'PROPER', 'VALUE', 'EDATE',
+  'EOMONTH', 'WEEKDAY', 'DATEVALUE']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
