@@ -1521,17 +1521,28 @@ def _workspace_path(raw: str, *, for_write: bool = False):
 
     normalised = str(raw).replace("\\", "/")
     if for_write:
+        if normalised.strip() in ("", ".", "./"):
+            # P27-AUTO-AGENT: a template that rendered empty (or
+            # ".") targeted the workspace folder itself and crashed
+            # with a raw OS error naming an absolute server path.
+            raise WorkflowError(
+                "file step path is empty — give the step a file "
+                "name inside your Sangam workspace folder")
         for part in normalised.split("/"):
             if part in ("", ".", ".."):
                 continue
             stem = part.split(".", 1)[0].strip().lower()
             if stem in _WINDOWS_RESERVED_NAMES \
                     or part != part.rstrip(". ") \
+                    or len(part) > 255 \
+                    or any(ord(ch) < 32 or ord(ch) == 127
+                           for ch in part) \
                     or any(ch in part for ch in '<>:"|?*'):
                 raise WorkflowError(
                     f"file step path {raw!r} uses a name Windows "
                     "cannot store as written (reserved name, "
-                    "trailing dot/space, or invalid character) — "
+                    "trailing dot/space, invalid character, or a "
+                    "name part over 255 characters) — "
                     "rename it so the flow works on every computer")
     root = Path(settings.WORKSPACE_ROOT).resolve()
     target = (root / normalised).resolve()
@@ -1770,6 +1781,11 @@ async def _run_node(
         from .memory import MemoryKind, save_memory
 
         content = render_template(config.get("content", ""), run_input, node_outputs)
+        if not content.strip():
+            # P27-AUTO-AGENT: an empty rendered content recorded
+            # {"memory_id": None} as a succeeded step.
+            raise WorkflowError(
+                "memory step content is empty, so nothing was saved")
         kind = config.get("kind", "semantic")
         if kind not in ("episodic", "semantic", "procedural"):
             raise WorkflowError(f"unknown memory kind: {kind}")
@@ -1778,7 +1794,9 @@ async def _run_node(
         record = await save_memory(
             content, kind=MemoryKind(kind), user_id=user_id or "",
             record_id=key[:12] if key else None)
-        return {"memory_id": record.id if record else None}
+        if record is None:
+            raise WorkflowError("memory step could not save the memory")
+        return {"memory_id": record.id}
     if ntype == "http_fetch":
         import httpx
 
@@ -1831,19 +1849,31 @@ async def _run_node(
                   "entries": result["entries"][:50]}
         return result
     if ntype == "llm":
+        prompt = render_template(config.get("prompt", ""), run_input, node_outputs)
+        if not prompt.strip():
+            # P27-AUTO-AGENT: a template that rendered empty still
+            # called (and paid) the model with no question.
+            raise WorkflowError(
+                "llm step prompt is empty, so the model was not called")
         if db is None:
             raise WorkflowError("llm node needs a database session (provider keys)")
         from .llm import default_model_id, stream_completion
 
-        prompt = render_template(config.get("prompt", ""), run_input, node_outputs)
         system = render_template(config.get("system", ""), run_input, node_outputs)
         model = config.get("model") or await default_model_id(db, user_id=user_id)
         if not model:
             raise WorkflowError("llm node: no model configured")
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+        temperature = config.get("temperature", 0.7)
+        if not isinstance(temperature, (int, float)) \
+                or isinstance(temperature, bool) \
+                or not math.isfinite(float(temperature)):
+            raise WorkflowError(
+                "llm step temperature is not a valid number, so the "
+                "model was not called")
         parts: list[str] = []
         async for chunk in stream_completion(model, messages, db,
-                                             temperature=float(config.get("temperature", 0.7)),
+                                             temperature=float(temperature),
                                              user_id=user_id):
             parts.append(chunk if isinstance(chunk, str) else (getattr(chunk, "text", None) or ""))
         text = "".join(parts)
@@ -1858,6 +1888,10 @@ async def _run_node(
                 raise WorkflowError(
                     "model did not return JSON for this step") from exc
             fields = config.get("output_fields") or []
+            if fields and not isinstance(parsed, dict):
+                raise WorkflowError(
+                    "model JSON is not an object, so it cannot carry "
+                    f"field(s): {', '.join(str(f) for f in fields)}")
             if fields and isinstance(parsed, dict):
                 missing = [f for f in fields if f not in parsed]
                 if missing:
@@ -1872,12 +1906,15 @@ async def _run_node(
                 "model returned an empty reply for this step")
         return text
     if ntype == "agent":
+        task = render_template(config.get("task", ""), run_input, node_outputs)
+        if not task.strip():
+            raise WorkflowError(
+                "agent step task is empty, so no team was run")
         if db is None:
             raise WorkflowError("agent node needs a database session")
         from .llm import default_model_id
         from .teams.runner import run_team
 
-        task = render_template(config.get("task", ""), run_input, node_outputs)
         model = config.get("model") or await default_model_id(db, user_id=user_id)
         result = await run_team(config["team"], task, model, db, user_id=user_id)
         output = result.output if hasattr(result, "output") else str(result)
@@ -2035,6 +2072,14 @@ async def _run_node(
                     absolute = urljoin(url, link)
                     if urlparse(absolute).netloc == host and absolute not in seen:
                         queue.append((absolute, depth + 1))
+        if not pages:
+            # P27-AUTO-AGENT: every page failing (unreachable,
+            # non-200) returned [] as a succeeded step, so
+            # downstream read "the site has no pages" for "the
+            # crawl never happened".
+            raise WorkflowError(
+                f"crawl could not fetch any page from {host or start!r} "
+                "(unreachable or refused) — check the address")
         return pages
     if ntype == "extract":
         source = config.get("source")
@@ -2199,6 +2244,10 @@ async def _run_node(
                                 run_input, node_outputs)
         message = render_template(config.get("message", ""),
                                   run_input, node_outputs)
+        if not title.strip() and not message.strip():
+            raise WorkflowError(
+                "notify step title and message are both empty, so "
+                "nothing was sent")
         if channel == "inbox":
             if db is None or not user_id:
                 raise WorkflowError("notify (inbox) needs your account")
@@ -2278,6 +2327,13 @@ async def _run_node(
             raise WorkflowError(f"notify returned HTTP {resp.status_code}")
         return {"channel": channel, "status": resp.status_code, "title": title}
     if ntype == "calendar_create":
+        if not render_template(config["title"], run_input,
+                               node_outputs).strip() \
+                or not render_template(str(config["starts_at"]),
+                                       run_input, node_outputs).strip():
+            raise WorkflowError(
+                "calendar step title or start time is empty, so no "
+                "event was created")
         if db is None or not user_id:
             raise WorkflowError("calendar step needs your account")
         from .calendar_events import CalendarEvent, normalise_event_payload
@@ -2330,6 +2386,13 @@ async def _run_node(
             out["deduplicated"] = True
         return out
     if ntype == "note_create":
+        if not render_template(config.get("title", ""), run_input,
+                               node_outputs).strip() \
+                and not render_template(config.get("body", ""),
+                                        run_input, node_outputs).strip():
+            raise WorkflowError(
+                "note step title and body are both empty, so no "
+                "note was created")
         if db is None or not user_id:
             raise WorkflowError("note step needs your account")
         from .quick_notes import QuickNote, note_out, validate_note
@@ -2362,9 +2425,17 @@ async def _run_node(
             result["deduplicated"] = True
         return result
     if ntype == "email":
+        to = render_template(str(config["to"]), run_input, node_outputs)
+        if not [a for a in to.split(",") if a.strip()] \
+                or not render_template(config["subject"], run_input,
+                                       node_outputs).strip():
+            # P27-AUTO-AGENT: a rendered-empty recipient/subject
+            # saved a draft addressed to nobody as success.
+            raise WorkflowError(
+                "email step recipient or subject is empty, so no "
+                "draft was created")
         if db is None or not user_id:
             raise WorkflowError("email step needs your account")
-        to = render_template(str(config["to"]), run_input, node_outputs)
         mode = config.get("mode", "draft")
         draft, deduplicated, account = await _draft_for_intent(
             db, node, user_id,
@@ -2448,6 +2519,9 @@ async def _run_node(
         # Search your own saved knowledge/memory; no files chosen means
         # memory recall, chosen files mean cited retrieval (retrieve).
         query = render_template(config["query"], run_input, node_outputs)
+        if not query.strip():
+            raise WorkflowError(
+                "knowledge search query is empty, so nothing was searched")
         if config.get("file_ids"):
             if db is None:
                 raise WorkflowError("knowledge search over files needs your account")
@@ -2466,6 +2540,9 @@ async def _run_node(
         return [{"content": getattr(h, "content", str(h))} for h in hits]
     if ntype == "image_generate":
         prompt = render_template(config["prompt"], run_input, node_outputs)
+        if not prompt.strip():
+            raise WorkflowError(
+                "image step prompt is empty, so no image was generated")
         try:
             from .image_gen.service import generate_images
 
@@ -2481,6 +2558,9 @@ async def _run_node(
                 "prompt": prompt}
     if ntype == "voice_speak":
         text = render_template(config["text"], run_input, node_outputs)
+        if not text.strip():
+            raise WorkflowError(
+                "voice step text is empty, so nothing was spoken")
         try:
             from .voice_engine import LocalSpeechEngine
 
@@ -2594,8 +2674,17 @@ async def _run_node(
         from .config import settings as _settings
 
         root = Path(_settings.WORKSPACE_ROOT).resolve()
-        folder = _workspace_path(render_template(
-            str(config.get("path") or "."), run_input, node_outputs))
+        rendered_folder = render_template(
+            str(config["path"]), run_input, node_outputs) \
+            if config.get("path") is not None else "."
+        if not rendered_folder.strip():
+            # P27-AUTO-AGENT: an empty rendered path resolved to
+            # the workspace root and listed everything as success.
+            # An absent path still means the root, as before.
+            raise WorkflowError(
+                "file list step path is empty — give the step a "
+                "folder inside your Sangam workspace")
+        folder = _workspace_path(rendered_folder)
         if not folder.is_dir():
             raise WorkflowError(
                 f"folder not found in workspace: {config.get('path')}")
@@ -2720,9 +2809,15 @@ async def _run_node(
     if ntype == "email_draft":
         # Draft only, by construction: there is no send path in this
         # step at all. The human reviews and sends from the inbox.
+        to = render_template(str(config["to"]), run_input, node_outputs)
+        if not [a for a in to.split(",") if a.strip()] \
+                or not render_template(config["subject"], run_input,
+                                       node_outputs).strip():
+            raise WorkflowError(
+                "email step recipient or subject is empty, so no "
+                "draft was created")
         if db is None or not user_id:
             raise WorkflowError("email step needs your account")
-        to = render_template(str(config["to"]), run_input, node_outputs)
         draft, deduplicated, _account = await _draft_for_intent(
             db, node, user_id,
             [a.strip() for a in to.split(",") if a.strip()],
@@ -2737,12 +2832,15 @@ async def _run_node(
             out["deduplicated"] = True
         return out
     if ntype == "task_create":
+        title = render_template(config["title"], run_input,
+                                node_outputs)[:200]
+        if not title.strip():
+            raise WorkflowError(
+                "task step title is empty, so no task was created")
         if db is None or not user_id:
             raise WorkflowError("task step needs your account")
         from .goal_models import Task
 
-        title = render_template(config["title"], run_input,
-                                node_outputs)[:200]
         description = render_template(config.get("description", ""),
                                       run_input, node_outputs)
         priority = config.get("priority", "medium")
@@ -3578,6 +3676,12 @@ async def ai_assist(mode: str, description: str,
                      else (getattr(chunk, "text", None) or ""))
     text = "".join(parts).strip()
     if mode in ("explain", "debug"):
+        if not text:
+            # P27-AUTO-AGENT: an empty reply returned as an empty
+            # "explanation" success.
+            raise WorkflowError(
+                "The model returned an empty reply — try again, or "
+                "check the model connection.")
         return {"mode": mode, "explanation": text,
                 "saved": False, "activated": False}
     cleaned = text.removeprefix("```json").removeprefix("```") \
@@ -3587,13 +3691,25 @@ async def ai_assist(mode: str, description: str,
         raise WorkflowError(
             "The model did not return a usable draft — try describing "
             "it again, or build it by hand.")
-    try:
-        draft = json.loads(cleaned[start:end + 1])
-    except ValueError as exc:
+    # P27-AUTO-AGENT weaker-model repair: trailing commas and
+    # single-quoted (Python-dict-style) JSON are syntactic slips,
+    # repaired by the same tolerant parser the tool-directive path
+    # uses. The draft still passes full validation below and is
+    # never saved or activated — repair never invents a step.
+    from .tools.structured_fallback import _loads_tolerant  # noqa: PLC0415
+
+    draft = _loads_tolerant(cleaned[start:end + 1])
+    if isinstance(draft, list):
+        draft = next((d for d in draft if isinstance(d, dict)), None)
+    if not isinstance(draft, dict):
         raise WorkflowError(
             "The model did not return a usable draft — try describing "
-            "it again, or build it by hand.") from exc
+            "it again, or build it by hand.")
     draft_definition = draft.get("definition") or draft
+    if isinstance(draft_definition, str):
+        # A weaker model sometimes nests the definition as a JSON
+        # string; unwrap it, then validate as usual.
+        draft_definition = _loads_tolerant(draft_definition)
     # The draft must pass the same validation as a hand-built flow
     # before it ever reaches the canvas.
     validate_definition(draft_definition)
@@ -3603,8 +3719,9 @@ async def ai_assist(mode: str, description: str,
             "saved": False, "activated": False}
 
 
-async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
-                                    user_id: str) -> tuple[str, dict]:
+async def event_trigger_fingerprint(  # noqa: PLR0912 — one branch per trigger kind
+        kind: str, config: dict, db: Any,
+        user_id: str) -> tuple[str, dict]:
     """Cheap 'did something new happen?' fingerprint + run input.
 
     Mirrors the P7-10 check-first idea: compare a small fingerprint,
@@ -3673,7 +3790,17 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
                               for r in rows]}
         # No date in the fingerprint: midnight alone (same/empty set)
         # is not an event; today's set changing is.
-        return ("calendar:" + ",".join(r.id for r in rows)), payload
+        # P27-AUTO-AGENT: ids alone missed an event edited in place
+        # (retitled / moved within today) — hash the visible fields
+        # too. v2 prefix: a pre-upgrade stored fingerprint
+        # re-baselines in _trigger_should_fire instead of firing
+        # once spuriously on upgrade.
+        digest = hashlib.sha256(json.dumps(
+            [[r.id, r.title, r.starts_at.isoformat(),
+              r.ends_at.isoformat() if r.ends_at else "",
+              r.location or ""] for r in rows],
+            sort_keys=True).encode()).hexdigest()[:16]
+        return f"calendar:v2:{digest}", payload
     if kind == "chat":
         from .models import Chat, Message
 
@@ -3703,22 +3830,39 @@ async def event_trigger_fingerprint(kind: str, config: dict, db: Any,
     if kind == "file":
         path = _workspace_path(str(config.get("path") or ""))
         if path.is_dir():
-            entries = sorted(
-                (p.name, p.stat().st_mtime_ns, p.stat().st_size)
-                for p in path.iterdir() if p.is_file())
+            # P27-AUTO-AGENT: top-level names only missed a change
+            # in a subfolder. Walk recursively (bounded; symlinked
+            # folders are not followed) with relative paths.
+            entries = []
+            for entry in sorted(path.rglob("*")):
+                if len(entries) >= 10_000:
+                    break
+                if entry.is_symlink() or not entry.is_file():
+                    continue
+                stat = entry.stat()
+                entries.append((entry.relative_to(path).as_posix(),
+                                stat.st_mtime_ns, stat.st_size))
             digest = hashlib.sha256(
                 json.dumps(entries).encode()).hexdigest()[:16]
-            return f"file:{digest}", {"files": [e[0] for e in entries]}
+            return (f"file:v2:{digest}",
+                    {"files": [e[0] for e in entries]})
         if path.is_file():
             stat = path.stat()
-            return (f"file:{stat.st_mtime_ns}:{stat.st_size}",
+            if stat.st_size <= 2 * 1024 * 1024:
+                # P27-AUTO-AGENT: mtime+size missed a same-size
+                # edit with a restored mtime (copy/touch -r). Hash
+                # small files; large ones keep the stat fingerprint.
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+                return (f"file:v2:{digest}",
+                        {"path": str(config.get("path"))})
+            return (f"file:v2:{stat.st_mtime_ns}:{stat.st_size}",
                     {"path": str(config.get("path"))})
         return "file:missing", {"path": str(config.get("path") or "")}
     raise WorkflowError(f"unknown event trigger kind: {kind}")
 
 
-def _trigger_should_fire(kind: str, previous: str,
-                         fingerprint: str) -> bool:
+def _trigger_should_fire(  # noqa: PLR0911 — one return per event shape
+        kind: str, previous: str, fingerprint: str) -> bool:
     """Did a genuinely new event happen, or did state just move?
 
     Email/chat fingerprints carry the newest row's creation stamp and
@@ -3774,11 +3918,24 @@ def _trigger_should_fire(kind: str, previous: str,
         # re-baseline silently rather than firing on upgrade.
         return bool(before[2] and after[2] and before[2] != after[2])
     if kind == "file":
-        return fingerprint != "file:missing"
+        if fingerprint == "file:missing":
+            return False
+        # Appearance from missing fires. A recognised pre-v2
+        # stored format (mtime:size or a 16-hex digest) meeting a
+        # v2 fingerprint is an upgrade, not an event: re-baseline
+        # once instead of firing spuriously (P23 precedent). Any
+        # other changed state is a genuine change and fires.
+        return not (fingerprint.startswith("file:v2:")
+                    and re.fullmatch(
+                        r"file:(\d+:\d+|[0-9a-f]{16})", previous))
+    if kind == "calendar":
+        # Same upgrade rule: pre-v2 state was "calendar:id,id".
+        return not (fingerprint.startswith("calendar:v2:")
+                    and not previous.startswith("calendar:v2:"))
     return True
 
 
-async def poll_event_triggers(db: Any) -> int:
+async def poll_event_triggers(db: Any) -> int:  # noqa: PLR0912 — per-flow guards
     """Fire enabled event-triggered workflows whose fingerprint moved.
 
     State lives in definition.settings._trigger_state (internal;
@@ -3800,7 +3957,15 @@ async def poll_event_triggers(db: Any) -> int:
         wf_id = wf.id
         try:
             kind = wf.trigger[len("event:"):]
-            definition = loads_or(wf.definition_json, {})
+            definition = loads_or(wf.definition_json, None)
+            if not isinstance(definition, dict) \
+                    or not isinstance(definition.get("nodes"), list):
+                # P27-AUTO-AGENT: a corrupt stored definition was
+                # loaded as {} and the baseline write below then
+                # OVERWROTE it with {"settings": ...}, destroying
+                # whatever the owner might have recovered. Leave
+                # corrupt rows exactly as they are.
+                continue
             nodes = definition.get("nodes")
             trigger_node = next(
                 (n for n in nodes if isinstance(n, dict)
@@ -3840,7 +4005,7 @@ async def poll_event_triggers(db: Any) -> int:
             # fingerprint so the next poll retries it, exactly like
             # the automation check state. If a run row WAS created,
             # the event is consumed and its record is the history.
-            from sqlalchemy import func as _func
+            from sqlalchemy import func as _func  # noqa: PLC0415
 
             from .models import WorkflowRun as _WFR
 
@@ -3999,6 +4164,37 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
     if not isinstance(definition, dict):
         raise WorkflowError(
             f"Workflow {wf.id}: stored definition is corrupt and cannot run")
+    # P27-AUTO-AGENT: the daily run cap was enforced only on the
+    # manual run route — scheduler, event-trigger and webhook runs
+    # bypassed it and kept spending. Enforce it here, the one path
+    # all three share (an idempotent replay above already returned
+    # its existing run, so it never double-counts). A stored cap
+    # save-time validation would refuse fails closed, like every
+    # other spend cap. Resume/replay are the owner's explicit
+    # action on an existing run and stay uncapped by design.
+    _settings = definition.get("settings")
+    _cap = _settings.get("max_runs_per_day") \
+        if isinstance(_settings, dict) else None
+    if _cap is not None:
+        if not isinstance(_cap, int) or isinstance(_cap, bool) \
+                or not 1 <= _cap <= 10_000:
+            raise WorkflowError(
+                f"Workflow {wf.name} did not run: its daily cap "
+                "setting is not a valid number. Fix it in the "
+                "automation settings.")
+        from sqlalchemy import func as _func
+
+        _today = datetime.now(UTC).date()
+        _count = (await db.execute(
+            _sa_select(_func.count()).where(
+                WorkflowRun.workflow_id == wf.id,
+                _func.date(WorkflowRun.started_at)
+                == _today.isoformat()))).scalar_one()
+        if _count >= _cap:
+            raise WorkflowError(
+                f"Workflow {wf.name} already ran {_count} time(s) "
+                f"today (its daily cap is {_cap}), so this run was "
+                "not started.")
     run = WorkflowRun(
         id=f"wfr-{uuid.uuid4().hex[:12]}",
         workflow_id=wf.id,
@@ -4650,6 +4846,10 @@ _SECRET_KEY_RE = re.compile(
     # P26-AUTO-AGENT: passphrase/pwd/totp and wallet seed names
     # carried credentials under no recognised secret word.
     r"passphrase|pwd|totp|mnemonic|seed[_-]?phrase|"
+    # P27-AUTO-AGENT: jwt/signature/salt/keystore and credential-
+    # carrying database URLs rode along under no recognised word.
+    r"jwt|signature|salt|keystore|"
+    r"(?:database|redis|mongodb|postgres|mysql|amqp)[_-]?url|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a
@@ -4685,7 +4885,14 @@ _SECRET_IN_TEXT_RES = (
                r"credential|session(?:[_-]?id)?|"
                r"(?:csrf|xsrf)(?:[_-]?token)?|private[_-]?key|"
                r"passphrase|pwd|otp|secret[_-]?access[_-]?key|"
-               r"access[_-]?key)"
+               # P27-AUTO-AGENT labelled siblings: jwt=,
+               # signature=, salt=, and whole-value forms whose
+               # value IS the credential (webhook=/dsn=/
+               # connection_string=/database_url=).
+               r"access[_-]?key|jwt|signature|salt|webhook|dsn|"
+               r"connection[_-]?string|"
+               r"(?:database|redis|mongodb|postgres|mysql|amqp)"
+               r"[_-]?url)"
                r"([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
     # P25-AUTO-AGENT: signed-URL query secrets (?sig= / ?key= /
     # ?signature=) — the URL is the credential, like a webhook.

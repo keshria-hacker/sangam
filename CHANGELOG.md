@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Phase 27 P27-AUTO-AGENT — automation/agent reliability (2026-12-15)
+
+- Stored automation caps/check shapes that save-time validation
+  refuses no longer vanish at run time: an invalid
+  `max_runs`/`max_model_runs` blocks plainly instead of never
+  capping, a non-object check runs nothing instead of running the
+  action unconditionally, a threshold-less contains check fails
+  instead of always firing, and string `"false"` check flags no
+  longer fire/notify. The workflow daily run cap now binds
+  scheduler, event-trigger and webhook runs too, not only manual
+  runs. Rendered-empty effect steps (file list/write, memory,
+  llm/agent, notify, calendar/note/task, email draft, knowledge,
+  image, voice) and an all-pages-failed crawl fail plainly
+  instead of fake-succeeding or crashing raw. Calendar/file event
+  triggers see in-place edits (v2 fingerprints, one-time
+  re-baseline on upgrade), and the poller no longer overwrites a
+  corrupt stored definition. Secret scrubbing covers
+  jwt/signature/salt/keystore/database-URL siblings in bundles,
+  history and the approval tray; Windows file traps cover control
+  characters and over-long name parts. Weaker-model AI drafts
+  with trailing commas / single quotes / a JSON-string definition
+  are repaired syntactically, validated, and still never saved or
+  activated; an empty explain reply fails plainly. Counts
+  729/4/0, local only.
+
 ### Phase 26 complete (2026-12-15)
 
 - Seven batches: test-harness fragilities fixed (in-memory DB,
