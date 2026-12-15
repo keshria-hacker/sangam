@@ -7,7 +7,6 @@
  */
 import { escapeHtml, plainToolName } from './utils.js';
 
-console.log('[Module] runlog.js loaded');
 
 /**
  * Append a step to a log container. Returns the created element.

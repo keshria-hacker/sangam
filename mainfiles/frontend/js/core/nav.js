@@ -12,7 +12,6 @@
  */
 import { openToolTab, showTool, switchTab } from '../features/tabs/tabs.js';
 
-console.log('[Module] nav.js loaded');
 
 // Chat is always available in its pinned tab. The destinations below are
 // the other top-level views.

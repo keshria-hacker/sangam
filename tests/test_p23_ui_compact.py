@@ -121,7 +121,9 @@ def test_tab_strip_a_little_smaller_not_tiny():
     # Was space-4 top padding, space-5/7 tab padding, 13px names.
     assert "padding:var(--space-2) var(--space-6) 0" in _rule(css, ".tab-strip")
     tab = _rule(css, ".tab")
-    assert "padding:var(--space-3) var(--space-6)" in tab
+    # BB-TABS: vertical padding space-1 (28px close + 2 + 2 = 32px tab,
+    # strip stays 43px); horizontal space-6 from Phase 23 stands.
+    assert "padding:var(--space-1) var(--space-6)" in tab
     assert "font-size:var(--text-meta)" in tab
     # Hit areas stay usable: tab 32px (40 coarse), + button 40px,
     # close cross keeps its enlarged coarse target.

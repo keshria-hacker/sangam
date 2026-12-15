@@ -64,7 +64,6 @@ import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { downloadText } from '../../shared/downloads.js';
 
-console.log('[Module] settings/theme_tokens.js loaded');
 
 // Validation marks and focuses the blamed field (UI rounds 17-20
 // pattern); typing clears the mark.

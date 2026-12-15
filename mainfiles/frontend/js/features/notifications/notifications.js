@@ -10,7 +10,6 @@
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
 
-console.log('[Module] notifications.js loaded');
 
 let wired = false;
 

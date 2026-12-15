@@ -24,7 +24,6 @@ function markInvalid(field) {
   field.addEventListener('change', clear, { once: true });
   field.focus();
 }
-console.log('[Module] teams.js loaded');
 
 let teamsEnabled = false;
 

@@ -12,7 +12,6 @@ import { apiGet, apiPost, apiDelete } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
-console.log('[Module] create/fit.js loaded');
 
 function renderRows(recs) {
   return `<div class="fit-ranked">${recs.map((r) => `

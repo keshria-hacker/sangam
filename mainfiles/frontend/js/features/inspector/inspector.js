@@ -11,7 +11,6 @@ import { apiFetch, apiGet } from '../../shared/http.js';
 import { showGlobalHttpBanner } from '../settings/http-banner.js';
 import { isPromptSource, promptSourceLabel } from '../chat/message_view.js';
 
-console.log('[Module] inspector.js loaded');
 
 let visible = false;
 let selection = null;

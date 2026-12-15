@@ -13,7 +13,6 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { attachStudioImage } from '../chat/chat.js';
 import { loadChatImage } from '../chat/message_view.js';
-console.log('[Module] image.js loaded');
 
 // P24-UI17: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking a file clears it.

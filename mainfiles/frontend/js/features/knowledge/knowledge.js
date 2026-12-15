@@ -22,7 +22,6 @@ import { showToast } from '../../shared/toast.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
 
-console.log('[Module] knowledge.js loaded');
 
 const MEMORY_EXPORT_LIMIT = 200;
 const TYPE_COLORS = {

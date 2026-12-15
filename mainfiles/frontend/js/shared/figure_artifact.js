@@ -21,7 +21,6 @@ import { apiPost } from './http.js';
 import { showToast } from './toast.js';
 import { escapeHtml } from './utils.js';
 
-console.log('[Module] shared/figure_artifact.js loaded');
 
 export const FIGURE_SCALE = 16;
 const ISO_COS = 0.8660254037844386;

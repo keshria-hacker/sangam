@@ -22,7 +22,6 @@ function markInvalid(field) {
   field.focus();
 }
 
-console.log('[Module] code-agent.js loaded');
 
 // Pending task for the Chat escalation (SG-0469): set by
 // openCodeAgentWithTask() before the tab opens; consumed once by

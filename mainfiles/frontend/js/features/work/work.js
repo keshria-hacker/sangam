@@ -13,7 +13,6 @@ import { registerSectionActivator } from '../tabs/tabs.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
 
-console.log('[Module] work.js loaded');
 
 // P8-UI-1: grouped like Create/Knowledge — everyday sections on one
 // row, the rest behind More. Plain labels; ids unchanged (deep links,

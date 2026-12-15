@@ -14,7 +14,6 @@ import { escapeHtml } from '../../shared/utils.js';
 import { getJobs } from '../../core/jobs.js';
 import { showTool, showToolSection, showToolSub } from '../tabs/tabs.js';
 
-console.log('[Module] home.js loaded');
 
 // ---------------------------------------------------------------------------
 // Home

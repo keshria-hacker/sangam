@@ -16,7 +16,6 @@ import { showToast } from '../../shared/toast.js';
 import { refreshSettingsFromServer } from '../../shared/settings_store.js';
 import { getFeatures, invalidateFeatureCache } from '../../shared/features.js';
 
-console.log('[Module] setup-presets.js loaded');
 
 function formatValue(value) {
   if (typeof value === 'boolean') return value ? 'on' : 'off';

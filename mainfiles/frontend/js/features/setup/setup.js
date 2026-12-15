@@ -52,7 +52,6 @@ import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { WELCOME_LANGUAGES, applyWelcomeLang, storedWelcomeLang,
          firstPromptFor, greetingFor } from '../auth/welcome.js';
 
-console.log('[Module] setup.js loaded');
 
 // P29-UI22: validation marks and focuses the blamed field, clearing
 // as the person types (the pattern from rounds 17-21).

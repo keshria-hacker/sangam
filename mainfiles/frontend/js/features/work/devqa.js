@@ -17,7 +17,6 @@
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
-console.log('[Module] devqa.js loaded');
 
 const EMPTY = (text) => `<p class="settings-hint">${escapeHtml(text)}</p>`;
 

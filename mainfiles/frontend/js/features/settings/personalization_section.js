@@ -21,7 +21,6 @@ function markInvalid(field) {
   field.focus();
 }
 
-console.log('[Module] settings/personalization_section.js loaded');
 
 const LABEL_WORDS = [
   ['new_chat', 'New chat'], ['settings', 'Settings'], ['send', 'Send'],

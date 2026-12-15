@@ -23,7 +23,6 @@ function markInvalid(field) {
   field.focus();
 }
 
-console.log('[Module] design-studio.js loaded');
 
 const projectKey = 'sangam:design-project';
 const newProjectId = () => `proj-${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;

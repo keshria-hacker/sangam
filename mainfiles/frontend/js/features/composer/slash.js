@@ -15,7 +15,6 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { modeUnavailableReason } from './popovers.js';
 
-console.log('[Module] composer/slash.js loaded');
 
 const MODE_COMMANDS = [
   { cmd: 'chat', label: 'Chat', desc: 'Normal conversation mode', run: () => setMode('chat') },

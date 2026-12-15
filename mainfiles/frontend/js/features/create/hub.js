@@ -30,7 +30,6 @@ import { registerSectionActivator } from '../tabs/tabs.js';
 import { mountSpreadsheet } from './spreadsheet.js';
 import { evaluateWorkbook, formatValue, parseWorkbook, serializeWorkbook, sheetTemplate } from './spreadsheet_core.js';
 
-console.log('[Module] create/hub.js loaded');
 
 const TYPE_META = {
   doc:     { label: 'Document',    icon: 'fa-file-lines',     placeholder: 'Untitled document' },
@@ -418,9 +417,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         </div>
         <div id="createEditorWrap"></div>
         <div id="createListWrap">
-          <h4 class="hub-section-title">Start from a template</h4>
+          <h3 class="hub-section-title">Start from a template</h3>
           <div class="hub-grid" id="createTemplates"></div>
-          <h4 class="hub-section-title">Saved documents</h4>
+          <h3 class="hub-section-title">Saved documents</h3>
           <p class="settings-hint">Documents and other saved outputs live in Work › Saved outputs.</p>
           <button type="button" class="btn-secondary" id="createSeeArtifacts">See saved outputs</button>
         </div>

@@ -8,7 +8,6 @@ import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 
-console.log('[Module] home/everyday.js loaded');
 
 // P30-UI23: validation marks and focuses the blamed field.
 function markInvalid(field) {

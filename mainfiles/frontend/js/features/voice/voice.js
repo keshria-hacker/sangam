@@ -16,7 +16,6 @@ import {
   toggleRecording, onVoiceState, getSpeakingNode, wirePushToTalk, dictateIntoFocused,
 } from './controller.js';
 
-console.log('[Module] voice.js loaded');
 
 let voiceEnabled = false;
 let voiceStatus = null;

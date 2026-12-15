@@ -3668,7 +3668,10 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .model-selector-btn .status-dot{margin-left:auto;}
   .icon-btn{width:40px; height:40px;}
   .icon-btn.ghost{width:36px; height:36px;}
-  .model-name{display:none;}
+  /* Q2: the model name stays readable on phones — truncated with an
+     ellipsis when long, never hidden down to bare dots. The provider
+     sub-label above stays in the dropdown/title on small screens. */
+  .model-name{display:block; max-width:34vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .conn-pulse span:last-child{display:none;}
   .chat-column{padding:var(--space-9) var(--space-7) var(--space-4);}
   .suggestion-grid{grid-template-columns:1fr;}
@@ -4100,7 +4103,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .voice-studio{padding:var(--space-10); max-width:1100px; margin-inline:auto;}
 .voice-studio h3{margin:0 0 var(--space-8); font-size:var(--text-title);}
 .vs-section{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-8); margin-bottom:var(--space-8);}
-.vs-section h4{margin:0 0 var(--space-6); font-size:var(--text-sm);}
+.vs-section h3{margin:0 0 var(--space-6); font-size:var(--text-sm);}
 .vs-section textarea{width:100%; background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; box-sizing:border-box;}
 .vs-controls{display:flex; gap:var(--space-4); align-items:center; margin:var(--space-6) 0;}
 .vs-controls select{flex:1;}
@@ -4127,7 +4130,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 /* ---------- Library skill preview ---------- */
 .lib-skill-detail{margin-top:var(--space-6); border-top:1px solid var(--border-soft); padding-top:var(--space-6);}
 .lib-skill-detail.hidden{display:none;}
-.lib-preview h5{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:var(--space-6) 0 var(--space-3);}
+.lib-preview h4{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:var(--space-6) 0 var(--space-3);}
 .lib-skill-md{background:var(--bg-elevated); border-radius:var(--radius-xs); padding:var(--space-6); font-size:var(--text-meta); font-family:var(--font-mono); white-space:pre-wrap; max-height:300px; overflow-y:auto; margin:0;}
 .lib-risks{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-3);}
 .lib-risks li{font-size:var(--text-meta); display:flex; gap:var(--space-4); align-items:center;}
@@ -4510,7 +4513,9 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .lib-card-foot{display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); flex-wrap:wrap;}
 .lib-kind{font-size:var(--text-label); font-weight:700; text-transform:uppercase; letter-spacing:.04em; background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-pill); padding:var(--space-1) var(--space-4); color:var(--text-tertiary);}
 .lib-section{margin-top:var(--space-10);}
-.lib-section h4{font-size:var(--text-sm); margin:0 0 var(--space-5); display:flex; align-items:center; gap:var(--space-4);}
+/* Q2 heading order: section titles are h3 (under the sr-only h2 tab
+   title), nested titles h4 — same look as the old h4/h5 pair. */
+.lib-section > h3,.lib-section h4{font-size:var(--text-sm); margin:0 0 var(--space-5); display:flex; align-items:center; gap:var(--space-4);}
 .lib-list{display:flex; flex-direction:column; gap:var(--space-4);}
 .lib-row{display:flex; align-items:center; gap:var(--space-6); background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-7);}
 .lib-row-icon{color:var(--text-tertiary);}
@@ -5291,6 +5296,12 @@ body[data-pref-show-input-selections="false"] .model-tool-selection{display:none
 .tab-picker-menu .tab-picker-all{color:var(--text-tertiary); font-weight:600;}
 .tab-picker-menu .tab-picker-all[aria-expanded="true"] i{transform:rotate(180deg);}
 .tab-picker-empty{padding:var(--space-6); font-size:var(--text-sm); color:var(--text-tertiary); margin:0;}
+/* Q2 beginner discovery: Start-here shortcuts sit in the list flow, and
+   each Pages row names the plain features inside it (was tooltip-only). */
+[data-picker-start-group]{display:contents;}
+[data-picker-start-group][hidden]{display:none;}
+.tab-picker-page-text{display:flex; flex-direction:column; gap:var(--space-1); min-width:0;}
+.tab-picker-page-text small{font-size:var(--text-meta); color:var(--text-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .tab-picker-menu button[hidden],.tab-picker-group[hidden]{display:none;}
 .query-mode-toggle{display:inline-flex;align-items:center;gap:var(--space-3);min-height:24px;cursor:pointer;}
 .palette-item{min-height:40px;}
@@ -5611,6 +5622,15 @@ body[data-pref-show-input-selections="false"] .model-tool-selection{display:none
   .welcome-keyhints{display:none;}
   .composer-controls{gap:var(--space-2);}
   .pill-control{padding-left:var(--space-5); padding-right:var(--space-5);}
+  /* Q2 mobile composer calm: controls still wrap and none is hidden
+     (D-P4-A1-4 stands), but the decorative icon + chevron beside each
+     plain label step aside on narrow screens — the label a beginner
+     reads stays, and the pills pack into fewer rows. 44px coarse
+     targets are untouched. Desktop is unchanged. */
+  .composer-controls .pill-control > i{display:none;}
+  .composer-controls .pill-control{gap:var(--space-2); padding-left:var(--space-3); padding-right:var(--space-3);}
+  .composer-controls .query-mode-toggle{padding-left:var(--space-3); padding-right:var(--space-3); gap:var(--space-2);}
+  .composer-controls .model-selector-btn{gap:var(--space-2); padding-left:var(--space-4); padding-right:var(--space-4);}
 }
 @media (pointer:coarse){
   .btn-sm,.pill-control,.token-counter,.query-mode-toggle,.composer-select,.model-selector-btn{min-height:44px;}

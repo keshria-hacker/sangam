@@ -12,7 +12,6 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 
-console.log('[Module] evalsuites.js loaded');
 
 async function jsonOrThrow(res) {
   const data = await res.json().catch(() => ({}));

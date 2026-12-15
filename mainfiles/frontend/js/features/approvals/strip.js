@@ -15,7 +15,6 @@ import { escapeHtml, plainToolName } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { onLiveEvent } from '../../shared/live_events.js';
 
-console.log('[Module] approvals/strip.js loaded');
 
 const POLL_MS = 5000; // same interval as the live run board
 let wired = false;

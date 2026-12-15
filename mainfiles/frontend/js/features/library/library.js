@@ -33,7 +33,6 @@ function markInvalid(field) {
   field.focus();
 }
 
-console.log('[Module] library.js loaded');
 
 const TABS = [
   { id: 'skills', label: 'Skills', icon: 'fa-wand-magic-sparkles' },
@@ -411,19 +410,19 @@ function renderSkills(wrap, state) {
       </div>
     </details>
     <div class="lib-section" id="libSkillProposals">
-      <h4><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Extracted skill proposals</h4>
+      <h3><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Extracted skill proposals</h3>
       <p class="settings-hint">Patterns proposed from finished team runs. Approving only drafts the skill file.</p>
       <div id="libProposalList"><p class="settings-hint">Loading proposals…</p></div>
     </div>
     <div class="lib-section">
-      <h4><i class="fa-solid fa-file-import" aria-hidden="true"></i> Imported drafts</h4>
+      <h3><i class="fa-solid fa-file-import" aria-hidden="true"></i> Imported drafts</h3>
       <div id="libDrafts" class="lib-grid"></div>
     </div>
     <div class="lib-section" id="libSkillsV2">
-      <h4><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Skill recommendations and repository inventory</h4>
+      <h3><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Skill recommendations and repository inventory</h3>
       <div id="libRecommend" class="lib-section"><p class="settings-hint">Loading recommendations…</p></div>
       <div id="libStackSuggest" class="lib-section">
-        <h5>Stack suggestions for this workspace</h5>
+        <h4>Stack suggestions for this workspace</h4>
         <p class="settings-hint">Suggest-only — nothing installs until you click Install.</p>
         <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Detect stack</button>
         <div id="libStackResult" role="status"></div>
@@ -432,7 +431,7 @@ function renderSkills(wrap, state) {
       <details class="advanced-section" data-lib-advanced>
         <summary>Advanced skill tools</summary>
         <div class="lib-section">
-          <h5>Install dry-run preview</h5>
+          <h4>Install dry-run preview</h4>
           <p class="settings-hint">Preview a local skill directory (server path) without writing anything.</p>
           <input class="provider-key-input" id="libDryRunSource" placeholder="Server path to a skill directory" aria-label="Dry-run source path">
           <button class="btn-secondary btn-sm" id="libDryRunBtn" type="button">Dry-run preview</button>
@@ -633,16 +632,16 @@ function wireSkillCardActions(card, skillId) {
       detail.innerHTML = `
         <div class="lib-preview">
           ${skillMetadata(data)}
-          <h5>SKILL.md</h5>
+          <h4>SKILL.md</h4>
           <pre class="lib-skill-md">${escapeHtml(skillMd.slice(0, 3000))}${skillMd.length > 3000 ? '\n…(truncated)' : ''}</pre>
-          <h5>Risk scan (client-side, kept as-is)</h5>
+          <h4>Risk scan (client-side, kept as-is)</h4>
           ${risks.length ? `
             <ul class="lib-risks">
               ${risks.map((r) => `<li class="lib-risk-${r.level}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(r.msg)}</li>`).join('')}
             </ul>` : '<p class="settings-hint">No risks detected.</p>'}
-          <h5>Server-side scan</h5>
+          <h4>Server-side scan</h4>
           <div data-server-scan><p class="settings-hint">Loading server scan…</p></div>
-          <h5>Version pin</h5>
+          <h4>Version pin</h4>
           <div class="lib-version-pin">
             <input class="provider-key-input" data-pin-version data-version-input placeholder="Pin version (e.g. 1.2.0)" aria-label="Skill pin version">
             <button class="btn-secondary btn-sm" data-pin-save data-version-action="save" type="button">Pin</button>
@@ -987,7 +986,7 @@ function packCardHtml(p, ext, real, discoverById) {
 function renderDiscoverySummary(discEl, { skills, packs, discovery, discoveryFailed = false }, refresh) {
   if (!discEl) return;
   if (discoveryFailed) {
-    discEl.innerHTML = `<h5>Discovered in this repository</h5>
+    discEl.innerHTML = `<h4>Discovered in this repository</h4>
       <p class="settings-hint" role="alert">The repository inventory could not be loaded just now — the totals are unknown, not zero.
       <button class="btn-secondary btn-sm" type="button" data-lib-discovery-retry>Try again</button></p>`;
     discEl.querySelector('[data-lib-discovery-retry]')?.addEventListener('click', refresh);
@@ -1005,7 +1004,7 @@ function renderDiscoverySummary(discEl, { skills, packs, discovery, discoveryFai
     return s.pack ? `Available in pack ${s.pack} — enable to load` : 'Available — not loaded';
   };
   discEl.innerHTML = `
-    <h5>Discovered in this repository</h5>
+    <h4>Discovered in this repository</h4>
     <p class="settings-hint">${escapeHtml(String(totals.total ?? list.length))} skills found in this repository — ${escapeHtml(String(totals.loaded ?? 0))} loaded, ${escapeHtml(String(totals.discovered ?? 0))} available, ${escapeHtml(String(totals.unparseable ?? 0))} unparseable.</p>
     ${orphans.length ? `<div class="lib-grid">
       ${orphans.map((s) => `
@@ -1045,7 +1044,7 @@ async function loadSkillRecommendations(recEl) {
     const rec = await (await apiPost('/skills/recommend', {})).json();
     if (!recEl.isConnected) return;
     recEl.innerHTML = `
-      <h5>Stack-aware recommendations</h5>
+      <h4>Stack-aware recommendations</h4>
       <p class="settings-hint">Detected stack: ${escapeHtml((rec.detected_stack || []).join(', ') || 'none')}</p>
       <ul class="lib-risks">
         ${(rec.recommended || []).map((r) => `<li>${escapeHtml(r.name)} — ${r.installed ? 'installed' : 'not installed'}</li>`).join('') || '<li class="settings-hint">No recommendations.</li><li><button class="btn-secondary btn-sm" type="button" data-lib-import>Import a skill in Knowledge → Learn</button></li>'}
@@ -1850,8 +1849,9 @@ function renderReference(wrap, state) {
  * rot. Fingerprint shown so change is visible. */
 function renderToolCatalog(wrap) {
   const section = document.createElement('div');
+  section.className = 'lib-section';
   section.innerHTML = `
-    <h4>Tool catalog</h4>
+    <h3>Tool catalog</h3>
     <p class="settings-hint" data-catalog-meta>Loading…</p>
     <div class="kn-mem-controls">
       <input type="text" class="provider-key-input flex-1" data-catalog-q
@@ -1928,10 +1928,10 @@ function renderTemplates(wrap) {
       </div>
     </div>`;
   wrap.innerHTML = `
-    <div class="lib-section" id="libMyPrompts"><h4>My prompts</h4><div class="loading">Loading…</div></div>
-    <div class="lib-section"><h4>Document templates</h4>
+    <div class="lib-section" id="libMyPrompts"><h3>My prompts</h3><div class="loading">Loading…</div></div>
+    <div class="lib-section"><h3>Document templates</h3>
       <div class="lib-grid">${ARTIFACT_TEMPLATES.map(card).join('')}</div></div>
-    <div class="lib-section"><h4>Prompt templates</h4>
+    <div class="lib-section"><h3>Prompt templates</h3>
       <div class="lib-grid">${PROMPT_TEMPLATES.map(card).join('')}</div></div>`;
   loadMyPrompts(wrap.querySelector('#libMyPrompts'));
   syncRovingTabStops(wrap, '[data-tpl-action]');

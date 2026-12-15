@@ -11,7 +11,6 @@ import { apiDelete, apiGet, apiPost, getApiBaseUrl } from '../../shared/http.js'
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
-console.log('[Module] security.js loaded');
 
 function markInvalid(field) {
   if (!field) return;

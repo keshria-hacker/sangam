@@ -14,7 +14,6 @@ import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { getSetting } from '../../shared/settings_store.js';
 
-console.log('[Module] voice/controller.js loaded');
 
 // --- Speech state ---
 let speechState = 'idle'; // idle | fetching | speaking | paused

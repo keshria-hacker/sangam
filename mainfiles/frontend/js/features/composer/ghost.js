@@ -8,7 +8,6 @@
 import { apiPost } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 
-console.log('[Module] composer/ghost.js loaded');
 
 export function initGhostCompletion(textarea, signal, { getModel } = {}) {
   if (!textarea?.isConnected || signal?.aborted || textarea.dataset.ghostInit === '1') return;

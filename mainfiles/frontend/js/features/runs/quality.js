@@ -21,7 +21,6 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 
-console.log('[Module] quality.js loaded');
 
 // P29-UI22: success is only toasted after a checked reply;
 // validation marks/focuses the blamed field; submits fire once.

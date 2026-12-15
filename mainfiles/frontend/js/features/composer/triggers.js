@@ -15,7 +15,6 @@ import { escapeHtml } from '../../shared/utils.js';
 import { apiFetch } from '../../shared/http.js';
 import { getModels } from '../../core/state.js';
 
-console.log('[Module] composer/triggers.js loaded');
 
 export const EMOJI = [
   ['smile', '😊'], ['laugh', '😂'], ['heart', '❤️'], ['thumbs-up', '👍'],

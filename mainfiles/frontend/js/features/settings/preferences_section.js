@@ -9,7 +9,6 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getModels } from '../../core/state.js';
 
-console.log('[Module] settings/preferences_section.js loaded');
 
 function markInvalid(field) {
   if (!field) return;

@@ -51,7 +51,6 @@ import { registerSectionActivator } from '../tabs/tabs.js';
 import { apiFetch } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 
-console.log('[Module] settings_page.js loaded');
 
 // D-P4-A2-2: the Models feature's own renderer is the model catalog, not
 // a Settings section — under the grouped tab model it needs a section

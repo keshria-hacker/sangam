@@ -25,7 +25,6 @@ function markInvalid(field) {
   field.focus();
 }
 
-console.log('[Module] automations/ui.js loaded');
 
 const automationMounts = new WeakMap();
 

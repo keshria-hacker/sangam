@@ -8,7 +8,6 @@
  */
 import { navigate } from '../../core/nav.js';
 
-console.log('[Module] settings/open.js loaded');
 
 export function openSettings() {
   navigate('settings');

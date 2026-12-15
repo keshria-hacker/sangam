@@ -27,7 +27,6 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 
-console.log('[Module] settings/devices.js loaded');
 
 const THREAT_HTML = `
   <h4>What this protects — and what it doesn't</h4>

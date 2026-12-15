@@ -18,7 +18,6 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
-console.log('[Module] settings/security.js loaded');
 
 // Validation marks and focuses the blamed field (UI rounds 17-20).
 function markInvalid(field) {

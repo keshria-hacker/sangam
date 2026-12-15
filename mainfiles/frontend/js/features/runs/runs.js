@@ -29,7 +29,6 @@ import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { getActiveJobs, getJobs, onJobsChange } from '../../core/jobs.js';
 import { onLiveEvent } from '../../shared/live_events.js';
 
-console.log('[Module] runs.js loaded');
 
 const liveSnapshots = new WeakMap();
 const historyViews = new WeakMap();

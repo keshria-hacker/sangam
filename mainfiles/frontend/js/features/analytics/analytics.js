@@ -8,7 +8,6 @@
 import { apiFetch } from '../../shared/http.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { refreshAnalyticsAvailability } from './stream_metrics.js';
-console.log('[Module] analytics.js loaded');
 
 export const initAnalytics = refreshAnalyticsAvailability;
 

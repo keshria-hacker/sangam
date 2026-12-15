@@ -7,7 +7,6 @@ import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { finishJob, startJob, stopJob } from '../../core/jobs.js';
-console.log('[Module] voice/studio.js loaded');
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
 function markInvalid(field) {
@@ -25,7 +24,7 @@ export function renderVoiceStudio(bodyEl) {
     <div class="voice-studio">
 
       <section class="vs-section">
-        <h4>Read text aloud</h4>
+        <h3>Read text aloud</h3>
         <textarea id="vsTtsText" rows="4" aria-label="Text to read aloud" placeholder="Enter text to synthesize…"></textarea>
         <div class="vs-controls">
           <select id="vsVoice" class="provider-key-input" aria-label="Voice"><option value="">Default</option></select>
@@ -48,7 +47,7 @@ export function renderVoiceStudio(bodyEl) {
       </section>
 
       <section class="vs-section">
-        <h4>Turn speech into text</h4>
+        <h3>Turn speech into text</h3>
         <div class="vs-controls">
           <button class="btn-secondary" id="vsRecord" type="button">
             <i class="fa-solid fa-circle-dot" aria-hidden="true"></i> Record
@@ -76,7 +75,7 @@ export function renderVoiceStudio(bodyEl) {
       </section>
 
       <section class="vs-section">
-        <h4>Dictation stats</h4>
+        <h3>Dictation stats</h3>
         <p id="vsDictStats" class="settings-hint" role="status">Loading…</p>
       </section>
     </div>`;
