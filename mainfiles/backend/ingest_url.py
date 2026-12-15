@@ -42,7 +42,7 @@ import re
 import socket
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from urllib.parse import urlparse, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunsplit
 
 import httpx
 
@@ -363,6 +363,142 @@ def pinned_get_sync(url: str, *, headers: dict | None = None,
     raise last_error
 
 
+# P24-EXTRACT-RAG: one decoder for every fetched/uploaded text body.
+# Before this, web_extract decoded with the declared charset while
+# knowledge ingest, the crawler, workflow http_fetch and uploaded
+# plain-text files all forced UTF-8 — a windows-1252 page (smart
+# quotes, café) came in as replacement-character soup on those paths
+# and was then indexed that way, so search could never find the
+# words as written. The label rules follow browsers (WHATWG):
+# iso-8859-1 / latin1 / us-ascii labels mean windows-1252, because
+# the bytes in the 0x80-0x9F range on real pages are smart quotes
+# and dashes, not the control characters strict latin-1 gives.
+_CP1252_LABELS = frozenset({
+    "iso-8859-1", "iso8859-1", "iso88591", "latin1", "latin-1",
+    "us-ascii", "ascii", "ansi_x3.4-1968", "x-user-defined",
+    "windows-1252", "cp1252", "cp-1252",
+})
+# P27-EXTRACT-RAG: WHATWG encoding labels Python's codec registry
+# does not know (or knows differently), mapped to the decoder
+# browsers use. Without this, a windows-31j page decoded as cp1252
+# soup and was indexed that way; gb2312 bytes are really GBK.
+# utf-7 is a replacement encoding in browsers — honouring it let a
+# declared charset rewrite "+AOk-" into "é", so it is treated as
+# no declaration at all.
+_CHARSET_ALIASES = {
+    "windows-31j": "cp932", "shift-jis": "cp932", "sjis": "cp932",
+    "ms932": "cp932", "x-sjis": "cp932",
+    "gb2312": "gbk", "gb_2312": "gbk", "gb_2312-80": "gbk",
+    "iso-ir-58": "gbk", "chinese": "gbk", "csiso58gb231280": "gbk",
+    "x-mac-cyrillic": "mac_cyrillic", "x-mac-ukrainian": "mac_cyrillic",
+    "ks_c_5601-1987": "euc_kr", "ksc5601": "euc_kr",
+    "ksc_5601": "euc_kr", "windows-949": "euc_kr",
+    "iso-8859-8-i": "iso8859_8", "iso-8859-8-e": "iso8859_8",
+    "utf-7": "", "csiso2022kr": "iso2022_kr",
+}
+_CHARSET_SNIFF_BYTES = 65_536
+
+
+def charset_from_content_type(content_type: str) -> str:
+    """Declared charset of a Content-Type header (quotes and
+    spaces around "=" tolerated — P27: "charset = windows-1252"
+    was silently ignored and the body decoded as UTF-8 soup)."""
+    match = re.search(r"charset\s*=\s*[\"']?([\w.-]+)", content_type or "",
+                      re.IGNORECASE)
+    return match.group(1) if match else ""
+
+
+def _utf16_without_bom(body: bytes) -> str:
+    """Detect BOM-less UTF-16 by its NUL pattern (P27-EXTRACT-RAG).
+
+    A UTF-16LE text body has a NUL in nearly every odd byte and
+    printable bytes in the even ones (BE mirrored); UTF-8/cp1252
+    text essentially never contains NULs at all. Returns the codec
+    name or "" — only a strong pattern counts, so binary bodies
+    and ordinary text are untouched."""
+    sample = body[:4096]
+    if len(sample) < 32:
+        return ""
+    pairs = len(sample) // 2
+    odd_nuls = sum(1 for i in range(1, pairs * 2, 2) if sample[i] == 0)
+    even_nuls = sum(1 for i in range(0, pairs * 2, 2) if sample[i] == 0)
+    if odd_nuls > pairs * 0.9 and even_nuls < pairs * 0.05:
+        return "utf-16-le"
+    if even_nuls > pairs * 0.9 and odd_nuls < pairs * 0.05:
+        return "utf-16-be"
+    return ""
+
+
+def decode_body(  # noqa: PLR0911 — one return per decoding rule
+        body: bytes, declared_charset: str = "") -> str:
+    """Decode a text body with its own charset when known.
+
+    Order: BOM, declared charset, an HTML <meta charset> / XML
+    declaration sniffed from the head bytes, then UTF-8. A body
+    declared UTF-8 that is not valid UTF-8 is re-decoded as
+    windows-1252 (the encoding such pages almost always are)
+    instead of replacement-character soup; other charsets keep
+    their own replacement behaviour so e.g. a damaged Shift_JIS
+    page is not mangled into cp1252 gibberish.
+
+    P27-EXTRACT-RAG: WHATWG labels resolve through
+    _CHARSET_ALIASES, spaces around "=" sniff correctly, a
+    BOM-less UTF-16 body is recognised by its NUL pattern, and a
+    utf-16/utf-32 declaration over a body with no NUL pattern
+    that is valid UTF-8 is a lying declaration — honouring it
+    produced CJK soup, so the UTF-8 reading wins.
+    """
+    import codecs  # noqa: PLC0415 — stdlib, local to keep top tidy
+
+    if body.startswith(codecs.BOM_UTF8):
+        return body.decode("utf-8-sig", errors="replace")
+    if body.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        return body.decode("utf-32", errors="replace")
+    if body.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return body.decode("utf-16", errors="replace")
+
+    def resolve(label: str) -> str:
+        label = label.strip().strip("\"'").lower()
+        if label in _CP1252_LABELS:
+            return "cp1252"
+        if label in _CHARSET_ALIASES:
+            return _CHARSET_ALIASES[label]
+        if not label:
+            return ""
+        try:
+            codecs.lookup(label)
+        except (LookupError, ValueError):
+            return ""
+        return label
+
+    charset = resolve(declared_charset or "")
+    if not charset:
+        head = body[:_CHARSET_SNIFF_BYTES].decode("ascii", errors="ignore")
+        match = (re.search(r"<meta[^>]+charset\s*=\s*[\"']?([\w.-]+)",
+                           head, re.IGNORECASE)
+                 or re.search(r"<\?xml[^>]+encoding\s*=\s*[\"']([\w.-]+)",
+                              head, re.IGNORECASE))
+        charset = resolve(match.group(1)) if match else ""
+        if not charset:
+            # No declaration anywhere: a BOM-less UTF-16 body
+            # would otherwise come in as NUL soup.
+            charset = _utf16_without_bom(body) or "utf-8"
+    if charset.replace("_", "-") in (
+            "utf-16", "utf-16-le", "utf-16-be",
+            "utf-32", "utf-32-le", "utf-32-be") \
+            and not _utf16_without_bom(body) and b"\x00" not in body[:4096]:
+        try:
+            return body.decode("utf-8")
+        except UnicodeDecodeError:
+            pass  # declaration may be right after all; fall through
+    try:
+        return body.decode(charset)
+    except (UnicodeDecodeError, LookupError, ValueError):
+        if charset.replace("_", "-") in ("utf-8", "utf8"):
+            return body.decode("cp1252", errors="replace")
+        return body.decode(charset, errors="replace")
+
+
 _TAG_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
@@ -376,6 +512,18 @@ def html_to_text(body: str) -> str:
     return _WS_RE.sub(" ", text).strip()
 
 
+def _idna_host(host: str) -> str:
+    """Punycode form of a Unicode host (münchen.de ==
+    xn--mnchen-3ya.de for dedupe); ASCII hosts pass through."""
+    host = host.rstrip(".")
+    if host.isascii():
+        return host
+    try:
+        return host.encode("idna").decode("ascii")
+    except (UnicodeError, ValueError):
+        return host
+
+
 def slug_from_url(url: str) -> str:
     """A readable filename for an ingested page, e.g. example.com-docs-guide.
 
@@ -386,39 +534,133 @@ def slug_from_url(url: str) -> str:
     enough to be truncated. Those get a short hash of the
     normalised URL appended; plain short URLs keep the historical
     readable slug byte-for-byte.
+
+    P26-EXTRACT-RAG: a tracking-only query no longer hashes (the
+    same page shared from a newsletter dedupes with the plain
+    URL), and a non-Latin path no longer slugs to the bare host —
+    हिंदी and मराठी pages collided into one dedupe key, so the
+    second import silently returned the first page.
+
+    P27-EXTRACT-RAG: the readable slug joins path segments with
+    "-", so a segment that itself contains "-" (or ".", "~", any
+    non-alphanumeric) collides with a different page: /a-b and
+    /a/b shared one slug, as did /guide.html and /guide-html —
+    the second import silently returned the first page. Those
+    paths get the disambiguating hash; plain alphanumeric
+    segment paths keep the historical slug byte-for-byte.
     """
     parsed = urlparse(url)
-    host = parsed.hostname or "page"
-    path = re.sub(r"[^a-zA-Z0-9]+", "-", (parsed.path or "").strip("/")).strip("-")
+    host = _idna_host((parsed.hostname or "page").lower())
+    # P27-EXTRACT-RAG: readable part from the canonical path, so
+    # a percent-encoded UTF-8 path and the same path raw slug
+    # identically (the hash already agreed; the prefix did not).
+    raw_path = urlparse(normalize_url(url)).path or parsed.path or ""
+    path = re.sub(r"[^a-zA-Z0-9]+", "-", raw_path.strip("/")).strip("-")
     name = f"{host}-{path}" if path else host
-    if parsed.query or len(name) > 80:
+    segments = [s for s in raw_path.split("/") if s]
+    lossy = any(not segment.isalnum() or not segment.isascii()
+                for segment in segments)
+    if "?" in normalize_url(url) or len(name) > 80 or lossy:
         digest = hashlib.sha256(
             normalize_url(url).encode("utf-8")).hexdigest()[:8]
         name = f"{name[:71]}-{digest}"
     return (name[:80] or "page") + ".txt"
 
 
+# Query parameters that identify the click, not the page
+# (P26-EXTRACT-RAG). Deliberately not "ref"/"source"/"page"/"id":
+# those change the content on real sites.
+_TRACKING_PARAMS = frozenset({
+    "fbclid", "gclid", "dclid", "gclsrc", "msclkid", "yclid",
+    "twclid", "li_fat_id", "igshid", "mc_cid", "mc_eid", "_ga",
+    "_gl", "vero_id", "wickedid", "hsa_acc", "hsa_cam",
+    "hsa_grp", "hsa_ad", "hsa_src", "hsa_tgt", "hsa_kw",
+    "hsa_mt", "hsa_net", "hsa_ver", "__hstc", "__hssc", "__hsfp",
+    "hsctatracking", "mkt_tok", "rb_clickid", "s_cid",
+})
+_UNRESERVED = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+_PERCENT_RE = re.compile(r"%([0-9A-Fa-f]{2})")
+
+
+def _canonical_path(path: str) -> str:
+    """Percent-normalise (decode unreserved, uppercase the rest —
+    %2F stays encoded, it is data not a separator) and remove dot
+    segments, per RFC 3986 §6.2.2.
+
+    P27-EXTRACT-RAG: a percent-encoded UTF-8 path and the same
+    path written raw are one page (share links encode, browsers
+    show raw); decode percent byte runs that form valid UTF-8
+    for non-ASCII characters. Invalid byte runs stay encoded and
+    distinct."""
+    def _percent(match: re.Match) -> str:
+        char = chr(int(match.group(1), 16))
+        return char if char in _UNRESERVED else "%" + match.group(1).upper()
+
+    path = _PERCENT_RE.sub(_percent, path or "/")
+
+    def _utf8_run(match: re.Match) -> str:
+        raw = bytes(int(h, 16) for h in re.findall(
+            r"%([0-9A-F]{2})", match.group(0)))
+        try:
+            decoded = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return match.group(0)
+        # Only non-ASCII characters decode: an encoded ASCII
+        # reserved char (%2F, %3F) is data and stays encoded.
+        if all(ord(ch) > 127 for ch in decoded):
+            return decoded
+        return match.group(0)
+
+    path = re.sub(r"(?:%[0-9A-F]{2})+", _utf8_run, path)
+    segments: list[str] = []
+    for segment in path.split("/"):
+        if segment == ".":
+            continue
+        if segment == "..":
+            if segments:
+                segments.pop()
+            continue
+        segments.append(segment)
+    out = "/".join(segments)
+    if not out.startswith("/"):
+        out = "/" + out
+    if len(out) > 1:
+        out = out.rstrip("/") or "/"
+    return out
+
+
 def normalize_url(url: str) -> str:
-    """Canonical form for dedupe: lowercase scheme/host, fragment
-    stripped, default ports dropped, trailing slash removed except
-    for the bare root path. Query strings are kept (they change the
-    page); a URL that fails to parse is returned stripped."""
+    """Canonical form for dedupe: lowercase scheme/host (IDN in
+    punycode, trailing dot dropped), fragment stripped, default
+    ports dropped, dot segments and percent-encoding normalised,
+    tracking parameters removed and the remaining query sorted
+    (P26-EXTRACT-RAG — the same page shared with utm/fbclid tags
+    or a reordered query is one document, not three). Real query
+    parameters are kept: they change the page. A URL that fails
+    to parse is returned stripped. Dedupe only — fetching always
+    uses the URL as given, SSRF/robots checks untouched."""
     try:
         parsed = urlparse((url or "").strip())
         scheme = (parsed.scheme or "https").lower()
-        host = (parsed.hostname or "").lower()
+        host = _idna_host((parsed.hostname or "").lower())
         if not host:
             return (url or "").strip()
         port = parsed.port
         if (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
             port = None
-        netloc = f"{host}:{port}" if port else host
-        path = parsed.path or ""
-        if len(path) > 1 and path.endswith("/"):
-            path = path.rstrip("/")
-        out = f"{scheme}://{netloc}{path}"
-        if parsed.query:
-            out += f"?{parsed.query}"
+        shown_host = f"[{host}]" if ":" in host else host
+        netloc = f"{shown_host}:{port}" if port else shown_host
+        out = f"{scheme}://{netloc}{_canonical_path(parsed.path)}"
+        pairs = [
+            (key, value)
+            for key, value in parse_qsl(parsed.query,
+                                        keep_blank_values=True)
+            if not key.lower().startswith("utm_")
+            and key.lower() not in _TRACKING_PARAMS
+        ]
+        if pairs:
+            out += "?" + urlencode(sorted(pairs), quote_via=quote)
         return out
     except (ValueError, TypeError):
         return (url or "").strip()
@@ -448,10 +690,9 @@ async def fetch_page_text(url: str) -> tuple[str, str]:
     content_type = (headers.get("content-type") or "").lower()
     if "text/html" not in content_type and "text/plain" not in content_type:
         raise IngestUrlError(f"Unsupported content type: {content_type or 'unknown'}")
-    if "text/html" in content_type:
-        text = html_to_text(body.decode("utf-8", errors="replace"))
-    else:
-        text = body.decode("utf-8", errors="replace").strip()
+    decoded = decode_body(body, charset_from_content_type(content_type))
+    text = html_to_text(decoded) if "text/html" in content_type \
+        else decoded.strip()
     if not text:
         raise IngestUrlError("No readable text found on the page")
     return text, content_type

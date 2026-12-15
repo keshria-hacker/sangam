@@ -33,7 +33,8 @@ import backend.security_guardrails  # noqa: E402,F401 — registers security_aud
 from backend import api, llm
 from backend.api import sse_event
 from backend.config import reset_settings
-from backend.database import AsyncSessionLocal, reset_db, reset_engine_for_testing
+from backend.database import AsyncSessionLocal, reset_engine_for_testing
+from backend.database import reset_db as _reset_db_impl
 from backend.prompt_injection import validate_messages
 from backend.providers.base import ProviderConfig
 from backend.ratelimit import ENDPOINT_LIMITS, EXEMPT_PATHS
@@ -56,6 +57,31 @@ reset_settings()
 
 
 reset_engine_for_testing()
+
+
+_test_db_bound = [False]
+
+
+async def reset_db():
+    """reset_db bound to this file's own in-memory DB (P26-HARNESS).
+
+    Standalone, the conftest in-memory DATABASE_URL plus the old
+    NullPool in-memory engine meant reset_db's create_all landed on a
+    throwaway connection and sessions saw an empty database (3
+    failures, ``no such table: provider_keys``); the file only passed
+    when a predecessor test had leaked a file-backed
+    DATABASE_URL/engine. StaticPool now makes in-memory coherent, and
+    this binding (once, at run time — not import time, which would
+    hijack a whole collected section) makes the file independent of
+    whatever a predecessor leaked.
+    """
+    if not _test_db_bound[0]:
+        _test_db_bound[0] = True
+        from backend.config import settings
+
+        settings.DATABASE_URL = "sqlite+aiosqlite://"
+        reset_engine_for_testing()
+    await _reset_db_impl()
 
 
 class SseEventTests(unittest.TestCase):
@@ -710,7 +736,7 @@ class ProviderKeyManagementTestsCoverage(unittest.TestCase):
         from types import SimpleNamespace
 
         from backend.api import delete_provider_key
-        from backend.database import AsyncSessionLocal, reset_db
+        from backend.database import AsyncSessionLocal
         from backend.models import ProviderKey
         from backend.provider_keys import get_owned_provider_key_row
 
@@ -745,7 +771,7 @@ class ProviderKeyManagementTestsCoverage(unittest.TestCase):
         from types import SimpleNamespace
 
         from backend.api import delete_provider_key
-        from backend.database import AsyncSessionLocal, reset_db
+        from backend.database import AsyncSessionLocal
 
         async def test():
             await reset_db()

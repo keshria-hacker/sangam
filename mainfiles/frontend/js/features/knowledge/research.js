@@ -2,6 +2,17 @@ import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
 
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 const PROVIDER_LABELS = new Map([['duckduckgo', 'DuckDuckGo'], ['brave', 'Brave Search'], ['tavily', 'Tavily']]);
 
 export const RESEARCH_RECIPIENT_DISCLOSURE = `
@@ -571,7 +582,7 @@ export async function renderResearchWorkspace(body) {
     const text = question.value.trim();
     if (!text) {
       status.textContent = 'Write the research question first, then review the plan.';
-      question.focus();
+      markInvalid(question);
       return;
     }
     const submitted = signature();
@@ -609,7 +620,12 @@ export async function renderResearchWorkspace(body) {
     event.preventDefault();
     const text = question.value.trim();
     const expectedProvider = recipient.read();
-    if (run.disabled || !expectedProvider || !text) return;
+    if (run.disabled || !expectedProvider) return;
+    if (!text) {
+      status.textContent = 'Write the research question first, then run the research.';
+      markInvalid(question);
+      return;
+    }
     const submitted = signature();
     const depthMode = selectedDepth();
     const domains = readDomains();

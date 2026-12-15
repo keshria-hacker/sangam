@@ -66,19 +66,48 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # Segment matching keeps "monkey"/"keyboard" readable.
     "private", "signing", "encryption", "master", "ssh", "pgp",
     "gpg",
+    # P25-AUTO-AGENT: a webhook URL is itself the credential, a
+    # DSN carries its password inside the value, and sessionid
+    # arrives as one joined segment.
+    "webhook", "dsn", "sessionid",
+    # P26-AUTO-AGENT: passphrase/pwd/totp/mnemonic carried
+    # credentials under no recognised secret segment.
+    "passphrase", "pwd", "totp", "mnemonic",
+    # P27-AUTO-AGENT: jwt/signature/salt/keystore siblings.
+    "jwt", "signature", "salt", "keystore",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
-                      "encryptionkey", "masterkey")
+                      "encryptionkey", "masterkey",
+                      "connectionstring", "seedphrase",
+                      "databaseurl", "redisurl", "mongodburl")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
 _SECRET_IN_TEXT_RES = (
     re.compile(r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|"
                r"password|passwd|secret|token|auth|credential|cookie|"
-               r"session)([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+               # P25-AUTO-AGENT: sessionid=… rode along verbatim.
+               # P26-AUTO-AGENT: bare siblings — private_key=,
+               # passphrase=, pwd=, otp=, csrf=/xsrf=, cloud
+               # access-key names.
+               r"session[_-]?id|session|(?:csrf|xsrf)(?:[_-]?token)?|"
+               r"private[_-]?key|passphrase|pwd|otp|"
+               r"secret[_-]?access[_-]?key|access[_-]?key|"
+               # P27-AUTO-AGENT labelled siblings (see workflows).
+               r"jwt|signature|salt|webhook|dsn|"
+               r"connection[_-]?string|"
+               r"(?:database|redis|mongodb|postgres|mysql|amqp)"
+               r"[_-]?url)"
+               r"([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+    # P25-AUTO-AGENT: signed-URL query secrets (?sig= / ?key=).
+    re.compile(r"(?i)([?&](?:key|sig|signature))([=])"
+               r"([^&\s\"',}\]]+)"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
-               r"auth)\s+)(\S+)"),
+               r"auth|passphrase|pwd)\s+)(\S+)"),
+    # P26-AUTO-AGENT: authorization=VALUE matched no pattern (the
+    # header pattern below requires the colon form).
+    re.compile(r"(?i)(authorization\s*=\s*)([^\s\"',}&]+)"),
     re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(Authorization\s*:\s*)(\S+(?:\s+\S+)?)"),
     re.compile(r"(?i)\b(Cookie|Set-Cookie)(\s*:\s*)([^\n\r]+)"),

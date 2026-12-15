@@ -17,6 +17,25 @@ import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 console.log('[Module] settings/distribution.js loaded');
+// P27-UI20: mark + focus the blamed field (toast/status words stay);
+// typing or picking clears it. Copied per lazy module, as rounds 17-19.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+// One run in flight per button: publish/embed/eval double-clicks
+// created two public links, two widgets, or two paid eval runs.
+const once = async (btn, run) => {
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  try { await run(); } finally { if (btn.isConnected) btn.disabled = false; }
+};
+
 
 function fmtDate(iso) {
   if (!iso) return 'never';
@@ -86,6 +105,8 @@ export async function renderDistributionSection(container) {
       </select>
       <button class="btn-secondary btn-sm" data-pub-create ${sourceOptions ? '' : 'disabled'}>Publish</button>
     </div>
+    ${(artifacts.length >= 100 || notes.length >= 100)
+      ? '<p class="settings-hint">Showing the first 100 artifacts and notes to publish.</p>' : ''}
     <div class="sp-row">
       <input data-pub-desc placeholder="Short description shown on the page (optional)" aria-label="Page description" maxlength="300" style="flex:1">
     </div>
@@ -164,7 +185,8 @@ export async function renderDistributionSection(container) {
        <textarea readonly rows="3" style="width:100%" aria-label="${escapeHtml(label)}">${escapeHtml(text)}</textarea>`;
   };
 
-  body.querySelector('[data-pub-create]')?.addEventListener('click', async () => {
+  body.querySelector('[data-pub-create]')?.addEventListener('click',
+    (event) => once(event.currentTarget, async () => {
     const [kind, sourceId] = body.querySelector('[data-pub-source]').value.split(':');
     try {
       const data = await jsonOrThrow(await apiPost('/distribution/pages', {
@@ -175,19 +197,21 @@ export async function renderDistributionSection(container) {
       showOnce('[data-pub-result]', 'Published link', data.url);
       say('Page published.');
     } catch (err) { fail(err); }
-  });
-  body.querySelectorAll('[data-pub-revoke]').forEach((btn) => btn.addEventListener('click', async () => {
+    }));
+  body.querySelectorAll('[data-pub-revoke]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
     if (!await showConfirmDialog({ title: 'Revoke link?', message: 'Anyone with this link will immediately lose access.' })) return;
     try { await jsonOrThrow(await apiDelete(`/distribution/pages/${btn.dataset.pubRevoke}`)); refresh(); }
     catch (err) { fail(err); }
-  }));
-  body.querySelectorAll('[data-pub-republish]').forEach((btn) => btn.addEventListener('click', async () => {
+    })));
+  body.querySelectorAll('[data-pub-republish]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
     try {
       const data = await jsonOrThrow(await apiPost(
         `/distribution/pages/${btn.dataset.pubRepublish}/republish`, { expires_in_hours: 168 }));
       showOnce('[data-pub-result]', 'New published link (old link is dead)', data.url);
     } catch (err) { fail(err); }
-  }));
+    })));
 
   body.querySelectorAll('[data-pub-diff]').forEach((btn) => btn.addEventListener('click', async () => {
     const out = body.querySelector('[data-pub-diff-out]');
@@ -201,14 +225,15 @@ export async function renderDistributionSection(container) {
           : '<p class="settings-hint">No changes since publishing.</p>');
     } catch (err) { fail(err); }
   }));
-  body.querySelector('[data-revoke-all]')?.addEventListener('click', async () => {
+  body.querySelector('[data-revoke-all]')?.addEventListener('click',
+    (event) => once(event.currentTarget, async () => {
     if (!await showConfirmDialog({ title: 'Revoke everything?', message: 'Every published page link and embed widget stops working immediately.' })) return;
     try {
       const data = await jsonOrThrow(await apiPost('/distribution/revoke-all', { pages: true, embeds: true }));
       say(`Revoked ${data.pages_revoked} page(s) and ${data.embeds_revoked} widget(s).`);
       refresh();
     } catch (err) { fail(err); }
-  });
+    }));
   body.querySelectorAll('[data-emb-usage]').forEach((btn) => btn.addEventListener('click', async () => {
     try {
       const data = await jsonOrThrow(await apiGet(`/distribution/embeds/${btn.dataset.embUsage}/usage?days=7`));
@@ -216,7 +241,14 @@ export async function renderDistributionSection(container) {
     } catch (err) { fail(err); }
   }));
 
-  body.querySelector('[data-emb-create]')?.addEventListener('click', async () => {
+  body.querySelector('[data-emb-create]')?.addEventListener('click',
+    (event) => once(event.currentTarget, async () => {
+    const originsInput = body.querySelector('[data-emb-origins]');
+    if (!originsInput.value.split(',').some((s) => s.trim())) {
+      fail(new Error('List at least one allowed origin, like https://example.com.'));
+      markInvalid(originsInput);
+      return;
+    }
     try {
       const data = await jsonOrThrow(await apiPost('/distribution/embeds', {
         name: body.querySelector('[data-emb-name]').value.trim() || 'Website chat',
@@ -229,21 +261,24 @@ export async function renderDistributionSection(container) {
       showOnce('[data-emb-result]', 'Embed snippet for your site', data.snippet);
       say('Widget created.');
     } catch (err) { fail(err); }
-  });
-  body.querySelectorAll('[data-emb-toggle]').forEach((btn) => btn.addEventListener('click', async () => {
+    }));
+  body.querySelectorAll('[data-emb-toggle]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
     try {
       await jsonOrThrow(await apiPut(`/distribution/embeds/${btn.dataset.embToggle}`,
         { enabled: btn.dataset.enabled !== 'true' }));
       refresh();
     } catch (err) { fail(err); }
-  }));
-  body.querySelectorAll('[data-emb-revoke]').forEach((btn) => btn.addEventListener('click', async () => {
+    })));
+  body.querySelectorAll('[data-emb-revoke]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
     if (!await showConfirmDialog({ title: 'Revoke widget?', message: 'The embedded chat will stop working everywhere immediately.' })) return;
     try { await jsonOrThrow(await apiDelete(`/distribution/embeds/${btn.dataset.embRevoke}`)); refresh(); }
     catch (err) { fail(err); }
-  }));
+    })));
 
-  body.querySelector('[data-pkg-export]').addEventListener('click', async () => {
+  body.querySelector('[data-pkg-export]').addEventListener('click',
+    (event) => once(event.currentTarget, async () => {
     try {
       const response = await apiPost('/distribution/packages/export', { all: true });
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Export failed');
@@ -254,7 +289,7 @@ export async function renderDistributionSection(container) {
       URL.revokeObjectURL(url);
       say('Package exported.');
     } catch (err) { fail(err); }
-  });
+    }));
   body.querySelector('[data-pkg-import]').addEventListener('change', async (event) => {
     const file = event.target.files[0];
     if (!file) return;
@@ -262,10 +297,14 @@ export async function renderDistributionSection(container) {
       const pkg = JSON.parse(await file.text());
       const data = await jsonOrThrow(await apiPost('/distribution/packages/import', { package: pkg }));
       say(`Imported ${data.created.length} item(s)${data.skipped.length ? `, skipped ${data.skipped.length}` : ''}${data.checksum_verified ? ' (checksum verified)' : ''}.`);
-    } catch (err) { fail(err); }
+    } catch (err) { fail(err); } finally {
+      // Re-picking the same file must fire change again.
+      event.target.value = '';
+    }
   });
 
-  body.querySelector('[data-eval-build]').addEventListener('click', async () => {
+  body.querySelector('[data-eval-build]').addEventListener('click',
+    (event) => once(event.currentTarget, async () => {
     try {
       const data = await jsonOrThrow(await apiPost('/distribution/eval-loop/datasets', {
         name: body.querySelector('[data-eval-name]').value.trim(),
@@ -273,20 +312,28 @@ export async function renderDistributionSection(container) {
       say(`Dataset built: ${data.dataset.case_count} cases. Approve it to allow model runs.`);
       refresh();
     } catch (err) { fail(err); }
-  });
-  body.querySelectorAll('[data-eval-approve]').forEach((btn) => btn.addEventListener('click', async () => {
+    }));
+  body.querySelectorAll('[data-eval-approve]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
     try { await jsonOrThrow(await apiPost(`/distribution/eval-loop/datasets/${btn.dataset.evalApprove}/approve`, {})); refresh(); }
     catch (err) { fail(err); }
-  }));
-  body.querySelectorAll('[data-eval-delete]').forEach((btn) => btn.addEventListener('click', async () => {
+    })));
+  body.querySelectorAll('[data-eval-delete]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
     if (!await showConfirmDialog({ title: 'Delete dataset?', message: 'Its cases and results are deleted. Your ratings stay.' })) return;
     try { await jsonOrThrow(await apiDelete(`/distribution/eval-loop/datasets/${btn.dataset.evalDelete}`)); refresh(); }
     catch (err) { fail(err); }
-  }));
-  body.querySelectorAll('[data-eval-run]').forEach((btn) => btn.addEventListener('click', async () => {
-    const models = body.querySelector(`[data-eval-models="${btn.dataset.evalRun}"]`).value
+    })));
+  body.querySelectorAll('[data-eval-run]').forEach((btn) =>
+    btn.addEventListener('click', () => once(btn, async () => {
+    const modelsInput = body.querySelector(`[data-eval-models="${btn.dataset.evalRun}"]`);
+    const models = modelsInput.value
       .split(',').map((s) => s.trim()).filter(Boolean);
-    if (!models.length) { fail(new Error('Enter at least one model ID.')); return; }
+    if (!models.length) {
+      fail(new Error('Enter at least one model ID.'));
+      markInvalid(modelsInput);
+      return;
+    }
     say('Running evals…');
     try {
       const data = await jsonOrThrow(await apiPost(
@@ -295,5 +342,5 @@ export async function renderDistributionSection(container) {
         `<p class="settings-hint">${escapeHtml(s.model)}: ${s.passes}/${s.runs} passed · avg score ${s.avg_score}</p>`).join('');
       say('Eval run complete.');
     } catch (err) { fail(err); }
-  }));
+    })));
 }

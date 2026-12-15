@@ -20,6 +20,17 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { renderDataChart } from '../chat/data_chart.js';
 
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 console.log('[Module] create/data_analysis.js loaded');
 
 const STEP_LABELS = {
@@ -139,6 +150,8 @@ export async function renderDataSection(container) {
   let runId = null;
   let pollTimer = null;
   let lastReport = '';
+  let loading = false;
+  let starting = false;
 
   function stopPolling() {
     if (pollTimer !== null) {
@@ -206,6 +219,8 @@ export async function renderDataSection(container) {
     const insertBtn = $('#daInsertDoc');
     if (insertBtn) {
       insertBtn.addEventListener('click', async () => {
+        if (insertBtn.disabled) return;
+        insertBtn.disabled = true;
         const insertStatus = $('#daInsertStatus');
         try {
           const response = await apiPost('/artifacts', {
@@ -218,6 +233,7 @@ export async function renderDataSection(container) {
                       message: 'Analysis results were inserted into a new document.' });
         } catch (err) {
           insertStatus.textContent = `Could not insert into a document: ${err.message}`;
+          insertBtn.disabled = false;
         }
       });
     }
@@ -286,6 +302,7 @@ export async function renderDataSection(container) {
 
   async function startRun(confirmed) {
     if (!dataset) return;
+    if (starting) return;
     let spec;
     try {
       spec = buildSpec();
@@ -293,6 +310,9 @@ export async function renderDataSection(container) {
       statusEl.textContent = err.message;
       return;
     }
+    starting = true;
+    $('#daRun').disabled = true;
+    $('#daConfirm').disabled = true;
     $('#daConfirmBox').hidden = true;
     statusEl.textContent = confirmed ? 'Running confirmed analysis…' : 'Starting analysis…';
     try {
@@ -311,12 +331,24 @@ export async function renderDataSection(container) {
       } else {
         statusEl.textContent = `Could not start the run: ${err.message}`;
       }
+    } finally {
+      starting = false;
+      $('#daRun').disabled = false;
+      $('#daConfirm').disabled = false;
     }
   }
 
-  $('#daLoad').addEventListener('click', async () => {
+  $('#daLoad').addEventListener('click', async (ev) => {
+    if (loading) return;
     const name = $('#daName').value.trim() || 'Untitled dataset';
     const csvText = $('#daCsv').value;
+    if (!csvText.trim()) {
+      statusEl.textContent = 'Paste CSV data first, then load the dataset.';
+      markInvalid($('#daCsv'));
+      return;
+    }
+    loading = true;
+    ev.currentTarget.disabled = true;
     statusEl.textContent = 'Loading dataset…';
     try {
       const response = await apiPost('/data-analysis/datasets', { name, csv_text: csvText });
@@ -343,6 +375,9 @@ export async function renderDataSection(container) {
         : 'Dataset loaded.';
     } catch (err) {
       statusEl.textContent = `Could not load the dataset: ${err.message}`;
+    } finally {
+      loading = false;
+      $('#daLoad').disabled = false;
     }
   });
 

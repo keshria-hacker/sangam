@@ -12,6 +12,17 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 console.log('[Module] design-studio.js loaded');
 
 const projectKey = 'sangam:design-project';
@@ -262,7 +273,7 @@ export function renderDesignTab(bodyEl) {
   async function runAgent(field, refining = false) {
     if (abort || lifetime.signal.aborted) return;
     const description = field.value.trim();
-    if (!description) { showToast({ type: 'info', message: 'Describe the page first.' }); return; }
+    if (!description) { showToast({ type: 'info', message: 'Describe the page first.' }); markInvalid(field); return; }
     const target = `designs/${projectId}/index.html`;
     const task = refining
       ? `Refine the prototype at ${target}. Keep changes inside designs/${projectId}/.\n\n${description}`

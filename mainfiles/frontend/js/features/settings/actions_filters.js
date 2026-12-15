@@ -27,7 +27,8 @@ export async function renderActionsFiltersSection(container) {
     <p class="settings-hint">Make Sangam yours without code. <strong>Actions</strong> are
     buttons under each reply that run a prompt you wrote. <strong>Filters</strong> hide
     text (a name, a number, a pattern) before your messages are sent to a model.
-    Your saved chats keep the original text — filters only guard what leaves this machine.</p>
+    Your saved chats keep the original text — filters only guard what leaves this machine.
+    If a filter cannot run, Sangam stops and sends nothing rather than send unhidden text.</p>
     <div class="sp-section-body" data-af-body><p class="settings-hint">Loading…</p></div>
     <p role="status" data-af-status></p>`;
   container.appendChild(wrap);
@@ -90,6 +91,9 @@ export async function renderActionsFiltersSection(container) {
         '<p class="settings-hint">No actions yet. Add one and it appears under every reply.</p>'}</div>
       <button type="button" class="btn-secondary btn-sm" data-af-add-action>Add action</button>
       <h4>Privacy filters</h4>
+      ${state.filters_unreadable
+        ? '<p class="settings-hint" role="alert">Your saved privacy filters could not be read, so sending messages is paused rather than risk sending unhidden text. Add your filters again below and save to replace the unreadable ones.</p>'
+        : ''}
       <div data-af-filters>${state.filters.map(filterRow).join('') ||
         '<p class="settings-hint">No filters yet. Add one to hide text before it is sent to a model.</p>'}</div>
       <button type="button" class="btn-secondary btn-sm" data-af-add-filter>Add filter</button>

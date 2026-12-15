@@ -387,6 +387,7 @@ export function renderEverydaySection(container) {
     <form data-ev-money class="calendar-io">
       <select name="money_action" aria-label="Money job">
         <option value="loan">Loan monthly payment (EMI)</option>
+        <option value="sip">Monthly saving estimate (SIP)</option>
         <option value="interest">Interest on savings</option>
         <option value="gst_add">Add GST / tax</option>
         <option value="gst_remove">Remove GST / tax</option>
@@ -436,6 +437,16 @@ export function renderEverydaySection(container) {
           <option value="subtitles">Make subtitles (.srt)</option>
           <option value="subtitle_shift">Move subtitles earlier/later</option>
           <option value="units">Convert units (5 km to miles)</option>
+          <option value="number_words">Amount in words (₹5000.25)</option>
+          <option value="percent">Percent (15% of 2400)</option>
+          <option value="subtitle_check">Check subtitles (.srt)</option>
+          <option value="ratio">Ratio / picture size (1920x1080)</option>
+          <option value="roman">Roman numerals (2026)</option>
+          <option value="time_calc">Time between / add time (9:30 to 17:45)</option>
+          <option value="fraction">Fractions (3/4 + 1/6)</option>
+          <option value="fuel">Fuel &amp; mileage (450 km in 15 litres)</option>
+          <option value="electricity">Electricity (250 units at ₹7.50)</option>
+          <option value="marks">Marks &amp; attendance (450/500)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

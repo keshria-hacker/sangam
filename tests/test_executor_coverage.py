@@ -37,6 +37,16 @@ from backend.skills.registry import (
 )
 
 
+def _restore_registry(registry, skills, dependencies):
+    """P26-HARNESS cleanup: put the global registry back as found
+    (``_dependencies`` may not exist until a test sets it)."""
+    registry.skills = skills
+    if dependencies is None:
+        registry.__dict__.pop("_dependencies", None)
+    else:
+        registry._dependencies = dependencies
+
+
 class BuildValidationModelTests(unittest.TestCase):
     """Tests for _build_validation_model function (lines 89-90)."""
 
@@ -81,6 +91,15 @@ class SkillExecutorValidationTests(unittest.TestCase):
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
+        # P26-HARNESS: save/restore the process-global registry —
+        # clearing it without restoring leaked into every later file
+        # in the section (e.g. test_p8_agent1_depth's skill_context
+        # found no 'debugging' skill after this file ran first).
+        _saved_skills = dict(self.registry.skills)
+        _deps = getattr(self.registry, "_dependencies", None)
+        _saved_dependencies = dict(_deps) if _deps is not None else None
+        self.addCleanup(_restore_registry, self.registry,
+                        _saved_skills, _saved_dependencies)
         self.registry.skills = {}
         self.registry._dependencies = {}
 
@@ -139,6 +158,15 @@ class SkillExecutorExecuteTests(unittest.TestCase):
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
+        # P26-HARNESS: save/restore the process-global registry —
+        # clearing it without restoring leaked into every later file
+        # in the section (e.g. test_p8_agent1_depth's skill_context
+        # found no 'debugging' skill after this file ran first).
+        _saved_skills = dict(self.registry.skills)
+        _deps = getattr(self.registry, "_dependencies", None)
+        _saved_dependencies = dict(_deps) if _deps is not None else None
+        self.addCleanup(_restore_registry, self.registry,
+                        _saved_skills, _saved_dependencies)
         self.registry.skills = {}
         self.registry._dependencies = {}
 
@@ -217,6 +245,15 @@ class BuildPromptWithDepsTests(unittest.TestCase):
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
+        # P26-HARNESS: save/restore the process-global registry —
+        # clearing it without restoring leaked into every later file
+        # in the section (e.g. test_p8_agent1_depth's skill_context
+        # found no 'debugging' skill after this file ran first).
+        _saved_skills = dict(self.registry.skills)
+        _deps = getattr(self.registry, "_dependencies", None)
+        _saved_dependencies = dict(_deps) if _deps is not None else None
+        self.addCleanup(_restore_registry, self.registry,
+                        _saved_skills, _saved_dependencies)
         self.registry.skills = {}
         self.registry._dependencies = {}
 
@@ -305,6 +342,15 @@ class ExecuteWithRetryTests(unittest.TestCase):
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
+        # P26-HARNESS: save/restore the process-global registry —
+        # clearing it without restoring leaked into every later file
+        # in the section (e.g. test_p8_agent1_depth's skill_context
+        # found no 'debugging' skill after this file ran first).
+        _saved_skills = dict(self.registry.skills)
+        _deps = getattr(self.registry, "_dependencies", None)
+        _saved_dependencies = dict(_deps) if _deps is not None else None
+        self.addCleanup(_restore_registry, self.registry,
+                        _saved_skills, _saved_dependencies)
         self.registry.skills = {}
         self.registry._dependencies = {}
 
@@ -447,6 +493,15 @@ class ExecuteChainTests(unittest.TestCase):
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
+        # P26-HARNESS: save/restore the process-global registry —
+        # clearing it without restoring leaked into every later file
+        # in the section (e.g. test_p8_agent1_depth's skill_context
+        # found no 'debugging' skill after this file ran first).
+        _saved_skills = dict(self.registry.skills)
+        _deps = getattr(self.registry, "_dependencies", None)
+        _saved_dependencies = dict(_deps) if _deps is not None else None
+        self.addCleanup(_restore_registry, self.registry,
+                        _saved_skills, _saved_dependencies)
         self.registry.skills = {}
         self.registry._dependencies = {}
 
@@ -530,6 +585,15 @@ class ExecuteSuccessfulPathTests(unittest.TestCase):
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
+        # P26-HARNESS: save/restore the process-global registry —
+        # clearing it without restoring leaked into every later file
+        # in the section (e.g. test_p8_agent1_depth's skill_context
+        # found no 'debugging' skill after this file ran first).
+        _saved_skills = dict(self.registry.skills)
+        _deps = getattr(self.registry, "_dependencies", None)
+        _saved_dependencies = dict(_deps) if _deps is not None else None
+        self.addCleanup(_restore_registry, self.registry,
+                        _saved_skills, _saved_dependencies)
         self.registry.skills = {}
         self.registry._dependencies = {}
 
@@ -584,6 +648,15 @@ class ExecuteValueErrorFromDepsTests(unittest.TestCase):
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
+        # P26-HARNESS: save/restore the process-global registry —
+        # clearing it without restoring leaked into every later file
+        # in the section (e.g. test_p8_agent1_depth's skill_context
+        # found no 'debugging' skill after this file ran first).
+        _saved_skills = dict(self.registry.skills)
+        _deps = getattr(self.registry, "_dependencies", None)
+        _saved_dependencies = dict(_deps) if _deps is not None else None
+        self.addCleanup(_restore_registry, self.registry,
+                        _saved_skills, _saved_dependencies)
         self.registry.skills = {}
         self.registry._dependencies = {}
 
@@ -624,6 +697,15 @@ class ExecuteChainErrorContextTests(unittest.TestCase):
         from backend.skills.executor import SkillExecutor
 
         self.registry = get_registry()
+        # P26-HARNESS: save/restore the process-global registry —
+        # clearing it without restoring leaked into every later file
+        # in the section (e.g. test_p8_agent1_depth's skill_context
+        # found no 'debugging' skill after this file ran first).
+        _saved_skills = dict(self.registry.skills)
+        _deps = getattr(self.registry, "_dependencies", None)
+        _saved_dependencies = dict(_deps) if _deps is not None else None
+        self.addCleanup(_restore_registry, self.registry,
+                        _saved_skills, _saved_dependencies)
         self.registry.skills = {}
         self.registry._dependencies = {}
 

@@ -125,13 +125,17 @@ def test_ingest_url_endpoint_mocked_fetch_and_stored(tmp_path, monkeypatch):
                         json={"url": "https://example.com/test-page"}, headers=h)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["filename"] == "example.com-test-page.txt"
+    # P27: a hyphenated segment gets the disambiguating hash —
+    # /test-page and /test/page used to share one slug, so the
+    # second import silently returned the first page.
+    assert body["filename"].startswith("example.com-test-page-")
+    assert body["filename"].endswith(".txt")
     assert body["chunks_indexed"] >= 1
     assert "Photosynthesis" in body["preview"]
     # The ingested document is now retrievable through the hybrid endpoint.
     r = client.get("/api/knowledge/retrieve", params={"q": "photosynthesis"}, headers=h)
     assert r.status_code == 200, r.text
-    assert any(res["citation"]["filename"] == "example.com-test-page.txt"
+    assert any(res["citation"]["filename"] == body["filename"]
                for res in r.json()["results"])
 
 

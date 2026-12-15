@@ -303,7 +303,7 @@ def test_cancel_all_on_idle_executor_is_noop():
     executor.cancel_all()  # must not raise
 
 
-def test_skill_execution_propagates_cancellation():
+def test_skill_execution_propagates_cancellation(monkeypatch):
     """Skills: cancelling the task raises CancelledError — tenacity
     retries only RETRYABLE_EXCEPTIONS, so a cancel is never retried
     or converted into a result."""
@@ -316,8 +316,10 @@ def test_skill_execution_propagates_cancellation():
     )
 
     skills_registry = get_registry()
-    skills_registry.skills = {}
-    skills_registry._dependencies = {}
+    # P26-HARNESS: monkeypatch restores the process-global registry
+    # after the test; clearing it bare leaked into later files.
+    monkeypatch.setattr(skills_registry, "skills", {})
+    monkeypatch.setattr(skills_registry, "_dependencies", {}, raising=False)
     skill = SkillDefinition(
         id="ab_skill", name="AB Skill", category=SkillCategory.MISC,
         invocation=InvocationType.BOTH, description="t", parameters=[],
@@ -386,7 +388,7 @@ def test_workflow_tool_node_allowlist_is_read_only():
     assert validate_definition(ok) == ["t"]
 
 
-def test_skills_chain_passes_results_forward_in_order():
+def test_skills_chain_passes_results_forward_in_order(monkeypatch):
     """Skills: execute_chain runs steps sequentially, each step
     receiving the accumulated results of the earlier steps."""
     from backend.skills.executor import SkillExecutor
@@ -398,8 +400,10 @@ def test_skills_chain_passes_results_forward_in_order():
     )
 
     skills_registry = get_registry()
-    skills_registry.skills = {}
-    skills_registry._dependencies = {}
+    # P26-HARNESS: monkeypatch restores the process-global registry
+    # after the test; clearing it bare leaked into later files.
+    monkeypatch.setattr(skills_registry, "skills", {})
+    monkeypatch.setattr(skills_registry, "_dependencies", {}, raising=False)
     skills_registry.skills["ab_step1"] = SkillDefinition(
         id="ab_step1", name="ab_step1", category=SkillCategory.MISC,
         invocation=InvocationType.BOTH, description="t", parameters=[],

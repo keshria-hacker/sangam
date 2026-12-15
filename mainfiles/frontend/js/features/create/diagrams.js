@@ -17,6 +17,17 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderMermaidSvg, mermaidDiagramText } from '../../shared/markdown.js';
+
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
 import {
   DIAGRAM_TWEAKS_MANIFEST,
   applyTweaksToElement,
@@ -301,14 +312,20 @@ export async function renderDiagramsSection(bodyEl) {
   bodyEl.querySelector('[data-diag-add-box]').addEventListener('click', () => {
     const input = bodyEl.querySelector('[data-diag-box]');
     const label = input.value.trim().replace(/[\[\]{}()]/g, '');
-    if (!label) { showToast({ type: 'info', title: 'Type a box name first' }); return; }
+    if (!label) { showToast({ type: 'info', title: 'Type a box name first' }); markInvalid(input); return; }
     appendLine(`${nodeId(label)}[${label}]`);
     input.value = '';
   });
   bodyEl.querySelector('[data-diag-add-arrow]').addEventListener('click', () => {
-    const from = bodyEl.querySelector('[data-diag-from]').value.trim().replace(/[\[\]{}()]/g, '');
-    const to = bodyEl.querySelector('[data-diag-to]').value.trim().replace(/[\[\]{}()]/g, '');
-    if (!from || !to) { showToast({ type: 'info', title: 'Type both box names first' }); return; }
+    const fromEl = bodyEl.querySelector('[data-diag-from]');
+    const toEl = bodyEl.querySelector('[data-diag-to]');
+    const from = fromEl.value.trim().replace(/[\[\]{}()]/g, '');
+    const to = toEl.value.trim().replace(/[\[\]{}()]/g, '');
+    if (!from || !to) {
+      showToast({ type: 'info', title: 'Type both box names first' });
+      markInvalid(from ? toEl : fromEl);
+      return;
+    }
     appendLine(`${nodeId(from)}[${from}] --> ${nodeId(to)}[${to}]`);
   });
   const nameInput = bodyEl.querySelector('[data-diag-name]');
@@ -368,7 +385,7 @@ export async function renderDiagramsSection(bodyEl) {
   savedMore.addEventListener('click', () => { void refreshSaved(true); });
 
   async function saveDiagram(asNew, btn) {
-    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Make a diagram first' }); return; }
+    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Make a diagram first' }); markInvalid(editor); return; }
     let name = nameInput.value.trim() || openedTitle || 'Untitled diagram';
     if (asNew && openedId && name === openedTitle) name = `${name} copy`;
     btn.disabled = true;
@@ -405,7 +422,7 @@ export async function renderDiagramsSection(bodyEl) {
 
   bodyEl.querySelector('[data-diag-open]').addEventListener('click', async (e) => {
     const id = savedSel.value;
-    if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); return; }
+    if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); markInvalid(savedSel); return; }
     if (!(await confirmReplace())) return;
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -426,7 +443,7 @@ export async function renderDiagramsSection(bodyEl) {
 
   bodyEl.querySelector('[data-diag-copy]').addEventListener('click', async (e) => {
     const id = savedSel.value;
-    if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); return; }
+    if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); markInvalid(savedSel); return; }
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
@@ -594,7 +611,7 @@ export async function renderDiagramsSection(bodyEl) {
     const submitted = readBrand();
     const name = brandName.value.trim();
     const accent = brandAccent.value.trim() || '#3A7BD5';
-    if (!name) { showToast({ type: 'info', title: 'Name your brand first' }); return; }
+    if (!name) { showToast({ type: 'info', title: 'Name your brand first' }); markInvalid(brandName); return; }
     brandCreate.disabled = true;
     try {
       await post('/diagrams/brands', { name, accent });
@@ -613,7 +630,7 @@ export async function renderDiagramsSection(bodyEl) {
 
   bodyEl.querySelector('[data-diag-apply-brand]').addEventListener('click', async () => {
     const brandId = bodyEl.querySelector('[data-diag-brand]').value;
-    if (!brandId) { showToast({ type: 'info', title: 'Pick a brand first' }); return; }
+    if (!brandId) { showToast({ type: 'info', title: 'Pick a brand first' }); markInvalid(bodyEl.querySelector('[data-diag-brand]')); return; }
     const revision = ++sourceRevision;
     try {
       const data = await post('/diagrams/brands/apply', { template: editor.value, brand_id: brandId });
@@ -650,7 +667,7 @@ export async function renderDiagramsSection(bodyEl) {
   // verification), not the old text passthrough.
   bodyEl.querySelector('[data-diag-import-paste]').addEventListener('click', async () => {
     const format = bodyEl.querySelector('[data-diag-import-format]').value;
-    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Paste a diagram first' }); return; }
+    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Paste a diagram first' }); markInvalid(editor); return; }
     if (!(await confirmReplace())) return;
     try {
       const data = await importIr(format, editor.value);
@@ -687,7 +704,7 @@ export async function renderDiagramsSection(bodyEl) {
   });
 
   bodyEl.querySelector('[data-diag-export-source]').addEventListener('click', () => {
-    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Enter a diagram first' }); return; }
+    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Enter a diagram first' }); markInvalid(editor); return; }
     download('diagram.mmd', new Blob([editor.value], { type: 'text/plain;charset=utf-8' }));
     savedSource = editor.value;
     syncSource();

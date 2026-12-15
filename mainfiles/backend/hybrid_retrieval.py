@@ -44,6 +44,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from functools import lru_cache
 from typing import Any
 
 # Small English stopword set: dropping these keeps BM25 from rewarding
@@ -63,11 +64,21 @@ _STOPWORDS = frozenset({
 # tokenised to "caf" and Devanagari/CJK text to nothing at all.
 # Continuation marks (vowel signs, accents, ZWJ) belong to the token:
 # a bare [^\W_] split Devanagari words at every vowel sign.
+# P25-EXTRACT-RAG: Lao/Khmer/Myanmar/Tibetan marks join the list —
+# without them those words fragmented at every vowel/tone sign and
+# the signs themselves (Khmer subscript consonants included) were
+# dropped, so distinct words collided into the same fragments.
+# P26-EXTRACT-RAG: Javanese/Balinese (the recorded P25 leftover)
+# join the same way — their vowel signs fragmented every word.
 _TOKEN_RE = re.compile(
     r"[^\W_](?:[^\W_]|\u200c|\u200d|[\u0300-\u036f\u0591-\u05c7"
     r"\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0d7f"
-    r"\u0e31-\u0e3a\u0e47-\u0e4e\u1ab0-\u1aff\u1dc0-\u1dff"
-    r"\u20d0-\u20ff\ufe20-\ufe2f])*",
+    r"\u0e31-\u0e3a\u0e47-\u0e4e\u0eb1\u0eb4-\u0eb9\u0ebb-\u0ebc"
+    r"\u0ec8-\u0ecd\u0f18-\u0f19\u0f35\u0f37\u0f39\u0f71-\u0f84"
+    r"\u0f86-\u0f87\u102b-\u103e\u105e-\u1060\u1071-\u1074\u1082"
+    r"\u1085-\u1086\u108d\u109d\u17b4-\u17d3\u17dd\u1ab0-\u1aff"
+    r"\u1b00-\u1b7f\u1dc0-\u1dff\u20d0-\u20ff\ua980-\ua9df"
+    r"\ufe20-\ufe2f])*",
     re.UNICODE)
 
 BM25_K1 = 1.5
@@ -117,10 +128,28 @@ def _case_variants(term: str) -> list[str]:
 # bounded pool; a term with no such window (naive: every 3-window
 # holds two accentable letters) relies on the one-accent variants,
 # which cover its realistic single-accent form (naïve).
+# P24-EXTRACT-RAG: å/æ/ø/œ/ł/đ/ð/ħ/ŋ/ŧ/ı join the variants —
+# _fold_token maps them to plain letters, so the prefilter must be
+# able to spell the document form ("soren" -> "søren") or the
+# chunk is never prefetched for BM25 to score.
+# P26-EXTRACT-RAG: Vietnamese stacked-tone letters, Greek tonos,
+# Cyrillic ё and Turkish İ join the enumeration, matching the wider
+# _fold_token below — a fold the prefilter cannot spell is a chunk
+# BM25 never gets to score (the P22 lesson, one script further).
 _ACCENT_VARIANTS = {
-    "a": "áàâä", "e": "éèêë", "i": "íìîï", "o": "óòôö",
-    "u": "úùûü", "y": "ýÿ", "n": "ñ", "c": "ç",
+    # P27-EXTRACT-RAG: plain ă/â/ơ/ư join — được folds to "duoc"
+    # but no variant could spell it without the horn letters.
+    "a": "áàâäåæăắằẳẵặấầẩẫậảãạ",
+    "e": "éèêëẻẽẹếềểễệ",
+    "i": "íìîïıỉịİ",
+    "o": "óòôöøœỏọốồổỗộớờởỡợõơ",
+    "u": "úùûüủụứừửữựư",
+    "y": "ýÿỳỵỷỹ", "n": "ñŋ", "c": "ç",
+    "l": "ł", "d": "đð", "h": "ħ", "t": "ŧ",
+    "α": "ά", "ε": "έ", "η": "ή", "ι": "ίϊΐ", "ο": "ό",
+    "υ": "ύϋΰ", "ω": "ώ", "σ": "ς", "е": "ё",
 }
+_FRAGMENT_ACCENTABLE = frozenset("aeiouyncαεηιουω")
 _PREFILTER_MAX_CLAUSES = 320
 _PREFILTER_ACCENT_TERMS = 8
 
@@ -142,20 +171,32 @@ def _fragment_variants(term: str) -> list[str]:
     one-accent forms, lower and UPPER (plus Capitalised when the
     window starts the term, where sentence case changes it).
     """
-    if sum(ch in _ACCENT_VARIANTS for ch in term) < 2:
+    # P24: fragment windows count only the classic accentable
+    # letters; the P24 fold letters (ł/đ/ħ/ŧ/ŋ/ı) are single-letter
+    # substitutions that do not stack with accents, and counting
+    # them left "github" (i+t+h+u) with no fragment window at all,
+    # losing the P23 camelCase cover. Their forms are still
+    # enumerated below via _ACCENT_VARIANTS.
+    if sum(ch in _FRAGMENT_ACCENTABLE for ch in term) < 2:
         return []
-    if not all(ord(ch) < 0x250 for ch in term):
+    # P26: Greek terms fragment too (Αθήνα for "αθηνα"); other
+    # scripts' document forms differ by inserted marks, which no
+    # substring window can spell — P27 gives those a $regex clause
+    # instead (see _marked_regex).
+    if not all(ord(ch) < 0x250 or 0x370 <= ord(ch) <= 0x3FF
+               for ch in term):
         return []
     # Prefer a window past the first letter (capitalisation cannot
     # break it), then the longest, then the fewest accentable
     # letters, then the latest start.
     windows = [
         ((start > 0, length,
-          -sum(ch in _ACCENT_VARIANTS for ch in term[start:start + length]),
+          -sum(ch in _FRAGMENT_ACCENTABLE
+               for ch in term[start:start + length]),
           start), start, term[start:start + length])
         for length in range(3, len(term) + 1)
         for start in range(len(term) - length + 1)
-        if sum(ch in _ACCENT_VARIANTS
+        if sum(ch in _FRAGMENT_ACCENTABLE
                for ch in term[start:start + length]) <= 1
     ]
     if not windows:
@@ -182,7 +223,79 @@ def _fragment_variants(term: str) -> list[str]:
     return out
 
 
-def keyword_where_document(query: str) -> dict[str, object] | None:
+# P27-EXTRACT-RAG: the Phase 26 leftover — no $contains substring
+# can spell a document form that inserts marks between letters
+# (Arabic harakat كِتَابٌ, Hebrew niqqud שָׁלוֹם, tatweel كتــاب,
+# Indic nukta/ZWJ क़ानून/क्‍ष) or substitutes two folded letters in
+# one short word (được for "duoc", náïvé for "naive"). Chroma's
+# where_document also accepts $regex (already used by memory
+# store search), so those terms get one regex clause: each letter
+# as its fold-equivalence class, with the dropped marks allowed
+# optionally between letters. That spells every vocalisation of
+# the word and the unmarked form too (marks are optional), so
+# marked query / unmarked document and the reverse both prefetch.
+# Only terms $contains cannot spell get a regex — a regex clause
+# scans, so ordinary Latin terms keep the cheaper substring
+# clauses. Every caller already falls back to the unfiltered pool
+# if a clause fails, so an older store without $regex degrades to
+# the Phase 26 behaviour instead of breaking retrieval.
+_REGEX_MARKS = (
+    "[\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u0640"
+    "\u064b-\u065f\u0670\u06d6-\u06ed"
+    "\u093c\u09bc\u0a3c\u0abc\u0b3c\u0cbc"
+    "\u00ad\u200b\u2060"
+    "\u1ab0-\u1aff\u1dc0-\u1dff\u200c\u200d"
+    "\u20d0-\u20ff\ufe20-\ufe2f]*"
+)
+# Fold-equivalence classes beyond _ACCENT_VARIANTS: the Arabic and
+# Hebrew spellings _fold_token maps together.
+_REGEX_EQUIV = {
+    "ا": "اأإآٱ", "ه": "هةہ", "ي": "يىئی", "و": "وؤ", "ك": "كک",
+    "כ": "כך", "מ": "מם", "נ": "נן", "פ": "פף", "צ": "צץ",
+}
+# Arabic presentation forms (ﻛﺘﺎﺏ in old PDFs) fold to their base
+# letters, so the regex class for a letter includes its
+# presentation spellings.
+_PRESENTATION_FORMS: dict[str, str] = {}
+for _lo, _hi in ((0xFB50, 0xFDFF), (0xFE70, 0xFEFF)):
+    for _code in range(_lo, _hi + 1):
+        _base = unicodedata.normalize("NFKC", chr(_code))
+        if len(_base) == 1 and _base != chr(_code):
+            _PRESENTATION_FORMS[_base] = \
+                _PRESENTATION_FORMS.get(_base, "") + chr(_code)
+
+
+def _marked_regex(term: str) -> str | None:
+    """A $regex pattern spelling every marked form of *term*, or
+    None when $contains variants already spell its document forms."""
+    if not 2 <= len(term) <= 40:
+        return None
+    marked_script = any(
+        0x590 <= ord(ch) <= 0x8FF or 0x900 <= ord(ch) <= 0xD7F
+        for ch in term)
+    if not marked_script and not (
+            sum(ch in _FRAGMENT_ACCENTABLE for ch in term) >= 2
+            and not _fragment_variants(term)):
+        return None
+    parts = []
+    for ch in term:
+        equiv = _REGEX_EQUIV.get(ch) or _ACCENT_VARIANTS.get(ch, "")
+        forms = {ch, *equiv}
+        for form in list(forms):
+            forms.update(_PRESENTATION_FORMS.get(form, ""))
+            upper = form.upper()
+            if len(upper) == 1:
+                forms.add(upper)
+        if len(forms) == 1:
+            parts.append(re.escape(ch))
+        else:
+            parts.append("[" + "".join(
+                re.escape(form) for form in sorted(forms)) + "]")
+    return _REGEX_MARKS.join(parts)
+
+
+def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spelling family
+        query: str) -> dict[str, object] | None:
     """A ``where_document`` clause matching docs BM25 could score > 0.
 
     Returns ``None`` when the query has no non-stopword terms (BM25
@@ -191,13 +304,15 @@ def keyword_where_document(query: str) -> dict[str, object] | None:
     Otherwise an ``$or`` of ``$contains`` over the case variants of
     each term (see ``_case_variants``), the raw query tokens as
     typed, fragment clauses and one-accent variants of the first
-    few terms (P22/P23-RAG-EXTRACT; clause count capped).
+    few terms (P22/P23-RAG-EXTRACT; clause count capped), plus a
+    ``$regex`` clause for terms whose document form inserts marks
+    between letters (P27-EXTRACT-RAG: vocalised Arabic/Hebrew,
+    tatweel, Indic nukta/ZWJ, two-folded-letter words).
 
     The clause is a SUPERSET filter for the BM25>0 set modulo the
-    documented gaps: a term with no fragment window whose document
-    form carries two accents (``náïvé`` for "naive"), or a
-    mixed-case form whose interior casing also differs, can still
-    be missed by the keyword side. The vector side is
+    documented gaps: a mixed-case form whose interior casing also
+    differs, or a ligature-only spelling (``ﷲ`` for "الله"), can
+    still be missed by the keyword side. The vector side is
     case/accent-insensitive (embedding), so such a document is
     still found semantically unless it is also outside the vector
     pool; and callers fall back to the unfiltered pool when the
@@ -207,12 +322,20 @@ def keyword_where_document(query: str) -> dict[str, object] | None:
     if not terms:
         return None
     variants: list[str] = []
+    regex_variants: list[str] = []
     seen: set[str] = set()
 
     def add(variant: str) -> None:
-        if variant not in seen and len(variants) < _PREFILTER_MAX_CLAUSES:
+        if variant not in seen and len(variants) + len(regex_variants) \
+                < _PREFILTER_MAX_CLAUSES:
             seen.add(variant)
             variants.append(variant)
+
+    def add_regex(pattern: str) -> None:
+        if pattern not in seen and len(variants) + len(regex_variants) \
+                < _PREFILTER_MAX_CLAUSES:
+            seen.add(pattern)
+            regex_variants.append(pattern)
 
     for term in terms:
         for variant in _case_variants(term):
@@ -227,6 +350,58 @@ def keyword_where_document(query: str) -> dict[str, object] | None:
             add(raw)
             for variant in _case_variants(raw.casefold()):
                 add(variant)
+    # P26-EXTRACT-RAG: document spellings of the folded term that
+    # case/accent variants cannot spell — fullwidth Latin, Indic /
+    # Arabic-Indic digits, comma-grouped numbers (western and
+    # Indian lakh grouping) and contraction apostrophes ("dont"
+    # prefetches "don't"). Bounded to the first few terms like the
+    # accent enumeration below.
+    for term in terms[:_PREFILTER_ACCENT_TERMS]:
+        if term.isascii() and term.isalpha():
+            for variant in _case_variants(term):
+                add("".join(chr(ord(ch) + 0xFEE0) for ch in variant))
+            cut = None
+            if term.endswith("nt") and len(term) > 3:
+                cut = len(term) - 1
+            elif term.endswith(("ll", "re", "ve")) and len(term) > 3:
+                cut = len(term) - 2
+            elif term.endswith(("s", "d", "m")) and len(term) > 2:
+                cut = len(term) - 1
+            if cut:
+                for mark in ("'", "\u2019"):
+                    add(term[:cut] + mark + term[cut:])
+                    add((term[:cut] + mark + term[cut:]).capitalize())
+        if term.isdigit() and len(term) >= 4 and not term.startswith("0"):
+            add(f"{int(term):,}")
+            head, tail = term[:-3], term[-3:]
+            groups = []
+            while len(head) > 2:
+                groups.insert(0, head[-2:])
+                head = head[:-2]
+            if head:
+                groups.insert(0, head)
+            add(",".join([*groups, tail]))
+        if term.isdigit():
+            for zero in ("\u0966", "\u0660"):  # Devanagari, Arabic-Indic
+                add("".join(chr(ord(zero) + int(ch)) for ch in term))
+        if term.isalnum() and any(ch.isdigit() for ch in term) \
+                and any(ch.isalpha() for ch in term):
+            # P27-EXTRACT-RAG: subscript/superscript/circled digit
+            # spellings (CO₂ for "co2") fold in BM25; spell them.
+            for digits in ("₀₁₂₃₄₅₆₇₈₉", "⁰¹²³⁴⁵⁶⁷⁸⁹",
+                           "⓪①②③④⑤⑥⑦⑧⑨"):
+                variant = "".join(
+                    digits[int(ch)] if ch.isdigit() else ch
+                    for ch in term)
+                for cased in _case_variants(variant):
+                    add(cased)
+    # P27-EXTRACT-RAG: marked-form regex clauses before fragment /
+    # accent enumeration, so the cap cannot starve them — they are
+    # the only clauses that can spell a vocalised document.
+    for term in terms[:_PREFILTER_ACCENT_TERMS]:
+        pattern = _marked_regex(term)
+        if pattern:
+            add_regex(pattern)
     # Fragment clauses before one-accent enumeration, so the cap
     # cannot starve a later term's multi-accent cover.
     for term in terms[:_PREFILTER_ACCENT_TERMS]:
@@ -237,34 +412,399 @@ def keyword_where_document(query: str) -> dict[str, object] | None:
             for cased in _case_variants(variant):
                 add(cased)
     ors = [{"$contains": variant} for variant in variants]
+    ors += [{"$regex": pattern} for pattern in regex_variants]
     if len(ors) == 1:
         return ors[0]
     return {"$or": ors}
 
 
-def _fold_token(token: str) -> str:
-    """Case-fold one token; strip Latin diacritics so "cafe" finds
-    "café" (and vice versa). Non-Latin scripts are left untouched —
-    their combining marks are meaning, not decoration."""
+_FOLD_TRANSLATE = str.maketrans({
+    "ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d",
+    "þ": "th", "ħ": "h", "ŋ": "n", "ı": "i", "ŧ": "t", "ƒ": "f",
+    # P26-EXTRACT-RAG: Greek final sigma is the same letter as σ;
+    # Arabic alef/ya/ta-marbuta spelling variants are the same word
+    # to a searcher (أحمد/احمد, مدرسة/مدرسه); tatweel is decoration.
+    "ς": "σ",
+    "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي",
+    "ة": "ه", "ؤ": "و", "ئ": "ي", "ـ": "",
+    # P27-EXTRACT-RAG: Hebrew final forms are the same letters as
+    # their regular forms (שלום/שלומ, like final sigma); Persian
+    # ک/ی/ہ and Arabic ك/ي/ه are the same letters typed on
+    # different keyboards (کتاب/كتاب). A soft hyphen is extraction
+    # decoration inside a word, never a letter.
+    "ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ",
+    "ک": "ك", "ی": "ي", "ہ": "ه", "\u00ad": "",
+})
+
+# P26-EXTRACT-RAG: marks that are vocalisation/decoration in their
+# script, dropped by the fold: Hebrew niqqud, Arabic harakat, and
+# the combining-diacritical blocks (a decomposed Latin/Greek accent
+# whose base letter folded separately, e.g. Turkish İ casefolds to
+# i + combining dot above). Indic vowel signs are NOT here — they
+# are meaning (कि != का) and stay.
+_FOLD_DROP_RANGES = (
+    (0x0300, 0x036F), (0x0591, 0x05BD), (0x05BF, 0x05BF),
+    (0x05C1, 0x05C2), (0x05C4, 0x05C7),
+    (0x0610, 0x061A), (0x064B, 0x065F), (0x0670, 0x0670),
+    (0x06D6, 0x06ED), (0x1AB0, 0x1AFF), (0x1DC0, 0x1DFF),
+    (0x20D0, 0x20FF), (0xFE20, 0xFE2F),
+)
+# Indic nukta signs (क़/क): the dot distinguishes loanword sounds
+# many typists omit, so search folds it like an accent.
+_NUKTA = frozenset("\u093c\u09bc\u0a3c\u0abc\u0b3c\u0cbc")
+
+
+@lru_cache(maxsize=8192)
+def _fold_token(token: str) -> str:  # noqa: PLR0912 — one branch per script family
+    """Case-fold one token for search: strip the diacritics a
+    searcher omits so "cafe" finds "café", "tieng" finds "Tiếng",
+    "αθηνα" finds "Αθήνα", "елка" finds "Ёлка", "كتاب" finds
+    "كِتَابٌ", "שלום" finds "שָׁלוֹם", "hello" finds "Ｈｅｌｌｏ",
+    "2026" finds "२०२६" and "कानून" finds "क़ानून" (P26; Latin
+    accents since P21, non-decomposing letters since P24).
+
+    Deliberately conservative where a mark is a letter: Cyrillic
+    й stays distinct from и, Indic vowel signs stay, Thai/Lao/
+    Khmer/Myanmar tone and vowel marks stay — only the
+    vocalisation/decoration marks above are dropped."""
     # P23-RAG-EXTRACT: NFC first, so a decomposed accent
     # (e + combining acute, as some filesystems/editors store it)
-    # composes to the Latin letter the fold below understands
-    # instead of failing the range check and staying unfolded.
+    # composes to the letter the fold below understands instead of
+    # failing the range check and staying unfolded. NFC also
+    # recomposes decomposed Hangul jamo.
     folded = unicodedata.normalize("NFC", token.casefold())
     if all(ord(ch) < 0x250 for ch in folded):
         folded = "".join(
             ch for ch in unicodedata.normalize("NFKD", folded)
             if not unicodedata.combining(ch))
-    return folded
+        return folded.translate(_FOLD_TRANSLATE)
+    indic = any(0x900 <= ord(ch) <= 0xD7F for ch in folded)
+    # P27-EXTRACT-RAG: joiner spellings fold in Arabic-script words
+    # too (Persian می‌خواهم typed with or without ZWNJ is one word).
+    joiner_folds = indic or any(
+        0x590 <= ord(ch) <= 0x8FF for ch in folded)
+    out: list[str] = []
+    for ch in folded:
+        code = ord(ch)
+        if ch in ("\u200c", "\u200d"):
+            # Joiner spellings of one Indic/Arabic word (क्‍ष/क्ष)
+            # fold together; elsewhere the joiner is cluster
+            # structure for spaceless scripts and stays.
+            if not joiner_folds:
+                out.append(ch)
+            continue
+        if ch in ("\u00ad", "\u200b", "\u2060", "\ufeff"):
+            continue  # extraction decoration, never a letter
+        if 0xFB50 <= code <= 0xFDFF or 0xFE70 <= code <= 0xFEFF:
+            # P27-EXTRACT-RAG: Arabic presentation forms (ﻛﺘﺎﺏ, ﷲ
+            # in old PDFs) are the base letters in disguise.
+            out.append(_fold_token(
+                unicodedata.normalize("NFKC", ch)))
+            continue
+        if 0x2460 <= code <= 0x24B5 or 0x2070 <= code <= 0x2079 \
+                or 0x2080 <= code <= 0x2089 \
+                or 0x2160 <= code <= 0x2188:
+            # Circled/subscript/superscript digits and Roman
+            # numerals (①, CO₂, Ⅷ) fold to what a searcher types.
+            out.append(_fold_token(
+                unicodedata.normalize("NFKC", ch)))
+            continue
+        if ch in _NUKTA:
+            continue
+        if any(lo <= code <= hi for lo, hi in _FOLD_DROP_RANGES):
+            continue
+        if 0xFF01 <= code <= 0xFF5E:  # fullwidth ASCII
+            ch = chr(code - 0xFEE0)  # noqa: PLW2901 — folded form
+            code = ord(ch)
+        elif 0xFF66 <= code <= 0xFF9D:  # halfwidth katakana
+            out.append(unicodedata.normalize("NFKC", ch))
+            continue
+        if unicodedata.category(ch) == "Nd":
+            out.append(str(unicodedata.digit(ch)))
+            continue
+        if ch == "ё":
+            out.append("е")
+            continue
+        # Latin (incl. Vietnamese stacked tones), Greek tonos:
+        # decompose and keep the base letter(s) only.
+        if code < 0x250 or 0x370 <= code <= 0x3FF \
+                or 0x1E00 <= code <= 0x1FFF:
+            out.append("".join(
+                c for c in unicodedata.normalize("NFKD", ch)
+                if not unicodedata.combining(c)))
+            continue
+        out.append(ch)
+    return unicodedata.normalize(
+        "NFC", "".join(out)).translate(_FOLD_TRANSLATE)
+
+
+# P24-EXTRACT-RAG: scripts written without spaces (Han, kana,
+# Hangul compounds) tokenised as one giant token, so a query phrase
+# never equalled any document token and BM25 scored every CJK
+# document 0 — keyword search simply did not exist for that text.
+# Such runs emit character bigrams (the usual dictionary-free
+# segmentation) plus unigrams, bigrams first so the $contains
+# prefilter spends its clause budget on the distinctive forms.
+_CJK_RE = re.compile(
+    "[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+    "\uac00-\ud7af]")
+
+# P25-EXTRACT-RAG: the other spaceless scripts — Thai, Lao, Khmer,
+# Myanmar, Yi. Thai tokenised as one long run (BM25 0 for any word
+# query, the recorded P24 leftover). No dictionary segmenter is
+# bundled (and none is faked): runs emit grapheme-cluster n-grams —
+# trigrams, then bigrams, then unigrams, most distinctive first for
+# the $contains prefilter budget. Measured on a Thai fixture, a
+# phrase query outranked a document holding the same words scattered
+# by 1.23x with trigrams vs 1.09x with bigrams alone; unigrams keep
+# one-syllable queries (น้ำ) findable inside a long run. Clusters
+# (base + combining marks, preposed vowels pulled in, Khmer coeng /
+# Myanmar virama pulling their subscript consonant in) keep every
+# n-gram a true substring of the run, so a word query's n-grams are
+# a subset of any document run containing that word. This is search
+# correctness for text already stored, not UI language expansion.
+# P26-EXTRACT-RAG: Javanese and Balinese join (the recorded P25
+# leftover) — same cluster n-gram mechanism, pangkon/adeg-adeg
+# pulling their subscript consonant into the cluster.
+_SPACELESS_RE = re.compile(
+    "[\u0e01-\u0e4e\u0e81-\u0ecf\u1000-\u103f\u1050-\u109f"
+    "\u1780-\u17d3\u17dd\ua000-\ua48f\ua980-\ua9df\u1b00-\u1b7f]")
+_PREPOSED_VOWELS = frozenset(
+    "\u0e40\u0e41\u0e42\u0e43\u0e44"          # Thai เ แ โ ใ ไ
+    "\u0ec0\u0ec1\u0ec2\u0ec3\u0ec4"          # Lao ເ ແ ໂ ໃ ໄ
+    "\u17c1\u17c2\u17c3"                      # Khmer េ ែ ៃ
+    "\u1031")                                 # Myanmar ေ
+_SUBSCRIPT_JOINERS = frozenset({
+    "\u17d2", "\u1039",   # Khmer coeng, Myanmar virama
+    "\ua9c0", "\u1b44",   # Javanese pangkon, Balinese adeg-adeg
+})
+
+
+def _clusters(run: str) -> list[str]:
+    """Grapheme-ish clusters of a spaceless run (see above)."""
+    clusters: list[str] = []
+    i, n = 0, len(run)
+    while i < n:
+        start = i
+        i += 1
+        if run[start] in _PREPOSED_VOWELS and i < n:
+            i += 1
+        while i < n:
+            ch = run[i]
+            if ch == "\u200d" and i + 1 < n:  # ZWJ joins the next base
+                i += 2
+                continue
+            if not (unicodedata.combining(ch)
+                    or unicodedata.category(ch) in ("Mn", "Mc", "Me")):
+                break
+            i += 1
+            if ch in _SUBSCRIPT_JOINERS and i < n:
+                i += 1  # subscript consonant belongs to this cluster
+        clusters.append(run[start:i])
+    return clusters
+
+
+def _char_class(ch: str) -> str:
+    if _CJK_RE.match(ch):
+        return "cjk"
+    if _SPACELESS_RE.match(ch):
+        return "spaceless"
+    return "other"
+
+
+def _expand_token(token: str) -> list[str]:
+    if not (_CJK_RE.search(token) or _SPACELESS_RE.search(token)):
+        return [token]
+    out: list[str] = []
+    run: list[str] = []
+    run_class = ""
+
+    def flush() -> None:
+        if not run:
+            return
+        text = "".join(run)
+        if run_class == "cjk":
+            out.extend(text[i:i + 2] for i in range(len(text) - 1))
+            out.extend(text)
+        elif run_class == "spaceless":
+            clusters = _clusters(text)
+            if len(clusters) == 1:
+                out.append(clusters[0])
+            else:
+                for size in (3, 2, 1):
+                    out.extend("".join(clusters[i:i + size])
+                               for i in range(len(clusters) - size + 1))
+        else:
+            out.append(text)
+        run.clear()
+
+    for ch in token:
+        # A combining mark (or joiner) stays with the run it marks,
+        # whatever script range it sits in.
+        if run and (unicodedata.combining(ch)
+                    or unicodedata.category(ch) in ("Mn", "Mc", "Me")
+                    or ch in ("\u200c", "\u200d")):
+            run.append(ch)
+            continue
+        cls = _char_class(ch)
+        if run and cls != run_class:
+            flush()
+        run_class = cls
+        run.append(ch)
+    flush()
+    return out
+
+
+# P26-EXTRACT-RAG: comma-grouped numbers are one number, not three
+# fragments — "1,00,000" (Indian lakh grouping) and "1,000,000"
+# both fold to the digits a searcher types. A spaced list
+# ("100, 200") is untouched, and a year pair ("2026,2027") cannot
+# match: the first group is at most three digits at a word edge.
+_GROUPED_NUMBER_RE = re.compile(r"(?<!\w)(\d{1,3}(?:,\d{2,3})+)(?!\w)")
+# Contraction apostrophes join ("don't" -> "dont", so the typed
+# "dont" finds it); elision apostrophes do not ("l'homme" keeps
+# "homme" searchable, as before).
+_CONTRACTION_RE = re.compile(
+    r"(?<=\w)['\u2019](?=(?:t|ll|re|ve|d|s|m)\b)", re.IGNORECASE)
+
+
+# P27-EXTRACT-RAG: a soft hyphen / zero-width space / word joiner
+# inside a spaced-script word is PDF-extraction decoration
+# ("hel\u00adlo"); left in, it split the word and BM25 scored the
+# plain query 0. In spaceless scripts ZWSP is a real word
+# separator, so the join only fires between spaced-script letters.
+_INVISIBLE_JOIN_RE = re.compile(
+    r"([^\W_])[\u00ad\u200b\u2060]+([^\W_])", re.UNICODE)
+
+
+def _join_invisible(text: str) -> str:
+    def repl(match: re.Match) -> str:
+        if _char_class(match.group(1)) == "other" \
+                and _char_class(match.group(2)) == "other":
+            return match.group(1) + match.group(2)
+        return match.group(0)
+
+    previous = None
+    while previous != text:
+        previous = text
+        text = _INVISIBLE_JOIN_RE.sub(repl, text)
+    return text
+
+
+def _raw_terms(text: str) -> list[tuple[str, str]]:
+    """(raw, folded) content terms of *text*, stopwords removed."""
+    if not text:
+        return []
+    prepared = text
+    if any(mark in prepared for mark in ("\u00ad", "\u200b", "\u2060")):
+        prepared = _join_invisible(prepared)
+    if "," in prepared:
+        prepared = _GROUPED_NUMBER_RE.sub(
+            lambda m: m.group(1).replace(",", ""), prepared)
+    if "'" in prepared or "\u2019" in prepared:
+        prepared = _CONTRACTION_RE.sub("", prepared)
+    terms = []
+    for raw in _TOKEN_RE.findall(prepared):
+        folded = _fold_token(raw)
+        if folded and folded not in _STOPWORDS:
+            terms.append((raw, folded))
+    return terms
+
+
+def content_terms(text: str) -> list[str]:
+    """Folded content terms WITHOUT n-gram expansion.
+
+    For query rewriting: joining expanded tokens turned a Thai/CJK
+    query into n-gram soup whose embedding and re-tokenisation were
+    both worse than the phrase the user typed. Spaced-script terms
+    are exactly what ``tokenize`` returned before expansion existed.
+    """
+    return [folded for _raw, folded in _raw_terms(text)]
+
+
+_CAMEL_BOUNDARY_RE = re.compile(r"[a-z0-9][A-Z]|[A-Z][A-Z][a-z]")
+
+
+def _camel_parts(raw: str) -> list[str]:
+    """Folded parts of a camelCase identifier (getUserById ->
+    get/user/by/id, HTTPServer -> http/server). The whole token is
+    always kept by the caller, so an exact-compound query still
+    matches; parts only add recall for "user id" style queries."""
+    if not _CAMEL_BOUNDARY_RE.search(raw) and (
+            raw.isascii()
+            or not (any(ch.isupper() for ch in raw)
+                    and any(ch.islower() for ch in raw))):
+        return []
+    parts, start = [], 0
+    for i in range(1, len(raw)):
+        prev, cur = raw[i - 1], raw[i]
+        nxt = raw[i + 1] if i + 1 < len(raw) else ""
+        if cur.isupper() and (prev.islower() or prev.isdigit()
+                              or (prev.isupper() and nxt.islower())):
+            parts.append(raw[start:i])
+            start = i
+    parts.append(raw[start:])
+    if len(parts) < 2:
+        return []
+    return [folded for part in parts
+            if len(folded := _fold_token(part)) >= 2]
 
 
 def tokenize(text: str) -> list[str]:
-    """Case-folded Unicode word tokens, stopwords removed."""
-    if not text:
-        return []
-    return [t for t in (_fold_token(tok)
-                        for tok in _TOKEN_RE.findall(text))
-            if t and t not in _STOPWORDS]
+    """Case-folded Unicode word tokens, stopwords removed.
+
+    Spaceless-script runs (CJK, Thai, Lao, Khmer, Myanmar, Yi,
+    Javanese, Balinese) expand to character/cluster n-grams so
+    substring word search works without a dictionary segmenter;
+    camelCase identifiers also emit their parts (whole kept)."""
+    tokens: list[str] = []
+    for raw, term in _raw_terms(text):
+        tokens.extend(_expand_token(term))
+        if raw != term:  # only cased/accented tokens can be camelCase
+            for part in _camel_parts(raw):
+                if part != term:
+                    tokens.append(part)
+    return [t for t in tokens if t and t not in _STOPWORDS]
+
+
+def count_words(text: str) -> int:
+    """Word count that does not call a Thai/CJK article one word.
+
+    Whitespace tokens of spaced scripts count 1 each, exactly as
+    ``len(text.split())`` always did. A spaceless/CJK run counts
+    roughly one word per two clusters/characters (a Thai or CJK
+    word averages about two syllables/characters), and Tibetan
+    counts its tsheg-separated syllables the same way. This is an
+    estimate for reading time and extraction thresholds — stated
+    as such, never a claim of dictionary segmentation.
+    """
+    total = 0
+    for token in (text or "").split():
+        units = 0
+        other = False
+        run: list[str] = []
+        for ch in token:
+            cls = _char_class(ch)
+            if cls == "spaceless":
+                run.append(ch)
+                continue
+            if run:
+                units += len(_clusters("".join(run)))
+                run = []
+            if cls == "cjk":
+                units += 1
+            elif "\u0f00" <= ch <= "\u0fff":  # Tibetan: tsheg syllables
+                if ch == "\u0f0b":
+                    units += 1
+            elif ch.isalnum():
+                other = True
+        if run:
+            units += len(_clusters("".join(run)))
+        if units:
+            total += max(1, (units + 1) // 2) + (1 if other else 0)
+        else:
+            total += 1
+    return total
 
 
 # Abbreviations whose period does not end a sentence (P21-EXTRACT).
@@ -274,7 +814,16 @@ _SENTENCE_ABBREVS = frozenset({
     "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov",
     "dec", "e.g", "i.e", "u.s", "u.k", "d.c",
 })
-_SENTENCE_END_RE = re.compile(r"[.!?]+[\"')\]]*\s+")
+# P26-EXTRACT-RAG: sentence terminators beyond [.!?]. CJK 。！？
+# need no following space (there is none); Hindi danda ।/॥,
+# Armenian ։, Ethiopic ።, Myanmar ။ and Khmer ។ end sentences in
+# spaced text and require the space, like a period. Without these,
+# a Hindi or Japanese article was one giant "sentence" for
+# sentence-mode chunking and citation quotes.
+_SENTENCE_END_RE = re.compile(
+    r"[.!?]+[\"')\]]*\s+"
+    r"|[\u3002\uff01\uff1f]+[\"'\u300d\u300f\uff09)]*\s*"
+    r"|[\u0964\u0965\u0589\u1362\u104b\u17d4]+[\"')\]]*\s+")
 
 
 def split_sentences(text: str) -> list[str]:
@@ -284,13 +833,18 @@ def split_sentences(text: str) -> list[str]:
     "Washington D.C. He" into fragments, which then chunk and quote
     as if they were sentences. A period after a known abbreviation,
     a single-letter initial, or a dotted acronym does not split.
+    CJK and danda terminators split too (P26).
     """
     text = (text or "").strip()
     if not text:
         return []
     sentences, start = [], 0
     for match in _SENTENCE_END_RE.finditer(text):
-        before = text[start:match.start()]
+        # P24-EXTRACT-RAG: only the last word before the boundary
+        # is consulted; slicing from `start` made abbreviation-
+        # dense text ("Dr. Dr. Dr. ..." — start never advances)
+        # quadratic: 80k chars took ~16 s in chunking/quotes.
+        before = text[max(start, match.start() - 64):match.start()]
         word = before.rsplit(None, 1)[-1].strip("\"'([{") if before.split() else ""
         lowered = word.casefold().rstrip(".")
         if match.group(0).startswith(".") and (
@@ -496,8 +1050,8 @@ def _folded_term_hits(query: str, text: str) -> list[int]:
     folded_chars: list[str] = []
     origins: list[int] = []
     for i, ch in enumerate(text):
-        if "\u0300" <= ch <= "\u036f":
-            continue  # decomposed Latin accent; its base letter folded
+        if "\u0300" <= ch <= "\u036f" or ch in ("\u200c", "\u200d"):
+            continue  # decomposed accent / joiner; base letter folded
         for folded_ch in _fold_token(ch):
             folded_chars.append(folded_ch)
             origins.append(i)

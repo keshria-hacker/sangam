@@ -22,6 +22,17 @@
 import { apiPost } from '../../shared/http.js';
 import { escapeHtml } from '../../shared/utils.js';
 
+// P25-UI18: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 const TONES = [
   { id: 'concise', label: 'Concise' },
   { id: 'explanatory', label: 'Explanatory' },
@@ -198,7 +209,7 @@ export async function renderWritingStudio(bodyEl) {
   $('[data-ws-reader-run]').addEventListener('click', async () => {
     const out = $('[data-ws-reader-out]');
     const text = $('[data-ws-reader-input]').value;
-    if (!text.trim()) { out.innerHTML = '<p class="settings-hint">Paste a draft first.</p>'; return; }
+    if (!text.trim()) { out.innerHTML = '<p class="settings-hint">Paste a draft first.</p>'; markInvalid($('[data-ws-reader-input]')); return; }
     try {
       const data = await (await apiPost('/writing/first-reader', {
         text, audience: $('[data-ws-reader-audience]').value,
@@ -221,6 +232,7 @@ export async function renderWritingStudio(bodyEl) {
     const out = $('[data-ws-purge-out]');
     if (!input) {
       countEl.textContent = 'Paste some text first.';
+      markInvalid($('[data-ws-purge-input]'));
       return;
     }
     try {
@@ -236,14 +248,18 @@ export async function renderWritingStudio(bodyEl) {
   });
 
   // ---- 2. Rewrite in a tone
-  $('[data-ws-rewrite-run]').addEventListener('click', async () => {
+  $('[data-ws-rewrite-run]').addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
     const input = $('[data-ws-rewrite-input]').value;
     const tone = $('[data-ws-rewrite-tone]').value;
     const out = $('[data-ws-rewrite-out]');
     if (!input.trim()) {
       out.innerHTML = '<p class="team-error">Enter some text to rewrite.</p>';
+      markInvalid($('[data-ws-rewrite-input]'));
       return;
     }
+    btn.disabled = true;
     out.innerHTML = '<p class="settings-hint">Rewriting…</p>';
     try {
       const data = await (await apiPost('/writing/rewrite', { text: input, tone })).json();
@@ -257,6 +273,8 @@ export async function renderWritingStudio(bodyEl) {
       });
     } catch (err) {
       showError(out, err);
+    } finally {
+      btn.disabled = false;
     }
   });
 
@@ -270,6 +288,9 @@ export async function renderWritingStudio(bodyEl) {
     const out = $('[data-ws-cite-out]');
     const authors = authorsRaw.split(',').map((a) => a.trim()).filter(Boolean);
     const year = yearRaw ? Number(yearRaw) : null;
+    if (!title) { out.innerHTML = '<p class="team-error">Give the citation a title first.</p>'; markInvalid($('[data-ws-cite-title]')); return; }
+    if (!authors.length) { out.innerHTML = '<p class="team-error">Add at least one author first.</p>'; markInvalid($('[data-ws-cite-authors]')); return; }
+    if (yearRaw && !Number.isInteger(year)) { out.innerHTML = '<p class="team-error">The year must be a whole number, like 2026.</p>'; markInvalid($('[data-ws-cite-year]')); return; }
     try {
       const data = await (await apiPost('/writing/citation', {
         title, authors, year, venue, type,
@@ -288,15 +309,19 @@ export async function renderWritingStudio(bodyEl) {
   });
 
   // ---- 4. Rewrite code comments
-  $('[data-ws-comments-run]').addEventListener('click', async () => {
+  $('[data-ws-comments-run]').addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
     const code = $('[data-ws-comments-input]').value;
     const language = $('[data-ws-comments-language]').value;
     const persona = $('[data-ws-comments-persona]').value;
     const out = $('[data-ws-comments-out]');
     if (!code.trim()) {
       out.innerHTML = '<p class="team-error">Paste some source code first.</p>';
+      markInvalid($('[data-ws-comments-input]'));
       return;
     }
+    btn.disabled = true;
     out.innerHTML = '<p class="settings-hint">Rewriting comments…</p>';
     try {
       const data = await (await apiPost('/writing/rewrite-comments', {
@@ -313,6 +338,8 @@ export async function renderWritingStudio(bodyEl) {
       });
     } catch (err) {
       showError(out, err);
+    } finally {
+      btn.disabled = false;
     }
   });
 

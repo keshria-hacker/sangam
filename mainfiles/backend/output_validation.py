@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 from typing import Any
 
 # ---------------------------------------------------------------------------
@@ -166,6 +167,9 @@ def validate_schema(schema: Any, path: str = "") -> dict[str, Any]:
         elif keyword == "pattern":
             if not isinstance(value, str):
                 err(at, "pattern must be a string")
+            elif len(value) > 1000:
+                # P25-PERF: the shared user-regex pattern bound.
+                err(at, "pattern must be at most 1000 characters")
             else:
                 try:
                     re.compile(value)
@@ -189,7 +193,7 @@ def validate_schema(schema: Any, path: str = "") -> dict[str, Any]:
     return {"valid": not errors, "errors": errors}
 
 
-def _validate(instance: Any, schema: Any, path: str, errors: list[dict[str, str]]) -> None:
+def _validate(instance: Any, schema: Any, path: str, errors: list[dict[str, str]], deadline: float | None = None) -> None:
     """Recursive worker: appends one error per failed keyword."""
     if isinstance(schema, bool):
         if not schema:
@@ -222,7 +226,7 @@ def _validate(instance: Any, schema: Any, path: str, errors: list[dict[str, str]
         properties = schema.get("properties", {})
         for name, subschema in properties.items():
             if name in instance:
-                _validate(instance[name], subschema, _pointer(path, name), errors)
+                _validate(instance[name], subschema, _pointer(path, name), errors, deadline)
         additional = schema.get("additionalProperties", True)
         if additional is not True:
             for name in instance:
@@ -230,7 +234,7 @@ def _validate(instance: Any, schema: Any, path: str, errors: list[dict[str, str]
                     if additional is False:
                         err(f"additional property not allowed: {name!r}", _pointer(path, name))
                     else:
-                        _validate(instance[name], additional, _pointer(path, name), errors)
+                        _validate(instance[name], additional, _pointer(path, name), errors, deadline)
         for keyword in ("minProperties", "maxProperties"):
             if keyword in schema:
                 limit = schema[keyword]
@@ -245,11 +249,29 @@ def _validate(instance: Any, schema: Any, path: str, errors: list[dict[str, str]
         if "maxLength" in schema and len(instance) > schema["maxLength"]:
             err(f"string is {len(instance)} characters, longer than the maximum {schema['maxLength']}")
         if "pattern" in schema:
+            # P25-PERF: schema patterns are user/agent-authored and
+            # the instance is model text — unbounded re.search hung
+            # exponentially on a catastrophic pattern. Bounded, with
+            # one shared deadline per validate_output call so a
+            # schema full of hostile patterns cannot grant each the
+            # full budget. A timeout is a named validation error,
+            # never a hang and never a silent pass.
+            from .resource_limits import (  # noqa: PLC0415 — leaf bound, lazy
+                UserRegexError,
+                user_regex_search_many,
+            )
+
+            remaining = (None if deadline is None
+                         else deadline - time.monotonic())
             try:
-                if not re.search(schema["pattern"], instance):
+                matched = user_regex_search_many(
+                    schema["pattern"], [instance],
+                    timeout_seconds=remaining)[0]
+            except UserRegexError as exc:
+                err(f"string pattern could not be checked: {exc}")
+            else:
+                if not matched:
                     err(f"string does not match pattern {schema['pattern']!r}")
-            except re.error:
-                pass  # an invalid pattern is a schema error, caught by validate_schema
 
     if _is_number(instance):
         if "minimum" in schema and instance < schema["minimum"]:
@@ -276,25 +298,25 @@ def _validate(instance: Any, schema: Any, path: str, errors: list[dict[str, str]
                 seen.add(key)
         if "items" in schema and isinstance(schema["items"], dict):
             for index, item in enumerate(instance):
-                _validate(item, schema["items"], _pointer(path, index), errors)
+                _validate(item, schema["items"], _pointer(path, index), errors, deadline)
 
     if "anyOf" in schema:
-        if not any(_validate_quiet(instance, sub) for sub in schema["anyOf"]):
+        if not any(_validate_quiet(instance, sub, deadline) for sub in schema["anyOf"]):
             err("value does not match any of the anyOf schemas")
     if "oneOf" in schema:
-        matches = sum(1 for sub in schema["oneOf"] if _validate_quiet(instance, sub))
+        matches = sum(1 for sub in schema["oneOf"] if _validate_quiet(instance, sub, deadline))
         if matches != 1:
             err(f"value matches {matches} of the oneOf schemas, expected exactly 1")
     if "allOf" in schema:
         for sub in schema["allOf"]:
-            _validate(instance, sub, path, errors)
-    if "not" in schema and _validate_quiet(instance, schema["not"]):
+            _validate(instance, sub, path, errors, deadline)
+    if "not" in schema and _validate_quiet(instance, schema["not"], deadline):
         err("value matches the forbidden 'not' schema")
 
 
-def _validate_quiet(instance: Any, schema: Any) -> bool:
+def _validate_quiet(instance: Any, schema: Any, deadline: float | None = None) -> bool:
     errors: list[dict[str, str]] = []
-    _validate(instance, schema, "", errors)
+    _validate(instance, schema, "", errors, deadline)
     return not errors
 
 
@@ -310,7 +332,12 @@ def validate_output(instance: Any, schema: Any) -> dict[str, Any]:
     if not schema_check["valid"]:
         return {"valid": False, "errors": schema_check["errors"]}
     errors: list[dict[str, str]] = []
-    _validate(instance, schema, "", errors)
+    from .resource_limits import (  # noqa: PLC0415 — leaf bound, lazy
+        USER_REGEX_TIMEOUT_SECONDS,
+    )
+
+    _validate(instance, schema, "", errors,
+              time.monotonic() + USER_REGEX_TIMEOUT_SECONDS)
     return {"valid": not errors, "errors": errors}
 
 

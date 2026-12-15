@@ -33,6 +33,23 @@ import uuid  # noqa: F401 — tests patch backend.api.uuid.uuid4
 # stock FastAPI construction if its internals move. See
 # field_adapter_cache.py for the profile and measurements.
 from . import field_adapter_cache as _field_adapter_cache  # noqa: F401 — installs on import
+from .lazy_routes import lazy_enabled as _lazy_routes_enabled
+
+# P27-PERF: table registration is not route registration. These
+# domain modules define tables whose route modules are lazy; import
+# them eagerly (measured ~0.08 s CPU) so Base.metadata holds all
+# 182 tables at startup and any create_all — init_db, reset_db, or
+# a test fixture — creates every table before a lazy route loads.
+from . import (  # noqa: F401
+    automation_integrations,
+    durable_tasks,
+    eval_depth,
+    eval_suites,
+    hunt_campaign,
+    ledgers,
+    mcp_catalogue,
+    quality_loop,
+)
 
 from . import (
     llm,  # noqa: F401 — re-exported for backward-compatible patching
@@ -89,9 +106,15 @@ from .api_routes.quality_routes import (  # noqa: F401
 # Batch 7: fit routes register BEFORE models_routes so that
 # GET /models/hardware is not shadowed by GET /models/{provider}.
 from .api_routes import fit_routes  # noqa: F401
-from .api_routes import diagrams_routes  # noqa: F401
-from .api_routes import posters_routes  # noqa: F401  # P10-DESIGN: poster export
-from .api_routes import figures_routes  # noqa: F401  # P3-23: isometric explainer figures
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import diagrams_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import posters_routes  # noqa: F401  # P10-DESIGN: poster export
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import figures_routes  # noqa: F401  # P3-23: isometric explainer figures
 from .api_routes.automations_routes import (  # noqa: F401
     create_automation,
     delete_automation,
@@ -176,19 +199,27 @@ from .api_routes.workflows_routes import (  # noqa: F401
     run_workflow,
     webhook_run,
 )
-from .api_routes import permissions_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import permissions_routes  # noqa: F401
 # P3-21: importing the module registers the durable-task endpoints
 # (/durable-tasks) — the pi-durable task queue + document runtime.
-from .api_routes import durable_tasks_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import durable_tasks_routes  # noqa: F401
 # P3-3: importing the module registers the run-guardrail endpoints
 # (/run-budgets, /run-triggers, /approvals, /runs/{id}/tool-journal).
 from .api_routes import run_guardrails_routes  # noqa: F401
 # P3-29: importing the module registers the automation-integration
 # endpoints (/automation-integrations, /.../attempts, /.../test).
-from .api_routes import automation_integrations_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import automation_integrations_routes  # noqa: F401
 # P3-5: importing the module registers the red-team guardrail-probing
 # endpoints (/redteam/probes, /redteam/run).
-from .api_routes import redteam_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import redteam_routes  # noqa: F401
 # Phase 3 P3-54: importing the module registers the failure-mode
 # endpoints (grill / glossary / diagnose / handoff per project).
 from .api_routes import failure_modes_routes  # noqa: F401
@@ -198,24 +229,44 @@ from .api_routes import failure_modes_routes  # noqa: F401
 from .api_routes import writing_routes  # noqa: F401
 # P3-7: importing the module registers the security-review endpoints
 # (POST /security-review/scan, GET /security-review/routing-benchmark).
-from .api_routes import security_review_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import security_review_routes  # noqa: F401
 # P3-67: importing the module registers the hunt-campaign endpoints
 # (/hunt-campaigns/*, POST /memory/recall-with-mode).
-from .api_routes import hunt_campaign_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import hunt_campaign_routes  # noqa: F401
 # P3-41: importing the module registers the motion explainer endpoints
 # (GET /motion/engines, GET /motion/templates).
-from .api_routes import motion_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import motion_routes  # noqa: F401
 # Batch 12: importing the module registers all /devqa/* endpoints.
-from .api_routes import devqa_routes  # noqa: F401
-from .api_routes import eval_routes  # noqa: F401 — SG-0718 eval tasks
-from .api_routes import eval_suites_routes  # noqa: F401 — P8-EVAL-1 eval suites/gates/proposals
-from .api_routes import eval_depth_routes  # noqa: F401 — P8-EVAL-2 temperature/skill-gate/corpus/visual/templates/registry
-from .api_routes import quality_loop_routes  # noqa: F401 — P3-63 agent quality loop
-from .api_routes import output_validation_routes  # noqa: F401 — SG-0475 output validation
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import devqa_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import eval_routes  # noqa: F401 — SG-0718 eval tasks
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import eval_suites_routes  # noqa: F401 — P8-EVAL-1 eval suites/gates/proposals
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import eval_depth_routes  # noqa: F401 — P8-EVAL-2 temperature/skill-gate/corpus/visual/templates/registry
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import quality_loop_routes  # noqa: F401 — P3-63 agent quality loop
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import output_validation_routes  # noqa: F401 — SG-0475 output validation
 from .api_routes import gotify_routes  # noqa: F401 — P3-66 Gotify push channel
 from .api_routes import account_security_routes  # noqa: F401 — P7-2 PATs + TOTP 2FA
 from .api_routes import ops_routes  # noqa: F401 — P3-74 channels/backups/ops resources
-from .api_routes import typed_decisions_routes  # noqa: F401 — P3-68 typed decisions
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import typed_decisions_routes  # noqa: F401 — P3-68 typed decisions
 from .api_routes import notifications_routes  # noqa: F401 — SG-0647 scheduled-task notification inbox
 from .api_routes import calendar_routes  # noqa: F401 — P7-8 calendar core
 from .api_routes import email_routes  # noqa: F401 — P7-9 email inbox
@@ -230,18 +281,28 @@ from .api_routes import everyday_routes  # noqa: F401 — P17-CAPABILITY everyda
 from .api_routes import polish_routes  # noqa: F401 — P7-17 notify ingress/OpenSearch/group chat/podcast
 from .api_routes import preferences_routes  # noqa: F401 — P7-11b title/tags, ghost completion, profile, retrieval tuning
 from .api_routes import chat_perfection_routes  # noqa: F401 — P8-CHAT-1 edit/versions, side/multi ask, code-run, folder export, avatar photo (before chats_routes so /chats/export-folder wins over /chats/{id})
-from .api_routes import ledger_routes  # noqa: F401 — P7-18 proof/egress ledgers, abstention, improvement
-from .api_routes import mcp_catalogue_routes  # noqa: F401 — P8-BIG-1 MCP catalogue
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import ledger_routes  # noqa: F401 — P7-18 proof/egress ledgers, abstention, improvement
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import mcp_catalogue_routes  # noqa: F401 — P8-BIG-1 MCP catalogue
 from .api_routes import deferred_routes  # noqa: F401 — P8-GAP-2 notes/activity/CalDAV/telemetry
 # P3-45: importing the module registers the setup-preset endpoints
 # (GET /presets, POST /presets/{name}/preview|apply|undo).
-from .api_routes import setup_presets_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import setup_presets_routes  # noqa: F401
 # P3-32: importing the module registers the prompt-IDE endpoints
 # (/prompt-ide/runs, /prompt-ide/annotations, /prompt-ide/dataset,
 # /prompts/{id}/versions) on the shared router.
 from .api_routes import prompt_ide_routes  # noqa: F401
-from .api_routes import suggestions_routes  # noqa: F401 — SG-0733 proactive suggestions
-from .api_routes import selfbuild_routes  # noqa: F401 — P3-43 self-build rule
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import suggestions_routes  # noqa: F401 — SG-0733 proactive suggestions
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import selfbuild_routes  # noqa: F401 — P3-43 self-build rule
 from .api_routes import chat_share_routes  # noqa: F401
 from .api_routes.compare_routes import (  # noqa: F401
     arena_leaderboard,
@@ -385,10 +446,14 @@ from .api_routes.code_agent_routes import (  # noqa: F401
 )
 # Batch 5: importing these modules registers their routes (engineering on
 # the shared router; skills v2 on the skills router) and pipeline tables.
-from .api_routes import engineering_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import engineering_routes  # noqa: F401
 # Phase 3 P3-15: learnings-as-files routes (learnings, decision check,
 # overrides) on the shared router.
-from .api_routes import learnings_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import learnings_routes  # noqa: F401
 # Phase 3 P3-12: the per-project spec workflow routes (specs, converge,
 # bug-fix, idea assessment) on the shared router.
 from .api_routes import spec_workflow_routes  # noqa: F401
@@ -410,10 +475,16 @@ from .api_routes import memory_research_routes  # noqa: F401
 # Batch 10 (agent runtime + skills): importing this module registers
 # the runtime endpoints (plan/contract/compact/steering/tray/sandbox/
 # flow/hive/drivers/eval) on the shared router.
-from .api_routes import agent_runtime_routes  # noqa: F401
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import agent_runtime_routes  # noqa: F401
 from .api_routes import ambient_routes  # noqa: F401 — P3-72 ambient mechanisms
-from .api_routes import evidence_routes  # noqa: F401 — P3-73 evidence mechanisms
-from .api_routes import review_routes  # noqa: F401 — P3-75 review mechanisms
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import evidence_routes  # noqa: F401 — P3-73 evidence mechanisms
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import review_routes  # noqa: F401 — P3-75 review mechanisms
 # Batch 11 (unified media + design): importing this module registers
 # the pipeline routes (true dub, chunked TTS, audiobook, diagram
 # validate/verify/export, design systems, node graph, overlay,
@@ -425,10 +496,16 @@ from .doctor import router as _doctor_router
 
 router.include_router(_doctor_router)
 from .api_routes.routing_routes import evaluate_routing  # noqa: F401
-from .api_routes import budget_routes  # noqa: F401 — P7-3 budgets + usage ledger
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import budget_routes  # noqa: F401 — P7-3 budgets + usage ledger
 from .api_routes import gateway_v1_routes  # noqa: F401 — P7-4 /v1 gateway + /gateway/info|aliases
-from .api_routes import declarative_ext_routes  # noqa: F401 — P8-EXT-1 declarative actions/filters
-from .api_routes import context_efficiency_routes  # noqa: F401 — P7-7 compression/cache/relay
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import declarative_ext_routes  # noqa: F401 — P8-EXT-1 declarative actions/filters
+# P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import context_efficiency_routes  # noqa: F401 — P7-7 compression/cache/relay
 from .config import settings  # noqa: F401
 from .database import AsyncSessionLocal, get_db  # noqa: F401
 from .document import extract_text, truncate_preview  # noqa: F401

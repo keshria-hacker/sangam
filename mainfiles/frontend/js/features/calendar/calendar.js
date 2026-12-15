@@ -14,6 +14,26 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderLifeSection } from './life.js';
 
 console.log('[Module] calendar/calendar.js loaded');
+// P27-UI20: mark + focus the blamed field (toast/status words stay);
+// typing or picking clears it. Copied per lazy module, as rounds 17-19.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+// One submit in flight per form: returns a release function, or
+// null when this submit is a duplicate of one still running.
+function guardSubmit(ev) {
+  const btn = ev.target.querySelector('[type="submit"]');
+  if (!btn || btn.disabled) return null;
+  btn.disabled = true;
+  return () => { btn.disabled = false; };
+}
+
 
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const DAY_MS = 86400000;
@@ -283,6 +303,25 @@ export async function renderCalendarPage(bodyEl) {
 
     editorEl.querySelector('[data-cal-form]').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const status = editorEl.querySelector('[data-cal-form-status]');
+      const titleInput = e.target.querySelector('[name="title"]');
+      if (!titleInput.value.trim()) {
+        status.textContent = 'Give the event a title first.';
+        markInvalid(titleInput);
+        return;
+      }
+      const startsInput = e.target.querySelector('[name="starts_at"]');
+      const endsInput = e.target.querySelector('[name="ends_at"]');
+      const endMs = new Date(endsInput.value).getTime();
+      const startMs = new Date(startsInput.value).getTime();
+      if (endMs < startMs || (endMs === startMs
+          && e.target.querySelector('[name="all_day"]')?.checked !== true)) {
+        status.textContent = 'The end must be after the start.';
+        markInvalid(endsInput);
+        return;
+      }
+      const release = guardSubmit(e);
+      if (!release) return;
       const form = new FormData(e.target);
       const freq = form.get('freq');
       const reminder = form.get('reminder');
@@ -314,26 +353,37 @@ export async function renderCalendarPage(bodyEl) {
         closeEditor();
         await load();
       } catch (err) {
-        editorEl.querySelector('[data-cal-form-status]').textContent =
-          err?.message || String(err);
+        status.textContent = err?.message || String(err);
+      } finally {
+        release();
       }
     });
 
     editorEl.querySelector('[data-cal="cancel"]').addEventListener('click', closeEditor);
     const skipBtn = editorEl.querySelector('[data-cal="skip"]');
     if (skipBtn) skipBtn.addEventListener('click', async () => {
-      await apiFetch(`/calendar/events/${encodeURIComponent(ev.id)}/exceptions`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ occurrence_start: occurrenceStart }),
-      });
-      showToast({ type: 'success', title: 'Occurrence skipped' });
-      closeEditor();
-      await load();
+      if (skipBtn.disabled) return;
+      skipBtn.disabled = true;
+      try {
+        await apiFetch(`/calendar/events/${encodeURIComponent(ev.id)}/exceptions`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ occurrence_start: occurrenceStart }),
+        });
+        showToast({ type: 'success', title: 'Occurrence skipped' });
+        closeEditor();
+        await load();
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not skip that occurrence',
+          message: err?.message || String(err) });
+        skipBtn.disabled = false;
+      }
     });
     const duplicateBtn = editorEl.querySelector('[data-cal="duplicate"]');
     if (duplicateBtn) duplicateBtn.addEventListener('click', async () => {
       // P12-CAPABILITY: copy the saved event (not unsaved edits) so a
       // similar event next week is one click, then edit the copy.
+      if (duplicateBtn.disabled) return;
+      duplicateBtn.disabled = true;
       try {
         const copy = await (await apiFetch('/calendar/events', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -353,19 +403,28 @@ export async function renderCalendarPage(bodyEl) {
       } catch (err) {
         editorEl.querySelector('[data-cal-form-status]').textContent =
           err?.message || String(err);
+        duplicateBtn.disabled = false;
       }
     });
     const deleteBtn = editorEl.querySelector('[data-cal="delete"]');
     if (deleteBtn) deleteBtn.addEventListener('click', async () => {
+      if (deleteBtn.disabled) return;
+      deleteBtn.disabled = true;
       const ok = await showConfirmDialog({
         title: 'Delete event?', message: `“${ev.title}” will be deleted.`,
         confirmLabel: 'Delete',
       });
-      if (!ok) return;
-      await apiFetch(`/calendar/events/${encodeURIComponent(ev.id)}`, { method: 'DELETE' });
-      showToast({ type: 'success', title: 'Event deleted' });
-      closeEditor();
-      await load();
+      if (!ok) { deleteBtn.disabled = false; return; }
+      try {
+        await apiFetch(`/calendar/events/${encodeURIComponent(ev.id)}`, { method: 'DELETE' });
+        showToast({ type: 'success', title: 'Event deleted' });
+        closeEditor();
+        await load();
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not delete that event',
+          message: err?.message || String(err) });
+        deleteBtn.disabled = false;
+      }
     });
   }
 
@@ -409,35 +468,56 @@ export async function renderCalendarPage(bodyEl) {
     }
     const chip = e.target.closest('[data-cal-event]');
     if (chip) {
-      const ev = await (await apiFetch(
-        `/calendar/events/${encodeURIComponent(chip.dataset.calEvent)}`)).json();
-      openEditor(ev, chip.dataset.calOccurrence);
+      try {
+        const ev = await (await apiFetch(
+          `/calendar/events/${encodeURIComponent(chip.dataset.calEvent)}`)).json();
+        openEditor(ev, chip.dataset.calOccurrence);
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not open that event',
+          message: err?.message || String(err) });
+      }
       return;
     }
     const dayBtn = e.target.closest('[data-cal-day]');
     if (dayBtn) { openEditor(null, null, dayBtn.dataset.calDay); return; }
     const syncBtn = e.target.closest('[data-cal-sync]');
     if (syncBtn) {
-      const data = await (await apiFetch(
-        `/calendar/subscriptions/${encodeURIComponent(syncBtn.dataset.calSync)}/sync`,
-        { method: 'POST' })).json();
-      showToast(data.sync?.ok
-        ? { type: 'success', title: 'Subscription synced' }
-        : { type: 'error', title: 'Sync failed', message: data.sync?.error || '' });
-      await Promise.all([load(), loadSubscriptions()]);
+      if (syncBtn.disabled) return;
+      syncBtn.disabled = true;
+      try {
+        const data = await (await apiFetch(
+          `/calendar/subscriptions/${encodeURIComponent(syncBtn.dataset.calSync)}/sync`,
+          { method: 'POST' })).json();
+        showToast(data.sync?.ok
+          ? { type: 'success', title: 'Subscription synced' }
+          : { type: 'error', title: 'Sync failed', message: data.sync?.error || '' });
+        await Promise.all([load(), loadSubscriptions()]);
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not sync that subscription',
+          message: err?.message || String(err) });
+        syncBtn.disabled = false;
+      }
       return;
     }
     const unsubBtn = e.target.closest('[data-cal-unsub]');
     if (unsubBtn) {
+      if (unsubBtn.disabled) return;
+      unsubBtn.disabled = true;
       const ok = await showConfirmDialog({
         title: 'Remove subscription?',
         message: 'Its mirrored events will be removed too.',
         confirmLabel: 'Remove',
       });
-      if (!ok) return;
-      await apiFetch(`/calendar/subscriptions/${encodeURIComponent(unsubBtn.dataset.calUnsub)}`,
-        { method: 'DELETE' });
-      await Promise.all([load(), loadSubscriptions()]);
+      if (!ok) { unsubBtn.disabled = false; return; }
+      try {
+        await apiFetch(`/calendar/subscriptions/${encodeURIComponent(unsubBtn.dataset.calUnsub)}`,
+          { method: 'DELETE' });
+        await Promise.all([load(), loadSubscriptions()]);
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not remove that subscription',
+          message: err?.message || String(err) });
+        unsubBtn.disabled = false;
+      }
       return;
     }
     const action = e.target.closest('[data-cal]')?.dataset.cal;
@@ -481,6 +561,8 @@ export async function renderCalendarPage(bodyEl) {
   const searchClear = bodyEl.querySelector('[data-cal-search-clear]');
   let searchOffset = 0;
   let searchTerm = '';
+  let searchLoading = false;
+  let searchSeq = 0;
   const searchRow = (ev) => `<div class="calendar-agenda-row">${eventChip(ev)}
               <span class="settings-hint">${escapeHtml(fmtDay(new Date(ev.occurrence_start)))}
               ${ev.all_day ? '· All day' : `· ${fmtTime(ev.occurrence_start)}`}
@@ -490,12 +572,19 @@ export async function renderCalendarPage(bodyEl) {
     const q = append ? searchTerm
       : bodyEl.querySelector('[data-cal-search]').value.trim();
     if (!q) { searchResults.innerHTML = ''; searchClear.hidden = true; return; }
+    // Load-more double-click appended the same page twice and
+    // skipped the next one; a slow earlier search could also
+    // overwrite a newer one.
+    if (append && searchLoading) return;
+    if (append) searchLoading = true;
+    const seq = append ? searchSeq : ++searchSeq;
     if (!append) { searchOffset = 0; searchTerm = q; }
     try {
       const params = new URLSearchParams({
         q, limit: '50', offset: String(searchOffset),
       });
       const data = await (await apiFetch(`/calendar/events?${params}`)).json();
+      if (seq !== searchSeq) return;
       const hits = data.events || [];
       searchClear.hidden = false;
       searchOffset += hits.length;
@@ -519,7 +608,11 @@ export async function renderCalendarPage(bodyEl) {
         searchResults.append(more);
       }
     } catch (err) {
-      searchResults.innerHTML = `<p class="team-error" role="alert">Search failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      if (seq === searchSeq) {
+        searchResults.innerHTML = `<p class="team-error" role="alert">Search failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      }
+    } finally {
+      if (append) searchLoading = false;
     }
   }
   bodyEl.querySelector('[data-cal-search-form]')
@@ -562,6 +655,14 @@ export async function renderCalendarPage(bodyEl) {
 
   bodyEl.querySelector('[data-cal-subscribe]').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const urlInput = e.target.querySelector('[name="url"]');
+    if (!urlInput.value.trim()) {
+      showToast({ type: 'info', title: 'Paste the calendar link first.' });
+      markInvalid(urlInput);
+      return;
+    }
+    const release = guardSubmit(e);
+    if (!release) return;
     const form = new FormData(e.target);
     try {
       const data = await (await apiFetch('/calendar/subscriptions', {
@@ -575,6 +676,8 @@ export async function renderCalendarPage(bodyEl) {
       await Promise.all([load(), loadSubscriptions()]);
     } catch (err) {
       showToast({ type: 'error', title: 'Could not subscribe', message: err?.message || String(err) });
+    } finally {
+      release();
     }
   });
 

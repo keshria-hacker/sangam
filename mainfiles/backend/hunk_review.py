@@ -26,7 +26,6 @@ Honesty rules:
 
 from __future__ import annotations
 
-import difflib
 import hashlib
 from pathlib import Path
 from typing import Any
@@ -34,11 +33,17 @@ from typing import Any
 from sqlalchemy import select
 
 from .json_store import atomic_write_text
+from .line_diff import grouped_opcodes, line_opcodes
 from .run_file_snapshots import RunFileSnapshot, _resolve_in_workspace, _workspace_root
 
 CONTEXT_LINES = 3
 MAX_HUNKS_PER_FILE = 50
 MAX_LINES_PER_HUNK = 200
+# P27-PERF: the snapshot side is capped at 1 MiB, but the current
+# file was read whole however large the agent/user grew it — an
+# OOM/hang on the run-detail endpoint. Beyond this, the file
+# reports the existing honest too_large state instead.
+MAX_CURRENT_BYTES = 8 * 1024 * 1024
 
 
 def _hunk_id(path: str, old_segment: list[str], new_segment: list[str],
@@ -63,10 +68,14 @@ def compute_hunks(old_text: str, new_text: str, path: str) -> list[dict]:
     """
     old_lines = old_text.splitlines()
     new_lines = new_text.splitlines()
-    matcher = difflib.SequenceMatcher(a=old_lines, b=new_lines, autojunk=False)
+    # P27-PERF: difflib alone is quadratic on alternating edits
+    # (40k lines inside the snapshot cap extrapolated past 100 s);
+    # line_diff is exact difflib for ordinary files and patience
+    # diff beyond that, so hunk ids are unchanged for small files.
     hunks: list[dict] = []
     seen: dict[str, int] = {}
-    for group in matcher.get_grouped_opcodes(CONTEXT_LINES):
+    for group in grouped_opcodes(line_opcodes(old_lines, new_lines),
+                                 CONTEXT_LINES):
         first, last = group[0], group[-1]
         old_start, old_end = first[1], last[2]
         new_start, new_end = first[3], last[4]
@@ -166,6 +175,8 @@ def _file_state(row: RunFileSnapshot, root: Path) -> tuple[str, str, str]:  # no
     if not target.is_file() or target.is_symlink():
         return "missing", "", ""
     try:
+        if target.stat().st_size > MAX_CURRENT_BYTES:
+            return "too_large", "", ""
         current_text = _decode(target.read_bytes())
     except OSError:
         return "missing", "", ""

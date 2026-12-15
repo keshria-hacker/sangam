@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import NullPool, StaticPool
 from sqlalchemy.schema import CreateIndex
 
 from .config import settings
@@ -24,16 +24,22 @@ def _sqlite_pool_kwargs(url: str) -> dict[str, Any]:
     aiosqlite connection (thread + file open + pragmas) for every
     session — measured 1.8 ms median connect+SELECT 1 vs 0.35 ms
     pooled, a tax on every request and chat turn. In-memory databases
-    keep NullPool (each pooled connection would be a different empty
-    database). Kill switch: ``SANGAM_DB_POOL=0`` (or ``off``/``null``)
-    restores NullPool everywhere.
+    get StaticPool (P26-HARNESS): NullPool there meant every checkout
+    was a brand-new empty database, so ``init_db``/``create_all``
+    tables vanished before the next session — the documented
+    in-memory mode (``sqlite+aiosqlite://``) could not work at all,
+    and test files only passed when a predecessor had leaked a
+    file-backed ``DATABASE_URL``/engine into the process. One shared
+    connection is the only coherent in-memory pool, so it applies
+    even under the kill switch. Kill switch: ``SANGAM_DB_POOL=0``
+    (or ``off``/``null``) restores NullPool for file databases.
     """
-    if os.environ.get("SANGAM_DB_POOL", "").strip().lower() in (
-            "0", "off", "null", "false", "no"):
-        return {"poolclass": NullPool}
     lowered = url.lower()
     if ":memory:" in lowered or "mode=memory" in lowered \
             or lowered.rstrip("/").endswith(("sqlite:", "sqlite+aiosqlite:")):
+        return {"poolclass": StaticPool}
+    if os.environ.get("SANGAM_DB_POOL", "").strip().lower() in (
+            "0", "off", "null", "false", "no"):
         return {"poolclass": NullPool}
     return {"pool_size": 5, "max_overflow": 10, "pool_timeout": 30}
 
@@ -832,6 +838,7 @@ async def init_db() -> None:
         quick_notes, caldav_sync, telemetry_export,  # noqa: F401 — P8-GAP-2 tables
         eval_suites, eval_depth,  # noqa: F401 — P8-EVAL-1/2: eval + trained_models tables
         life_data, workflows, everyday,  # noqa: F401 — P8-LIFE-1 + P17 habits tables
+        automation_integrations, durable_tasks, hunt_campaign,  # noqa: F401 — P27-PERF: their route modules are lazy, so register tables here or create_all misses them
     )
     from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
     async with engine.begin() as conn:
@@ -868,6 +875,7 @@ async def reset_db() -> None:
         quick_notes, caldav_sync, telemetry_export,  # noqa: F401 — P8-GAP-2 tables
         eval_suites, eval_depth,  # noqa: F401 — P8-EVAL-1/2: same trap as init_db
         life_data, workflows, everyday,  # noqa: F401 — P8-LIFE-1/P17: same trap as init_db
+        automation_integrations, durable_tasks, hunt_campaign,  # noqa: F401 — P27-PERF: same lazy-route trap as init_db
     )
     from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
     async with engine.begin() as conn:

@@ -56,7 +56,9 @@ tabular figures where the surface supports them.
 
 - The sidebar is law: brand, **New chat**, **Search chats**, history,
   user profile. Destinations live in the top tabs, command palette,
-  and profile menu — never re-added to the sidebar.
+  and profile menu — never re-added to the sidebar. One toggle outside
+  the sidebar opens/closes it (Phase 23: remembered on desktop, drawer
+  on phones); the toggle is chrome, not a destination.
 - One primary action per screen or form. Secondary actions stay
   visibly secondary; destructive actions are separated and named.
 - Spacing follows the 2px token grid (`--space-N`). Comfortable hit
@@ -154,7 +156,14 @@ first; keep one primary action; name controls for screen readers;
 show honest loading, empty, error, and offline states; make canvas
 blocks and menus full keyboard journeys (Tab to reach, arrows to
 move, Enter to edit, Escape to close) with focus restored after
-re-renders (UI round 15); verify in a
+re-renders (UI round 15); keep dialogs truly modal — Tab stays
+inside, focus returns on close (UI round 16); when a form needs
+something first, mark and focus the exact field instead of only
+showing a message (UI rounds 17–19); a submit that spends or
+changes something fires once and always re-enables (UI rounds
+18–19); unseen states tell the truth — no silent returns, stuck
+loaders, or uncapped lists without a showing-note (UI round 19); no duplicate page-title
+bar under the tab strip — the tab names the page (Phase 23); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,

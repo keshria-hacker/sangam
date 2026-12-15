@@ -15,6 +15,17 @@ import { attachStudioImage } from '../chat/chat.js';
 import { loadChatImage } from '../chat/message_view.js';
 console.log('[Module] image.js loaded');
 
+// P24-UI17: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking a file clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 let imageGenEnabled = false;
 
 
@@ -360,6 +371,13 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsJpg">Smaller JPG</button>
           <button class="btn-secondary btn-sm" type="button" id="opsDuotone">Duotone</button>
           <button class="btn-secondary btn-sm" type="button" id="opsVignette">Vignette</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsSketch">Pencil sketch</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsPoster">Poster colours</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsFixDull">Fix dull photo</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsTrim">Trim plain edges</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsWarmer">Warmer</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsCooler">Cooler</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsScan">Scan look</button>
           <button class="btn-secondary btn-sm" type="button" id="opsWatermark">Add text to photo</button>
         </div>
         <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
@@ -554,7 +572,7 @@ export async function renderImageTab(bodyEl) {
     const hosted = engine === 'openrouter';
     const prompt = draft.trim();
     if (!canGenerate() || generating || account?.signal.aborted) return;
-    if (!prompt) { showToast({ type: 'info', title: 'Describe the image first' }); return; }
+    if (!prompt) { showToast({ type: 'info', title: 'Describe the image first' }); markInvalid(promptEl); return; }
     generating = true;
     updatePending();
     goBtn.disabled = true;
@@ -616,9 +634,9 @@ export async function renderImageTab(bodyEl) {
       if (!opsEnabled || operationPending) return;
       const submitted = operationDraft();
       const [source, mask, draft, strength, factor] = submitted;
-      if (!source) { showToast({ type: 'info', title: 'Pick a source image first' }); return; }
+      if (!source) { showToast({ type: 'info', title: 'Pick a source image first' }); markInvalid(sourceInput); return; }
       const prompt = draft.trim();
-      if (requiresPrompt && !prompt) { showToast({ type: 'info', title: 'Enter an operation prompt' }); return; }
+      if (requiresPrompt && !prompt) { showToast({ type: 'info', title: 'Enter an operation prompt' }); markInvalid(opsPrompt); return; }
       operationPending = true;
       updateOpsButtons();
       opsStatus.textContent = 'Working…';
@@ -705,6 +723,17 @@ export async function renderImageTab(bodyEl) {
   // P23-CREATIVE-EVERYDAY: duotone poster look + vignette.
   bindOperation('#opsDuotone', 'edit', { fields: () => ({ instruction: 'duotone' }) });
   bindOperation('#opsVignette', 'edit', { fields: () => ({ instruction: 'vignette' }) });
+  // P24-CREATIVE-EVERYDAY: pencil sketch + posterize.
+  bindOperation('#opsSketch', 'edit', { fields: () => ({ instruction: 'pencil sketch' }) });
+  bindOperation('#opsPoster', 'edit', { fields: () => ({ instruction: 'posterize' }) });
+  // P25-CREATIVE-EVERYDAY: fix dull photo + trim plain edges.
+  bindOperation('#opsFixDull', 'edit', { fields: () => ({ instruction: 'fix dull photo' }) });
+  bindOperation('#opsTrim', 'edit', { fields: () => ({ instruction: 'trim plain edges' }) });
+  // P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
+  bindOperation('#opsWarmer', 'edit', { fields: () => ({ instruction: 'warmer' }) });
+  bindOperation('#opsCooler', 'edit', { fields: () => ({ instruction: 'cooler' }) });
+  // P27-CREATIVE-EVERYDAY: scan look for notes/receipts.
+  bindOperation('#opsScan', 'edit', { fields: () => ({ instruction: 'scan look' }) });
   // P22-CREATIVE-EVERYDAY: name/date watermark from the prompt box.
   bindOperation('#opsWatermark', 'edit', { requiresPrompt: true,
     fields: ({ prompt }) => ({ instruction: `add text "${String(prompt || '').replace(/"/g, '')}"` }) });

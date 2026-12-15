@@ -3,8 +3,9 @@
 Measured on base 3dd8df8e (see docs/planning/phase11/P11-PERF.md):
 - SQLite NullPool opened a new aiosqlite connection per session
   (1.83 ms median connect+SELECT 1); a file-DB pool reuses
-  connections (0.35 ms). In-memory DBs keep NullPool and
-  SANGAM_DB_POOL=0 is the kill switch.
+  connections (0.35 ms). In-memory DBs use StaticPool
+  (P26-HARNESS: NullPool made every checkout a new empty
+  database) and SANGAM_DB_POOL=0 is the file-DB kill switch.
 - highlight.js was eager in index.html (127,489 B raw / 43,031 B
   gzipped of first load); it now lazy-loads on first code block
   (ensureHighlight, the KaTeX/Mermaid pattern), plain code as the
@@ -33,18 +34,24 @@ if str(ROOT / "mainfiles") not in sys.path:
 
 def test_sqlite_pool_kwargs_file_memory_and_kill_switch(monkeypatch):
     from backend.database import _sqlite_pool_kwargs
-    from sqlalchemy.pool import NullPool
+    from sqlalchemy.pool import NullPool, StaticPool
 
     monkeypatch.delenv("SANGAM_DB_POOL", raising=False)
     pooled = _sqlite_pool_kwargs("sqlite+aiosqlite:////tmp/x/sangam.db")
     assert pooled == {"pool_size": 5, "max_overflow": 10, "pool_timeout": 30}
     for memory_url in ("sqlite+aiosqlite://", "sqlite+aiosqlite:///:memory:",
                        "sqlite://", "sqlite+aiosqlite:///file::memory:?cache=shared"):
-        assert _sqlite_pool_kwargs(memory_url) == {"poolclass": NullPool}, memory_url
+        # P26-HARNESS: StaticPool, not NullPool — NullPool gave every
+        # checkout a different empty in-memory database.
+        assert _sqlite_pool_kwargs(memory_url) == {"poolclass": StaticPool}, memory_url
     for off in ("0", "off", "null", "false", "no"):
         monkeypatch.setenv("SANGAM_DB_POOL", off)
         assert _sqlite_pool_kwargs(
             "sqlite+aiosqlite:////tmp/x/sangam.db") == {"poolclass": NullPool}
+        # The kill switch must not resurrect the incoherent
+        # NullPool in-memory mode.
+        assert _sqlite_pool_kwargs(
+            "sqlite+aiosqlite://") == {"poolclass": StaticPool}
 
 
 def test_pooled_engine_reuses_connection_and_keeps_pragmas(tmp_path, monkeypatch):

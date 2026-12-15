@@ -237,20 +237,46 @@ def file_api(graph: dict, file: str) -> dict:
 
 
 # ------------------------------------------------------------------ find_all
+MAX_FIND_ALL_RESULTS = 500
+
+
 def find_all(graph: dict, pattern: str) -> dict:
-    """Regex over symbol names, signatures, and file paths."""
+    """Regex over symbol names, signatures, and file paths.
+
+    P24-PERF-STRESS: the pattern is user/agent-authored and ran
+    unbounded over every symbol — ``(a+)+$`` cost 1.26 s CPU on
+    five 20-char names and >29 s at 24 chars — and a broad pattern
+    returned every symbol in the graph. Now the whole scan runs
+    under the bounded-regex budget (one deadline for the list) and
+    results cap at MAX_FIND_ALL_RESULTS with ``truncated`` saying
+    more may exist; ``count`` is the returned count.
+    """
+    from .resource_limits import UserRegexError, user_regex_search_many  # noqa: PLC0415
+
+    symbols = list(graph["symbols"].items())
+    hays = [" ".join([sym["name"], sym["qualname"], sym["signature"],
+                      sym["file"]]) for _sid, sym in symbols]
     try:
-        rx = re.compile(pattern)
-    except re.error as exc:
-        return {"error": f"Invalid regex: {exc}", "results": []}
+        hits = user_regex_search_many(pattern, hays)
+    except UserRegexError as exc:
+        message = str(exc)
+        if message.startswith("pattern is invalid: "):
+            message = "Invalid regex: " + message.removeprefix(
+                "pattern is invalid: ")
+        return {"error": message, "results": []}
     results = []
-    for sid, sym in graph["symbols"].items():
-        hay = " ".join([sym["name"], sym["qualname"], sym["signature"], sym["file"]])
-        if rx.search(hay):
-            results.append({"symbol": sid, "name": sym["name"],
-                            "kind": sym["kind"], "file": sym["file"],
-                            "line": sym["line"], "signature": sym["signature"]})
-    return {"pattern": pattern, "count": len(results), "results": results}
+    truncated = False
+    for (sid, sym), hit in zip(symbols, hits, strict=True):
+        if not hit:
+            continue
+        if len(results) >= MAX_FIND_ALL_RESULTS:
+            truncated = True
+            break
+        results.append({"symbol": sid, "name": sym["name"],
+                        "kind": sym["kind"], "file": sym["file"],
+                        "line": sym["line"], "signature": sym["signature"]})
+    return {"pattern": pattern, "count": len(results),
+            "results": results, "truncated": truncated}
 
 
 # ------------------------------------------------------------------ repo_map

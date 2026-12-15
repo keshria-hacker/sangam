@@ -21,8 +21,16 @@ without arbitrary code. The owner defines, in plain settings:
 
 Storage follows the combos/aliases precedent: JSON strings in the
 account's settings blob (``messageActions`` / ``inletFilters``), no
-new tables. A corrupt stored value reads as empty rather than
-breaking chat (validation happens on save).
+new tables. The settings screen reads a corrupt stored value as
+empty so the owner can repair it there — but the SEND path reads
+strictly (``load_filters_strict``) and fails closed (P25-AUTO-AGENT):
+a filter that cannot be read or cannot run blocks the send with a
+plain message instead of letting the text leave unredacted. The
+owner set a filter because the text must not leave; a silent
+unredacted send breaks that promise in the one case it matters,
+while a blocked send is visible, recoverable, and loses nothing
+(the typed prompt stays put). See
+docs/planning/phase25/P25-AUTO-AGENT.md for the decision record.
 """
 
 from __future__ import annotations
@@ -48,6 +56,26 @@ _CATASTROPHIC_RE = re.compile(r"\([^)]*[+*]\)[+*]")
 
 class DeclarativeExtError(ValueError):
     """Validation failure with a plain-language message."""
+
+
+#: P25-AUTO-AGENT fail-closed message. It deliberately echoes
+#: neither the filter pattern (a literal pattern IS the secret it
+#: hides) nor the message text, because this error can land in run
+#: history, gateway responses, and logs.
+FILTER_BLOCKED_MESSAGE = (
+    "Nothing was sent: one of your privacy filters could not run, "
+    "so Sangam stopped rather than send your message unhidden. "
+    "Check Settings → Your actions & filters, fix or turn off "
+    "the filter, then try again.")
+
+
+class FilterBlockedError(DeclarativeExtError):
+    """A privacy filter could not be read or run; send blocked.
+
+    Raised on the send path only (``llm._efficiency_prepare``).
+    Callers surface it as a plain refusal — chat as a terminal
+    ERROR event, the gateway as a 400 — never as a provider call.
+    """
 
 
 def _clean_id(raw: Any) -> str:
@@ -85,6 +113,20 @@ def validate_actions(payload: Any) -> list[dict[str, Any]]:
         })
     return out
 
+
+
+def _check_replacement(index: int, label: str, pattern: str,
+                       replacement: str) -> None:
+    """P24-PERF-STRESS: a replacement naming a group the pattern
+    does not have (``\\9``) used to save fine and then crash every
+    apply — which the chat path swallows, sending the message
+    unredacted. Refuse it at save."""
+    try:
+        re.compile(pattern).sub(replacement, "")
+    except re.error as exc:
+        raise DeclarativeExtError(
+            f"filters[{index}] ({label}) replacement is not "
+            f"valid for its pattern: {exc.msg}") from None
 
 def validate_filters(payload: Any) -> list[dict[str, Any]]:
     if payload is None:
@@ -125,6 +167,8 @@ def validate_filters(payload: Any) -> list[dict[str, Any]]:
             raise DeclarativeExtError(
                 f"filters[{index}] ({label}) replacement is longer than "
                 f"{MAX_REPLACEMENT} characters")
+        if kind == "regex":
+            _check_replacement(index, label, pattern, replacement)
         out.append({
             "id": _clean_id(item.get("id")),
             "label": label,
@@ -137,13 +181,32 @@ def validate_filters(payload: Any) -> list[dict[str, Any]]:
 
 
 def apply_filters(text: str, filters: list[dict[str, Any]]) -> tuple[str, list[str]]:
-    """Apply enabled filters in order; returns (text, labels that hit)."""
+    """Apply enabled filters in order; returns (text, labels that hit).
+
+    P24-PERF-STRESS: regex filters run through the bounded engine.
+    The save-time catastrophic check is crude — ``(a|aa)+$`` and
+    ``(\\w+\\s?)*$`` pass it and hang exponentially — and this runs
+    on every user message before it leaves for a provider, so a
+    runaway pattern must fail honestly (DeclarativeExtError) within
+    the budget instead of hanging Sangam. Output expansion is
+    bounded too: a zero-width pattern with a 100-char replacement
+    must not turn one message into a hundred.
+    """
+    from .resource_limits import UserRegexError, user_regex_sub  # noqa: PLC0415 — bounded engine
+
     applied: list[str] = []
     for item in filters:
         if not item.get("enabled", True):
             continue
         if item["kind"] == "regex":
-            new, count = re.subn(item["pattern"], item["replacement"], text)
+            try:
+                new, count = user_regex_sub(
+                    item["pattern"], item["replacement"], text,
+                    max_output_chars=max(4 * len(text), len(text) + 10_000))
+            except UserRegexError as exc:
+                raise DeclarativeExtError(
+                    f"filter ({item.get('label') or 'unnamed'}) could "
+                    f"not run: {exc}") from None
         else:
             count = text.count(item["pattern"])
             new = text.replace(item["pattern"], item["replacement"]) if count else text
@@ -153,20 +216,59 @@ def apply_filters(text: str, filters: list[dict[str, Any]]) -> tuple[str, list[s
     return text, applied
 
 
+def _filter_parts(parts: Any,
+                  filters: list[dict[str, Any]]) -> tuple[Any, bool]:
+    """Redact the text parts of a content-parts list, copy-on-write.
+
+    P25-AUTO-AGENT: providers put ``content_parts`` (or list
+    ``content``) on the wire INSTEAD of the plain string for
+    image/audio messages, so filtering only the string left the
+    text part — the part that actually leaves — unredacted.
+    Non-text parts (images, audio) pass through untouched.
+    """
+    if not isinstance(parts, list):
+        return parts, False
+    out = []
+    changed = False
+    for part in parts:
+        if isinstance(part, dict) and isinstance(part.get("text"), str) \
+                and part["text"]:
+            new, applied = apply_filters(part["text"], filters)
+            if applied:
+                part = {**part, "text": new}  # noqa: PLW2901 — copy-on-write
+                changed = True
+        out.append(part)
+    return (out if changed else parts), changed
+
+
 def filter_messages(messages: list[dict],
                     filters: list[dict[str, Any]]) -> list[dict]:
-    """Copy-on-write: redact user-role string content only."""
+    """Copy-on-write: redact user-role content in every shape it
+    can leave in — plain string, list content, and content_parts.
+    Assistant/tool history stays as recorded (the filter guards
+    what the owner typed; see the batch record's leftovers)."""
     if not filters or not any(f.get("enabled", True) for f in filters):
         return messages
     out = []
     changed = False
     for message in messages or []:
-        if isinstance(message, dict) and message.get("role") == "user" \
-                and isinstance(message.get("content"), str) \
-                and message["content"]:
-            new, applied = apply_filters(message["content"], filters)
-            if applied:
-                message = {**message, "content": new}  # noqa: PLW2901 — copy-on-write
+        if isinstance(message, dict) and message.get("role") == "user":
+            updates: dict[str, Any] = {}
+            content = message.get("content")
+            if isinstance(content, str) and content:
+                new, applied = apply_filters(content, filters)
+                if applied:
+                    updates["content"] = new
+            elif isinstance(content, list):
+                new_parts, parts_changed = _filter_parts(content, filters)
+                if parts_changed:
+                    updates["content"] = new_parts
+            new_parts, parts_changed = _filter_parts(
+                message.get("content_parts"), filters)
+            if parts_changed:
+                updates["content_parts"] = new_parts
+            if updates:
+                message = {**message, **updates}  # noqa: PLW2901 — copy-on-write
                 changed = True
         out.append(message)
     return out if changed else messages
@@ -196,21 +298,71 @@ def _stored_list(values: dict[str, Any], key: str) -> list:
     return raw if isinstance(raw, list) else []
 
 
-async def load_actions_filters(db: Any, user_id: str) -> dict[str, list]:
+async def load_actions_filters(db: Any, user_id: str) -> dict[str, Any]:
+    """Tolerant read for the settings screen: corrupt values read
+    as empty so the owner can repair them there. P25-AUTO-AGENT:
+    when saved filters exist but cannot be read, say so
+    (``filters_unreadable``, present only then) — the send path
+    blocks on them, so showing a plain "No filters yet" would
+    contradict the block message the owner just saw."""
     values = await _settings_dict(db, user_id)
     try:
         actions = validate_actions(_stored_list(values, "messageActions"))
     except DeclarativeExtError:
         actions = []
     try:
-        filters = validate_filters(_stored_list(values, "inletFilters"))
+        filters = await load_filters_strict(db, user_id)
+        unreadable = False
     except DeclarativeExtError:
         filters = []
-    return {"actions": actions, "filters": filters}
+        unreadable = True
+    out: dict[str, Any] = {"actions": actions, "filters": filters}
+    if unreadable:
+        out["filters_unreadable"] = True
+    return out
 
 
 async def load_filters(db: Any, user_id: str) -> list[dict[str, Any]]:
     return (await load_actions_filters(db, user_id))["filters"]
+
+
+async def load_filters_strict(db: Any,
+                              user_id: str) -> list[dict[str, Any]]:
+    """Filters for the SEND path (P25-AUTO-AGENT, fail closed).
+
+    Unlike the settings screen's tolerant read, anything that
+    means "filters may exist but cannot be known" raises
+    DeclarativeExtError: an unreadable settings blob, a filter
+    list that is not readable JSON / not a list, or a stored
+    filter that no longer validates. Only a genuinely absent
+    filter list reads as empty. Database errors propagate to the
+    caller, which blocks the send the same way.
+    """
+    pref = await db.get(UserPreference, user_id)
+    raw = getattr(pref, "settings_json", None) if pref else None
+    if not raw:
+        return []
+    try:
+        values = json.loads(raw)
+    except (ValueError, TypeError):
+        raise DeclarativeExtError(
+            "your saved privacy filters could not be read") from None
+    if not isinstance(values, dict):
+        raise DeclarativeExtError(
+            "your saved privacy filters could not be read")
+    stored = values.get("inletFilters")
+    if stored is None:
+        return []
+    if isinstance(stored, str):
+        try:
+            stored = json.loads(stored)
+        except ValueError:
+            raise DeclarativeExtError(
+                "your saved privacy filters could not be read") from None
+    if not isinstance(stored, list):
+        raise DeclarativeExtError(
+            "your saved privacy filters could not be read")
+    return validate_filters(stored)
 
 
 async def save_actions_filters(db: Any, user_id: str, *,
