@@ -337,6 +337,35 @@ async def decompose_task(task: str, model_id: str, db: Any,
 # Worker diff (status + unified diff, untracked files included)
 # ---------------------------------------------------------------------------
 
+def _git_diff_capped(wt: Path, cap_chars: int) -> tuple[str, bool]:
+    """``git diff HEAD`` stdout, reading at most cap+1 chars.
+
+    Returns (text, capped). A diff that fits is returned whole and
+    byte-identical to the uncaptured read; a larger one is cut at
+    cap+1 (enough for the caller's truncation slice and flag) and
+    the git process is stopped instead of streaming megabytes
+    into memory only to be discarded.
+    """
+    try:
+        proc = subprocess.Popen(
+            ["git", "-C", str(wt), "diff", "HEAD", "--", "."],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except OSError:
+        return "", False
+    try:
+        text = proc.stdout.read(cap_chars + 1) if proc.stdout else ""
+        capped = len(text) > cap_chars
+        if capped:
+            proc.kill()
+        proc.wait(timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        proc.kill()
+        return "", False
+    if proc.returncode not in (0, -9) and not capped:
+        return "", False
+    return text, capped
+
+
 def worker_diff(repo: str | Path, worktree_path: str | Path,
                 cap_chars: int = _DIFF_CHARS_CAP) -> dict[str, Any]:
     """The worker's change set: file list + unified diff vs HEAD.
@@ -363,21 +392,37 @@ def worker_diff(repo: str | Path, worktree_path: str | Path,
         files.append(path)
         if line[:2].strip() == "??":
             untracked.append(path)
-    diff_proc = _git(wt, ["diff", "HEAD", "--", "."])
-    diff_text = diff_proc.stdout if diff_proc.returncode == 0 else ""
+    # P28-PERF: capture is capped at the budget the record keeps.
+    # Before, `git diff` stdout and every untracked file were read
+    # whole and only then truncated to cap_chars, so a worker that
+    # dumped a huge generated file made this read it all into
+    # memory on every diff view. Output within the cap is
+    # byte-identical; past it, `truncated` says so honestly.
+    diff_text, diff_capped = _git_diff_capped(wt, cap_chars)
+    truncated = diff_capped
     for rel in untracked:
+        if len(diff_text) > cap_chars:
+            truncated = True
+            break
         target = wt / rel
+        budget = cap_chars - len(diff_text) + 1
         try:
-            content = target.read_text(encoding="utf-8", errors="replace")
+            with target.open("rb") as handle:
+                raw = handle.read(budget + 1)
         except OSError:
             continue
+        if len(raw) > budget:
+            truncated = True
+            raw = raw[:budget]
+        content = raw.decode("utf-8", errors="replace")
         lines = content.splitlines()
         hunks = "".join(difflib.unified_diff(
             [], lines, fromfile="/dev/null", tofile=f"b/{rel}",
             lineterm="\n"))
         if hunks:
             diff_text += hunks if hunks.endswith("\n") else hunks + "\n"
-    truncated = (len(status_lines) > _STATUS_LINES_CAP
+    truncated = (truncated
+                 or len(status_lines) > _STATUS_LINES_CAP
                  or len(files) > _DIFF_FILES_CAP
                  or len(diff_text) > cap_chars)
     return {"files": files[:_DIFF_FILES_CAP],

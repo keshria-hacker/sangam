@@ -187,7 +187,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     if preference and preference.settings_json:
         try:
             saved = json.loads(preference.settings_json)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             saved = {}
         saved_approvals = saved.get("requireApproval") if isinstance(saved, dict) else None
         if isinstance(saved_approvals, list):

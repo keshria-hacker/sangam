@@ -223,7 +223,7 @@ async def new_chat_uses_saved_memory(db: AsyncSession, user_id: str, request=Non
         return True
     try:
         values = json.loads(preference.settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return True
     return not isinstance(values, dict) or values.get("newChatUsesSavedMemory") is not False
 

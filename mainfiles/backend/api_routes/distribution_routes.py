@@ -1397,7 +1397,12 @@ async def dataset_results(dataset_id: str, db: AsyncSession = Depends(get_db),
 async def page_diff(page_id: str, db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     """What republishing would change: snapshot vs current source."""
-    import difflib
+    # P28-PERF: line_diff, not difflib — a 512 KiB snapshot of
+    # short lines is ~25k lines and difflib is quadratic on
+    # alternating edits (7.0 s CPU measured at 8k lines), while
+    # only the first 200 diff lines are ever shown. Small diffs
+    # stay byte-identical to difflib.
+    from ..line_diff import unified_diff
 
     page = await _owned_page(db, page_id, user.id)
     try:
@@ -1407,7 +1412,7 @@ async def page_diff(page_id: str, db: AsyncSession = Depends(get_db),
         return {"page_id": page.id, "source_gone": True, "changed": None,
                 "detail": "The original artifact/note no longer exists; "
                           "the published snapshot is unchanged."}
-    diff = list(difflib.unified_diff(
+    diff = list(unified_diff(
         page.content.splitlines(), content.splitlines(),
         fromfile="published", tofile="current", lineterm=""))
     return {"page_id": page.id, "source_gone": False,

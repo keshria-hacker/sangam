@@ -69,7 +69,7 @@ async def _load_settings_blob(db: AsyncSession, user_id: str):
         return pref, {}
     try:
         stored = json.loads(pref.settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return pref, {}
     return pref, stored if isinstance(stored, dict) else {}
 

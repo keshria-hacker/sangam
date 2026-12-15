@@ -120,6 +120,27 @@
   to check). Agent-drivable via `everyday_tool`/`edit_photo`;
   plain Everyday-tools and Image-tab labels. Counts 729/4/0;
   record: docs/planning/phase28/P28-CREATIVE-EVERYDAY.md.
+### Phase 28 P28-PERF-STRESS — lazy routes extended, bounded diffs (2026-12-15)
+
+- Cold start: 23 more route modules (313 routes) register lazily
+  on first request + background preload — 53 modules / 584 routes
+  lazy in total, eager routes at import 987 → 674, all 182 tables
+  still registered at import, OpenAPI canonical JSON
+  byte-identical to base. Import CPU median 4.21 → 3.63 s
+  (interleaved A/B, lower in every pair), RSS ~140.3 → ~130.8 MB.
+  Prefixes may carry a `*` segment for routes under a
+  parameterised parent (`/projects/{id}/specs`), so core traffic
+  still triggers no loads it does not use; no route is shadowed
+  in any lazy load order (first-match proof, list + reversed).
+- Publish diff, pipeline snapshot diff and artifact-reproduce
+  summary move from difflib (quadratic on alternating edits:
+  7.0 s CPU at 8k lines) to the bounded line diff; small diffs
+  stay byte-identical. Crew worker diff captures `git diff` and
+  untracked files only up to the 20k-char record cap instead of
+  reading them whole. A deeply nested stored settings blob now
+  degrades plainly on all 17 readers that missed RecursionError.
+  Counts 729/4/0; record:
+  docs/planning/phase28/P28-PERF-STRESS.md.
 
 ### Phase 27 complete (2026-12-15)
 

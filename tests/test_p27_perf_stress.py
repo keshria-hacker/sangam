@@ -56,7 +56,10 @@ def test_lazy_prefixes_cover_every_lazy_route(monkeypatch):
     assert lazy_routes.modules_for_path("/api/chats") == []
     assert lazy_routes.modules_for_path("/api/memory/entities") == []
     assert lazy_routes.modules_for_path("/api/agent/run") == []
-    assert lazy_routes.modules_for_path("/api/writing/rewrite") == []
+    # P28-PERF: writing_routes is lazy now; its traffic loads only
+    # itself, never review/conn2 which share the /writing segment.
+    assert lazy_routes.modules_for_path("/api/writing/rewrite") == [
+        "writing_routes"]
 
 
 def test_no_route_shadowed_in_served_order():

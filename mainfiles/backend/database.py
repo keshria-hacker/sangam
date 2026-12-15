@@ -839,8 +839,10 @@ async def init_db() -> None:
         eval_suites, eval_depth,  # noqa: F401 — P8-EVAL-1/2: eval + trained_models tables
         life_data, workflows, everyday,  # noqa: F401 — P8-LIFE-1 + P17 habits tables
         automation_integrations, durable_tasks, hunt_campaign,  # noqa: F401 — P27-PERF: their route modules are lazy, so register tables here or create_all misses them
+        engineering_pipeline, team_mailbox,  # noqa: F401 — P28-PERF: same lazy-route trap
     )
     from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
+    from .research import deep_research as _deep_research  # noqa: F401 — P28-PERF: research tables, lazy route module
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _add_missing_columns(conn)
@@ -876,8 +878,10 @@ async def reset_db() -> None:
         eval_suites, eval_depth,  # noqa: F401 — P8-EVAL-1/2: same trap as init_db
         life_data, workflows, everyday,  # noqa: F401 — P8-LIFE-1/P17: same trap as init_db
         automation_integrations, durable_tasks, hunt_campaign,  # noqa: F401 — P27-PERF: same lazy-route trap as init_db
+        engineering_pipeline, team_mailbox,  # noqa: F401 — P28-PERF: same lazy-route trap as init_db
     )
     from .learn import progress as _learn_progress  # noqa: F401 — P8-RESEARCH-1
+    from .research import deep_research as _deep_research  # noqa: F401 — P28-PERF: same lazy-route trap as init_db
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
