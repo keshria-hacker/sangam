@@ -13,6 +13,15 @@ import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 console.log('[Module] security.js loaded');
 
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 const PHASES = ['recon', 'vuln-hunter', 'validator', 'reporter'];
 
 function errText(err) {
@@ -110,6 +119,8 @@ export async function renderSecurityPage(bodyEl) {
         <button type="button" class="btn" data-del-allow="${escapeHtml(t.id)}" aria-label="Delete allowlist target ${escapeHtml(t.host_pattern)}">Delete</button></li>`).join('')}</ul>`
         : '<p class="settings-hint">No allowlist targets yet. Nothing can run until you add one.</p>';
       allowEl.querySelectorAll('[data-del-allow]').forEach((b) => b.addEventListener('click', async () => {
+        if (b.disabled) return;
+        b.disabled = true;
         try {
           await apiDelete(`/security/allowlist/${b.dataset.delAllow}`);
           showToast({ message: 'Allowlist target deleted' });
@@ -117,6 +128,7 @@ export async function renderSecurityPage(bodyEl) {
         } catch (err) {
           showToast({ type: 'error', title: 'Allowlist target could not be deleted',
             message: errText(err) });
+          b.disabled = false;
         }
       }));
     } catch (err) {
@@ -135,12 +147,15 @@ export async function renderSecurityPage(bodyEl) {
         <button type="button" class="btn" data-tool-cat="${escapeHtml(t.name)}" data-enabled="${t.enabled ? 'false' : 'true'}" aria-label="${t.enabled ? 'Disable' : 'Enable'} ${escapeHtml(t.name)}">${t.enabled ? 'Disable' : 'Enable'}</button></li>`).join('')}</ul>
         <p class="settings-hint">Never offered here: ${(data.exclusions || []).join(', ')}.</p>`;
       catalogEl.querySelectorAll('[data-tool-cat]').forEach((b) => b.addEventListener('click', async () => {
+        if (b.disabled) return;
+        b.disabled = true;
         try {
           await apiPost(`/security/catalog/${b.dataset.toolCat}/enable`, { enabled: b.dataset.enabled === 'true' });
           await loadCatalog();
         } catch (err) {
           showToast({ type: 'error', title: 'That tool could not be changed',
             message: errText(err) });
+          b.disabled = false;
         }
       }));
     } catch (err) {
@@ -240,25 +255,39 @@ export async function renderSecurityPage(bodyEl) {
         </article>`;
       })).then((parts) => parts.join(''));
       runsEl.querySelectorAll('[data-approve]').forEach((b) => b.addEventListener('click', async () => {
+        if (b.disabled) return;
+        b.disabled = true;
         try { await apiPost(`/security/runs/${b.dataset.approve}/approve`, {}); showToast({ message: 'Run approved and executed' }); }
         catch (err) { showToast({ type: 'error', message: errText(err) }); }
         await loadRuns();
       }));
       runsEl.querySelectorAll('[data-phase]').forEach((b) => b.addEventListener('click', async () => {
+        if (b.disabled) return;
+        b.disabled = true;
         try { await apiPost(`/security/runs/${b.dataset.phase}/phase`, { phase: b.dataset.next }); }
         catch (err) { showToast({ type: 'error', message: errText(err) }); }
         await loadRuns();
       }));
       runsEl.querySelectorAll('[data-report]').forEach((b) => b.addEventListener('click', async () => {
+        if (b.disabled) return;
+        b.disabled = true;
         const out = runsEl.querySelector(`[data-report-out="${b.dataset.report}"]`);
         try {
           const rep = await (await apiPost(`/security/runs/${b.dataset.report}/report`, {})).json();
           out.innerHTML = `<pre>${escapeHtml(rep.report_markdown || '')}</pre>`;
         } catch (err) { out.innerHTML = `<p class="settings-hint">${escapeHtml(errText(err))}</p>`; }
+        finally { b.disabled = false; }
       }));
       runsEl.querySelectorAll('[data-validate]').forEach((b) => b.addEventListener('click', async () => {
-        await apiPost(`/security/findings/${b.dataset.validate}/validate`, { verdict: 'PASS', notes: 'Validated from Security page' });
-        await loadRuns();
+        if (b.disabled) return;
+        b.disabled = true;
+        try {
+          await apiPost(`/security/findings/${b.dataset.validate}/validate`, { verdict: 'PASS', notes: 'Validated from Security page' });
+          await loadRuns();
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not validate that finding', message: errText(err) });
+          b.disabled = false;
+        }
       }));
       // SG-0652 (D-BR2-3): per-run downloads — the owner-checked list
       // endpoint, same-origin links to the serve endpoint (never a
@@ -288,9 +317,15 @@ export async function renderSecurityPage(bodyEl) {
   // for security work (same endpoint, same wording, same approval note).
   bodyEl.querySelector('#secScopeBtn').addEventListener('click', async () => {
     const out = bodyEl.querySelector('#secScopeOut');
-    const target = bodyEl.querySelector('#secScopeTarget').value.trim();
-    const domains = bodyEl.querySelector('#secScopeDomains').value.split(',').map((s) => s.trim()).filter(Boolean);
-    if (!target || !domains.length) { out.innerHTML = '<p class="settings-hint">Enter a target host and at least one in-scope domain.</p>'; return; }
+    const targetEl = bodyEl.querySelector('#secScopeTarget');
+    const domainsEl = bodyEl.querySelector('#secScopeDomains');
+    const target = targetEl.value.trim();
+    const domains = domainsEl.value.split(',').map((s) => s.trim()).filter(Boolean);
+    if (!target || !domains.length) {
+      out.innerHTML = '<p class="settings-hint">Enter a target host and at least one in-scope domain.</p>';
+      markInvalid(target ? domainsEl : targetEl);
+      return;
+    }
     try {
       const data = await (await apiPost('/devqa/security/scope/check', { target, scope: { domains } })).json();
       out.innerHTML = data.allowed
@@ -301,22 +336,41 @@ export async function renderSecurityPage(bodyEl) {
 
   bodyEl.querySelector('#secAllowForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const submitBtn = e.target.querySelector('[type="submit"]');
+    if (submitBtn.disabled) return;
+    const hostInput = bodyEl.querySelector('#secAllowHost');
+    if (!hostInput.value.trim()) {
+      showToast({ type: 'error', title: 'Enter a host pattern first' });
+      markInvalid(hostInput);
+      return;
+    }
+    submitBtn.disabled = true;
     try {
       await apiPost('/security/allowlist', {
-        host_pattern: bodyEl.querySelector('#secAllowHost').value,
+        host_pattern: hostInput.value.trim(),
         note: bodyEl.querySelector('#secAllowNote').value,
       });
       showToast({ message: 'Allowlist target added' });
       allowBaseline = readAllow();
       syncDraft();
     } catch (err) { showToast({ type: 'error', message: errText(err) }); }
+    finally { submitBtn.disabled = false; }
     await loadAllowlist();
   });
   bodyEl.querySelector('#secRunForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const submitBtn = e.target.querySelector('[type="submit"]');
+    if (submitBtn.disabled) return;
+    const runTarget = bodyEl.querySelector('#secRunTarget');
+    if (!runTarget.value.trim()) {
+      showToast({ type: 'error', title: 'Enter a target first' });
+      markInvalid(runTarget);
+      return;
+    }
+    submitBtn.disabled = true;
     try {
       await apiPost('/security/runs', {
-        target: bodyEl.querySelector('#secRunTarget').value,
+        target: runTarget.value.trim(),
         scope: bodyEl.querySelector('#secRunScope').value,
         tool_class: bodyEl.querySelector('#secRunClass').value,
         browser_automation_approved: bodyEl.querySelector('#secBrowserAuto').checked,
@@ -326,6 +380,7 @@ export async function renderSecurityPage(bodyEl) {
       runBaseline = readRun();
       syncDraft();
     } catch (err) { showToast({ type: 'error', message: errText(err) }); }
+    finally { submitBtn.disabled = false; }
     await loadRuns();
   });
 

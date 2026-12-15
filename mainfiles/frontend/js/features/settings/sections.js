@@ -19,6 +19,15 @@ import { RESEARCH_RECIPIENT_DISCLOSURE, wireResearchRecipient } from '../knowled
 
 console.log('[Module] settings/sections.js loaded');
 
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 // ---------------------------------------------------------------------------
 // Provider keys (was: settings.js loadAndRenderProviderKeys)
 // ---------------------------------------------------------------------------
@@ -132,7 +141,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       const pid = btn.dataset.provider;
       const input = btn.closest('.provider-status-row').querySelector('input[data-provider]');
       const value = input.value.trim();
-      if (!value) { showToast({ type: 'info', message: 'Paste a key first.' }); return; }
+      if (!value) { showToast({ type: 'info', message: 'Paste a key first.' }); markInvalid(input); return; }
       btn.innerHTML = '<span class="sg-inline-loader" aria-hidden="true"></span>';
       setPending(true);
       try {
@@ -183,6 +192,9 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
   // P7-5 pool actions: add / replace-one / re-enable / remove-one.
   const poolAction = async (btn, run, doneMessage) => {
     if (btn.disabled) return;
+    // setPending only disables save/remove; disable the clicked
+    // pool button too or a double-click adds the key twice.
+    btn.disabled = true;
     setPending(true);
     try {
       await run();
@@ -191,6 +203,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     } catch (err) {
       showToast({ type: 'error', title: 'Key pool', message: err?.message || String(err) });
     } finally {
+      btn.disabled = false;
       setPending(false);
     }
   };
@@ -199,7 +212,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       const pid = btn.dataset.provider;
       const input = list.querySelector(`input[data-provider="${CSS.escape(pid)}"]`);
       const value = input?.value.trim();
-      if (!value) { showToast({ type: 'info', message: 'Paste a key first.' }); return; }
+      if (!value) { showToast({ type: 'info', message: 'Paste a key first.' }); markInvalid(input); return; }
       await poolAction(btn, async () => {
         await apiFetch(`/settings/providers/${encodeURIComponent(pid)}/keys`, {
           method: 'POST',
@@ -220,7 +233,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       const pid = btn.dataset.provider;
       const input = list.querySelector(`input[data-provider="${CSS.escape(pid)}"]`);
       const value = input?.value.trim();
-      if (!value) { showToast({ type: 'info', message: 'Paste the replacement key first.' }); return; }
+      if (!value) { showToast({ type: 'info', message: 'Paste the replacement key first.' }); markInvalid(input); return; }
       await poolAction(btn, async () => {
         await apiFetch(
           `/settings/providers/${encodeURIComponent(pid)}/keys/${encodeURIComponent(btn.dataset.keyId)}`,
@@ -246,6 +259,8 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
 
   list.querySelectorAll('.refresh-models-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
       const pid = btn.dataset.provider;
       btn.innerHTML = '<span class="sg-inline-loader" aria-hidden="true"></span>';
       try {
@@ -256,6 +271,8 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         await loadProvidersAndModels();
       } catch (err) {
         showToast({ type: 'error', title: 'Could not refresh models', message: err?.message || String(err) });
+      } finally {
+        btn.disabled = false;
         btn.innerHTML = '<i class="fa-solid fa-rotate" aria-hidden="true"></i>';
       }
     });
@@ -265,6 +282,8 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
   // linked key, then record the language/embedding role models.
   list.querySelectorAll('.auto-assign-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
       const pid = btn.dataset.provider;
       btn.innerHTML = '<span class="sg-inline-loader" aria-hidden="true"></span>';
       try {
@@ -283,6 +302,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
       } catch (err) {
         showToast({ type: 'error', title: 'Could not auto-assign defaults', message: err?.message || String(err) });
       } finally {
+        btn.disabled = false;
         btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>';
       }
     });
@@ -589,6 +609,7 @@ export function renderGatewaySection(container) {
     const apiKey = keyInput.value.trim();
     if (!endpoint && !apiKey) {
       showToast({ type: 'info', message: 'Enter an endpoint or API key first.' });
+      markInvalid(endpointInput);
       return;
     }
     setPending(true);

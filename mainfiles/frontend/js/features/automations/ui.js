@@ -948,7 +948,9 @@ async function loadIntegrationAttempts(card, integrationId) {
       wrap.innerHTML = '<span>No result posts yet.</span>';
       return;
     }
-    wrap.innerHTML = attempts.map((a) => {
+    wrap.innerHTML = ((data.attempts || []).length > 5
+      ? `<span>Showing the latest 5 of ${(data.attempts || []).length} result posts.</span>` : '')
+      + attempts.map((a) => {
       const label = a.run_id ? `run ${a.run_id} · ${a.run_status || ''}` : 'test post';
       const detail = a.status === 'posted'
         ? `posted${a.http_status ? ` (HTTP ${a.http_status})` : ''}`

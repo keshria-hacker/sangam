@@ -19,6 +19,15 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { readModelCatalog } from '../models/models.js';
 
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 export async function renderPromptIdeTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="compare-tab" id="piRoot">
@@ -185,7 +194,11 @@ export async function renderPromptIdeTab(bodyEl) {
 
   loadBtn.addEventListener('click', async () => {
     const id = promptSelect.value;
-    if (!id) return;
+    if (!id) {
+      showToast({ type: 'info', title: 'Pick a saved prompt first' });
+      markInvalid(promptSelect);
+      return;
+    }
     try {
       const p = await (await apiGet(`/prompts/${id}`)).json();
       currentPromptId = p.id;
@@ -199,12 +212,15 @@ export async function renderPromptIdeTab(bodyEl) {
   });
 
   savePromptBtn.addEventListener('click', async () => {
+    if (savePromptBtn.disabled) return;
     const title = titleEl.value.trim();
     const body = promptEl.value.trim();
     if (!title || !body) {
       showToast({ type: 'info', title: 'Enter a title and a prompt first' });
+      markInvalid(title ? promptEl : titleEl);
       return;
     }
+    savePromptBtn.disabled = true;
     try {
       const data = await (await apiPost('/prompts', { title, body })).json();
       currentPromptId = data.id;
@@ -213,10 +229,13 @@ export async function renderPromptIdeTab(bodyEl) {
       showToast({ type: 'success', title: 'Prompt saved' });
     } catch (err) {
       showToast({ type: 'error', title: `Could not save prompt: ${err?.message || String(err)}` });
+    } finally {
+      savePromptBtn.disabled = false;
     }
   });
 
   saveVersionBtn.addEventListener('click', async () => {
+    if (saveVersionBtn.disabled) return;
     if (!currentPromptId) {
       showToast({ type: 'info', title: 'Save the prompt first, then save a version' });
       return;
@@ -225,14 +244,18 @@ export async function renderPromptIdeTab(bodyEl) {
     const body = promptEl.value.trim();
     if (!title || !body) {
       showToast({ type: 'info', title: 'Enter a title and a prompt first' });
+      markInvalid(title ? promptEl : titleEl);
       return;
     }
+    saveVersionBtn.disabled = true;
     try {
       const data = await (await apiPost(`/prompts/${currentPromptId}/versions`, { title, body })).json();
       versionNote.textContent = `Saved version ${data.version.version}. The previous text is kept as version ${data.version.version} — reopen it from the prompt's version list.`;
       showToast({ type: 'success', title: `Version ${data.version.version} saved` });
     } catch (err) {
       showToast({ type: 'error', title: `Could not save version: ${err?.message || String(err)}` });
+    } finally {
+      saveVersionBtn.disabled = false;
     }
   });
 
@@ -259,9 +282,12 @@ export async function renderPromptIdeTab(bodyEl) {
       <p class="settings-hint">Token counts are estimates (≈ chars/4); the compare seam reports no provider usage. Run saved as ${escapeHtml(run.id)} — reopen it from Saved runs below.</p>`;
     resultsEl.querySelectorAll('[data-pi-rate]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
         const card = btn.closest('.cmp-card');
         const model = card?.dataset.model;
         const note = card?.querySelector('[data-note]')?.value || '';
+        card?.querySelectorAll('[data-pi-rate]').forEach((b) => { b.disabled = true; });
+        btn.disabled = true;
         try {
           await apiPost('/prompt-ide/annotations', {
             target_type: 'workbench_run', target_id: run.id, model,
@@ -271,6 +297,7 @@ export async function renderPromptIdeTab(bodyEl) {
           await loadDataset();
         } catch (err) {
           showToast({ type: 'error', title: `Could not save rating: ${err?.message || String(err)}` });
+          card?.querySelectorAll('[data-pi-rate]').forEach((b) => { b.disabled = false; });
         }
       });
     });

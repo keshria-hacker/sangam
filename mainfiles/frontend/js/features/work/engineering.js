@@ -13,6 +13,24 @@ import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 console.log('[Module] engineering.js loaded');
 
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+// One submit in flight per form: returns a release function, or
+// null when this submit is a duplicate of one still running.
+function guardSubmit(ev) {
+  const btn = ev.target.querySelector('[type="submit"]');
+  if (!btn || btn.disabled) return null;
+  btn.disabled = true;
+  return () => { btn.disabled = false; };
+}
+
 // P3-51 (D-P51-5): a pending /spec prefill from chat — { projectId,
 // title }. Chat sets it (via setSpecPrefill) just before opening
 // this panel; the panel consumes and clears it once the project
@@ -361,6 +379,7 @@ export async function renderEngineeringPage(bodyEl) {
     const goalDraft = goalInput.value;
     if (!titleDraft.trim()) {
       showToast({ type: 'error', title: 'Enter a pipeline title' });
+      markInvalid(titleInput);
       return;
     }
     creating = true;
@@ -542,14 +561,18 @@ export async function renderEngineeringPage(bodyEl) {
     const projectId = specProjectSelect.value;
     if (!projectId) {
       showToast({ type: 'error', title: 'Choose a project first' });
+      markInvalid(specProjectSelect);
       return;
     }
     const tasks = parseSpecTasks(bodyEl.querySelector('#specTasksInput').value);
     const badTask = tasks.find((t) => !t.title || t.files.length === 0);
     if (badTask) {
       showToast({ type: 'error', title: 'Each task needs a title and files: list (Title — files: a.py)' });
+      markInvalid(bodyEl.querySelector('#specTasksInput'));
       return;
     }
+    const release = guardSubmit(ev);
+    if (!release) return;
     const body = {
       title: bodyEl.querySelector('#specTitleInput').value.trim(),
       problem: bodyEl.querySelector('#specProblemInput').value.trim(),
@@ -571,12 +594,14 @@ export async function renderEngineeringPage(bodyEl) {
       await loadSpecs();
     } catch (err) {
       showToast({ type: 'error', title: 'Create spec failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
   bodyEl.querySelector('#specBugForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const pid = specBugPipe.value;
-    if (!pid) { showToast({ type: 'error', title: 'Create a spec first — bugs live on a pipeline' }); return; }
+    if (!pid) { showToast({ type: 'error', title: 'Create a spec first — bugs live on a pipeline' }); markInvalid(specBugPipe); return; }
+    const release = guardSubmit(ev);
+    if (!release) return;
     try {
       await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs`, {
         title: bodyEl.querySelector('#specBugTitle').value.trim(),
@@ -588,13 +613,19 @@ export async function renderEngineeringPage(bodyEl) {
       await loadBugs();
     } catch (err) {
       showToast({ type: 'error', title: 'Record bug failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
   bodyEl.querySelector('#specBugFixForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const pid = specBugPipe.value;
     const bugId = specBugFixSelect.value;
-    if (!pid || !bugId) return;
+    if (!pid || !bugId) {
+      showToast({ type: 'error', title: 'Pick a pipeline and a bug first' });
+      markInvalid(pid ? specBugFixSelect : specBugPipe);
+      return;
+    }
+    const release = guardSubmit(ev);
+    if (!release) return;
     try {
       const res = await (await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs/${encodeURIComponent(bugId)}/fix`, {
         test_command: bodyEl.querySelector('#specBugFixCmd').value.trim(),
@@ -605,13 +636,19 @@ export async function renderEngineeringPage(bodyEl) {
       await loadBugs();
     } catch (err) {
       showToast({ type: 'error', title: 'Record fix failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
   bodyEl.querySelector('#specBugVerifyForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const pid = specBugPipe.value;
     const bugId = specBugVerifySelect.value;
-    if (!pid || !bugId) return;
+    if (!pid || !bugId) {
+      showToast({ type: 'error', title: 'Pick a pipeline and a bug first' });
+      markInvalid(pid ? specBugVerifySelect : specBugPipe);
+      return;
+    }
+    const release = guardSubmit(ev);
+    if (!release) return;
     try {
       await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs/${encodeURIComponent(bugId)}/verify`, {
         verdict: bodyEl.querySelector('#specBugVerdict').value,
@@ -622,12 +659,14 @@ export async function renderEngineeringPage(bodyEl) {
       await loadBugs();
     } catch (err) {
       showToast({ type: 'error', title: 'Record verdict failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
   bodyEl.querySelector('#specIdeaForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const pid = specIdeaPipe.value;
-    if (!pid) { showToast({ type: 'error', title: 'Create a spec first — ideas live on a pipeline' }); return; }
+    if (!pid) { showToast({ type: 'error', title: 'Create a spec first — ideas live on a pipeline' }); markInvalid(specIdeaPipe); return; }
+    const release = guardSubmit(ev);
+    if (!release) return;
     try {
       await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/ideas`, {
         title: bodyEl.querySelector('#specIdeaTitle').value.trim(),
@@ -638,13 +677,19 @@ export async function renderEngineeringPage(bodyEl) {
       await loadIdeas();
     } catch (err) {
       showToast({ type: 'error', title: 'Record idea failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
   bodyEl.querySelector('#specIdeaAdvanceForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const pid = specIdeaPipe.value;
     const ideaId = specIdeaSelect.value;
-    if (!pid || !ideaId) return;
+    if (!pid || !ideaId) {
+      showToast({ type: 'error', title: 'Pick a pipeline and an idea first' });
+      markInvalid(pid ? specIdeaSelect : specIdeaPipe);
+      return;
+    }
+    const release = guardSubmit(ev);
+    if (!release) return;
     try {
       await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/ideas/${encodeURIComponent(ideaId)}/advance`, {
         stage: bodyEl.querySelector('#specIdeaStage').value,
@@ -657,7 +702,7 @@ export async function renderEngineeringPage(bodyEl) {
       await loadIdeas();
     } catch (err) {
       showToast({ type: 'error', title: 'Advance idea failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
   // ---------------------------------------------------------- P3-54: grill / diagnose / handoff
   // mattpocock/skills failure-mode fixes, adapted. Grill: one question
@@ -697,9 +742,15 @@ export async function renderEngineeringPage(bodyEl) {
   bodyEl.querySelector('#grillForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const projectId = specProjectSelect.value;
-    if (!projectId) { showToast({ type: 'error', title: 'Choose a project first' }); return; }
+    if (!projectId) { showToast({ type: 'error', title: 'Choose a project first' }); markInvalid(specProjectSelect); return; }
     const topic = bodyEl.querySelector('#grillTopicInput').value.trim();
-    if (!topic) return;
+    if (!topic) {
+      showToast({ type: 'error', title: 'Give the grill a topic first.' });
+      markInvalid(bodyEl.querySelector('#grillTopicInput'));
+      return;
+    }
+    const release = guardSubmit(ev);
+    if (!release) return;
     try {
       const state = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/grill`, { topic })).json();
       grillBox.hidden = false;
@@ -707,14 +758,20 @@ export async function renderEngineeringPage(bodyEl) {
       bodyEl.querySelector('#grillAnswerInput').focus();
     } catch (err) {
       showToast({ type: 'error', title: 'Start grill failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
   bodyEl.querySelector('#grillAnswerForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!grillSession) return;
     const projectId = specProjectSelect.value;
     const answer = bodyEl.querySelector('#grillAnswerInput').value.trim();
-    if (!answer) return;
+    if (!answer) {
+      showToast({ type: 'error', title: 'Write your answer first.' });
+      markInvalid(bodyEl.querySelector('#grillAnswerInput'));
+      return;
+    }
+    const release = guardSubmit(ev);
+    if (!release) return;
     try {
       const state = await (await apiPost(
         `/projects/${encodeURIComponent(projectId)}/grill/${encodeURIComponent(grillSession.id)}/answer`,
@@ -728,10 +785,11 @@ export async function renderEngineeringPage(bodyEl) {
       ev.target.reset();
     } catch (err) {
       showToast({ type: 'error', title: 'Answer failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
-  bodyEl.querySelector('#grillFinishButton').addEventListener('click', async () => {
-    if (!grillSession) return;
+  bodyEl.querySelector('#grillFinishButton').addEventListener('click', async (ev) => {
+    if (!grillSession || ev.currentTarget.disabled) return;
+    ev.currentTarget.disabled = true;
     const projectId = specProjectSelect.value;
     try {
       const result = await (await apiPost(
@@ -740,7 +798,7 @@ export async function renderEngineeringPage(bodyEl) {
       showToast({ type: 'success', title: 'Grill artifacts written' });
     } catch (err) {
       showToast({ type: 'error', title: 'Finish grill failed', message: err?.message || String(err) });
-    }
+    } finally { ev.currentTarget.disabled = false; }
   });
 
   const DIAGNOSE_PHASE_LABELS = {
@@ -766,16 +824,22 @@ export async function renderEngineeringPage(bodyEl) {
   bodyEl.querySelector('#diagnoseForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const projectId = specProjectSelect.value;
-    if (!projectId) { showToast({ type: 'error', title: 'Choose a project first' }); return; }
+    if (!projectId) { showToast({ type: 'error', title: 'Choose a project first' }); markInvalid(specProjectSelect); return; }
     const bug = bodyEl.querySelector('#diagnoseBugInput').value.trim();
-    if (!bug) return;
+    if (!bug) {
+      showToast({ type: 'error', title: 'Describe the bug first.' });
+      markInvalid(bodyEl.querySelector('#diagnoseBugInput'));
+      return;
+    }
+    const release = guardSubmit(ev);
+    if (!release) return;
     try {
       const state = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/diagnose`, { bug })).json();
       diagnoseBox.hidden = false;
       renderDiagnose(state);
     } catch (err) {
       showToast({ type: 'error', title: 'Start diagnosing failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
   bodyEl.querySelector('#diagnoseAdvanceForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -784,7 +848,13 @@ export async function renderEngineeringPage(bodyEl) {
     const phase = diagnoseSession.current_phase;
     const text = bodyEl.querySelector('#diagnoseEvidenceInput').value.trim();
     const checked = bodyEl.querySelector('#diagnosePassedInput').checked;
-    if (!text) return;
+    if (!text) {
+      showToast({ type: 'error', title: 'Write the evidence first.' });
+      markInvalid(bodyEl.querySelector('#diagnoseEvidenceInput'));
+      return;
+    }
+    const release = guardSubmit(ev);
+    if (!release) return;
     const evidence = { note: text, output: text };
     if (phase === 'reproduce') evidence.reproduced = checked;
     if (phase === 'regression') evidence.passed = checked;
@@ -798,12 +868,14 @@ export async function renderEngineeringPage(bodyEl) {
       showToast({ type: 'success', title: `Phase recorded: ${phase}` });
     } catch (err) {
       showToast({ type: 'error', title: 'Advance failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
   bodyEl.querySelector('#handoffForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const projectId = specProjectSelect.value;
-    if (!projectId) { showToast({ type: 'error', title: 'Choose a project first' }); return; }
+    if (!projectId) { showToast({ type: 'error', title: 'Choose a project first' }); markInvalid(specProjectSelect); return; }
+    const release = guardSubmit(ev);
+    if (!release) return;
     try {
       const result = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/handoff`, {
         goal: bodyEl.querySelector('#handoffGoalInput').value.trim(),
@@ -817,7 +889,7 @@ export async function renderEngineeringPage(bodyEl) {
       showToast({ type: 'success', title: 'Handoff written' });
     } catch (err) {
       showToast({ type: 'error', title: 'Write handoff failed', message: err?.message || String(err) });
-    }
+    } finally { release(); }
   });
 
   (async () => {
