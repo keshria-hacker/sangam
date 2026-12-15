@@ -21,7 +21,8 @@ import {
   rangeBounds, replaceInSheet, rewriteFormula, rowHiddenByFilter,
   serializeWorkbook, sortRange, upsertConditionalRule,
   upsertValidationRule, validationAt, validationCheck,
-  validationDescription, validationRuleSpec, valueToText,
+  validationDescription, validationRuleSpec, validationWarning,
+  valueToText,
 } from './spreadsheet_core.js';
 
 console.log('[Module] create/spreadsheet.js loaded');
@@ -47,6 +48,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   let renderRows = RENDER_ROW_CAP;
   const history = [];
   let flashStatus = '';  // one plain message kept across a render
+  let keepFlashOnce = false;  // a warning survives the Enter-move
   let internalClip = null;             // {text, cells, fromRow, fromCol}
   // The row filter is saved on the sheet (P12): sheet().filter.
 
@@ -72,14 +74,19 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
 
   function setCell(row, col, raw, fmt) {
     // Checking rules are enforced, plainly: the typed value is not
-    // saved and the message says what the cell must be.
-    const problem = validationCheck(sheet(), makeRef(row, col), raw);
+    // saved and the message says what the cell must be. A
+    // warn-but-allow rule saves the value and shows its warning
+    // (P28-OFFICE).
+    const problem = validationCheck(sheet(), makeRef(row, col),
+      raw, wb);
     if (problem) {
       flashStatus = problem;
       render();
       focusCell();
       return false;
     }
+    const warning = validationWarning(sheet(), makeRef(row, col),
+      raw, wb);
     const next = JSON.parse(serializeWorkbook(wb));
     const ref = makeRef(row, col);
     const entry = { v: raw };
@@ -94,6 +101,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     next.sheets[sheetIdx].rows = Math.max(next.sheets[sheetIdx].rows, row);
     next.sheets[sheetIdx].cols = Math.max(next.sheets[sheetIdx].cols, col);
     commit(next);
+    if (warning) {
+      flashStatus = warning;
+      keepFlashOnce = true;
+      render();
+    }
     return true;
   }
 
@@ -278,6 +290,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
               <option value="5ArrowsGray">Grey arrows (5)</option>
               <option value="5Quarters">Quarters (5)</option>
               <option value="5Rating">Rating (5)</option>
+              <option value="3Stars">Stars (3)</option>
+              <option value="3Triangles">Triangles (3)</option>
+              <option value="5Boxes">Boxes (5)</option>
             </select>
           </label>
           <label class="settings-hint">Thresholds are
@@ -285,6 +300,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
               <option value="percent">percent of the range</option>
               <option value="num">numbers</option>
               <option value="percentile">percentiles</option>
+              <option value="formula">formulas, separated by semicolons</option>
             </select>
           </label>
           <label class="settings-hint">Thresholds
@@ -294,10 +310,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-reverse"> Reverse the order</label>
           <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-icon-show" checked> Show the number</label>
         </span>
+        <label class="settings-hint sheet-check" data-rule-field="stop"><input type="checkbox" class="sheet-rule-stop"> Stop checking lower rules when this matches</label>
         <button type="button" class="btn-secondary btn-sm sheet-rule-save" data-sheet-act="rule-save">Add rule</button>
         <button type="button" class="btn-secondary btn-sm sheet-rule-cancel" data-sheet-act="rule-cancel" hidden>Cancel edit</button>
         <span class="settings-hint sheet-rule-message" role="status"></span>
-        <p class="settings-hint" style="flex-basis:100%;margin:0">Rules are checked from the top of the list down; the first rule that matches a cell decides its colour. A new rule goes to the top. A formula rule is written for the first cell of its range — other cells adjust, so =MOD(ROW(),2)=0 bands every second row and =$B1="Paid" follows column B. A rule from a file that is too detailed for this editor keeps working; you can delete it.</p>
+        <p class="settings-hint" style="flex-basis:100%;margin:0">Rules are checked from the top of the list down; the first rule that matches a cell decides its colour. A new rule goes to the top. A formula rule is written for the first cell of its range — other cells adjust, so =MOD(ROW(),2)=0 bands every second row and =$B1="Paid" follows column B. A value typed with = is a formula bound, like =$B$1. A rule from a file that is too detailed for this editor keeps working; you can delete it.</p>
         <div class="sheet-rule-list" style="flex-basis:100%"></div>
       </div>
       <div class="sheet-toolbar sheet-checking-panel" hidden role="region" aria-label="Checking rules">
@@ -322,9 +339,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           <textarea class="provider-key-input sheet-valid-choices" rows="3" cols="16"
             aria-label="Choices, one per line" placeholder="Yes&#10;No"></textarea>
         </label>
-        <label class="settings-hint" data-valid-field="choices">or choices from cells
-          <input class="provider-key-input sheet-valid-source" type="text" size="10"
-            aria-label="Cells the choices come from, like D1:D5" placeholder="D1:D5">
+        <label class="settings-hint" data-valid-field="choices">or choices from cells, this sheet or another sheet
+          <input class="provider-key-input sheet-valid-source" type="text" size="14"
+            aria-label="Cells the choices come from, like D1:D5 or Lists!A1:A5" placeholder="D1:D5 or Lists!A1:A5">
         </label>
         <label class="settings-hint" data-valid-field="operator">When it
           <select class="provider-key-input sheet-valid-operator" aria-label="How the value is compared"></select>
@@ -338,6 +355,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
             aria-label="Second value">
         </label>
         <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-valid-allow-blank" checked> Empty cells are allowed</label>
+        <label class="settings-hint">When a value breaks it
+          <select class="provider-key-input sheet-valid-error-style" aria-label="What happens when a value breaks the rule">
+            <option value="stop">Stop it — do not save</option>
+            <option value="warning">Warn but allow</option>
+            <option value="information">Just tell me</option>
+          </select>
+        </label>
         <label class="settings-hint">Message when selected
           <input class="provider-key-input sheet-valid-prompt" type="text" size="16"
             aria-label="Message shown when a checked cell is selected" placeholder="optional">
@@ -349,7 +373,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm sheet-valid-save" data-sheet-act="valid-save">Add rule</button>
         <button type="button" class="btn-secondary btn-sm sheet-valid-cancel" data-sheet-act="valid-cancel" hidden>Cancel edit</button>
         <span class="settings-hint sheet-valid-message" role="status"></span>
-        <p class="settings-hint" style="flex-basis:100%;margin:0">A value that breaks its checking rule is not saved, and the message says what the cell must be. Untick “Empty cells are allowed” and the cell cannot be left empty. A formula rule is written for the first cell of its range; other cells adjust. A new rule goes to the end of the list, so an older rule on the same cells keeps deciding.</p>
+        <p class="settings-hint" style="flex-basis:100%;margin:0">A value that breaks its checking rule is not saved, and the message says what the cell must be. Untick “Empty cells are allowed” and the cell cannot be left empty. A formula rule is written for the first cell of its range; other cells adjust. A bound can be a formula too, like =$B$1 or =TODAY(). Choices can come from another sheet, like Lists!A1:A5. A new rule goes to the end of the list, so an older rule on the same cells keeps deciding.</p>
         <div class="sheet-valid-list-rules" style="flex-basis:100%"></div>
       </div>
       <div class="sheet-scroll">
@@ -524,8 +548,10 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     ruleEl('value-label').textContent = kind === 'text'
       ? 'Text' : kind === 'formula' ? 'Formula' : 'Value';
     ruleEl('value').placeholder = kind === 'formula'
-      ? '=MOD(ROW(),2)=0' : '';
+      ? '=MOD(ROW(),2)=0'
+      : kind === 'cell_is' ? 'a value, or =formula like =$B$1' : '';
     const shown = new Set(RULE_FIELDS[kind] || []);
+    shown.add('stop');
     if (kind === 'cell_is'
       && ['between', 'not_between'].includes(operator.value)) {
       shown.add('value2');
@@ -548,7 +574,8 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       const editable = conditionalRuleSpec(rule) !== null;
       return `<div class="sheet-toolbar" style="margin-top:var(--space-2)">
         <span class="settings-hint">${index + 1}. `
-        + `${escapeHtml(conditionalDescription(rule))}</span>
+        + `${escapeHtml(conditionalDescription(rule))}`
+        + `${rule.stop_if_true ? ' (stops lower rules)' : ''}</span>
         <button type="button" class="btn-secondary btn-sm" `
         + `data-rule-edit="${index}"${editable && !readOnly ? '' : ' disabled'} `
         + `title="${editable ? 'Edit this rule'
@@ -612,6 +639,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       ruleEl('thresholds').value = spec.thresholds;
     }
     ruleEl('reverse').checked = spec.reverse === true;
+    ruleEl('stop').checked = spec.stopIfTrue === true;
     ruleEl('icon-show').checked = spec.showValue !== false;
     ruleEl('save').textContent = 'Save rule';
     ruleEl('cancel').hidden = false;
@@ -652,6 +680,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       thresholdType: ruleEl('threshold-type').value,
       thresholds: ruleEl('thresholds').value,
       reverse: ruleEl('reverse').checked,
+      stopIfTrue: ruleEl('stop').checked,
     };
     const built = buildConditionalRule(spec);
     if (built.error) {
@@ -707,8 +736,8 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         : kind === 'time' ? 'Time (09:00)'
           : kind === 'text_length' ? 'Characters' : 'Value';
     validEl('value').placeholder = kind === 'custom'
-      ? '=A1>0' : kind === 'text_length' ? ''
-        : 'leave empty for any';
+      ? '=A1>0' : kind === 'text_length' ? 'or =formula'
+        : 'empty for any, or =formula';
     const shown = new Set(VALID_FIELDS[kind] || []);
     if (['between', 'not_between'].includes(operator.value)
       && shown.has('operator')) {
@@ -733,10 +762,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       const editable = validationRuleSpec(rule) !== null;
       const empty = rule.allow_blank === false
         ? ' (cannot be left empty)' : '';
+      const warn = rule.error_style === 'warning'
+        ? ' (warn but allow)' : rule.error_style
+          ? ' (just tells you)' : '';
       return `<div class="sheet-toolbar" style="margin-top:var(--space-2)">
         <span class="settings-hint">${index + 1}. `
         + `${escapeHtml(rule.range)} must be `
-        + `${escapeHtml(validationDescription(rule))}${empty}</span>
+        + `${escapeHtml(validationDescription(rule))}${empty}${warn}</span>
         <button type="button" class="btn-secondary btn-sm" `
         + `data-valid-edit="${index}"${editable && !readOnly ? '' : ' disabled'} `
         + `title="${editable ? 'Edit this rule'
@@ -773,6 +805,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     validEl('value').value = spec.value || '';
     validEl('value2').value = spec.value2 || '';
     validEl('allow-blank').checked = spec.allowBlank !== false;
+    validEl('error-style').value = spec.errorStyle || 'stop';
     validEl('prompt').value = spec.prompt || '';
     validEl('error').value = spec.error || '';
     validEl('save').textContent = 'Save rule';
@@ -792,6 +825,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       choices: validEl('choices').value,
       sourceRange: validEl('source').value,
       allowBlank: validEl('allow-blank').checked,
+      errorStyle: validEl('error-style').value,
+      sheetName: sheet().name,
+      sheetNames: wb.sheets.map((s) => s.name),
       prompt: validEl('prompt').value,
       error: validEl('error').value,
     };
@@ -840,7 +876,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     for (let row = 1; row <= rowsShown; row += 1) {
       if (!hiddenRows.has(row)) visibleRows.push(row);
     }
-    const condStyles = conditionalStyles(current, values);
+    const condStyles = conditionalStyles(current, values, wb);
     // Cells whose value breaks their checking rule get a marker;
     // only rule ranges are scanned, never the whole grid.
     const invalid = {};
@@ -854,14 +890,14 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           if (!cell?.v) {
             // An empty cell that cannot be left empty is marked.
             if (rule.allow_blank === false) {
-              invalid[ref] = validationCheck(current, ref, '');
+              invalid[ref] = validationCheck(current, ref, '', wb);
             }
             continue;
           }
           const raw = cell.v.startsWith('=')
             ? valueToText(values[ref]) : cell.v;
           const problem = raw && !String(raw).startsWith('#')
-            ? validationCheck(current, ref, raw) : null;
+            ? validationCheck(current, ref, raw, wb) : null;
           if (problem) invalid[ref] = problem;
         }
       }
@@ -997,7 +1033,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     if (listSelect) {
       const rule = validationAt(current, sel.row, sel.col);
       if (rule?.kind === 'list' && !readOnly) {
-        const options = listOptions(current, rule);
+        const options = listOptions(current, rule, wb);
         const currentValue = cellAt(sel.row, sel.col).v || '';
         listSelect.innerHTML = '<option value="">Choose…</option>'
           + options.map((option) => `<option value="${escapeHtml(option)}"${option === currentValue ? ' selected' : ''}>${escapeHtml(option)}</option>`).join('');
@@ -1107,7 +1143,8 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   }
 
   function move(row, col, extend = false) {
-    flashStatus = '';
+    if (keepFlashOnce) keepFlashOnce = false;
+    else flashStatus = '';
     const current = sheet();
     const dRow = Math.sign(row - sel.row);
     const dCol = Math.sign(col - sel.col);
@@ -1374,7 +1411,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       for (let col = c1; col <= c2; col += 1) {
         const raw = target.cells[makeRef(row, col)]?.v || '';
         const problem = validationCheck(
-          target, makeRef(row, col), raw);
+          target, makeRef(row, col), raw, next);
         if (problem) return problem;
       }
     }
@@ -1603,7 +1640,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     // Print follows the grid (P24-OFFICE): hidden rows/columns and
     // filter-hidden rows stay out, merged cells span, highlight
     // rules colour their cells.
-    const condStyles = conditionalStyles(current, values);
+    const condStyles = conditionalStyles(current, values, wb);
     const tables = areas.map(({ r1, c1, r2, c2 }) => {
       const rows = [];
       for (let row = r1; row <= r2; row += 1) {

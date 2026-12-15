@@ -89,6 +89,46 @@ export function cleanRange(text) {
   } catch { return null; }
 }
 
+/** A choice-list source -> [sheet name or null, cleaned range].
+ * Accepts D1:D3, Lists!$A$1:$A$3, 'My Lists'!A1:A3 and the
+ * mangled My Lists!$A$1:My Lists!$A$3 older ODS exports made
+ * (P28-OFFICE, mirrors backend _parse_list_source). */
+function parseListSource(text) {
+  let rest = String(text || '').trim();
+  let sheet = null;
+  const quoted = /^'((?:[^']|'')+)'!(.*)$/s.exec(rest);
+  if (quoted) {
+    sheet = quoted[1].replace(/''/g, "'");
+    rest = quoted[2];
+  } else if (rest.includes('!')) {
+    const at = rest.indexOf('!');
+    sheet = rest.slice(0, at).trim() || null;
+    rest = rest.slice(at + 1);
+  }
+  const [start, end] = rest.split(':');
+  const tail = end && end.includes('!')
+    ? end.slice(end.lastIndexOf('!') + 1) : end;
+  const cleaned = cleanRange(
+    (start + (tail ? `:${tail}` : '')).replace(/\$/g, ''));
+  return [sheet, cleaned];
+}
+
+function quoteSheetName(name) {
+  return /^[A-Za-z][A-Za-z0-9_]*$/.test(name)
+    && !REF_RE.test(name)
+    ? name : `'${name.replace(/'/g, "''")}'`;
+}
+
+/** The stored spelling of a choice-list source, or null. */
+function canonicalListSource(text) {
+  const [sheet, cleaned] = parseListSource(text);
+  if (!cleaned) return null;
+  if (!sheet) return cleaned;
+  const { r1, c1, r2, c2 } = rangeBounds(cleaned);
+  return `${quoteSheetName(sheet)}!$${colToLetters(c1)}$${r1}`
+    + `:$${colToLetters(c2)}$${r2}`;
+}
+
 function cleanCharts(raw) {
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
@@ -229,6 +269,12 @@ function cleanValidations(raw) {
     }
     if (item.source === 'range' && item.kind === 'list') {
       rule.source = 'range';
+      const canonical = values.length
+        ? canonicalListSource(values[0]) : null;
+      if (canonical) rule.values = [canonical];
+    }
+    if (['warning', 'information'].includes(item.error_style)) {
+      rule.error_style = item.error_style;
     }
     // Explicit false is stored too (P27): absent means "never
     // said" (empty passes), false cannot be left empty.
@@ -338,6 +384,7 @@ function cleanConditional(raw) {
         rule.operator = item.operator;
       }
     }
+    if (item.stop_if_true === true) rule.stop_if_true = true;
     if (['cell_is', 'text', 'formula', 'duplicate', 'unique',
       'top10', 'average'].includes(kind)) {
       for (const key of ['fill', 'font']) {
@@ -1021,6 +1068,17 @@ class Evaluator {
       const now = new Date();
       return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
     }
+    if (name === 'NOW' && args.length === 0) return new Date();
+    if (name === 'TIME' && args.length === 3) {
+      const hour = Math.trunc(num(0));
+      const minute = Math.trunc(num(1));
+      const second = Math.trunc(num(2));
+      if (hour < 0 || hour > 23 || minute < 0 || minute > 59
+        || second < 0 || second > 59) {
+        throw new CellError('#VALUE!');
+      }
+      return (hour * 3600 + minute * 60 + second) / 86400;
+    }
     if (['ISBLANK', 'ISNUMBER', 'ISTEXT'].includes(name)
       && args.length === 1) {
       const value = scalar(0);
@@ -1405,22 +1463,59 @@ function timeMinutes(text) {
   return +match[1] * 60 + +match[2] + (+(match[3] || 0)) / 60;
 }
 
-export function listOptions(sheet, rule) {
+/** [workbook, index of sheet in it] for rule evaluation
+ * (mirrors backend _workbook_context). */
+function workbookContext(sheet, workbook) {
+  const sheets = workbook && Array.isArray(workbook.sheets)
+    ? workbook.sheets : null;
+  if (!sheets || !sheets.length) {
+    return [{ sangam_sheet: 1, active: 0, sheets: [sheet] }, 0];
+  }
+  const byIdentity = sheets.indexOf(sheet);
+  if (byIdentity >= 0) return [workbook, byIdentity];
+  const name = String(sheet.name || '').toLowerCase();
+  const byName = sheets.findIndex(
+    (s) => String(s.name || '').toLowerCase() === name);
+  if (byName >= 0) return [workbook, byName];
+  return [{ sangam_sheet: 1, active: 0,
+    sheets: [sheet, ...sheets] }, 0];
+}
+
+export function listOptions(sheet, rule, workbook = null) {
   if (rule.source !== 'range' || !rule.values?.length) {
     return [...(rule.values || [])];
   }
-  const tail = rule.values[0].split('!').pop().replace(/\$/g, '');
-  const range = cleanRange(tail);
+  // Choices read live from the named cells, on the sheet the
+  // source names (P28-OFFICE — the prefix used to be stripped
+  // and the wrong sheet read). An unfound source sheet yields
+  // no choices, so the rule never blocks on a guess. Formula
+  // cells contribute their result.
+  const [sheetName, range] = parseListSource(rule.values[0]);
   if (!range) return [];
-  const { r1, c1, r2, c2 } = rangeBounds(range);
-  const options = [];
-  for (let r = r1; r <= r2 && options.length < 100; r += 1) {
-    for (let c = c1; c <= c2 && options.length < 100; c += 1) {
-      const raw = sheet.cells[makeRef(r, c)]?.v || '';
-      if (raw && !raw.startsWith('=')) options.push(raw);
-    }
+  const [wb, sheetIdx] = workbookContext(sheet, workbook);
+  let sourceIdx = sheetIdx;
+  if (sheetName && sheetName.toLowerCase()
+      !== String(sheet.name || '').toLowerCase()) {
+    sourceIdx = wb.sheets.findIndex(
+      (s) => String(s.name || '').toLowerCase()
+        === sheetName.toLowerCase());
+    if (sourceIdx < 0) return [];
   }
-  return options;
+  const source = wb.sheets[sourceIdx];
+  const { r1, c1, r2, c2 } = rangeBounds(range);
+  const ev = new Evaluator(wb);
+  const found = [];
+  for (const ref of Object.keys(source.cells || {})) {
+    let row; let col;
+    try { ({ row, col } = parseRef(ref)); } catch { continue; }
+    if (row < r1 || row > r2 || col < c1 || col > c2) continue;
+    let text = '';
+    try { text = valueToText(ev.cellValue(sourceIdx, ref)); }
+    catch { continue; }
+    if (text) found.push([row, col, text]);
+  }
+  found.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return found.slice(0, 100).map(([, , text]) => text);
 }
 
 function shiftRuleFormula(formula, rule, row, col) {
@@ -1431,10 +1526,51 @@ function shiftRuleFormula(formula, rule, row, col) {
   }));
 }
 
-/** None when the typed value satisfies the cell's rule, else a
- * plain-language message. Blank always passes; formulas are not
- * blocked while typing (mirrors backend validation_check). */
-export function validationCheck(sheet, ref, raw) {
+/** One checking-rule bound as a comparable value, or null when
+ * unreadable (P28-OFFICE): a literal reads as itself, anything
+ * else is an expression evaluated live. */
+function validationBound(kind, text, rule, row, col, wb, sheetIdx) {
+  if (['whole', 'decimal', 'text_length'].includes(kind)) {
+    const number = aggNumber(text);
+    if (number !== null) return number;
+  } else if (kind === 'date') {
+    const when = dateOf(text);
+    if (when !== null) return when;
+  } else if (kind === 'time') {
+    const minutes = timeMinutes(text);
+    if (minutes !== null) return minutes;
+  }
+  let result;
+  try {
+    const shifted = shiftRuleFormula(text, rule, row, col);
+    result = new Evaluator(wb).nodeAt(
+      new Parser(tokenize(shifted.slice(1))).parse(),
+      sheetIdx, row, col);
+  } catch { return null; }
+  if (['whole', 'decimal', 'text_length'].includes(kind)) {
+    return aggNumber(result);
+  }
+  if (kind === 'date') {
+    if (result instanceof Date) return result.getTime();
+    if (typeof result === 'string') return dateOf(result);
+    const number = aggNumber(result);
+    return number !== null && number > 20000
+      ? Date.UTC(1899, 11, 30) + Math.trunc(number) * 86400000
+      : null;
+  }
+  if (result instanceof Date) {
+    if (!result.getUTCHours() && !result.getUTCMinutes()
+      && !result.getUTCSeconds()) return 0; // a plain date
+    return result.getHours() * 60 + result.getMinutes()
+      + result.getSeconds() / 60;
+  }
+  if (typeof result === 'string') return timeMinutes(result);
+  const number = aggNumber(result);
+  return number !== null && number >= 0 && number < 1
+    ? number * 24 * 60 : null;
+}
+
+function validationProblem(sheet, ref, raw, workbook) {
   const text = String(raw || '').trim();
   if (text.startsWith('=')) return null;
   const { row, col } = parseRef(ref);
@@ -1448,53 +1584,48 @@ export function validationCheck(sheet, ref, raw) {
   }
   const values = rule.values || [];
   const operator = rule.operator || 'equal';
+  const [wb, sheetIdx] = workbookContext(sheet, workbook);
   let ok = null;
   if (rule.kind === 'list') {
-    const options = listOptions(sheet, rule);
+    const options = listOptions(sheet, rule, workbook);
     ok = options.length
       ? options.some((o) => o.toLowerCase() === text.toLowerCase())
       : null;
-  } else if (rule.kind === 'whole' || rule.kind === 'decimal') {
-    const number = aggNumber(text);
-    if (number === null
-      || (rule.kind === 'whole' && !Number.isInteger(number))) {
-      ok = false;
-    } else if (!values.length) ok = true;
-    else {
-      const bounds = values.slice(0, 2).map(aggNumber);
-      ok = bounds[0] === null ? null
-        : compareRule(operator, number, bounds[0], bounds[1]);
-    }
-  } else if (rule.kind === 'date') {
-    const when = dateOf(text);
-    if (!values.length) ok = when !== null;
-    else {
-      const bounds = values.slice(0, 2).map(dateOf);
-      ok = when !== null && bounds[0] !== null
-        ? compareRule(operator, when, bounds[0], bounds[1]) : false;
-    }
-  } else if (rule.kind === 'time') {
-    const when = timeMinutes(text);
-    if (!values.length) ok = when !== null;
-    else {
-      const bounds = values.slice(0, 2).map(timeMinutes);
-      ok = when !== null && bounds[0] !== null
-        ? compareRule(operator, when, bounds[0], bounds[1]) : false;
-    }
-  } else if (rule.kind === 'text_length') {
-    const bounds = values.slice(0, 2).map(aggNumber);
-    ok = bounds[0] === null || bounds[0] === undefined ? null
-      : compareRule(operator, text.length, bounds[0], bounds[1]);
   } else if (rule.kind === 'custom' && values.length) {
     const probe = JSON.parse(JSON.stringify(sheet));
     probe.cells[makeRef(row, col)] = { v: text };
-    const wb = { sangam_sheet: 1, active: 0, sheets: [probe] };
+    const sheets = [...wb.sheets];
+    sheets[sheetIdx] = probe;
     try {
-      const ev = new Evaluator(normalizeWorkbook(wb));
+      const ev = new Evaluator({ ...wb, sheets });
       const shifted = shiftRuleFormula(values[0], rule, row, col);
       ok = toBool(ev.nodeAt(new Parser(tokenize(shifted.slice(1)))
-        .parse(), 0, row, col));
+        .parse(), sheetIdx, row, col));
     } catch { ok = null; }
+  } else {
+    const { kind } = rule;
+    let left;
+    if (kind === 'whole' || kind === 'decimal') {
+      left = aggNumber(text);
+      if (left !== null && kind === 'whole'
+        && !Number.isInteger(left)) left = null;
+    } else if (kind === 'date') left = dateOf(text);
+    else if (kind === 'time') left = timeMinutes(text);
+    else left = text.length;
+    if (left === null) {
+      ok = false;
+    } else if (!values.length) {
+      ok = true;
+    } else {
+      const wanted = ['between', 'not_between'].includes(operator)
+        ? 2 : 1;
+      const bounds = values.slice(0, wanted).map((value) =>
+        validationBound(kind, value, rule, row, col, wb, sheetIdx));
+      ok = bounds.length < wanted
+        || bounds.some((bound) => bound === null)
+        ? null
+        : compareRule(operator, left, bounds[0], bounds[1]);
+    }
   }
   if (ok !== false) return null;
   let message = `${makeRef(row, col)} must be `
@@ -1505,7 +1636,31 @@ export function validationCheck(sheet, ref, raw) {
   return message;
 }
 
-function conditionalMatch(sheet, values, rule, row, col, ev) {
+/** None when the typed value satisfies the cell's rule, else a
+ * plain-language message and the value is not saved. A
+ * warn-but-allow rule never blocks (see validationWarning);
+ * workbook lets choices and bounds read other sheets. Mirrors
+ * backend validation_check. */
+export function validationCheck(sheet, ref, raw, workbook = null) {
+  const { row, col } = parseRef(ref);
+  const rule = validationAt(sheet, row, col);
+  if (rule && ['warning', 'information'].includes(
+    rule.error_style)) return null;
+  return validationProblem(sheet, ref, raw, workbook);
+}
+
+/** The warning for a value breaking a warn-but-allow rule: the
+ * value is saved and this message shown (P28-OFFICE). */
+export function validationWarning(sheet, ref, raw, workbook = null) {
+  const { row, col } = parseRef(ref);
+  const rule = validationAt(sheet, row, col);
+  if (!rule || !['warning', 'information'].includes(
+    rule.error_style)) return null;
+  return validationProblem(sheet, ref, raw, workbook);
+}
+
+function conditionalMatch(sheet, values, rule, row, col, ev,
+  sheetIdx = 0) {
   const ref = makeRef(row, col);
   const value = values[ref];
   if (rule.kind === 'duplicate' || rule.kind === 'unique') {
@@ -1540,7 +1695,7 @@ function conditionalMatch(sheet, values, rule, row, col, ev) {
     try {
       const shifted = shiftRuleFormula(rule.values[0], rule, row, col);
       return toBool(ev.nodeAt(new Parser(tokenize(shifted.slice(1)))
-        .parse(), 0, row, col));
+        .parse(), sheetIdx, row, col));
     } catch { return false; }
   }
   if (value === null || value === undefined || value === '') {
@@ -1558,7 +1713,7 @@ function conditionalMatch(sheet, values, rule, row, col, ev) {
       try {
         const shifted = shiftRuleFormula(text, rule, row, col);
         bounds.push(ev.nodeAt(new Parser(tokenize(shifted.slice(1)))
-          .parse(), 0, row, col));
+          .parse(), sheetIdx, row, col));
       } catch { return false; }
     }
   }
@@ -1644,7 +1799,7 @@ function percentile(sorted, percent) {
   return sorted[low] + (sorted[high] - sorted[low]) * (rank - low);
 }
 
-function cfvoValue(bound, numbers, rule, ev) {
+function cfvoValue(bound, numbers, rule, ev, sheetIdx = 0) {
   if (!numbers.length) return null;
   const min = Math.min(...numbers);
   const max = Math.max(...numbers);
@@ -1667,7 +1822,7 @@ function cfvoValue(bound, numbers, rule, ev) {
         const shifted = shiftRuleFormula(bound.value || '', rule,
           r1, c1);
         return aggNumber(ev.nodeAt(new Parser(tokenize(
-          shifted.slice(1))).parse(), 0, r1, c1));
+          shifted.slice(1))).parse(), sheetIdx, r1, c1));
       } catch { return null; }
     }
   }
@@ -1687,7 +1842,7 @@ function blend(a, b, fraction) {
 
 /** ref -> style for the P25 kinds, evaluated over the whole range
  * (mirrors backend _graded_styles). */
-function gradedStyles(rule, values, ev) {
+function gradedStyles(rule, values, ev, sheetIdx = 0) {
   const { r1, c1, r2, c2 } = rangeBounds(rule.range);
   const pairs = [];
   for (let row = r1; row <= r2; row += 1) {
@@ -1708,7 +1863,7 @@ function gradedStyles(rule, values, ev) {
       .map((k) => [k, rule[k]]));
   if (rule.kind === 'colour_scale') {
     const stops = rule.stops.map((stop) => [
-      cfvoValue(stop, numbers, rule, ev), stop.colour]);
+      cfvoValue(stop, numbers, rule, ev, sheetIdx), stop.colour]);
     if (stops.some(([at]) => at === null)) return {};
     for (const [ref, number] of pairs) {
       let colour = stops[stops.length - 1][1];
@@ -1727,8 +1882,8 @@ function gradedStyles(rule, values, ev) {
       out[ref] = { fill: colour };
     }
   } else if (rule.kind === 'data_bar') {
-    const low = cfvoValue(rule.min, numbers, rule, ev);
-    const high = cfvoValue(rule.max, numbers, rule, ev);
+    const low = cfvoValue(rule.min, numbers, rule, ev, sheetIdx);
+    const high = cfvoValue(rule.max, numbers, rule, ev, sheetIdx);
     if (low === null || high === null || high === low) return {};
     for (const [ref, number] of pairs) {
       let fraction;
@@ -1750,7 +1905,7 @@ function gradedStyles(rule, values, ev) {
     }
   } else if (rule.kind === 'icon_set') {
     const thresholds = rule.thresholds.map(
-      (t) => cfvoValue(t, numbers, rule, ev));
+      (t) => cfvoValue(t, numbers, rule, ev, sheetIdx));
     if (thresholds.some((at) => at === null)) return {};
     const count = thresholds.length;
     for (const [ref, number] of pairs) {
@@ -1801,13 +1956,15 @@ function gradedStyles(rule, values, ev) {
 /** ref -> {fill, font, bold, italic, bar, icon} for cells a
  * conditional rule
  * lights up; first matching rule wins per property. */
-export function conditionalStyles(sheet, values) {
+export function conditionalStyles(sheet, values, workbook = null) {
   const rules = sheet.conditional || [];
   if (!rules.length) return {};
-  const wb = { sangam_sheet: 1, active: 0, sheets: [sheet] };
-  const ev = new Evaluator(normalizeWorkbook(wb));
+  const [wb, sheetIdx] = workbookContext(sheet, workbook);
+  const ev = new Evaluator(wb);
   const styles = {};
+  const stopped = new Set();
   const merge = (ref, style) => {
+    if (stopped.has(ref)) return;
     const target = styles[ref] ||= {};
     for (const [key, value] of Object.entries(style)) {
       if (target[key] === undefined) target[key] = value;
@@ -1816,30 +1973,42 @@ export function conditionalStyles(sheet, values) {
   for (const rule of rules) {
     const { r1, c1, r2, c2 } = rangeBounds(rule.range);
     if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) continue;
+    const matched = [];
     if (['colour_scale', 'data_bar', 'icon_set', 'top10',
       'average'].includes(rule.kind)) {
       for (const [ref, style] of Object.entries(
-        gradedStyles(rule, values, ev))) merge(ref, style);
-      continue;
-    }
-    for (let row = r1; row <= r2; row += 1) {
-      for (let col = c1; col <= c2; col += 1) {
-        if (!conditionalMatch(sheet, values, rule, row, col, ev)) {
-          continue;
-        }
-        merge(makeRef(row, col), Object.fromEntries(
-          ['fill', 'font', 'bold', 'italic']
-            .filter((k) => rule[k] !== undefined)
-            .map((k) => [k, rule[k]])));
+        gradedStyles(rule, values, ev, sheetIdx))) {
+        if (!stopped.has(ref)) matched.push(ref);
+        merge(ref, style);
       }
+    } else {
+      for (let row = r1; row <= r2; row += 1) {
+        for (let col = c1; col <= c2; col += 1) {
+          const ref = makeRef(row, col);
+          if (stopped.has(ref)) continue;
+          if (!conditionalMatch(sheet, values, rule, row, col, ev,
+            sheetIdx)) {
+            continue;
+          }
+          matched.push(ref);
+          merge(ref, Object.fromEntries(
+            ['fill', 'font', 'bold', 'italic']
+              .filter((k) => rule[k] !== undefined)
+              .map((k) => [k, rule[k]])));
+        }
+      }
+    }
+    // Stop-if-true (P28-OFFICE): no lower rule applies there.
+    if (rule.stop_if_true) {
+      for (const ref of matched) stopped.add(ref);
     }
   }
   return Object.fromEntries(Object.entries(styles)
     .filter(([, style]) => Object.keys(style).length));
 }
 
-export function conditionalStyle(sheet, values, ref) {
-  return conditionalStyles(sheet, values)[ref] || {};
+export function conditionalStyle(sheet, values, ref, workbook = null) {
+  return conditionalStyles(sheet, values, workbook)[ref] || {};
 }
 
 // P26/P27-OFFICE authoring: every highlight kind can be authored
@@ -1854,13 +2023,14 @@ export const ICON_SETS = ['3TrafficLights1', '3TrafficLights2',
   '3Arrows', '3ArrowsGray', '3Flags', '3Signs', '3Symbols',
   '3Symbols2', '4TrafficLights', '4Arrows', '4ArrowsGray',
   '4Rating', '4RedToBlack', '5Arrows', '5ArrowsGray',
-  '5Quarters', '5Rating'];
+  '5Quarters', '5Rating', '3Stars', '3Triangles', '5Boxes'];
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
   'COUNTA', 'AND', 'OR', 'CONCAT', 'NOT', 'ROUND', 'ABS', 'SQRT',
   'POWER', 'MOD', 'INT', 'LEN', 'UPPER', 'LOWER', 'TRIM', 'LEFT',
   'RIGHT', 'MID', 'DATE', 'YEAR', 'MONTH', 'DAY', 'TODAY',
-  'ISBLANK', 'ISNUMBER', 'ISTEXT', 'SEARCH', 'FIND']);
+  'NOW', 'TIME', 'ISBLANK', 'ISNUMBER', 'ISTEXT', 'SEARCH',
+  'FIND']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
@@ -1936,6 +2106,7 @@ export function buildConditionalRule(spec) {
       + 'live.' };
   }
   const rule = { range, kind, values: [] };
+  if (spec.stopIfTrue === true) rule.stop_if_true = true;
   if (kind === 'cell_is') {
     if (!RULE_OPERATORS.includes(spec.operator)) {
       return { error: 'Choose how the value is compared.' };
@@ -1943,16 +2114,26 @@ export function buildConditionalRule(spec) {
     const value = String(spec.value || '').trim();
     if (!value) return { error: 'Type the value to compare with.' };
     rule.operator = spec.operator;
-    rule.values = [authoredValue(value)];
-    if (['between', 'not_between'].includes(spec.operator)) {
-      const value2 = String(spec.value2 || '').trim();
-      if (!value2) return { error: 'Type the second value too.' };
-      const low = aggNumber(value);
-      const high = aggNumber(value2);
+    // A value typed with '=' is an expression bound (=$B$1,
+    // P28-OFFICE), stored without the '='.
+    const texts = ['between', 'not_between'].includes(spec.operator)
+      ? [value, String(spec.value2 || '').trim()] : [value];
+    for (const text of texts) {
+      if (!text) return { error: 'Type the second value too.' };
+      if (text.startsWith('=')) {
+        const [stored, error] = authoredFormula(text);
+        if (error) return { error };
+        rule.values.push(stored);
+      } else {
+        rule.values.push(authoredValue(text));
+      }
+    }
+    if (texts.length > 1) {
+      const low = aggNumber(texts[0]);
+      const high = aggNumber(texts[1]);
       if (low !== null && high !== null && low > high) {
         return { error: 'The first value must be the smaller one.' };
       }
-      rule.values.push(authoredValue(value2));
     }
   } else if (kind === 'text') {
     if (!TEXT_OPERATORS.includes(spec.operator)) {
@@ -1969,23 +2150,36 @@ export function buildConditionalRule(spec) {
   } else if (kind === 'icon_set') {
     const name = String(spec.iconSet || '');
     if (!ICON_SETS.includes(name)) {
-      return { error: 'Choose an icon set from the list — '
-        + 'newer Excel icon sets from a file keep working, but '
-        + 'cannot be made here yet.' };
+      return { error: 'Choose an icon set from the list.' };
     }
-    if (!['percent', 'num', 'percentile']
+    if (!['percent', 'num', 'percentile', 'formula']
       .includes(spec.thresholdType)) {
       return { error: 'Choose how the icon thresholds are '
-        + 'measured: percent, number or percentile.' };
+        + 'measured: percent, number, percentile or formula.' };
     }
+    const separator = spec.thresholdType === 'formula' ? ';' : ',';
     const parts = Array.isArray(spec.thresholds)
       ? spec.thresholds.map((part) => String(part).trim())
-      : String(spec.thresholds || '').split(',')
+      : String(spec.thresholds || '').split(separator)
         .map((part) => part.trim()).filter(Boolean);
     const count = Number(name[0]);
     if (parts.length !== count) {
       return { error: `That icon set needs ${count} thresholds, `
-        + 'smallest first, separated by commas.' };
+        + 'smallest first, separated by '
+        + (separator === ';' ? 'semicolons.' : 'commas.') };
+    }
+    if (spec.thresholdType === 'formula') {
+      const thresholds = [];
+      for (const part of parts) {
+        const [stored, error] = authoredFormula(part);
+        if (error) return { error };
+        thresholds.push({ type: 'formula', value: stored });
+      }
+      rule.icon_set = name;
+      rule.thresholds = thresholds;
+      if (spec.reverse === true) rule.reverse = true;
+      if (spec.showValue === false) rule.show_value = false;
+      return { rule: cleanConditional([rule])[0] };
     }
     const numbers = parts.map(aggNumber);
     if (numbers.some((number) => number === null)) {
@@ -2078,21 +2272,26 @@ export function conditionalRuleSpec(rule) {
   }
   const spec = { range: rule.range, kind: rule.kind,
     fill: rule.fill || '', font: rule.font || '',
-    bold: rule.bold === true, italic: rule.italic === true };
+    bold: rule.bold === true, italic: rule.italic === true,
+    stopIfTrue: rule.stop_if_true === true };
   const unquote = (v) => (String(v).length >= 2
     && String(v).startsWith('"') && String(v).endsWith('"')
     ? String(v).slice(1, -1).replace(/""/g, '"') : String(v));
   if (rule.kind === 'cell_is') {
-    // A bound that is an expression (a cell reference) would be
-    // flattened to text by the form; keep it uneditable.
-    const plain = (v) => aggNumber(unquote(v)) !== null
-      || dateOf(unquote(v)) !== null || String(v).startsWith('"');
-    if (!rule.values?.length || !rule.values.every(plain)) {
-      return null;
-    }
+    // Literal bounds show as themselves; expression bounds
+    // (P28-OFFICE) show with '=' when Sangam knows every
+    // function in them, else the rule stays uneditable.
+    const shown = (v) => {
+      if (aggNumber(unquote(v)) !== null
+        || dateOf(unquote(v)) !== null
+        || String(v).startsWith('"')) return unquote(v);
+      return authoredFormula(`=${v}`)[1] ? null : `=${v}`;
+    };
+    if (!rule.values?.length) return null;
+    const values = rule.values.map(shown);
+    if (values.includes(null)) return null;
     spec.operator = rule.operator || 'equal';
-    spec.value = unquote(rule.values[0]);
-    spec.value2 = rule.values[1] ? unquote(rule.values[1]) : '';
+    [spec.value, spec.value2 = ''] = values;
   } else if (rule.kind === 'text') {
     spec.operator = rule.operator || 'contains';
     spec.value = rule.values?.[0] || '';
@@ -2100,19 +2299,26 @@ export function conditionalRuleSpec(rule) {
     if (!rule.values?.length) return null;
     spec.value = `=${rule.values[0]}`;
   } else if (rule.kind === 'icon_set') {
-    // Only plain same-type numeric thresholds fit the form;
-    // formula/min/max bounds or a newer set stay uneditable.
+    // Plain same-type thresholds fit the form — numbers, or
+    // formulas Sangam knows (P28-OFFICE, shown with '=' and
+    // separated by semicolons). Mixed types, min/max bounds or
+    // strict greater-than bounds stay uneditable.
     const thresholds = rule.thresholds || [];
     const type = thresholds[0]?.type;
     const simple = ICON_SETS.includes(rule.icon_set)
-      && ['percent', 'num', 'percentile'].includes(type)
+      && ['percent', 'num', 'percentile', 'formula'].includes(type)
       && thresholds.length === Number(rule.icon_set[0])
-      && thresholds.every((t) => t.type === type
-        && t.gte !== false && aggNumber(t.value) !== null);
+      && thresholds.every((th) => th.type === type
+        && th.gte !== false
+        && (type === 'formula'
+          ? !authoredFormula(`=${th.value}`)[1]
+          : aggNumber(th.value) !== null));
     if (!simple) return null;
     spec.iconSet = rule.icon_set;
     spec.thresholdType = type;
-    spec.thresholds = thresholds.map((t) => t.value).join(', ');
+    spec.thresholds = type === 'formula'
+      ? thresholds.map((th) => `=${th.value}`).join('; ')
+      : thresholds.map((th) => th.value).join(', ');
     spec.reverse = rule.reverse === true;
     spec.showValue = rule.show_value !== false;
   } else if (rule.kind === 'top10') {
@@ -2234,16 +2440,24 @@ export function buildValidationRule(spec) {
   if (kind === 'list') {
     const source = String(spec.sourceRange || '').trim();
     if (source) {
-      if (source.includes('!')) {
-        return { error: 'The choices must be cells on this '
-          + 'sheet, like D1:D5.' };
-      }
-      const cleaned = cleanRange(source.replace(/\$/g, ''));
+      // Choices may live on another sheet (P28-OFFICE):
+      // Lists!A1:A5 or 'My Lists'!A1:A5.
+      const [sheetName, cleaned] = parseListSource(source);
       if (!cleaned) {
         return { error: 'Type the cells the choices come from, '
-          + 'like D1:D5.' };
+          + 'like D1:D5 on this sheet or Lists!A1:A5 on '
+          + 'another sheet.' };
       }
-      rule.values = [cleaned];
+      if (sheetName && Array.isArray(spec.sheetNames)
+        && spec.sheetNames.length
+        && !spec.sheetNames.some((name) => String(name)
+          .toLowerCase() === sheetName.toLowerCase())) {
+        return { error: `There is no sheet called ${sheetName} `
+          + '— check the name and try again.' };
+      }
+      rule.values = [sheetName && sheetName.toLowerCase()
+        !== String(spec.sheetName || '').toLowerCase()
+        ? canonicalListSource(source) : cleaned];
       rule.source = 'range';
     } else {
       const lines = Array.isArray(spec.choices)
@@ -2289,7 +2503,12 @@ export function buildValidationRule(spec) {
       const storedValues = [];
       const numbers = [];
       for (const text of texts) {
-        if (['whole', 'decimal', 'text_length'].includes(kind)) {
+        if (text.startsWith('=')) {
+          const [stored, error] = authoredFormula(text);
+          if (error) return { error };
+          storedValues.push(stored);
+        } else if (['whole', 'decimal', 'text_length']
+          .includes(kind)) {
           const number = aggNumber(text);
           if (number === null) {
             return { error: 'Type a number for the bound.' };
@@ -2322,6 +2541,7 @@ export function buildValidationRule(spec) {
       if (storedValues.length === 2
         && ((numbers.length === 2 && numbers[0] > numbers[1])
           || (['date', 'time'].includes(kind)
+            && texts.every((text) => !text.startsWith('='))
             && storedValues[0] > storedValues[1]))) {
         return { error: 'The first value must be the smaller one.' };
       }
@@ -2331,6 +2551,13 @@ export function buildValidationRule(spec) {
   }
   if (typeof spec.allowBlank === 'boolean') {
     rule.allow_blank = spec.allowBlank;
+  }
+  if (['warning', 'information'].includes(spec.errorStyle)) {
+    rule.error_style = spec.errorStyle;
+  } else if (spec.errorStyle
+    && spec.errorStyle !== 'stop') {
+    return { error: 'Choose what happens when a value breaks '
+      + 'the rule.' };
   }
   for (const [specKey, ruleKey, cap] of [
     ['promptTitle', 'prompt_title', 100], ['prompt', 'prompt', 500],
@@ -2344,14 +2571,16 @@ export function buildValidationRule(spec) {
 }
 
 /** The simple editor's fields for a stored checking rule, or
- * null when editing would lose detail (choices on another sheet,
- * a bound that is an expression). */
+ * null when editing would lose detail (a bound whose functions
+ * Sangam does not know). Cross-sheet choices and expression
+ * bounds edit in the form since P28-OFFICE. */
 export function validationRuleSpec(rule) {
   if (!rule || !VALIDATION_KINDS.includes(rule.kind)) return null;
   const spec = { range: rule.range, kind: rule.kind,
     operator: rule.operator || 'equal', value: '', value2: '',
     choices: '', sourceRange: '',
     allowBlank: rule.allow_blank !== false,
+    errorStyle: rule.error_style || 'stop',
     promptTitle: rule.prompt_title || '',
     prompt: rule.prompt || '',
     errorTitle: rule.error_title || '',
@@ -2360,8 +2589,10 @@ export function validationRuleSpec(rule) {
   if (rule.kind === 'list') {
     if (rule.source === 'range') {
       const source = String(values[0] || '');
-      if (!source || source.includes('!')) return null;
-      spec.sourceRange = source.replace(/\$/g, '');
+      const [sheetName, cleaned] = parseListSource(source);
+      if (!cleaned) return null;
+      spec.sourceRange = sheetName
+        ? canonicalListSource(source) : cleaned;
     } else {
       spec.choices = values.join('\n');
     }
@@ -2369,15 +2600,21 @@ export function validationRuleSpec(rule) {
     if (!values.length) return null;
     spec.value = `=${values[0]}`;
   } else if (values.length) {
-    const plain = (text) => {
-      if (['whole', 'decimal', 'text_length'].includes(rule.kind)) {
-        return aggNumber(text) !== null;
-      }
-      if (rule.kind === 'date') return authoredDate(text) !== null;
-      return authoredTime(text) !== null;
+    // Literal bounds show as themselves; expression bounds
+    // (P28-OFFICE) show with '=' when Sangam knows them.
+    const shown = (text) => {
+      const plain = ['whole', 'decimal', 'text_length']
+        .includes(rule.kind)
+        ? aggNumber(text) !== null
+        : rule.kind === 'date'
+          ? authoredDate(text) !== null
+          : authoredTime(text) !== null;
+      if (plain) return text;
+      return authoredFormula(`=${text}`)[1] ? null : `=${text}`;
     };
-    if (!values.every(plain)) return null;
-    [spec.value, spec.value2 = ''] = values;
+    const shownValues = values.map(shown);
+    if (shownValues.includes(null)) return null;
+    [spec.value, spec.value2 = ''] = shownValues;
   }
   return spec;
 }

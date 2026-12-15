@@ -1883,7 +1883,7 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
     replaced = 0
     hidden = 0
 
-    cond_styles = conditional_styles(sheet, values)
+    cond_styles = conditional_styles(sheet, values, wb)
     hidden_rows = set(sheet.get("hidden_rows") or [])
     hidden_cols = set(sheet.get("hidden_cols") or [])
     for area_idx, (r_start, c_start, r_end, c_end) in enumerate(areas):
