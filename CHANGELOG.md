@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Phase 25 P25-OFFICE — graded highlight rules survive import (2026-12-15)
+
+- Colour scales, data bars, icon sets, top-10 and
+  above/below-average conditional rules now survive Excel and
+  ODS import, draw live in the grid (bars behind values, plain
+  icon shapes, hidden values hidden), print and PDF, and export
+  back to both formats — verified through real LibreOffice
+  conversions in both directions. Anything a format or
+  LibreOffice itself cannot show is named in the export note,
+  never dropped silently.
+- The status line names a sheet's highlight and checking rules
+  in plain words, and new Remove highlight rules / Remove
+  checking rules buttons clear imported rules (Undo restores).
+  Counts 729/4/0, local only.
+
 ### Phase 24 complete (2026-12-15)
 
 - Seven batches: sheet layout/rules survive import/export,

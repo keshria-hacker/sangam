@@ -11,12 +11,18 @@ workbook: {"sangam_sheet": 1, "active": 0, "sheets": [{"name", "cells":
 date|time|text_length|custom, "operator", "values": [...],
 "allow_blank", "prompt"/"error" (+titles), "source": "range" for a
 list that reads its choices from cells}], "conditional": [{"range",
-"kind": cell_is|text|formula|duplicate|unique, "operator",
-"values": [...], "fill"/"font": "#rrggbb", "bold", "italic"}]
+"kind": cell_is|text|formula|duplicate|unique|colour_scale|
+data_bar|icon_set|top10|average, "operator", "values": [...],
+"fill"/"font": "#rrggbb", "bold", "italic", plus per kind:
+colour_scale "stops" [{type, value?, colour}], data_bar "colour"
+(+ "negative_colour", "min"/"max" bounds), icon_set "icon_set"
+name + "thresholds", top10 "rank" (+ "percent"/"bottom"),
+average "above" (+ "equal"/"std_dev")}]
 (P24-OFFICE: merged cells, hidden rows/columns, data validation
 and conditional formatting survive XLSX/ODS import and export;
-the four layout/rule keys are absent when empty, so older
-workbooks stay byte-identical),
+P25-OFFICE: colour scales, data bars, icon sets, top-10 and
+above/below-average rules too; the four layout/rule keys are
+absent when empty, so older workbooks stay byte-identical),
 "rows", "cols", "freeze_rows", "freeze_cols",
 "filter": [{"col", "text"}, ...] | None (every condition must match;
 the P12 single {"col", "text"} dict still reads), "print_areas":
@@ -100,7 +106,13 @@ RULE_OPERATORS = ("equal", "not_equal", "greater_than",
 VALIDATION_KINDS = ("list", "whole", "decimal", "date", "time",
                     "text_length", "custom")
 CONDITIONAL_KINDS = ("cell_is", "text", "formula", "duplicate",
-                     "unique")
+                     "unique", "colour_scale", "data_bar",
+                     "icon_set", "top10", "average")
+# P25-OFFICE: a rule bound ("cfvo" in Excel's spelling) — the
+# lowest/highest value, a number, a percent of the span, a
+# percentile, or a formula.
+CFVO_TYPES = ("min", "max", "num", "percent", "percentile",
+              "formula")
 TEXT_OPERATORS = ("contains", "not_contains", "begins_with",
                   "ends_with")
 # P11-STRESS: rectangle exports (CSV/HTML/PDF/Word/text) write every
@@ -400,10 +412,32 @@ def _clean_colour(raw: object) -> str | None:
     return text if re.fullmatch(r"#[0-9a-f]{6}", text) else None
 
 
-def _clean_conditional(raw: object) -> list[dict]:
-    """Conditional-formatting rules (P24-OFFICE): the kinds Sangam
-    can evaluate live and write back. Colour scales, data bars and
-    icon sets are not carried (named in the batch record)."""
+def _clean_cfvo(raw: object, colour: bool = False) -> dict | None:
+    """One rule bound (P25-OFFICE): {type, value?, colour?}."""
+    if not isinstance(raw, dict) or raw.get("type") not in CFVO_TYPES:
+        return None
+    bound: dict = {"type": raw["type"]}
+    if raw["type"] in ("num", "percent", "percentile", "formula"):
+        value = str(raw.get("value") or "").strip()
+        if not value or len(value) > MAX_RULE_VALUE_CHARS:
+            return None
+        if raw["type"] != "formula" and _agg_number(value) is None:
+            return None
+        bound["value"] = value
+    if colour:
+        cleaned = _clean_colour(raw.get("colour"))
+        if cleaned is None:
+            return None
+        bound["colour"] = cleaned
+    if raw.get("gte") is False:
+        bound["gte"] = False
+    return bound
+
+
+def _clean_conditional(raw: object) -> list[dict]:  # noqa: PLR0912,PLR0915 — one branch per rule kind
+    """Conditional-formatting rules (P24/P25-OFFICE): every kind
+    Sangam can evaluate live and write back. Malformed rules drop
+    rather than sinking the workbook — the data matters more."""
     if not isinstance(raw, list):
         return []
     rules = []
@@ -413,26 +447,97 @@ def _clean_conditional(raw: object) -> list[dict]:
             continue
         rng = _clean_range(item.get("range"))
         values = _clean_rule_values(item.get("values"))
-        if rng is None or (item["kind"] not in ("duplicate", "unique")
+        kind = item["kind"]
+        if rng is None or (kind in ("cell_is", "text", "formula")
                            and not values):
             continue
-        rule: dict = {"range": rng, "kind": item["kind"],
-                      "values": values}
-        operators = TEXT_OPERATORS if item["kind"] == "text" \
-            else RULE_OPERATORS
-        if item.get("operator") in operators:
-            rule["operator"] = item["operator"]
-        for key in ("fill", "font"):
-            colour = _clean_colour(item.get(key))
-            if colour:
-                rule[key] = colour
-        if item.get("bold") is True:
-            rule["bold"] = True
-        if item.get("italic") is True:
-            rule["italic"] = True
+        rule: dict = {"range": rng, "kind": kind, "values": values}
+        if kind == "colour_scale":
+            stops_in = item.get("stops")
+            stops = [_clean_cfvo(stop, colour=True)
+                     for stop in stops_in] \
+                if isinstance(stops_in, list) else []
+            if not 2 <= len(stops) <= 3 or None in stops:
+                continue
+            rule["stops"] = stops
+        elif kind == "data_bar":
+            colour = _clean_colour(item.get("colour"))
+            if colour is None:
+                continue
+            rule["colour"] = colour
+            negative = _clean_colour(item.get("negative_colour"))
+            if negative:
+                rule["negative_colour"] = negative
+            rule["min"] = _clean_cfvo(item.get("min")) \
+                or {"type": "min"}
+            rule["max"] = _clean_cfvo(item.get("max")) \
+                or {"type": "max"}
+            if item.get("show_value") is False:
+                rule["show_value"] = False
+            for key in ("min_length", "max_length"):
+                length = item.get(key)
+                if isinstance(length, int) \
+                        and not isinstance(length, bool) \
+                        and 0 <= length <= 100:
+                    rule[key] = length
+            if item.get("axis_position") in ("middle", "automatic"):
+                rule["axis_position"] = item["axis_position"]
+            axis_colour = _clean_colour(item.get("axis_colour"))
+            if axis_colour and axis_colour != "#000000":
+                rule["axis_colour"] = axis_colour
+        elif kind == "icon_set":
+            name = str(item.get("icon_set") or "")
+            thresholds_in = item.get("thresholds")
+            thresholds = [_clean_cfvo(t) for t in thresholds_in] \
+                if isinstance(thresholds_in, list) else []
+            if not re.fullmatch(r"[A-Za-z0-9]{1,40}", name) \
+                    or not 2 <= len(thresholds) <= 5 \
+                    or None in thresholds:
+                continue
+            rule["icon_set"] = name
+            rule["thresholds"] = thresholds
+            if item.get("reverse") is True:
+                rule["reverse"] = True
+            if item.get("show_value") is False:
+                rule["show_value"] = False
+        elif kind == "top10":
+            rank = item.get("rank")
+            if not isinstance(rank, int) \
+                    or isinstance(rank, bool) or rank < 1:
+                continue
+            rule["rank"] = min(rank, 1000)
+            if item.get("percent") is True:
+                rule["percent"] = True
+            if item.get("bottom") is True:
+                rule["bottom"] = True
+        elif kind == "average":
+            if not isinstance(item.get("above"), bool):
+                continue
+            rule["above"] = item["above"]
+            if item.get("equal") is True:
+                rule["equal"] = True
+            std_dev = item.get("std_dev")
+            if isinstance(std_dev, int) \
+                    and not isinstance(std_dev, bool) \
+                    and 1 <= std_dev <= 3:
+                rule["std_dev"] = std_dev
+        else:
+            operators = TEXT_OPERATORS if kind == "text" \
+                else RULE_OPERATORS
+            if item.get("operator") in operators:
+                rule["operator"] = item["operator"]
+        if kind in ("cell_is", "text", "formula", "duplicate",
+                    "unique", "top10", "average"):
+            for key in ("fill", "font"):
+                colour = _clean_colour(item.get(key))
+                if colour:
+                    rule[key] = colour
+            if item.get("bold") is True:
+                rule["bold"] = True
+            if item.get("italic") is True:
+                rule["italic"] = True
         rules.append(rule)
     return rules
-
 
 def merge_at(sheet: dict, row: int, col: int) -> str | None:
     """The merged range covering a cell, or None."""
@@ -1718,6 +1823,30 @@ def validation_description(rule: dict) -> str:  # noqa: PLR0911 — one return p
     return f"{base} {words} {values[0]}" if values else base
 
 
+def conditional_description(rule: dict) -> str:  # noqa: PLR0911 — one return per rule kind
+    """A highlight rule in plain words, for the grid status line."""
+    kind = rule["kind"]
+    where = f" on {rule['range']}"
+    if kind == "colour_scale":
+        return f"a colour scale{where}"
+    if kind == "data_bar":
+        return f"data bars{where}"
+    if kind == "icon_set":
+        return f"icons{where}"
+    if kind == "top10":
+        side = "bottom" if rule.get("bottom") else "top"
+        amount = f"{rule['rank']}%" if rule.get("percent") \
+            else str(rule["rank"])
+        return f"the {side} {amount} highlighted{where}"
+    if kind == "average":
+        side = "above" if rule.get("above") else "below"
+        equal = " or equal to" if rule.get("equal") else ""
+        return f"values {side}{equal} average highlighted{where}"
+    if kind in ("duplicate", "unique"):
+        return f"{kind} values highlighted{where}"
+    return f"a highlight rule{where}"
+
+
 def _rule_at(sheet: dict, row: int, col: int) -> dict | None:
     for rule in sheet.get("validations") or []:
         r1, c1, r2, c2 = _range_bounds(rule["range"])
@@ -1946,31 +2075,217 @@ def _conditional_match(sheet: dict, values: dict, rule: dict,  # noqa: PLR0913,P
                     bounds[1] if len(bounds) > 1 else None)
 
 
+def _range_numbers(values: dict, rule: dict) -> list[tuple[str, float]]:
+    """(ref, number) for every numeric cell in a rule's range."""
+    r1, c1, r2, c2 = _range_bounds(rule["range"])
+    found = []
+    for row in range(r1, r2 + 1):
+        for col in range(c1, c2 + 1):
+            ref = make_ref(row, col)
+            number = _agg_number(values.get(ref))
+            if number is not None and math.isfinite(number):
+                found.append((ref, float(number)))
+    return found
+
+
+def _percentile(sorted_numbers: list[float], percent: float) -> float:
+    """Excel PERCENTILE.INC: linear interpolation between ranks."""
+    if not sorted_numbers:
+        return 0.0
+    rank = max(0.0, min(100.0, percent)) / 100 * (len(sorted_numbers) - 1)
+    low = int(rank)
+    high = min(low + 1, len(sorted_numbers) - 1)
+    return sorted_numbers[low] + (sorted_numbers[high]
+                                  - sorted_numbers[low]) * (rank - low)
+
+
+def _cfvo_value(bound: dict, numbers: list[float], rule: dict,  # noqa: PLR0911 — one return per bound type
+                evaluator) -> float | None:
+    """A rule bound resolved against the range's numbers."""
+    if not numbers:
+        return None
+    kind = bound["type"]
+    if kind == "min":
+        return min(numbers)
+    if kind == "max":
+        return max(numbers)
+    if kind == "num":
+        return _agg_number(bound.get("value"))
+    if kind == "percent":
+        percent = _agg_number(bound.get("value"))
+        if percent is None:
+            return None
+        return min(numbers) + percent / 100 * (max(numbers)
+                                               - min(numbers))
+    if kind == "percentile":
+        percent = _agg_number(bound.get("value"))
+        return None if percent is None else _percentile(
+            sorted(numbers), percent)
+    # formula: written relative to the range's top-left cell.
+    try:
+        result = evaluator.node(_parse_formula(_shift_rule_formula(
+            bound.get("value") or "", rule,
+            *_range_bounds(rule["range"])[:2])), 0)
+    except _CellError:
+        return None
+    return _agg_number(result)
+
+
+def _blend(colour_a: str, colour_b: str, fraction: float) -> str:
+    fraction = max(0.0, min(1.0, fraction))
+    channels = []
+    for i in (1, 3, 5):
+        a, b = int(colour_a[i:i + 2], 16), int(colour_b[i:i + 2], 16)
+        channels.append(round(a + (b - a) * fraction))
+    return "#" + "".join(f"{c:02x}" for c in channels)
+
+
+def _graded_styles(rule: dict, values: dict,  # noqa: PLR0912,PLR0915 — one branch per rule kind
+                   evaluator) -> dict[str, dict]:
+    """ref -> style for the P25 kinds (colour scale, data bar,
+    icon set, top-10, average), evaluated over the whole range."""
+    pairs = _range_numbers(values, rule)
+    if not pairs:
+        return {}
+    numbers = [number for _ref, number in pairs]
+    kind = rule["kind"]
+    out: dict[str, dict] = {}
+    if kind == "colour_scale":
+        stops = [(_cfvo_value(stop, numbers, rule, evaluator),
+                  stop["colour"]) for stop in rule["stops"]]
+        if any(at is None for at, _c in stops):
+            return {}
+        for ref, number in pairs:
+            if number <= stops[0][0]:
+                colour = stops[0][1]
+            elif number >= stops[-1][0]:
+                colour = stops[-1][1]
+            else:
+                colour = stops[-1][1]
+                for (at_a, colour_a), (at_b, colour_b) in zip(
+                        stops, stops[1:], strict=False):
+                    if at_a <= number <= at_b:
+                        colour = _blend(
+                            colour_a, colour_b,
+                            0.0 if at_b == at_a
+                            else (number - at_a) / (at_b - at_a))
+                        break
+            out[ref] = {"fill": colour}
+    elif kind == "data_bar":
+        low = _cfvo_value(rule["min"], numbers, rule, evaluator)
+        high = _cfvo_value(rule["max"], numbers, rule, evaluator)
+        if low is None or high is None or high == low:
+            return {}
+        for ref, number in pairs:
+            if low < 0 < high:
+                # Bars grow either way from the middle axis; the
+                # sign says which way, the size how far.
+                fraction = number / high if number >= 0 \
+                    else number / abs(low)
+                fraction = max(-1.0, min(1.0, fraction))
+            else:
+                fraction = max(0.0, min(
+                    1.0, (number - low) / (high - low)))
+            colour = rule["colour"] if fraction >= 0 else \
+                rule.get("negative_colour") or rule["colour"]
+            bar = {"fraction": fraction, "colour": colour}
+            if rule.get("show_value") is False:
+                bar["show_value"] = False
+            out[ref] = {"bar": bar}
+    elif kind == "icon_set":
+        thresholds = [_cfvo_value(t, numbers, rule, evaluator)
+                      for t in rule["thresholds"]]
+        if any(at is None for at in thresholds):
+            return {}
+        count = len(thresholds)
+        for ref, number in pairs:
+            index = 0
+            for at, bound in zip(thresholds[1:],
+                                 rule["thresholds"][1:],
+                                 strict=False):
+                if number > at or (bound.get("gte") is not False
+                                   and number == at):
+                    index += 1
+            if rule.get("reverse"):
+                index = count - 1 - index
+            out[ref] = {"icon": {
+                "set": rule["icon_set"], "index": index,
+                "count": count,
+                "show_value": rule.get("show_value") is not False}}
+    elif kind == "top10":
+        ordered = sorted(numbers, reverse=not rule.get("bottom"))
+        if rule.get("percent"):
+            wanted = max(1, int(rule["rank"] / 100 * len(ordered)))
+        else:
+            wanted = min(rule["rank"], len(ordered))
+        cut = ordered[wanted - 1]
+        for ref, number in pairs:
+            if (number <= cut if rule.get("bottom")
+                    else number >= cut):
+                out[ref] = {key: rule[key] for key in
+                            ("fill", "font", "bold", "italic")
+                            if key in rule}
+    elif kind == "average":
+        mean = sum(numbers) / len(numbers)
+        threshold = mean
+        if rule.get("std_dev"):
+            variance = sum((n - mean) ** 2 for n in numbers) \
+                / len(numbers)
+            offset = rule["std_dev"] * math.sqrt(variance)
+            threshold = mean + offset if rule["above"] \
+                else mean - offset
+        for ref, number in pairs:
+            if rule["above"]:
+                hit = number > threshold or (
+                    rule.get("equal") and number == threshold)
+            else:
+                hit = number < threshold or (
+                    rule.get("equal") and number == threshold)
+            if hit:
+                out[ref] = {key: rule[key] for key in
+                            ("fill", "font", "bold", "italic")
+                            if key in rule}
+    return out
+
+
 def conditional_styles(sheet: dict, values: dict) -> dict[str, dict]:
-    """ref -> {fill, font, bold, italic} for every cell a conditional
-    rule lights up. First matching rule wins per property (Excel's
-    priority order); only cells inside rule ranges are considered."""
+    """ref -> {fill, font, bold, italic, bar, icon} for every cell
+    a conditional rule lights up. First matching rule wins per
+    property (Excel's priority order); only cells inside rule
+    ranges are considered."""
     rules = sheet.get("conditional") or []
     if not rules:
         return {}
     wb = {"sangam_sheet": 1, "active": 0, "sheets": [sheet]}
     evaluator = _Evaluator(wb)
     styles: dict[str, dict] = {}
+
+    def merge(ref: str, style: dict) -> None:
+        target = styles.setdefault(ref, {})
+        for key, value in style.items():
+            if key not in target:
+                target[key] = value
+
     for rule in rules:
         r1, c1, r2, c2 = _range_bounds(rule["range"])
         if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
             continue  # a whole-column rule must not hang the grid
+        if rule["kind"] in ("colour_scale", "data_bar", "icon_set",
+                            "top10", "average"):
+            for ref, style in _graded_styles(
+                    rule, values, evaluator).items():
+                merge(ref, style)
+            continue
         for row in range(r1, r2 + 1):
             for col in range(c1, c2 + 1):
                 if not _conditional_match(sheet, values, rule,
                                           row, col, evaluator):
                     continue
-                style = styles.setdefault(make_ref(row, col), {})
-                for key in ("fill", "font", "bold", "italic"):
-                    if key in rule and key not in style:
-                        style[key] = rule[key]
+                merge(make_ref(row, col),
+                      {key: rule[key] for key in
+                       ("fill", "font", "bold", "italic")
+                       if key in rule})
     return {ref: style for ref, style in styles.items() if style}
-
 
 def conditional_style(sheet: dict, values: dict, ref: str) -> dict:
     return conditional_styles(sheet, values).get(ref, {})
@@ -2440,6 +2755,7 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one bran
     if fmt == "xlsx":
         covered_values = 0
         comma_lists = 0
+        negative_bars = 0
         for sheet in sheets:
             for area in sheet.get("merges") or []:
                 r1, c1, r2, c2 = _range_bounds(area)
@@ -2456,6 +2772,14 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one bran
                         and any("," in v or '"' in v
                                 for v in rule["values"]):
                     comma_lists += 1
+            for rule in sheet.get("conditional") or []:
+                # Excel keeps a data bar's negative colour and axis
+                # in an extension Sangam's writer cannot emit; the
+                # bars themselves still export (P25-OFFICE).
+                if rule["kind"] == "data_bar" and (
+                        rule.get("negative_colour")
+                        or rule.get("axis_position")):
+                    negative_bars += 1
         if covered_values:
             notes.append(
                 f"{covered_values} value(s) sat inside merged "
@@ -2467,6 +2791,11 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one bran
                 "Excel lists cannot hold, so that rule was not "
                 "carried into this Excel file — export as ODS to "
                 "keep it")
+        if negative_bars:
+            notes.append(
+                "a data bar's negative colour and axis are not in "
+                "this Excel file (the bars are) — export as ODS "
+                "to keep them")
         return notes
     return notes
 
@@ -2568,12 +2897,58 @@ def _xlsx_dxf(rule: dict):
     return DifferentialStyle(fill=fill, font=font)
 
 
-def _xlsx_write_conditional(ws, sheet: dict) -> None:
-    from openpyxl.formatting.rule import Rule  # noqa: PLC0415
+def _xlsx_cfvo(bound: dict):
+    from openpyxl.formatting.rule import FormatObject  # noqa: PLC0415
+    value = bound.get("value")
+    if bound["type"] in ("num", "percent", "percentile") \
+            and value is not None:
+        number = _agg_number(value)
+        value = number if number is not None else value
+    return FormatObject(type=bound["type"], val=value,
+                        gte=False if bound.get("gte") is False
+                        else None)
+
+
+def _xlsx_write_conditional(ws, sheet: dict) -> None:  # noqa: PLR0912 — one branch per rule kind
+    from openpyxl.formatting.rule import (  # noqa: PLC0415
+        ColorScale,
+        DataBar,
+        IconSet,
+        Rule,
+    )
+    from openpyxl.styles.colors import Color  # noqa: PLC0415
     for rule in sheet.get("conditional") or []:
         dxf = _xlsx_dxf(rule)
         top_left = rule["range"].partition(":")[0]
-        if rule["kind"] == "cell_is":
+        if rule["kind"] == "colour_scale":
+            xl_rule = Rule(type="colorScale", colorScale=ColorScale(
+                cfvo=[_xlsx_cfvo(stop) for stop in rule["stops"]],
+                color=[Color(rgb="FF" + stop["colour"][1:].upper())
+                       for stop in rule["stops"]]))
+        elif rule["kind"] == "data_bar":
+            xl_rule = Rule(type="dataBar", dataBar=DataBar(
+                minLength=rule.get("min_length"),
+                maxLength=rule.get("max_length"),
+                showValue=rule.get("show_value") is not False,
+                cfvo=[_xlsx_cfvo(rule["min"]),
+                      _xlsx_cfvo(rule["max"])],
+                color=Color(rgb="FF" + rule["colour"][1:].upper())))
+        elif rule["kind"] == "icon_set":
+            xl_rule = Rule(type="iconSet", iconSet=IconSet(
+                iconSet=rule["icon_set"],
+                showValue=rule.get("show_value") is not False,
+                reverse=bool(rule.get("reverse")),
+                cfvo=[_xlsx_cfvo(t) for t in rule["thresholds"]]))
+        elif rule["kind"] == "top10":
+            xl_rule = Rule(type="top10", rank=rule["rank"],
+                           percent=bool(rule.get("percent")),
+                           bottom=bool(rule.get("bottom")), dxf=dxf)
+        elif rule["kind"] == "average":
+            xl_rule = Rule(type="aboveAverage",
+                           aboveAverage=bool(rule["above"]),
+                           equalAverage=bool(rule.get("equal")),
+                           stdDev=rule.get("std_dev"), dxf=dxf)
+        elif rule["kind"] == "cell_is":
             xl_rule = Rule(
                 type="cellIs",
                 operator=_XLSX_OPERATORS.get(
@@ -2605,7 +2980,6 @@ def _xlsx_write_conditional(ws, sheet: dict) -> None:
                 else "uniqueValues", dxf=dxf)
         with contextlib.suppress(Exception):
             ws.conditional_formatting.add(rule["range"], xl_rule)
-
 
 def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, print setup and charts in one pass
     from openpyxl import Workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
@@ -2996,10 +3370,32 @@ def _validations_from_xlsx(ws) -> list[dict]:  # noqa: PLR0912 — one branch pe
     return _clean_validations(rules)
 
 
-def _conditional_from_xlsx(ws) -> list[dict]:
-    """Cell-is / formula / text / duplicate / unique rules. Colour
-    scales, data bars and icon sets are not carried — the values
-    they decorated still import (batch record names this)."""
+def _num_text(value: object) -> str:
+    """A bound value as Sangam text: 50.0 -> '50', formulas as-is."""
+    if isinstance(value, bool) or value is None:
+        return str(value or "")
+    if isinstance(value, (int, float)):
+        return str(int(value)) if float(value).is_integer() \
+            else repr(float(value))
+    return str(value)
+
+
+def _cfvo_from_xlsx(cfvo, colour=None) -> dict:
+    bound: dict = {"type": getattr(cfvo, "type", None) or "num"}
+    if bound["type"] in ("num", "percent", "percentile", "formula"):
+        bound["value"] = _num_text(getattr(cfvo, "val", None))
+    if getattr(cfvo, "gte", None) is False:
+        bound["gte"] = False
+    if colour is not None:
+        bound["colour"] = _xlsx_colour(colour)
+    return bound
+
+
+def _conditional_from_xlsx(ws) -> list[dict]:  # noqa: PLR0912,PLR0915 — one branch per rule kind
+    """Every conditional kind Excel writes that Sangam carries:
+    cell-is / formula / text / duplicate / unique (P24) plus
+    colour scales, data bars, icon sets, top-10 and
+    above/below-average (P25)."""
     rules = []
     try:
         groups = list(ws.conditional_formatting)
@@ -3017,7 +3413,11 @@ def _conditional_from_xlsx(ws) -> list[dict]:
                     "containsText": "text", "notContainsText": "text",
                     "beginsWith": "text", "endsWith": "text",
                     "duplicateValues": "duplicate",
-                    "uniqueValues": "unique"}.get(
+                    "uniqueValues": "unique",
+                    "colorScale": "colour_scale",
+                    "dataBar": "data_bar", "iconSet": "icon_set",
+                    "top10": "top10",
+                    "aboveAverage": "average"}.get(
                         getattr(xl_rule, "type", None) or "")
             if kind is None:
                 continue
@@ -3045,9 +3445,59 @@ def _conditional_from_xlsx(ws) -> list[dict]:
                         "endsWith": "ends_with"}[xl_rule.type]
                     rule["values"] = [str(getattr(xl_rule, "text", "")
                                           or "")]
+                elif kind == "colour_scale":
+                    scale = getattr(xl_rule, "colorScale", None)
+                    cfvos = list(getattr(scale, "cfvo", None) or [])
+                    colours = list(getattr(scale, "color", None)
+                                   or [])
+                    rule["stops"] = [
+                        _cfvo_from_xlsx(
+                            cfvo,
+                            colours[i] if i < len(colours) else None)
+                        for i, cfvo in enumerate(cfvos)]
+                elif kind == "data_bar":
+                    bar = getattr(xl_rule, "dataBar", None)
+                    cfvos = list(getattr(bar, "cfvo", None) or [])
+                    rule["colour"] = _xlsx_colour(
+                        getattr(bar, "color", None))
+                    if len(cfvos) >= 2:
+                        rule["min"] = _cfvo_from_xlsx(cfvos[0])
+                        rule["max"] = _cfvo_from_xlsx(cfvos[1])
+                    if getattr(bar, "showValue", None) is False:
+                        rule["show_value"] = False
+                    for key, attr in (("min_length", "minLength"),
+                                      ("max_length", "maxLength")):
+                        length = getattr(bar, attr, None)
+                        if isinstance(length, int):
+                            rule[key] = length
+                elif kind == "icon_set":
+                    icons = getattr(xl_rule, "iconSet", None)
+                    rule["icon_set"] = getattr(icons, "iconSet", None)
+                    rule["thresholds"] = [
+                        _cfvo_from_xlsx(cfvo) for cfvo in
+                        getattr(icons, "cfvo", None) or []]
+                    if getattr(icons, "reverse", None):
+                        rule["reverse"] = True
+                    if getattr(icons, "showValue", None) is False:
+                        rule["show_value"] = False
+                elif kind == "top10":
+                    rule["rank"] = getattr(xl_rule, "rank", None)
+                    if getattr(xl_rule, "percent", None):
+                        rule["percent"] = True
+                    if getattr(xl_rule, "bottom", None):
+                        rule["bottom"] = True
+                elif kind == "average":
+                    # Excel omits aboveAverage for "above" in some
+                    # writers; absent means above, as in the spec.
+                    above = getattr(xl_rule, "aboveAverage", None)
+                    rule["above"] = above is not False
+                    if getattr(xl_rule, "equalAverage", None):
+                        rule["equal"] = True
+                    std_dev = getattr(xl_rule, "stdDev", None)
+                    if isinstance(std_dev, int) and std_dev:
+                        rule["std_dev"] = std_dev
                 rules.append(rule)
     return _clean_conditional(rules)
-
 
 def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch per Excel cell type
     from openpyxl import load_workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
@@ -3540,12 +3990,29 @@ def _ods_validation_rule(condition: str) -> dict | None:  # noqa: PLR0911 — on
     return None
 
 
-def _ods_conditional_rule(condition: str) -> dict | None:  # noqa: PLR0911 — one return per condition shape
+def _ods_conditional_rule(condition: str) -> dict | None:  # noqa: PLR0911,PLR0912 — one return per condition shape
     """A calcext value or style:map condition -> rule kind/operator/
     values (range and style are added by the caller)."""
     text = condition.strip()
     if text in ("duplicate", "unique"):
         return {"kind": text, "values": []}
+    top = re.fullmatch(r"(top|bottom)-(elements|percent)\((\d+)\)",
+                       text)
+    if top:
+        rule = {"kind": "top10", "values": [],
+                "rank": int(top.group(3))}
+        if top.group(2) == "percent":
+            rule["percent"] = True
+        if top.group(1) == "bottom":
+            rule["bottom"] = True
+        return rule
+    average = re.fullmatch(r"(above|below)(-equal)?-average", text)
+    if average:
+        rule = {"kind": "average", "values": [],
+                "above": average.group(1) == "above"}
+        if average.group(2):
+            rule["equal"] = True
+        return rule
     for prefix, operator in (
             ("contains-text(", "contains"),
             ("not-contains-text(", "not_contains"),
@@ -3702,6 +4169,81 @@ def _shift_from_base(formula: str, base: str, row: int,
                      f"{make_ref(base_row, base_col)}"}
     shifted = _shift_rule_formula(formula, fake, row, col)
     return shifted[1:] if shifted.startswith("=") else shifted
+
+
+# LibreOffice calcext bound types <-> Sangam's (P25-OFFICE).
+_ODS_CFVO_TYPES = {"minimum": "min", "maximum": "max",
+                   "number": "num", "percent": "percent",
+                   "percentile": "percentile", "formula": "formula"}
+_CFVO_TYPES_TO_ODS = {v: k for k, v in _ODS_CFVO_TYPES.items()}
+
+
+def _ods_cfvo(entry) -> dict:
+    """A calcext formatting/color-scale entry -> a rule bound."""
+    bound: dict = {"type": _ODS_CFVO_TYPES.get(
+        _ods_attr(entry, "type"), "num")}
+    if bound["type"] in ("num", "percent", "percentile"):
+        bound["value"] = _ods_attr(entry, "value") or "0"
+    elif bound["type"] == "formula":
+        # LibreOffice writes "=[.$A$1]"; Sangam keeps Excel text.
+        inner = _ods_attr(entry, "value").lstrip("=")
+        bound["value"] = _ods_formula_text(inner)
+    if _ods_attr(entry, "greater-than-or-equal") == "false":
+        bound["gte"] = False
+    colour = _clean_colour(_ods_attr(entry, "color"))
+    if colour:
+        bound["colour"] = colour
+    return bound
+
+
+def _ods_calcext_rule(node) -> dict | None:
+    """A calcext color-scale / data-bar / icon-set element -> a
+    rule (range added by the caller), in LibreOffice's shapes."""
+    local = _ods_local(node.tag)
+    entries = [child for child in node
+               if _ods_local(child.tag) in ("formatting-entry",
+                                            "color-scale-entry")]
+    if local == "color-scale":
+        return {"kind": "colour_scale", "values": [],
+                "stops": [_ods_cfvo(entry) for entry in entries]}
+    if local == "data-bar":
+        rule: dict = {"kind": "data_bar", "values": [],
+                      "colour": _clean_colour(
+                          _ods_attr(node, "positive-color"))}
+        negative = _clean_colour(_ods_attr(node, "negative-color"))
+        if negative:
+            rule["negative_colour"] = negative
+        bounds = [_ods_cfvo(entry) for entry in entries]
+        if len(bounds) >= 2:
+            rule["min"], rule["max"] = bounds[0], bounds[1]
+        if _ods_attr(node, "show-value") == "false":
+            rule["show_value"] = False
+        for key, attr in (("min_length", "min-length"),
+                          ("max_length", "max-length")):
+            with contextlib.suppress(ValueError):
+                rule[key] = int(_ods_attr(node, attr))
+        axis = _ods_attr(node, "axis-position")
+        if axis in ("middle", "automatic"):
+            rule["axis_position"] = axis
+        axis_colour = _clean_colour(_ods_attr(node, "axis-color"))
+        if axis_colour and axis_colour != "#000000":
+            rule["axis_colour"] = axis_colour
+        return rule
+    if local == "icon-set":
+        rule = {"kind": "icon_set", "values": [],
+                "icon_set": _ods_attr(node, "icon-set-type"),
+                "thresholds": [_ods_cfvo(entry)
+                               for entry in entries]}
+        if _ods_attr(node, "reverse") == "true":
+            rule["reverse"] = True
+        # LibreOffice marks show-value on the set or, in its own
+        # files, on the first formatting entry.
+        if _ods_attr(node, "show-value") == "false" or (
+                entries and _ods_attr(entries[0], "show-value")
+                == "false"):
+            rule["show_value"] = False
+        return rule
+    return None
 
 
 def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915,PLR0912,PLR0913,PLR0917 — cells, widths, layout and rules in one pass
@@ -3886,6 +4428,15 @@ def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915,PLR0912,PLR0913,PLR09
             if parsed:
                 targets.append(f"{parsed[1]}:{parsed[2]}")
         for cond in node:
+            if _ods_local(cond.tag) in ("color-scale", "data-bar",
+                                        "icon-set"):
+                # P25-OFFICE graded rules ride as their own
+                # calcext elements, not conditions.
+                graded = _ods_calcext_rule(cond)
+                if graded is not None:
+                    conditional.extend(
+                        {**graded, "range": rng} for rng in targets)
+                continue
             if _ods_local(cond.tag) != "condition":
                 continue
             parsed_rule = _ods_conditional_rule(
@@ -4557,6 +5108,14 @@ def _ods_conditional_value(rule: dict) -> str | None:  # noqa: PLR0911 — one r
     kind = rule["kind"]
     if kind in ("duplicate", "unique"):
         return kind
+    if kind == "top10":
+        side = "bottom" if rule.get("bottom") else "top"
+        form = "percent" if rule.get("percent") else "elements"
+        return f"{side}-{form}({rule['rank']})"
+    if kind == "average":
+        side = "above" if rule.get("above") else "below"
+        equal = "-equal" if rule.get("equal") else ""
+        return f"{side}{equal}-average"
     if kind == "text":
         prefix = {"contains": "contains-text",
                   "not_contains": "not-contains-text",
@@ -4599,6 +5158,65 @@ def _ods_map_condition(rule: dict) -> str | None:
                 f"({rule['values'][0]},{rule['values'][1]})")
     symbol = _ODS_SYMBOL_OPERATORS.get(operator, "=")
     return f"cell-content(){symbol}{rule['values'][0]}"
+
+
+def _ods_cfvo_attrs(bound: dict, esc_attr) -> str:
+    """A rule bound -> calcext entry attributes (LibreOffice's
+    shapes: minimum/maximum carry value 0, formulas are ODF)."""
+    value = bound.get("value") or "0"
+    if bound["type"] == "formula":
+        inner = _ods_formula_inner(value)
+        value = f"={inner}" if inner else "=0"
+    attrs = (f'calcext:value="{esc_attr(xml_safe(value))}" '
+             f'calcext:type="{_CFVO_TYPES_TO_ODS[bound["type"]]}"')
+    if bound.get("gte") is False:
+        attrs += ' calcext:greater-than-or-equal="false"'
+    if bound.get("colour"):
+        attrs += f' calcext:color="{bound["colour"]}"'
+    return attrs
+
+
+def _ods_graded_xml(rule: dict, esc_attr) -> str | None:
+    """A colour-scale / data-bar / icon-set rule -> its calcext
+    element, as LibreOffice writes it (P25-OFFICE)."""
+    if rule["kind"] == "colour_scale":
+        entries = "".join(
+            f"<calcext:color-scale-entry "
+            f"{_ods_cfvo_attrs(stop, esc_attr)}/>"
+            for stop in rule["stops"])
+        return f"<calcext:color-scale>{entries}</calcext:color-scale>"
+    if rule["kind"] == "data_bar":
+        attrs = ""
+        if rule.get("show_value") is False:
+            attrs += ' calcext:show-value="false"'
+        attrs += (f' calcext:min-length="{rule.get("min_length", 10)}"'
+                  f' calcext:max-length="{rule.get("max_length", 90)}"'
+                  ' calcext:negative-color="'
+                  + (rule.get("negative_colour") or "#ff0000") + '"'
+                  ' calcext:axis-position="'
+                  + (rule.get("axis_position") or "none") + '"'
+                  f' calcext:positive-color="{rule["colour"]}"'
+                  ' calcext:axis-color="'
+                  + (rule.get("axis_colour") or "#000000") + '"')
+        entries = "".join(
+            f"<calcext:formatting-entry "
+            f"{_ods_cfvo_attrs(rule[key], esc_attr)}/>"
+            for key in ("min", "max"))
+        return f"<calcext:data-bar{attrs}>{entries}</calcext:data-bar>"
+    if rule["kind"] == "icon_set":
+        attrs = f' calcext:icon-set-type="{rule["icon_set"]}"'
+        if rule.get("reverse"):
+            attrs += ' calcext:reverse="true"'
+        entries = []
+        for i, bound in enumerate(rule["thresholds"]):
+            extra = ' calcext:show-value="false"' \
+                if i == 0 and rule.get("show_value") is False else ""
+            entries.append(
+                f"<calcext:formatting-entry{extra} "
+                f"{_ods_cfvo_attrs(bound, esc_attr)}/>")
+        return (f"<calcext:icon-set{attrs}>" + "".join(entries)
+                + "</calcext:icon-set>")
+    return None
 
 
 def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912,PLR0915 — styles, tables, layout, rules and note in one pass
@@ -4673,6 +5291,8 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
     objects: dict[str, dict[str, str]] = {}
     empty_charts = 0
     rule_cells_capped = False
+    icon_details_ignored = False
+    std_dev_ignored = False
     covered_values = 0
     validation_counter = 0
     # Graphic style for chart frames, defined once.
@@ -4742,10 +5362,29 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
         conditional_at: dict[tuple, list] = {}
         conditional_formats: list[str] = []
         for rule in sheet.get("conditional") or []:
+            r1, c1, r2, c2 = _range_bounds(rule["range"])
+            graded = _ods_graded_xml(rule, esc_attr)
+            if graded is not None:
+                target = _ods_range_address(
+                    sheet["name"], make_ref(r1, c1),
+                    make_ref(r2, c2))
+                conditional_formats.append(
+                    '<calcext:conditional-format '
+                    f'calcext:target-range-address="{esc_attr(target)}">'
+                    + graded + "</calcext:conditional-format>")
+                # LibreOffice ignores a reversed icon order and
+                # hidden icon values in ODS (verified live); the
+                # file carries them and the note names the limit.
+                if rule["kind"] == "icon_set" and (
+                        rule.get("reverse")
+                        or rule.get("show_value") is False):
+                    icon_details_ignored = True
+                continue
             value = _ods_conditional_value(rule)
             if value is None:
                 continue
-            r1, c1, r2, c2 = _range_bounds(rule["range"])
+            if rule["kind"] == "average" and rule.get("std_dev"):
+                std_dev_ignored = True
             apply_name = apply_style(rule)
             target = _ods_range_address(
                 sheet["name"], make_ref(r1, c1), make_ref(r2, c2))
@@ -5061,6 +5700,17 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             "mark every one in this ODS file, so it was carried on "
             "the filled cells only — export as Excel to keep the "
             "full range.")
+    if icon_details_ignored:
+        notes.append(
+            "A reversed icon order or hidden icon values are "
+            "written in this ODS file, but LibreOffice may not "
+            "show them — export as Excel to keep them everywhere.")
+    if std_dev_ignored:
+        notes.append(
+            "An above/below-average rule measured in standard "
+            "deviations is written as a plain average rule in "
+            "this ODS file — export as Excel to keep the "
+            "measurement.")
     if covered_values:
         notes.append(
             f"{covered_values} value(s) sat inside merged cells, "

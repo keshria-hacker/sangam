@@ -11,7 +11,8 @@
  */
 import { escapeHtml } from '../../shared/utils.js';
 import {
-  chartData, chartSvg, colToLetters, conditionalStyles, deleteCol,
+  chartData, chartSvg, colToLetters, conditionalDescription,
+  conditionalStyles, deleteCol,
   deleteRow, evaluateWorkbook, fillRange, formatValue, insertCol,
   insertRow, lettersToCol, listOptions, makeRef, mergeAt,
   normalizeWorkbook, parseCsv, parseWorkbook, rangeBounds,
@@ -159,6 +160,10 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           title="Hide the selected columns (the data stays)">Hide column</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="show-hidden"
           title="Bring back every hidden row and column">Show hidden rows/columns</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="remove-conditional"
+          title="Remove every highlight rule (colour scales, data bars, icons, top-10) from this sheet; Undo brings them back">Remove highlight rules</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="remove-validations"
+          title="Remove every checking rule (data validation) from this sheet; Undo brings them back">Remove checking rules</button>
       </div>
       <div class="sheet-toolbar sheet-toolbar-3" role="toolbar" aria-label="Find and replace">
         <label class="settings-hint">Find
@@ -247,6 +252,46 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       const { r1, c1 } = rangeBounds(area2);
       sel = { row: r1, col: c1 };
     }
+  }
+
+  // P25-OFFICE: data bars and icon sets draw in the grid (and in
+  // print) the way Excel/LibreOffice show them — a bar behind the
+  // value, a small shape beside it. No emoji: plain SVG shapes in
+  // the set's own red/amber/green order.
+  function barBackground(bar) {
+    const pct = Math.round(Math.abs(bar.fraction) * 92);
+    if (bar.fraction >= 0) {
+      return `linear-gradient(to right, ${bar.colour} 0 ${pct}%, `
+        + `transparent ${pct}%)`;
+    }
+    const from = 50 - Math.round(pct / 2);
+    return `linear-gradient(to right, transparent 0 ${from}%, `
+      + `${bar.colour} ${from}% 50%, transparent 50%)`;
+  }
+
+  function iconSvg(icon) {
+    const at = icon.count > 1 ? icon.index / (icon.count - 1) : 1;
+    const colour = at < 0.34 ? '#c0392b'
+      : at < 0.67 ? '#d48806' : '#2e7d32';
+    const name = String(icon.set || '');
+    let shape;
+    if (/arrow/i.test(name)) {
+      const turn = at < 0.34 ? 180 : at < 0.67 ? 90 : 0;
+      shape = `<path d="M7 1 L12 11 L2 11 Z" fill="${colour}" `
+        + `transform="rotate(${turn} 7 7)"/>`;
+    } else if (/rating|quarter/i.test(name)) {
+      shape = `<circle cx="7" cy="7" r="5.5" fill="none" `
+        + `stroke="${colour}" stroke-width="1.6"/>`
+        + `<path d="M7 7 L7 1.5 A5.5 5.5 0 0 1 `
+        + `${7 + 5.5 * Math.sin(at * 6.283)} `
+        + `${7 - 5.5 * Math.cos(at * 6.283)} Z" fill="${colour}"/>`;
+    } else if (/flag/i.test(name)) {
+      shape = `<path d="M3 13 L3 1 L12 4 L3 7" fill="${colour}"/>`;
+    } else {
+      shape = `<circle cx="7" cy="7" r="5.5" fill="${colour}"/>`;
+    }
+    return `<svg width="14" height="14" viewBox="0 0 14 14" `
+      + `aria-hidden="true" style="vertical-align:middle">${shape}</svg> `;
   }
 
   function render() {
@@ -369,12 +414,24 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         if (row <= freezeRows) styleParts.push(`top:${frozenTop}px`);
         if (col <= freezeCols) styleParts.push(`left:${colLeft(col)}px`);
         if (cond.fill) styleParts.push(`background:${cond.fill}`);
+        if (cond.bar) {
+          styleParts.push(`background:${barBackground(cond.bar)}`);
+        }
         if (cond.font) styleParts.push(`color:${cond.font}`);
         if (cond.bold) styleParts.push('font-weight:700');
         if (cond.italic) styleParts.push('font-style:italic');
+        const hideValue = cond.bar?.show_value === false
+          || cond.icon?.show_value === false;
         const cellTitle = [
           invalid[ref] || '',
           rule ? `Rule: ${validationDescription(rule)}` : '',
+          ...(current.conditional || [])
+            .filter((r) => {
+              const b = rangeBounds(r.range);
+              return cellRow >= b.r1 && cellRow <= b.r2
+                && cellCol >= b.c1 && cellCol <= b.c2;
+            })
+            .map((r) => `Highlight: ${conditionalDescription(r)}`),
           merge ? `Merged cells ${merge.area}` : '',
           cell?.note ? `Note: ${cell.note}` : '',
           cell?.link || '',
@@ -385,7 +442,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           ${styleParts.length ? `style="${styleParts.join(';')}"` : ''}
           ${cellTitle ? `title="${escapeHtml(cellTitle)}"` : ''}
           tabindex="${active ? '0' : '-1'}">
-          <span class="sheet-cell-text${numeric && !merge ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}">${escapeHtml(text)}${cell?.note ? ' <span aria-label="has a note">•</span>' : ''}</span>
+          <span class="sheet-cell-text${numeric && !merge ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}">${cond.icon ? iconSvg(cond.icon) : ''}${hideValue ? '' : escapeHtml(text)}${cell?.note ? ' <span aria-label="has a note">•</span>' : ''}</span>
           ${active && !readOnly ? '<span class="sheet-fill-handle" title="Drag to fill" aria-hidden="true"></span>' : ''}
         </td>`;
       }
@@ -433,6 +490,20 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     }
     if (current.merges?.length) {
       layoutNotes.push(`${current.merges.length} merged area(s)`);
+    }
+    if (current.conditional?.length) {
+      const shown = current.conditional.slice(0, 3)
+        .map(conditionalDescription).join(', ');
+      const more = current.conditional.length > 3
+        ? `, and ${current.conditional.length - 3} more` : '';
+      layoutNotes.push(
+        `Highlight rules: ${shown}${more} — `
+        + 'Remove highlight rules clears them');
+    }
+    if (current.validations?.length) {
+      layoutNotes.push(
+        `${current.validations.length} checking rule(s) — `
+        + 'Remove checking rules clears them');
     }
     if (activeRule) {
       layoutNotes.push(
@@ -1028,12 +1099,17 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         const cond = condStyles[ref] || {};
         const style = [
           cond.fill ? `background:${cond.fill}` : '',
+          cond.bar ? `background:${barBackground(cond.bar)}` : '',
           cond.font ? `color:${cond.font}` : '',
           cond.bold ? 'font-weight:700' : '',
+          cond.italic ? 'font-style:italic' : '',
         ].filter(Boolean).join(';');
+        const hideValue = cond.bar?.show_value === false
+          || cond.icon?.show_value === false;
         return `<${tag}${numeric ? ' class="num"' : ''}${span}`
-          + `${style ? ` style="${style}"` : ''}>${escapeHtml(
-            formatValue(values[ref],
+          + `${style ? ` style="${style}"` : ''}>`
+          + `${cond.icon ? iconSvg(cond.icon) : ''}${escapeHtml(
+            hideValue ? '' : formatValue(values[ref],
               current.cells[ref]?.fmt || 'general'))}</${tag}>`;
       };
       let table = '<table><thead><tr>';
@@ -1139,6 +1215,22 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       }
       target[key] = [...hidden].sort((a, b) => a - b);
       commit(next);
+    } else if (act === 'remove-conditional'
+      || act === 'remove-validations') {
+      const key = act === 'remove-conditional'
+        ? 'conditional' : 'validations';
+      const label = act === 'remove-conditional'
+        ? 'highlight' : 'checking';
+      if (!target[key]?.length) {
+        refuse(`No ${label} rules on this sheet.`);
+        return;
+      }
+      const count = target[key].length;
+      delete target[key];
+      commit(next);
+      flashStatus = `${count} ${label} rule(s) removed — `
+        + 'Undo brings them back.';
+      render();
     } else if (act === 'show-hidden') {
       const count = (target.hidden_rows?.length || 0)
         + (target.hidden_cols?.length || 0);
@@ -1247,7 +1339,8 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       return;
     } else if (act === 'merge' || act === 'unmerge'
       || act === 'hide-row' || act === 'hide-col'
-      || act === 'show-hidden') {
+      || act === 'show-hidden' || act === 'remove-conditional'
+      || act === 'remove-validations') {
       layoutAction(act);
       return;
     } else if (act === 'print') { printSheet(); return; }
