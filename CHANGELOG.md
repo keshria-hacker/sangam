@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 30 P30-CREATIVE-EVERYDAY — everyday tools, no AI (2026-12-15)
+
+- Seven new no-AI everyday calculators on the existing text
+  tool (plain labels, exact/paise-exact maths, honest limits):
+  pack unit price (₹99 for 400 g vs ₹230 for 1 kg — which pack
+  is cheaper per kg/litre/piece), shop margin/markup and
+  break-even sales, cash change broken into Indian notes and
+  coins (withdrawn ₹2,000 note never used), inverter battery
+  backup hours, download time (Mbps bits vs GB bytes counted,
+  MBps refused with the 8x warning), bricks for a wall with
+  mortar joints, and wallpaper rolls with pattern repeat
+  honoured. Plus a Newspaper dots (halftone) photo button —
+  black dots on white, prints on a plain printer. No new
+  route/tool/table; counts 729/4/0. Full record:
+  docs/planning/phase30/P30-CREATIVE-EVERYDAY.md.
+
 ### Phase 29 COMPLETE — milestone verification (2026-12-15)
 
 - Ten batches merged (docs accuracy, office custom bounds,

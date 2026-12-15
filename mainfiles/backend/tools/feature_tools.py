@@ -917,6 +917,7 @@ edit_photo_tool = ToolDefinition(
         "white for notes/receipts), passport size (35x45 mm "
         "centre crop, background unchanged), mirror art "
         "(left or right half mirrored onto the other), "
+        "halftone (newspaper dots, black on white), "
         "add white/black border, rounded corners, "
         "fit square or 16:9 (no crop), "
         "add text \"your words\" (watermark, bottom-right). "
@@ -1793,7 +1794,18 @@ everyday_tool_tool = ToolDefinition(
         "soil (garden, like 'bed 10 ft x 4 ft, spacing 12 "
         "inch'), music tempo (tempo, like '120 bpm, 32 bars, "
         "4 beats per bar'), water-tank litres (tank, like "
-        "'tank 4 ft x 3 ft x 3 ft'); "
+        "'tank 4 ft x 3 ft x 3 ft'), pack unit price "
+        "(unit_price, like '₹99 for 400 g vs ₹230 for 1 kg'), "
+        "shop margin/markup/break-even (shop, like 'cost ₹80, "
+        "sell ₹100' or 'fixed ₹10,000, price ₹100, cost ₹80 "
+        "each'), cash change into notes (cash, like 'bill "
+        "₹763, paid ₹2,000'), inverter battery hours "
+        "(inverter, like 'battery 150 Ah, 12 V, load 200 W'), "
+        "download time (download, like '2 GB at 50 Mbps'), "
+        "bricks for a wall (bricks, like 'wall 10 ft long, "
+        "9 ft high, brick 9 x 4.5 x 3 inch, mortar 10 mm'), "
+        "wallpaper rolls (wallpaper, like 'wall 12 ft wide, "
+        "9 ft high, roll 53 cm wide, 10 m long'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1837,7 +1849,9 @@ everyday_tool_tool = ToolDefinition(
                                  "subtitle_convert",
                                  "print_size", "fabric",
                                  "knitting", "garden", "tempo",
-                                 "tank"]},
+                                 "tank", "unit_price", "shop",
+                                 "cash", "inverter", "download",
+                                 "bricks", "wallpaper"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

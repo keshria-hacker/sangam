@@ -562,6 +562,13 @@ export function renderEverydaySection(container) {
           <option value="garden">Garden bed (bed 10 ft x 4 ft, spacing 12 inch)</option>
           <option value="tempo">Music tempo (120 bpm, 32 bars)</option>
           <option value="tank">Water tank (tank 4 ft x 3 ft x 3 ft)</option>
+          <option value="unit_price">Unit price (₹99 for 400 g vs ₹230 for 1 kg)</option>
+          <option value="shop">Shop margin &amp; break-even (cost ₹80, sell ₹100)</option>
+          <option value="cash">Cash change (bill ₹763, paid ₹2,000)</option>
+          <option value="inverter">Inverter battery (150 Ah, 12 V, load 200 W)</option>
+          <option value="download">Download time (2 GB at 50 Mbps)</option>
+          <option value="bricks">Bricks for a wall (wall 10 ft long, 9 ft high)</option>
+          <option value="wallpaper">Wallpaper rolls (wall 12 ft wide, 9 ft high)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
