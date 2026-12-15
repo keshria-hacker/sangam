@@ -230,7 +230,11 @@ function cleanValidations(raw) {
     if (item.source === 'range' && item.kind === 'list') {
       rule.source = 'range';
     }
-    if (item.allow_blank === true) rule.allow_blank = true;
+    // Explicit false is stored too (P27): absent means "never
+    // said" (empty passes), false cannot be left empty.
+    if (typeof item.allow_blank === 'boolean') {
+      rule.allow_blank = item.allow_blank;
+    }
     for (const [key, cap] of [['prompt_title', 100], ['prompt', 500],
       ['error_title', 100], ['error', 500]]) {
       const text = String(item[key] || '').trim();
@@ -660,6 +664,8 @@ class Evaluator {
     this.byName = new Map(wb.sheets.map((s, i) => [s.name.toLowerCase(), i]));
     this.cache = new Map();
     this.visiting = new Set();
+    // P27: the cell a formula is being read for (ROW()/COLUMN()).
+    this.current = null;
     // P20-PERF, mirroring backend/spreadsheet.py: range results,
     // single-range aggregates and single-line prefix aggregates, so
     // repeated/running-total range formulas are not quadratic in
@@ -788,6 +794,8 @@ class Evaluator {
       return v;
     }
     this.visiting.add(key);
+    const outer = this.current;
+    this.current = { row, col };
     try {
       let value = this.node(new Parser(tokenize(raw.slice(1))).parse(), sheetIdx);
       if (Array.isArray(value)) {
@@ -801,6 +809,14 @@ class Evaluator {
       throw err;
     } finally {
       this.visiting.delete(key);
+      this.current = outer;
+    }
+  }
+  nodeAt(node, sheetIdx, row, col) {
+    const outer = this.current;
+    this.current = { row, col };
+    try { return this.node(node, sheetIdx); } finally {
+      this.current = outer;
     }
   }
   scalar(node, sheetIdx) {
@@ -911,6 +927,25 @@ class Evaluator {
         throw err;
       }
     }
+    if (name === 'ISERROR') {
+      if (args.length !== 1) throw new CellError('#VALUE!');
+      try { scalar(0); return false; } catch (err) {
+        if (err instanceof CellError) return true;
+        throw err;
+      }
+    }
+    if (name === 'ROW' || name === 'COLUMN') {
+      if (!args.length) {
+        if (!this.current) throw new CellError('#VALUE!');
+        return name === 'ROW' ? this.current.row : this.current.col;
+      }
+      if (args.length === 1
+        && (args[0].k === 'ref' || args[0].k === 'range')) {
+        const at = parseRef(args[0].ref || args[0].a);
+        return name === 'ROW' ? at.row : at.col;
+      }
+      throw new CellError('#VALUE!');
+    }
     if (['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'COUNTA', 'AND', 'OR', 'CONCAT']
         .includes(name) && args.length === 1 && args[0].k === 'range') {
       return this.rangeAggregate(name, args[0], sheetIdx);
@@ -985,6 +1020,30 @@ class Evaluator {
     if (name === 'TODAY' && args.length === 0) {
       const now = new Date();
       return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    }
+    if (['ISBLANK', 'ISNUMBER', 'ISTEXT'].includes(name)
+      && args.length === 1) {
+      const value = scalar(0);
+      if (name === 'ISBLANK') {
+        return value === null || value === undefined || value === '';
+      }
+      if (name === 'ISNUMBER') {
+        return typeof value === 'number' || value instanceof Date;
+      }
+      return typeof value === 'string';
+    }
+    if ((name === 'SEARCH' || name === 'FIND')
+      && args.length >= 2 && args.length <= 3) {
+      const needle = valueToText(scalar(0));
+      const haystack = valueToText(scalar(1));
+      const start = args.length === 3 ? Math.trunc(num(2)) : 1;
+      if (start < 1) throw new CellError('#VALUE!');
+      const found = name === 'SEARCH'
+        ? haystack.toLowerCase().indexOf(needle.toLowerCase(),
+          start - 1)
+        : haystack.indexOf(needle, start - 1);
+      if (found < 0) throw new CellError('#VALUE!');
+      return found + 1;
     }
     throw new CellError('#NAME?');
   }
@@ -1377,10 +1436,16 @@ function shiftRuleFormula(formula, rule, row, col) {
  * blocked while typing (mirrors backend validation_check). */
 export function validationCheck(sheet, ref, raw) {
   const text = String(raw || '').trim();
-  if (!text || text.startsWith('=')) return null;
+  if (text.startsWith('=')) return null;
   const { row, col } = parseRef(ref);
   const rule = validationAt(sheet, row, col);
   if (!rule) return null;
+  if (!text) {
+    return rule.allow_blank === false
+      ? `${makeRef(row, col)} cannot be left empty — it must be `
+        + `${validationDescription(rule)}.`
+      : null;
+  }
   const values = rule.values || [];
   const operator = rule.operator || 'equal';
   let ok = null;
@@ -1427,8 +1492,8 @@ export function validationCheck(sheet, ref, raw) {
     try {
       const ev = new Evaluator(normalizeWorkbook(wb));
       const shifted = shiftRuleFormula(values[0], rule, row, col);
-      ok = toBool(ev.node(new Parser(tokenize(shifted.slice(1)))
-        .parse(), 0));
+      ok = toBool(ev.nodeAt(new Parser(tokenize(shifted.slice(1)))
+        .parse(), 0, row, col));
     } catch { ok = null; }
   }
   if (ok !== false) return null;
@@ -1474,8 +1539,8 @@ function conditionalMatch(sheet, values, rule, row, col, ev) {
     if (!rule.values.length) return false;
     try {
       const shifted = shiftRuleFormula(rule.values[0], rule, row, col);
-      return toBool(ev.node(new Parser(tokenize(shifted.slice(1)))
-        .parse(), 0));
+      return toBool(ev.nodeAt(new Parser(tokenize(shifted.slice(1)))
+        .parse(), 0, row, col));
     } catch { return false; }
   }
   if (value === null || value === undefined || value === '') {
@@ -1492,8 +1557,8 @@ function conditionalMatch(sheet, values, rule, row, col, ev) {
     else {
       try {
         const shifted = shiftRuleFormula(text, rule, row, col);
-        bounds.push(ev.node(new Parser(tokenize(shifted.slice(1)))
-          .parse(), 0));
+        bounds.push(ev.nodeAt(new Parser(tokenize(shifted.slice(1)))
+          .parse(), 0, row, col));
       } catch { return false; }
     }
   }
@@ -1520,7 +1585,16 @@ export function conditionalDescription(rule) {
   switch (rule.kind) {
     case 'colour_scale': return `a colour scale${where}`;
     case 'data_bar': return `data bars${where}`;
-    case 'icon_set': return `icons${where}`;
+    case 'icon_set': {
+      const name = String(rule.icon_set || '').toLowerCase();
+      const label = name.includes('traffic') ? 'traffic-light icons'
+        : name.includes('arrow') ? 'arrow icons'
+          : name.includes('flag') ? 'flag icons'
+            : name.includes('star') ? 'star icons'
+              : /rating|quarter|box/.test(name) ? 'rating icons'
+                : 'icons';
+      return `${label}${where}`;
+    }
     case 'top10': {
       const side = rule.bottom ? 'bottom' : 'top';
       const amount = rule.percent ? `${rule.rank}%` : rule.rank;
@@ -1554,7 +1628,9 @@ export function conditionalDescription(rule) {
         || 'containing';
       return `text ${words} “${rule.values[0]}” highlighted${where}`;
     }
-    case 'formula': return `a formula highlight rule${where}`;
+    case 'formula': return rule.values?.[0]
+      ? `cells where ${rule.values[0]} is true highlighted${where}`
+      : `a formula highlight rule${where}`;
     default: return `a highlight rule${where}`;
   }
 }
@@ -1590,8 +1666,8 @@ function cfvoValue(bound, numbers, rule, ev) {
         const { r1, c1 } = rangeBounds(rule.range);
         const shifted = shiftRuleFormula(bound.value || '', rule,
           r1, c1);
-        return aggNumber(ev.node(new Parser(tokenize(
-          shifted.slice(1))).parse(), 0));
+        return aggNumber(ev.nodeAt(new Parser(tokenize(
+          shifted.slice(1))).parse(), 0, r1, c1));
       } catch { return null; }
     }
   }
@@ -1766,12 +1842,66 @@ export function conditionalStyle(sheet, values, ref) {
   return conditionalStyles(sheet, values)[ref] || {};
 }
 
-// P26-OFFICE authoring: the simple editor's rule kinds. Formula
-// and icon-set rules import, render, export and can be deleted,
-// but are not offered for authoring (mirrors the backend).
+// P26/P27-OFFICE authoring: every highlight kind can be authored
+// (P27 closed formula and icon-set; mirrors the backend). A
+// formula is written for the range's first cell and moves with
+// each checked cell; icon thresholds are plain splits. Imported
+// detail beyond the form stays uneditable, never flattened.
 export const AUTHORABLE_CONDITIONAL_KINDS = ['cell_is', 'text',
-  'duplicate', 'unique', 'top10', 'average', 'colour_scale',
-  'data_bar'];
+  'formula', 'duplicate', 'unique', 'top10', 'average',
+  'colour_scale', 'data_bar', 'icon_set'];
+export const ICON_SETS = ['3TrafficLights1', '3TrafficLights2',
+  '3Arrows', '3ArrowsGray', '3Flags', '3Signs', '3Symbols',
+  '3Symbols2', '4TrafficLights', '4Arrows', '4ArrowsGray',
+  '4Rating', '4RedToBlack', '5Arrows', '5ArrowsGray',
+  '5Quarters', '5Rating'];
+const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
+  'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
+  'COUNTA', 'AND', 'OR', 'CONCAT', 'NOT', 'ROUND', 'ABS', 'SQRT',
+  'POWER', 'MOD', 'INT', 'LEN', 'UPPER', 'LOWER', 'TRIM', 'LEFT',
+  'RIGHT', 'MID', 'DATE', 'YEAR', 'MONTH', 'DAY', 'TODAY',
+  'ISBLANK', 'ISNUMBER', 'ISTEXT', 'SEARCH', 'FIND']);
+
+/** [stored formula, null] or [null, plain error]; the stored
+ * form drops the leading "=", as imported rules carry it. */
+function authoredFormula(raw) {
+  let text = String(raw || '').trim();
+  if (text.startsWith('=')) text = text.slice(1).trim();
+  if (!text) {
+    return [null, 'Type a formula, like =MOD(ROW(),2)=0 for '
+      + 'banded rows.'];
+  }
+  if (text.length > 500) {
+    return [null, 'That formula is too long for a rule — '
+      + 'shorten it and try again.'];
+  }
+  let node;
+  try {
+    node = new Parser(tokenize(text)).parse();
+  } catch {
+    return [null, 'That formula could not be read — check it '
+      + 'and try again. Write it for the first cell of the '
+      + 'range; other cells adjust.'];
+  }
+  const stack = [node];
+  while (stack.length) {
+    const item = stack.pop();
+    if (!item || typeof item !== 'object') continue;
+    if (item.k === 'call' && !KNOWN_FUNCTIONS.has(item.name)) {
+      return [null, `Sangam does not know the ${item.name} `
+        + 'function yet, so that rule would never match — use '
+        + 'a simpler formula.'];
+    }
+    for (const part of Object.values(item)) {
+      if (Array.isArray(part)) stack.push(...part);
+      else if (part && typeof part === 'object') stack.push(part);
+    }
+  }
+  return [text, null];
+}
+
+const numText = (value) => (Number.isInteger(value)
+  ? String(value) : String(value));
 
 function authoredValue(text) {
   const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
@@ -1832,6 +1962,52 @@ export function buildConditionalRule(spec) {
     if (!value) return { error: 'Type the text to look for.' };
     rule.operator = spec.operator;
     rule.values = [value.slice(0, 500)];
+  } else if (kind === 'formula') {
+    const [stored, error] = authoredFormula(spec.value);
+    if (error) return { error };
+    rule.values = [stored];
+  } else if (kind === 'icon_set') {
+    const name = String(spec.iconSet || '');
+    if (!ICON_SETS.includes(name)) {
+      return { error: 'Choose an icon set from the list — '
+        + 'newer Excel icon sets from a file keep working, but '
+        + 'cannot be made here yet.' };
+    }
+    if (!['percent', 'num', 'percentile']
+      .includes(spec.thresholdType)) {
+      return { error: 'Choose how the icon thresholds are '
+        + 'measured: percent, number or percentile.' };
+    }
+    const parts = Array.isArray(spec.thresholds)
+      ? spec.thresholds.map((part) => String(part).trim())
+      : String(spec.thresholds || '').split(',')
+        .map((part) => part.trim()).filter(Boolean);
+    const count = Number(name[0]);
+    if (parts.length !== count) {
+      return { error: `That icon set needs ${count} thresholds, `
+        + 'smallest first, separated by commas.' };
+    }
+    const numbers = parts.map(aggNumber);
+    if (numbers.some((number) => number === null)) {
+      return { error: 'Every icon threshold must be a number.' };
+    }
+    if (numbers.some((number, i) => i > 0
+      && number <= numbers[i - 1])) {
+      return { error: 'Icon thresholds must be increasing, '
+        + 'smallest first.' };
+    }
+    if (spec.thresholdType !== 'num'
+      && (numbers[0] < 0 || numbers[count - 1] > 100)) {
+      return { error: 'Percent and percentile thresholds run '
+        + 'from 0 to 100.' };
+    }
+    rule.icon_set = name;
+    rule.thresholds = numbers.map((number) => ({
+      type: spec.thresholdType, value: numText(number),
+    }));
+    if (spec.reverse === true) rule.reverse = true;
+    if (spec.showValue === false) rule.show_value = false;
+    return { rule: cleanConditional([rule])[0] };
   } else if (kind === 'top10') {
     const rank = typeof spec.rank === 'string'
       && /^\d+$/.test(spec.rank.trim())
@@ -1892,9 +2068,10 @@ export function buildConditionalRule(spec) {
 }
 
 /** The simple editor's fields for a stored rule, or null when the
- * rule is too detailed to edit without losing something (formula,
- * icon set, a colour scale with custom stops, data bars with
- * custom bounds, an average with standard deviations). */
+ * rule is too detailed to edit without losing something (icon
+ * thresholds that are formulas, a colour scale with custom
+ * stops, data bars with custom bounds, an average with standard
+ * deviations). */
 export function conditionalRuleSpec(rule) {
   if (!rule || !AUTHORABLE_CONDITIONAL_KINDS.includes(rule.kind)) {
     return null;
@@ -1919,6 +2096,25 @@ export function conditionalRuleSpec(rule) {
   } else if (rule.kind === 'text') {
     spec.operator = rule.operator || 'contains';
     spec.value = rule.values?.[0] || '';
+  } else if (rule.kind === 'formula') {
+    if (!rule.values?.length) return null;
+    spec.value = `=${rule.values[0]}`;
+  } else if (rule.kind === 'icon_set') {
+    // Only plain same-type numeric thresholds fit the form;
+    // formula/min/max bounds or a newer set stay uneditable.
+    const thresholds = rule.thresholds || [];
+    const type = thresholds[0]?.type;
+    const simple = ICON_SETS.includes(rule.icon_set)
+      && ['percent', 'num', 'percentile'].includes(type)
+      && thresholds.length === Number(rule.icon_set[0])
+      && thresholds.every((t) => t.type === type
+        && t.gte !== false && aggNumber(t.value) !== null);
+    if (!simple) return null;
+    spec.iconSet = rule.icon_set;
+    spec.thresholdType = type;
+    spec.thresholds = thresholds.map((t) => t.value).join(', ');
+    spec.reverse = rule.reverse === true;
+    spec.showValue = rule.show_value !== false;
   } else if (rule.kind === 'top10') {
     spec.rank = rule.rank;
     spec.percent = rule.percent === true;
@@ -1990,6 +2186,241 @@ export function deleteConditionalRule(wb, sheetIdx, index) {
   rules.splice(index, 1);
   if (rules.length) sheet.conditional = rules;
   else delete sheet.conditional;
+  return normalizeWorkbook(book);
+}
+
+function authoredDate(text) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return null;
+  const at = dateOf(text);
+  return at !== null
+    && new Date(at).toISOString().slice(0, 10) === text
+    ? text : null;
+}
+
+function authoredTime(text) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(text);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return null;
+  return `${String(hour).padStart(2, '0')}:`
+    + `${String(minute).padStart(2, '0')}`;
+}
+
+/** Build one checking rule from the simple editor's fields
+ * (P27-OFFICE): {rule} or {error} in plain words. Mirrors
+ * validation_rule_from_spec in the backend. */
+export function buildValidationRule(spec) {
+  if (!spec || typeof spec !== 'object') {
+    return { error: 'That rule could not be read.' };
+  }
+  const { kind } = spec;
+  if (!VALIDATION_KINDS.includes(kind)) {
+    return { error: 'Choose what kind of checking rule this is.' };
+  }
+  const range = cleanRange(spec.range);
+  if (!range) {
+    return { error: 'Type a range like A1:A20 for the cells '
+      + 'this rule covers.' };
+  }
+  const { r1, c1, r2, c2 } = rangeBounds(range);
+  if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) {
+    return { error: 'That range covers more than 10,000 cells '
+      + '— choose a smaller range so every cell can be checked '
+      + 'live.' };
+  }
+  const rule = { range, kind, values: [] };
+  if (kind === 'list') {
+    const source = String(spec.sourceRange || '').trim();
+    if (source) {
+      if (source.includes('!')) {
+        return { error: 'The choices must be cells on this '
+          + 'sheet, like D1:D5.' };
+      }
+      const cleaned = cleanRange(source.replace(/\$/g, ''));
+      if (!cleaned) {
+        return { error: 'Type the cells the choices come from, '
+          + 'like D1:D5.' };
+      }
+      rule.values = [cleaned];
+      rule.source = 'range';
+    } else {
+      const lines = Array.isArray(spec.choices)
+        ? spec.choices : String(spec.choices || '').split('\n');
+      const choices = [];
+      const seen = new Set();
+      for (const line of lines) {
+        const choice = String(line).trim();
+        if (!choice || seen.has(choice.toLowerCase())) continue;
+        if (choice.length > 500) {
+          return { error: 'One choice is too long — shorten '
+            + 'it and try again.' };
+        }
+        seen.add(choice.toLowerCase());
+        choices.push(choice);
+      }
+      if (!choices.length) {
+        return { error: 'Type at least one choice, one per line.' };
+      }
+      if (choices.length > 100) {
+        return { error: 'A list can hold at most 100 choices.' };
+      }
+      rule.values = choices;
+    }
+  } else if (kind === 'custom') {
+    const [stored, error] = authoredFormula(spec.value);
+    if (error) return { error };
+    rule.values = [stored];
+  } else {
+    const value = String(spec.value || '').trim();
+    const value2 = String(spec.value2 || '').trim();
+    if (!value && kind !== 'text_length') {
+      rule.values = [];  // any whole number / date / time
+    } else {
+      if (!RULE_OPERATORS.includes(spec.operator)) {
+        return { error: 'Choose how the value is compared.' };
+      }
+      const texts = [value];
+      if (['between', 'not_between'].includes(spec.operator)) {
+        if (!value2) return { error: 'Type the second value too.' };
+        texts.push(value2);
+      }
+      const storedValues = [];
+      const numbers = [];
+      for (const text of texts) {
+        if (['whole', 'decimal', 'text_length'].includes(kind)) {
+          const number = aggNumber(text);
+          if (number === null) {
+            return { error: 'Type a number for the bound.' };
+          }
+          if (kind === 'whole' && !Number.isInteger(number)) {
+            return { error: 'A whole-number rule needs '
+              + 'whole-number bounds.' };
+          }
+          if (kind === 'text_length'
+            && (!Number.isInteger(number) || number < 0)) {
+            return { error: 'A text length must be a whole '
+              + 'number of characters, 0 or more.' };
+          }
+          numbers.push(number);
+          storedValues.push(numText(number));
+        } else if (kind === 'date') {
+          const stored = authoredDate(text);
+          if (!stored) {
+            return { error: 'Type a real date like 2026-01-31.' };
+          }
+          storedValues.push(stored);
+        } else {
+          const stored = authoredTime(text);
+          if (!stored) {
+            return { error: 'Type a real time like 09:00.' };
+          }
+          storedValues.push(stored);
+        }
+      }
+      if (storedValues.length === 2
+        && ((numbers.length === 2 && numbers[0] > numbers[1])
+          || (['date', 'time'].includes(kind)
+            && storedValues[0] > storedValues[1]))) {
+        return { error: 'The first value must be the smaller one.' };
+      }
+      rule.operator = spec.operator;
+      rule.values = storedValues;
+    }
+  }
+  if (typeof spec.allowBlank === 'boolean') {
+    rule.allow_blank = spec.allowBlank;
+  }
+  for (const [specKey, ruleKey, cap] of [
+    ['promptTitle', 'prompt_title', 100], ['prompt', 'prompt', 500],
+    ['errorTitle', 'error_title', 100], ['error', 'error', 500]]) {
+    const text = String(spec[specKey] || '').trim();
+    if (text) rule[ruleKey] = text.slice(0, cap);
+  }
+  const cleaned = cleanValidations([rule]);
+  return cleaned.length ? { rule: cleaned[0] }
+    : { error: 'That rule could not be saved.' };
+}
+
+/** The simple editor's fields for a stored checking rule, or
+ * null when editing would lose detail (choices on another sheet,
+ * a bound that is an expression). */
+export function validationRuleSpec(rule) {
+  if (!rule || !VALIDATION_KINDS.includes(rule.kind)) return null;
+  const spec = { range: rule.range, kind: rule.kind,
+    operator: rule.operator || 'equal', value: '', value2: '',
+    choices: '', sourceRange: '',
+    allowBlank: rule.allow_blank !== false,
+    promptTitle: rule.prompt_title || '',
+    prompt: rule.prompt || '',
+    errorTitle: rule.error_title || '',
+    error: rule.error || '' };
+  const values = rule.values || [];
+  if (rule.kind === 'list') {
+    if (rule.source === 'range') {
+      const source = String(values[0] || '');
+      if (!source || source.includes('!')) return null;
+      spec.sourceRange = source.replace(/\$/g, '');
+    } else {
+      spec.choices = values.join('\n');
+    }
+  } else if (rule.kind === 'custom') {
+    if (!values.length) return null;
+    spec.value = `=${values[0]}`;
+  } else if (values.length) {
+    const plain = (text) => {
+      if (['whole', 'decimal', 'text_length'].includes(rule.kind)) {
+        return aggNumber(text) !== null;
+      }
+      if (rule.kind === 'date') return authoredDate(text) !== null;
+      return authoredTime(text) !== null;
+    };
+    if (!values.every(plain)) return null;
+    [spec.value, spec.value2 = ''] = values;
+  }
+  return spec;
+}
+
+/** Add a checking rule last (an older rule on the same cells
+ * keeps deciding) or replace the rule at index. Throws a plain
+ * Error at the 100-rule cap. */
+export function upsertValidationRule(wb, sheetIdx, rule,
+  index = null) {
+  const book = normalizeWorkbook(JSON.parse(JSON.stringify(wb)));
+  const sheet = book.sheets[sheetIdx];
+  if (!sheet) throw new Error('That sheet does not exist.');
+  const cleaned = cleanValidations([rule]);
+  if (!cleaned.length) {
+    throw new Error('That checking rule could not be saved.');
+  }
+  const rules = [...(sheet.validations || [])];
+  if (index === null || index === undefined) {
+    if (rules.length >= 100) {
+      throw new Error('This sheet already has 100 checking '
+        + 'rules — delete one first.');
+    }
+    rules.push(cleaned[0]);
+  } else if (index >= 0 && index < rules.length) {
+    rules[index] = cleaned[0];
+  } else {
+    throw new Error('That checking rule no longer exists.');
+  }
+  sheet.validations = rules;
+  return normalizeWorkbook(book);
+}
+
+export function deleteValidationRule(wb, sheetIdx, index) {
+  const book = normalizeWorkbook(JSON.parse(JSON.stringify(wb)));
+  const sheet = book.sheets[sheetIdx];
+  if (!sheet) throw new Error('That sheet does not exist.');
+  const rules = [...(sheet.validations || [])];
+  if (!(index >= 0 && index < rules.length)) {
+    throw new Error('That checking rule no longer exists.');
+  }
+  rules.splice(index, 1);
+  if (rules.length) sheet.validations = rules;
+  else delete sheet.validations;
   return normalizeWorkbook(book);
 }
 

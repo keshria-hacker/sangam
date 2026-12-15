@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Phase 27 P27-OFFICE — formula/icon and checking rules can be authored (2026-12-15)
+
+- Highlight rules gain Formula-is-true (written for the first
+  cell, e.g. `=MOD(ROW(),2)=0` banded rows; unknown functions
+  refused by name) and Icons (17 traffic-light/arrow/flag/
+  rating sets with plain thresholds). A new Checking rules
+  panel authors every data-validation kind — list choices or
+  choices from cells, whole/decimal/date/time/text-length
+  bounds, formula — including "cannot be left empty", which
+  now really blocks clearing a cell. Indexed Excel colours
+  import with their colour (the file's own palette wins).
+  Verified through real LibreOffice conversions both ways and
+  a 24/24 browser probe. Counts 729/4/0, local only.
+
 ### Phase 26 complete (2026-12-15)
 
 - Seven batches: test-harness fragilities fixed (in-memory DB,

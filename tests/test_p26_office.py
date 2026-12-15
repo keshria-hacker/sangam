@@ -99,7 +99,9 @@ def test_builder_refuses_plainly():
         ({"range": "A1:A5", "kind": "top10", "rank": 120,
           "percent": True, "fill": "#ffc7ce"}, "percent"),
         ({"range": "A1:A5", "kind": "duplicate"}, "colour"),
-        ({"range": "A1:A5", "kind": "formula", "value": "=A1>1",
+        # P27-OFFICE made formula/icon rules authorable; an
+        # unknown kind is still refused plainly.
+        ({"range": "A1:A5", "kind": "bogus", "value": "=A1>1",
           "fill": "#ffc7ce"}, "simple editor"),
         ({"range": "A1:A5", "kind": "colour_scale",
           "lowColour": "red", "highColour": "#63be7b"}, "colour"),
@@ -328,7 +330,7 @@ const iconSpec = conditionalRuleSpec({range: 'A1:A5',
 wb = deleteConditionalRule(wb, 0, 0);
 console.log(JSON.stringify({
   kinds: built.map((b) => b.rule?.kind || b.error),
-  bad: bad.error, formula: formula.error,
+  bad: bad.error, formula: formula.rule?.kind || formula.error,
   order: wb.sheets[0].conditional.map((r) => r.kind),
   editedValues: specBack.value, iconSpec,
   a5: styles.A5?.fill || null, b3: styles.B3?.fill || null,
@@ -344,7 +346,7 @@ console.log(JSON.stringify({
     got = json.loads(out.stdout.strip().splitlines()[-1])
     assert got["kinds"] == [s["kind"] for s in _specs()]
     assert "10,000" in got["bad"]
-    assert "simple editor" in got["formula"]
+    assert got["formula"] == "formula"  # authorable since P27
     assert got["order"] == ["cell_is"]
     assert got["editedValues"] == "100"
     assert got["iconSpec"] is None
