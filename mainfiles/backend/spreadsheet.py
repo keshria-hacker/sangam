@@ -6,6 +6,29 @@ workbook: {"sangam_sheet": 1, "active": 0, "sheets": [{"name", "cells":
 "note": optional cell comment}}, "col_widths": {"A": px},
 "hidden": true when the sheet was hidden in the file it came from
 (P23-OFFICE: links, notes and hidden sheets survive import/export),
+"merges": ["A1:C1", ...], "hidden_rows": [4, ...], "hidden_cols":
+[4, ...], "validations": [{"range", "kind": list|whole|decimal|
+date|time|text_length|custom, "operator", "values": [...],
+"allow_blank", "prompt"/"error" (+titles), "source": "range" for a
+list that reads its choices from cells}], "conditional": [{"range",
+"kind": cell_is|text|formula|duplicate|unique|colour_scale|
+data_bar|icon_set|top10|average, "operator", "values": [...],
+"fill"/"font": "#rrggbb", "bold", "italic", plus per kind:
+colour_scale "stops" [{type, value?, colour}], data_bar "colour"
+(+ "negative_colour", "min"/"max" bounds), icon_set "icon_set"
+name + "thresholds", top10 "rank" (+ "percent"/"bottom"),
+average "above" (+ "equal"/"std_dev")}]
+(P24-OFFICE: merged cells, hidden rows/columns, data validation
+and conditional formatting survive XLSX/ODS import and export;
+P25-OFFICE: colour scales, data bars, icon sets, top-10 and
+above/below-average rules too; P26-OFFICE: simple highlight
+rules can be authored/edited/deleted in the grid and theme
+colours resolve on XLSX import; P27-OFFICE: formula and icon-set
+highlight rules and every checking rule can be authored too,
+"allow_blank": false is stored explicitly and blocks clearing,
+and indexed colours resolve on XLSX import; the four layout/rule
+keys are absent when empty, so older workbooks stay
+byte-identical),
 "rows", "cols", "freeze_rows", "freeze_cols",
 "filter": [{"col", "text"}, ...] | None (every condition must match;
 the P12 single {"col", "text"} dict still reads), "print_areas":
@@ -45,6 +68,7 @@ import math
 import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from functools import lru_cache
 
 FORMATS = ("general", "number", "currency", "percent", "date")
 MAX_SHEETS = 20
@@ -75,6 +99,29 @@ MAX_PRINT_AREAS = 8
 MAX_FREEZE = 50
 MAX_LINK_CHARS = 2_000
 MAX_NOTE_CHARS = 2_000
+# P24-OFFICE layout/rule caps: an imported file can declare a merge
+# or rule per cell, so each list is bounded like charts are; extras
+# past the cap drop (the data itself always imports).
+MAX_MERGES_PER_SHEET = 200
+MAX_VALIDATIONS_PER_SHEET = 100
+MAX_CONDITIONAL_PER_SHEET = 100
+MAX_RULE_VALUES = 100
+MAX_RULE_VALUE_CHARS = 500
+RULE_OPERATORS = ("equal", "not_equal", "greater_than",
+                  "greater_than_or_equal", "less_than",
+                  "less_than_or_equal", "between", "not_between")
+VALIDATION_KINDS = ("list", "whole", "decimal", "date", "time",
+                    "text_length", "custom")
+CONDITIONAL_KINDS = ("cell_is", "text", "formula", "duplicate",
+                     "unique", "colour_scale", "data_bar",
+                     "icon_set", "top10", "average")
+# P25-OFFICE: a rule bound ("cfvo" in Excel's spelling) — the
+# lowest/highest value, a number, a percent of the span, a
+# percentile, or a formula.
+CFVO_TYPES = ("min", "max", "num", "percent", "percentile",
+              "formula")
+TEXT_OPERATORS = ("contains", "not_contains", "begins_with",
+                  "ends_with")
 # P11-STRESS: rectangle exports (CSV/HTML/PDF/Word/text) write every
 # cell in the used rectangle, so one filled cell in the far corner
 # (GR5000) would amplify a tiny workbook into a million-cell file.
@@ -276,11 +323,266 @@ def _clean_print_areas(raw: object) -> list[str]:
     Accepts the list, or a lone P12 "print_area" string."""
     items = raw if isinstance(raw, list) else [raw]
     areas: list[str] = []
+    seen: set[str] = set()
     for item in items:
         cleaned = _clean_range(item)
-        if cleaned and cleaned not in areas:
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
             areas.append(cleaned)
-    return areas[:MAX_PRINT_AREAS]
+            # P25-PERF: only the first MAX_PRINT_AREAS distinct areas
+            # are kept, so scanning further cannot change the result
+            # (20,000 distinct areas took 2.66 s CPU list-scanning).
+            if len(areas) >= MAX_PRINT_AREAS:
+                break
+    return areas
+
+
+@lru_cache(maxsize=4096)
+def _range_bounds(area: str) -> tuple[int, int, int, int]:
+    start, _, end = area.partition(":")
+    r1, c1 = parse_ref(start)
+    r2, c2 = parse_ref(end or start)
+    return r1, c1, r2, c2
+
+
+def _clean_merges(raw: object) -> list[str]:
+    """Merged ranges (P24-OFFICE): real rectangles only, first one
+    wins on overlap (Excel/ODS never overlap; a hand-edited workbook
+    must not make the grid render two owners for one cell)."""
+    if not isinstance(raw, list):
+        return []
+    merges: list[str] = []
+    taken: list[tuple[int, int, int, int]] = []
+    for item in raw[:MAX_MERGES_PER_SHEET * 2]:
+        cleaned = _clean_range(item)
+        if cleaned is None:
+            continue
+        r1, c1, r2, c2 = _range_bounds(cleaned)
+        if r1 == r2 and c1 == c2:
+            continue  # a single cell is not a merge
+        if any(r1 <= tr2 and tr1 <= r2 and c1 <= tc2 and tc1 <= c2
+               for tr1, tc1, tr2, tc2 in taken):
+            continue
+        taken.append((r1, c1, r2, c2))
+        merges.append(cleaned)
+        if len(merges) >= MAX_MERGES_PER_SHEET:
+            break
+    return sorted(merges, key=lambda area: _range_bounds(area)[:2])
+
+
+def _clean_hidden(raw: object, cap: int) -> list[int]:
+    """Hidden row/column numbers: sorted, deduped, inside the sheet."""
+    if not isinstance(raw, list):
+        return []
+    found = {n for n in raw[:cap * 2]
+             if isinstance(n, int) and not isinstance(n, bool)
+             and 1 <= n <= cap}
+    return sorted(found)
+
+
+def _clean_rule_values(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return [str(value)[:MAX_RULE_VALUE_CHARS] for value in
+            raw[:MAX_RULE_VALUES]
+            if value is not None and str(value) != ""]
+
+
+def _clean_validations(raw: object) -> list[dict]:
+    """Data-validation rules (P24-OFFICE). Malformed rules drop
+    rather than sinking the workbook — the data matters more."""
+    if not isinstance(raw, list):
+        return []
+    rules = []
+    for item in raw[:MAX_VALIDATIONS_PER_SHEET]:
+        if not isinstance(item, dict) \
+                or item.get("kind") not in VALIDATION_KINDS:
+            continue
+        rng = _clean_range(item.get("range"))
+        values = _clean_rule_values(item.get("values"))
+        # A typed rule may carry no bounds ("any whole number");
+        # list/custom rules are meaningless without values.
+        if rng is None or (not values
+                           and item["kind"] in ("list", "custom")):
+            continue
+        rule: dict = {"range": rng, "kind": item["kind"],
+                      "values": values}
+        if item.get("operator") in RULE_OPERATORS:
+            rule["operator"] = item["operator"]
+        if item.get("source") == "range" and item["kind"] == "list":
+            rule["source"] = "range"
+        # Explicit false is stored too (P27-OFFICE): absent means
+        # "never said" (empty passes, as older workbooks expect),
+        # false means the cell cannot be left empty.
+        if isinstance(item.get("allow_blank"), bool):
+            rule["allow_blank"] = item["allow_blank"]
+        for key, cap in (("prompt_title", 100), ("prompt", 500),
+                         ("error_title", 100), ("error", 500)):
+            text = str(item.get(key) or "").strip()
+            if text:
+                rule[key] = text[:cap]
+        rules.append(rule)
+    return rules
+
+
+def _clean_colour(raw: object) -> str | None:
+    text = str(raw or "").strip().lower()
+    return text if re.fullmatch(r"#[0-9a-f]{6}", text) else None
+
+
+def _clean_cfvo(raw: object, colour: bool = False) -> dict | None:
+    """One rule bound (P25-OFFICE): {type, value?, colour?}."""
+    if not isinstance(raw, dict) or raw.get("type") not in CFVO_TYPES:
+        return None
+    bound: dict = {"type": raw["type"]}
+    if raw["type"] in ("num", "percent", "percentile", "formula"):
+        value = str(raw.get("value") or "").strip()
+        if not value or len(value) > MAX_RULE_VALUE_CHARS:
+            return None
+        if raw["type"] != "formula" and _agg_number(value) is None:
+            return None
+        bound["value"] = value
+    if colour:
+        cleaned = _clean_colour(raw.get("colour"))
+        if cleaned is None:
+            return None
+        bound["colour"] = cleaned
+    if raw.get("gte") is False:
+        bound["gte"] = False
+    return bound
+
+
+def _clean_conditional(raw: object) -> list[dict]:  # noqa: PLR0912,PLR0915 — one branch per rule kind
+    """Conditional-formatting rules (P24/P25-OFFICE): every kind
+    Sangam can evaluate live and write back. Malformed rules drop
+    rather than sinking the workbook — the data matters more."""
+    if not isinstance(raw, list):
+        return []
+    rules = []
+    for item in raw[:MAX_CONDITIONAL_PER_SHEET]:
+        if not isinstance(item, dict) \
+                or item.get("kind") not in CONDITIONAL_KINDS:
+            continue
+        rng = _clean_range(item.get("range"))
+        values = _clean_rule_values(item.get("values"))
+        kind = item["kind"]
+        if rng is None or (kind in ("cell_is", "text", "formula")
+                           and not values):
+            continue
+        rule: dict = {"range": rng, "kind": kind, "values": values}
+        if kind == "colour_scale":
+            stops_in = item.get("stops")
+            stops = [_clean_cfvo(stop, colour=True)
+                     for stop in stops_in] \
+                if isinstance(stops_in, list) else []
+            if not 2 <= len(stops) <= 3 or None in stops:
+                continue
+            rule["stops"] = stops
+        elif kind == "data_bar":
+            colour = _clean_colour(item.get("colour"))
+            if colour is None:
+                continue
+            rule["colour"] = colour
+            negative = _clean_colour(item.get("negative_colour"))
+            if negative:
+                rule["negative_colour"] = negative
+            rule["min"] = _clean_cfvo(item.get("min")) \
+                or {"type": "min"}
+            rule["max"] = _clean_cfvo(item.get("max")) \
+                or {"type": "max"}
+            if item.get("show_value") is False:
+                rule["show_value"] = False
+            for key in ("min_length", "max_length"):
+                length = item.get(key)
+                if isinstance(length, int) \
+                        and not isinstance(length, bool) \
+                        and 0 <= length <= 100:
+                    rule[key] = length
+            if item.get("axis_position") in ("middle", "automatic"):
+                rule["axis_position"] = item["axis_position"]
+            axis_colour = _clean_colour(item.get("axis_colour"))
+            if axis_colour and axis_colour != "#000000":
+                rule["axis_colour"] = axis_colour
+        elif kind == "icon_set":
+            name = str(item.get("icon_set") or "")
+            thresholds_in = item.get("thresholds")
+            thresholds = [_clean_cfvo(t) for t in thresholds_in] \
+                if isinstance(thresholds_in, list) else []
+            if not re.fullmatch(r"[A-Za-z0-9]{1,40}", name) \
+                    or not 2 <= len(thresholds) <= 5 \
+                    or None in thresholds:
+                continue
+            rule["icon_set"] = name
+            rule["thresholds"] = thresholds
+            if item.get("reverse") is True:
+                rule["reverse"] = True
+            if item.get("show_value") is False:
+                rule["show_value"] = False
+        elif kind == "top10":
+            rank = item.get("rank")
+            if not isinstance(rank, int) \
+                    or isinstance(rank, bool) or rank < 1:
+                continue
+            rule["rank"] = min(rank, 1000)
+            if item.get("percent") is True:
+                rule["percent"] = True
+            if item.get("bottom") is True:
+                rule["bottom"] = True
+        elif kind == "average":
+            if not isinstance(item.get("above"), bool):
+                continue
+            rule["above"] = item["above"]
+            if item.get("equal") is True:
+                rule["equal"] = True
+            std_dev = item.get("std_dev")
+            if isinstance(std_dev, int) \
+                    and not isinstance(std_dev, bool) \
+                    and 1 <= std_dev <= 3:
+                rule["std_dev"] = std_dev
+        else:
+            operators = TEXT_OPERATORS if kind == "text" \
+                else RULE_OPERATORS
+            if item.get("operator") in operators:
+                rule["operator"] = item["operator"]
+        if kind in ("cell_is", "text", "formula", "duplicate",
+                    "unique", "top10", "average"):
+            for key in ("fill", "font"):
+                colour = _clean_colour(item.get(key))
+                if colour:
+                    rule[key] = colour
+            if item.get("bold") is True:
+                rule["bold"] = True
+            if item.get("italic") is True:
+                rule["italic"] = True
+        rules.append(rule)
+    return rules
+
+def merge_at(sheet: dict, row: int, col: int) -> str | None:
+    """The merged range covering a cell, or None (first merge wins)."""
+    for area in sheet.get("merges") or []:
+        r1, c1, r2, c2 = _range_bounds(area)
+        if r1 <= row <= r2 and c1 <= col <= c2:
+            return area
+    return None
+
+
+def merge_map(sheet: dict, r1: int, c1: int, r2: int,
+              c2: int) -> dict[tuple[int, int], str]:
+    """(row, col) -> merged range for every covered cell in a grid.
+
+    P25-PERF: hot callers (fill, PDF export) asked merge_at per cell,
+    re-scanning up to 200 merges per query — 50,000 queries took
+    25.7 s CPU. Building the clipped map once is O(grid + merges);
+    first merge wins, exactly as merge_at. Callers bound the grid
+    (fill <= MAX_CELLS_PER_SHEET, export <= MAX_EXPORT_GRID_CELLS).
+    """
+    covered: dict[tuple[int, int], str] = {}
+    for area in sheet.get("merges") or []:
+        mr1, mc1, mr2, mc2 = _range_bounds(area)
+        for row in range(max(r1, mr1), min(r2, mr2) + 1):
+            for col in range(max(c1, mc1), min(c2, mc2) + 1):
+                covered.setdefault((row, col), area)
+    return covered
 
 
 def _clean_freeze(value: object) -> int:
@@ -373,6 +675,28 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
         print_areas = _clean_print_areas(
             raw.get("print_areas") if isinstance(raw.get("print_areas"), list)
             else raw.get("print_area"))
+        # P24-OFFICE layout/rules: present only when non-empty, so a
+        # workbook without them serialises exactly as before. A merge
+        # reaching past the filled cells still sizes the grid.
+        merges = _clean_merges(raw.get("merges"))
+        for area in merges:
+            _r1, _c1, r2, c2 = _range_bounds(area)
+            max_row, max_col = max(max_row, r2), max(max_col, c2)
+        layout = {}
+        if merges:
+            layout["merges"] = merges
+        hidden_rows = _clean_hidden(raw.get("hidden_rows"), MAX_ROWS)
+        if hidden_rows:
+            layout["hidden_rows"] = hidden_rows
+        hidden_cols = _clean_hidden(raw.get("hidden_cols"), MAX_COLS)
+        if hidden_cols:
+            layout["hidden_cols"] = hidden_cols
+        validations = _clean_validations(raw.get("validations"))
+        if validations:
+            layout["validations"] = validations
+        conditional = _clean_conditional(raw.get("conditional"))
+        if conditional:
+            layout["conditional"] = conditional
         sheets.append({
             "name": name, "cells": cells, "col_widths": widths,
             "rows": max(DEFAULT_ROWS, min(MAX_ROWS, rows, ), max_row),
@@ -384,6 +708,7 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
             "print_areas": print_areas,
             "print_area": print_areas[0] if print_areas else None,
             **({"hidden": True} if raw.get("hidden") is True else {}),
+            **layout,
         })
     active = data.get("active") if isinstance(data.get("active"), int) \
         and not isinstance(data.get("active"), bool) else 0
@@ -684,6 +1009,10 @@ class _Evaluator:
         self.by_name = {s["name"].lower(): i for i, s in enumerate(wb["sheets"])}
         self.cache: dict[tuple[int, str], object] = {}
         self.visiting: set[tuple[int, str]] = set()
+        # P27-OFFICE: the cell a formula is being read for, so
+        # ROW()/COLUMN() with no argument mean that cell (in a
+        # highlight/checking rule, the cell being checked).
+        self.current: tuple[int, int] | None = None
         # P20-PERF: range results, single-range aggregates, and
         # single-line (one column / one row) prefix aggregates.
         # Without these, total work is formula-cells x range-size:
@@ -719,6 +1048,8 @@ class _Evaluator:
             self.cache[key] = value
             return value
         self.visiting.add(key)
+        outer = self.current
+        self.current = (row, col)
         try:
             value = _guard(self.node(_parse_formula(raw), sheet_idx))
             if isinstance(value, list):  # a bare range in a cell
@@ -737,8 +1068,18 @@ class _Evaluator:
             raise exc from None
         finally:
             self.visiting.discard(key)
+            self.current = outer
         self.cache[key] = value
         return value
+
+    def node_at(self, node, sheet_idx: int, row: int, col: int):
+        """Evaluate a rule formula for one checked cell."""
+        outer = self.current
+        self.current = (row, col)
+        try:
+            return self.node(node, sheet_idx)
+        finally:
+            self.current = outer
 
     def sheet_index(self, name, current: int) -> int:
         if name is None:
@@ -1017,6 +1358,27 @@ class _Evaluator:
                 return self.scalar(args[0], sheet_idx)
             except _CellError:
                 return self.scalar(args[1], sheet_idx)
+        if name == "ISERROR":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            try:
+                self.scalar(args[0], sheet_idx)
+            except _CellError:
+                return True
+            return False
+        if name in ("ROW", "COLUMN"):
+            # No argument: the cell being read/checked (the classic
+            # banded-rows highlight rule =MOD(ROW(),2)=0). With a
+            # reference: that reference's row/column.
+            if not args:
+                if self.current is None:
+                    raise _CellError("#VALUE!")
+                return self.current[0 if name == "ROW" else 1]
+            if len(args) == 1 and args[0][0] in ("ref", "range"):
+                ref = args[0][2]
+                row, col = parse_ref(ref)
+                return row if name == "ROW" else col
+            raise _CellError("#VALUE!")
         if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA",
                     "AND", "OR", "CONCAT") \
                 and len(args) == 1 and args[0][0] == "range":
@@ -1094,6 +1456,28 @@ class _Evaluator:
             return {"YEAR": value.year, "MONTH": value.month, "DAY": value.day}[name]
         if name == "TODAY" and not args:
             return date.today()
+        if name in ("ISBLANK", "ISNUMBER", "ISTEXT") \
+                and len(args) == 1:
+            value = scalar(0)
+            if name == "ISBLANK":
+                return value is None or value == ""
+            if name == "ISNUMBER":
+                return isinstance(value, (int, float, date)) \
+                    and not isinstance(value, bool)
+            return isinstance(value, str)
+        if name in ("SEARCH", "FIND") and len(args) in (2, 3):
+            needle = _to_text(scalar(0))
+            haystack = _to_text(scalar(1))
+            start = int(num(2)) if len(args) == 3 else 1
+            if start < 1:
+                raise _CellError("#VALUE!")
+            found = (haystack.lower().find(needle.lower(),
+                                            start - 1)
+                     if name == "SEARCH"
+                     else haystack.find(needle, start - 1))
+            if found < 0:
+                raise _CellError("#VALUE!")
+            return found + 1
         raise _CellError("#NAME?")
 
 
@@ -1359,6 +1743,38 @@ def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR091
                             if (kept := moved_range(area)) is not None]
     sheet["print_area"] = (sheet["print_areas"][0]
                            if sheet["print_areas"] else None)
+    # P24-OFFICE: merges, hidden rows/columns and rules follow their
+    # cells the same way. A merge shrunk to one cell by a deletion
+    # stops being a merge; deleting a hidden row/column removes it
+    # from the list (its neighbour shifts into view, not into hiding).
+    if sheet.get("merges"):
+        sheet["merges"] = [
+            kept for area in sheet["merges"]
+            if (kept := moved_range(area)) is not None
+            and _range_bounds(kept)[:2] != _range_bounds(kept)[2:]]
+    for key, insert_at, delete_at in (
+            ("hidden_rows", insert_row_at, delete_row_at),
+            ("hidden_cols", insert_col_at, delete_col_at)):
+        if sheet.get(key):
+            moved_hidden = []
+            for hidden_at in sheet[key]:
+                if delete_at is not None and hidden_at == delete_at:
+                    continue
+                shifted = hidden_at
+                if delete_at is not None and hidden_at > delete_at:
+                    shifted = hidden_at - 1
+                elif insert_at is not None and hidden_at >= insert_at:
+                    shifted = hidden_at + 1
+                moved_hidden.append(shifted)
+            sheet[key] = moved_hidden
+    for key in ("validations", "conditional"):
+        if sheet.get(key):
+            kept_rules = []
+            for rule in sheet[key]:
+                rng = moved_range(rule["range"])
+                if rng is not None:
+                    kept_rules.append({**rule, "range": rng})
+            sheet[key] = kept_rules
     if insert_row_at and insert_row_at <= sheet.get("freeze_rows", 0):
         sheet["freeze_rows"] += 1
     if insert_col_at and insert_col_at <= sheet.get("freeze_cols", 0):
@@ -1422,9 +1838,16 @@ def fill_range(wb: dict, sheet_idx: int, source_ref: str, target_range: str) -> 
     if (abs(r2 - r1) + 1) * (abs(c2 - c1) + 1) > MAX_CELLS_PER_SHEET:
         raise SpreadsheetError(
             f"A fill can cover at most {MAX_CELLS_PER_SHEET:,} cells.")
+    merges = merge_map(sheet, min(r1, r2), min(c1, c2),
+                       max(r1, r2), max(c1, c2))
     for row in range(min(r1, r2), max(r1, r2) + 1):
         for col in range(min(c1, c2), max(c1, c2) + 1):
             if (row, col) == (src_row, src_col):
+                continue
+            # A covered merge cell holds no value of its own; filling
+            # into it would hide data under the merge (P24-OFFICE).
+            area = merges.get((row, col))
+            if area is not None and _range_bounds(area)[:2] != (row, col):
                 continue
             raw = rewrite_formula(source["v"], lambda ref, dr=row - src_row,
                                   dc=col - src_col: _shift_ref(
@@ -1453,6 +1876,1071 @@ def row_hidden_by_filter(sheet: dict, values: dict, row: int) -> bool:
         if cond["text"].lower() not in shown.lower():
             return True
     return False
+
+
+# ------------------------------------------------- P24-OFFICE rules
+_OPERATOR_WORDS = {
+    "equal": "equal to", "not_equal": "not equal to",
+    "greater_than": "greater than",
+    "greater_than_or_equal": "at least", "less_than": "less than",
+    "less_than_or_equal": "at most", "between": "between",
+    "not_between": "outside",
+}
+_KIND_WORDS = {
+    "whole": "a whole number", "decimal": "a number",
+    "date": "a date", "time": "a time",
+    "text_length": "text with a length",
+}
+
+
+def validation_description(rule: dict) -> str:  # noqa: PLR0911 — one return per rule kind
+    """A validation rule in plain words, for the grid and messages."""
+    values = rule.get("values") or []
+    if rule["kind"] == "list":
+        if rule.get("source") == "range":
+            return f"one of the values in {values[0]}" if values \
+                else "one of the listed values"
+        shown = ", ".join(values[:12])
+        if len(values) > 12:
+            shown += f", and {len(values) - 12} more"
+        return f"one of {shown}"
+    if rule["kind"] == "custom":
+        return f"a value matching the rule {values[0]}" if values \
+            else "a value matching its rule"
+    operator = rule.get("operator") or "equal"
+    words = _OPERATOR_WORDS.get(operator, operator)
+    if rule["kind"] == "text_length":
+        if operator in ("between", "not_between") and len(values) > 1:
+            return (f"text {words} {values[0]} and {values[1]} "
+                    "characters long")
+        return f"text {words} {values[0]} characters long" if values \
+            else "text of a set length"
+    base = _KIND_WORDS.get(rule["kind"], "a value")
+    if operator in ("between", "not_between") and len(values) > 1:
+        return f"{base} {words} {values[0]} and {values[1]}"
+    return f"{base} {words} {values[0]}" if values else base
+
+
+def conditional_description(rule: dict) -> str:  # noqa: PLR0911 — one return per rule kind
+    """A highlight rule in plain words, for the grid status line."""
+    kind = rule["kind"]
+    where = f" on {rule['range']}"
+    if kind == "colour_scale":
+        return f"a colour scale{where}"
+    if kind == "data_bar":
+        return f"data bars{where}"
+    if kind == "icon_set":
+        name = str(rule.get("icon_set") or "").lower()
+        label = ("traffic-light icons" if "traffic" in name
+                 else "arrow icons" if "arrow" in name
+                 else "flag icons" if "flag" in name
+                 else "star icons" if "star" in name
+                 else "rating icons" if "rating" in name
+                 or "quarter" in name or "box" in name
+                 else "icons")
+        return f"{label}{where}"
+    if kind == "top10":
+        side = "bottom" if rule.get("bottom") else "top"
+        amount = f"{rule['rank']}%" if rule.get("percent") \
+            else str(rule["rank"])
+        return f"the {side} {amount} highlighted{where}"
+    if kind == "average":
+        side = "above" if rule.get("above") else "below"
+        equal = " or equal to" if rule.get("equal") else ""
+        return f"values {side}{equal} average highlighted{where}"
+    if kind in ("duplicate", "unique"):
+        return f"{kind} values highlighted{where}"
+    values = rule.get("values") or []
+    shown = [v[1:-1].replace('""', '"')
+             if len(v) >= 2 and v.startswith('"')
+             and v.endswith('"') else v for v in values]
+    if kind == "cell_is" and shown:
+        words = _OPERATOR_WORDS.get(
+            rule.get("operator") or "equal",
+            rule.get("operator") or "equal to")
+        if rule.get("operator") in ("between", "not_between") \
+                and len(shown) > 1:
+            return (f"values {words} {shown[0]} and {shown[1]} "
+                    f"highlighted{where}")
+        return f"values {words} {shown[0]} highlighted{where}"
+    if kind == "text" and shown:
+        words = {"contains": "containing",
+                 "not_contains": "not containing",
+                 "begins_with": "beginning with",
+                 "ends_with": "ending with"}.get(
+                     rule.get("operator") or "contains",
+                     "containing")
+        return f"text {words} “{shown[0]}” highlighted{where}"
+    if kind == "formula":
+        shown = values[0] if values else ""
+        return (f"cells where {shown} is true highlighted{where}"
+                if shown else f"a formula highlight rule{where}")
+    return f"a highlight rule{where}"
+
+
+def _rule_at(sheet: dict, row: int, col: int) -> dict | None:
+    for rule in sheet.get("validations") or []:
+        r1, c1, r2, c2 = _range_bounds(rule["range"])
+        if r1 <= row <= r2 and c1 <= col <= c2:
+            return rule
+    return None
+
+
+def _compare(operator: str, left, right, right2=None) -> bool:  # noqa: PLR0911 — one return per operator
+    if operator == "equal":
+        return left == right
+    if operator == "not_equal":
+        return left != right
+    if operator == "greater_than":
+        return left > right
+    if operator == "greater_than_or_equal":
+        return left >= right
+    if operator == "less_than":
+        return left < right
+    if operator == "less_than_or_equal":
+        return left <= right
+    if operator == "between":
+        return right <= left <= right2
+    if operator == "not_between":
+        return not right <= left <= right2
+    return True
+
+
+def _date_of(text: object) -> date | None:
+    stamp = _parse_datetime_text(str(text or ""))
+    if stamp is not None:
+        return stamp.date()
+    match = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})",
+                         str(text or "").strip())
+    if match:
+        try:
+            return date(int(match.group(1)), int(match.group(2)),
+                        int(match.group(3)))
+        except ValueError:
+            return None
+    return None
+
+
+def _time_minutes(text: object) -> float | None:
+    match = re.fullmatch(r"(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?",
+                         str(text or "").strip())
+    if not match:
+        return None
+    return (int(match.group(1)) * 60 + int(match.group(2))
+            + int(match.group(3) or 0) / 60)
+
+
+def _list_options(sheet: dict, rule: dict) -> list[str]:
+    if rule.get("source") != "range" or not rule["values"]:
+        return list(rule["values"])
+    # Choices read live from the named cells (bounded).
+    ref_text = rule["values"][0].rsplit("!", 1)[-1].replace("$", "")
+    rng = _clean_range(ref_text)
+    if rng is None:
+        return []
+    r1, c1, r2, c2 = _range_bounds(rng)
+    # P25-PERF: walk the filled cells (<= MAX_CELLS_PER_SHEET after
+    # normalising), not the named rectangle — an empty 5,000x200
+    # source range scanned 1,000,000 cells (0.60 s) per check.
+    # Row-major order and the cap are unchanged.
+    found = []
+    for ref, cell in sheet["cells"].items():
+        try:
+            row, col = parse_ref(ref)
+        except SpreadsheetError:
+            continue
+        if r1 <= row <= r2 and c1 <= col <= c2:
+            raw = cell.get("v", "") if isinstance(cell, dict) else cell
+            if raw and not str(raw).startswith("="):
+                found.append((row, col, raw))
+    found.sort(key=lambda item: item[:2])
+    return [raw for _row, _col, raw in found[:MAX_RULE_VALUES]]
+
+
+def _shift_rule_formula(formula: str, rule: dict,
+                        row: int, col: int) -> str:
+    """A rule formula is written for its range's top-left cell;
+    relative references move with the cell being checked, exactly
+    as Excel/LibreOffice read them."""
+    r1, c1, _r2, _c2 = _range_bounds(rule["range"])
+    text = formula if formula.startswith("=") else f"={formula}"
+    return rewrite_formula(text, lambda ref: _shift_ref(
+        ref, row - r1, col - c1, None, None, relative_only=True))
+
+
+def validation_check(sheet: dict, ref: str, raw: str) -> str | None:  # noqa: PLR0912,PLR0915 — one branch per rule kind
+    """None when the typed value satisfies the cell's rule, else a
+    plain-language message. Blank passes unless the rule says the
+    cell cannot be left empty (allow_blank=false, P27-OFFICE);
+    a formula is checked by its result marker in the grid, not
+    blocked while typing."""
+    text = str(raw or "").strip()
+    if text.startswith("="):
+        return None
+    row, col = parse_ref(ref)
+    rule = _rule_at(sheet, row, col)
+    if rule is None:
+        return None
+    if not text:
+        if rule.get("allow_blank") is False:
+            return (f"{make_ref(row, col)} cannot be left empty "
+                    f"— it must be "
+                    f"{validation_description(rule)}.")
+        return None
+    values = rule["values"]
+    operator = rule.get("operator") or "equal"
+    ok: bool | None = None
+    if rule["kind"] == "list":
+        options = _list_options(sheet, rule)
+        ok = any(text.casefold() == option.casefold()
+                 for option in options) if options else None
+    elif rule["kind"] in ("whole", "decimal"):
+        number = _agg_number(text)
+        if number is None or (rule["kind"] == "whole"
+                              and float(number) != int(number)):
+            ok = False
+        elif not values:
+            ok = True
+        else:
+            bounds = [_agg_number(v) for v in values[:2]]
+            ok = None if bounds[0] is None else _compare(
+                operator, number, bounds[0],
+                bounds[1] if len(bounds) > 1 else None)
+    elif rule["kind"] == "date":
+        when, bounds = _date_of(text), [_date_of(v) for v in values[:2]]
+        if not values:
+            ok = when is not None
+        else:
+            ok = bool(when and bounds[0]) and _compare(
+                operator, when, bounds[0],
+                bounds[1] if len(bounds) > 1 else None) \
+                if when and bounds[0] else False
+    elif rule["kind"] == "time":
+        when = _time_minutes(text)
+        bounds = [_time_minutes(v) for v in values[:2]]
+        if not values:
+            ok = when is not None
+        else:
+            ok = bool(when is not None and bounds[0] is not None) \
+                and _compare(operator, when, bounds[0],
+                             bounds[1] if len(bounds) > 1 else None) \
+                if when is not None and bounds[0] is not None else False
+    elif rule["kind"] == "text_length":
+        bounds = [_agg_number(v) for v in values[:2]]
+        ok = None if bounds[0] is None else _compare(
+            operator, len(text), bounds[0],
+            bounds[1] if len(bounds) > 1 else None)
+    elif rule["kind"] == "custom" and values:
+        probe = copy.deepcopy(sheet)
+        probe["cells"][make_ref(row, col)] = {"v": text}
+        wb = {"sangam_sheet": 1, "active": 0, "sheets": [probe]}
+        try:
+            result = _Evaluator(wb).node_at(_parse_formula(
+                _shift_rule_formula(values[0], rule, row, col)),
+                0, row, col)
+            ok = _to_bool(result)
+        except _CellError:
+            ok = None  # a rule Sangam cannot read never blocks typing
+    if ok is not False:
+        return None
+    message = f"{make_ref(row, col)} must be " \
+              f"{validation_description(rule)}."
+    if rule.get("error") and rule["error"] not in message:
+        message += f" {rule['error']}"
+    return message
+
+
+def _duplicate_counts(values: dict, rule: dict) -> dict[str, int]:
+    """Casefolded text -> count over a duplicate/unique rule's range.
+
+    P25-PERF: counted once per rule. The old per-cell rescan made a
+    50x50 rule 6.33 s CPU (quadratic in range cells); the count is
+    the same number the rescan computed for every cell.
+    """
+    r1, c1, r2, c2 = _range_bounds(rule["range"])
+    counts: dict[str, int] = {}
+    for row in range(r1, r2 + 1):
+        for col in range(c1, c2 + 1):
+            value = values.get(make_ref(row, col))
+            if value not in (None, ""):
+                key = _to_text(value).casefold()
+                counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _conditional_match(sheet: dict, values: dict, rule: dict,  # noqa: PLR0913,PLR0917,PLR0912,PLR0911 — the match's full identity, one branch per kind
+                       row: int, col: int, evaluator,
+                       counts: dict | None = None) -> bool:
+    ref = make_ref(row, col)
+    value = values.get(ref)
+    kind = rule["kind"]
+    if kind in ("duplicate", "unique"):
+        if value is None or value == "":
+            return False
+        if counts is None:
+            counts = _duplicate_counts(values, rule)
+        seen = counts.get(_to_text(value).casefold(), 0)
+        return seen > 1 if kind == "duplicate" else seen == 1
+    if kind == "text":
+        text = _to_text(value).casefold()
+        needle = (rule["values"][0] if rule["values"] else "").casefold()
+        operator = rule.get("operator") or "contains"
+        return {"contains": needle in text,
+                "not_contains": needle not in text,
+                "begins_with": text.startswith(needle),
+                "ends_with": text.endswith(needle)}.get(operator, False)
+    if kind == "formula":
+        if not rule["values"]:
+            return False
+        try:
+            result = evaluator.node_at(_parse_formula(
+                _shift_rule_formula(rule["values"][0], rule,
+                                    row, col)), 0, row, col)
+            return _to_bool(result)
+        except _CellError:
+            return False
+    # cell_is: bounds are literals, quoted text, or expressions
+    # (a cell reference bound moves with the checked cell).
+    if value is None or value == "":
+        return False
+    bounds = []
+    for bound in rule["values"][:2]:
+        text = bound.strip()
+        if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+            bounds.append(text[1:-1].replace('""', '"'))
+        elif _agg_number(text) is not None:
+            bounds.append(_agg_number(text))
+        elif _date_of(text) is not None:
+            bounds.append(_date_of(text))
+        else:
+            try:
+                bounds.append(evaluator.node_at(_parse_formula(
+                    _shift_rule_formula(text, rule, row, col)),
+                    0, row, col))
+            except _CellError:
+                return False
+    if not bounds:
+        return False
+    left = value
+    if all(isinstance(b, (int, float)) and not isinstance(b, bool)
+           for b in bounds):
+        left = _agg_number(value)
+        if left is None:
+            return False
+    elif all(isinstance(b, date) for b in bounds):
+        left = value.date() if isinstance(value, datetime) \
+            else value if isinstance(value, date) else _date_of(value)
+        if left is None:
+            return False
+    else:
+        left = _to_text(value).casefold()
+        bounds = [_to_text(b).casefold() for b in bounds]
+    return _compare(rule.get("operator") or "equal", left, bounds[0],
+                    bounds[1] if len(bounds) > 1 else None)
+
+
+def _range_numbers(values: dict, rule: dict) -> list[tuple[str, float]]:
+    """(ref, number) for every numeric cell in a rule's range."""
+    r1, c1, r2, c2 = _range_bounds(rule["range"])
+    found = []
+    for row in range(r1, r2 + 1):
+        for col in range(c1, c2 + 1):
+            ref = make_ref(row, col)
+            number = _agg_number(values.get(ref))
+            if number is not None and math.isfinite(number):
+                found.append((ref, float(number)))
+    return found
+
+
+def _percentile(sorted_numbers: list[float], percent: float) -> float:
+    """Excel PERCENTILE.INC: linear interpolation between ranks."""
+    if not sorted_numbers:
+        return 0.0
+    rank = max(0.0, min(100.0, percent)) / 100 * (len(sorted_numbers) - 1)
+    low = int(rank)
+    high = min(low + 1, len(sorted_numbers) - 1)
+    return sorted_numbers[low] + (sorted_numbers[high]
+                                  - sorted_numbers[low]) * (rank - low)
+
+
+def _cfvo_value(bound: dict, numbers: list[float], rule: dict,  # noqa: PLR0911 — one return per bound type
+                evaluator) -> float | None:
+    """A rule bound resolved against the range's numbers."""
+    if not numbers:
+        return None
+    kind = bound["type"]
+    if kind == "min":
+        return min(numbers)
+    if kind == "max":
+        return max(numbers)
+    if kind == "num":
+        return _agg_number(bound.get("value"))
+    if kind == "percent":
+        percent = _agg_number(bound.get("value"))
+        if percent is None:
+            return None
+        return min(numbers) + percent / 100 * (max(numbers)
+                                               - min(numbers))
+    if kind == "percentile":
+        percent = _agg_number(bound.get("value"))
+        return None if percent is None else _percentile(
+            sorted(numbers), percent)
+    # formula: written relative to the range's top-left cell.
+    try:
+        top_row, top_col = _range_bounds(rule["range"])[:2]
+        result = evaluator.node_at(_parse_formula(
+            _shift_rule_formula(bound.get("value") or "", rule,
+                                top_row, top_col)),
+            0, top_row, top_col)
+    except _CellError:
+        return None
+    return _agg_number(result)
+
+
+def _blend(colour_a: str, colour_b: str, fraction: float) -> str:
+    fraction = max(0.0, min(1.0, fraction))
+    channels = []
+    for i in (1, 3, 5):
+        a, b = int(colour_a[i:i + 2], 16), int(colour_b[i:i + 2], 16)
+        channels.append(round(a + (b - a) * fraction))
+    return "#" + "".join(f"{c:02x}" for c in channels)
+
+
+def _graded_styles(rule: dict, values: dict,  # noqa: PLR0912,PLR0915 — one branch per rule kind
+                   evaluator) -> dict[str, dict]:
+    """ref -> style for the P25 kinds (colour scale, data bar,
+    icon set, top-10, average), evaluated over the whole range."""
+    pairs = _range_numbers(values, rule)
+    if not pairs:
+        return {}
+    numbers = [number for _ref, number in pairs]
+    kind = rule["kind"]
+    out: dict[str, dict] = {}
+    if kind == "colour_scale":
+        stops = [(_cfvo_value(stop, numbers, rule, evaluator),
+                  stop["colour"]) for stop in rule["stops"]]
+        if any(at is None for at, _c in stops):
+            return {}
+        for ref, number in pairs:
+            if number <= stops[0][0]:
+                colour = stops[0][1]
+            elif number >= stops[-1][0]:
+                colour = stops[-1][1]
+            else:
+                colour = stops[-1][1]
+                for (at_a, colour_a), (at_b, colour_b) in zip(
+                        stops, stops[1:], strict=False):
+                    if at_a <= number <= at_b:
+                        colour = _blend(
+                            colour_a, colour_b,
+                            0.0 if at_b == at_a
+                            else (number - at_a) / (at_b - at_a))
+                        break
+            out[ref] = {"fill": colour}
+    elif kind == "data_bar":
+        low = _cfvo_value(rule["min"], numbers, rule, evaluator)
+        high = _cfvo_value(rule["max"], numbers, rule, evaluator)
+        if low is None or high is None or high == low:
+            return {}
+        for ref, number in pairs:
+            if low < 0 < high:
+                # Bars grow either way from the middle axis; the
+                # sign says which way, the size how far.
+                fraction = number / high if number >= 0 \
+                    else number / abs(low)
+                fraction = max(-1.0, min(1.0, fraction))
+            else:
+                fraction = max(0.0, min(
+                    1.0, (number - low) / (high - low)))
+            colour = rule["colour"] if fraction >= 0 else \
+                rule.get("negative_colour") or rule["colour"]
+            bar = {"fraction": fraction, "colour": colour}
+            if rule.get("show_value") is False:
+                bar["show_value"] = False
+            out[ref] = {"bar": bar}
+    elif kind == "icon_set":
+        thresholds = [_cfvo_value(t, numbers, rule, evaluator)
+                      for t in rule["thresholds"]]
+        if any(at is None for at in thresholds):
+            return {}
+        count = len(thresholds)
+        for ref, number in pairs:
+            index = 0
+            for at, bound in zip(thresholds[1:],
+                                 rule["thresholds"][1:],
+                                 strict=False):
+                if number > at or (bound.get("gte") is not False
+                                   and number == at):
+                    index += 1
+            if rule.get("reverse"):
+                index = count - 1 - index
+            out[ref] = {"icon": {
+                "set": rule["icon_set"], "index": index,
+                "count": count,
+                "show_value": rule.get("show_value") is not False}}
+    elif kind == "top10":
+        ordered = sorted(numbers, reverse=not rule.get("bottom"))
+        if rule.get("percent"):
+            wanted = max(1, int(rule["rank"] / 100 * len(ordered)))
+        else:
+            wanted = min(rule["rank"], len(ordered))
+        cut = ordered[wanted - 1]
+        for ref, number in pairs:
+            if (number <= cut if rule.get("bottom")
+                    else number >= cut):
+                out[ref] = {key: rule[key] for key in
+                            ("fill", "font", "bold", "italic")
+                            if key in rule}
+    elif kind == "average":
+        mean = sum(numbers) / len(numbers)
+        threshold = mean
+        if rule.get("std_dev"):
+            variance = sum((n - mean) ** 2 for n in numbers) \
+                / len(numbers)
+            offset = rule["std_dev"] * math.sqrt(variance)
+            threshold = mean + offset if rule["above"] \
+                else mean - offset
+        for ref, number in pairs:
+            if rule["above"]:
+                hit = number > threshold or (
+                    rule.get("equal") and number == threshold)
+            else:
+                hit = number < threshold or (
+                    rule.get("equal") and number == threshold)
+            if hit:
+                out[ref] = {key: rule[key] for key in
+                            ("fill", "font", "bold", "italic")
+                            if key in rule}
+    return out
+
+
+def conditional_styles(sheet: dict, values: dict) -> dict[str, dict]:
+    """ref -> {fill, font, bold, italic, bar, icon} for every cell
+    a conditional rule lights up. First matching rule wins per
+    property (Excel's priority order); only cells inside rule
+    ranges are considered."""
+    rules = sheet.get("conditional") or []
+    if not rules:
+        return {}
+    wb = {"sangam_sheet": 1, "active": 0, "sheets": [sheet]}
+    evaluator = _Evaluator(wb)
+    styles: dict[str, dict] = {}
+
+    def merge(ref: str, style: dict) -> None:
+        target = styles.setdefault(ref, {})
+        for key, value in style.items():
+            if key not in target:
+                target[key] = value
+
+    for rule in rules:
+        r1, c1, r2, c2 = _range_bounds(rule["range"])
+        if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
+            continue  # a whole-column rule must not hang the grid
+        if rule["kind"] in ("colour_scale", "data_bar", "icon_set",
+                            "top10", "average"):
+            for ref, style in _graded_styles(
+                    rule, values, evaluator).items():
+                merge(ref, style)
+            continue
+        counts = (_duplicate_counts(values, rule)
+                  if rule["kind"] in ("duplicate", "unique") else None)
+        for row in range(r1, r2 + 1):
+            for col in range(c1, c2 + 1):
+                if not _conditional_match(sheet, values, rule,
+                                          row, col, evaluator, counts):
+                    continue
+                merge(make_ref(row, col),
+                      {key: rule[key] for key in
+                       ("fill", "font", "bold", "italic")
+                       if key in rule})
+    return {ref: style for ref, style in styles.items() if style}
+
+def conditional_style(sheet: dict, values: dict, ref: str) -> dict:
+    return conditional_styles(sheet, values).get(ref, {})
+
+
+# ------------------------------------------- P26/P27-OFFICE authoring
+# Every highlight kind can be authored (P27 closed formula and
+# icon-set): a formula is written for the range's first cell and
+# moves with each checked cell, exactly as Excel reads it, and the
+# form says so; icon thresholds are plain percent/number/
+# percentile splits. An imported rule whose detail exceeds the
+# form still cannot be edited — the grid says so instead of
+# silently flattening it.
+AUTHORABLE_CONDITIONAL_KINDS = ("cell_is", "text", "formula",
+                                "duplicate", "unique", "top10",
+                                "average", "colour_scale",
+                                "data_bar", "icon_set")
+# The icon sets Excel, LibreOffice and Sangam's writer all carry
+# (verified both ways in P27). Newer Excel sets (3Stars,
+# 3Triangles, 5Boxes) still import, render and export to ODS;
+# the XLSX export names them instead of crashing or dropping
+# them silently.
+ICON_SETS = ("3TrafficLights1", "3TrafficLights2", "3Arrows",
+             "3ArrowsGray", "3Flags", "3Signs", "3Symbols",
+             "3Symbols2", "4TrafficLights", "4Arrows",
+             "4ArrowsGray", "4Rating", "4RedToBlack", "5Arrows",
+             "5ArrowsGray", "5Quarters", "5Rating")
+# Functions Sangam's formula engine knows. An authored rule using
+# anything else would never light up, so the builder refuses it
+# by name instead of saving a dead rule.
+KNOWN_FUNCTIONS = frozenset({
+    "IF", "IFERROR", "ISERROR", "ROW", "COLUMN", "SUM", "AVERAGE",
+    "MIN", "MAX", "COUNT", "COUNTA", "AND", "OR", "CONCAT", "NOT",
+    "ROUND", "ABS", "SQRT", "POWER", "MOD", "INT", "LEN", "UPPER",
+    "LOWER", "TRIM", "LEFT", "RIGHT", "MID", "DATE", "YEAR",
+    "MONTH", "DAY", "TODAY", "ISBLANK", "ISNUMBER", "ISTEXT",
+    "SEARCH", "FIND",
+})
+
+
+def _authored_formula(raw: object) -> tuple[str | None, str | None]:
+    """(stored formula, None) or (None, plain error). The stored
+    form drops the leading "=", as imported rules carry it."""
+    text = str(raw or "").strip()
+    if text.startswith("="):
+        text = text[1:].strip()
+    if not text:
+        return None, ("Type a formula, like =MOD(ROW(),2)=0 for "
+                      "banded rows.")
+    if len(text) > MAX_RULE_VALUE_CHARS:
+        return None, ("That formula is too long for a rule — "
+                      "shorten it and try again.")
+    try:
+        node = _parse_formula(f"={text}")
+    except _CellError:
+        return None, ("That formula could not be read — check it "
+                      "and try again. Write it for the first cell "
+                      "of the range; other cells adjust.")
+    stack = [node]
+    while stack:
+        item = stack.pop()
+        if not isinstance(item, tuple) or not item:
+            continue
+        if item[0] == "call" and item[1] not in KNOWN_FUNCTIONS:
+            return None, (f"Sangam does not know the {item[1]} "
+                          "function yet, so that rule would never "
+                          "match — use a simpler formula.")
+        stack.extend(part for part in item[1:]
+                     if isinstance(part, (tuple, list)))
+        for part in item[1:]:
+            if isinstance(part, list):
+                stack.extend(part)
+    return text, None
+
+
+def _authored_value(text: str) -> str:
+    """A cell-is bound as stored: numbers and dates as themselves,
+    anything else quoted text (Excel's own spelling)."""
+    if _agg_number(text) is not None or _date_of(text) is not None:
+        return text
+    return '"' + text.replace('"', '""') + '"'
+
+
+def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+    """Build one highlight rule from the simple editor's fields.
+
+    Returns {"rule": rule} or {"error": plain message}; never a
+    half-built rule. Mirrors buildConditionalRule in
+    spreadsheet_core.js field for field (camelCase keys included,
+    so both engines read the same spec)."""
+    if not isinstance(spec, dict):
+        return {"error": "That rule could not be read."}
+    kind = spec.get("kind")
+    if kind not in AUTHORABLE_CONDITIONAL_KINDS:
+        return {"error": "That kind of rule is not offered in the "
+                "simple editor — imported rules of that kind keep "
+                "working and can be deleted."}
+    rng = _clean_range(spec.get("range"))
+    if rng is None:
+        return {"error": "Type a range like A1:A20 for the cells "
+                "this rule covers."}
+    r1, c1, r2, c2 = _range_bounds(rng)
+    if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
+        return {"error": "That range covers more than 10,000 "
+                "cells — choose a smaller range so the rule can "
+                "be checked live."}
+    rule: dict = {"range": rng, "kind": kind, "values": []}
+    if kind == "cell_is":
+        operator = spec.get("operator")
+        if operator not in RULE_OPERATORS:
+            return {"error": "Choose how the value is compared."}
+        value = str(spec.get("value") or "").strip()
+        if not value:
+            return {"error": "Type the value to compare with."}
+        rule["operator"] = operator
+        rule["values"] = [_authored_value(value)]
+        if operator in ("between", "not_between"):
+            value2 = str(spec.get("value2") or "").strip()
+            if not value2:
+                return {"error": "Type the second value too."}
+            low, high = _agg_number(value), _agg_number(value2)
+            if low is not None and high is not None and low > high:
+                return {"error": "The first value must be the "
+                        "smaller one."}
+            rule["values"].append(_authored_value(value2))
+    elif kind == "text":
+        operator = spec.get("operator")
+        if operator not in TEXT_OPERATORS:
+            return {"error": "Choose how the text is matched."}
+        value = str(spec.get("value") or "").strip()
+        if not value:
+            return {"error": "Type the text to look for."}
+        rule["operator"] = operator
+        rule["values"] = [value[:MAX_RULE_VALUE_CHARS]]
+    elif kind == "formula":
+        stored, error = _authored_formula(spec.get("value"))
+        if error:
+            return {"error": error}
+        rule["values"] = [stored]
+    elif kind == "icon_set":
+        name = str(spec.get("iconSet") or "")
+        if name not in ICON_SETS:
+            return {"error": "Choose an icon set from the list — "
+                    "newer Excel icon sets from a file keep "
+                    "working, but cannot be made here yet."}
+        threshold_type = spec.get("thresholdType")
+        if threshold_type not in ("percent", "num", "percentile"):
+            return {"error": "Choose how the icon thresholds are "
+                    "measured: percent, number or percentile."}
+        raw = spec.get("thresholds")
+        parts = ([str(part).strip() for part in raw]
+                 if isinstance(raw, list)
+                 else [part.strip() for part in
+                       str(raw or "").split(",") if part.strip()])
+        count = int(name[0])
+        if len(parts) != count:
+            return {"error": f"That icon set needs {count} "
+                    "thresholds, smallest first, separated by "
+                    "commas."}
+        numbers = [_agg_number(part) for part in parts]
+        if any(number is None for number in numbers):
+            return {"error": "Every icon threshold must be a "
+                    "number."}
+        if any(b <= a for a, b in zip(numbers, numbers[1:],
+                                      strict=False)):
+            return {"error": "Icon thresholds must be increasing, "
+                    "smallest first."}
+        if threshold_type in ("percent", "percentile") and (
+                numbers[0] < 0 or numbers[-1] > 100):
+            return {"error": "Percent and percentile thresholds "
+                    "run from 0 to 100."}
+        rule["icon_set"] = name
+        rule["thresholds"] = [
+            {"type": threshold_type,
+             "value": _num_text(number)} for number in numbers]
+        if spec.get("reverse") is True:
+            rule["reverse"] = True
+        if spec.get("showValue") is False:
+            rule["show_value"] = False
+        return {"rule": _clean_conditional([rule])[0]}
+    elif kind == "top10":
+        rank = spec.get("rank")
+        if isinstance(rank, str) and rank.strip().isdigit():
+            rank = int(rank.strip())
+        if not isinstance(rank, int) or isinstance(rank, bool) \
+                or rank < 1:
+            return {"error": "Say how many values to highlight."}
+        if spec.get("percent") is True and rank > 100:
+            return {"error": "A percent rule can highlight at "
+                    "most 100 percent."}
+        rule["rank"] = min(rank, 1000)
+        if spec.get("percent") is True:
+            rule["percent"] = True
+        if spec.get("bottom") is True:
+            rule["bottom"] = True
+    elif kind == "average":
+        rule["above"] = spec.get("above") is not False
+        if spec.get("equal") is True:
+            rule["equal"] = True
+    elif kind == "colour_scale":
+        low = _clean_colour(spec.get("lowColour"))
+        high = _clean_colour(spec.get("highColour"))
+        mid = _clean_colour(spec.get("midColour")) \
+            if spec.get("useMid") is True else None
+        if not low or not high or (spec.get("useMid") is True
+                                   and not mid):
+            return {"error": "Choose a colour for the low and "
+                    "high ends of the scale."}
+        rule["stops"] = [{"type": "min", "colour": low}]
+        if mid:
+            rule["stops"].append({"type": "percentile",
+                                  "value": "50", "colour": mid})
+        rule["stops"].append({"type": "max", "colour": high})
+        return {"rule": _clean_conditional([rule])[0]}
+    elif kind == "data_bar":
+        colour = _clean_colour(spec.get("barColour"))
+        if not colour:
+            return {"error": "Choose a colour for the bars."}
+        rule["colour"] = colour
+        negative = _clean_colour(spec.get("negativeColour"))
+        if negative:
+            rule["negative_colour"] = negative
+        rule["min"] = {"type": "min"}
+        rule["max"] = {"type": "max"}
+        if spec.get("showValue") is False:
+            rule["show_value"] = False
+        return {"rule": _clean_conditional([rule])[0]}
+    for key in ("fill", "font"):
+        colour = _clean_colour(spec.get(key))
+        if colour:
+            rule[key] = colour
+    if spec.get("bold") is True:
+        rule["bold"] = True
+    if spec.get("italic") is True:
+        rule["italic"] = True
+    if not any(key in rule for key in ("fill", "font", "bold",
+                                       "italic")):
+        return {"error": "Choose a fill colour, a text colour, "
+                "bold or italic so matching cells stand out."}
+    cleaned = _clean_conditional([rule])
+    if not cleaned:
+        return {"error": "That rule could not be saved."}
+    return {"rule": cleaned[0]}
+
+
+def upsert_conditional_rule(wb: dict, sheet_idx: int, rule: dict,
+                            index: int | None = None) -> dict:
+    """Add a highlight rule (first, so it is not hidden behind an
+    older rule on the same cells) or replace the rule at index,
+    keeping its place in the priority order."""
+    wb = normalize_workbook(copy.deepcopy(wb))
+    sheet = _sheet_at(wb, sheet_idx)
+    cleaned = _clean_conditional([rule])
+    if not cleaned:
+        raise SpreadsheetError("That highlight rule could not "
+                               "be saved.")
+    rules = list(sheet.get("conditional") or [])
+    if index is None:
+        if len(rules) >= MAX_CONDITIONAL_PER_SHEET:
+            raise SpreadsheetError(
+                f"This sheet already has "
+                f"{MAX_CONDITIONAL_PER_SHEET} highlight rules — "
+                "delete one first.")
+        rules.insert(0, cleaned[0])
+    elif 0 <= index < len(rules):
+        rules[index] = cleaned[0]
+    else:
+        raise SpreadsheetError("That highlight rule no longer "
+                               "exists.")
+    sheet["conditional"] = rules
+    return normalize_workbook(wb)
+
+
+def delete_conditional_rule(wb: dict, sheet_idx: int,
+                            index: int) -> dict:
+    wb = normalize_workbook(copy.deepcopy(wb))
+    sheet = _sheet_at(wb, sheet_idx)
+    rules = list(sheet.get("conditional") or [])
+    if not 0 <= index < len(rules):
+        raise SpreadsheetError("That highlight rule no longer "
+                               "exists.")
+    del rules[index]
+    if rules:
+        sheet["conditional"] = rules
+    else:
+        sheet.pop("conditional", None)
+    return normalize_workbook(wb)
+
+
+def _authored_date(text: str) -> str | None:
+    """A strict YYYY-MM-DD real date, stored as itself."""
+    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", text)
+    if not match:
+        return None
+    try:
+        return date(int(match.group(1)), int(match.group(2)),
+                    int(match.group(3))).isoformat()
+    except ValueError:
+        return None
+
+
+def _authored_time(text: str) -> str | None:
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})", text)
+    if not match:
+        return None
+    hour, minute = int(match.group(1)), int(match.group(2))
+    if hour > 23 or minute > 59:
+        return None
+    return f"{hour:02d}:{minute:02d}"
+
+
+def validation_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+    """Build one checking rule from the simple editor's fields
+    (P27-OFFICE). Returns {"rule": rule} or {"error": plain
+    message}; mirrors buildValidationRule in spreadsheet_core.js
+    field for field (camelCase keys included)."""
+    if not isinstance(spec, dict):
+        return {"error": "That rule could not be read."}
+    kind = spec.get("kind")
+    if kind not in VALIDATION_KINDS:
+        return {"error": "Choose what kind of checking rule "
+                "this is."}
+    rng = _clean_range(spec.get("range"))
+    if rng is None:
+        return {"error": "Type a range like A1:A20 for the cells "
+                "this rule covers."}
+    r1, c1, r2, c2 = _range_bounds(rng)
+    if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
+        return {"error": "That range covers more than 10,000 "
+                "cells — choose a smaller range so every cell "
+                "can be checked live."}
+    rule: dict = {"range": rng, "kind": kind, "values": []}
+    if kind == "list":
+        source = str(spec.get("sourceRange") or "").strip()
+        if source:
+            if "!" in source:
+                return {"error": "The choices must be cells on "
+                        "this sheet, like D1:D5."}
+            cleaned = _clean_range(source.replace("$", ""))
+            if cleaned is None:
+                return {"error": "Type the cells the choices "
+                        "come from, like D1:D5."}
+            rule["values"] = [cleaned]
+            rule["source"] = "range"
+        else:
+            raw = spec.get("choices")
+            lines = (raw if isinstance(raw, list)
+                     else str(raw or "").splitlines())
+            choices: list[str] = []
+            seen: set[str] = set()
+            for line in lines:
+                choice = str(line).strip()
+                if not choice or choice.casefold() in seen:
+                    continue
+                if len(choice) > MAX_RULE_VALUE_CHARS:
+                    return {"error": "One choice is too long — "
+                            "shorten it and try again."}
+                seen.add(choice.casefold())
+                choices.append(choice)
+            if not choices:
+                return {"error": "Type at least one choice, one "
+                        "per line."}
+            if len(choices) > MAX_RULE_VALUES:
+                return {"error": f"A list can hold at most "
+                        f"{MAX_RULE_VALUES} choices."}
+            rule["values"] = choices
+    elif kind == "custom":
+        stored, error = _authored_formula(spec.get("value"))
+        if error:
+            return {"error": error}
+        rule["values"] = [stored]
+    else:
+        operator = spec.get("operator")
+        value = str(spec.get("value") or "").strip()
+        value2 = str(spec.get("value2") or "").strip()
+        if not value and kind != "text_length":
+            # "Any whole number / date / time": no bounds at all.
+            rule["values"] = []
+        else:
+            if operator not in RULE_OPERATORS:
+                return {"error": "Choose how the value is "
+                        "compared."}
+            texts = [value]
+            if operator in ("between", "not_between"):
+                if not value2:
+                    return {"error": "Type the second value too."}
+                texts.append(value2)
+            stored_values: list[str] = []
+            numbers: list[float] = []
+            for text in texts:
+                if kind in ("whole", "decimal", "text_length"):
+                    number = _agg_number(text)
+                    if number is None:
+                        return {"error": "Type a number for the "
+                                "bound."}
+                    if kind == "whole" \
+                            and float(number) != int(number):
+                        return {"error": "A whole-number rule "
+                                "needs whole-number bounds."}
+                    if kind == "text_length" and (
+                            float(number) != int(number)
+                            or number < 0):
+                        return {"error": "A text length must be "
+                                "a whole number of characters, "
+                                "0 or more."}
+                    numbers.append(float(number))
+                    stored_values.append(_num_text(number))
+                elif kind == "date":
+                    stored_date = _authored_date(text)
+                    if stored_date is None:
+                        return {"error": "Type a real date like "
+                                "2026-01-31."}
+                    stored_values.append(stored_date)
+                else:  # time
+                    stored_time = _authored_time(text)
+                    if stored_time is None:
+                        return {"error": "Type a real time like "
+                                "09:00."}
+                    stored_values.append(stored_time)
+            if len(stored_values) == 2 \
+                    and stored_values[0] > stored_values[1] \
+                    and kind in ("date", "time"):
+                return {"error": "The first value must be the "
+                        "smaller one."}
+            if len(numbers) == 2 and numbers[0] > numbers[1]:
+                return {"error": "The first value must be the "
+                        "smaller one."}
+            rule["operator"] = operator
+            rule["values"] = stored_values
+    if isinstance(spec.get("allowBlank"), bool):
+        rule["allow_blank"] = spec["allowBlank"]
+    for spec_key, rule_key, cap in (
+            ("promptTitle", "prompt_title", 100),
+            ("prompt", "prompt", 500),
+            ("errorTitle", "error_title", 100),
+            ("error", "error", 500)):
+        text = str(spec.get(spec_key) or "").strip()
+        if text:
+            rule[rule_key] = text[:cap]
+    cleaned = _clean_validations([rule])
+    if not cleaned:
+        return {"error": "That rule could not be saved."}
+    return {"rule": cleaned[0]}
+
+
+def upsert_validation_rule(wb: dict, sheet_idx: int, rule: dict,
+                           index: int | None = None) -> dict:
+    """Add a checking rule last (an older rule on the same cells
+    keeps deciding — adding one never silently overrides it) or
+    replace the rule at index, keeping its place."""
+    wb = normalize_workbook(copy.deepcopy(wb))
+    sheet = _sheet_at(wb, sheet_idx)
+    cleaned = _clean_validations([rule])
+    if not cleaned:
+        raise SpreadsheetError("That checking rule could not "
+                               "be saved.")
+    rules = list(sheet.get("validations") or [])
+    if index is None:
+        if len(rules) >= MAX_VALIDATIONS_PER_SHEET:
+            raise SpreadsheetError(
+                f"This sheet already has "
+                f"{MAX_VALIDATIONS_PER_SHEET} checking rules — "
+                "delete one first.")
+        rules.append(cleaned[0])
+    elif 0 <= index < len(rules):
+        rules[index] = cleaned[0]
+    else:
+        raise SpreadsheetError("That checking rule no longer "
+                               "exists.")
+    sheet["validations"] = rules
+    return normalize_workbook(wb)
+
+
+def delete_validation_rule(wb: dict, sheet_idx: int,
+                           index: int) -> dict:
+    wb = normalize_workbook(copy.deepcopy(wb))
+    sheet = _sheet_at(wb, sheet_idx)
+    rules = list(sheet.get("validations") or [])
+    if not 0 <= index < len(rules):
+        raise SpreadsheetError("That checking rule no longer "
+                               "exists.")
+    del rules[index]
+    if rules:
+        sheet["validations"] = rules
+    else:
+        sheet.pop("validations", None)
+    return normalize_workbook(wb)
 
 
 def replace_in_sheet(wb: dict, sheet_idx: int, find: str,
@@ -1608,6 +3096,14 @@ def sort_range(wb: dict, sheet_idx: int, range_text: str, key_col: int,  # noqa:
     r2, c2 = parse_ref(end)
     if not c1 <= key_col <= c2:
         raise SpreadsheetError("Sort by a column inside the selection.")
+    # Sorting through a merged range would tear the merge apart
+    # (Excel refuses too); say so instead of corrupting the layout.
+    for area in sheet.get("merges") or []:
+        mr1, mc1, mr2, mc2 = _range_bounds(area)
+        if mr1 <= r2 and r1 <= mr2 and mc1 <= c2 and c1 <= mc2:
+            raise SpreadsheetError(
+                f"Cells {area} are merged — unmerge them before "
+                "sorting this selection.")
     first = r1 + 1 if has_header else r1
     if r2 - first < 1:
         return wb
@@ -1876,6 +3372,96 @@ _XLSX_FORMATS = {"currency": "₹#,##0.00", "number": "#,##0.00",
                  "percent": "0.00%", "date": "dd mmm yyyy"}
 
 
+def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one branch per format/limit
+    """Plain-language fragments naming what an export format cannot
+    carry (P24-OFFICE) — never a silent drop. Excel/ODS carry the
+    layout and rules, so only their real limits are named."""
+    wb = normalize_workbook(wb)
+    notes: list[str] = []
+    sheets = wb["sheets"]
+    if fmt in ("csv", "html", "txt", "md"):
+        label = {"csv": "this CSV", "html": "this HTML file",
+                 "txt": "this text file",
+                 "md": "this Markdown file"}[fmt]
+        sheet = sheets[0]
+        if len(sheets) > 1:
+            notes.append(f"only the first sheet is in {label}")
+        cells = sheet["cells"].values()
+        if any(c.get("link") for c in cells):
+            notes.append(f"cell links are not in {label}")
+        if any(c.get("note") for c in cells):
+            notes.append(f"cell notes are not in {label}")
+        if sheet.get("merges"):
+            notes.append(f"merged cells are not in {label} "
+                         "(the value stays in the top-left cell)")
+        if sheet.get("hidden_rows") or sheet.get("hidden_cols"):
+            notes.append(f"hidden rows and columns are shown in "
+                         f"{label}, not hidden")
+        if sheet.get("validations"):
+            notes.append("checking rules (data validation) are not "
+                         f"in {label}")
+        if sheet.get("conditional"):
+            notes.append("highlight rules (conditional formatting) "
+                         f"are not in {label}")
+        return notes
+    if fmt == "xlsx":
+        covered_values = 0
+        comma_lists = 0
+        negative_bars = 0
+        newer_icons = 0
+        for sheet in sheets:
+            for area in sheet.get("merges") or []:
+                r1, c1, r2, c2 = _range_bounds(area)
+                for r in range(r1, r2 + 1):
+                    for c in range(c1, c2 + 1):
+                        if (r, c) == (r1, c1):
+                            continue
+                        cell = sheet["cells"].get(make_ref(r, c))
+                        if cell and cell.get("v"):
+                            covered_values += 1
+            for rule in sheet.get("validations") or []:
+                if rule["kind"] == "list" \
+                        and rule.get("source") != "range" \
+                        and any("," in v or '"' in v
+                                for v in rule["values"]):
+                    comma_lists += 1
+            for rule in sheet.get("conditional") or []:
+                # Excel keeps a data bar's negative colour and axis
+                # in an extension Sangam's writer cannot emit; the
+                # bars themselves still export (P25-OFFICE).
+                if rule["kind"] == "data_bar" and (
+                        rule.get("negative_colour")
+                        or rule.get("axis_position")):
+                    negative_bars += 1
+                # Newer Excel icon sets (3Stars and friends) have
+                # no spelling Sangam's writer can emit (P27).
+                if rule["kind"] == "icon_set" and \
+                        rule.get("icon_set") not in ICON_SETS:
+                    newer_icons += 1
+        if covered_values:
+            notes.append(
+                f"{covered_values} value(s) sat inside merged "
+                "cells, where only the top-left value shows, so "
+                "they were not carried into this Excel file")
+        if comma_lists:
+            notes.append(
+                "a choice-list rule has choices with commas, which "
+                "Excel lists cannot hold, so that rule was not "
+                "carried into this Excel file — export as ODS to "
+                "keep it")
+        if negative_bars:
+            notes.append(
+                "a data bar's negative colour and axis are not in "
+                "this Excel file (the bars are) — export as ODS "
+                "to keep them")
+        if newer_icons:
+            notes.append(
+                "a newer Excel icon set is not in this Excel "
+                "file — export as ODS to keep it")
+        return notes
+    return notes
+
+
 def _chart_layout(wb: dict, sheet_idx: int, chart: dict,
                   values: dict) -> dict:
     """Which columns a chart plots, shared by the Excel and ODS
@@ -1899,6 +3485,165 @@ def _chart_layout(wb: dict, sheet_idx: int, chart: dict,
             "heading": _chart_heading(values, r1, series_cols,
                                       multi or bool(picked))}
 
+
+# Excel operator spellings <-> Sangam's (P24-OFFICE).
+_XLSX_OPERATORS = {
+    "equal": "equal", "not_equal": "notEqual",
+    "greater_than": "greaterThan",
+    "greater_than_or_equal": "greaterThanOrEqual",
+    "less_than": "lessThan",
+    "less_than_or_equal": "lessThanOrEqual",
+    "between": "between", "not_between": "notBetween",
+}
+_OPERATORS_FROM_XLSX = {v: k for k, v in _XLSX_OPERATORS.items()}
+_XLSX_VALIDATION_KINDS = {
+    "list": "list", "whole": "whole", "decimal": "decimal",
+    "date": "date", "time": "time", "text_length": "textLength",
+    "custom": "custom",
+}
+_VALIDATION_KINDS_FROM_XLSX = {v: k for k, v in
+                               _XLSX_VALIDATION_KINDS.items()}
+
+
+def _xlsx_write_validations(ws, sheet: dict) -> None:
+    from openpyxl.worksheet.datavalidation import (  # noqa: PLC0415
+        DataValidation,
+    )
+    for rule in sheet.get("validations") or []:
+        values = rule["values"]
+        if rule["kind"] == "list" and rule.get("source") != "range":
+            if any("," in v or '"' in v for v in values):
+                continue  # Excel lists cannot hold commas/quotes;
+                # the export note names this (document_export)
+            formula1 = '"' + ",".join(values) + '"'
+            formula2 = None
+        elif not values:
+            # Excel needs bounds; use ones no real value crosses.
+            formula1, formula2 = {
+                "date": ("1900-01-01", "9999-12-31"),
+                "time": ("00:00", "23:59"),
+                "text_length": ("0", "32767"),
+            }.get(rule["kind"], ("-999999999999", "999999999999"))
+            rule = {**rule, "operator": "between"}  # noqa: PLW2901 — local copy, loop list untouched
+        else:
+            formula1 = values[0]
+            formula2 = values[1] if len(values) > 1 else None
+        dv = DataValidation(
+            type=_XLSX_VALIDATION_KINDS[rule["kind"]],
+            operator=_XLSX_OPERATORS.get(rule.get("operator") or ""),
+            formula1=formula1, formula2=formula2,
+            allow_blank=rule.get("allow_blank") is not False,
+            showDropDown=False,
+            promptTitle=rule.get("prompt_title"),
+            prompt=rule.get("prompt"),
+            errorTitle=rule.get("error_title"),
+            error=rule.get("error"),
+            showInputMessage=bool(rule.get("prompt")),
+            showErrorMessage=bool(rule.get("error")))
+        ws.add_data_validation(dv)
+        dv.add(rule["range"])
+
+
+def _xlsx_dxf(rule: dict):
+    from openpyxl.styles import Font, PatternFill  # noqa: PLC0415
+    from openpyxl.styles.differential import (  # noqa: PLC0415
+        DifferentialStyle,
+    )
+    fill = PatternFill("solid", fgColor=rule["fill"][1:]) \
+        if rule.get("fill") else None
+    font = None
+    if rule.get("font") or rule.get("bold") or rule.get("italic"):
+        font = Font(color=rule["font"][1:] if rule.get("font") else None,
+                    bold=bool(rule.get("bold")),
+                    italic=bool(rule.get("italic")))
+    return DifferentialStyle(fill=fill, font=font)
+
+
+def _xlsx_cfvo(bound: dict):
+    from openpyxl.formatting.rule import FormatObject  # noqa: PLC0415
+    value = bound.get("value")
+    if bound["type"] in ("num", "percent", "percentile") \
+            and value is not None:
+        number = _agg_number(value)
+        value = number if number is not None else value
+    return FormatObject(type=bound["type"], val=value,
+                        gte=False if bound.get("gte") is False
+                        else None)
+
+
+def _xlsx_write_conditional(ws, sheet: dict) -> None:  # noqa: PLR0912 — one branch per rule kind
+    from openpyxl.formatting.rule import (  # noqa: PLC0415
+        ColorScale,
+        DataBar,
+        IconSet,
+        Rule,
+    )
+    from openpyxl.styles.colors import Color  # noqa: PLC0415
+    for rule in sheet.get("conditional") or []:
+        dxf = _xlsx_dxf(rule)
+        top_left = rule["range"].partition(":")[0]
+        if rule["kind"] == "colour_scale":
+            xl_rule = Rule(type="colorScale", colorScale=ColorScale(
+                cfvo=[_xlsx_cfvo(stop) for stop in rule["stops"]],
+                color=[Color(rgb="FF" + stop["colour"][1:].upper())
+                       for stop in rule["stops"]]))
+        elif rule["kind"] == "data_bar":
+            xl_rule = Rule(type="dataBar", dataBar=DataBar(
+                minLength=rule.get("min_length"),
+                maxLength=rule.get("max_length"),
+                showValue=rule.get("show_value") is not False,
+                cfvo=[_xlsx_cfvo(rule["min"]),
+                      _xlsx_cfvo(rule["max"])],
+                color=Color(rgb="FF" + rule["colour"][1:].upper())))
+        elif rule["kind"] == "icon_set":
+            if rule["icon_set"] not in ICON_SETS:
+                continue  # named in the export note (P27)
+            xl_rule = Rule(type="iconSet", iconSet=IconSet(
+                iconSet=rule["icon_set"],
+                showValue=rule.get("show_value") is not False,
+                reverse=bool(rule.get("reverse")),
+                cfvo=[_xlsx_cfvo(t) for t in rule["thresholds"]]))
+        elif rule["kind"] == "top10":
+            xl_rule = Rule(type="top10", rank=rule["rank"],
+                           percent=bool(rule.get("percent")),
+                           bottom=bool(rule.get("bottom")), dxf=dxf)
+        elif rule["kind"] == "average":
+            xl_rule = Rule(type="aboveAverage",
+                           aboveAverage=bool(rule["above"]),
+                           equalAverage=bool(rule.get("equal")),
+                           stdDev=rule.get("std_dev"), dxf=dxf)
+        elif rule["kind"] == "cell_is":
+            xl_rule = Rule(
+                type="cellIs",
+                operator=_XLSX_OPERATORS.get(
+                    rule.get("operator") or "equal"),
+                formula=list(rule["values"][:2]), dxf=dxf)
+        elif rule["kind"] == "formula":
+            xl_rule = Rule(type="expression",
+                           formula=[rule["values"][0]], dxf=dxf)
+        elif rule["kind"] == "text":
+            text = rule["values"][0].replace('"', '""')
+            operator = rule.get("operator") or "contains"
+            xl_operator = {"contains": "containsText",
+                           "not_contains": "notContainsText",
+                           "begins_with": "beginsWith",
+                           "ends_with": "endsWith"}[operator]
+            search = f'SEARCH("{text}",{top_left})'
+            formula = {
+                "contains": f"NOT(ISERROR({search}))",
+                "not_contains": f"ISERROR({search})",
+                "begins_with": f'{search}=1',
+                "ends_with": f'RIGHT({top_left},LEN("{text}"))="{text}"',
+            }[operator]
+            xl_rule = Rule(type=xl_operator, operator=xl_operator,
+                           text=rule["values"][0], formula=[formula],
+                           dxf=dxf)
+        else:  # duplicate / unique
+            xl_rule = Rule(
+                type="duplicateValues" if rule["kind"] == "duplicate"
+                else "uniqueValues", dxf=dxf)
+        with contextlib.suppress(Exception):
+            ws.conditional_formatting.add(rule["range"], xl_rule)
 
 def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, print setup and charts in one pass
     from openpyxl import Workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
@@ -1981,6 +3726,19 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
                     customFilters=CustomFilters(customFilter=[CustomFilter(
                         operator="equal",
                         val=f"*{xml_safe(cond['text'])}*")])))
+        # P24-OFFICE layout/rules back into Excel's own shapes.
+        for row in sheet.get("hidden_rows") or []:
+            ws.row_dimensions[row].hidden = True
+        for col in sheet.get("hidden_cols") or []:
+            ws.column_dimensions[col_to_letters(col)].hidden = True
+        for area in sheet.get("merges") or []:
+            # openpyxl keeps the top-left value; covered cells with
+            # values of their own are named in the export note
+            # (document_export) rather than silently dropped here.
+            with contextlib.suppress(Exception):
+                ws.merge_cells(area)
+        _xlsx_write_validations(ws, sheet)
+        _xlsx_write_conditional(ws, sheet)
         # Charts become real Excel charts over the same cells, anchored
         # below the data so they never cover it. A multi chart exports
         # every series column with a legend; single/pie as before.
@@ -2159,6 +3917,423 @@ def _filter_from_xlsx(ws) -> list[dict] | None:
     return _clean_filter(conditions)
 
 
+# P26-OFFICE: Excel theme-colour index -> theme scheme slot. The
+# index order is fixed by the format (lt1/dk1 swap first); the
+# colours themselves come from the file's own theme part, never
+# from an assumed default palette.
+_THEME_SLOTS = ("lt1", "dk1", "lt2", "dk2", "accent1", "accent2",
+                "accent3", "accent4", "accent5", "accent6",
+                "hlink", "folHlink")
+
+
+def _xlsx_theme_colours(data: bytes) -> dict[str, str]:
+    """Scheme slot -> '#rrggbb' from xl/theme/theme1.xml, or {}
+    when the file carries no theme part (theme colours then stay
+    unresolved rather than guessed)."""
+    import zipfile  # noqa: PLC0415 — lazy, as in import_xlsx
+    from xml.etree import ElementTree  # noqa: PLC0415
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = [n for n in archive.namelist()
+                     if re.fullmatch(r"xl/theme/theme\d+\.xml", n)]
+            if not names:
+                return {}
+            info = archive.getinfo(sorted(names)[0])
+            if info.file_size > 1024 * 1024:
+                return {}
+            root = ElementTree.fromstring(
+                archive.read(info.filename))
+    except Exception:  # noqa: BLE001 — a bad theme never sinks data
+        return {}
+    colours: dict[str, str] = {}
+    for scheme in root.iter():
+        if _ods_local(scheme.tag) != "clrScheme":
+            continue
+        for slot in scheme:
+            name = _ods_local(slot.tag)
+            if name not in _THEME_SLOTS:
+                continue
+            for child in slot:
+                value = child.get("val") \
+                    if _ods_local(child.tag) == "srgbClr" \
+                    else child.get("lastClr") \
+                    if _ods_local(child.tag) == "sysClr" else None
+                if value and re.fullmatch(r"[0-9A-Fa-f]{6}",
+                                          value):
+                    colours[name] = f"#{value.lower()}"
+        break
+    return colours
+
+
+def _tinted(colour: str, tint: float) -> str:
+    """Excel's tint rule: move HSL luminance toward white
+    (positive tint) or black (negative), hue/saturation kept."""
+    import colorsys  # noqa: PLC0415 — only theme imports need it
+
+    tint = max(-1.0, min(1.0, tint))
+    red, green, blue = (int(colour[i:i + 2], 16) / 255
+                        for i in (1, 3, 5))
+    hue, lightness, saturation = colorsys.rgb_to_hls(
+        red, green, blue)
+    lightness = lightness * (1 + tint) if tint < 0 \
+        else lightness * (1 - tint) + tint
+    red, green, blue = colorsys.hls_to_rgb(
+        hue, max(0.0, min(1.0, lightness)), saturation)
+    return "#" + "".join(
+        f"{round(channel * 255):02x}"
+        for channel in (red, green, blue))
+
+
+# P27-OFFICE: the standard Office indexed palette (slots 0-63),
+# fixed by the format; 64/65 are the system foreground/background.
+# A file may recolour slots in xl/styles.xml <indexedColors> —
+# those win, exactly as the file's own theme wins for theme
+# colours (P26). Verified against LibreOffice both ways.
+_INDEXED_PALETTE = (
+    "#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff",
+    "#ffff00", "#ff00ff", "#00ffff", "#000000", "#ffffff",
+    "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff",
+    "#00ffff", "#800000", "#008000", "#000080", "#808000",
+    "#800080", "#008080", "#c0c0c0", "#808080", "#9999ff",
+    "#993366", "#ffffcc", "#ccffff", "#660066", "#ff8080",
+    "#0066cc", "#ccccff", "#000080", "#ff00ff", "#ffff00",
+    "#00ffff", "#800080", "#800000", "#008080", "#0000ff",
+    "#00ccff", "#ccffff", "#ccffcc", "#ffff99", "#99ccff",
+    "#ff99cc", "#cc99ff", "#ffcc99", "#3366ff", "#33cccc",
+    "#99cc00", "#ffcc00", "#ff9900", "#ff6600", "#666699",
+    "#969696", "#003366", "#339966", "#003300", "#333300",
+    "#993300", "#993366", "#333399", "#333333",
+    "#000000", "#ffffff",
+)
+
+
+def _xlsx_indexed_palette(data: bytes) -> tuple:
+    """The file's indexed palette: standard slots recoloured by
+    its own <indexedColors> when it carries one."""
+    import zipfile  # noqa: PLC0415 — lazy, as in import_xlsx
+    from xml.etree import ElementTree  # noqa: PLC0415
+
+    palette = list(_INDEXED_PALETTE)
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if "xl/styles.xml" not in archive.namelist():
+                return tuple(palette)
+            info = archive.getinfo("xl/styles.xml")
+            if info.file_size > 5 * 1024 * 1024:
+                return tuple(palette)
+            root = ElementTree.fromstring(
+                archive.read("xl/styles.xml"))
+    except Exception:  # noqa: BLE001 — a bad palette never sinks data
+        return tuple(palette)
+    for node in root.iter():
+        if _ods_local(node.tag) != "indexedColors":
+            continue
+        for slot, entry in enumerate(node):
+            if slot >= 64 or _ods_local(entry.tag) != "rgbColor":
+                continue
+            value = entry.get("rgb") or ""
+            if re.fullmatch(r"[0-9A-Fa-f]{8}", value):
+                palette[slot] = f"#{value[2:].lower()}"
+            elif re.fullmatch(r"[0-9A-Fa-f]{6}", value):
+                palette[slot] = f"#{value.lower()}"
+        break
+    return tuple(palette)
+
+
+def _xlsx_colour(colour, theme: dict | None = None,
+                 palette: tuple | None = None) -> str | None:
+    """An openpyxl colour -> '#rrggbb'. Theme colours resolve
+    against the file's own theme part with their tint (P26);
+    indexed colours against the file's own palette, else the
+    standard one, tint included (P27). Theme colours in a file
+    with no theme part are left out rather than guessed."""
+    rgb = getattr(colour, "rgb", None)
+    if isinstance(rgb, str) and re.fullmatch(r"[0-9A-Fa-f]{8}", rgb) \
+            and rgb != "00000000":
+        return f"#{rgb[2:].lower()}"
+    tint = getattr(colour, "tint", 0.0)
+
+    def tinted(base: str) -> str:
+        if isinstance(tint, (int, float)) \
+                and not isinstance(tint, bool) and tint:
+            return _tinted(base, float(tint))
+        return base
+    index = getattr(colour, "theme", None)
+    if theme and isinstance(index, int) \
+            and not isinstance(index, bool) \
+            and 0 <= index < len(_THEME_SLOTS):
+        base = theme.get(_THEME_SLOTS[index])
+        if base:
+            return tinted(base)
+    indexed = getattr(colour, "indexed", None)
+    slots = palette or _INDEXED_PALETTE
+    if isinstance(indexed, int) and not isinstance(indexed, bool) \
+            and 0 <= indexed < len(slots):
+        return tinted(slots[indexed])
+    return None
+
+
+def _xlsx_rule_style(dxf, theme: dict | None = None,
+                     palette: tuple | None = None) -> dict:
+    style: dict = {}
+    fill = getattr(dxf, "fill", None)
+    if fill is not None:
+        # LibreOffice writes the colour as bgColor, Excel as fgColor.
+        colour = _xlsx_colour(getattr(fill, "fgColor", None),
+                              theme, palette) \
+            or _xlsx_colour(getattr(fill, "bgColor", None),
+                            theme, palette)
+        if colour:
+            style["fill"] = colour
+    font = getattr(dxf, "font", None)
+    if font is not None:
+        colour = _xlsx_colour(getattr(font, "color", None),
+                              theme, palette)
+        if colour:
+            style["font"] = colour
+        if getattr(font, "b", None):
+            style["bold"] = True
+        if getattr(font, "i", None):
+            style["italic"] = True
+    return style
+
+
+def _xlsx_bound_text(kind: str, raw: object) -> str:  # noqa: PLR0911 — one return per bound shape
+    """A validation bound as Sangam text: Excel date/time bounds may
+    arrive as serial numbers or DATE()/TIME() calls."""
+    text = str(raw or "").strip()
+    match = re.fullmatch(r"DATE\((\d+),(\d+),(\d+)\)", text,
+                         re.IGNORECASE)
+    if match:
+        return (f"{int(match.group(1)):04d}-{int(match.group(2)):02d}"
+                f"-{int(match.group(3)):02d}")
+    match = re.fullmatch(r"TIME\((\d+),(\d+),(\d+)\)", text,
+                         re.IGNORECASE)
+    if match:
+        return f"{int(match.group(1)):02d}:{int(match.group(2)):02d}"
+    number = _agg_number(text)
+    if number is not None and kind == "date" and number > 20_000:
+        return (date(1899, 12, 30)
+                + timedelta(days=int(number))).isoformat()
+    if number is not None and kind == "time" and 0 <= number < 1:
+        minutes = round(number * 24 * 60)
+        return f"{minutes // 60:02d}:{minutes % 60:02d}"
+    when = _date_of(text)
+    if kind == "date" and when is not None:
+        return when.isoformat()
+    if kind == "time":
+        minutes = _time_minutes(text)
+        if minutes is not None:
+            whole = int(minutes)
+            return f"{whole // 60:02d}:{whole % 60:02d}"
+    return text
+
+
+def _validations_from_xlsx(ws) -> list[dict]:  # noqa: PLR0912 — one branch per validation shape
+    rules = []
+    validations = getattr(getattr(ws, "data_validations", None),
+                          "dataValidation", None) or []
+    for dv in validations:
+        kind = _VALIDATION_KINDS_FROM_XLSX.get(
+            getattr(dv, "type", None) or "")
+        if kind is None:
+            continue
+        formula1 = str(getattr(dv, "formula1", "") or "")
+        formula2 = str(getattr(dv, "formula2", "") or "")
+        source = None
+        if kind == "list":
+            if formula1.startswith('"') and formula1.endswith('"'):
+                values = [v for v in formula1[1:-1].split(",")
+                          if v != ""]
+            elif formula1:
+                values, source = [formula1], "range"
+            else:
+                continue
+        elif kind == "custom":
+            values = [formula1]
+        else:
+            values = [_xlsx_bound_text(kind, formula1)]
+            # LibreOffice writes a dummy formula2 ("0") even for
+            # one-bound rules; only between/not-between carry two.
+            if formula2 and getattr(dv, "operator", None) in (
+                    "between", "notBetween"):
+                values.append(_xlsx_bound_text(kind, formula2))
+        # Sangam's own "any value of this type" export writes
+        # bounds no real value crosses (Excel needs bounds);
+        # reading them back as bounds would invent a limit.
+        if getattr(dv, "operator", None) == "between" and tuple(
+                values) in (
+                ("-999999999999", "999999999999"),
+                ("1900-01-01", "9999-12-31"),
+                ("00:00", "23:59"), ("0", "32767")):
+            values = []
+        # One Excel rule can cover several ranges (sqref).
+        for part in str(getattr(dv, "sqref", "") or "").split():
+            rng = _clean_range(part.replace("$", ""))
+            if rng is None:
+                continue
+            rule: dict = {"range": rng, "kind": kind, "values": values}
+            operator = _OPERATORS_FROM_XLSX.get(
+                getattr(dv, "operator", None) or "")
+            if operator and values \
+                    and kind not in ("list", "custom"):
+                rule["operator"] = operator
+            if source:
+                rule["source"] = source
+            if isinstance(getattr(dv, "allowBlank", None), bool):
+                rule["allow_blank"] = dv.allowBlank
+            for key, attr in (("prompt_title", "promptTitle"),
+                              ("prompt", "prompt"),
+                              ("error_title", "errorTitle"),
+                              ("error", "error")):
+                text = str(getattr(dv, attr, "") or "").strip()
+                if text:
+                    rule[key] = text
+            rules.append(rule)
+    return _clean_validations(rules)
+
+
+def _num_text(value: object) -> str:
+    """A bound value as Sangam text: 50.0 -> '50', formulas as-is."""
+    if isinstance(value, bool) or value is None:
+        return str(value or "")
+    if isinstance(value, (int, float)):
+        return str(int(value)) if float(value).is_integer() \
+            else repr(float(value))
+    return str(value)
+
+
+def _cfvo_from_xlsx(cfvo, colour=None, theme=None,
+                    palette=None) -> dict:
+    bound: dict = {"type": getattr(cfvo, "type", None) or "num"}
+    if bound["type"] in ("num", "percent", "percentile", "formula"):
+        bound["value"] = _num_text(getattr(cfvo, "val", None))
+    if getattr(cfvo, "gte", None) is False:
+        bound["gte"] = False
+    if colour is not None:
+        bound["colour"] = _xlsx_colour(colour, theme, palette)
+    return bound
+
+
+def _conditional_from_xlsx(ws, theme=None, palette=None) -> list[dict]:  # noqa: PLR0912,PLR0915 — one branch per rule kind
+    """Every conditional kind Excel writes that Sangam carries:
+    cell-is / formula / text / duplicate / unique (P24) plus
+    colour scales, data bars, icon sets, top-10 and
+    above/below-average (P25). Rules come back in Excel's
+    priority order (P26): the file groups rules by range, so
+    document order alone would reshuffle overlapping rules."""
+    rules: list[tuple[int, int, dict]] = []
+    try:
+        groups = list(ws.conditional_formatting)
+    except Exception:  # noqa: BLE001 — one bad rule never sinks data
+        return []
+    for group in groups:
+        ranges = [part.replace("$", "") for part in
+                  str(getattr(group, "sqref", "") or "").split()]
+        try:
+            xl_rules = ws.conditional_formatting[group]
+        except Exception:  # noqa: BLE001
+            continue
+        for xl_rule in xl_rules:
+            kind = {"cellIs": "cell_is", "expression": "formula",
+                    "containsText": "text", "notContainsText": "text",
+                    "beginsWith": "text", "endsWith": "text",
+                    "duplicateValues": "duplicate",
+                    "uniqueValues": "unique",
+                    "colorScale": "colour_scale",
+                    "dataBar": "data_bar", "iconSet": "icon_set",
+                    "top10": "top10",
+                    "aboveAverage": "average"}.get(
+                        getattr(xl_rule, "type", None) or "")
+            if kind is None:
+                continue
+            style = _xlsx_rule_style(
+                getattr(xl_rule, "dxf", None), theme, palette)
+            for part in ranges:
+                rng = _clean_range(part)
+                if rng is None:
+                    continue
+                rule: dict = {"range": rng, "kind": kind,
+                              "values": [], **style}
+                if kind == "cell_is":
+                    rule["operator"] = _OPERATORS_FROM_XLSX.get(
+                        getattr(xl_rule, "operator", None) or "",
+                        "equal")
+                    rule["values"] = [str(f) for f in
+                                      (xl_rule.formula or [])[:2]]
+                elif kind == "formula":
+                    rule["values"] = [str(f) for f in
+                                      (xl_rule.formula or [])[:1]]
+                elif kind == "text":
+                    rule["operator"] = {
+                        "containsText": "contains",
+                        "notContainsText": "not_contains",
+                        "beginsWith": "begins_with",
+                        "endsWith": "ends_with"}[xl_rule.type]
+                    rule["values"] = [str(getattr(xl_rule, "text", "")
+                                          or "")]
+                elif kind == "colour_scale":
+                    scale = getattr(xl_rule, "colorScale", None)
+                    cfvos = list(getattr(scale, "cfvo", None) or [])
+                    colours = list(getattr(scale, "color", None)
+                                   or [])
+                    rule["stops"] = [
+                        _cfvo_from_xlsx(
+                            cfvo,
+                            colours[i] if i < len(colours) else None,
+                            theme, palette)
+                        for i, cfvo in enumerate(cfvos)]
+                elif kind == "data_bar":
+                    bar = getattr(xl_rule, "dataBar", None)
+                    cfvos = list(getattr(bar, "cfvo", None) or [])
+                    rule["colour"] = _xlsx_colour(
+                        getattr(bar, "color", None), theme, palette)
+                    if len(cfvos) >= 2:
+                        rule["min"] = _cfvo_from_xlsx(cfvos[0])
+                        rule["max"] = _cfvo_from_xlsx(cfvos[1])
+                    if getattr(bar, "showValue", None) is False:
+                        rule["show_value"] = False
+                    for key, attr in (("min_length", "minLength"),
+                                      ("max_length", "maxLength")):
+                        length = getattr(bar, attr, None)
+                        if isinstance(length, int):
+                            rule[key] = length
+                elif kind == "icon_set":
+                    icons = getattr(xl_rule, "iconSet", None)
+                    rule["icon_set"] = getattr(icons, "iconSet", None)
+                    rule["thresholds"] = [
+                        _cfvo_from_xlsx(cfvo) for cfvo in
+                        getattr(icons, "cfvo", None) or []]
+                    if getattr(icons, "reverse", None):
+                        rule["reverse"] = True
+                    if getattr(icons, "showValue", None) is False:
+                        rule["show_value"] = False
+                elif kind == "top10":
+                    rule["rank"] = getattr(xl_rule, "rank", None)
+                    if getattr(xl_rule, "percent", None):
+                        rule["percent"] = True
+                    if getattr(xl_rule, "bottom", None):
+                        rule["bottom"] = True
+                elif kind == "average":
+                    # Excel omits aboveAverage for "above" in some
+                    # writers; absent means above, as in the spec.
+                    above = getattr(xl_rule, "aboveAverage", None)
+                    rule["above"] = above is not False
+                    if getattr(xl_rule, "equalAverage", None):
+                        rule["equal"] = True
+                    std_dev = getattr(xl_rule, "stdDev", None)
+                    if isinstance(std_dev, int) and std_dev:
+                        rule["std_dev"] = std_dev
+                priority = getattr(xl_rule, "priority", None)
+                rules.append((
+                    priority if isinstance(priority, int)
+                    and not isinstance(priority, bool)
+                    else len(rules) + 1,
+                    len(rules), rule))
+    rules.sort(key=lambda item: (item[0], item[1]))
+    return _clean_conditional([rule for _p, _s, rule in rules])
+
 def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch per Excel cell type
     from openpyxl import load_workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
 
@@ -2180,6 +4355,8 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                     "import safely.")
     except zipfile.BadZipFile as exc:
         raise SpreadsheetError("That Excel file could not be read.") from exc
+    theme = _xlsx_theme_colours(data)
+    palette = _xlsx_indexed_palette(data)
     try:
         book = load_workbook(io.BytesIO(data), data_only=False, read_only=False)
     except Exception as exc:
@@ -2241,10 +4418,21 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
         if len(cells) > MAX_CELLS_PER_SHEET:
             raise SpreadsheetError("This file has too many filled cells to import.")
         widths = {}
+        hidden_cols = []
         for letters, dim in ws.column_dimensions.items():
             if dim.width and math.isfinite(dim.width):
                 widths[letters.upper()] = int(
                     max(0.0, min(dim.width, 200.0)) * 7)
+            if getattr(dim, "hidden", None):
+                # A grouped dimension covers min..max columns.
+                first = getattr(dim, "min", None) \
+                    or letters_to_col(str(letters))
+                last = getattr(dim, "max", None) or first
+                hidden_cols.extend(range(
+                    max(1, first), min(MAX_COLS, last) + 1))
+        hidden_rows = [row for row, dim in ws.row_dimensions.items()
+                       if getattr(dim, "hidden", None)
+                       and isinstance(row, int)]
         sheet = _empty_sheet(_clean_sheet_name(ws.title, "Sheet1"))
         freeze_rows = freeze_cols = 0
         if ws.freeze_panes:
@@ -2267,7 +4455,17 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                       "freeze_cols": freeze_cols,
                       "charts": _charts_from_xlsx(ws),
                       "filter": _filter_from_xlsx(ws),
-                      "print_areas": print_areas})
+                      "print_areas": print_areas,
+                      # P24-OFFICE: merges, hidden rows/columns and
+                      # rules come along (normalize bounds them).
+                      "merges": [str(area) for area in
+                                 getattr(ws.merged_cells, "ranges",
+                                         []) or []],
+                      "hidden_rows": hidden_rows,
+                      "hidden_cols": hidden_cols,
+                      "validations": _validations_from_xlsx(ws),
+                      "conditional": _conditional_from_xlsx(
+                          ws, theme, palette)})
         if getattr(ws, "sheet_state", "visible") != "visible":
             sheet["hidden"] = True
         sheets.append(sheet)
@@ -2526,44 +4724,451 @@ def _ods_hidden_table_styles(root) -> set[str]:
     return hidden
 
 
-def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915 — cells, widths and charts in one pass
+# P24-OFFICE ODS rules: LibreOffice writes validations as named
+# conditions referenced per cell, and conditional formatting both as
+# style:map on cell styles and as calcext ranges (the range-exact
+# form). Both are read; calcext wins when present so rules never
+# double up.
+_ODS_COMPARE_RE = re.compile(
+    r"^(?:cell-content\(\)|cell-content-text-length\(\))"
+    r"\s*(>=|<=|<>|!=|=|>|<)\s*(.+)$")
+_ODS_OPERATORS = {"=": "equal", "!=": "not_equal", "<>": "not_equal",
+                  ">": "greater_than", ">=": "greater_than_or_equal",
+                  "<": "less_than", "<=": "less_than_or_equal"}
+_ODS_SYMBOL_OPERATORS = {v: k for k, v in _ODS_OPERATORS.items()
+                         if k != "<>"}
+
+
+def _ods_split_args(text: str) -> list[str]:
+    """Split a condition argument list on top-level , or ; —
+    string literals and brackets keep their separators."""
+    parts, current, depth, in_string = [], [], 0, False
+    for char in text:
+        if char == '"':
+            in_string = not in_string
+        elif not in_string and char in "([":
+            depth += 1
+        elif not in_string and char in ")]":
+            depth -= 1
+        if not in_string and depth == 0 and char in ",;":
+            parts.append("".join(current).strip())
+            current = []
+        else:
+            current.append(char)
+    if current:
+        parts.append("".join(current).strip())
+    return [part for part in parts if part != ""]
+
+
+def _ods_unquote(text: str) -> str:
+    text = text.strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        return text[1:-1].replace('""', '"')
+    return text
+
+
+def _ods_formula_text(inner: str) -> str:
+    """An ODF formula fragment -> Sangam formula text (no '=').
+    LibreOffice writes arguments with ';' in some conditions and
+    ',' in others; the shared translator handles both via the
+    bracket-reference form, so normalise separators first."""
+    from .document import odf_formula_to_excel  # noqa: PLC0415 — lazy
+    return odf_formula_to_excel(f"of:={inner}")[1:]
+
+
+def _ods_validation_rule(condition: str) -> dict | None:  # noqa: PLR0911 — one return per condition shape
+    """A table:condition -> validation kind/operator/values."""
+    text = condition.strip()
+    if text.startswith("of:"):
+        text = text[3:]
+    kind = None
+    for marker, name in (("cell-content-is-whole-number()", "whole"),
+                         ("cell-content-is-decimal-number()", "decimal"),
+                         ("cell-content-is-date()", "date"),
+                         ("cell-content-is-time()", "time")):
+        if marker in text:
+            kind = name
+            text = text.replace(marker, "").strip()
+            text = re.sub(r"^and\s+", "", text)
+            text = re.sub(r"\s+and$", "", text)
+            break
+    if "cell-content-is-in-list(" in text:
+        inner = text[text.index("(") + 1:text.rindex(")")]
+        args = _ods_split_args(inner)
+        if args and args[0].startswith("["):
+            return {"kind": "list", "source": "range",
+                    "values": [_ods_formula_text(args[0])]}
+        return {"kind": "list",
+                "values": [_ods_unquote(arg) for arg in args]}
+    if "is-true-formula(" in text:
+        inner = text[text.index("(") + 1:text.rindex(")")]
+        return {"kind": "custom", "values": [_ods_formula_text(inner)]}
+    if "cell-content-text-length" in text:
+        kind = "text_length"
+    between = re.fullmatch(
+        r"cell-content-is-(not-)?between\((.*)\)", text)
+    if between:
+        args = _ods_split_args(between.group(2))
+        if kind is None or len(args) < 2:
+            return None
+        values = [_xlsx_bound_text(kind, _ods_unquote(arg))
+                  for arg in args[:2]]
+        # The "any value of this type" sentinel bounds Sangam's
+        # Excel export writes (P27) mean no bounds at all.
+        if not between.group(1) and tuple(values) in (
+                ("-999999999999", "999999999999"),
+                ("1900-01-01", "9999-12-31"),
+                ("00:00", "23:59"), ("0", "32767")):
+            return {"kind": kind, "values": []}
+        return {"kind": kind,
+                "operator": "not_between" if between.group(1)
+                else "between",
+                "values": values}
+    compare = _ODS_COMPARE_RE.match(text)
+    if compare and kind is not None:
+        return {"kind": kind,
+                "operator": _ODS_OPERATORS[compare.group(1)],
+                "values": [_xlsx_bound_text(
+                    kind, _ods_unquote(compare.group(2)))]}
+    if kind is not None and not text:
+        # "Whole number" with no bounds: any value of the type passes.
+        return {"kind": kind, "values": []}
+    return None
+
+
+def _ods_conditional_rule(condition: str) -> dict | None:  # noqa: PLR0911,PLR0912 — one return per condition shape
+    """A calcext value or style:map condition -> rule kind/operator/
+    values (range and style are added by the caller)."""
+    text = condition.strip()
+    if text in ("duplicate", "unique"):
+        return {"kind": text, "values": []}
+    top = re.fullmatch(r"(top|bottom)-(elements|percent)\((\d+)\)",
+                       text)
+    if top:
+        rule = {"kind": "top10", "values": [],
+                "rank": int(top.group(3))}
+        if top.group(2) == "percent":
+            rule["percent"] = True
+        if top.group(1) == "bottom":
+            rule["bottom"] = True
+        return rule
+    average = re.fullmatch(r"(above|below)(-equal)?-average", text)
+    if average:
+        rule = {"kind": "average", "values": [],
+                "above": average.group(1) == "above"}
+        if average.group(2):
+            rule["equal"] = True
+        return rule
+    for prefix, operator in (
+            ("contains-text(", "contains"),
+            ("not-contains-text(", "not_contains"),
+            ("begins-with-text(", "begins_with"),
+            ("ends-with-text(", "ends_with")):
+        if text.startswith(prefix) and text.endswith(")"):
+            return {"kind": "text", "operator": operator,
+                    "values": [_ods_unquote(text[len(prefix):-1])]}
+    if text.startswith("formula-is(") and text.endswith(")"):
+        return {"kind": "formula",
+                "values": [_ods_formula_text(text[len("formula-is("):-1])]}
+    if text.startswith("is-true-formula(") and text.endswith(")"):
+        inner = text[len("is-true-formula("):-1]
+        return {"kind": "formula", "values": [_ods_formula_text(inner)]}
+    between = re.fullmatch(r"(not-)?between\((.*)\)", text) or \
+        re.fullmatch(r"cell-content-is-(not-)?between\((.*)\)", text)
+    if between:
+        args = _ods_split_args(between.group(2))
+        if len(args) < 2:
+            return None
+        return {"kind": "cell_is",
+                "operator": "not_between" if between.group(1)
+                else "between",
+                "values": [arg if arg.startswith('"')
+                           else _xlsx_bound_text("date", arg)
+                           if _date_of(arg) else arg
+                           for arg in args[:2]]}
+    compare = _ODS_COMPARE_RE.match(text)
+    if compare:
+        bound = compare.group(2).strip()
+        return {"kind": "cell_is",
+                "operator": _ODS_OPERATORS[compare.group(1)],
+                "values": [bound]}
+    symbol = re.match(r"^(>=|<=|<>|!=|=|>|<)\s*(.+)$", text)
+    if symbol:
+        return {"kind": "cell_is",
+                "operator": _ODS_OPERATORS[symbol.group(1)],
+                "values": [symbol.group(2).strip()]}
+    return None
+
+
+def _ods_style_maps(root) -> tuple[dict, dict]:  # noqa: PLR0912 — one branch per style part
+    """(apply-style name -> {fill, font, bold, italic},
+    cell-style name -> [(condition, apply name, base address)]).
+    Styles are registered under both style:name and display-name:
+    calcext references the display name, style:map the internal."""
+    apply_styles: dict[str, dict] = {}
+    map_styles: dict[str, list] = {}
+    for node in root.iter():
+        if _ods_local(node.tag) != "style" \
+                or _ods_attr(node, "family") != "table-cell":
+            continue
+        style: dict = {}
+        maps = []
+        for child in node:
+            local = _ods_local(child.tag)
+            if local == "table-cell-properties":
+                colour = _clean_colour(
+                    _ods_attr(child, "background-color"))
+                if colour:
+                    style["fill"] = colour
+            elif local == "text-properties":
+                colour = _clean_colour(_ods_attr(child, "color"))
+                if colour:
+                    style["font"] = colour
+                if _ods_attr(child, "font-weight") == "bold":
+                    style["bold"] = True
+                if _ods_attr(child, "font-style") == "italic":
+                    style["italic"] = True
+            elif local == "map":
+                maps.append((_ods_attr(child, "condition"),
+                             _ods_attr(child, "apply-style-name"),
+                             _ods_attr(child, "base-cell-address")))
+        for name in {_ods_attr(node, "name"),
+                     _ods_attr(node, "display-name")} - {""}:
+            if style:
+                apply_styles[name] = style
+            if maps:
+                map_styles[name] = maps
+    return apply_styles, map_styles
+
+
+def _coalesce_positions(positions: set) -> list[str]:
+    """Exact cell positions -> rectangles (greedy, deterministic),
+    so a validation on B2:B3 and B5 stays two rules, not one lie."""
+    remaining = set(positions)
+    ranges = []
+    while remaining:
+        r1, c1 = min(remaining)
+        c2 = c1
+        while (r1, c2 + 1) in remaining:
+            c2 += 1
+        r2 = r1
+        while all((r2 + 1, c) in remaining
+                   for c in range(c1, c2 + 1)):
+            r2 += 1
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                remaining.discard((r, c))
+        ranges.append(f"{make_ref(r1, c1)}:{make_ref(r2, c2)}")
+    return ranges
+
+
+class _PositionTracker:
+    """Cell positions for one rule name, bounded: past the cap only
+    the bounding box is kept (a whole-column rule must not expand
+    into 5,000 stored positions per rule)."""
+
+    def __init__(self):
+        self.positions: set = set()
+        self.box: list | None = None
+        self.overflow = False
+
+    def add(self, row: int, col: int, rows: int, cols: int) -> None:
+        r2, c2 = row + rows - 1, col + cols - 1
+        if r2 > MAX_ROWS or c2 > MAX_COLS:
+            r2, c2 = min(r2, MAX_ROWS), min(c2, MAX_COLS)
+        if row > MAX_ROWS or col > MAX_COLS:
+            return
+        if self.box is None:
+            self.box = [row, col, r2, c2]
+        else:
+            self.box = [min(self.box[0], row), min(self.box[1], col),
+                        max(self.box[2], r2), max(self.box[3], c2)]
+        if self.overflow or rows * cols > 20_000 \
+                or len(self.positions) + rows * cols > 20_000:
+            self.overflow = True
+            self.positions = set()
+            return
+        for r in range(row, r2 + 1):
+            for c in range(col, c2 + 1):
+                self.positions.add((r, c))
+
+    def ranges(self) -> list[str]:
+        if self.box is None:
+            return []
+        if self.overflow:
+            r1, c1, r2, c2 = self.box
+            return [f"{make_ref(r1, c1)}:{make_ref(r2, c2)}"]
+        return _coalesce_positions(self.positions)
+
+
+def _shift_from_base(formula: str, base: str, row: int,
+                     col: int) -> str:
+    """A rule formula written relative to its base cell, rewritten
+    for the range's top-left cell (the model's convention)."""
+    parsed = _parse_ods_range(base) if base else None
+    if parsed is None:
+        return formula
+    base_row, base_col = parse_ref(parsed[1])
+    if (base_row, base_col) == (row, col):
+        return formula
+    fake = {"range": f"{make_ref(base_row, base_col)}:"
+                     f"{make_ref(base_row, base_col)}"}
+    shifted = _shift_rule_formula(formula, fake, row, col)
+    return shifted[1:] if shifted.startswith("=") else shifted
+
+
+# LibreOffice calcext bound types <-> Sangam's (P25-OFFICE).
+_ODS_CFVO_TYPES = {"minimum": "min", "maximum": "max",
+                   "number": "num", "percent": "percent",
+                   "percentile": "percentile", "formula": "formula"}
+_CFVO_TYPES_TO_ODS = {v: k for k, v in _ODS_CFVO_TYPES.items()}
+
+
+def _ods_cfvo(entry) -> dict:
+    """A calcext formatting/color-scale entry -> a rule bound."""
+    bound: dict = {"type": _ODS_CFVO_TYPES.get(
+        _ods_attr(entry, "type"), "num")}
+    if bound["type"] in ("num", "percent", "percentile"):
+        bound["value"] = _ods_attr(entry, "value") or "0"
+    elif bound["type"] == "formula":
+        # LibreOffice writes "=[.$A$1]"; Sangam keeps Excel text.
+        inner = _ods_attr(entry, "value").lstrip("=")
+        bound["value"] = _ods_formula_text(inner)
+    if _ods_attr(entry, "greater-than-or-equal") == "false":
+        bound["gte"] = False
+    colour = _clean_colour(_ods_attr(entry, "color"))
+    if colour:
+        bound["colour"] = colour
+    return bound
+
+
+def _ods_calcext_rule(node) -> dict | None:
+    """A calcext color-scale / data-bar / icon-set element -> a
+    rule (range added by the caller), in LibreOffice's shapes."""
+    local = _ods_local(node.tag)
+    entries = [child for child in node
+               if _ods_local(child.tag) in ("formatting-entry",
+                                            "color-scale-entry")]
+    if local == "color-scale":
+        return {"kind": "colour_scale", "values": [],
+                "stops": [_ods_cfvo(entry) for entry in entries]}
+    if local == "data-bar":
+        rule: dict = {"kind": "data_bar", "values": [],
+                      "colour": _clean_colour(
+                          _ods_attr(node, "positive-color"))}
+        negative = _clean_colour(_ods_attr(node, "negative-color"))
+        if negative:
+            rule["negative_colour"] = negative
+        bounds = [_ods_cfvo(entry) for entry in entries]
+        if len(bounds) >= 2:
+            rule["min"], rule["max"] = bounds[0], bounds[1]
+        if _ods_attr(node, "show-value") == "false":
+            rule["show_value"] = False
+        for key, attr in (("min_length", "min-length"),
+                          ("max_length", "max-length")):
+            with contextlib.suppress(ValueError):
+                rule[key] = int(_ods_attr(node, attr))
+        axis = _ods_attr(node, "axis-position")
+        if axis in ("middle", "automatic"):
+            rule["axis_position"] = axis
+        axis_colour = _clean_colour(_ods_attr(node, "axis-color"))
+        if axis_colour and axis_colour != "#000000":
+            rule["axis_colour"] = axis_colour
+        return rule
+    if local == "icon-set":
+        rule = {"kind": "icon_set", "values": [],
+                "icon_set": _ods_attr(node, "icon-set-type"),
+                "thresholds": [_ods_cfvo(entry)
+                               for entry in entries]}
+        if _ods_attr(node, "reverse") == "true":
+            rule["reverse"] = True
+        # LibreOffice marks show-value on the set or, in its own
+        # files, on the first formatting entry.
+        if _ods_attr(node, "show-value") == "false" or (
+                entries and _ods_attr(entries[0], "show-value")
+                == "false"):
+            rule["show_value"] = False
+        return rule
+    return None
+
+
+def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915,PLR0912,PLR0913,PLR0917 — cells, widths, layout and rules in one pass
                column_styles: dict | None = None,
                chart_objects: dict | None = None,
-               hidden_styles: set | None = None) -> dict:
+               hidden_styles: set | None = None,
+               validation_defs: dict | None = None,
+               apply_styles: dict | None = None,
+               map_styles: dict | None = None) -> dict:
     """One ODS table -> one Sangam sheet, caps enforced honestly."""
     cells: dict[str, dict] = {}
     state = {"row_idx": 0, "row_count": 0, "col_count": 0}
+    merges: list[str] = []
+    hidden_rows: list[int] = []
+    validation_positions: dict[str, _PositionTracker] = {}
+    map_positions: dict[tuple, _PositionTracker] = {}
+
+    def track_layout(row_el, entries, repeat_rows: int) -> None:
+        """Merges, hidden rows and rule positions (P24-OFFICE),
+        tracked even on empty rows — a rule on empty cells or a
+        hidden empty row is still layout the user made."""
+        first_row = state["row_idx"] + 1
+        if _ods_attr(row_el, "visibility") == "collapse":
+            hidden_rows.extend(range(
+                first_row,
+                min(MAX_ROWS, first_row + repeat_rows - 1) + 1))
+        for col, repeat, _entry, cell in entries:
+            if _ods_local(cell.tag) == "covered-table-cell":
+                continue
+            spanned_cols = _ods_repeat(cell, "number-columns-spanned")
+            spanned_rows = _ods_repeat(cell, "number-rows-spanned")
+            if spanned_cols > 1 or spanned_rows > 1:
+                merges.append(
+                    f"{make_ref(first_row, col + 1)}:"
+                    f"{make_ref(first_row + spanned_rows - 1, col + spanned_cols)}")
+            name = _ods_attr(cell, "content-validation-name")
+            if name and name in (validation_defs or {}):
+                validation_positions.setdefault(
+                    name, _PositionTracker()).add(
+                        first_row, col + 1, repeat_rows, repeat)
+            style_name = _ods_attr(cell, "style-name")
+            for condition, apply_name, base in \
+                    (map_styles or {}).get(style_name, []):
+                map_positions.setdefault(
+                    (condition, apply_name, base),
+                    _PositionTracker()).add(
+                        first_row, col + 1, repeat_rows, repeat)
 
     def add_row(row_el) -> None:  # noqa: PLR0912 — one branch per malformed shape
-        entries = []  # (column, repeat, (raw, fmt) | None)
+        entries = []  # (column, repeat, (raw, fmt) | None, element)
         column = 0
         for cell in row_el:
             if _ods_local(cell.tag) not in ("table-cell",
                                             "covered-table-cell"):
                 continue
             repeat = _ods_repeat(cell, "number-columns-repeated")
-            entries.append((column, repeat, _ods_cell(cell)))
+            entries.append((column, repeat, _ods_cell(cell), cell))
             column += repeat
         repeat_rows = _ods_repeat(row_el, "number-rows-repeated")
-        if not any(entry for _col, _rep, entry in entries):
+        track_layout(row_el, entries, repeat_rows)
+        if not any(entry for _col, _rep, entry, _el in entries):
             state["row_idx"] += repeat_rows  # padding: position only
             return
         if state["row_idx"] + repeat_rows > MAX_ROWS:
             raise SpreadsheetError(
                 "That ODS file has filled cells beyond "
                 f"row {MAX_ROWS:,} — move them and import again.")
-        for col, rep, entry in entries:
+        for col, rep, entry, _el in entries:
             if entry and col + rep > MAX_COLS:
                 raise SpreadsheetError(
                     "That ODS file has filled cells beyond "
                     f"column {col_to_letters(MAX_COLS)} — move them "
                     "and import again.")
-        filled = sum(rep for _col, rep, entry in entries if entry)
+        filled = sum(rep for _col, rep, entry, _el in entries if entry)
         if len(cells) + filled * repeat_rows > MAX_CELLS_PER_SHEET:
             raise SpreadsheetError(
                 "This file has too many filled cells to import.")
         for offset in range(repeat_rows):
-            for col, rep, entry in entries:
+            for col, rep, entry, _el in entries:
                 if not entry:
                     continue
                 raw, fmt, link, note = entry
@@ -2598,7 +5203,8 @@ def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915 — cells, widths and
     # counts; a repeated run is LibreOffice's padding to column
     # 16384, so it only counts over the columns the data uses.
     widths: dict[str, int] = {}
-    column_specs: list[tuple[str, int]] = []
+    hidden_cols: list[int] = []
+    column_specs: list[tuple[str, int, bool]] = []
 
     def collect_columns(element, depth: int = 0) -> None:
         if depth > 4:
@@ -2608,18 +5214,21 @@ def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915 — cells, widths and
             if local == "table-column":
                 column_specs.append((
                     _ods_attr(child, "style-name"),
-                    _ods_repeat(child, "number-columns-repeated")))
+                    _ods_repeat(child, "number-columns-repeated"),
+                    _ods_attr(child, "visibility") == "collapse"))
             elif local in ("table-columns", "table-header-columns"):
                 collect_columns(child, depth + 1)
 
     collect_columns(table)
     position = 0
-    for style_name, repeat in column_specs:
+    for style_name, repeat, collapsed in column_specs:
         px = (column_styles or {}).get(style_name)
         for offset in range(min(repeat, MAX_COLS - position)):
             col = position + offset + 1
             if px and (repeat == 1 or col <= state["col_count"]):
                 widths[col_to_letters(col)] = px
+            if collapsed:
+                hidden_cols.append(col)
         position += repeat
         if position >= MAX_COLS:
             break
@@ -2637,13 +5246,85 @@ def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915 — cells, widths and
             charts.append(chart)
         if len(charts) >= MAX_CHARTS_PER_SHEET:
             break
+    # Validations: named definitions + the cells referencing them.
+    validations = []
+    for name, tracker in validation_positions.items():
+        definition = (validation_defs or {}).get(name)
+        if definition is None:
+            continue
+        for rng in tracker.ranges():
+            rule = {**definition, "range": rng}
+            if rule["kind"] == "custom" and rule["values"]:
+                r1, c1, _r2, _c2 = _range_bounds(rng)
+                rule["values"] = [_shift_from_base(
+                    rule["values"][0], rule.pop("base", ""), r1, c1)]
+            else:
+                rule.pop("base", None)
+            validations.append(rule)
+    # Conditional formatting: calcext ranges when present (exact),
+    # else style:map positions coalesced into ranges.
+    conditional = []
+    for node in table.iter():
+        if _ods_local(node.tag) != "conditional-format":
+            continue
+        targets = []
+        for token in _ODS_RANGE_RE.findall(
+                _ods_attr(node, "target-range-address")):
+            parsed = _parse_ods_range(token)
+            if parsed:
+                targets.append(f"{parsed[1]}:{parsed[2]}")
+        for cond in node:
+            if _ods_local(cond.tag) in ("color-scale", "data-bar",
+                                        "icon-set"):
+                # P25-OFFICE graded rules ride as their own
+                # calcext elements, not conditions.
+                graded = _ods_calcext_rule(cond)
+                if graded is not None:
+                    conditional.extend(
+                        {**graded, "range": rng} for rng in targets)
+                continue
+            if _ods_local(cond.tag) != "condition":
+                continue
+            parsed_rule = _ods_conditional_rule(
+                _ods_attr(cond, "value"))
+            if parsed_rule is None:
+                continue
+            style = (apply_styles or {}).get(
+                _ods_attr(cond, "apply-style-name"), {})
+            base = _ods_attr(cond, "base-cell-address")
+            for rng in targets:
+                rule = {**parsed_rule, "range": rng, **style}
+                if rule["kind"] == "formula" and rule["values"]:
+                    r1, c1, _r2, _c2 = _range_bounds(rng)
+                    rule["values"] = [_shift_from_base(
+                        rule["values"][0], base, r1, c1)]
+                conditional.append(rule)
+    if not conditional:
+        for (condition, apply_name, base), tracker in \
+                map_positions.items():
+            parsed_rule = _ods_conditional_rule(condition)
+            if parsed_rule is None:
+                continue
+            style = (apply_styles or {}).get(apply_name, {})
+            for rng in tracker.ranges():
+                rule = {**parsed_rule, "range": rng, **style}
+                if rule["kind"] == "formula" and rule["values"]:
+                    r1, c1, _r2, _c2 = _range_bounds(rng)
+                    rule["values"] = [_shift_from_base(
+                        rule["values"][0], base, r1, c1)]
+                conditional.append(rule)
     sheet = _empty_sheet(_clean_sheet_name(
         _ods_attr(table, "name"), fallback_name))
     sheet.update({"cells": cells, "col_widths": widths,
                   "charts": charts,
                   "print_areas": _ods_print_areas(table),
                   "rows": max(DEFAULT_ROWS, state["row_count"]),
-                  "cols": max(DEFAULT_COLS, state["col_count"])})
+                  "cols": max(DEFAULT_COLS, state["col_count"]),
+                  "merges": merges,
+                  "hidden_rows": hidden_rows,
+                  "hidden_cols": hidden_cols,
+                  "validations": validations,
+                  "conditional": conditional})
     if _ods_attr(table, "style-name") in (hidden_styles or set()):
         sheet["hidden"] = True
     return sheet
@@ -2666,6 +5347,7 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
             "That file is larger than 5 MB — split it and import again.")
     content = None
     settings_content = None
+    styles_content = None
     chart_objects: dict[str, bytes] = {}
     too_big = False
     try:
@@ -2677,6 +5359,10 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
                 content = archive.read("content.xml")
                 if "settings.xml" in archive.namelist():
                     settings_content = archive.read("settings.xml")
+                if "styles.xml" in archive.namelist():
+                    # Conditional-format apply styles live here in
+                    # LibreOffice files (P24-OFFICE).
+                    styles_content = archive.read("styles.xml")
                 # Embedded chart subdocuments ("Object 1/content.xml").
                 for info in infos:
                     if info.filename.endswith("/content.xml") \
@@ -2708,8 +5394,52 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
             "split it and import again.")
     column_styles = _ods_column_widths(root)
     hidden_styles = _ods_hidden_table_styles(root)
+    apply_styles, map_styles = _ods_style_maps(root)
+    if styles_content:
+        try:
+            extra_apply, extra_map = _ods_style_maps(
+                ET.fromstring(styles_content))
+            apply_styles = {**extra_apply, **apply_styles}
+            map_styles = {**extra_map, **map_styles}
+        except Exception:  # noqa: BLE001 — styles are best-effort
+            pass
+    # Named validation definitions (P24-OFFICE): cells reference
+    # them by name; the definition carries kind/bounds/messages.
+    validation_defs: dict[str, dict] = {}
+    for node in container:
+        if _ods_local(node.tag) != "content-validations":
+            continue
+        for defn in node:
+            if _ods_local(defn.tag) != "content-validation":
+                continue
+            parsed = _ods_validation_rule(
+                _ods_attr(defn, "condition"))
+            if parsed is None:
+                continue
+            if _ods_attr(defn, "allow-empty-cell") in (
+                    "true", "false"):
+                parsed["allow_blank"] = \
+                    _ods_attr(defn, "allow-empty-cell") == "true"
+            parsed["base"] = _ods_attr(defn, "base-cell-address")
+            for message in defn:
+                local = _ods_local(message.tag)
+                if local not in ("help-message", "error-message"):
+                    continue
+                prefix = "prompt" if local == "help-message" \
+                    else "error"
+                title = _ods_attr(message, "title").strip()
+                body = " ".join(
+                    "".join(par.itertext()).strip()
+                    for par in message.iter()
+                    if _ods_local(par.tag) in ("p", "h")).strip()
+                if title:
+                    parsed[f"{prefix}_title"] = title
+                if body:
+                    parsed[prefix] = body
+            validation_defs[_ods_attr(defn, "name")] = parsed
     sheets = [_ods_sheet(table, f"Sheet{index + 1}",
-                         column_styles, chart_objects, hidden_styles)
+                         column_styles, chart_objects, hidden_styles,
+                         validation_defs, apply_styles, map_styles)
               for index, table in enumerate(tables)]
     by_name = {sheet["name"].lower(): sheet for sheet in sheets}
     # Saved filters: database ranges whose conditions all must
@@ -2785,8 +5515,14 @@ def _is_ods(data: bytes) -> bool:
     import zipfile  # noqa: PLC0415 — lazy
 
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            return archive.read("mimetype").strip() == \
+        # P24-PERF-STRESS: read only a sniff-sized prefix. The
+        # whole-member read inflated a crafted 50 MB mimetype
+        # (49 KB compressed, 131 MB peak) before import_ods's
+        # zip-bomb guard ever ran; the real mimetype is 46
+        # bytes, so anything longer is not ODS anyway.
+        with zipfile.ZipFile(io.BytesIO(data)) as archive, \
+                archive.open("mimetype") as fh:
+            return fh.read(128).strip() == \
                 b"application/vnd.oasis.opendocument.spreadsheet"
     except Exception:  # noqa: BLE001 — not a zip / no mimetype member
         return False
@@ -2904,7 +5640,8 @@ def excel_formula_to_odf(formula: str) -> str | None:
 
 def _ods_cell_xml(raw: str, fmt: str, value: object,  # noqa: PLR0913,PLR0917,PLR0912 — one cell's full identity, one branch per type
                   style: str | None, link: str | None = None,
-                  note: str | None = None) -> str:
+                  note: str | None = None,
+                  extra_attrs: str = "") -> str:
     """One table:table-cell: typed value + display text, formula with
     its cached result when the cell holds one. A link wraps the
     display text in text:a and a note rides as an annotation, the
@@ -2925,7 +5662,8 @@ def _ods_cell_xml(raw: str, fmt: str, value: object,  # noqa: PLR0913,PLR0917,PL
         annotation = ("<office:annotation><dc:creator>Sangam"
                       f"</dc:creator>{paras}</office:annotation>")
 
-    attrs = f' table:style-name="{style}"' if style else ""
+    attrs = (f' table:style-name="{style}"' if style else "") \
+        + extra_attrs
     formula = excel_formula_to_odf(raw) if raw.startswith("=") else None
     stamp = None if formula else _parse_datetime_text(raw)
     if formula:
@@ -3156,26 +5894,233 @@ def _ods_chart_object(wb: dict, sheet_idx: int, chart: dict,  # noqa: PLR0912,PL
     return parts, " ".join(notify)
 
 
-def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912,PLR0915 — styles, tables, freeze and note in one pass
+# ------------------------------------------------- P24-OFFICE ODS rules
+def _ods_formula_inner(formula: str) -> str | None:
+    """Sangam formula text (no '=') -> ODF formula fragment."""
+    converted = excel_formula_to_odf(
+        formula if formula.startswith("=") else f"={formula}")
+    return converted[4:] if converted else None
+
+
+def _ods_validation_condition(rule: dict) -> str | None:  # noqa: PLR0911 — one return per rule kind
+    """A validation rule -> table:condition, LibreOffice's shapes."""
+    values = rule["values"]
+    kind = rule["kind"]
+    if kind == "list":
+        if rule.get("source") == "range":
+            ref_text = values[0]
+            sheet_name, sep, tail = ref_text.rpartition("!")
+            start, _, end = tail.partition(":")
+            if sep:
+                bracket = (f"[{sheet_name.strip(chr(39))}.{start}:"
+                           f"{sheet_name.strip(chr(39))}.{end or start}]")
+            else:
+                bracket = f"[.{start}:.{end or start}]"
+            return f"of:cell-content-is-in-list({bracket})"
+        options = ";".join(
+            '"' + xml_safe(v).replace('"', '""') + '"' for v in values)
+        return f"of:cell-content-is-in-list({options})"
+    if kind == "custom":
+        inner = _ods_formula_inner(values[0])
+        return f"of:is-true-formula({inner})" if inner else None
+    operator = rule.get("operator") or "equal"
+    symbol = _ODS_SYMBOL_OPERATORS.get(operator, "=")
+    if kind == "text_length":
+        if operator == "between" and len(values) > 1:
+            return ("of:cell-content-text-length()>="
+                    f"{values[0]} and "
+                    f"cell-content-text-length()<={values[1]}")
+        if operator == "not_between" and len(values) > 1:
+            return ("of:cell-content-text-length()<"
+                    f"{values[0]} or "
+                    f"cell-content-text-length()>{values[1]}")
+        return f"of:cell-content-text-length(){symbol}{values[0]}" \
+            if values else None
+    marker = {"whole": "cell-content-is-whole-number()",
+              "decimal": "cell-content-is-decimal-number()",
+              "date": "cell-content-is-date()",
+              "time": "cell-content-is-time()"}.get(kind)
+    if marker is None:
+        return None
+    if not values:
+        return f"of:{marker}"
+    if operator in ("between", "not_between") and len(values) > 1:
+        neg = "not-" if operator == "not_between" else ""
+        return (f"of:{marker} and cell-content-is-{neg}between"
+                f"({values[0]},{values[1]})")
+    return f"of:{marker} and cell-content(){symbol}{values[0]}"
+
+
+def _ods_conditional_value(rule: dict) -> str | None:  # noqa: PLR0911 — one return per rule kind
+    """A conditional rule -> calcext:value."""
+    kind = rule["kind"]
+    if kind in ("duplicate", "unique"):
+        return kind
+    if kind == "top10":
+        side = "bottom" if rule.get("bottom") else "top"
+        form = "percent" if rule.get("percent") else "elements"
+        return f"{side}-{form}({rule['rank']})"
+    if kind == "average":
+        side = "above" if rule.get("above") else "below"
+        equal = "-equal" if rule.get("equal") else ""
+        return f"{side}{equal}-average"
+    if kind == "text":
+        prefix = {"contains": "contains-text",
+                  "not_contains": "not-contains-text",
+                  "begins_with": "begins-with-text",
+                  "ends_with": "ends-with-text"}.get(
+                      rule.get("operator") or "contains")
+        if prefix is None or not rule["values"]:
+            return None
+        text = xml_safe(rule["values"][0]).replace('"', '""')
+        return f'{prefix}("{text}")'
+    if kind == "formula":
+        inner = _ods_formula_inner(rule["values"][0]) \
+            if rule["values"] else None
+        return f"formula-is({inner})" if inner else None
+    operator = rule.get("operator") or "equal"
+    if operator in ("between", "not_between") \
+            and len(rule["values"]) > 1:
+        neg = "not-" if operator == "not_between" else ""
+        return f"{neg}between({rule['values'][0]},{rule['values'][1]})"
+    if not rule["values"]:
+        return None
+    return f"{_ODS_SYMBOL_OPERATORS.get(operator, '=')}{rule['values'][0]}"
+
+
+def _ods_map_condition(rule: dict) -> str | None:
+    """A conditional rule -> style:map condition, for the kinds
+    LibreOffice writes that way (cell-is and formula; text and
+    duplicate/unique ride in calcext only, as in its own files)."""
+    if rule["kind"] == "formula":
+        inner = _ods_formula_inner(rule["values"][0]) \
+            if rule["values"] else None
+        return f"is-true-formula({inner})" if inner else None
+    if rule["kind"] != "cell_is" or not rule["values"]:
+        return None
+    operator = rule.get("operator") or "equal"
+    if operator in ("between", "not_between") \
+            and len(rule["values"]) > 1:
+        neg = "not-" if operator == "not_between" else ""
+        return (f"cell-content-is-{neg}between"
+                f"({rule['values'][0]},{rule['values'][1]})")
+    symbol = _ODS_SYMBOL_OPERATORS.get(operator, "=")
+    return f"cell-content(){symbol}{rule['values'][0]}"
+
+
+def _ods_cfvo_attrs(bound: dict, esc_attr) -> str:
+    """A rule bound -> calcext entry attributes (LibreOffice's
+    shapes: minimum/maximum carry value 0, formulas are ODF)."""
+    value = bound.get("value") or "0"
+    if bound["type"] == "formula":
+        inner = _ods_formula_inner(value)
+        value = f"={inner}" if inner else "=0"
+    attrs = (f'calcext:value="{esc_attr(xml_safe(value))}" '
+             f'calcext:type="{_CFVO_TYPES_TO_ODS[bound["type"]]}"')
+    if bound.get("gte") is False:
+        attrs += ' calcext:greater-than-or-equal="false"'
+    if bound.get("colour"):
+        attrs += f' calcext:color="{bound["colour"]}"'
+    return attrs
+
+
+def _ods_graded_xml(rule: dict, esc_attr) -> str | None:
+    """A colour-scale / data-bar / icon-set rule -> its calcext
+    element, as LibreOffice writes it (P25-OFFICE)."""
+    if rule["kind"] == "colour_scale":
+        entries = "".join(
+            f"<calcext:color-scale-entry "
+            f"{_ods_cfvo_attrs(stop, esc_attr)}/>"
+            for stop in rule["stops"])
+        return f"<calcext:color-scale>{entries}</calcext:color-scale>"
+    if rule["kind"] == "data_bar":
+        attrs = ""
+        if rule.get("show_value") is False:
+            attrs += ' calcext:show-value="false"'
+        attrs += (f' calcext:min-length="{rule.get("min_length", 10)}"'
+                  f' calcext:max-length="{rule.get("max_length", 90)}"'
+                  ' calcext:negative-color="'
+                  + (rule.get("negative_colour") or "#ff0000") + '"'
+                  ' calcext:axis-position="'
+                  + (rule.get("axis_position") or "none") + '"'
+                  f' calcext:positive-color="{rule["colour"]}"'
+                  ' calcext:axis-color="'
+                  + (rule.get("axis_colour") or "#000000") + '"')
+        entries = "".join(
+            f"<calcext:formatting-entry "
+            f"{_ods_cfvo_attrs(rule[key], esc_attr)}/>"
+            for key in ("min", "max"))
+        return f"<calcext:data-bar{attrs}>{entries}</calcext:data-bar>"
+    if rule["kind"] == "icon_set":
+        attrs = f' calcext:icon-set-type="{rule["icon_set"]}"'
+        if rule.get("reverse"):
+            attrs += ' calcext:reverse="true"'
+        entries = []
+        for i, bound in enumerate(rule["thresholds"]):
+            extra = ' calcext:show-value="false"' \
+                if i == 0 and rule.get("show_value") is False else ""
+            entries.append(
+                f"<calcext:formatting-entry{extra} "
+                f"{_ods_cfvo_attrs(bound, esc_attr)}/>")
+        return (f"<calcext:icon-set{attrs}>" + "".join(entries)
+                + "</calcext:icon-set>")
+    return None
+
+
+def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912,PLR0915 — styles, tables, layout, rules and note in one pass
     """Workbook -> (ODS bytes, honest note about anything not carried)."""
-    from .odf import NS, esc_attr, package  # noqa: PLC0415 — lazy
+    from .odf import NS, esc, esc_attr, package  # noqa: PLC0415 — lazy
 
     wb = normalize_workbook(wb)
     values_all = evaluate_workbook(wb)
-    styles: dict[tuple[str, bool], str] = {}
+    styles: dict[tuple, str] = {}
     style_xml: list[str] = []
     used_fmts: set[str] = set()
+    # Conditional apply styles live in styles.xml, as LibreOffice
+    # writes them; map styles (per cell) in automatic styles.
+    apply_style_xml: list[str] = []
+    apply_names: dict[tuple, str] = {}
 
-    def cell_style(fmt: str, bold: bool) -> str | None:
-        if fmt == "general" and not bold:
+    def apply_style(rule: dict) -> str:
+        key = (rule.get("fill"), rule.get("font"),
+               bool(rule.get("bold")), bool(rule.get("italic")))
+        if key not in apply_names:
+            name = f"cf{len(apply_names) + 1}"
+            apply_names[key] = name
+            cell_props = (f'<style:table-cell-properties '
+                          f'fo:background-color="{key[0]}"/>'
+                          if key[0] else "")
+            text_props = ""
+            if key[1] or key[2] or key[3]:
+                attrs = ""
+                if key[1]:
+                    attrs += f' fo:color="{key[1]}"'
+                if key[2]:
+                    attrs += ' fo:font-weight="bold"'
+                if key[3]:
+                    attrs += ' fo:font-style="italic"'
+                text_props = f"<style:text-properties{attrs}/>"
+            apply_style_xml.append(
+                f'<style:style style:name="{name}" '
+                'style:family="table-cell">'
+                + cell_props + text_props + "</style:style>")
+        return apply_names[key]
+
+    def cell_style(fmt: str, bold: bool, maps: tuple = ()) -> str | None:
+        if fmt == "general" and not bold and not maps:
             return None
-        key = (fmt, bold)
+        key = (fmt, bold, maps)
         if key not in styles:
             name = f"ce{len(styles) + 1}"
             styles[key] = name
             data = _ODS_DATA_STYLE_NAMES.get(fmt)
             if data:
                 used_fmts.add(fmt)
+            map_xml = "".join(
+                f'<style:map style:condition="{esc_attr(condition)}" '
+                f'style:apply-style-name="{apply}" '
+                f'style:base-cell-address="{esc_attr(base)}"/>'
+                for condition, apply, base in maps)
             style_xml.append(
                 f'<style:style style:name="{name}" '
                 'style:family="table-cell"'
@@ -3183,104 +6128,246 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                 + ">"
                 + ('<style:text-properties fo:font-weight="bold"/>'
                    if bold else "")
+                + map_xml
                 + "</style:style>")
         return styles[key]
 
     tables: list[str] = []
     settings: list[str] = []
     database_ranges: list[str] = []
+    validation_xml: list[str] = []
     objects: dict[str, dict[str, str]] = {}
     empty_charts = 0
+    rule_cells_capped = False
+    overlapped_validations = False
+    icon_details_ignored = False
+    std_dev_ignored = False
+    covered_values = 0
+    validation_counter = 0
     # Graphic style for chart frames, defined once.
     style_xml.append(
         '<style:style style:name="gr-chart" style:family="graphic">'
         '<style:graphic-properties draw:fill="none" '
         'draw:stroke="none"/></style:style>')
     for sheet_idx, sheet in enumerate(wb["sheets"]):
-        columns = []
-        for letters in sorted(sheet["col_widths"],
-                              key=letters_to_col):
-            cm = sheet["col_widths"][letters] * 2.54 / 96  # px -> cm
-            name = f"co{sheet_idx}-{letters}"
-            style_xml.append(
-                f'<style:style style:name="{name}" '
-                'style:family="table-column">'
-                f'<style:table-column-properties '
-                f'style:column-width="{cm:.2f}cm"/></style:style>')
-            gap = letters_to_col(letters) - 1 - sum(
-                c[1] for c in columns)
-            if gap > 0:
-                columns.append((None, gap))
-            columns.append((name, 1))
+        sheet_values = values_all[sheet_idx]
+        merges = sheet.get("merges") or []
+        merge_top: dict[tuple, str] = {}
+        covered: set[tuple] = set()
+        for area in merges:
+            r1, c1, r2, c2 = _range_bounds(area)
+            merge_top[(r1, c1)] = area
+            for r in range(r1, r2 + 1):
+                for c in range(c1, c2 + 1):
+                    if (r, c) != (r1, c1):
+                        covered.add((r, c))
+                        cell = sheet["cells"].get(make_ref(r, c))
+                        if cell and cell.get("v"):
+                            covered_values += 1
+        # Rule positions to materialise as cells. A rule over a huge
+        # range is carried on filled cells only (and named in the
+        # note) instead of emitting a million empty cells.
+        validation_at: dict[tuple, str] = {}
+        for rule in sheet.get("validations") or []:
+            condition = _ods_validation_condition(rule)
+            if condition is None:
+                continue
+            validation_counter += 1
+            name = f"val{validation_counter}"
+            r1, c1, r2, c2 = _range_bounds(rule["range"])
+            messages = ""
+            for prefix, tag in (("prompt", "help-message"),
+                                ("error", "error-message")):
+                if rule.get(prefix) or rule.get(f"{prefix}_title"):
+                    type_attr = (' table:message-type="stop"'
+                                 if prefix == "error" else "")
+                    messages += (
+                        f"<table:{tag}{type_attr} "
+                        f'table:title="{esc_attr(xml_safe(rule.get(f"{prefix}_title", "")))}" '
+                        'table:display="true">'
+                        f"<text:p>{esc(xml_safe(rule.get(prefix, '')))}</text:p>"
+                        f"</table:{tag}>")
+            display_list = (' table:display-list="unsorted"'
+                            if rule["kind"] == "list" else "")
+            validation_xml.append(
+                f'<table:content-validation table:name="{name}" '
+                f'table:condition="{esc_attr(condition)}" '
+                'table:allow-empty-cell="'
+                + ("false" if rule.get("allow_blank") is False
+                   else "true")
+                + f'"{display_list} table:base-cell-address="'
+                + esc_attr(_ods_address(sheet["name"],
+                                        make_ref(r1, c1)))
+                + f'">{messages}</table:content-validation>')
+            if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_CELLS_PER_SHEET:
+                rule_cells_capped = True
+                positions = [(r, c) for (r, c) in
+                             (parse_ref(ref) for ref in sheet["cells"])
+                             if r1 <= r <= r2 and c1 <= c <= c2]
+            else:
+                positions = [(r, c) for r in range(r1, r2 + 1)
+                             for c in range(c1, c2 + 1)]
+            for pos in positions:
+                if pos in validation_at \
+                        and validation_at[pos] != name:
+                    # An ODS cell names one checking rule; the
+                    # last covering rule wins there (named in
+                    # the export note, never silent).
+                    overlapped_validations = True
+                validation_at[pos] = name
+        conditional_at: dict[tuple, list] = {}
+        conditional_formats: list[str] = []
+        for rule in sheet.get("conditional") or []:
+            r1, c1, r2, c2 = _range_bounds(rule["range"])
+            graded = _ods_graded_xml(rule, esc_attr)
+            if graded is not None:
+                target = _ods_range_address(
+                    sheet["name"], make_ref(r1, c1),
+                    make_ref(r2, c2))
+                conditional_formats.append(
+                    '<calcext:conditional-format '
+                    f'calcext:target-range-address="{esc_attr(target)}">'
+                    + graded + "</calcext:conditional-format>")
+                # LibreOffice ignores a reversed icon order and
+                # hidden icon values in ODS (verified live); the
+                # file carries them and the note names the limit.
+                if rule["kind"] == "icon_set" and (
+                        rule.get("reverse")
+                        or rule.get("show_value") is False):
+                    icon_details_ignored = True
+                continue
+            value = _ods_conditional_value(rule)
+            if value is None:
+                continue
+            if rule["kind"] == "average" and rule.get("std_dev"):
+                std_dev_ignored = True
+            apply_name = apply_style(rule)
+            target = _ods_range_address(
+                sheet["name"], make_ref(r1, c1), make_ref(r2, c2))
+            conditional_formats.append(
+                '<calcext:conditional-format '
+                f'calcext:target-range-address="{esc_attr(target)}">'
+                f'<calcext:condition calcext:apply-style-name="'
+                f'{apply_name}" calcext:value="{esc_attr(value)}" '
+                'calcext:base-cell-address="'
+                + esc_attr(_ods_address(sheet["name"],
+                                        make_ref(r1, c1)))
+                + '"/></calcext:conditional-format>')
+            map_condition = _ods_map_condition(rule)
+            if map_condition is None:
+                continue
+            base = _ods_address(sheet["name"], make_ref(r1, c1))
+            if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_CELLS_PER_SHEET:
+                rule_cells_capped = True
+                positions = [(r, c) for (r, c) in
+                             (parse_ref(ref) for ref in sheet["cells"])
+                             if r1 <= r <= r2 and c1 <= c <= c2]
+            else:
+                positions = [(r, c) for r in range(r1, r2 + 1)
+                             for c in range(c1, c2 + 1)]
+            for pos in positions:
+                conditional_at.setdefault(pos, []).append(
+                    (map_condition, apply_name, base))
+        # Columns: widths and hidden state, runs compressed.
+        max_col = max(
+            [parse_ref(r)[1] for r in sheet["cells"]]
+            + [_range_bounds(a)[3] for a in merges]
+            + [letters_to_col(k) for k in sheet["col_widths"]]
+            + list(sheet.get("hidden_cols") or [])
+            + [1])
+        column_parts: list[tuple[str | None, bool, int]] = []
+        for col in range(1, max_col + 1):
+            letters = col_to_letters(col)
+            style_name = None
+            if letters in sheet["col_widths"]:
+                cm = sheet["col_widths"][letters] * 2.54 / 96
+                style_name = f"co{sheet_idx}-{letters}"
+                style_xml.append(
+                    f'<style:style style:name="{style_name}" '
+                    'style:family="table-column">'
+                    f'<style:table-column-properties '
+                    f'style:column-width="{cm:.2f}cm"/></style:style>')
+            collapsed = col in (sheet.get("hidden_cols") or [])
+            if column_parts and column_parts[-1][0] == style_name \
+                    and column_parts[-1][1] == collapsed \
+                    and style_name is None:
+                column_parts[-1] = (style_name, collapsed,
+                                    column_parts[-1][2] + 1)
+            else:
+                column_parts.append((style_name, collapsed, 1))
         column_xml = "".join(
-            f'<table:table-column table:style-name="{name}"/>'
-            if name else
-            f'<table:table-column '
-            f'table:number-columns-repeated="{count}"/>'
-            for name, count in columns)
-        by_row: dict[int, list[tuple[int, str]]] = {}
+            "<table:table-column"
+            + (f' table:style-name="{name}"' if name else "")
+            + (' table:visibility="collapse"' if collapsed else "")
+            + (f' table:number-columns-repeated="{count}"'
+               if count > 1 else "")
+            + "/>"
+            for name, collapsed, count in column_parts)
+        # Rows: filled, merged, hidden, rule and chart rows are
+        # materialised; plain gaps compress into repeated rows.
+        by_row: dict[int, dict[int, str]] = {}
+
+        def put_cell(row: int, col: int, xml: str,
+                     by_row=by_row) -> None:
+            by_row.setdefault(row, {})[col] = xml
+
         for ref, cell in sheet["cells"].items():
             row, col = parse_ref(ref)
+            if (row, col) in covered:
+                continue  # named in the note when it held a value
             fmt = cell.get("fmt", "general")
-            xml = _ods_cell_xml(
-                xml_safe(cell["v"]), fmt,
-                values_all[sheet_idx].get(ref),
-                cell_style(fmt, row == 1),
-                cell.get("link"), cell.get("note"))
-            by_row.setdefault(row, []).append((col, xml))
-        sheet_values = values_all[sheet_idx]
-
-        def hidden_attr(row: int, sheet=sheet,
-                        sheet_values=sheet_values) -> str:
-            # Rows the saved filter hides in the grid/print stay
-            # hidden on open (header row 1 always shows).
-            if row > 1 and sheet.get("filter") and \
-                    row_hidden_by_filter(sheet, sheet_values, row):
-                return ' table:visibility="filter"'
-            return ""
-
-        rows_xml: list[str] = []
-        previous = 0
-        for row in sorted(by_row):
-            if row - previous > 1:
-                if sheet.get("filter"):
-                    # Empty rows in the filtered range hide too;
-                    # emit them one by one so each can say so.
-                    for gap_row in range(previous + 1, row):
-                        rows_xml.append(
-                            f"<table:table-row{hidden_attr(gap_row)}>"
-                            "<table:table-cell/></table:table-row>")
-                else:
-                    rows_xml.append(
-                        '<table:table-row table:number-rows-repeated="'
-                        f'{row - previous - 1}"><table:table-cell/>'
-                        "</table:table-row>")
-            cells_xml: list[str] = []
-            last_col = 0
-            for col, xml in sorted(by_row[row]):
-                if col - last_col > 1:
-                    cells_xml.append(
-                        '<table:table-cell '
-                        'table:number-columns-repeated="'
-                        f'{col - last_col - 1}"/>')
-                cells_xml.append(xml)
-                last_col = col
-            rows_xml.append(f"<table:table-row{hidden_attr(row)}>"
-                            + "".join(cells_xml) + "</table:table-row>")
-            previous = row
-        if not rows_xml:
-            rows_xml.append(
-                "<table:table-row><table:table-cell/></table:table-row>")
-            previous = 1
-        max_row = max((parse_ref(r)[0] for r in sheet["cells"]),
-                      default=1)
-        max_col = max((parse_ref(r)[1] for r in sheet["cells"]),
-                      default=1)
+            extra = ""
+            if (row, col) in merge_top:
+                r1, c1, r2, c2 = _range_bounds(merge_top[(row, col)])
+                extra += (f' table:number-columns-spanned="{c2 - c1 + 1}"'
+                          f' table:number-rows-spanned="{r2 - r1 + 1}"')
+            if (row, col) in validation_at:
+                extra += (' table:content-validation-name="'
+                          + validation_at[(row, col)] + '"')
+            maps = tuple(conditional_at.get((row, col), []))
+            put_cell(row, col, _ods_cell_xml(
+                xml_safe(cell["v"]), fmt, sheet_values.get(ref),
+                cell_style(fmt, row == 1, maps),
+                cell.get("link"), cell.get("note"), extra))
+        for (row, col), area in merge_top.items():
+            if col in by_row.get(row, {}):
+                continue
+            r1, c1, r2, c2 = _range_bounds(area)
+            extra = (f' table:number-columns-spanned="{c2 - c1 + 1}"'
+                     f' table:number-rows-spanned="{r2 - r1 + 1}"')
+            if (row, col) in validation_at:
+                extra += (' table:content-validation-name="'
+                          + validation_at[(row, col)] + '"')
+            maps = tuple(conditional_at.get((row, col), []))
+            put_cell(row, col, _ods_cell_xml(
+                "", "general", None,
+                cell_style("general", row == 1, maps), None, None,
+                extra))
+        for row, col in covered:
+            put_cell(row, col, "<table:covered-table-cell/>")
+        for (row, col), name in validation_at.items():
+            if col in by_row.get(row, {}) or (row, col) in covered:
+                continue
+            maps = tuple(conditional_at.get((row, col), []))
+            put_cell(row, col, _ods_cell_xml(
+                "", "general", None,
+                cell_style("general", row == 1, maps), None, None,
+                f' table:content-validation-name="{name}"'))
+        for (row, col), maps in conditional_at.items():
+            if col in by_row.get(row, {}) or (row, col) in covered:
+                continue
+            put_cell(row, col, _ods_cell_xml(
+                "", "general", None,
+                cell_style("general", row == 1, tuple(maps))))
+        max_row = max([parse_ref(r)[0] for r in sheet["cells"]]
+                      + [_range_bounds(a)[2] for a in merges]
+                      + list(sheet.get("hidden_rows") or [])
+                      + [1])
         # Charts anchor below the data (the Excel export's layout),
         # each an embedded chart object over the same cells.
         for n, chart in enumerate(sheet["charts"]):
             built = _ods_chart_object(wb, sheet_idx, chart,
-                                      values_all[sheet_idx])
+                                      sheet_values)
             if built is None:
                 empty_charts += 1
                 continue
@@ -3288,23 +6375,64 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             directory = f"Object {len(objects) + 1}"
             objects[directory] = parts
             anchor = max_row + 2 + n * 16
-            if anchor - previous > 1:
+            put_cell(anchor, 1,
+                     "<table:table-cell>"
+                     f'<draw:frame draw:name="'
+                     f'{esc_attr(xml_safe(chart["title"] or chart["id"]))}" '
+                     'draw:style-name="gr-chart" svg:x="0cm" svg:y="0cm" '
+                     'svg:width="15cm" svg:height="7.5cm">'
+                     f'<draw:object draw:notify-on-update-of-ranges="'
+                     f'{esc_attr(notify)}" '
+                     f'xlink:href="./{directory}" xlink:type="simple" '
+                     'xlink:show="embed" xlink:actuate="onLoad"/>'
+                     "</draw:frame></table:table-cell>")
+        interesting = set(by_row) | set(sheet.get("hidden_rows") or [])
+        if sheet.get("filter"):
+            # Empty rows in the filtered range hide too; emit them
+            # one by one so each can say so.
+            interesting.update(range(1, max_row + 1))
+        last_row = max(interesting | {1})
+
+        def row_visibility(row: int, sheet=sheet,
+                           sheet_values=sheet_values,
+                           max_row=max_row) -> str:
+            if row in (sheet.get("hidden_rows") or []):
+                return ' table:visibility="collapse"'
+            if 1 < row <= max_row and sheet.get("filter") and \
+                    row_hidden_by_filter(sheet, sheet_values, row):
+                return ' table:visibility="filter"'
+            return ""
+
+        rows_xml: list[str] = []
+        row = 1
+        while row <= last_row:
+            if row not in interesting:
+                gap_end = row
+                while gap_end + 1 <= last_row \
+                        and gap_end + 1 not in interesting:
+                    gap_end += 1
                 rows_xml.append(
                     '<table:table-row table:number-rows-repeated="'
-                    f'{anchor - previous - 1}"><table:table-cell/>'
+                    f'{gap_end - row + 1}"><table:table-cell/>'
                     "</table:table-row>")
+                row = gap_end + 1
+                continue
+            cells_xml: list[str] = []
+            last_col = 0
+            for col in sorted(by_row.get(row, {})):
+                if col - last_col > 1:
+                    cells_xml.append(
+                        '<table:table-cell '
+                        'table:number-columns-repeated="'
+                        f'{col - last_col - 1}"/>')
+                cells_xml.append(by_row[row][col])
+                last_col = col
+            if not cells_xml:
+                cells_xml.append("<table:table-cell/>")
             rows_xml.append(
-                "<table:table-row><table:table-cell>"
-                f'<draw:frame draw:name="'
-                f'{esc_attr(xml_safe(chart["title"] or chart["id"]))}" '
-                'draw:style-name="gr-chart" svg:x="0cm" svg:y="0cm" '
-                'svg:width="15cm" svg:height="7.5cm">'
-                f'<draw:object draw:notify-on-update-of-ranges="'
-                f'{esc_attr(notify)}" '
-                f'xlink:href="./{directory}" xlink:type="simple" '
-                'xlink:show="embed" xlink:actuate="onLoad"/>'
-                "</draw:frame></table:table-cell></table:table-row>")
-            previous = anchor
+                f"<table:table-row{row_visibility(row)}>"
+                + "".join(cells_xml) + "</table:table-row>")
+            row += 1
         print_attr = ""
         if sheet.get("print_areas"):
             ranges = " ".join(
@@ -3326,10 +6454,16 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                 'style:family="table"><style:table-properties '
                 'table:display="false"/></style:style>')
             table_style = f' table:style-name="{style_name}"'
+        calcext_xml = ""
+        if conditional_formats:
+            calcext_xml = ("<calcext:conditional-formats>"
+                           + "".join(conditional_formats)
+                           + "</calcext:conditional-formats>")
         tables.append(
             f'<table:table table:name="{esc_attr(sheet["name"])}"'
             f"{table_style}{print_attr}>"
-            + column_xml + "".join(rows_xml) + "</table:table>")
+            + column_xml + "".join(rows_xml) + calcext_xml
+            + "</table:table>")
         if sheet.get("filter"):
             # The saved filter as a database range over the used
             # cells: filter buttons on, every condition must match
@@ -3383,6 +6517,8 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
         '<table:calculation-settings table:case-sensitive="false" '
         'table:use-regular-expressions="false" '
         'table:use-wildcards="false"/>'
+        + ("<table:content-validations>" + "".join(validation_xml)
+           + "</table:content-validations>" if validation_xml else "")
         + "".join(tables)
         + ("<table:database-ranges>" + "".join(database_ranges)
            + "</table:database-ranges>" if database_ranges else "")
@@ -3390,7 +6526,8 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
     styles_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         f'<office:document-styles {NS} office:version="1.2">'
-        "<office:styles/></office:document-styles>")
+        "<office:styles>" + "".join(apply_style_xml)
+        + "</office:styles></office:document-styles>")
     settings_xml = None
     if settings:
         settings_xml = (
@@ -3407,12 +6544,41 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             "</config:config-item-map-indexed>"
             "</config:config-item-set>"
             "</office:settings></office:document-settings>")
-    note = ""
+    notes = []
     if empty_charts:
-        note = (f"{empty_charts} chart(s) plot no numbers yet, so "
-                "they were not carried into this ODS file — add "
-                "numbers to the chart's cells and export again.")
+        notes.append(
+            f"{empty_charts} chart(s) plot no numbers yet, so "
+            "they were not carried into this ODS file — add "
+            "numbers to the chart's cells and export again.")
+    if overlapped_validations:
+        notes.append(
+            "Checking rules overlap on some cells, and an ODS "
+            "cell can carry only one, so the last rule covering "
+            "each such cell is in this ODS file — export as "
+            "Excel to keep every rule.")
+    if rule_cells_capped:
+        notes.append(
+            "A checking or highlight rule covers too many cells to "
+            "mark every one in this ODS file, so it was carried on "
+            "the filled cells only — export as Excel to keep the "
+            "full range.")
+    if icon_details_ignored:
+        notes.append(
+            "A reversed icon order or hidden icon values are "
+            "written in this ODS file, but LibreOffice may not "
+            "show them — export as Excel to keep them everywhere.")
+    if std_dev_ignored:
+        notes.append(
+            "An above/below-average rule measured in standard "
+            "deviations is written as a plain average rule in "
+            "this ODS file — export as Excel to keep the "
+            "measurement.")
+    if covered_values:
+        notes.append(
+            f"{covered_values} value(s) sat inside merged cells, "
+            "where only the top-left value shows, so they were not "
+            "carried into this ODS file.")
     return package("ods", content_xml, styles_xml,
                    xml_safe(title or wb["sheets"][0]["name"]),
                    settings_xml=settings_xml,
-                   objects=objects or None), note
+                   objects=objects or None), " ".join(notes)

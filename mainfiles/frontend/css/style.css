@@ -315,6 +315,7 @@ input[type="range"],input[type="color"]{background:none; border:none; padding:0;
    target needs 32px even though the track stays slim. */
 input[type="range"]{min-height:32px;}
 input:focus,select:focus,textarea:focus{outline:none; border-color:var(--accent);}
+[aria-invalid="true"]{border-color:var(--danger)!important;}
 a{color:var(--accent);}
 ::selection{background:rgba(var(--accent-rgb),.3);}
 
@@ -860,7 +861,7 @@ button:active, .model-option:active, .suggestion-card:active,
    mobile role, nothing more. Hidden on desktop (the sidebar is always
    visible there); shown in the mobile media query below. */
 .sidebar-drawer-close{display:none;}
-/* P23-UI-COMPACT sidebar toggle: header row open, floats below the tab strip closed; hidden on mobile. */
+/* P23-UI-COMPACT sidebar toggle: floats below tab strip when closed; hidden on mobile. */
 .sidebar-toggle{position:absolute; top:var(--space-5); left:calc(var(--sidebar-w) - 48px); z-index:var(--z-sticky); color:var(--text-secondary); transition:left var(--dur-med) var(--ease), top var(--dur-med) var(--ease);}
 .app-shell.sidebar-closed .sidebar{width:0; border-right:none;}
 .app-shell.sidebar-closed .sidebar-toggle{left:var(--space-4); top:56px; background:var(--surface-panel); border:1px solid var(--border-soft); box-shadow:var(--shadow-2);}
@@ -938,7 +939,7 @@ button:active, .model-option:active, .suggestion-card:active,
 .chat-history-label:first-child{padding-top:var(--space-2);}
 .chat-history-label i{font-size:var(--text-micro); margin-right:var(--space-2);}
 
-/* Sidebar tools nav — grouped feature entry points (Skills, Teams, Learn, Analytics) */
+/* Sidebar tools nav — grouped feature entry points */
 .tools-nav{
   display:flex; flex-direction:column; gap:var(--space-1); padding:var(--space-2) var(--space-4) var(--space-4);
   border-bottom:1px solid var(--border-soft); margin-bottom:var(--space-2);
@@ -3716,7 +3717,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   /* P18-UI11: forced colours strip box-shadows and background-only
      state, so focus and selected/checked/pressed need outlines. */
   :focus-visible{outline:2px solid CanvasText !important; outline-offset:2px;}
-  [aria-selected="true"],[aria-checked="true"],[aria-pressed="true"],
+  [aria-selected="true"],[aria-checked="true"],[aria-pressed="true"],[aria-invalid="true"],
   .tab.active,.sp-cat.active,.chat-item.active{outline:2px solid Highlight; outline-offset:-2px;}
   button:disabled,input:disabled,select:disabled,textarea:disabled{color:GrayText;}
   .switch-track,.toast-bar,.sp-changed-dot{forced-color-adjust:none;}
@@ -4187,7 +4188,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .create-new-menu button i{width:18px; color:var(--accent);}
 /* REF-13: header inside the "+ New blank" menu stating it makes blank things. */
 .create-new-menu-head{padding:var(--space-3) var(--space-5) var(--space-4); border-bottom:1px solid var(--border); margin-bottom:var(--space-3);}
-/* REF-13: one-line job statement under the Create tablist; editor hint above the source. */
+/* REF-13: job statement under Create tablist; editor hint above source. */
 .create-subview-job{margin:var(--space-4) 0 0;}
 .create-ed-hint{margin:var(--space-4) 0 0;}
 .create-tpl{cursor:pointer; text-align:left; color:var(--text-primary); font:inherit;}
@@ -4402,6 +4403,9 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .sheet-chart{margin:0; flex:1 1 340px; max-width:580px;}
 .sheet-chart figcaption{display:flex; align-items:center; gap:var(--space-4); margin-top:var(--space-2);}
 .sheet-cell.sheet-frozen{position:sticky; z-index:var(--z-raised); background:var(--bg-elevated);}
+.sheet-invalid{box-shadow:inset 3px 0 0 var(--danger);}
+.sheet-invalid.sheet-active{box-shadow:inset 3px 0 0 var(--danger),inset 0 0 0 2px var(--accent);}
+.sheet-cond.sheet-selected{box-shadow:inset 0 0 0 1px var(--accent);}
 .sheet-rowhead.sheet-frozen,.sheet-colhead.sheet-frozen{z-index:var(--z-raised-2);}
 @media (max-width: 700px){
   .sheet-scroll{max-height:52vh;}
@@ -4419,7 +4423,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .learn-scene-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:var(--space-5);}
 .learn-scene-card{background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-6); display:flex; flex-direction:column; gap:var(--space-4);}
 
-/* ---------- Learn: P3-61 classroom (roundtable, slides, PBL, scenario, @-mention) ---------- */
+/* ---------- Learn: P3-61 classroom ---------- */
 .learn-mention-list{display:flex; flex-direction:column; border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--surface-raised); max-width:520px; overflow:hidden;}
 .learn-mention-item{display:flex; gap:var(--space-4); align-items:baseline; text-align:left; padding:var(--space-4) var(--space-5); font-size:var(--text-sm); color:var(--text-primary); background:none; border:0; cursor:pointer;}
 .learn-mention-item:hover{background:var(--surface-muted);}

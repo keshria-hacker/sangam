@@ -2,6 +2,397 @@
 
 ## Unreleased
 
+### Phase 27 complete (2026-12-15)
+
+- Seven batches merged (docs accuracy, office rule authoring +
+  indexed colours, mark-inserted Arabic/Hebrew search, automation
+  daily-cap/fake-success honesty, UI round 20, exact paise money +
+  fuel/electricity/marks/scan-look, lazy routes + patience diff);
+  milestone 7,409 passed-equivalent / 0 genuine / 112 skipped of
+  7,521 collected, tabs 406 + smoke 155 PASS, counts 729/4/0,
+  local only. Full record: RESUME.md Phase 27 COMPLETE section.
+
+### Phase 27 P27-DOCS — docs accuracy vs Phase 26 tree (2026-12-15)
+
+- Docs-only sweep against the measured Phase 26 tree (1,327 routes,
+  111 modules, 182 tables, Alembic 66, 155 JS, 513 test files (507
+  top-level), 29 tabs, 65 tools, 46 step types / 47-entry catalogue,
+  135 settings, 20 artwork / 68 variants, 179 icons, 46 indexed
+  skills, first-load 444,695 B gz — each re-measured, not trusted):
+  ARCHITECTURE §15 heading/TOC now name Phase 26, the §2 test-tree
+  count is 513 (507 top-level), Phase 24-close pointers move to
+  Phase 26, and the missing Phase 25 milestone total joins the §15
+  history; docs/* snapshot pointers refreshed to Phase 26 close
+  (suite 7,326 passed-equivalent); DESIGN records UI rounds 18–19;
+  adapted-code range A1–A129 now runs through Phase 26 (no new
+  row). Counts 729/4/0; honest leftovers unchanged (Windows /
+  link-device retest pending, live legs unexercised, 4 Partials).
+### Phase 27 P27-OFFICE — formula/icon and checking rules can be authored (2026-12-15)
+
+- Highlight rules gain Formula-is-true (written for the first
+  cell, e.g. `=MOD(ROW(),2)=0` banded rows; unknown functions
+  refused by name) and Icons (17 traffic-light/arrow/flag/
+  rating sets with plain thresholds). A new Checking rules
+  panel authors every data-validation kind — list choices or
+  choices from cells, whole/decimal/date/time/text-length
+  bounds, formula — including "cannot be left empty", which
+  now really blocks clearing a cell. Indexed Excel colours
+  import with their colour (the file's own palette wins).
+  Verified through real LibreOffice conversions both ways and
+  a 24/24 browser probe. Counts 729/4/0, local only.
+### Phase 27 P27-EXTRACT-RAG — marked-script search, more shells (2026-12-15)
+
+- Knowledge/memory keyword search now prefetches vocalised
+  Arabic/Hebrew documents (كِتَابٌ, שָׁלוֹם) for the unmarked
+  query a user types, and the reverse — the Phase 26 leftover,
+  closed with marked-form regex prefilter clauses verified
+  against real Chroma. Hebrew final forms, Persian/Arabic
+  keyboard variants, Arabic presentation forms, soft-hyphen
+  split words and circled/subscript digits (CO₂) also fold.
+- Article, Person, Organization, Movie, Music, Podcast,
+  ItemList, Service, Dataset, RealEstate and Discussion pages
+  that publish structured data are read from it when the
+  visible page is a JavaScript shell; job salary, ratings and
+  event offers are kept as published. Still no JavaScript
+  rendering.
+- Page decoding honours more real-world charsets
+  (windows-31j, GBK-labelled, Mac Cyrillic, spaces around
+  `charset=`), recognises BOM-less UTF-16, and ignores lying
+  utf-16/utf-7 declarations instead of indexing soup.
+- Import dedupe: percent-encoded and raw Unicode paths are one
+  page; /a-b and /a/b (likewise /guide.html and /guide-html)
+  no longer share a slug and silently return each other.
+  Citation char offsets are claimed only when verbatim.
+  Counts 729/4/0, local only.
+### Phase 27 P27-AUTO-AGENT — automation/agent reliability (2026-12-15)
+
+- Stored automation caps/check shapes that save-time validation
+  refuses no longer vanish at run time: an invalid
+  `max_runs`/`max_model_runs` blocks plainly instead of never
+  capping, a non-object check runs nothing instead of running the
+  action unconditionally, a threshold-less contains check fails
+  instead of always firing, and string `"false"` check flags no
+  longer fire/notify. The workflow daily run cap now binds
+  scheduler, event-trigger and webhook runs too, not only manual
+  runs. Rendered-empty effect steps (file list/write, memory,
+  llm/agent, notify, calendar/note/task, email draft, knowledge,
+  image, voice) and an all-pages-failed crawl fail plainly
+  instead of fake-succeeding or crashing raw. Calendar/file event
+  triggers see in-place edits (v2 fingerprints, one-time
+  re-baseline on upgrade), and the poller no longer overwrites a
+  corrupt stored definition. Secret scrubbing covers
+  jwt/signature/salt/keystore/database-URL siblings in bundles,
+  history and the approval tray; Windows file traps cover control
+  characters and over-long name parts. Weaker-model AI drafts
+  with trailing commas / single quotes / a JSON-string definition
+  are repaired syntactically, validated, and still never saved or
+  activated; an empty explain reply fails plainly. Counts
+  729/4/0, local only.
+### Phase 27 P27-UI20 — UI round 20 unseen states (2026-12-15)
+
+- Email, calendar, routing/eval tasks, sharing/distribution,
+  notifications, and voice studio: duplicate submits that
+  created/sent/spent twice now fire once (email send opened two
+  confirms and could send twice; publish double-click made two
+  public links), silent failures speak in plain words,
+  whitespace-only fields mark and focus the blamed box,
+  notifications `aria-disabled` buttons really disable and the
+  latest-50 cap is said honestly (badge "50+"), stale searches
+  cannot overwrite newer ones, and focus survives delete/close.
+  First-load unchanged at 444,695 B gz. Counts 729/4/0, local
+  only. Record: `docs/planning/phase27/P27-UI20.md`.
+### Phase 27 P27-CREATIVE-EVERYDAY — exact money, fuel, electricity, marks, scan look (2026-12-15)
+
+- Money maths is now exact to the paise (Decimal, half-up):
+  GST/discount parts add to their totals and EMI × months
+  equals total paid — float rounding previously showed tax
+  1.01 with total 11.17 on ₹10.15 at 10%. New no-AI everyday
+  tools, all local and agent-drivable: fuel & mileage/trip
+  cost (price only as entered), electricity units and
+  appliance cost (slab/fixed/tax honestly excluded), marks
+  percentage/average and attendance can-miss/must-attend
+  counts (100% after a miss says not possible), and a scan
+  look photo finish (black on white for notes/receipts).
+  Counts 729/4/0, local only.
+### Phase 27 P27-PERF-STRESS — lazy routes, quadratic diff (2026-12-15)
+
+- Cold start: 30 route modules (271 routes) under
+  non-first-paint prefixes now register lazily on first
+  request, with background preload after startup; import CPU
+  median 3.88 -> 3.29 s interleaved A/B, RSS -7.6 MB, OpenAPI
+  canonical JSON byte-identical (2,330 paths), all 182 tables
+  still registered at import. `SANGAM_LAZY_ROUTES=0` restores
+  fully eager registration.
+- Line diffs can no longer go quadratic on alternating edits
+  (40k lines: extrapolated >100 s -> 0.23 s CPU; ordinary
+  files byte-identical to difflib) across hunk review,
+  write-file diff, everyday compare and quality preview;
+  hunk review no longer reads an unbounded current file.
+- Memory grouping uses an inverted index instead of all-pairs
+  scanning (same groups, fuzz-pinned); corrupt design-system
+  stores degrade plainly in list/critique/transform.
+
+### Phase 26 complete (2026-12-15)
+
+- Seven batches: test-harness fragilities fixed (in-memory DB,
+  mock isolation, per-test timeout bound), highlight rules can
+  be authored in the sheet grid + theme colours on import,
+  deeper search folding and structured-page reading, automation
+  fake-success/sentinel/spend-cap honesty, UI round 19 unseen
+  states, everyday SIP/clock/fraction/warmer-cooler tools (no
+  AI), first-load headroom reclaimed (444,695 B gz). Verified
+  7,326 passed-equivalent / 0 genuine / 112 skipped of 7,438;
+  tabs 406, smoke 155. Counts 729/4/0, local only.
+
+### Phase 25 complete (2026-12-15)
+
+- Seven batches: graded highlight rules (colour scales,
+  data bars, icon sets, top-10, average) survive import/
+  grid/print/export, spaceless-script search + structured
+  shells, privacy filters fail closed, UI round 18 submit
+  guards + validation focus, everyday units/ratio/Roman/
+  photo finishing (no AI), measured perf + bounded regex,
+  docs accuracy vs Phase 24. Verified 7,202
+  passed-equivalent / 0 genuine / 112 skipped of 7,314;
+  tabs 406, smoke 155. Counts 729/4/0, local only.
+
+### Phase 25 P25-OFFICE — graded highlight rules survive import (2026-12-15)
+
+- Colour scales, data bars, icon sets, top-10 and
+  above/below-average conditional rules now survive Excel and
+  ODS import, draw live in the grid (bars behind values, plain
+  icon shapes, hidden values hidden), print and PDF, and export
+  back to both formats — verified through real LibreOffice
+  conversions in both directions. Anything a format or
+  LibreOffice itself cannot show is named in the export note,
+  never dropped silently.
+- The status line names a sheet's highlight and checking rules
+  in plain words, and new Remove highlight rules / Remove
+  checking rules buttons clear imported rules (Undo restores).
+  Counts 729/4/0, local only.
+### Phase 25 P25-EXTRACT-RAG — spaceless-script search (2026-12-15)
+
+- Keyword search now works for Thai, Lao, Khmer, Myanmar and Yi
+  text (grapheme-cluster n-grams, no dictionary needed): a word
+  inside a spaceless sentence is findable in knowledge/RAG and
+  memory search, where Thai previously scored zero and
+  Lao/Khmer/Myanmar vowel and subscript signs were silently
+  dropped from the index terms. Chinese/Japanese/Korean, accented
+  and spaced-script search are unchanged.
+- A full Thai or CJK article page is no longer refused as "empty"
+  — word counting understands spaceless text (an estimate, stated
+  as such), so extraction, reading time and the paywall/shell
+  warnings judge those pages fairly. A genuinely empty shell is
+  still refused honestly; still no JavaScript rendering.
+- Product, Event and JobPosting pages that publish their content
+  as structured data are read from it when the visible page is a
+  JavaScript shell (price, dates and place exactly as published,
+  stated in warnings). Counts 729/4/0, local only.
+### Phase 25 P25-AUTO-AGENT — privacy filters fail closed (2026-12-15)
+
+- Decision made and implemented: if one of your privacy filters
+  cannot run (a pattern that times out, saved filters that can no
+  longer be read), Sangam now stops and sends nothing, with a plain
+  message pointing at Settings → Your actions & filters — instead
+  of quietly sending your message unhidden, as it did before. No
+  filters, or a filter switched off, never blocks sending.
+- Privacy filters now also hide text in image/audio messages,
+  whose text part previously left unredacted even when the filter
+  worked; the filter preview reports a timing-out pattern honestly
+  instead of erroring.
+- Weaker/local models drive tools more reliably: no-argument
+  actions, `Create-Note`-style name spellings, and `<tool_call>`
+  blocks are understood (only for tools actually offered), and
+  their markup no longer leaks into the reply you see.
+- Shared workflow bundles, run history/exports, and the approval
+  preview no longer carry webhook URLs, database connection
+  strings, session ids, or signed-URL secrets. Counts 729/4/0,
+### Phase 25 P25-UI18 — UI round 18 (2026-12-15)
+
+- Submit fires once: the writing studio's paid rewrite buttons
+  and data-analysis load/run no longer double-fire on a
+  double-click (duplicate model calls, duplicate datasets,
+  orphaned runs); motion's Send-to-chat recovers after success
+  instead of staying disabled.
+- Validation tells the truth: research/debate submit no longer
+  silent on a whitespace-only question/topic, and toast-only
+  validation on compare, code-agent, design, motion, diagrams,
+  automations, agents, library, notebook transforms, and the
+  writing studio now marks and focuses the blamed field.
+  First-load unchanged at 454,951 B gz. Counts 729/4/0,
+  local only.
+### Phase 25 P25-CREATIVE-EVERYDAY — everyday depth (2026-12-15)
+
+- Unit converter deepened: quintal/tola/carat, cent/guntha land
+  measures, metric recipe spoons, binary KiB/MiB/GiB beside
+  decimal KB/MB/GB, and height as people say it ("5 ft 6 in to
+  cm"). A bigha is refused plainly — its size changes by state,
+  so Sangam will not guess it.
+- New plain tools, all on this device with no AI: ratio /
+  picture size ("1920x1080 to width 1280" keeps the shape,
+  "450/600" gives 3:4 = 75%, rounded/repeating answers labelled)
+  and Roman numerals both ways (1–3999, non-standard writings
+  refused).
+- Photo finishing gains Fix dull photo (auto contrast,
+  transparency kept) and Trim plain edges (plain or clear
+  margins cut to the content; nothing to trim says so).
+### Phase 25 P25-PERF-STRESS — sheet-rule quadratics, scrub and regex bounds (2026-12-15)
+
+- Duplicate/unique highlight rules no longer rescan their whole
+  range for every cell (a 2,500-cell rule: 6.3 s → 0.01 s CPU),
+  merged-cell lookup in fill and PDF export is built once per
+  grid instead of per cell, print-area cleaning stops once the
+  kept eight are found, and validation list choices read the
+  filled cells instead of scanning an empty 5,000×200 rectangle.
+- Sharing/exporting a workflow with thousands of template
+  references no longer makes secret scrubbing quadratic
+  (10,000 refs: 2.1 s → 0.03 s CPU).
+- The last unbounded user-authored patterns — eval regex
+  scorers and output-schema `pattern` — now run under the shared
+  2-second bound (one deadline per validation, however many
+  patterns the schema carries); a catastrophic pattern fails
+  honestly with the reason named instead of hanging.
+  Counts 729/4/0, local only.
+### Phase 25 P25-DOCS — docs accuracy vs Phase 24 tree (2026-12-15)
+
+- Docs-only sweep against the measured Phase 24 tree (1,327 routes,
+  111 modules, 182 tables, Alembic 66, 155 JS, 500 test files (494
+  top-level), 29 tabs, 65 tools, 46 step types, 135 settings, 20
+  artwork / 68 variants, 179 icons, 46 indexed skills, first-load
+  454,951 B gz — each re-measured, not trusted): README version
+  story now ends at Phase 24 complete (suite 7,182
+  passed-equivalent), ARCHITECTURE test-tree and Phase 23-close
+  pointers corrected, docs/* snapshot notes refreshed to Phase 24
+  close, DESIGN records UI round 17 validation focus, OLED token
+  line reference re-read (`style.css:5206`), notices/register
+  adapted-code range A1–A129 now runs through Phase 24 (no new
+  row). Windows/link-device fixes still await the owner's real
+  laptop/phone retest; live legs remain unexercised; the 4
+  Partials stay Partial. Counts 729/4/0, i18n held, local only.
+
+### Phase 24 complete (2026-12-15)
+
+- Seven batches: sheet layout/rules survive import/export,
+  extraction + search depth, automation/agent reliability,
+  UI round 17, everyday/creative depth, measured perf +
+  stress hardening, docs accuracy + Windows guidance.
+  Verified 7,182 passed-equivalent / 0 genuine / 112
+  skipped of 7,294; tabs 406, smoke 155. Counts 729/4/0,
+  local only.
+
+### Phase 24 P24-OFFICE — sheet layout and rules survive import (2026-12-15)
+
+- Merged cells, hidden rows and columns, checking rules (data
+  validation) and highlight rules (conditional formatting) now
+  survive Excel and ODS import, show honestly in the grid, and
+  export back to both formats — verified through real
+  LibreOffice conversions in both directions.
+- The grid gains plain Merge cells / Unmerge / Hide row / Hide
+  column / Show hidden rows/columns buttons; anything hidden is
+  named in the status line with the way back, checking rules are
+  enforced with plain messages and a choice picker for list
+  cells, and cells breaking a rule are marked.
+- Exports that cannot carry layout or rules (CSV, HTML, text,
+  Markdown) now say so instead of dropping them silently.
+  Counts 729/4/0, local only.
+
+### Phase 24 P24-EXTRACT-RAG — extraction + knowledge search depth (2026-12-15)
+
+- Pages whose text sits in bare inline elements (no wrapping
+  paragraph) no longer extract as empty or lose their bold/link
+  words; deeply nested pages are flattened with a stated warning
+  instead of refused; hidden (`class="hidden"`, opacity 0) text
+  is no longer presented as content.
+- One shared decoder for every ingest path: windows-1252 pages
+  and files (smart quotes, café) decode correctly in knowledge
+  ingest, crawling, workflow fetch and uploaded text files,
+  including UTF-16 text files — previously replacement soup or
+  silently deleted letters, then indexed that way.
+- FAQ/Recipe/HowTo pages that publish their content as structured
+  data are read from it when the visible page is a JavaScript
+  shell (stated in warnings); a real no-JavaScript fallback is
+  used the same way. Still no JavaScript rendering.
+- Keyword search now works for Chinese/Japanese/Korean text
+  (character bigrams) and folds ø/æ/ł-style letters ("soren"
+  finds "Søren"). Abbreviation-dense documents no longer make
+  sentence splitting quadratic, and a pathological separator
+  pattern can no longer hang chunking. Counts 729/4/0, local only.
+
+### Phase 24 P24-AUTO-AGENT — scheduler, secret and Windows file reliability (2026-12-15)
+
+- A timezone schedule no longer fires repeatedly during the
+  repeated hour when clocks go back: the next run is always a
+  real future time, and a daily time fires once that day.
+- Shared workflow bundles, run history and run exports no longer
+  carry numeric PINs/OTPs/keys, SSH/PGP key fields, secrets used
+  as field names, or a secret in the workflow name.
+- File steps read Windows UTF-16/BOM text files correctly, treat
+  backslash paths as folders on every computer, refuse names
+  Windows cannot store as written, and write exact bytes so
+  retry recognition and byte counts stay honest on Windows.
+  Counts 729/4/0, local only.
+
+### Phase 24 P24-UI17 — UI round 17: validation tells the truth (2026-12-15)
+
+- Fixed a real duplicate-spend bug: after retrying or approving a
+  pipeline job in the media studio, one Generate click could send
+  two or three video/music jobs to your provider. Now it sends
+  exactly one.
+- When a form needs something first (image prompt, lesson topic,
+  notebook name, media IDs and more), Sangam now highlights and
+  moves to the exact field instead of only showing a message;
+  typing clears the highlight. Starting a lesson with no topic
+  now says so instead of doing nothing.
+- Counts 729/4/0, local only.
+
+### Phase 24 P24-CREATIVE-EVERYDAY — amount in words, percents, subtitle check, sketch/poster (2026-12-15)
+
+- Everyday tools grow again, all without AI: write an amount in
+  words the Indian way (lakh/crore, rupees and paise for cheques
+  and invoices) with the international wording beside it; work
+  out percents in plain words ("15% of 2400", "from 2400 to
+  3000") with exact maths; and check subtitles before publishing
+  for overlaps, long lines and too-fast reading.
+- Photo finishing gains a pencil-sketch look and poster colours
+  (flat levels), on this device like duotone and vignette.
+  Counts 729/4/0, local only.
+
+### Phase 24 P24-PERF-STRESS — runaway patterns and big files stay bounded (2026-12-15)
+
+- A badly written redaction filter, code-search pattern or
+  document separator can no longer hang Sangam: each runs with a
+  time budget and fails with a plain message (or falls back to
+  normal paragraph chunking). A filter replacement that names a
+  missing group is refused when you save it, not at chat time.
+- Opening a crafted spreadsheet file no longer inflates a hidden
+  50 MB part just to check its type.
+- Memory tidy-up planning is about 3.6x faster with identical
+  decisions; model-combo ordering no longer slows down
+  quadratically with many models. Counts 729/4/0, local only.
+
+### Phase 24 P24-DOCS — docs accuracy + Windows guidance (2026-12-15)
+
+- Docs-only sweep against the measured Phase 23 tree (1,327 routes,
+  111 modules, 182 tables, Alembic 66, 155 JS, 494 test files, 29
+  tabs, 65 tools, 46 step types, 135 settings, 20 artwork / 68
+  variants, 179 icons, 46 indexed skills, first-load 454,951 B gz —
+  each re-measured, not trusted): ARCHITECTURE §15 heading/TOC now
+  name Phase 23, test-tree counts corrected to 494 (488 top-level),
+  Phase 22-close pointers and docs/* snapshot notes refreshed to
+  Phase 23 close (suite 7,101 passed-equivalent), runbook density
+  note corrected (three wired steps), DESIGN records UI round 16 +
+  sidebar toggle, notices/register adapted-code range A1–A129 now
+  runs through Phase 23 (no new row).
+- Windows guidance where users actually read it: README gains a
+  plain "On a Windows laptop" section and the operator runbook a
+  matching §9 — run via `start.bat`, link a phone (same Wi-Fi, LAN
+  mode on, restart Sangam the usual way once, exact address under
+  the QR for typing by hand, allow Python through the firewall on
+  Private networks; real-phone retest still pending, stated
+  plainly), and run tests safely (`venv\Scripts\python.exe -m
+  pytest tests -v` can no longer touch live data since the QA-01
+  fix). Counts 729/4/0, i18n held, local only.
+
 ### Phase 23 complete (2026-12-15)
 
 - Ten batches: sheets keep links/notes/hidden/times/codes,
@@ -10,7 +401,7 @@
   checks, docs accuracy — plus Abhishek's compact composer,
   sidebar toggle, bigger logo, no duplicate title bar, slimmer
   tabs; Windows QA fixes (tests can no longer touch live data);
-  link-device QR page opens. Verified 7,101 passed-equivalent /
+  link-device QR fixed (real-phone retest pending). Verified 7,101 passed-equivalent /
   0 genuine / 112 skipped of 7,213; tabs 406, smoke 155.
   Counts 729/4/0, local only.
 

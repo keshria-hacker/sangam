@@ -2093,7 +2093,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('combobox', name='Add uploaded file').select_option(
                 value=snapshot['webpages'][0]['file_id'])
             projects.get_by_role('button', name='Add file', exact=True).click()
-            expect(projects.get_by_role('button', name='Remove example.com-project-brief.txt')).to_be_visible()
+            # P27-EXTRACT-RAG: a hyphenated path segment is lossy in the
+            # slug, so the stored name carries the URL digest suffix.
+            expect(projects.get_by_role('button', name='Remove example.com-project-brief-4311b26c.txt')).to_be_visible()
             projects.get_by_label('Upload a file to this project').set_input_files({
                 'name': 'original-project-file.txt', 'mimeType': 'text/plain', 'buffer': b'Project upload fixture',
             })
