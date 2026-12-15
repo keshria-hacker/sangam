@@ -51,7 +51,9 @@ def test_duplicate_titles_removed():
     tabs = _read("features/tabs/tabs.js")
     # Destination subtitle no longer rendered (desc stays in picker/palette).
     assert "subtitleText" not in tabs
-    assert "subtitle.classList.add('hidden')" in tabs
+    # P23-UI-COMPACT removed the duplicate title bar (and its subtitle
+    # element) outright; P24 milestone re-base: no subtitle at all.
+    assert "subtitle" not in tabs
     surface = _read("shared/surface.js")
     assert "sg-dup-title" in surface
     css = (FE / "css" / "style.css").read_text(encoding="utf-8")
