@@ -14,8 +14,13 @@ stdlib-only drop-in replacement for ``python -m http.server``:
 - Compressed bytes are cached in memory keyed by (path, mtime, size).
 - ``Vary: Accept-Encoding`` is sent with every compressed response.
 - ``index.html`` keeps ``Cache-Control: no-store`` (the app shell must never
-  go stale); every other file keeps ``Last-Modified`` / 304 revalidation
-  exactly as ``SimpleHTTPRequestHandler`` provides it.
+  go stale); every other file is ``Cache-Control: no-cache`` with
+  ``Last-Modified`` / 304 revalidation. WB-STARTUP: with no
+  Cache-Control at all, browsers apply heuristic freshness (10% of
+  the file's age) — a JS module untouched for a month stayed cached
+  for ~3 days after a git pull, so new index.html ran against old
+  modules and Sangam looked broken until a hard refresh (reproduced
+  in Chromium). Revalidation on localhost is a cheap 304.
 - Requests with a ``Range`` header, conditional requests that resolve to 304,
   and non-compressible files fall through to the stock handler unchanged.
 - Same-origin only by default (binds 127.0.0.1); no CDN, no external fetch.
@@ -179,6 +184,7 @@ class CompressedHandler(SimpleHTTPRequestHandler):
         if self._not_modified(path):
             self.send_response(304)
             self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             return True
         blob = self._compressed_bytes(path, encoding)
@@ -191,10 +197,33 @@ class CompressedHandler(SimpleHTTPRequestHandler):
         self.send_header("Last-Modified", self.date_time_string(path.stat().st_mtime))
         if path.name in ("index.html",):
             self.send_header("Cache-Control", "no-store, must-revalidate")
+        else:
+            self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         if not head_only:
             self.wfile.write(blob)
         return True
+
+    # WB-STARTUP: every response carries an explicit Cache-Control.
+    # The compressed path sets its own; the stock handler path
+    # (small files, images, fonts, ranges, errors) gets no-cache
+    # injected here so heuristic freshness can never pin a stale
+    # asset after an update.
+    _cache_control_sent = False
+
+    def send_response(self, code, message=None) -> None:
+        self._cache_control_sent = False
+        super().send_response(code, message)
+
+    def send_header(self, keyword, value) -> None:
+        if keyword.lower() == "cache-control":
+            self._cache_control_sent = True
+        super().send_header(keyword, value)
+
+    def end_headers(self) -> None:
+        if not self._cache_control_sent:
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
 
     def log_message(self, *args) -> None:  # keep stdout quiet like before
         pass

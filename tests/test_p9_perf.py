@@ -89,15 +89,16 @@ def test_route_cache_negative_and_invalidation():
 # Static gzip (shared frontend_static implementation)
 # ---------------------------------------------------------------------------
 
-def test_static_gzip_roundtrip_etag_and_immutable():
+def test_static_gzip_roundtrip_etag_and_revalidation():
     from backend.frontend_static import FRONTEND_DIR, static_file_response
 
     raw = (FRONTEND_DIR / "css" / "style.css").read_bytes()
     resp = static_file_response("css/style.css", accept_encoding="gzip",
                                 query_string="v=8")
     assert resp.headers["content-encoding"] == "gzip"
-    assert resp.headers["cache-control"] == (
-        "public, max-age=31536000, immutable")
+    # WB-STARTUP: hand-bumped ?v= strings lag real changes, so
+    # versioned assets revalidate instead of pinning stale code.
+    assert resp.headers["cache-control"] == "no-cache"
     assert gzip.decompress(resp.body) == raw
     assert len(resp.body) < len(raw) // 3
 
@@ -106,10 +107,10 @@ def test_static_gzip_roundtrip_etag_and_immutable():
         "css/style.css", accept_encoding="gzip", if_none_match=etag)
     assert not_modified.status_code == 304
 
-    # No gzip acceptance -> plain FileResponse, short cache.
+    # No gzip acceptance -> plain FileResponse, still revalidating.
     plain = static_file_response("css/style.css")
     assert "content-encoding" not in plain.headers
-    assert plain.headers["cache-control"] == "public, max-age=3600"
+    assert plain.headers["cache-control"] == "no-cache"
 
     # q=0 means gzip is refused.
     refused = static_file_response("css/style.css",
@@ -232,8 +233,9 @@ def test_static_served_gzipped_through_app(client):
     # httpx transparently decompresses; the wire encoding is what
     # the header records.
     assert resp.headers.get("content-encoding") == "gzip"
-    assert resp.headers["cache-control"] == (
-        "public, max-age=31536000, immutable")
+    # WB-STARTUP: hand-bumped ?v= strings lag real changes, so
+    # versioned assets revalidate instead of pinning stale code.
+    assert resp.headers["cache-control"] == "no-cache"
     assert len(resp.content) > 100_000  # decompressed body intact
 
 

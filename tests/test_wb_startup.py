@@ -178,3 +178,64 @@ def test_start_bat_keeps_window_open_on_failure():
     bat = (ROOT / "start.bat").read_text(encoding="utf-8")
     assert "if errorlevel 1" in bat
     assert "pause" in bat
+
+
+# --- stale assets after an update (heuristic HTTP caching) ---
+
+def test_frontend_server_revalidates_every_asset():
+    import http.client
+    import threading
+
+    spec = importlib.util.spec_from_file_location(
+        "serve_frontend_wb", ROOT / "scripts" / "serve_frontend.py")
+    serve = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(serve)
+    server = serve.build_server("127.0.0.1", 0, serve.DEFAULT_ROOT)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        expectations = {
+            "/": "no-store",
+            "/index.html": "no-store",
+            "/js/app.js?v=20261011c": "no-cache",
+            "/js/core/state.js": "no-cache",
+            "/css/style.css?v=8": "no-cache",
+            "/sw.js": "no-cache",
+            "/favicon.ico": "no-cache",
+        }
+        for path, expected in expectations.items():
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn.request("GET", path, headers={"Accept-Encoding": "gzip"})
+            resp = conn.getresponse()
+            resp.read()
+            assert resp.status == 200, path
+            cache = resp.getheader("Cache-Control") or ""
+            assert expected in cache, (path, cache)
+            assert "max-age" not in cache, (path, cache)
+            conn.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_backend_static_revalidates_assets():
+    sys.path.insert(0, str(ROOT / "mainfiles"))
+    from backend.frontend_static import static_file_response
+
+    for rel, query in (("js/app.js", "v=20261011c"),
+                       ("css/style.css", "v=8"),
+                       ("js/core/state.js", ""),
+                       ("sw.js", "")):
+        resp = static_file_response(rel, accept_encoding="gzip",
+                                    query_string=query)
+        assert resp.headers["cache-control"] == "no-cache", rel
+    index = static_file_response("index.html", accept_encoding="gzip")
+    assert index.headers["cache-control"] == "no-store"
+
+
+def test_service_worker_forces_revalidation():
+    sw = (ROOT / "mainfiles" / "frontend" / "sw.js").read_text(
+        encoding="utf-8")
+    assert "cache: 'no-cache'" in sw
+    assert "cache: 'no-store'" in sw

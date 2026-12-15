@@ -16,9 +16,13 @@ compressed once and cached by (path, mtime, size) in a bounded
 cache invalidated by any file change, with a variant ETag so
 revalidation (304) still works. Binary assets (fonts, images)
 keep the FileResponse path with its range/ETag handling untouched.
-Versioned asset URLs (``?v=...``, as index.html references
-app.js/style.css) are immutable for a year — the version bump is
-the invalidation. index.html stays no-store and sw.js no-cache.
+index.html stays no-store; everything else is no-cache
+(WB-STARTUP: versioned URLs were immutable for a year and plain
+assets fresh for an hour, but the ``?v=`` strings in index.html
+are bumped by hand and lag real changes — app.js changed for
+phases under one ``?v=`` — so after a git pull the phone/LAN
+origin ran new index.html against stale JS/CSS and Sangam looked
+broken. ETag revalidation is a cheap 304 on a LAN.)
 """
 
 from __future__ import annotations
@@ -104,10 +108,10 @@ def static_file_response(
     elif candidate.name == "sw.js":
         headers["Cache-Control"] = "no-cache"
         headers["Service-Worker-Allowed"] = "/"
-    elif "v=" in (query_string or ""):
-        headers["Cache-Control"] = "public, max-age=31536000, immutable"
     else:
-        headers["Cache-Control"] = "public, max-age=3600"
+        # WB-STARTUP: never heuristic/immutable-fresh (see module
+        # docstring); revalidate against ETag/Last-Modified instead.
+        headers["Cache-Control"] = "no-cache"
     if extra_headers:
         headers.update(extra_headers)
 
