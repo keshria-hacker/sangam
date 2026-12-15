@@ -27,6 +27,8 @@
 > **Refresh (2026-12-15, Phase 27 P27-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **7,326 passed-equivalent / 112 skipped** (Phase 26 close; UI round 19 unseen states tell the truth — silent returns, duplicate submits, stuck loaders, honest caps). The Oct-26 record below stays historical.
 >
 > **Refresh (2026-12-15, Phase 28 P28-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **7,409 passed-equivalent / 112 skipped** (Phase 27 close; UI round 20 duplicate-submit/spend guards across email/calendar/routing/distribution, notifications honest latest-50, validation mark+focus). The Oct-26 record below stays historical.
+>
+> **Refresh (2026-12-15, Phase 29 P29-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **7,481 passed / 112 skipped** (Phase 28 close; UI round 21 unseen-state honesty across approvals/group/podcast/settings-security/life/devices/theme, duplicate spend/submit guarded). The Oct-26 record below stays historical.
 
 **Branch:** `integration/full-program` · **Base:** `85a8784` (post-all-in-one)
 **Scope:** frontend/UI ONLY. No new features, no new backend routes, no new
