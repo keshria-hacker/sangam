@@ -13,6 +13,17 @@ import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] media.js loaded');
 
+// P24-UI17: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking a file clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 // REF-9 (D-REF-17): media-job tracking lives here, in the Track tab —
 // creation and tracking in one surface. The Runs tab keeps only a
 // labelled link to this tab.
@@ -85,7 +96,7 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
     const text = textInput.value.trim();
     if (!text) {
       status.textContent = kind === 'transcribe' ? 'Enter an audio media ID.' : 'Enter text or a prompt.';
-      textInput.focus();
+      markInvalid(textInput);
       return;
     }
     const payload = { kind };
@@ -198,7 +209,7 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
     if (runBtn.disabled) return;
     const mediaIds = panel.querySelector('[data-le-ids]').value
       .split(/[,\s]+/).map((v) => v.trim()).filter(Boolean);
-    if (!mediaIds.length) { status.textContent = 'Enter the media ID to edit.'; return; }
+    if (!mediaIds.length) { status.textContent = 'Enter the media ID to edit.'; markInvalid(panel.querySelector('[data-le-ids]')); return; }
     const editOptions = {};
     fieldsBox.querySelectorAll('[data-le-field]').forEach((input) => {
       if (input.value !== '') editOptions[input.dataset.leField] = Number(input.value);

@@ -315,6 +315,7 @@ input[type="range"],input[type="color"]{background:none; border:none; padding:0;
    target needs 32px even though the track stays slim. */
 input[type="range"]{min-height:32px;}
 input:focus,select:focus,textarea:focus{outline:none; border-color:var(--accent);}
+[aria-invalid="true"]{border-color:var(--danger)!important;}
 a{color:var(--accent);}
 ::selection{background:rgba(var(--accent-rgb),.3);}
 
@@ -3716,7 +3717,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   /* P18-UI11: forced colours strip box-shadows and background-only
      state, so focus and selected/checked/pressed need outlines. */
   :focus-visible{outline:2px solid CanvasText !important; outline-offset:2px;}
-  [aria-selected="true"],[aria-checked="true"],[aria-pressed="true"],
+  [aria-selected="true"],[aria-checked="true"],[aria-pressed="true"],[aria-invalid="true"],
   .tab.active,.sp-cat.active,.chat-item.active{outline:2px solid Highlight; outline-offset:-2px;}
   button:disabled,input:disabled,select:disabled,textarea:disabled{color:GrayText;}
   .switch-track,.toast-bar,.sp-changed-dot{forced-color-adjust:none;}

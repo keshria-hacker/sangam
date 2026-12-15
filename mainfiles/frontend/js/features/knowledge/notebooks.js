@@ -14,6 +14,17 @@ import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] notebooks.js loaded');
 
+// P24-UI17: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking a file clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 const notebookReads = new WeakMap();
 const noteDraftStates = new WeakMap();
 let noteUnloadWired = false;
@@ -205,7 +216,7 @@ async function createNotebook(bodyEl) {
   const detail = el(bodyEl, 'nbDetail');
   const previousPanel = detail.firstElementChild;
   const createBtn = el(bodyEl, 'nbCreateBtn');
-  if (!name) { showToast({ type: 'error', message: 'Give the notebook a name first.' }); return; }
+  if (!name) { showToast({ type: 'error', message: 'Give the notebook a name first.' }); markInvalid(nameInput); return; }
   await withNotebookWrite(bodyEl, 'create', async () => {
     try {
       const nb = await (await apiFetch('/notebooks', {
@@ -369,7 +380,7 @@ async function loadSources(bodyEl, panel, id, path) {
 function addSource(bodyEl, panel, id, path) {
   const draft = rememberDraft(bodyEl, id, 'source', panel);
   const [kind, ref, contextMode] = draft.map((value) => value.trim());
-  if (!ref) { showToast({ type: 'error', message: 'Enter a source reference first.' }); return; }
+  if (!ref) { showToast({ type: 'error', message: 'Enter a source reference first.' }); markInvalid(el(panel, 'nbSourceRef')); return; }
   return saveNotebookDraft(bodyEl, id, 'source', draft, `${path}/sources`,
     { kind, ref, context_mode: contextMode }, 'Source added', (visible) => loadSources(bodyEl, visible, id, path));
 }
@@ -379,7 +390,7 @@ async function retrieveNotebook(panel, path) {
   const box = el(panel, 'nbRetrieveResults');
   if (!box?.isConnected) return;
   const isCurrent = beginRead(box);
-  if (!q) { box.innerHTML = '<p class="settings-hint">Type a question first.</p>'; return; }
+  if (!q) { box.innerHTML = '<p class="settings-hint">Type a question first.</p>'; markInvalid(el(panel, 'nbRetrieveQ')); return; }
   box.innerHTML = '<p class="settings-hint">Retrieving…</p>';
   try {
     const structural = el(panel, 'nbStructuralToggle')?.checked;
@@ -432,7 +443,7 @@ async function loadNotes(panel, path) {
 function addNote(bodyEl, panel, id, path) {
   const draft = rememberDraft(bodyEl, id, 'note', panel);
   const [title, content] = draft.map((value) => value.trim());
-  if (!title) { showToast({ type: 'error', message: 'Give the note a title first.' }); return; }
+  if (!title) { showToast({ type: 'error', message: 'Give the note a title first.' }); markInvalid(el(panel, 'nbNoteTitle')); return; }
   return saveNotebookDraft(bodyEl, id, 'note', draft, `${path}/notes`,
     { title, content }, 'Note added', (visible) => loadNotes(visible, path));
 }
@@ -440,7 +451,7 @@ function addNote(bodyEl, panel, id, path) {
 function noteFromChat(bodyEl, panel, id, path) {
   const draft = rememberDraft(bodyEl, id, 'chat', panel);
   const [chatId, messageId] = draft.map((value) => value.trim());
-  if (!chatId) { showToast({ type: 'error', message: 'Enter a chat id first.' }); return; }
+  if (!chatId) { showToast({ type: 'error', message: 'Enter a chat id first.' }); markInvalid(el(panel, 'nbFromChatId')); return; }
   return saveNotebookDraft(bodyEl, id, 'chat', draft, `${path}/notes/from-chat`,
     { chat_id: chatId, message_id: messageId || null }, 'Chat message saved as note', (visible) => loadNotes(visible, path));
 }
@@ -496,7 +507,7 @@ async function viewNote(panel, path, noteId) {
     const previewBox = el(box, 'nbRenamePreview');
     el(box, 'nbRenamePreviewBtn').addEventListener('click', async () => {
       const newTitle = el(box, 'nbRenameTitle').value.trim();
-      if (!newTitle) { showToast({ type: 'error', message: 'Enter a new title first.' }); return; }
+      if (!newTitle) { showToast({ type: 'error', message: 'Enter a new title first.' }); markInvalid(el(box, 'nbRenameTitle')); return; }
       try {
         const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}?preview=true`, {
           method: 'PUT',
@@ -572,7 +583,7 @@ async function viewNote(panel, path, noteId) {
     });
     el(box, 'nbRenameApplyBtn').addEventListener('click', async () => {
       const newTitle = el(box, 'nbRenameTitle').value.trim();
-      if (!newTitle) { showToast({ type: 'error', message: 'Enter a new title first.' }); return; }
+      if (!newTitle) { showToast({ type: 'error', message: 'Enter a new title first.' }); markInvalid(el(box, 'nbRenameTitle')); return; }
       try {
         const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}`, {
           method: 'PUT',

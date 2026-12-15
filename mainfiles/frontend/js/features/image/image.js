@@ -15,6 +15,17 @@ import { attachStudioImage } from '../chat/chat.js';
 import { loadChatImage } from '../chat/message_view.js';
 console.log('[Module] image.js loaded');
 
+// P24-UI17: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking a file clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 let imageGenEnabled = false;
 
 
@@ -554,7 +565,7 @@ export async function renderImageTab(bodyEl) {
     const hosted = engine === 'openrouter';
     const prompt = draft.trim();
     if (!canGenerate() || generating || account?.signal.aborted) return;
-    if (!prompt) { showToast({ type: 'info', title: 'Describe the image first' }); return; }
+    if (!prompt) { showToast({ type: 'info', title: 'Describe the image first' }); markInvalid(promptEl); return; }
     generating = true;
     updatePending();
     goBtn.disabled = true;
@@ -616,9 +627,9 @@ export async function renderImageTab(bodyEl) {
       if (!opsEnabled || operationPending) return;
       const submitted = operationDraft();
       const [source, mask, draft, strength, factor] = submitted;
-      if (!source) { showToast({ type: 'info', title: 'Pick a source image first' }); return; }
+      if (!source) { showToast({ type: 'info', title: 'Pick a source image first' }); markInvalid(sourceInput); return; }
       const prompt = draft.trim();
-      if (requiresPrompt && !prompt) { showToast({ type: 'info', title: 'Enter an operation prompt' }); return; }
+      if (requiresPrompt && !prompt) { showToast({ type: 'info', title: 'Enter an operation prompt' }); markInvalid(opsPrompt); return; }
       operationPending = true;
       updateOpsButtons();
       opsStatus.textContent = 'Working…';

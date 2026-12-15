@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Phase 24 P24-UI17 — UI round 17: validation tells the truth (2026-12-15)
+
+- Fixed a real duplicate-spend bug: after retrying or approving a
+  pipeline job in the media studio, one Generate click could send
+  two or three video/music jobs to your provider. Now it sends
+  exactly one.
+- When a form needs something first (image prompt, lesson topic,
+  notebook name, media IDs and more), Sangam now highlights and
+  moves to the exact field instead of only showing a message;
+  typing clears the highlight. Starting a lesson with no topic
+  now says so instead of doing nothing.
+- Counts 729/4/0, local only.
+
 ### Phase 23 complete (2026-12-15)
 
 - Ten batches: sheets keep links/notes/hidden/times/codes,
