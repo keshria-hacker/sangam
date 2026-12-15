@@ -411,25 +411,33 @@ export async function initializeAuth() {
   elements.authError.classList.add('hidden');
 
   let status;
-  const maxRetries = 3;
   let lastError;
 
   console.log('[Auth] Starting initializeAuth()');
 
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+  // WB-STARTUP: a cold backend takes 13-22 s to answer (measured;
+  // slower on a Windows laptop after an update). The old 3 quick
+  // attempts gave up in ~3 s when the page was opened or refreshed
+  // while Sangam was still starting, leaving a dead "Could not reach
+  // Sangam" screen. Keep trying patiently for 90 s with plain words;
+  // the manual Retry screen remains after that.
+  const deadline = Date.now() + 90000;
+  let attempt = 0;
+  while (true) {
+    attempt += 1;
     try {
       if (attempt === 1) {
         elements.authLoadingText.textContent = 'Opening Sangam';
         elements.authLoadingSub.textContent = 'One moment…';
       } else {
-        elements.authLoadingText.textContent = `Opening Sangam (attempt ${attempt}/${maxRetries})`;
-        elements.authLoadingSub.textContent = 'Still trying…';
+        elements.authLoadingText.textContent = 'Opening Sangam';
+        elements.authLoadingSub.textContent =
+          'Sangam is still starting — this can take a minute after an update. Keep the start window open.';
       }
 
       console.log(`[Auth] Attempt ${attempt}: Fetching /api/auth/status`);
 
-      const timeoutMs = attempt < maxRetries ? 4000 : 6000;
-      const response = await fetchAuthProbe('/auth/status', timeoutMs);
+      const response = await fetchAuthProbe('/auth/status', 4000);
 
       console.log(`[Auth] Response status: ${response.status}`);
 
@@ -448,10 +456,9 @@ export async function initializeAuth() {
       break;
     } catch (err) {
       lastError = err;
-      if (attempt < maxRetries) {
-        const delay = Math.min(1000 * attempt, 3000);
-        await new Promise(r => setTimeout(r, delay));
-      }
+      if (Date.now() >= deadline) break;
+      const delay = Math.min(1000 * attempt, 5000);
+      await new Promise(r => setTimeout(r, delay));
     }
   }
 

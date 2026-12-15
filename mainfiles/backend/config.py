@@ -8,6 +8,7 @@ module should read `os.environ` directly — import `settings` from here instead
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import quote as _url_quote
 
 if TYPE_CHECKING:  # lazy at runtime (see http_fetch_timeout)
     import httpx
@@ -26,7 +27,10 @@ DEFAULT_WORKSPACE_ROOT = BASE_DIR
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=(PROJECT_ROOT / ".env"),  # the launcher (start.py) writes .env at the repo root
-        env_file_encoding="utf-8",
+        # utf-8-sig: a .env saved by Windows Notepad can carry a BOM,
+        # which otherwise glues itself to the first variable name
+        # (MASTER_KEY silently ignored — WB-STARTUP).
+        env_file_encoding="utf-8-sig",
         extra="ignore",
     )
 
@@ -45,7 +49,13 @@ class Settings(BaseSettings):
 
     # --- Database ---
     DATABASE_URL: str = Field(
-        default=f"sqlite+aiosqlite:///{BASE_DIR.as_posix()}/history/sangam.db",
+        # Quote the path: a folder name containing ? or # (legal on
+        # Windows) would otherwise truncate/fragment the SQLite URL
+        # and Sangam would open the wrong database or fail to start
+        # (WB-STARTUP). Slashes and the drive colon stay literal.
+        default=("sqlite+aiosqlite:///"
+                 + _url_quote(f"{BASE_DIR.as_posix()}/history/sangam.db",
+                              safe="/:")),
         description="Database URL — override with env var (e.g. sqlite+aiosqlite:// for in-memory testing)",
     )
 

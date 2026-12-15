@@ -260,3 +260,53 @@ def test_pricing_never_imports_litellm():
         pricing._table_cache = saved_cache
         if saved_module is not None:
             sys.modules["litellm"] = saved_module
+
+
+def test_auth_screen_waits_for_starting_backend():
+    auth = (ROOT / "mainfiles" / "frontend" / "js" / "features"
+            / "auth" / "auth.js").read_text(encoding="utf-8")
+    assert "90000" in auth  # patient deadline, not 3 quick attempts
+    assert "still starting" in auth
+    assert "Could not reach Sangam" in auth  # honest end state stays
+
+
+def test_version_check_not_called_before_login():
+    appearance = (ROOT / "mainfiles" / "frontend" / "js" / "features"
+                  / "settings" / "appearance.js").read_text(
+                      encoding="utf-8")
+    assert "STORAGE_KEYS.ACCESS_TOKEN" in appearance
+
+
+def test_config_env_bom_and_db_path_quoting():
+    config = (ROOT / "mainfiles" / "backend" / "config.py").read_text(
+        encoding="utf-8")
+    assert 'env_file_encoding="utf-8-sig"' in config
+    assert "_url_quote" in config
+
+
+def test_sqlite_engine_unquotes_db_path(tmp_path, monkeypatch):
+    # A folder with a space and ? must open the DB in that folder,
+    # not in a literal %20/%3F sibling (WB-STARTUP).
+    import asyncio
+    from urllib.parse import quote
+
+    sys.path.insert(0, str(ROOT / "mainfiles"))
+    from backend import database
+    from backend.config import settings
+
+    folder = tmp_path / "My Sangam?files"
+    folder.mkdir()
+    db_file = folder / "sangam.db"
+    url = "sqlite+aiosqlite:///" + quote(db_file.as_posix(), safe="/:")
+    monkeypatch.setattr(settings, "DATABASE_URL", url)
+    engine = database._create_engine()
+
+    async def _touch():
+        from sqlalchemy import text
+
+        async with engine.begin() as conn:
+            await conn.execute(text("CREATE TABLE t (id INTEGER)"))
+        await engine.dispose()
+
+    asyncio.run(_touch())
+    assert db_file.exists()

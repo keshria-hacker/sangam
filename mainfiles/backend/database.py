@@ -56,12 +56,27 @@ def _create_engine():
         "echo": settings.DEBUG,
         "future": True,
     }
+    database_url: Any = settings.DATABASE_URL
     if str(settings.DATABASE_URL).startswith("sqlite"):
         _connect_args = {"timeout": 30, "check_same_thread": False}
         _engine_kwargs.update(_sqlite_pool_kwargs(str(settings.DATABASE_URL)))
+        # WB-STARTUP: config percent-quotes the default DB path (a
+        # folder containing ? or # would otherwise truncate the URL),
+        # but SQLAlchemy does not unquote it back — without this the
+        # database would silently move to a literal %20/%3F folder.
+        from urllib.parse import unquote
+
+        from sqlalchemy.engine import URL, make_url
+
+        parsed = make_url(str(settings.DATABASE_URL))
+        if parsed.database and "%" in parsed.database:
+            database_url = URL.create(
+                parsed.drivername,
+                database=unquote(parsed.database),
+                query=parsed.query)
     _engine_kwargs["connect_args"] = _connect_args
 
-    return create_async_engine(settings.DATABASE_URL, **_engine_kwargs)
+    return create_async_engine(database_url, **_engine_kwargs)
 
 
 def _sqlite_synchronous() -> str | None:
