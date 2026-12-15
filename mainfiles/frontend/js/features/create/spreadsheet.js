@@ -5,22 +5,23 @@
  * fill handle + fill down/right, insert/delete rows and columns
  * (formulas follow), column widths, number/currency/percent/date
  * formats, multiple sheets, undo, CSV/Excel import, and plain
- * highlight-rule authoring (P26-OFFICE). The model and
+ * highlight/checking-rule authoring (P26/P27-OFFICE). The model and
  * formula engine live in spreadsheet_core.js (mirrors the backend).
  * Every change serializes the workbook and hands it to onChange, so
  * the existing artifact save/version/draft flow owns persistence.
  */
 import { escapeHtml } from '../../shared/utils.js';
 import {
-  buildConditionalRule, chartData, chartSvg, colToLetters,
-  conditionalDescription, conditionalRuleSpec, conditionalStyles,
-  deleteCol, deleteConditionalRule,
-  deleteRow, evaluateWorkbook, fillRange, formatValue, insertCol,
-  insertRow, lettersToCol, listOptions, makeRef, mergeAt,
-  normalizeWorkbook, parseCsv, parseWorkbook, rangeBounds,
-  replaceInSheet, rewriteFormula, rowHiddenByFilter, serializeWorkbook,
-  sortRange, upsertConditionalRule, validationAt, validationCheck,
-  validationDescription, valueToText,
+  buildConditionalRule, buildValidationRule, chartData, chartSvg,
+  colToLetters, conditionalDescription, conditionalRuleSpec,
+  conditionalStyles, deleteCol, deleteConditionalRule, deleteRow,
+  deleteValidationRule, evaluateWorkbook, fillRange, formatValue,
+  insertCol, insertRow, lettersToCol, listOptions, makeRef,
+  mergeAt, normalizeWorkbook, parseCsv, parseWorkbook,
+  rangeBounds, replaceInSheet, rewriteFormula, rowHiddenByFilter,
+  serializeWorkbook, sortRange, upsertConditionalRule,
+  upsertValidationRule, validationAt, validationCheck,
+  validationDescription, validationRuleSpec, valueToText,
 } from './spreadsheet_core.js';
 
 console.log('[Module] create/spreadsheet.js loaded');
@@ -165,6 +166,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="highlight-rules"
           aria-expanded="false"
           title="Add, edit or delete highlight rules (conditional formatting) for the selected cells">Highlight rules</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="checking-rules"
+          aria-expanded="false"
+          title="Add, edit or delete checking rules (data validation) for the selected cells">Checking rules</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="remove-conditional"
           title="Remove every highlight rule (colour scales, data bars, icons, top-10) from this sheet; Undo brings them back">Remove highlight rules</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="remove-validations"
@@ -192,7 +196,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <select class="provider-key-input sheet-valid-list"
           aria-label="Choose a value for this cell" hidden></select>
       </div>
-      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down, Ctrl+F finds text. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column, or only the columns you name in Only columns; a pie chart uses the last number column. The filter is saved with the sheet: filter one column, then another, and rows must match every filter. Print areas can be added one selection at a time. Merged cells, hidden rows and checking/highlight rules from Excel or ODS files are kept — the status line names anything hidden, and Show hidden rows/columns brings it back. Select cells, then Highlight rules, to add your own.</p>
+      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down, Ctrl+F finds text. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column, or only the columns you name in Only columns; a pie chart uses the last number column. The filter is saved with the sheet: filter one column, then another, and rows must match every filter. Print areas can be added one selection at a time. Merged cells, hidden rows and checking/highlight rules from Excel or ODS files are kept — the status line names anything hidden, and Show hidden rows/columns brings it back. Select cells, then Highlight rules or Checking rules, to add your own.</p>
       <div class="sheet-toolbar sheet-rules-panel" hidden role="region" aria-label="Highlight rules">
         <label class="settings-hint">Cells
           <input class="provider-key-input sheet-rule-range" type="text" size="10"
@@ -210,13 +214,15 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
             <option value="average">Above or below average</option>
             <option value="colour_scale">Colour scale (low to high)</option>
             <option value="data_bar">Data bars</option>
+            <option value="formula">Formula is true…</option>
+            <option value="icon_set">Icons (traffic lights, arrows…)</option>
           </select>
         </label>
         <label class="settings-hint" data-rule-field="operator"><span class="sheet-rule-operator-label">When it</span>
           <select class="provider-key-input sheet-rule-operator" aria-label="How the rule matches"></select>
         </label>
         <label class="settings-hint" data-rule-field="value"><span class="sheet-rule-value-label">Value</span>
-          <input class="provider-key-input sheet-rule-value" type="text" size="10"
+          <input class="provider-key-input sheet-rule-value" type="text" size="18"
             aria-label="Value to compare with">
         </label>
         <label class="settings-hint" data-rule-field="value2">and
@@ -252,11 +258,99 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
             <input type="color" class="sheet-rule-negative" value="#ff0000" aria-label="Colour for negative bars"></label>
           <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-show-value" checked> Show the number</label>
         </span>
+        <span data-rule-field="icons">
+          <label class="settings-hint">Icons
+            <select class="provider-key-input sheet-rule-icon-set" aria-label="Icon set">
+              <option value="3TrafficLights1">Traffic lights (3)</option>
+              <option value="3TrafficLights2">Traffic lights, rimmed (3)</option>
+              <option value="3Arrows">Arrows (3)</option>
+              <option value="3ArrowsGray">Grey arrows (3)</option>
+              <option value="3Flags">Flags (3)</option>
+              <option value="3Signs">Signs (3)</option>
+              <option value="3Symbols">Symbols (3)</option>
+              <option value="3Symbols2">Symbols, circled (3)</option>
+              <option value="4TrafficLights">Traffic lights (4)</option>
+              <option value="4Arrows">Arrows (4)</option>
+              <option value="4ArrowsGray">Grey arrows (4)</option>
+              <option value="4Rating">Rating (4)</option>
+              <option value="4RedToBlack">Red to black (4)</option>
+              <option value="5Arrows">Arrows (5)</option>
+              <option value="5ArrowsGray">Grey arrows (5)</option>
+              <option value="5Quarters">Quarters (5)</option>
+              <option value="5Rating">Rating (5)</option>
+            </select>
+          </label>
+          <label class="settings-hint">Thresholds are
+            <select class="provider-key-input sheet-rule-threshold-type" aria-label="How icon thresholds are measured">
+              <option value="percent">percent of the range</option>
+              <option value="num">numbers</option>
+              <option value="percentile">percentiles</option>
+            </select>
+          </label>
+          <label class="settings-hint">Thresholds
+            <input class="provider-key-input sheet-rule-thresholds" type="text" size="14"
+              aria-label="Icon thresholds, smallest first, separated by commas" value="0, 50, 80">
+          </label>
+          <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-reverse"> Reverse the order</label>
+          <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-rule-icon-show" checked> Show the number</label>
+        </span>
         <button type="button" class="btn-secondary btn-sm sheet-rule-save" data-sheet-act="rule-save">Add rule</button>
         <button type="button" class="btn-secondary btn-sm sheet-rule-cancel" data-sheet-act="rule-cancel" hidden>Cancel edit</button>
         <span class="settings-hint sheet-rule-message" role="status"></span>
-        <p class="settings-hint" style="flex-basis:100%;margin:0">Rules are checked from the top of the list down; the first rule that matches a cell decides its colour. A new rule goes to the top. Formula and icon rules from a file keep working here, but the simple editor cannot change them — you can delete them.</p>
+        <p class="settings-hint" style="flex-basis:100%;margin:0">Rules are checked from the top of the list down; the first rule that matches a cell decides its colour. A new rule goes to the top. A formula rule is written for the first cell of its range — other cells adjust, so =MOD(ROW(),2)=0 bands every second row and =$B1="Paid" follows column B. A rule from a file that is too detailed for this editor keeps working; you can delete it.</p>
         <div class="sheet-rule-list" style="flex-basis:100%"></div>
+      </div>
+      <div class="sheet-toolbar sheet-checking-panel" hidden role="region" aria-label="Checking rules">
+        <label class="settings-hint">Cells
+          <input class="provider-key-input sheet-valid-range" type="text" size="10"
+            aria-label="Cells this checking rule covers, like A1:A20" placeholder="A1:A20">
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="valid-use-selection"
+          title="Use the cells selected in the grid">Use selected cells</button>
+        <label class="settings-hint">Must be
+          <select class="provider-key-input sheet-valid-kind" aria-label="Kind of checking rule">
+            <option value="list">Choose from a list</option>
+            <option value="whole">Whole number</option>
+            <option value="decimal">Number</option>
+            <option value="date">Date</option>
+            <option value="time">Time</option>
+            <option value="text_length">Text length</option>
+            <option value="custom">Formula is true…</option>
+          </select>
+        </label>
+        <label class="settings-hint" data-valid-field="choices">Choices, one per line
+          <textarea class="provider-key-input sheet-valid-choices" rows="3" cols="16"
+            aria-label="Choices, one per line" placeholder="Yes&#10;No"></textarea>
+        </label>
+        <label class="settings-hint" data-valid-field="choices">or choices from cells
+          <input class="provider-key-input sheet-valid-source" type="text" size="10"
+            aria-label="Cells the choices come from, like D1:D5" placeholder="D1:D5">
+        </label>
+        <label class="settings-hint" data-valid-field="operator">When it
+          <select class="provider-key-input sheet-valid-operator" aria-label="How the value is compared"></select>
+        </label>
+        <label class="settings-hint" data-valid-field="value"><span class="sheet-valid-value-label">Value</span>
+          <input class="provider-key-input sheet-valid-value" type="text" size="18"
+            aria-label="Value to compare with">
+        </label>
+        <label class="settings-hint" data-valid-field="value2">and
+          <input class="provider-key-input sheet-valid-value2" type="text" size="12"
+            aria-label="Second value">
+        </label>
+        <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-valid-allow-blank" checked> Empty cells are allowed</label>
+        <label class="settings-hint">Message when selected
+          <input class="provider-key-input sheet-valid-prompt" type="text" size="16"
+            aria-label="Message shown when a checked cell is selected" placeholder="optional">
+        </label>
+        <label class="settings-hint">Message when wrong
+          <input class="provider-key-input sheet-valid-error" type="text" size="16"
+            aria-label="Message shown when a value breaks the rule" placeholder="optional">
+        </label>
+        <button type="button" class="btn-secondary btn-sm sheet-valid-save" data-sheet-act="valid-save">Add rule</button>
+        <button type="button" class="btn-secondary btn-sm sheet-valid-cancel" data-sheet-act="valid-cancel" hidden>Cancel edit</button>
+        <span class="settings-hint sheet-valid-message" role="status"></span>
+        <p class="settings-hint" style="flex-basis:100%;margin:0">A value that breaks its checking rule is not saved, and the message says what the cell must be. Untick “Empty cells are allowed” and the cell cannot be left empty. A formula rule is written for the first cell of its range; other cells adjust. A new rule goes to the end of the list, so an older rule on the same cells keeps deciding.</p>
+        <div class="sheet-valid-list-rules" style="flex-basis:100%"></div>
       </div>
       <div class="sheet-scroll">
         <table class="sheet-grid" role="grid" aria-label="Spreadsheet grid"></table>
@@ -282,6 +376,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   const rulesPanel = container.querySelector('.sheet-rules-panel');
   const ruleEl = (name) => rulesPanel.querySelector(`.sheet-rule-${name}`);
   let editingRule = null;  // index into sheet().conditional, or null
+  const checkingPanel = container.querySelector(
+    '.sheet-checking-panel');
+  const validEl = (name) => checkingPanel.querySelector(
+    `.sheet-valid-${name}`);
+  let editingValid = null;  // index into sheet().validations
   if (readOnly) {
     container.querySelectorAll('button, select, input').forEach((el) => { el.disabled = true; });
   }
@@ -360,6 +459,14 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         + `${7 - 5.5 * Math.cos(at * 6.283)} Z" fill="${colour}"/>`;
     } else if (/flag/i.test(name)) {
       shape = `<path d="M3 13 L3 1 L12 4 L3 7" fill="${colour}"/>`;
+    } else if (/star/i.test(name)) {
+      shape = `<path d="M7 1 L9 5.5 L13.5 6 L10 9 L11 13.5 `
+        + `L7 11 L3 13.5 L4 9 L0.5 6 L5 5.5 Z" fill="${colour}"/>`;
+    } else if (/triangle/i.test(name)) {
+      shape = `<path d="M7 2 L13 12 L1 12 Z" fill="${colour}"/>`;
+    } else if (/box|sign|symbol/i.test(name)) {
+      shape = `<rect x="2.5" y="2.5" width="9" height="9" `
+        + `fill="${colour}"/>`;
     } else {
       shape = `<circle cx="7" cy="7" r="5.5" fill="${colour}"/>`;
     }
@@ -367,11 +474,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       + `aria-hidden="true" style="vertical-align:middle">${shape}</svg> `;
   }
 
-  // P26-OFFICE: highlight-rule authoring. The form speaks plain
-  // words; buildConditionalRule (core, mirrored in the backend)
-  // turns it into the stored rule or one plain refusal. Imported
-  // formula/icon rules are listed and deletable but not editable
-  // here — flattening them into the simple form would lose detail.
+  // P26/P27-OFFICE: highlight-rule authoring. The form speaks
+  // plain words; buildConditionalRule (core, mirrored in the
+  // backend) turns it into the stored rule or one plain refusal.
+  // Imported detail beyond the form is listed and deletable but
+  // not editable here — flattening it would lose detail.
   const RULE_OPERATOR_OPTIONS = {
     cell_is: [['equal', 'is equal to'], ['not_equal', 'is not equal to'],
       ['greater_than', 'is greater than'],
@@ -388,10 +495,12 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   const RULE_FIELDS = {
     cell_is: ['operator', 'value', 'style'],
     text: ['operator', 'value', 'style'],
+    formula: ['value', 'style'],
     duplicate: ['style'], unique: ['style'],
     top10: ['operator', 'top10', 'style'],
     average: ['operator', 'average', 'style'],
     colour_scale: ['scale'], data_bar: ['bar'],
+    icon_set: ['icons'],
   };
 
   function selectionRangeText() {
@@ -413,7 +522,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     ruleEl('operator-label').textContent = kind === 'text'
       ? 'When the text' : kind === 'cell_is' ? 'When it' : 'Highlight';
     ruleEl('value-label').textContent = kind === 'text'
-      ? 'Text' : 'Value';
+      ? 'Text' : kind === 'formula' ? 'Formula' : 'Value';
+    ruleEl('value').placeholder = kind === 'formula'
+      ? '=MOD(ROW(),2)=0' : '';
     const shown = new Set(RULE_FIELDS[kind] || []);
     if (kind === 'cell_is'
       && ['between', 'not_between'].includes(operator.value)) {
@@ -493,6 +604,15 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       ruleEl('negative').value = spec.negativeColour;
     }
     ruleEl('show-value').checked = spec.showValue !== false;
+    if (spec.iconSet) ruleEl('icon-set').value = spec.iconSet;
+    if (spec.thresholdType) {
+      ruleEl('threshold-type').value = spec.thresholdType;
+    }
+    if (spec.thresholds) {
+      ruleEl('thresholds').value = spec.thresholds;
+    }
+    ruleEl('reverse').checked = spec.reverse === true;
+    ruleEl('icon-show').checked = spec.showValue !== false;
     ruleEl('save').textContent = 'Save rule';
     ruleEl('cancel').hidden = false;
     ruleEl('message').textContent = `Editing rule ${index + 1}: `
@@ -525,7 +645,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       barColour: ruleEl('bar').value,
       negativeColour: ruleEl('use-negative').checked
         ? ruleEl('negative').value : '',
-      showValue: ruleEl('show-value').checked,
+      showValue: kind === 'icon_set'
+        ? ruleEl('icon-show').checked
+        : ruleEl('show-value').checked,
+      iconSet: ruleEl('icon-set').value,
+      thresholdType: ruleEl('threshold-type').value,
+      thresholds: ruleEl('thresholds').value,
+      reverse: ruleEl('reverse').checked,
     };
     const built = buildConditionalRule(spec);
     if (built.error) {
@@ -544,6 +670,157 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     flashStatus = `${wasEditing ? 'Highlight rule saved'
       : 'Highlight rule added'}: `
       + `${conditionalDescription(built.rule)} — Undo undoes it.`;
+    render();
+  }
+
+  // P27-OFFICE: checking-rule authoring, the same plain-words
+  // pattern as highlight rules. buildValidationRule (core,
+  // mirrored in the backend) builds the stored rule or refuses
+  // plainly; detail beyond the form stays uneditable.
+  const VALID_OPERATOR_OPTIONS = [
+    ['equal', 'is equal to'], ['not_equal', 'is not equal to'],
+    ['greater_than', 'is greater than'],
+    ['greater_than_or_equal', 'is at least'],
+    ['less_than', 'is less than'],
+    ['less_than_or_equal', 'is at most'],
+    ['between', 'is between'], ['not_between', 'is outside'],
+  ];
+  const VALID_FIELDS = {
+    list: ['choices'],
+    whole: ['operator', 'value'], decimal: ['operator', 'value'],
+    date: ['operator', 'value'], time: ['operator', 'value'],
+    text_length: ['operator', 'value'], custom: ['value'],
+  };
+
+  function syncValidForm(keepOperator = null) {
+    const kind = validEl('kind').value;
+    const operator = validEl('operator');
+    const wanted = keepOperator || operator.value;
+    operator.innerHTML = VALID_OPERATOR_OPTIONS.map(
+      ([value, label]) =>
+        `<option value="${value}">${label}</option>`).join('');
+    if (VALID_OPERATOR_OPTIONS.some(([value]) => value === wanted)) {
+      operator.value = wanted;
+    }
+    validEl('value-label').textContent = kind === 'custom'
+      ? 'Formula' : kind === 'date' ? 'Date (2026-01-31)'
+        : kind === 'time' ? 'Time (09:00)'
+          : kind === 'text_length' ? 'Characters' : 'Value';
+    validEl('value').placeholder = kind === 'custom'
+      ? '=A1>0' : kind === 'text_length' ? ''
+        : 'leave empty for any';
+    const shown = new Set(VALID_FIELDS[kind] || []);
+    if (['between', 'not_between'].includes(operator.value)
+      && shown.has('operator')) {
+      shown.add('value2');
+    }
+    checkingPanel.querySelectorAll('[data-valid-field]')
+      .forEach((el) => {
+        el.hidden = !shown.has(el.dataset.validField);
+      });
+  }
+
+  function renderValidList() {
+    if (checkingPanel.hidden) return;
+    const rules = sheet().validations || [];
+    const list = validEl('list-rules');
+    if (!rules.length) {
+      list.innerHTML = '<p class="settings-hint" style="margin:0">'
+        + 'No checking rules on this sheet yet.</p>';
+      return;
+    }
+    list.innerHTML = rules.map((rule, index) => {
+      const editable = validationRuleSpec(rule) !== null;
+      const empty = rule.allow_blank === false
+        ? ' (cannot be left empty)' : '';
+      return `<div class="sheet-toolbar" style="margin-top:var(--space-2)">
+        <span class="settings-hint">${index + 1}. `
+        + `${escapeHtml(rule.range)} must be `
+        + `${escapeHtml(validationDescription(rule))}${empty}</span>
+        <button type="button" class="btn-secondary btn-sm" `
+        + `data-valid-edit="${index}"${editable && !readOnly ? '' : ' disabled'} `
+        + `title="${editable ? 'Edit this rule'
+          : 'This imported rule is too detailed for the simple editor — it keeps working, and you can delete it'}">Edit</button>
+        <button type="button" class="btn-secondary btn-sm" `
+        + `data-valid-delete="${index}"${readOnly ? ' disabled' : ''} `
+        + `title="Delete this rule; Undo brings it back">Delete</button>
+      </div>`;
+    }).join('');
+  }
+
+  function stopEditingValid(message = '') {
+    editingValid = null;
+    validEl('save').textContent = 'Add rule';
+    validEl('cancel').hidden = true;
+    validEl('message').textContent = message;
+  }
+
+  function editValid(index) {
+    const rule = (sheet().validations || [])[index];
+    const spec = rule && validationRuleSpec(rule);
+    if (!spec) {
+      validEl('message').textContent = 'That rule is too detailed '
+        + 'for the simple editor — it keeps working, and you can '
+        + 'delete it.';
+      return;
+    }
+    editingValid = index;
+    validEl('range').value = spec.range;
+    validEl('kind').value = spec.kind;
+    syncValidForm(spec.operator);
+    validEl('choices').value = spec.choices || '';
+    validEl('source').value = spec.sourceRange || '';
+    validEl('value').value = spec.value || '';
+    validEl('value2').value = spec.value2 || '';
+    validEl('allow-blank').checked = spec.allowBlank !== false;
+    validEl('prompt').value = spec.prompt || '';
+    validEl('error').value = spec.error || '';
+    validEl('save').textContent = 'Save rule';
+    validEl('cancel').hidden = false;
+    validEl('message').textContent = `Editing rule ${index + 1}: `
+      + `${rule.range} must be ${validationDescription(rule)}`;
+    validEl('range').focus();
+  }
+
+  function saveValid() {
+    const spec = {
+      range: validEl('range').value,
+      kind: validEl('kind').value,
+      operator: validEl('operator').value,
+      value: validEl('value').value,
+      value2: validEl('value2').value,
+      choices: validEl('choices').value,
+      sourceRange: validEl('source').value,
+      allowBlank: validEl('allow-blank').checked,
+      prompt: validEl('prompt').value,
+      error: validEl('error').value,
+    };
+    // Titles from an imported rule ride through an edit even
+    // though the form only shows the messages.
+    if (editingValid !== null) {
+      const before = (sheet().validations || [])[editingValid];
+      if (before?.prompt_title) {
+        spec.promptTitle = before.prompt_title;
+      }
+      if (before?.error_title) spec.errorTitle = before.error_title;
+    }
+    const built = buildValidationRule(spec);
+    if (built.error) {
+      validEl('message').textContent = built.error;
+      return;
+    }
+    const wasEditing = editingValid !== null;
+    try {
+      commit(upsertValidationRule(wb, sheetIdx, built.rule,
+        editingValid));
+    } catch (err) {
+      validEl('message').textContent = err.message;
+      return;
+    }
+    stopEditingValid(wasEditing ? 'Rule saved.' : 'Rule added.');
+    flashStatus = `${wasEditing ? 'Checking rule saved'
+      : 'Checking rule added'}: ${built.rule.range} must be `
+      + `${validationDescription(built.rule)} — Undo undoes it.`;
     render();
   }
 
@@ -574,7 +851,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         for (let col = b.c1; col <= b.c2; col += 1) {
           const ref = makeRef(row, col);
           const cell = current.cells[ref];
-          if (!cell?.v) continue;
+          if (!cell?.v) {
+            // An empty cell that cannot be left empty is marked.
+            if (rule.allow_blank === false) {
+              invalid[ref] = validationCheck(current, ref, '');
+            }
+            continue;
+          }
           const raw = cell.v.startsWith('=')
             ? valueToText(values[ref]) : cell.v;
           const problem = raw && !String(raw).startsWith('#')
@@ -756,7 +1039,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     if (current.validations?.length) {
       layoutNotes.push(
         `${current.validations.length} checking rule(s) — `
-        + 'Remove checking rules clears them');
+        + 'the Checking rules button edits them');
     }
     if (activeRule) {
       layoutNotes.push(
@@ -788,6 +1071,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       : summary;
 
     renderRuleList();
+    renderValidList();
     const chartsEl = container.querySelector('.sheet-charts');
     chartsEl.innerHTML = (current.charts || []).map((chart) => {
       let svg = ''; let seriesNote = '';
@@ -1240,6 +1524,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   function undo() {
     if (readOnly || !history.length) return;
     stopEditingRule();
+    stopEditingValid();
     wb = parseWorkbook(history.pop());
     sheetIdx = Math.min(sheetIdx, wb.sheets.length - 1);
     onChange(serializeWorkbook(wb));
@@ -1529,6 +1814,33 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       render();
       return;
     }
+    const validEdit = event.target.closest('[data-valid-edit]');
+    if (validEdit && !readOnly) {
+      editValid(Number(validEdit.dataset.validEdit));
+      return;
+    }
+    const validDelete = event.target.closest(
+      '[data-valid-delete]');
+    if (validDelete && !readOnly) {
+      const index = Number(validDelete.dataset.validDelete);
+      const gone = (sheet().validations || [])[index];
+      try {
+        commit(deleteValidationRule(wb, sheetIdx, index));
+      } catch (err) {
+        validEl('message').textContent = err.message;
+        return;
+      }
+      if (editingValid === index) stopEditingValid();
+      else if (editingValid !== null && editingValid > index) {
+        editingValid -= 1;
+      }
+      flashStatus = `Checking rule deleted: `
+        + `${gone ? `${gone.range} must be `
+          + validationDescription(gone) : ''} `
+        + '— Undo brings it back.';
+      render();
+      return;
+    }
     const chartDelete = event.target.closest('[data-chart-delete]');
     if (chartDelete && !readOnly) {
       const next = JSON.parse(serializeWorkbook(wb));
@@ -1540,6 +1852,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     const tab = event.target.closest('[data-sheet-tab]');
     if (tab) {
       stopEditingRule();
+      stopEditingValid();
       sheetIdx = Number(tab.dataset.sheetTab);
       wb.active = sheetIdx;
       sel = { row: 1, col: 1 };
@@ -1642,6 +1955,28 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       ruleEl('message').textContent = '';
       return;
     } else if (act === 'rule-save') { saveRule(); return; }
+    else if (act === 'checking-rules') {
+      checkingPanel.hidden = !checkingPanel.hidden;
+      btn.setAttribute('aria-expanded',
+        String(!checkingPanel.hidden));
+      if (!checkingPanel.hidden) {
+        if (editingValid === null) {
+          validEl('range').value = selectionRangeText();
+        }
+        syncValidForm(validEl('operator').value);
+        render();
+        validEl('kind').focus();
+      }
+      return;
+    } else if (act === 'valid-use-selection') {
+      validEl('range').value = selectionRangeText();
+      validEl('message').textContent = '';
+      return;
+    } else if (act === 'valid-save') { saveValid(); return; }
+    else if (act === 'valid-cancel') {
+      stopEditingValid('Edit cancelled — the rule is unchanged.');
+      return;
+    }
     else if (act === 'rule-cancel') {
       stopEditingRule('Edit cancelled — the rule is unchanged.');
       return;
@@ -1676,6 +2011,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   ruleEl('operator').addEventListener('change',
     () => syncRuleForm(ruleEl('operator').value));
   syncRuleForm();
+  validEl('kind').addEventListener('change',
+    () => syncValidForm());
+  validEl('operator').addEventListener('change',
+    () => syncValidForm(validEl('operator').value));
+  syncValidForm();
 
   tabsEl.addEventListener('dblclick', (event) => {
     const tab = event.target.closest('[data-sheet-tab]');
