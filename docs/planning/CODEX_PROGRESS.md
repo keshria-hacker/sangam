@@ -7338,7 +7338,8 @@ AUTO-AGENT `5dd15118`, UI16 `4cfc4e5e`, CREATIVE-EVERYDAY
 `f9fcd287`, PERF-STRESS `926fb9ad`, DOCS `131d9cb1`,
 UI-COMPACT `30fe4b53` (Abhishek's five UI requirements),
 QA-WINDOWS `a9e04a27` (QA-01..08 + OBS-01 from his laptop),
-LINK-DEVICE `4b361642` (phone QR page opens). Milestone:
+LINK-DEVICE `4b361642` (phone QR page opens — fix landed;
+real-phone retest still pending). Milestone:
 7,183 collected at `39b4a726`, raw 7,067/4/112 reconciled
 24 sections + integration 42/42, 4 artifacts standalone,
 0 genuine = 7,071 passed-equivalent; late-batch delta
@@ -7375,3 +7376,46 @@ slop 0/1, arch 0, first-load 454,951 B gz. Shape 1,327
 routes/111 modules/182 tables/Alembic 66/155 JS/500 test
 files (494 top-level)/65 tools. Leftovers and gates as in
 RESUME Phase 24 section. Phase 25 next, non-stop.
+
+## Phase 25 COMPLETE (2026-12-15)
+
+Base `728c9ff1` -> merge head `63f4ce3b` + seam fix
+`656528e3`, local only, counts 729/4/0. Seven batches:
+OFFICE `7bfe9b51` (colour scales/data bars/icon sets/
+top-10/average conditional formatting XLSX+ODS+grid+
+print/PDF+export, real LibreOffice both ways),
+EXTRACT-RAG `41937182` (spaceless-script search Thai/Lao/
+Khmer/Myanmar/Yi, spaceless word count, Product/Event/
+JobPosting structured shells), AUTO-AGENT `cd6d2ab2`
+(privacy inlet filters FAIL CLOSED by decision,
+content_parts redaction, weaker-model directive repair,
+secret-scrub siblings), UI18 `389d50f8` (duplicate-spend/
+submit guards, validation mark+focus), CREATIVE-EVERYDAY
+`b0f2e926` (Indian/binary units+height, ratio/picture
+size, Roman numerals, fix-dull+trim-edges, no-AI),
+PERF-STRESS `ebe19ad8` (sheet-rule/scrub quadratics cut,
+bounded eval/schema regex), DOCS `b06626d6` (accuracy vs
+Phase 24, 17 claims fixed). Seam `656528e3`: fail-closed
+filters no longer block db=None sends (early return;
+fail-closed kept for a real store). Milestone: 7,314
+collected, raw 7,151/51/112 reconciled 24 sections
+round-robin (500 top-level files) + integration 42/42,
+40 artifacts proven (10 standalone file-green; 30 auth/api
+table-init order-dependence pre-existing at Phase 24 base,
+pass with predecessor), 11 genuine fixed + delta-verified
+= **7,202 passed-equivalent / 0 genuine / 112 skipped**;
+no single green full run claimed; tabs 406 PASS, smoke
+155 PASS (561 total), desktop+mobile, fresh-DB, 0 page
+errors; slop 0/1, arch 0, modules 155/155,
+icons/skills(46)/reference(95) clean, ruff tests/ clean,
+first-load 454,951 B gz (49 B headroom). Shape 1,327
+routes/111 modules/182 tables/Alembic 66/155 JS/506 test
+files (500 top-level)/29 tabs/Settings 12x33/135/65
+tools/46 step types (47 catalogue)/20 artwork (68
+variants)/179 icons/46 skills. Leftovers and gates as in
+RESUME Phase 25 section (live legs unexercised; Windows/
+link-device await Abhishek retest; extraction no JS
+rendering; s15 hang + auth/api order-dependence harness
+fragilities; cold start ~3.9s; Instagram teams
+UNVERIFIED; 4 Partials SG-0095/0184/0189/0676). Phase 26
+next, non-stop.

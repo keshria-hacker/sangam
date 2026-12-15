@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Phase 25 complete (2026-12-15)
+
+- Seven batches: graded highlight rules (colour scales,
+  data bars, icon sets, top-10, average) survive import/
+  grid/print/export, spaceless-script search + structured
+  shells, privacy filters fail closed, UI round 18 submit
+  guards + validation focus, everyday units/ratio/Roman/
+  photo finishing (no AI), measured perf + bounded regex,
+  docs accuracy vs Phase 24. Verified 7,202
+  passed-equivalent / 0 genuine / 112 skipped of 7,314;
+  tabs 406, smoke 155. Counts 729/4/0, local only.
+
 ### Phase 25 P25-OFFICE — graded highlight rules survive import (2026-12-15)
 
 - Colour scales, data bars, icon sets, top-10 and
