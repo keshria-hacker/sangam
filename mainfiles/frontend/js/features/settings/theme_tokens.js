@@ -109,9 +109,9 @@ function slugify(name) {
 // pure #000 surfaces, not a new theme mode, so saved themes, import/
 // export and the contrast guard all keep working unchanged.
 const THEME_PRESETS = [
-  { id: 'sangam-dark', description: 'Warm dark, the everyday default.', label: 'Sangam Dark', theme: 'dark', accent: 'amber',
+  { id: 'sangam-dark', description: 'Warm dark ink paper, for evenings.', label: 'Sangam Dark', theme: 'dark', accent: 'amber',
     tokens: {}, swatches: ['#171512', '#221E19', '#D99A62', '#F2EAD9'] },
-  { id: 'paper-light', description: 'Warm paper white for bright rooms.', label: 'Paper Light', theme: 'light', accent: 'amber',
+  { id: 'paper-light', description: 'Warm paper — the default, matching the chalk artwork.', label: 'Paper Light', theme: 'light', accent: 'amber',
     tokens: {}, swatches: ['#F4F1EA', '#FFFFFF', '#96501A', '#2B2118'] },
   { id: 'oled-black', description: 'True black surfaces, easy on OLED screens.', label: 'OLED true black', theme: 'dark', accent: 'teal',
     tokens: { '--bg-base': '#000000', '--bg-surface': '#000000',
