@@ -378,17 +378,59 @@ _CP1252_LABELS = frozenset({
     "us-ascii", "ascii", "ansi_x3.4-1968", "x-user-defined",
     "windows-1252", "cp1252", "cp-1252",
 })
+# P27-EXTRACT-RAG: WHATWG encoding labels Python's codec registry
+# does not know (or knows differently), mapped to the decoder
+# browsers use. Without this, a windows-31j page decoded as cp1252
+# soup and was indexed that way; gb2312 bytes are really GBK.
+# utf-7 is a replacement encoding in browsers — honouring it let a
+# declared charset rewrite "+AOk-" into "é", so it is treated as
+# no declaration at all.
+_CHARSET_ALIASES = {
+    "windows-31j": "cp932", "shift-jis": "cp932", "sjis": "cp932",
+    "ms932": "cp932", "x-sjis": "cp932",
+    "gb2312": "gbk", "gb_2312": "gbk", "gb_2312-80": "gbk",
+    "iso-ir-58": "gbk", "chinese": "gbk", "csiso58gb231280": "gbk",
+    "x-mac-cyrillic": "mac_cyrillic", "x-mac-ukrainian": "mac_cyrillic",
+    "ks_c_5601-1987": "euc_kr", "ksc5601": "euc_kr",
+    "ksc_5601": "euc_kr", "windows-949": "euc_kr",
+    "iso-8859-8-i": "iso8859_8", "iso-8859-8-e": "iso8859_8",
+    "utf-7": "", "csiso2022kr": "iso2022_kr",
+}
 _CHARSET_SNIFF_BYTES = 65_536
 
 
 def charset_from_content_type(content_type: str) -> str:
-    """Declared charset of a Content-Type header (quotes tolerated)."""
-    match = re.search(r"charset=[\"']?([\w.-]+)", content_type or "",
+    """Declared charset of a Content-Type header (quotes and
+    spaces around "=" tolerated — P27: "charset = windows-1252"
+    was silently ignored and the body decoded as UTF-8 soup)."""
+    match = re.search(r"charset\s*=\s*[\"']?([\w.-]+)", content_type or "",
                       re.IGNORECASE)
     return match.group(1) if match else ""
 
 
-def decode_body(body: bytes, declared_charset: str = "") -> str:
+def _utf16_without_bom(body: bytes) -> str:
+    """Detect BOM-less UTF-16 by its NUL pattern (P27-EXTRACT-RAG).
+
+    A UTF-16LE text body has a NUL in nearly every odd byte and
+    printable bytes in the even ones (BE mirrored); UTF-8/cp1252
+    text essentially never contains NULs at all. Returns the codec
+    name or "" — only a strong pattern counts, so binary bodies
+    and ordinary text are untouched."""
+    sample = body[:4096]
+    if len(sample) < 32:
+        return ""
+    pairs = len(sample) // 2
+    odd_nuls = sum(1 for i in range(1, pairs * 2, 2) if sample[i] == 0)
+    even_nuls = sum(1 for i in range(0, pairs * 2, 2) if sample[i] == 0)
+    if odd_nuls > pairs * 0.9 and even_nuls < pairs * 0.05:
+        return "utf-16-le"
+    if even_nuls > pairs * 0.9 and odd_nuls < pairs * 0.05:
+        return "utf-16-be"
+    return ""
+
+
+def decode_body(  # noqa: PLR0911 — one return per decoding rule
+        body: bytes, declared_charset: str = "") -> str:
     """Decode a text body with its own charset when known.
 
     Order: BOM, declared charset, an HTML <meta charset> / XML
@@ -398,6 +440,13 @@ def decode_body(body: bytes, declared_charset: str = "") -> str:
     instead of replacement-character soup; other charsets keep
     their own replacement behaviour so e.g. a damaged Shift_JIS
     page is not mangled into cp1252 gibberish.
+
+    P27-EXTRACT-RAG: WHATWG labels resolve through
+    _CHARSET_ALIASES, spaces around "=" sniff correctly, a
+    BOM-less UTF-16 body is recognised by its NUL pattern, and a
+    utf-16/utf-32 declaration over a body with no NUL pattern
+    that is valid UTF-8 is a lying declaration — honouring it
+    produced CJK soup, so the UTF-8 reading wins.
     """
     import codecs  # noqa: PLC0415 — stdlib, local to keep top tidy
 
@@ -407,27 +456,41 @@ def decode_body(body: bytes, declared_charset: str = "") -> str:
         return body.decode("utf-32", errors="replace")
     if body.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         return body.decode("utf-16", errors="replace")
-    charset = (declared_charset or "").strip().strip("\"'").lower()
-    if charset in _CP1252_LABELS:
-        charset = "cp1252"
-    if charset:
+
+    def resolve(label: str) -> str:
+        label = label.strip().strip("\"'").lower()
+        if label in _CP1252_LABELS:
+            return "cp1252"
+        if label in _CHARSET_ALIASES:
+            return _CHARSET_ALIASES[label]
+        if not label:
+            return ""
         try:
-            codecs.lookup(charset)
+            codecs.lookup(label)
         except (LookupError, ValueError):
-            charset = ""
+            return ""
+        return label
+
+    charset = resolve(declared_charset or "")
     if not charset:
         head = body[:_CHARSET_SNIFF_BYTES].decode("ascii", errors="ignore")
-        match = (re.search(r"<meta[^>]+charset=[\"']?([\w.-]+)", head,
-                           re.IGNORECASE)
-                 or re.search(r"<\?xml[^>]+encoding=[\"']([\w.-]+)",
+        match = (re.search(r"<meta[^>]+charset\s*=\s*[\"']?([\w.-]+)",
+                           head, re.IGNORECASE)
+                 or re.search(r"<\?xml[^>]+encoding\s*=\s*[\"']([\w.-]+)",
                               head, re.IGNORECASE))
-        charset = match.group(1).lower() if match else "utf-8"
-        if charset in _CP1252_LABELS:
-            charset = "cp1252"
+        charset = resolve(match.group(1)) if match else ""
+        if not charset:
+            # No declaration anywhere: a BOM-less UTF-16 body
+            # would otherwise come in as NUL soup.
+            charset = _utf16_without_bom(body) or "utf-8"
+    if charset.replace("_", "-") in (
+            "utf-16", "utf-16-le", "utf-16-be",
+            "utf-32", "utf-32-le", "utf-32-be") \
+            and not _utf16_without_bom(body) and b"\x00" not in body[:4096]:
         try:
-            codecs.lookup(charset)
-        except (LookupError, ValueError):
-            charset = "utf-8"
+            return body.decode("utf-8")
+        except UnicodeDecodeError:
+            pass  # declaration may be right after all; fall through
     try:
         return body.decode(charset)
     except (UnicodeDecodeError, LookupError, ValueError):
@@ -477,13 +540,26 @@ def slug_from_url(url: str) -> str:
     URL), and a non-Latin path no longer slugs to the bare host —
     हिंदी and मराठी pages collided into one dedupe key, so the
     second import silently returned the first page.
+
+    P27-EXTRACT-RAG: the readable slug joins path segments with
+    "-", so a segment that itself contains "-" (or ".", "~", any
+    non-alphanumeric) collides with a different page: /a-b and
+    /a/b shared one slug, as did /guide.html and /guide-html —
+    the second import silently returned the first page. Those
+    paths get the disambiguating hash; plain alphanumeric
+    segment paths keep the historical slug byte-for-byte.
     """
     parsed = urlparse(url)
     host = _idna_host((parsed.hostname or "page").lower())
-    raw_path = parsed.path or ""
+    # P27-EXTRACT-RAG: readable part from the canonical path, so
+    # a percent-encoded UTF-8 path and the same path raw slug
+    # identically (the hash already agreed; the prefix did not).
+    raw_path = urlparse(normalize_url(url)).path or parsed.path or ""
     path = re.sub(r"[^a-zA-Z0-9]+", "-", raw_path.strip("/")).strip("-")
     name = f"{host}-{path}" if path else host
-    lossy = (not raw_path.isascii()) or "_" in raw_path or "+" in raw_path
+    segments = [s for s in raw_path.split("/") if s]
+    lossy = any(not segment.isalnum() or not segment.isascii()
+                for segment in segments)
     if "?" in normalize_url(url) or len(name) > 80 or lossy:
         digest = hashlib.sha256(
             normalize_url(url).encode("utf-8")).hexdigest()[:8]
@@ -510,12 +586,33 @@ _PERCENT_RE = re.compile(r"%([0-9A-Fa-f]{2})")
 def _canonical_path(path: str) -> str:
     """Percent-normalise (decode unreserved, uppercase the rest —
     %2F stays encoded, it is data not a separator) and remove dot
-    segments, per RFC 3986 §6.2.2."""
+    segments, per RFC 3986 §6.2.2.
+
+    P27-EXTRACT-RAG: a percent-encoded UTF-8 path and the same
+    path written raw are one page (share links encode, browsers
+    show raw); decode percent byte runs that form valid UTF-8
+    for non-ASCII characters. Invalid byte runs stay encoded and
+    distinct."""
     def _percent(match: re.Match) -> str:
         char = chr(int(match.group(1), 16))
         return char if char in _UNRESERVED else "%" + match.group(1).upper()
 
     path = _PERCENT_RE.sub(_percent, path or "/")
+
+    def _utf8_run(match: re.Match) -> str:
+        raw = bytes(int(h, 16) for h in re.findall(
+            r"%([0-9A-F]{2})", match.group(0)))
+        try:
+            decoded = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return match.group(0)
+        # Only non-ASCII characters decode: an encoded ASCII
+        # reserved char (%2F, %3F) is data and stays encoded.
+        if all(ord(ch) > 127 for ch in decoded):
+            return decoded
+        return match.group(0)
+
+    path = re.sub(r"(?:%[0-9A-F]{2})+", _utf8_run, path)
     segments: list[str] = []
     for segment in path.split("/"):
         if segment == ".":

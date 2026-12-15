@@ -35,7 +35,9 @@ def _contains(clause):
     if clause is None:
         return set()
     if "$or" in clause:
-        return {c["$contains"] for c in clause["$or"]}
+        # P27: marked-form terms also carry a $regex clause.
+        return {c["$contains"] for c in clause["$or"]
+                if "$contains" in c}
     return {clause["$contains"]}
 
 
