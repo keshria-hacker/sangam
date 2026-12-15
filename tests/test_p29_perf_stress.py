@@ -149,7 +149,7 @@ def test_new_lazy_tables_registered_at_import():
                  "/api/memory/entities", "/api/teams",
                  "/api/backups", "/api/learn/progress"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 182
+    assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
     for table in ("backup_runs", "crew_runs", "diagram_brands",
                   "learner_progress", "memory_transcripts",
                   "pbl_sessions", "pipeline_chain_reviews",
@@ -196,7 +196,7 @@ from backend import api
 from backend.api import router
 from backend.database import Base
 assert len(router.routes) == 469, len(router.routes)
-assert len(Base.metadata.tables) == 182
+assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
 for mod in ("automations_routes", "security_routes",
             "data_analysis_routes", "code_agent_routes"):
     assert f"backend.api_routes.{mod}" not in sys.modules, mod
@@ -237,7 +237,7 @@ from backend import api
 from backend.api import router
 from backend.database import Base
 assert len(router.routes) == 1258, len(router.routes)
-assert len(Base.metadata.tables) == 182
+assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
 assert "create_automation" in vars(api)
 assert "security_create_run" in vars(api)
 print("eager-ok")

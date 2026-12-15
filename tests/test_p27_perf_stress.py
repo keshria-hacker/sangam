@@ -110,7 +110,7 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
                        / "database.py").read_text(encoding="utf-8")
     assert database_source.count(
         "automation_integrations, durable_tasks, hunt_campaign") == 2
-    assert len(Base.metadata.tables) == 182
+    assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
     for table in ("automation_integrations", "durable_tasks",
                   "hunt_campaigns"):
         assert table in Base.metadata.tables

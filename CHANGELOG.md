@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 30 P30-AUTO-AGENT — budget reservations (2026-12-15)
+
+- Run budgets (agent/project/global) no longer race: a run now
+  reserves its worst-case estimate atomically before the model
+  call and settles with actual usage at close, exactly once, so
+  concurrent runs cannot together overshoot a hard-stop cap
+  (the Phase 29 estimate-then-record leftover). Automation and
+  inline-trigger runs now record their spend into the global
+  ledger (they only checked it before); crew start reserves an
+  estimate and crew decompose/rerun are gated for the first
+  time; duplicate budget rows bind at the tightest cap; infinite
+  caps are refused at save time. New `budget_reservations` table
+  (183 tables, Alembic `p30auto1a2b3`); budget list shows
+  in-flight reserved totals. Counts 729/4/0. Full record:
+  docs/planning/phase30/P30-AUTO-AGENT.md.
+
 ### Phase 29 COMPLETE — milestone verification (2026-12-15)
 
 - Ten batches merged (docs accuracy, office custom bounds,

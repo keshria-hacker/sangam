@@ -2116,7 +2116,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/security-review/poc-run` | Yes | PoC-validated security review, recon → exploit → validate → report; only validated findings reported, with CVSS + OWASP + fix patch (Phase 3 P3-14) |
 | GET | `/api/security-review/taxonomy` | Yes | OWASP vulnerability taxonomy checklist, automated vs checklist-only (Phase 3 P3-14) |
 | POST | `/api/run-budgets` | Yes | Create a run budget: per-agent / per-project / global token and spend caps with hard stops (Phase 3 P3-3) |
-| GET | `/api/run-budgets` | Yes | List run budgets with their spend ledgers (Phase 3 P3-3) |
+| GET | `/api/run-budgets` | Yes | List run budgets with spend ledgers + in-flight reserved totals (Phase 3 P3-3; P30 reservations) |
 | GET | `/api/run-budgets/{budget_id}` | Yes | Get one run budget (Phase 3 P3-3) |
 | PUT | `/api/run-budgets/{budget_id}` | Yes | Update a run budget (Phase 3 P3-3) |
 | DELETE | `/api/run-budgets/{budget_id}` | Yes | Delete a run budget (Phase 3 P3-3) |
@@ -2995,7 +2995,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 ```
 
 
-> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 182 tables.
+> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 183 tables.
 
 | Table | Defined in |
 | --- | --- |
@@ -3020,6 +3020,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `backup_runs` | `mainfiles/backend/backup_jobs.py` |
 | `blind_preferences` | `mainfiles/backend/models.py` |
 | `briefing_deliveries` | `mainfiles/backend/models.py` |
+| `budget_reservations` | `mainfiles/backend/run_guardrails.py` |
 | `caldav_accounts` | `mainfiles/backend/caldav_sync.py` |
 | `caldav_links` | `mainfiles/backend/caldav_sync.py` |
 | `calendar_events` | `mainfiles/backend/calendar_events.py` |
