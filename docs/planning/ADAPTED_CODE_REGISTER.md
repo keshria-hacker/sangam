@@ -1,8 +1,8 @@
 # Adapted-code register (SG-0119)
 
 Complete per-path map of copied or adapted code (rows A1–A129 through
-Phase 27; P18-PLAN/P19-PLAN extend A128 and P18/P20/P21-EXTRACT extend
-A129, the remaining Phase 18–27 batches are Sangam-original with no
+Phase 28; P18-PLAN/P19-PLAN extend A128 and P18/P20/P21-EXTRACT extend
+A129, the remaining Phase 18–28 batches are Sangam-original with no
 new row).
 Generated 2026-12-05 (P0 cluster D) and extended per batch —
 each adapted mechanism gains its row in the batch that lands it;

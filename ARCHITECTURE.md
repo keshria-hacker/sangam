@@ -174,7 +174,7 @@
 │   ├── history/                # SQLite database (sangam.db)
 │   ├── uploads/                # Uploaded file storage
 │   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Unified test tree (519 `test_*.py` files: 513 top-level, 4 integration/, 1 manual/, 1 fixture project — count from `scripts/count_docs_numbers.py`)
+├── tests/                      # Unified test tree (525 `test_*.py` files: 519 top-level, 4 integration/, 1 manual/, 1 fixture project — count from `scripts/count_docs_numbers.py`)
 │   ├── conftest.py             # Shared fixtures
 │   ├── integration/            # HTTP-level API tests
 │   ├── e2e/                    # Playwright golden paths
@@ -236,7 +236,7 @@ Database columns that hold JSON (`*_json`, `settings_json`, `tags`) are normally
 
 There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
 
-The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 66 revisions, single head `p22auto1a2b3` (Phase 22 P22-AUTO-AGENT automation run-lease columns; Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 182-table metadata (measured 2026-12-15 at Phase 27 close by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 66 revisions, single head `p22auto1a2b3` (Phase 22 P22-AUTO-AGENT automation run-lease columns; Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 182-table metadata (measured 2026-12-15 at Phase 28 close by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
 
 ### 3.3 CORS Configuration
 
@@ -1362,17 +1362,16 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (519 `test_*.py` files: 513 top-level,
+The test suite is a single unified tree at `tests/` (525 `test_*.py` files: 519 top-level,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`).
-Latest milestone (Phase 27 close,
-2026-12-15): **7,409 passed-equivalent / 0 genuine
-failures / 112 skipped** of 7,521 collected (full reconciliation
-in 24 sequential sections round-robin + integration 42/42; no single green full run
+Latest milestone (Phase 28 close,
+2026-12-15): **7,481 passed / 0 failed / 112 skipped** of 7,593 collected (full reconciliation
+in 24 sequential sections round-robin (519 top-level files) + integration 42/42; no single green full run
 claimed); smoke 155 PASS,
-tabs 406 PASS, browser release passed. The Phase 26 milestone
-(7,326 passed-equivalent of 7,438) is the prior record; the
-Phase 27 total above supersedes it. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+tabs 406 PASS, browser release passed. The Phase 27 milestone
+(7,409 passed-equivalent of 7,521) is the prior record; the
+Phase 28 total above supersedes it. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -3400,10 +3399,11 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-15 at Phase 27 close (verified: suite 7,409
-passed-equivalent / 0 genuine / 112 skipped of 7,521 collected,
-full reconciliation in 24 sections round-robin + integration 42/42, no single green full run
-claimed; smoke 155 PASS, tabs 406 PASS; Phase 26 close was suite
+2026-12-15 at Phase 28 close (verified: suite 7,481
+passed / 0 failed / 112 skipped of 7,593 collected,
+full reconciliation in 24 sections round-robin (519 top-level files) + integration 42/42, no single green full run
+claimed; smoke 155 PASS, tabs 406 PASS; Phase 27 close was suite
+7,409 passed-equivalent of 7,521, Phase 26 close was suite
 7,326 passed-equivalent of 7,438, Phase 25 close was suite
 7,202 passed-equivalent of 7,314, Phase 24 close was suite
 7,182 passed-equivalent of 7,294, Phase 23 close was suite
@@ -3434,13 +3434,13 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P19-EVERYDAY +3: life import, quick-notes export/import), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **182 tables**, **66 Alembic revisions** (single head
-`p22auto1a2b3`), **519 test files** (513 top-level), **155 frontend JS
+`p22auto1a2b3`), **525 test files** (519 top-level), **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, first-load text wire 444,695 B gzipped at Phase 27
+46 indexed skills, first-load text wire 444,695 B gzipped at Phase 28
 close (budget <455,000 B, pinned by `tests/test_p12_perf.py`,
 `tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`). (Historical
 P7-19 part B
