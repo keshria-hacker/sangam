@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Phase 29 P29-QUALITY — calm startup output (2026-12-15)
+
+- Starting Sangam no longer looks broken: the dozens of
+  "already registered, overwriting" tool warnings are gone
+  (builtin tools and extensions now register exactly once),
+  log lines show their real numbers instead of a literal `%d`,
+  the `schema` field warning is fixed with the API field name
+  unchanged, and startup ends with one plain line — "Sangam is
+  running — open <address> in your browser" — with the exact
+  address for the start flow used (launcher frontend address, or
+  the bound host/port/https for a direct run). Optional parts
+  that cannot start now say so in plain words and that Sangam
+  will still run. Full record:
+  docs/planning/phase29/P29-QUALITY.md. Counts 729/4/0.
+
 ### Phase 29 P29-REF — design-guide import, lint and token export (2026-12-15)
 
 - Bring your own design guide: in the Design tab, paste a Markdown

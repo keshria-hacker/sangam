@@ -96,14 +96,26 @@ class ExtensionRegistry:
 
     # ------------------------------------------------------------- registry
     def register(self, manifest: ExtensionManifest) -> None:
-        """Register a manifest; re-registering the same name overwrites."""
-        if manifest.name in self._manifests:
-            logger.warning(
-                "Extension %r already registered, overwriting", manifest.name
-            )
+        """Register a manifest, exactly once per identical manifest.
+
+        Startup syncs (``initialize_extensions``, capability and
+        skill-pack registration) run on every boot and may run again
+        in one process; re-registering an identical manifest is a
+        no-op, not a warning — the old "already registered,
+        overwriting" lines made a healthy start look broken
+        (2026-12-15 laptop photo). A genuinely changed manifest
+        (new version/description/default) updates in place.
+        """
+        existing = self._manifests.get(manifest.name)
+        if existing == manifest:
+            logger.debug("Keeping existing extension: %s",
+                         manifest.name)
+            return
         self._manifests[manifest.name] = manifest
         self._save_state()
-        logger.info("Registered extension: %s (%s)", manifest.name, manifest.kind.value)
+        # DEBUG per item; the startup summary carries the counts.
+        logger.debug("Registered extension: %s (%s)",
+                     manifest.name, manifest.kind.value)
 
     def get(self, name: str) -> ExtensionManifest | None:
         """Return the manifest for *name*, or ``None``."""
@@ -156,14 +168,15 @@ class ExtensionRegistry:
         del self._manifests[name]
         self._overrides.pop(name, None)
         self._save_state()
-        logger.info("Unregistered extension: %s", name)
+        logger.debug("Unregistered extension: %s", name)
         return True
 
     # -------------------------------------------------------------- adapters
     def register_tool_definition(self, tool_def: Any) -> ExtensionManifest:
         """Project a ``ToolDefinition`` into the extension registry.
 
-        Manifest name: ``tool:<tool name>``. Re-registering overwrites.
+        Manifest name: ``tool:<tool name>``. Re-registering the same
+        definition is a no-op (see :meth:`register`).
         """
         manifest = ExtensionManifest(
             name=f"tool:{tool_def.name}",
@@ -178,7 +191,8 @@ class ExtensionRegistry:
     def register_skill_definition(self, skill_def: Any) -> ExtensionManifest:
         """Project a ``SkillDefinition`` into the extension registry.
 
-        Manifest name: ``skill:<skill id>``. Re-registering overwrites.
+        Manifest name: ``skill:<skill id>``. Re-registering the same
+        definition is a no-op (see :meth:`register`).
         """
         manifest = ExtensionManifest(
             name=f"skill:{skill_def.id}",
@@ -200,8 +214,8 @@ def initialize_extensions() -> ExtensionRegistry:
 
     Imports are lazy (inside the function) so that importing
     ``backend.extensions`` never creates import cycles with the tool/skill
-    packages. Safe to call multiple times: builtin tools are (re)registered,
-    adapters overwrite on re-register, and stale ``tool:``/``skill:``
+    packages. Safe to call multiple times: builtin tools register exactly
+    once, identical manifests are kept as-is, and stale ``tool:``/``skill:``
     manifests whose backing definition disappeared (e.g. a test cleared the
     tool registry) are pruned. Other kinds (provider/capability/mcp_server)
     are never touched by the sync.
@@ -239,7 +253,7 @@ def initialize_extensions() -> ExtensionRegistry:
 
     initialize_extensions._done = True  # type: ignore[attr-defined]
     logger.info(
-        "Initialized %d extensions (%d tools, %d skills)",
+        "Extensions ready: %d in total (%d tools, %d skills)",
         len(extensions.list_all()),
         len(tool_registry.list_all()),
         len(skill_registry.skills),

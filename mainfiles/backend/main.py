@@ -98,6 +98,44 @@ def _record_skipped_extension(name: str, exc: BaseException) -> None:
     })
 
 
+def startup_banner(env: dict | None = None) -> str:
+    """The one plain line that tells the user Sangam is up and where.
+
+    The address respects the actual start flow: the launcher
+    (start.py / start.bat) passes ``SANGAM_OPEN_URL`` — the frontend
+    address it auto-opens — plus the backend bind host/port and TLS
+    state. Direct ``uvicorn backend.main:app`` runs fall back to the
+    bound host/port (loopback:8001 by default; a wildcard bind is
+    shown as 127.0.0.1, the address that works on this computer).
+    Without this, a healthy startup looked broken and the user
+    concluded Sangam was "unable to run" (2026-12-15 laptop photo).
+    """
+    import os as _os
+
+    values = _os.environ if env is None else env
+    open_url = (values.get("SANGAM_OPEN_URL") or "").strip()
+    if not open_url:
+        host = (values.get("SANGAM_BOUND_HOST") or "127.0.0.1").strip()
+        if host in ("0.0.0.0", "::", "[::]", ""):
+            host = "127.0.0.1"
+        elif ":" in host and not host.startswith("["):
+            host = f"[{host}]"  # bare IPv6 literal
+        port = (values.get("SANGAM_BOUND_PORT") or "8001").strip() or "8001"
+        scheme = "https" if values.get("SANGAM_TLS") == "1" else "http"
+        open_url = f"{scheme}://{host}:{port}"
+    return (f"Sangam is running — open {open_url} in your browser. "
+            "Keep this window open while you use Sangam; "
+            "press Ctrl+C here to stop it.")
+
+
+def _startup_warning(what: str, exc: BaseException) -> None:
+    """Plain-language startup warning: what failed, that Sangam still
+    runs, and the technical detail last for anyone who needs it."""
+    logger.warning(
+        "An optional part could not start ({}) — Sangam will still "
+        "run without it. Detail: {}", what, exc)
+
+
 async def _probe_ollama_status() -> str:
     """One Ollama reachability probe; returns the /health status string."""
     from .http_client import async_client
@@ -382,74 +420,74 @@ def create_app() -> FastAPI:
         try:
             from .extensions import initialize_extensions
             initialize_extensions()
-            logger.info("Extensions initialized")
+            logger.debug("Extensions initialized")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Extension init skipped: {exc}")
+            _startup_warning("extensions", exc)
             _record_skipped_extension("extensions", exc)
         # Memory++: project long-term memory into the extension registry.
         try:
             from .memory import register_memory_extension
             if register_memory_extension():
-                logger.info("Memory extension registered")
+                logger.debug("Memory extension registered")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Memory extension skipped: {exc}")
+            _startup_warning("memory", exc)
             _record_skipped_extension("memory", exc)
         # Voice: project voice I/O into the extension registry.
         try:
             from .voice import register_voice_extension
             if register_voice_extension():
-                logger.info("Voice extension registered")
+                logger.debug("Voice extension registered")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Voice extension skipped: {exc}")
+            _startup_warning("voice", exc)
             _record_skipped_extension("voice", exc)
         # Image generation: project into the extension registry.
         try:
             from .image_gen import register_image_gen_extension
             if register_image_gen_extension():
-                logger.info("Image-gen extension registered")
+                logger.debug("Image-gen extension registered")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Image-gen extension skipped: {exc}")
+            _startup_warning("image generation", exc)
             _record_skipped_extension("image-gen", exc)
         # Skill packs: project bundled packs into the extension registry.
         try:
             from .skills.packs import register_pack_extensions
             count = register_pack_extensions()
             if count:
-                logger.info("Registered %d skill packs", count)
+                logger.info("Skill packs ready: {}", count)
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Skill pack registration skipped: {exc}")
+            _startup_warning("skill packs", exc)
             _record_skipped_extension("skill packs", exc)
         # Multi-agent teams: project into the extension registry.
         try:
             from .teams import register_teams_extension
             if register_teams_extension():
-                logger.info("Teams extension registered")
+                logger.debug("Teams extension registered")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Teams extension skipped: {exc}")
+            _startup_warning("teams", exc)
             _record_skipped_extension("teams", exc)
         # Learning mode: project into the extension registry.
         try:
             from .learn import register_learn_extension
             if register_learn_extension():
-                logger.info("Learn extension registered")
+                logger.debug("Learn extension registered")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Learn extension skipped: {exc}")
+            _startup_warning("learning mode", exc)
             _record_skipped_extension("learn", exc)
         # Response quality: project into the extension registry.
         try:
             from .response_quality import register_quality_extension
             if register_quality_extension():
-                logger.info("Response-quality extension registered")
+                logger.debug("Response-quality extension registered")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Response-quality extension skipped: {exc}")
+            _startup_warning("response quality", exc)
             _record_skipped_extension("response-quality", exc)
         # Analytics: project into the extension registry.
         try:
             from .analytics import register_analytics_extension
             if register_analytics_extension():
-                logger.info("Analytics extension registered")
+                logger.debug("Analytics extension registered")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Analytics extension skipped: {exc}")
+            _startup_warning("analytics", exc)
             _record_skipped_extension("analytics", exc)
         # Foundation F3: connect configured MCP servers (best-effort).
         if settings.FEATURE_MCP:
@@ -468,7 +506,7 @@ def create_app() -> FastAPI:
                 if _cat:
                     logger.info(f"MCP catalogue servers reconnected: {_cat}")
             except Exception as exc:  # noqa: BLE001
-                logger.warning(f"MCP setup skipped: {exc}")
+                _startup_warning("MCP servers", exc)
         # Phase 3: workflow scheduler loop (opt-in via env, off in tests).
         import asyncio as _asyncio
 
@@ -483,7 +521,7 @@ def create_app() -> FastAPI:
 
             _trigger_task = _asyncio.create_task(start_run_trigger_scheduler())
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Run-trigger scheduler skipped: {exc}")
+            _startup_warning("run-trigger scheduler", exc)
             _trigger_task = None
         # Workflow runs (D-WF-5, SG-0636): runs left ``running`` when the
         # process died are marked ``interrupted`` with their checkpoint
@@ -493,9 +531,10 @@ def create_app() -> FastAPI:
 
             _interrupted = await reconcile_interrupted_workflow_runs()
             if _interrupted:
-                logger.info("Marked %d workflow run(s) interrupted on startup", _interrupted)
+                logger.info("{} unfinished workflow run(s) from last time were "
+                            "marked interrupted — you can resume them.", _interrupted)
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Workflow interruption reconciliation skipped: {exc}")
+            _startup_warning("workflow recovery", exc)
         # P3-3: agent runs left ``running`` when the process died are
         # marked ``interrupted`` the same way (run_history), with
         # their checkpointed steps kept for review / resume.
@@ -505,9 +544,10 @@ def create_app() -> FastAPI:
 
             _interrupted_agents = await reconcile_interrupted_agent_runs()
             if _interrupted_agents:
-                logger.info("Marked %d agent run(s) interrupted on startup", _interrupted_agents)
+                logger.info("{} unfinished agent run(s) from last time were "
+                            "marked interrupted — you can resume them.", _interrupted_agents)
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Agent-run interruption reconciliation skipped: {exc}")
+            _startup_warning("agent-run recovery", exc)
         # P3-21: durable tasks left ``claimed`` when the process died
         # are returned to ``queued`` the same way (durable_tasks),
         # with their checkpointed state kept — a document task resumes
@@ -520,10 +560,10 @@ def create_app() -> FastAPI:
 
             _stale_tasks = await reconcile_stale_tasks()
             if _stale_tasks:
-                logger.info("Re-queued %d durable task(s) interrupted on startup",
-                            _stale_tasks)
+                logger.info("{} unfinished background task(s) from last time "
+                            "were put back in the queue.", _stale_tasks)
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Durable-task reconciliation skipped: {exc}")
+            _startup_warning("background-task recovery", exc)
         # Phase 3 P3-16: crews left running by a crash are marked
         # interrupted the same way, with their worktrees listed as
         # orphaned (never auto-deleted at boot). Best-effort.
@@ -532,9 +572,10 @@ def create_app() -> FastAPI:
 
             _interrupted_crews = await reconcile_interrupted_crews()
             if _interrupted_crews:
-                logger.info("Marked %d crew run(s) interrupted on startup", _interrupted_crews)
+                logger.info("{} unfinished crew run(s) from last time were "
+                            "marked interrupted.", _interrupted_crews)
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Crew interruption reconciliation skipped: {exc}")
+            _startup_warning("crew recovery", exc)
         # OPT-3 (D-OPT3-2) / P4-E4 (D-P4-E4-1): warm FastAPI's lazy
         # router materialisation in a BACKGROUND thread so the
         # readiness probe (and serving) is not blocked on the ~2 s
@@ -546,7 +587,7 @@ def create_app() -> FastAPI:
             try:
                 _warmed = _warm_included_routers(app)
                 if _warmed:
-                    logger.info("Included routers warmed: %d", _warmed)
+                    logger.debug("Included routers warmed: {}", _warmed)
             except Exception as exc:  # noqa: BLE001
                 logger.debug(f"Router warm-up skipped: {exc}")
             # P27-PERF: lazy route modules were deferred out of the
@@ -568,7 +609,7 @@ def create_app() -> FastAPI:
                     if lazy_enabled():
                         ensure_all()
                         _warm_included_routers(app)
-                        logger.info("Lazy route modules preloaded")
+                        logger.debug("Lazy route modules preloaded")
             except Exception as exc:  # noqa: BLE001
                 logger.debug(f"Lazy route preload skipped: {exc}")
 
@@ -581,7 +622,7 @@ def create_app() -> FastAPI:
             from .calendar_events import start_calendar_reminder_loop
             _calendar_task = _asyncio.create_task(start_calendar_reminder_loop())
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Calendar reminder loop skipped: {exc}")
+            _startup_warning("calendar reminders", exc)
             _calendar_task = None
         # OPT-3 (D-OPT3-3): background Ollama status refresher — /health
         # serves the cached value and never blocks on the probe.
@@ -594,7 +635,7 @@ def create_app() -> FastAPI:
 
             _watched_task = _asyncio.create_task(start_watched_folder_poller())
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Watched-folder poller skipped: {exc}")
+            _startup_warning("watched folders", exc)
             _watched_task = None
         # OPT-1 (D-OPT1-4): warm the code graph in the background so
         # the first user request after a restart usually finds a ready
@@ -606,10 +647,15 @@ def create_app() -> FastAPI:
             if _os.environ.get("TEST_MODE") != "1":
                 from .code_graph import request_background_build
                 request_background_build()
-                logger.info("Code-graph background build started")
+                logger.debug("Code-graph background build started")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Code-graph warm-up skipped: {exc}")
-        logger.info("Application startup complete")
+            _startup_warning("code-graph warm-up", exc)
+        # print(), not logger: the banner is user-facing console
+        # output, and the log redactor (rightly) redacts IPv4
+        # addresses in log records — through the logger the address
+        # to open came out as http://[REDACTED]:8001.
+        print(startup_banner(), flush=True)
+        logger.info("Sangam is running.")
         yield
         _scheduler_task.cancel()
         if _trigger_task is not None:  # P3-3 run-trigger scheduler
@@ -631,7 +677,7 @@ def create_app() -> FastAPI:
             await shutdown_mcp_servers()
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"MCP shutdown skipped: {exc}")
-        logger.info("Application shutdown")
+        logger.info("Sangam has stopped.")
 
     # P9-PERF: exact-match route cache (see route_match_cache.py).
     # Guarded/idempotent; stock matching if FastAPI internals move.

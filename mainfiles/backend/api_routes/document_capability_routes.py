@@ -51,10 +51,12 @@ class SummarizeIn(BaseModel):
 
 
 class ExtractIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # Alias keeps the API field ``schema``; the attribute name must
+    # not shadow ``BaseModel.schema`` (startup UserWarning).
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
     file_id: str | None = None
     text: str | None = None
-    schema: dict
+    json_schema: dict = Field(alias="schema")
 
 
 class CompareIn(BaseModel):
@@ -146,7 +148,7 @@ async def extract_structured_document(payload: ExtractIn, db: AsyncSession = Dep
                                       user=Depends(get_current_user)):
     text, name = await _input_text(db, payload.file_id, payload.text, user.id)
     try:
-        result = await asyncio.to_thread(extract_structured, text, payload.schema)
+        result = await asyncio.to_thread(extract_structured, text, payload.json_schema)
     except DocumentCapabilityError as exc:
         _capability_error(exc)
     return {"source": name, **result}

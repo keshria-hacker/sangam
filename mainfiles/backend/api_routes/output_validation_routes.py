@@ -14,7 +14,7 @@ when a caller supplies a ``json_schema``.
 from __future__ import annotations
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..auth import get_current_user
 from ..output_validation import extract_json_text, validate_output, validate_schema
@@ -22,8 +22,15 @@ from .common import router
 
 
 class OutputValidateIn(BaseModel):
+    # ``json_schema`` with alias ``schema``: the API field name is
+    # unchanged, but a field literally named ``schema`` shadows
+    # ``BaseModel.schema`` and warned on every startup.
+    model_config = ConfigDict(populate_by_name=True)
+
     output: str = Field(min_length=1, max_length=100_000)
-    schema: dict = Field(description="JSON Schema (subset, see backend/output_validation.py)")
+    json_schema: dict = Field(
+        alias="schema",
+        description="JSON Schema (subset, see backend/output_validation.py)")
 
 
 @router.post("/output/validate")
@@ -32,7 +39,7 @@ async def validate_output_endpoint(
     user=Depends(get_current_user),
 ):
     """Validate ``output`` against an arbitrary JSON Schema (SG-0475)."""
-    schema_check = validate_schema(payload.schema)
+    schema_check = validate_schema(payload.json_schema)
     if not schema_check["valid"]:
         raise HTTPException(status_code=422, detail={
             "schema_errors": schema_check["errors"],
@@ -46,7 +53,7 @@ async def validate_output_endpoint(
         }
     import json as _json
 
-    result = validate_output(_json.loads(candidate), payload.schema)
+    result = validate_output(_json.loads(candidate), payload.json_schema)
     return {
         "valid": result["valid"],
         "errors": result["errors"],
