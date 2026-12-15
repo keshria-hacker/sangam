@@ -1081,6 +1081,306 @@ def _subtitle_shift(text: str, other: str) -> dict:
             "note": note}
 
 
+# P24-CREATIVE-EVERYDAY: amount in words, percentages in plain
+# words, and a subtitle check — the cheque/invoice, shop-maths and
+# creator-QA jobs. Exact decimal maths; nothing invented.
+_ONES = ["zero", "one", "two", "three", "four", "five", "six",
+         "seven", "eight", "nine", "ten", "eleven", "twelve",
+         "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+         "eighteen", "nineteen"]
+_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty",
+         "seventy", "eighty", "ninety"]
+
+
+def _below_hundred(number: int) -> str:
+    if number < 20:
+        return _ONES[number]
+    tens, rest = divmod(number, 10)
+    return _TENS[tens] + (f"-{_ONES[rest]}" if rest else "")
+
+
+def _below_thousand(number: int) -> str:
+    hundreds, rest = divmod(number, 100)
+    parts = []
+    if hundreds:
+        parts.append(f"{_ONES[hundreds]} hundred")
+    if rest:
+        parts.append(_below_hundred(rest))
+    return " ".join(parts)
+
+
+def _indian_words(number: int) -> str:
+    """Lakh/crore grouping: 1,23,456 = one lakh twenty-three…"""
+    if number == 0:
+        return "zero"
+    parts = []
+    for value, name in ((10 ** 11, "kharab"), (10 ** 9, "arab"),
+                        (10 ** 7, "crore"), (10 ** 5, "lakh"),
+                        (1000, "thousand")):
+        count, number = divmod(number, value)
+        if count:
+            parts.append(f"{_below_hundred(count)} {name}")
+    if number:
+        parts.append(_below_thousand(number))
+    return " ".join(parts)
+
+
+def _international_words(number: int) -> str:
+    if number == 0:
+        return "zero"
+    parts = []
+    for value, name in ((10 ** 12, "trillion"), (10 ** 9, "billion"),
+                        (10 ** 6, "million"), (1000, "thousand")):
+        count, number = divmod(number, value)
+        if count:
+            parts.append(f"{_below_thousand(count)} {name}")
+    if number:
+        parts.append(_below_thousand(number))
+    return " ".join(parts)
+
+
+def _number_words(text: str) -> dict:
+    """Amount in words for a cheque/invoice (P24-CREATIVE-EVERYDAY).
+
+    Indian system first (lakh, crore), international beside it.
+    With a rupee sign the part after the point is paise (at most
+    two digits — paise cannot split further); without it, decimal
+    digits are spoken one by one, exactly as typed.
+    """
+    raw = (text or "").strip()
+    rupees = bool(re.match(r"(?i)(?:\u20b9|rs\.?|inr)\s*", raw))
+    raw = re.sub(r"(?i)^(?:\u20b9|rs\.?|inr)\s*", "", raw)
+    raw = re.sub(r"(?i)\s*(?:rupees?|only)\.?$", "", raw).strip()
+    match = re.fullmatch(r"([+-]?[\d,]+)(?:\.(\d+))?", raw)
+    if not match:
+        raise EverydayError(
+            "Write the amount like 123456, 1,00,000 or "
+            "\u20b95000.25.")
+    whole = int(match.group(1).replace(",", ""))
+    fraction = match.group(2) or ""
+    if abs(whole) >= 10 ** 13:
+        raise EverydayError(
+            "That amount is too large to write in words here "
+            "(under 10 lakh crore).")
+    if len(fraction) > 10:
+        raise EverydayError("Too many digits after the point.")
+    negative = whole < 0 or (whole == 0 and raw.startswith("-"))
+    indian = _indian_words(abs(whole))
+    international = _international_words(abs(whole))
+    if rupees:
+        if len(fraction) > 2:
+            raise EverydayError(
+                "Paise go to two digits only, like \u20b95000.25.")
+        paise = int((fraction + "00")[:2]) if fraction else 0
+        unit = "rupee" if abs(whole) == 1 else "rupees"
+        indian = f"{indian} {unit}"
+        international = f"{international} {unit}"
+        if paise:
+            tail = (f" and {_below_hundred(paise)} "
+                    f"{'paisa' if paise == 1 else 'paise'}")
+            indian += tail
+            international += tail
+    elif fraction:
+        spoken = " ".join(_ONES[int(digit)] for digit in fraction)
+        indian = f"{indian} point {spoken}"
+        international = f"{international} point {spoken}"
+    if negative:
+        indian = f"minus {indian}"
+        international = f"minus {international}"
+    indian = indian[:1].upper() + indian[1:]
+    international = international[:1].upper() + international[1:]
+    return {"ok": True, "action": "number_words",
+            "indian": indian, "international": international,
+            "output": f"Indian: {indian}\n"
+                      f"International: {international}",
+            "note": "Indian words use lakh and crore, the way "
+                    "cheques and invoices here are written; check "
+                    "the amount before signing."}
+
+
+def _percent(text: str) -> dict:
+    """Percentages in plain words (P24-CREATIVE-EVERYDAY).
+
+    "15% of 2400", "450 is what percent of 900", "from 2400 to
+    3000", "increase 2400 by 15%". Exact decimal maths; a
+    repeating answer is shown as approximate, never fake-exact.
+    """
+    from decimal import Decimal  # noqa: PLC0415 — leaf helper
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([+-]?[\d,]+(?:\.\d+)?)"
+
+    def dec(value: str) -> Decimal:
+        return Decimal(value.replace(",", ""))
+
+    def shown(value: Decimal) -> tuple[str, bool]:
+        if value == value.to_integral_value():
+            return f"{int(value):,}", True
+        rounded = value.quantize(Decimal("0.0001"))
+        if rounded == value:
+            return f"{rounded.normalize():,f}", True
+        return f"\u2248 {rounded.normalize():,f}", False
+
+    match = re.fullmatch(
+        rf"{num}\s*(?:%|percent|per cent)\s+of\s+{num}", raw)
+    if match:
+        rate, base = dec(match.group(1)), dec(match.group(2))
+        result = rate * base / 100
+        text_out, exact = shown(result)
+        output = (f"{shown(rate)[0]}% of {shown(base)[0]} "
+                  f"= {text_out}")
+    elif (match := re.fullmatch(
+            rf"{num}\s+is\s+what\s*(?:%|percent|per cent)\s+of\s+{num}",
+            raw)):
+        part, base = dec(match.group(1)), dec(match.group(2))
+        if base == 0:
+            raise EverydayError(
+                "A share of zero has no percentage — check the "
+                "second number.")
+        result = part * 100 / base
+        text_out, exact = shown(result)
+        output = (f"{shown(part)[0]} is {text_out}% of "
+                  f"{shown(base)[0]}")
+    elif (match := re.fullmatch(rf"(?:from\s+)?{num}\s*(?:to|->)\s*{num}",
+                                raw)) and raw.startswith("from"):
+        start, end = dec(match.group(1)), dec(match.group(2))
+        if start == 0:
+            raise EverydayError(
+                "Change from zero has no percentage — give the "
+                "starting amount.")
+        result = (end - start) * 100 / start
+        text_out, exact = shown(abs(result))
+        word = ("increase" if result > 0 else
+                "decrease" if result < 0 else "no change")
+        output = (f"From {shown(start)[0]} to {shown(end)[0]} is a "
+                  f"{text_out}% {word}" if result else
+                  f"From {shown(start)[0]} to {shown(end)[0]} is "
+                  "no change (0%)")
+    elif (match := re.fullmatch(
+            rf"(increase|decrease|add|subtract)\s+{num}\s+by\s+"
+            rf"{num}\s*(?:%|percent|per cent)", raw)) or (
+            match := re.fullmatch(
+                rf"{num}\s*([+-])\s*{num}\s*(?:%|percent|per cent)",
+                raw)):
+        if match.lastindex == 3 and match.group(1) in (
+                "increase", "decrease", "add", "subtract"):
+            up = match.group(1) in ("increase", "add")
+            base, rate = dec(match.group(2)), dec(match.group(3))
+        else:
+            base, rate = dec(match.group(1)), dec(match.group(3))
+            up = match.group(2) == "+"
+        result = base * (100 + rate if up else 100 - rate) / 100
+        text_out, exact = shown(result)
+        output = (f"{shown(base)[0]} {'+' if up else '-'} "
+                  f"{shown(rate)[0]}% = {text_out}")
+    else:
+        raise EverydayError(
+            "Write it like: 15% of 2400, 450 is what percent of "
+            "900, from 2400 to 3000, or increase 2400 by 15%.")
+    if abs(result) > Decimal(10) ** 18:
+        raise EverydayError("That answer is too large.")
+    return {"ok": True, "action": "percent",
+            "value": float(result), "exact": exact,
+            "output": output,
+            "note": "Worked out exactly on this device."
+                    if exact else
+                    "Rounded to 4 decimal places, marked \u2248."}
+
+
+def _subtitle_check(text: str) -> dict:  # noqa: PLR0912 — check table
+    """Check subtitles before publishing (P24-CREATIVE-EVERYDAY).
+
+    Finds the problems viewers actually hit: overlapping cues,
+    backwards timing, lines too long for the screen, more than two
+    lines, and text that flashes past too fast to read. The
+    limits (42 characters a line, 20 characters a second) are the
+    common subtitle guidelines, and the note says so.
+    """
+    cues = []
+    for match in _SRT_CUE_RE.finditer(text or ""):
+        parts = [int(match.group(i)) for i in range(1, 9)]
+        if max(parts[1], parts[2], parts[5], parts[6]) >= 60:
+            cues.append((None, None, match.group(9).strip()))
+            continue
+        begin = (parts[0] * 3600 + parts[1] * 60 + parts[2]
+                 + parts[3] / 1000)
+        end = (parts[4] * 3600 + parts[5] * 60 + parts[6]
+               + parts[7] / 1000)
+        cues.append((begin, end, match.group(9).strip()))
+    if not cues:
+        raise EverydayError(
+            "No subtitle cues found — paste an .srt or .vtt "
+            "file's text, with its 00:00:01,000 --> 00:00:03,000 "
+            "lines.")
+    if len(cues) > 5000:
+        raise EverydayError(
+            "That file has over 5,000 subtitles — split it first.")
+    problems: list[str] = []
+    previous_end = None
+    for number, (begin, end, words) in enumerate(cues, 1):
+        if begin is None:
+            problems.append(
+                f"Subtitle {number}: its time is not a real clock "
+                "time (minutes/seconds past 59).")
+            continue
+        if end <= begin:
+            problems.append(
+                f"Subtitle {number}: ends before it starts "
+                f"({_srt_time(begin)} to {_srt_time(end)}).")
+        if previous_end is not None and begin < previous_end:
+            problems.append(
+                f"Subtitle {number}: overlaps the one before it "
+                f"(starts {_srt_time(begin)}, previous ends "
+                f"{_srt_time(previous_end)}).")
+        previous_end = max(previous_end or end, end)
+        lines = [line.strip() for line in words.splitlines()
+                 if line.strip()]
+        if not lines:
+            problems.append(f"Subtitle {number}: has no words.")
+            continue
+        if len(lines) > 2:
+            problems.append(
+                f"Subtitle {number}: {len(lines)} lines — two at "
+                "most fits the screen.")
+        for line in lines:
+            if len(line) > 42:
+                problems.append(
+                    f"Subtitle {number}: a line is {len(line)} "
+                    "characters long (42 fits most screens).")
+                break
+        duration = end - begin
+        if duration > 0:
+            speed = len(" ".join(lines)) / duration
+            if speed > 20:
+                problems.append(
+                    f"Subtitle {number}: too fast to read "
+                    f"({speed:.0f} characters a second; about 20 "
+                    "is comfortable).")
+            elif duration < 0.8:
+                problems.append(
+                    f"Subtitle {number}: shows for only "
+                    f"{duration:.1f} seconds — a flash viewers "
+                    "can miss.")
+    shown = problems[:100]
+    if problems:
+        output = (f"{len(cues)} subtitle(s), {len(problems)} "
+                  "problem(s):\n" + "\n".join(shown))
+        if len(problems) > len(shown):
+            output += (f"\n…and {len(problems) - len(shown)} more "
+                       "problem(s) not shown.")
+    else:
+        output = (f"{len(cues)} subtitle(s) checked — no overlaps, "
+                  "long lines or too-fast reading found.")
+    return {"ok": True, "action": "subtitle_check",
+            "cues": len(cues), "clean": not problems,
+            "problems": shown, "problem_count": len(problems),
+            "output": output,
+            "note": "Limits are the common subtitle guidelines "
+                    "(42 characters a line, two lines, about 20 "
+                    "characters a second) — a guide, and only you "
+                    "can check the words match the voices."}
+
+
 # P23-CREATIVE-EVERYDAY: unit converter in plain words ("5 km to
 # miles"). Factors are exact definitions where they exist (mile,
 # pound, acre); data uses decimal 1000-based units and says so.
@@ -1275,6 +1575,12 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _subtitle_shift(text, other)
     if action == "units":
         return _units(text)
+    if action == "number_words":
+        return _number_words(text)
+    if action == "percent":
+        return _percent(text)
+    if action == "subtitle_check":
+        return _subtitle_check(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -1482,14 +1788,16 @@ def text_tool(action: str, text: str = "", mode: str = "",
         return {"ok": True, "action": action, "output": "\n".join(lines)}
     if action in ("speakable", "encode", "decode", "hash", "compare",
                   "transcript", "extract", "subtitles", "regex",
-                  "subtitle_shift", "units"):
+                  "subtitle_shift", "units", "number_words",
+                  "percent", "subtitle_check"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
         "table, encode, decode, fingerprint, compare, clean "
         "for reading, tidy a transcript, pull out emails, links "
         "and phone numbers, make subtitles, move subtitles, "
-        "convert units, or test a pattern.")
+        "convert units, write an amount in words, work out a "
+        "percent, check subtitles, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour

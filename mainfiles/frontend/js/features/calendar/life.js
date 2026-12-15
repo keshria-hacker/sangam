@@ -436,6 +436,9 @@ export function renderEverydaySection(container) {
           <option value="subtitles">Make subtitles (.srt)</option>
           <option value="subtitle_shift">Move subtitles earlier/later</option>
           <option value="units">Convert units (5 km to miles)</option>
+          <option value="number_words">Amount in words (₹5000.25)</option>
+          <option value="percent">Percent (15% of 2400)</option>
+          <option value="subtitle_check">Check subtitles (.srt)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

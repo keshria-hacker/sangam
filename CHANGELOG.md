@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Phase 24 P24-CREATIVE-EVERYDAY — amount in words, percents, subtitle check, sketch/poster (2026-12-15)
+
+- Everyday tools grow again, all without AI: write an amount in
+  words the Indian way (lakh/crore, rupees and paise for cheques
+  and invoices) with the international wording beside it; work
+  out percents in plain words ("15% of 2400", "from 2400 to
+  3000") with exact maths; and check subtitles before publishing
+  for overlaps, long lines and too-fast reading.
+- Photo finishing gains a pencil-sketch look and poster colours
+  (flat levels), on this device like duotone and vignette.
+  Counts 729/4/0, local only.
+
 ### Phase 23 complete (2026-12-15)
 
 - Ten batches: sheets keep links/notes/hidden/times/codes,
