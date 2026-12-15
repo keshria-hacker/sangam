@@ -93,8 +93,12 @@ def _table_routes():
 
 
 def test_docs_table_matches_live_routes():
+    from backend.lazy_routes import ensure_all
     from backend.main import create_app
 
+    # P27-PERF: 30 route modules register lazily on first request;
+    # a route audit must force-load them or it under-counts.
+    ensure_all()
     app = create_app()
     live = _live_routes(app)
     table = _table_routes()

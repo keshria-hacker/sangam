@@ -265,7 +265,10 @@ def _load_design_system(sid: str, user) -> dict:
             detail="This saved design system is unreadable "
                    "(its stored file is damaged). Create it again.",
         ) from exc
-    if not isinstance(data, dict):
+    # P27-PERF: a dict without a usable name is the same damaged
+    # store — critique/transform index contract["name"] and used
+    # to 500 on it despite the P26 wrong-shape guard.
+    if not isinstance(data, dict) or not isinstance(data.get("name"), str):
         raise HTTPException(
             status_code=422,
             detail="This saved design system is unreadable "
@@ -278,9 +281,15 @@ async def list_design_systems(user=Depends(get_current_user)):
     out = []
     for path in sorted(_design_dir().glob(f"{user.id}-*.json")):
         try:
-            out.append(json.loads(path.read_text(encoding="utf-8")))
-        except (ValueError, OSError):
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, OSError, RecursionError):
+            # P27-PERF: deeply-nested stored JSON recurses in the
+            # parser; skip it like any other corrupt file.
             continue
+        # Wrong-shape entries are the same damaged store the
+        # single-load path refuses; never hand them to the UI.
+        if isinstance(data, dict) and isinstance(data.get("name"), str):
+            out.append(data)
     return {"systems": out}
 
 

@@ -104,6 +104,23 @@
   counts (100% after a miss says not possible), and a scan
   look photo finish (black on white for notes/receipts).
   Counts 729/4/0, local only.
+### Phase 27 P27-PERF-STRESS — lazy routes, quadratic diff (2026-12-15)
+
+- Cold start: 30 route modules (271 routes) under
+  non-first-paint prefixes now register lazily on first
+  request, with background preload after startup; import CPU
+  median 3.88 -> 3.29 s interleaved A/B, RSS -7.6 MB, OpenAPI
+  canonical JSON byte-identical (2,330 paths), all 182 tables
+  still registered at import. `SANGAM_LAZY_ROUTES=0` restores
+  fully eager registration.
+- Line diffs can no longer go quadratic on alternating edits
+  (40k lines: extrapolated >100 s -> 0.23 s CPU; ordinary
+  files byte-identical to difflib) across hunk review,
+  write-file diff, everyday compare and quality preview;
+  hunk review no longer reads an unbounded current file.
+- Memory grouping uses an inverted index instead of all-pairs
+  scanning (same groups, fuzz-pinned); corrupt design-system
+  stores degrade plainly in list/critique/transform.
 
 ### Phase 26 complete (2026-12-15)
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import difflib
 import json
 import os
 import sys
@@ -14,6 +13,7 @@ from typing import Any
 
 from backend.http_client import async_client
 from backend.json_store import atomic_write_text
+from backend.line_diff import unified_diff as _fast_unified_diff
 from backend.api_routes.common import _background_tasks
 from backend.api_routes.media_jobs_routes import _execute_media_job
 from backend.auth import tool_owner_id
@@ -70,7 +70,9 @@ MAX_FILE_DIFF_CHARS = 2000
 
 def _unified_diff(before: str, after: str, path: str) -> str:
     """Unified diff of two file contents, capped for streaming."""
-    lines = difflib.unified_diff(
+    # P27-PERF: line_diff bounds the quadratic difflib case; the
+    # output is truncated to 2,000 chars either way.
+    lines = _fast_unified_diff(
         before.splitlines(keepends=True), after.splitlines(keepends=True),
         fromfile=f"a/{path}", tofile=f"b/{path}", n=3,
     )
@@ -505,7 +507,12 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
     # SG-0088 (D-WS2-3): diff against the previous content (a new file
     # diffs as all additions) so the Code workspace can show the change.
     try:
-        previous = target.read_text(encoding="utf-8") if target.is_file() else ""
+        # P27-PERF: never read a huge previous file whole just to
+        # diff it; the diff is capped at 2,000 chars regardless.
+        if target.is_file() and target.stat().st_size <= 2 * 1024 * 1024:
+            previous = target.read_text(encoding="utf-8")
+        else:
+            previous = ""
     except (OSError, UnicodeDecodeError):
         previous = ""
     try:
