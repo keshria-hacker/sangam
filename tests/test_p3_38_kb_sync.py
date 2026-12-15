@@ -59,7 +59,7 @@ def test_resolve_allowed_path_refuses_symlink_escaping_root(tmp_path):
     root = tmp_path / "workspace"
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "secret.txt").write_text("secret")
+    (outside / "secret.txt").write_text("secret", encoding="utf-8")
     root.mkdir()
     (root / "escape").symlink_to(outside, target_is_directory=True)
     with pytest.raises(kb_sync.WatchedFolderError, match="inside the workspace"):
@@ -69,11 +69,11 @@ def test_resolve_allowed_path_refuses_symlink_escaping_root(tmp_path):
 def test_scan_folder_skips_hidden_and_unsyncable_and_hashes(tmp_path):
     root = tmp_path / "notes"
     root.mkdir()
-    (root / "a.txt").write_text("alpha quokka")
-    (root / "b.md").write_text("# Beta\nbeta wombat")
-    (root / ".hidden.txt").write_text("must not sync")
+    (root / "a.txt").write_text("alpha quokka", encoding="utf-8")
+    (root / "b.md").write_text("# Beta\nbeta wombat", encoding="utf-8")
+    (root / ".hidden.txt").write_text("must not sync", encoding="utf-8")
     (root / ".git").mkdir()
-    (root / ".git" / "config").write_text("must not sync")
+    (root / ".git" / "config").write_text("must not sync", encoding="utf-8")
     (root / "photo.png").write_bytes(b"\x89PNG not really")
     scan = kb_sync.scan_folder(root)
     assert sorted(f.rel_path for f in scan.files) == ["a.txt", "b.md"]
@@ -82,7 +82,7 @@ def test_scan_folder_skips_hidden_and_unsyncable_and_hashes(tmp_path):
     assert scan.skipped == 2
     assert not scan.truncated
     first = {f.rel_path: f.sha256 for f in scan.files}
-    (root / "a.txt").write_text("alpha quokka edited")
+    (root / "a.txt").write_text("alpha quokka edited", encoding="utf-8")
     second = kb_sync.scan_folder(root)
     by_rel = {f.rel_path: f.sha256 for f in second.files}
     assert by_rel["a.txt"] != first["a.txt"]
@@ -93,7 +93,7 @@ def test_scan_folder_cap_is_enforced(monkeypatch, tmp_path):
     root = tmp_path / "notes"
     root.mkdir()
     for i in range(5):
-        (root / f"f{i}.txt").write_text(f"file {i}")
+        (root / f"f{i}.txt").write_text(f"file {i}", encoding="utf-8")
     monkeypatch.setattr(kb_sync, "MAX_FILES_PER_SYNC", 3)
     scan = kb_sync.scan_folder(root)
     assert len(scan.files) == 3
@@ -218,8 +218,8 @@ def _mentions(results, token):
 
 def test_create_syncs_initial_tree_and_retrieves(env):
     h, folder, body = _create_source(env)
-    (folder / "a.txt").write_text("alpha quokka dances at dawn")
-    (folder / "b.md").write_text("# Beta\nbeta wombat naps at noon")
+    (folder / "a.txt").write_text("alpha quokka dances at dawn", encoding="utf-8")
+    (folder / "b.md").write_text("# Beta\nbeta wombat naps at noon", encoding="utf-8")
     # The create ran on the empty folder; sync now ingests exactly the two new files.
     env["calls"].clear()
     r = env["client"].post(
@@ -243,8 +243,8 @@ def test_create_syncs_initial_tree_and_retrieves(env):
 
 def test_modify_one_file_reingests_only_that_file(env):
     h, folder, body = _create_source(env)
-    (folder / "a.txt").write_text("alpha quokka dances at dawn")
-    (folder / "b.md").write_text("# Beta\nbeta wombat naps at noon")
+    (folder / "a.txt").write_text("alpha quokka dances at dawn", encoding="utf-8")
+    (folder / "b.md").write_text("# Beta\nbeta wombat naps at noon", encoding="utf-8")
     source_id = body["source"]["id"]
     client = env["client"]
     r = client.post(f"/api/knowledge/watched-folders/{source_id}/sync",
@@ -252,7 +252,7 @@ def test_modify_one_file_reingests_only_that_file(env):
     assert r.json()["sync"]["added"] == 2
     file_ids = {name: fid for fid, name in env["calls"]}
     env["calls"].clear()
-    (folder / "a.txt").write_text("alpha quokka dances at dusk now")
+    (folder / "a.txt").write_text("alpha quokka dances at dusk now", encoding="utf-8")
     r = client.post(f"/api/knowledge/watched-folders/{source_id}/sync",
                     json={}, headers=h)
     assert r.status_code == 200, r.text
@@ -269,7 +269,7 @@ def test_modify_one_file_reingests_only_that_file(env):
 
 def test_unchanged_tree_is_a_noop(env):
     h, folder, body = _create_source(env)
-    (folder / "a.txt").write_text("alpha quokka dances at dawn")
+    (folder / "a.txt").write_text("alpha quokka dances at dawn", encoding="utf-8")
     source_id = body["source"]["id"]
     client = env["client"]
     assert client.post(
@@ -287,8 +287,8 @@ def test_unchanged_tree_is_a_noop(env):
 
 def test_delete_file_removes_it_from_retrieval(env):
     h, folder, body = _create_source(env)
-    (folder / "a.txt").write_text("alpha quokka dances at dawn")
-    (folder / "b.md").write_text("# Beta\nbeta wombat naps at noon")
+    (folder / "a.txt").write_text("alpha quokka dances at dawn", encoding="utf-8")
+    (folder / "b.md").write_text("# Beta\nbeta wombat naps at noon", encoding="utf-8")
     source_id = body["source"]["id"]
     client = env["client"]
     assert client.post(
@@ -314,8 +314,8 @@ def test_delete_file_removes_it_from_retrieval(env):
 
 def test_hidden_and_unsyncable_files_are_skipped_not_ingested(env):
     h, folder, body = _create_source(env)
-    (folder / "a.txt").write_text("alpha quokka dances at dawn")
-    (folder / ".secret.txt").write_text("hidden quokka")
+    (folder / "a.txt").write_text("alpha quokka dances at dawn", encoding="utf-8")
+    (folder / ".secret.txt").write_text("hidden quokka", encoding="utf-8")
     (folder / "photo.png").write_bytes(b"\x89PNG not really")
     source_id = body["source"]["id"]
     r = env["client"].post(
@@ -358,7 +358,7 @@ def test_disabled_source_cannot_sync_until_re_enabled(env):
     h, folder, body = _create_source(env)
     source_id = body["source"]["id"]
     client = env["client"]
-    (folder / "a.txt").write_text("alpha quokka dances at dawn")
+    (folder / "a.txt").write_text("alpha quokka dances at dawn", encoding="utf-8")
     r = client.patch(f"/api/knowledge/watched-folders/{source_id}",
                      json={"enabled": False}, headers=h)
     assert r.status_code == 200 and r.json()["source"]["enabled"] is False
@@ -375,7 +375,7 @@ def test_disabled_source_cannot_sync_until_re_enabled(env):
 
 def test_delete_source_removes_mirrored_files(env):
     h, folder, body = _create_source(env)
-    (folder / "a.txt").write_text("alpha quokka dances at dawn")
+    (folder / "a.txt").write_text("alpha quokka dances at dawn", encoding="utf-8")
     source_id = body["source"]["id"]
     client = env["client"]
     assert client.post(

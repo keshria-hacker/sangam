@@ -41,7 +41,7 @@ def _handler_violations(path: Path) -> list[str]:
                     handler = kw.value
         if isinstance(handler, ast.Attribute):
             found.append(
-                f"{path.relative_to(ROOT)}:{node.lineno}: "
+                f"{path.relative_to(ROOT).as_posix()}:{node.lineno}: "
                 f".{func.attr}(...) handler is a bare method reference "
                 f"({ast.unparse(handler)}) — Playwright cannot wrap it"
             )

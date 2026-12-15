@@ -44,7 +44,11 @@ from __future__ import annotations
 
 import json
 import os
-import resource
+
+try:
+    import resource  # Unix-only (QA-02: absent on Windows)
+except ImportError:  # pragma: no cover - Windows
+    resource = None  # type: ignore[assignment]
 import statistics
 import sys
 import time
@@ -351,7 +355,36 @@ async def test_recall_still_queries_when_collection_nonempty(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _rss_kib() -> int:
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    if resource is not None:
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # Windows (QA-02): peak working set via psapi, KiB like ru_maxrss on
+    # Linux. Best-effort: 0 keeps the delta assert vacuous rather than
+    # failing collection/profile on a platform without getrusage.
+    try:  # pragma: no cover - Windows only
+        import ctypes
+        from ctypes import wintypes
+
+        class _Counters(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD),
+                        ("PageFaultCount", wintypes.DWORD),
+                        ("PeakWorkingSetSize", ctypes.c_size_t),
+                        ("WorkingSetSize", ctypes.c_size_t),
+                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                        ("PagefileUsage", ctypes.c_size_t),
+                        ("PeakPagefileUsage", ctypes.c_size_t)]
+
+        counters = _Counters()
+        counters.cb = ctypes.sizeof(counters)
+        handle = ctypes.windll.kernel32.GetCurrentProcess()  # type: ignore[attr-defined]
+        if ctypes.windll.psapi.GetProcessMemoryInfo(  # type: ignore[attr-defined]
+                handle, ctypes.byref(counters), counters.cb):
+            return int(counters.PeakWorkingSetSize) // 1024
+    except Exception:  # noqa: BLE001 - RSS is a budget signal, not a gate
+        pass
+    return 0
 
 
 def _profile_extract(path: Path, extension: str) -> tuple[float, int]:

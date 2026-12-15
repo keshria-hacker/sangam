@@ -43,11 +43,11 @@ def _repo(tmp_path: Path) -> Path:
     root.mkdir()
     (root / "a.py").write_text(
         "import b\nimport os\n\n"
-        "def foo():\n    return b.bar()\n")
+        "def foo():\n    return b.bar()\n", encoding="utf-8")
     (root / "b.py").write_text(
         "def bar():\n    return 1\n\n"
-        "def baz():\n    return bar()\n")
-    (root / "c.py").write_text("def lonely():\n    return 2\n")
+        "def baz():\n    return bar()\n", encoding="utf-8")
+    (root / "c.py").write_text("def lonely():\n    return 2\n", encoding="utf-8")
     return root
 
 

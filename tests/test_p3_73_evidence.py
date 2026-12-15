@@ -135,7 +135,7 @@ def test_install_backs_up_existing_skill(tmp_path, monkeypatch):
         src = tmp_path / name
         src.mkdir()
         (src / "SKILL.md").write_text(
-            f"---\nname: demo-skill\ndescription: d\n---\n{body}\n")
+            f"---\nname: demo-skill\ndescription: d\n---\n{body}\n", encoding="utf-8")
         return src
 
     first = verify_mod.install_skill(make_src("src1", "v1 body"))
@@ -147,5 +147,5 @@ def test_install_backs_up_existing_skill(tmp_path, monkeypatch):
     assert second["backup"]
     from pathlib import Path
     backed = Path(second["backup"]) / "SKILL.md"
-    assert "v1 body" in backed.read_text()
-    assert "v2 body" in (root / "demo-skill" / "SKILL.md").read_text()
+    assert "v1 body" in backed.read_text(encoding="utf-8")
+    assert "v2 body" in (root / "demo-skill" / "SKILL.md").read_text(encoding="utf-8")

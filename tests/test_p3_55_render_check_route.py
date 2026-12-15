@@ -148,7 +148,7 @@ def test_service_fixing_fixer_releases_on_round_two_stateful():
 
 
 def test_service_uses_finish_generated_html_not_a_second_gate():
-    text = (_ROOT / "mainfiles/backend/artifact_render_check.py").read_text()
+    text = (_ROOT / "mainfiles/backend/artifact_render_check.py").read_text(encoding="utf-8")
     assert "finish_generated_html" in text
     assert "check_render(" not in text  # the gate owns the checking
     assert "MAX_ROUNDS" not in text  # the gate owns the 3-round cap

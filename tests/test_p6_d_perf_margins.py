@@ -21,7 +21,7 @@ MAINFILES = ROOT / "mainfiles"
 
 
 def test_launcher_pandas_check_is_windows_only():
-    source = (ROOT / "start.py").read_text()
+    source = (ROOT / "start.py").read_text(encoding="utf-8")
     assert 'if os.name == "nt":\n        import pandas' in source
     # No unguarded top-level pandas import remains.
     assert "\nimport pandas" not in source
@@ -49,7 +49,7 @@ def test_launcher_import_does_not_load_pandas_off_windows():
 
 
 def test_context_manager_has_no_top_level_tiktoken_import():
-    source = (MAINFILES / "backend/context_manager.py").read_text()
+    source = (MAINFILES / "backend/context_manager.py").read_text(encoding="utf-8")
     assert "\nimport tiktoken\n" not in source
     # The lazy import still exists at its single use site.
     assert "    import tiktoken" in source

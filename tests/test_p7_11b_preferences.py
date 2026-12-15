@@ -94,7 +94,7 @@ def test_sixty_four_keys_in_schema_and_backend_table():
     from backend.schema_migration import SETTINGS_TABLE, validate_settings
 
     assert len(NEW_KEYS) == 64
-    js = (_ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text()
+    js = (_ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text(encoding="utf-8")
     for key in NEW_KEYS:
         assert key in SETTINGS_TABLE, key
         assert f"key: '{key}'" in js, key
@@ -279,20 +279,20 @@ def test_other_account_chat_is_404(tmp_path, monkeypatch):
 
 
 def test_frontend_wiring_present():
-    chat = (_ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
+    chat = (_ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(encoding="utf-8")
     for needle in ("initComposerTriggers", "initGhostCompletion",
                    "pasteLargeTextAsFile", "floating-quick-actions",
                    "chat-hover-preview", "displayChatTitleInTab",
                    "autoCopyResponse", "auto-title-tags"):
         assert needle in chat, needle
-    triggers = (_ROOT / "mainfiles/frontend/js/features/composer/triggers.js").read_text()
+    triggers = (_ROOT / "mainfiles/frontend/js/features/composer/triggers.js").read_text(encoding="utf-8")
     for needle in ("matchTrigger", "'@'", "'#'", "'$'", "EMOJI"):
         assert needle in triggers, needle
-    appearance = (_ROOT / "mainfiles/frontend/js/features/settings/appearance.js").read_text()
+    appearance = (_ROOT / "mainfiles/frontend/js/features/settings/appearance.js").read_text(encoding="utf-8")
     for needle in ("applyPreferences", "announcementBanner", "uiScale",
                    "customFontFamily", "chatBackground"):
         assert needle in appearance, needle
-    section = (_ROOT / "mainfiles/frontend/js/features/settings/preferences_section.js").read_text()
+    section = (_ROOT / "mainfiles/frontend/js/features/settings/preferences_section.js").read_text(encoding="utf-8")
     for needle in ("renderProfileSection", "change-password",
                    "renderRetrievalTuningSection", "retrieval-preview",
                    "pinnedModels", "defaultModel"):

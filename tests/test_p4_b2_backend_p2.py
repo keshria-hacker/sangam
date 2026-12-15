@@ -128,7 +128,7 @@ def test_degraded_signal_is_wired_into_stream_and_details():
     # revert of either half fails here.
     src = Path(
         _ROOT / "mainfiles" / "backend" / "api_routes" / "chat_stream_routes.py"
-    ).read_text()
+    ).read_text(encoding="utf-8")
     assert 'event="degraded"' in src
     assert '**({"degraded": degraded_parts} if degraded_parts else {})' in src
 

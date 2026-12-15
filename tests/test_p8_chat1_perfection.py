@@ -303,24 +303,24 @@ def test_avatar_photo_roundtrip(tmp_path, monkeypatch):
 
 def test_frontend_wiring_present():
     js = _ROOT / "mainfiles/frontend/js"
-    toolbar = (js / "features/composer/format_toolbar.js").read_text()
+    toolbar = (js / "features/composer/format_toolbar.js").read_text(encoding="utf-8")
     assert "applyFormat" in toolbar and "initFormatToolbar" in toolbar
-    panels = (js / "features/chat/chat_panels.js").read_text()
+    panels = (js / "features/chat/chat_panels.js").read_text(encoding="utf-8")
     for needle in ("openSideChat", "openMultiAsk", "openEditAssistant",
                    "side-ask", "multi-ask", "append-exchange"):
         assert needle in panels, needle
-    view = (js / "features/chat/message_view.js").read_text()
+    view = (js / "features/chat/message_view.js").read_text(encoding="utf-8")
     for needle in ("msg-version-pager", "edit-reply-btn", "side-chat-btn",
                    "multi-ask-btn", "run-code-btn", "edit-code-btn",
                    "citation-paragraphs-btn", "msg-avatar-photo"):
         assert needle in view, needle
-    app = (js / "app.js").read_text()
+    app = (js / "app.js").read_text(encoding="utf-8")
     assert "urlPrompt" in app and "'send'" in app
-    shortcuts = (js / "shared/shortcuts.js").read_text()
+    shortcuts = (js / "shared/shortcuts.js").read_text(encoding="utf-8")
     for action in ("toggle-format-bar", "edit-last-prompt", "export-chat", "side-chat"):
         assert action in shortcuts, action
     from backend.schema_migration import _SHORTCUT_ACTION_IDS
     for action in ("toggle-format-bar", "edit-last-prompt", "export-chat", "side-chat"):
         assert action in _SHORTCUT_ACTION_IDS, action
-    downloads = (js / "shared/downloads.js").read_text()
+    downloads = (js / "shared/downloads.js").read_text(encoding="utf-8")
     assert "downloadFolderExport" in downloads

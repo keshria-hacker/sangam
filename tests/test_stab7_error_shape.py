@@ -385,9 +385,9 @@ def test_repair_still_failing_stays_200_validation_result(client, monkeypatch):
 
 def _py_tree(tmp_path):
     (tmp_path / "a.py").write_text(
-        "def foo():\n    bar()\n\ndef bar():\n    pass\n\ndef helper():\n    pass\n")
+        "def foo():\n    bar()\n\ndef bar():\n    pass\n\ndef helper():\n    pass\n", encoding="utf-8")
     (tmp_path / "b.py").write_text(
-        "from a import foo\ndef baz():\n    foo()\n\ndef helper():\n    pass\n")
+        "from a import foo\ndef baz():\n    foo()\n\ndef helper():\n    pass\n", encoding="utf-8")
     return tmp_path
 
 

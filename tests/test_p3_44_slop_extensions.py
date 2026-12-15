@@ -57,7 +57,7 @@ PASSES = _load_passes()
 
 def _css_findings(tmp_path, css):
     css_path = tmp_path / "style.css"
-    css_path.write_text(css)
+    css_path.write_text(css, encoding="utf-8")
     findings: list = []
     CHECK.check_css(css_path, findings)
     return [(f.rule, f.severity) for f in findings]
@@ -65,7 +65,7 @@ def _css_findings(tmp_path, css):
 
 def _js_findings(tmp_path, js, name="x.js"):
     js_path = tmp_path / name
-    js_path.write_text(js)
+    js_path.write_text(js, encoding="utf-8")
     findings: list = []
     CHECK.check_js_file(js_path, findings)
     return [(f.rule, f.severity) for f in findings]
@@ -75,13 +75,13 @@ def _tree(tmp_path, css="", waivers=None):
     """Minimal repo tree for CHECK.run / main(): css + empty js dir +
     empty html + optional waivers file."""
     (tmp_path / "mainfiles/frontend/css").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "mainfiles/frontend/css/style.css").write_text(css)
+    (tmp_path / "mainfiles/frontend/css/style.css").write_text(css, encoding="utf-8")
     (tmp_path / "mainfiles/frontend/js").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "mainfiles/frontend/index.html").write_text("<html></html>\n")
+    (tmp_path / "mainfiles/frontend/index.html").write_text("<html></html>\n", encoding="utf-8")
     if waivers is not None:
         (tmp_path / "scripts").mkdir(parents=True, exist_ok=True)
         (tmp_path / "scripts/design-slop-waivers.json").write_text(
-            json.dumps({"waivers": waivers}))
+            json.dumps({"waivers": waivers}), encoding="utf-8")
     return tmp_path
 
 
@@ -135,13 +135,13 @@ def test_slop09_flags_gradient_in_backend_diagrams(tmp_path):
     orig = CHECK.DIAGRAM_FILES
     try:
         diag = tmp_path / "diagrams.py"
-        diag.write_text("SVG = 'linear-gradient(90deg,#7c3aed,#2563eb)'\n")
+        diag.write_text("SVG = 'linear-gradient(90deg,#7c3aed,#2563eb)'\n", encoding="utf-8")
         findings: list = []
         CHECK.DIAGRAM_FILES = (diag,)
         CHECK.check_diagram_style(tmp_path, findings)
         assert any(f.rule == "SLOP-09" for f in findings)
         clean = tmp_path / "clean.py"
-        clean.write_text("SVG = '<svg><rect fill=\"none\" /></svg>'\n")
+        clean.write_text("SVG = '<svg><rect fill=\"none\" /></svg>'\n", encoding="utf-8")
         findings = []
         CHECK.DIAGRAM_FILES = (clean,)
         CHECK.check_diagram_style(tmp_path, findings)
@@ -381,11 +381,11 @@ def test_onboard_passes_a_designed_empty_state():
 def test_review_passes_cli_exit_codes(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps(_clean_snapshot(
-        console_errors=["boom"], text="lorem ipsum")))
+        console_errors=["boom"], text="lorem ipsum")), encoding="utf-8")
     assert PASSES.main(["--pass", "harden", str(bad)]) == 2
     assert PASSES.main(["--pass", "clarify", str(bad)]) == 2
     good = tmp_path / "good.json"
-    good.write_text(json.dumps(_clean_snapshot()))
+    good.write_text(json.dumps(_clean_snapshot()), encoding="utf-8")
     assert PASSES.main([str(good)]) == 0
     assert PASSES.main(["--pass", "onboard", str(good)]) == 0
 
@@ -397,14 +397,14 @@ def test_review_passes_run_all_three_keys():
 
 
 def test_tinted_pass_exists_in_verify_responsive():
-    text = (ROOT / "tests/e2e/verify_responsive.py").read_text()
+    text = (ROOT / "tests/e2e/verify_responsive.py").read_text(encoding="utf-8")
     assert "TINTED-CONTRAST" in text
     assert "tinted" in text
     assert "D-P344-2" in text
 
 
 def test_gate_doc_names_the_three_passes():
-    text = (ROOT / "docs/planning/UI_FINISH_GATE.md").read_text()
+    text = (ROOT / "docs/planning/UI_FINISH_GATE.md").read_text(encoding="utf-8")
     for phrase in ("Named pass `harden`", "Named pass `clarify`",
                    "Named pass `onboard`", "thirteen items",
                    "TINTED-CONTRAST"):

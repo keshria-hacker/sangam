@@ -209,7 +209,7 @@ def test_guarantee_shell_edit_triggers_gate_and_done_states_outcome(tmp_path, mo
     import backend.code_agent as ca
 
     (tmp_path / "package.json").write_text(json.dumps(
-        {"scripts": {"test": "true"}}))
+        {"scripts": {"test": "true"}}), encoding="utf-8")
     steps = [
         ca.AgentStep(kind="tool_call", content="", tool_name="run_bash",
                      tool_args={"command": "sed -i s/a/b/ app.py"}),

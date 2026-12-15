@@ -39,19 +39,19 @@ def _fixture_repo(tmp_path: Path) -> Path:
     (tmp_path / "tests" / "e2e").mkdir(parents=True)
     (tmp_path / "mainfiles" / "frontend" / "js").mkdir(parents=True)
     (tmp_path / "mainfiles" / "backend" / "a.py").write_text(
-        "def foo():\n    return 1\n\n\ndef bar():\n    return 2\n")
+        "def foo():\n    return 1\n\n\ndef bar():\n    return 2\n", encoding="utf-8")
     (tmp_path / "mainfiles" / "backend" / "b.py").write_text(
-        "from backend.a import foo\n\n\ndef use_foo():\n    return foo()\n")
+        "from backend.a import foo\n\n\ndef use_foo():\n    return foo()\n", encoding="utf-8")
     (tmp_path / "tests" / "test_a.py").write_text(
-        "from backend.a import foo\n\n\ndef test_foo():\n    assert foo() == 1\n")
+        "from backend.a import foo\n\n\ndef test_foo():\n    assert foo() == 1\n", encoding="utf-8")
     (tmp_path / "tests" / "test_b.py").write_text(
-        "from backend.b import use_foo\n\n\ndef test_use_foo():\n    assert use_foo() == 1\n")
+        "from backend.b import use_foo\n\n\ndef test_use_foo():\n    assert use_foo() == 1\n", encoding="utf-8")
     (tmp_path / "tests" / "test_unrelated.py").write_text(
-        "def test_nothing():\n    assert True\n")
+        "def test_nothing():\n    assert True\n", encoding="utf-8")
     (tmp_path / "mainfiles" / "frontend" / "js" / "widget.js").write_text(
-        "export function renderWidget() { return 1; }\n")
+        "export function renderWidget() { return 1; }\n", encoding="utf-8")
     (tmp_path / "tests" / "e2e" / "verify_widget.py").write_text(
-        "# exercises mainfiles/frontend/js/widget.js\n")
+        "# exercises mainfiles/frontend/js/widget.js\n", encoding="utf-8")
     return tmp_path
 
 

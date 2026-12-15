@@ -16,7 +16,7 @@ BACKEND = ROOT / "mainfiles/backend"
 
 
 def _read(rel):
-    return (ROOT / rel).read_text()
+    return (ROOT / rel).read_text(encoding="utf-8")
 GATE_DOC = ROOT / "docs/planning/UI_FINISH_GATE.md"
 SLOP = ROOT / "scripts/design-slop-check.py"
 
@@ -31,7 +31,7 @@ def _load_slop():
 
 def test_btn_base_rule_exists():
     """D-POL-1 (R-01): plain .btn has a CSS rule (19 usages)."""
-    text = CSS.read_text()
+    text = CSS.read_text(encoding="utf-8")
     assert ".btn{" in text
     assert "background:var(--bg-elevated-2)" in text
 
@@ -39,7 +39,7 @@ def test_btn_base_rule_exists():
 def test_base_input_rule_themed():
     """D-POL-1 (R-06/R-07/R-30): the base input/select/textarea rule
     gives unclassed controls the themed background and border."""
-    text = CSS.read_text()
+    text = CSS.read_text(encoding="utf-8")
     # The standalone base rule (not a component rule that happens to share
     # the same declarations): input,select,textarea{ ... themed ... }.
     assert "input,select,textarea{\n  background:var(--input-bg); border:1px solid var(--border-soft);" in text
@@ -48,7 +48,7 @@ def test_base_input_rule_themed():
 def test_new_chat_btn_single_definition():
     """D-POL-18 (R-49): exactly one .new-chat-btn block definition."""
     import re
-    text = CSS.read_text()
+    text = CSS.read_text(encoding="utf-8")
     # One base definition; the mobile hide (.sidebar .new-chat-btn) is a
     # media-query visibility rule, not a second definition.
     assert len(re.findall(r"^\.new-chat-btn\{", text, re.M)) == 1
@@ -58,7 +58,7 @@ def test_slop08_gradient_text_fails(tmp_path):
     """D-POL-0b: background-clip:text is a SLOP-08 FAIL."""
     mod = _load_slop()
     css = tmp_path / "style.css"
-    css.write_text(".x{background:linear-gradient(red, blue); background-clip:text;}\n")
+    css.write_text(".x{background:linear-gradient(red, blue); background-clip:text;}\n", encoding="utf-8")
     findings = []
     mod.check_css(css, findings)
     assert any(f.rule == "SLOP-08" for f in findings)
@@ -68,7 +68,7 @@ def test_slop09_diagram_shadow_fails(tmp_path):
     """D-POL-0b: a shadow literal in a diagram renderer is SLOP-09."""
     mod = _load_slop()
     diag = tmp_path / "diagrams.js"
-    diag.write_text("node.style = { 'box-shadow': '0 2px 4px #000' };\n")
+    diag.write_text("node.style = { 'box-shadow': '0 2px 4px #000' };\n", encoding="utf-8")
     findings = []
     mod.DIAGRAM_FILES = (diag,)
     mod.check_diagram_style(tmp_path, findings)
@@ -89,7 +89,7 @@ def test_diagram_verify_layout_style_pass():
 
 def test_finish_gate_round_cap():
     """D-POL-0c: the gate doc adopts the max-3-rounds cap + items 9-10."""
-    text = GATE_DOC.read_text()
+    text = GATE_DOC.read_text(encoding="utf-8")
     assert "at most **3 rounds**" in text
     assert "Rendered polish check" in text
     assert "Tinted-surface contrast" in text
@@ -144,7 +144,7 @@ def test_r24_one_model_label():
 
 def test_r25_keyhints_wrap_as_units():
     """D-POL-2 (R-25): each empty-state shortcut is one nowrap unit."""
-    assert 'class="keyhint"' in INDEX.read_text()
+    assert 'class="keyhint"' in INDEX.read_text(encoding="utf-8")
 
 
 def test_r31_features_are_switches():
@@ -208,7 +208,7 @@ def test_r41_settings_sidebar_scroll_cue():
     category list fades on the scrolled edge only, driven by scroll
     state — the static 20px fade never signalled anything once the
     list was scrolled a full item."""
-    text = CSS.read_text()
+    text = CSS.read_text(encoding="utf-8")
     assert '.sp-cats[data-overflow-top="1"]{mask-image:linear-gradient(180deg, transparent, black 24px, black 100%);}' in text
     assert '.sp-cats[data-overflow-bottom="1"]{mask-image:linear-gradient(180deg, black, black calc(100% - 24px), transparent);}' in text
     assert "scrollbar-width:thin" in text
@@ -219,7 +219,7 @@ def test_r41_settings_sidebar_scroll_cue():
 
 def test_r44_new_chat_in_open_drawer():
     """D-POL-11 (R-44): New chat hides only while the mobile drawer is closed."""
-    assert ".sidebar:not(.mobile-open) .new-chat-btn{display:none;}" in CSS.read_text()
+    assert ".sidebar:not(.mobile-open) .new-chat-btn{display:none;}" in CSS.read_text(encoding="utf-8")
 
 
 def test_r45_mobile_composer_wraps():
@@ -227,7 +227,7 @@ def test_r45_mobile_composer_wraps():
     footer wraps instead of scrolling — the one-row horizontal scroller
     hid Tune / Runs / the token counter behind an invisible scroll at
     390px. The old nowrap rule must be gone."""
-    css = CSS.read_text()
+    css = CSS.read_text(encoding="utf-8")
     assert ".composer-controls{flex-wrap:wrap; overflow-x:visible;}" in css
     assert ".composer-controls{flex-wrap:nowrap; overflow-x:auto;" not in css
 
@@ -241,7 +241,7 @@ def test_r56_changelog_available_flag():
 
 def test_r40_reset_icon_contextual():
     """D-POL-2 (R-40): the per-row reset shows where a reset is meaningful."""
-    assert ".sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn" in CSS.read_text()
+    assert ".sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn" in CSS.read_text(encoding="utf-8")
 
 
 def test_r46_derived_values_are_chips():
@@ -265,7 +265,7 @@ def test_r32_image_check_again_beside_message():
 
 def test_r10_agent_chips_pinned():
     """D-POL-2 (R-10): agent-card tool chips are pinned to the card bottom."""
-    assert ".hub-tools{display:flex; flex-wrap:wrap; gap:var(--space-2); margin-top:auto;}" in CSS.read_text()
+    assert ".hub-tools{display:flex; flex-wrap:wrap; gap:var(--space-2); margin-top:auto;}" in CSS.read_text(encoding="utf-8")
 
 
 def test_r57_sidebar_getting_started_hint():

@@ -73,7 +73,7 @@ def test_hot_paths_use_shared_client_factory():
         "backend/main.py": 1,
     }
     for rel, count in sites.items():
-        text = (MAINFILES / rel).read_text()
+        text = (MAINFILES / rel).read_text(encoding="utf-8")
         assert text.count("async_client(") >= count, rel
         assert "httpx.AsyncClient(" not in text, rel
 
@@ -154,7 +154,7 @@ def test_no_accept_encoding_no_gzip():
 
 def test_font_weights_share_one_url_per_family():
     fonts = MAINFILES / "frontend/assets/fonts"
-    css = (fonts / "fonts.css").read_text()
+    css = (fonts / "fonts.css").read_text(encoding="utf-8")
     import re
 
     urls = re.findall(r"url\('([^']+)'\)", css)
