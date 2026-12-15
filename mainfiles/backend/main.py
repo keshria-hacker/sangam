@@ -549,6 +549,28 @@ def create_app() -> FastAPI:
                     logger.info("Included routers warmed: %d", _warmed)
             except Exception as exc:  # noqa: BLE001
                 logger.debug(f"Router warm-up skipped: {exc}")
+            # P27-PERF: lazy route modules were deferred out of the
+            # import path so startup/health answer sooner; load them
+            # here in the background and re-warm, so a first click
+            # into a lazy area does not pay import + included-router
+            # re-materialisation (~0.2-0.45 s CPU measured). A click
+            # that lands before this finishes still works: the
+            # middleware loads its module on demand under the same
+            # lock. SANGAM_LAZY_PRELOAD=0 keeps pure on-demand;
+            # TEST_MODE skips it so the suite stays deterministic.
+            try:
+                import os as _os
+
+                if (_os.environ.get("SANGAM_LAZY_PRELOAD") != "0"
+                        and _os.environ.get("TEST_MODE") != "1"):
+                    from .lazy_routes import ensure_all, lazy_enabled
+
+                    if lazy_enabled():
+                        ensure_all()
+                        _warm_included_routers(app)
+                        logger.info("Lazy route modules preloaded")
+            except Exception as exc:  # noqa: BLE001
+                logger.debug(f"Lazy route preload skipped: {exc}")
 
         app.state.router_warm_task = _asyncio.create_task(
             _asyncio.to_thread(_warm_in_background)
@@ -698,6 +720,13 @@ def create_app() -> FastAPI:
     # + overhead. See backend/middleware/body_limit.py.
     from .middleware.body_limit import BodyLimitMiddleware
 
+    # P27-PERF: lazy route modules load on first request to their
+    # prefix (see lazy_routes.py). Added first so it sits innermost:
+    # LAN gate, rate limiting, CSRF and security headers all run
+    # before an unauthenticated request can trigger a module import.
+    from .lazy_routes import LazyRouteMiddleware
+
+    app.add_middleware(LazyRouteMiddleware)
     app.add_middleware(BodyLimitMiddleware)
 
     # Request logging middleware (innermost - runs SECOND on request, after request_id is set)
@@ -995,6 +1024,11 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Not found")
         return _frontend_file_response(full_path, request)
 
+    # P27-PERF: OpenAPI generation force-loads lazy route modules
+    # first, so the cached schema always contains every route.
+    from .lazy_routes import install_openapi_hook
+
+    install_openapi_hook(app)
     return app
 
 

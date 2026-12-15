@@ -19,7 +19,6 @@ import binascii
 import calendar as _calendar
 import colorsys
 import csv
-import difflib
 import hashlib
 import io
 import json
@@ -37,6 +36,7 @@ from sqlalchemy import Date, DateTime, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .line_diff import unified_diff as _fast_unified_diff
 
 MAX_PDF_FILES = 20
 MAX_PDF_BYTES = 50 * 1024 * 1024
@@ -2108,7 +2108,10 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
                     "identical": True, "added_lines": 0,
                     "removed_lines": 0,
                     "note": "The two texts are exactly the same."}
-        diff_lines = list(difflib.unified_diff(
+        # P27-PERF: 10,000 alternating lines took ~7 s CPU in
+        # difflib; line_diff is exact for small texts, patience
+        # beyond that (added/removed counts stay truthful).
+        diff_lines = list(_fast_unified_diff(
             first_lines, second_lines, fromfile="first text",
             tofile="second text", lineterm=""))
         added = sum(1 for line in diff_lines

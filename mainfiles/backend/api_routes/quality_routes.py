@@ -17,12 +17,11 @@ GET /quality/adhd-style — the prompt-level ADHD style block. Honest
   when it is off. The post-hoc adhdFriendly formatting toggle is
   separate and also works.
 """
-import difflib
-
 from fastapi import Depends
 from pydantic import BaseModel
 
 from ..auth import get_current_user
+from backend.line_diff import unified_diff as _fast_unified_diff
 from ..response_quality import (
     adhd_style_text,
     apply_quality,
@@ -140,7 +139,7 @@ async def preview_quality(payload: QualityIn, user=Depends(get_current_user)):
         no_slop=payload.no_slop,
         adhd_friendly=payload.adhd_friendly,
     )
-    diff = list(difflib.unified_diff(
+    diff = list(_fast_unified_diff(
         payload.text.splitlines(keepends=True),
         cleaned.splitlines(keepends=True),
         fromfile="original", tofile="cleaned",

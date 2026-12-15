@@ -1,0 +1,201 @@
+"""lazy_routes.py — deferred registration for cold route modules (P27-PERF).
+
+Cold start is breadth-bound: importing ``backend.main`` registers
+1,346 routes, and route registration + pydantic model construction
+inside those modules is the largest single slice. The only real
+lever recorded since Phase 21 is lazy-route architecture. This
+module lands a bounded, measured slice of it: 30 route modules
+(271 routes) whose paths live under prefixes nothing at first
+paint needs, which re-export no names through ``backend.api``, own
+no public (unauthenticated) routes, and run no top-level side
+effects beyond route registration, are imported on first request
+to their prefix instead of at startup.
+
+Safety properties, each pinned by ``tests/test_p27_perf_stress.py``:
+
+- First-hit equivalence: the middleware imports the module before
+  routing, so the request is served by the real handler (auth
+  dependencies included), on both the ``/api`` and ``/api/v1``
+  mounts. Late registration appends to the shared router; a
+  first-match simulation over every route's concrete path proves
+  no lazy route is shadowed by an eager one and no eager route
+  loses to a lazy one that used to register earlier.
+- OpenAPI identity: generating the schema force-loads every lazy
+  module first, so the document contains every path/operation/
+  schema. Canonical (sorted-key) JSON is byte-identical to the
+  eager document; raw key order differs only in that lazy paths
+  sort after eager ones.
+- Tables: eight lazy route modules pull in domain modules
+  defining tables nothing else imports at startup. Table
+  registration is not route registration, so ``backend.api``
+  eager-imports those eight domain modules (~0.08 s CPU) and
+  ``Base.metadata`` holds all 182 tables at import; any
+  ``create_all`` (init_db, reset_db, test fixtures) is safe
+  before a lazy route loads. Pinned in tests.
+- First-click cost: loading a module after FastAPI's included
+  routers have materialised makes the next request re-materialise
+  them (~0.2-0.45 s CPU measured per first hit), so lifespan
+  preloads every lazy module in the existing background warm
+  thread and re-warms (``SANGAM_LAZY_PRELOAD=0`` for pure
+  on-demand). The saving is therefore startup-to-ready time;
+  total registration CPU is unchanged and is not claimed saved.
+- Failure honesty: if a lazy module fails to import, the error
+  propagates as a server error on that request — never a silent
+  404 pretending the route does not exist.
+- Kill switch: ``SANGAM_LAZY_ROUTES=0`` restores fully eager
+  registration in the original import order (the A/B toggle used
+  for the measurements in the batch record).
+
+The import runs in a threadpool so the first hit to a prefix does
+not block the event loop for other requests; a lock serialises
+concurrent first hits so each module imports exactly once.
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import os
+import threading
+from typing import Any
+
+from starlette.concurrency import run_in_threadpool
+
+logger = logging.getLogger(__name__)
+
+# (module, path prefixes without the /api mount). A prefix matches
+# the segment itself or anything under it. Two-segment prefixes are
+# used where the first segment is shared with eager core routes
+# (/agent, /memory, /writing, /library) so ordinary traffic to
+# those areas never pays for a module it does not use.
+LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("diagrams_routes", ("diagrams",)),
+    ("posters_routes", ("posters",)),
+    ("figures_routes", ("figures",)),
+    ("permissions_routes", ("permissions",)),
+    ("durable_tasks_routes", ("durable-tasks",)),
+    ("automation_integrations_routes", ("automation-integrations",)),
+    ("redteam_routes", ("redteam",)),
+    ("security_review_routes", ("security-review",)),
+    ("hunt_campaign_routes", ("hunt-campaigns", "memory/recall-with-mode")),
+    ("motion_routes", ("motion",)),
+    ("devqa_routes", ("devqa",)),
+    ("eval_routes", ("evals",)),
+    ("eval_suites_routes", ("eval-suites",)),
+    ("eval_depth_routes", ("eval-depth", "eval-suites")),
+    ("quality_loop_routes", ("quality-loop",)),
+    ("output_validation_routes", ("output",)),
+    ("typed_decisions_routes", ("decisions",)),
+    ("ledger_routes", ("ledgers",)),
+    ("mcp_catalogue_routes", ("mcp-catalogue", "mcp-servers")),
+    ("setup_presets_routes", ("presets",)),
+    ("suggestions_routes", ("suggestions",)),
+    ("selfbuild_routes", ("selfbuild",)),
+    ("engineering_routes", ("engineering",)),
+    ("learnings_routes", ("learnings",)),
+    ("agent_runtime_routes", ("agent/runtime",)),
+    ("evidence_routes", ("evidence", "library/tool-catalog",
+                         "library/practice-fixtures")),
+    ("review_routes", ("review", "writing/first-reader")),
+    ("budget_routes", ("budgets",)),
+    ("declarative_ext_routes", ("ext",)),
+    ("context_efficiency_routes", ("context-efficiency",)),
+)
+
+_lock = threading.Lock()
+_loaded: set[str] = set()
+
+
+def lazy_enabled() -> bool:
+    return os.environ.get("SANGAM_LAZY_ROUTES") != "0"
+
+
+def loaded_modules() -> frozenset[str]:
+    return frozenset(_loaded)
+
+
+def ensure_module(name: str) -> None:
+    """Import one lazy route module exactly once (thread-safe)."""
+    if name in _loaded:
+        return
+    with _lock:
+        if name in _loaded:
+            return
+        importlib.import_module(f"backend.api_routes.{name}")
+        _loaded.add(name)
+
+
+def ensure_all() -> None:
+    """Load every lazy module (OpenAPI generation, route audits)."""
+    for name, _prefixes in LAZY_ROUTE_MODULES:
+        ensure_module(name)
+
+
+def _candidate_tails(path: str) -> list[str]:
+    """Path tails after the /api and /api/<version> mounts."""
+    clean = (path or "").strip("/")
+    tails = [clean]
+    parts = clean.split("/") if clean else []
+    if parts and parts[0] == "api":
+        tails.append("/".join(parts[1:]))
+        if len(parts) > 2:
+            tails.append("/".join(parts[2:]))
+    return tails
+
+
+def modules_for_path(path: str) -> list[str]:
+    tails = _candidate_tails(path)
+    out: list[str] = []
+    for name, prefixes in LAZY_ROUTE_MODULES:
+        if name in _loaded:
+            continue
+        for tail in tails:
+            if any(tail == prefix or tail.startswith(prefix + "/")
+                   for prefix in prefixes):
+                out.append(name)
+                break
+    return out
+
+
+def ensure_for_path(path: str) -> list[str]:
+    """Load any lazy modules owning ``path``; returns what loaded."""
+    names = modules_for_path(path)
+    for name in names:
+        ensure_module(name)
+    return names
+
+
+class LazyRouteMiddleware:
+    """Pure-ASGI: load the owning lazy module before routing.
+
+    Added innermost in ``create_app`` so LAN gate, rate limiting,
+    CSRF and security headers all run before an unauthenticated
+    request can trigger a (one-time) module import.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") in ("http", "websocket"):
+            names = modules_for_path(scope.get("path", ""))
+            if names:
+                for name in names:
+                    await run_in_threadpool(ensure_module, name)
+        await self.app(scope, receive, send)
+
+
+def install_openapi_hook(app: Any) -> None:
+    """Force-load lazy modules before OpenAPI generation.
+
+    FastAPI caches the generated schema on the app, so loading
+    must happen before the first generation or lazy paths would
+    be missing from the cached document forever.
+    """
+    original = app.openapi
+
+    def openapi_with_lazy_routes() -> dict:
+        ensure_all()
+        return original()
+
+    app.openapi = openapi_with_lazy_routes
