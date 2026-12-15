@@ -310,3 +310,27 @@ def test_sqlite_engine_unquotes_db_path(tmp_path, monkeypatch):
 
     asyncio.run(_touch())
     assert db_file.exists()
+
+
+def test_log_sink_failure_never_kills_startup(monkeypatch):
+    sys.path.insert(0, str(ROOT / "mainfiles"))
+    from backend import main as backend_main
+
+    calls = []
+
+    def flaky_add(sink, enqueue=True, **kwargs):
+        calls.append(enqueue)
+        if enqueue:
+            raise OSError("No space left on device")
+
+    monkeypatch.setattr(backend_main.logger, "add", flaky_add)
+    backend_main._add_log_sink(object(), level="INFO")
+    assert calls == [True, False]  # fell back to synchronous sink
+
+
+def test_first_chat_warm_is_background_and_gated():
+    source = (ROOT / "mainfiles" / "backend" / "main.py").read_text(
+        encoding="utf-8")
+    assert "_warm_first_chat_paths" in source
+    assert "SANGAM_FIRST_CHAT_WARM" in source
+    assert "first_chat_warm_task" in source

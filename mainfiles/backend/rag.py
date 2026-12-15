@@ -34,6 +34,7 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -117,6 +118,10 @@ else:
 # than the | union syntax which requires class types.
 _client: Any = None
 _collection: Any = None
+# WB-STARTUP: the background first-chat warm-up can race a
+# real first chat; singleton creation must happen once.
+_client_lock = threading.Lock()
+_collection_lock = threading.Lock()
 
 # P17-PERF: chunk-count cache for list_chunk_file_ids (kb-status
 # re-scanned the whole index per call: 30k chunks = 908 ms measured;
@@ -146,6 +151,16 @@ def _reset_chunk_counts_cache_for_testing() -> None:
 
 def _get_client() -> Any:
     global _client
+    if _client is not None:
+        return _client
+    with _client_lock:
+        if _client is not None:
+            return _client
+        return _create_client()
+
+
+def _create_client() -> Any:
+    global _client
     if _client is None:
         # OPT-3: lazy import via _lazy (see the module header note).
         chromadb = _lazy("chromadb")
@@ -163,6 +178,16 @@ def _get_client() -> Any:
 
 
 def _get_collection() -> Any:
+    global _collection
+    if _collection is not None:
+        return _collection
+    with _collection_lock:
+        if _collection is not None:
+            return _collection
+        return _create_collection()
+
+
+def _create_collection() -> Any:
     global _collection
     if _collection is None:
         # OPT-3: lazy import via _lazy (see the module header note).

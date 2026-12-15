@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import logging
 import re
+import threading
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -54,6 +55,8 @@ _pending_touches: dict[str, dict[str, Any]] = {}
 _flush_task: asyncio.Task | None = None
 
 _collection: Any = None
+# WB-STARTUP: background warm-up vs first chat race guard.
+_collection_lock = threading.Lock()
 
 # P4-G3 (D-P4-G3-2): monotonic mutation counter for the recall
 # keyword-pool record cache (retrieval.py). Every write path in this
@@ -76,6 +79,16 @@ def _bump_mutation_version() -> None:
 
 
 def _get_collection() -> Any:
+    global _collection
+    if _collection is not None:
+        return _collection
+    with _collection_lock:
+        if _collection is not None:
+            return _collection
+        return _create_collection()
+
+
+def _create_collection() -> Any:
     global _collection
     if _collection is None:
         # OPT-3 (D-OPT3-1): lazy import — chromadb costs ~0.4–0.5 s of

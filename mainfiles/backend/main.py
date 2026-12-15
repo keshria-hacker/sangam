@@ -39,23 +39,41 @@ from .skills.api_skills import router as skills_router
 # measured ~10-16 ms CPU/request on the Phase 9 VM, the single
 # largest per-request cost in the stack. Log content, levels,
 # rotation and redaction are unchanged; only who formats changes.
+#
+# WB-STARTUP: sink creation must never crash startup. enqueue=True
+# builds a multiprocessing queue (semaphore in /dev/shm on Linux);
+# when that is unavailable the whole backend died at import before
+# serving anything (reproduced with a full /dev/shm). Fall back to a
+# synchronous sink — slower logging beats Sangam not opening.
+def _add_log_sink(sink, **kwargs) -> None:
+    try:
+        logger.add(sink, enqueue=True, **kwargs)
+    except Exception:  # noqa: BLE001 — logging must not kill startup
+        try:
+            logger.add(sink, enqueue=False, **kwargs)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 logger.remove()
-logger.add(
+_add_log_sink(
     sys.stdout,
     format="<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>",
     level="INFO",
     colorize=True,
-    enqueue=True,
 )
 # Also log to file with rotation for persistence
-logger.add(
+try:
+    (BASE_DIR / "logs").mkdir(parents=True, exist_ok=True)
+except Exception:  # noqa: BLE001 — read-only install still serves
+    pass
+_add_log_sink(
     BASE_DIR / "logs" / "app.log",
     rotation="10 MB",
     retention="7 days",
     compression="gz",
     format="{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {name}:{function}:{line} - {message}",
     level="DEBUG",
-    enqueue=True,
 )
 
 # SG-0543/SG-0582 (decision D-S2): redact secrets + machine-pattern PII at
@@ -126,6 +144,44 @@ def startup_banner(env: dict | None = None) -> str:
     return (f"Sangam is running — open {open_url} in your browser. "
             "Keep this window open while you use Sangam; "
             "press Ctrl+C here to stop it.")
+
+
+def _warm_first_chat_paths(delay_seconds: float = 5.0) -> None:
+    """Warm the first chat turn's lazy imports in the background.
+
+    WB-STARTUP profile: the first message after opening Sangam paid
+    memory recall opening Chroma (~6.7 s cumulative here), the RAG
+    client and tiktoken encoding load (~1.3 s) before the first
+    token, even for a brand-new account with no memories. Those
+    imports are deliberately lazy at startup; warming them a few
+    seconds after the banner — while the user is on the welcome /
+    sign-in screen — keeps startup fast and makes the first chat
+    behave like every later one (0.26-0.61 s measured warm).
+    Best-effort per part; never raises.
+    """
+    import time as _time
+
+    if delay_seconds > 0:
+        _time.sleep(delay_seconds)
+    try:
+        from .memory.store import _get_collection
+
+        _get_collection()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"Memory warm-up skipped: {exc}")
+    try:
+        from .rag import _get_collection as _rag_collection
+
+        _rag_collection()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"RAG warm-up skipped: {exc}")
+    try:
+        from .context_manager import _get_encoding_for_model
+
+        _get_encoding_for_model("default")
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"Tokenizer warm-up skipped: {exc}")
+    logger.debug("First-chat paths warmed")
 
 
 def _startup_warning(what: str, exc: BaseException) -> None:
@@ -650,6 +706,19 @@ def create_app() -> FastAPI:
                 logger.debug("Code-graph background build started")
         except Exception as exc:  # noqa: BLE001
             _startup_warning("code-graph warm-up", exc)
+        # WB-STARTUP: warm first-chat lazy imports (Chroma memory/RAG,
+        # tiktoken) in the background after a short delay so first
+        # paint and sign-in win the CPU first. Off in tests and with
+        # SANGAM_FIRST_CHAT_WARM=0.
+        try:
+            import os as _os
+
+            if (_os.environ.get("TEST_MODE") != "1"
+                    and _os.environ.get("SANGAM_FIRST_CHAT_WARM") != "0"):
+                app.state.first_chat_warm_task = _asyncio.create_task(
+                    _asyncio.to_thread(_warm_first_chat_paths))
+        except Exception as exc:  # noqa: BLE001
+            _startup_warning("first-chat warm-up", exc)
         # print(), not logger: the banner is user-facing console
         # output, and the log redactor (rightly) redacts IPv4
         # addresses in log records — through the logger the address
