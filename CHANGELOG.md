@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Phase 29 COMPLETE — milestone verification (2026-12-15)
+
+- Ten batches merged (docs accuracy, office custom bounds,
+  extract/RAG compound-kana/charsets, atomic automation caps,
+  UI round 22, everyday print/fabric/knitting/garden/tempo/tank/
+  mirror, lazy routes 72 modules / 789 routes, reference
+  design-guide import/lint/export credit A130, calm startup
+  quality, link-device QR in every state). Milestone: 7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected
+  reconciled in 24 sections + integration + late-batch delta;
+  tabs 406 PASS, smoke 155 PASS; counts 729/4/0, local only.
+  Full record: docs/planning/RESUME.md Phase 29 section.
+
 ### Phase 29 P29-QUALITY — calm startup output (2026-12-15)
 
 - Starting Sangam no longer looks broken: the dozens of

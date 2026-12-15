@@ -338,7 +338,7 @@ extended to 53 modules / 584 routes cutting import CPU median
 files (519 top-level), 65 agent tools, 46 step types, first-load
 444,695 B gzipped; verified 7,481 passed / 0 failed / 112 skipped of
 7,593 collected reconciled in sections; smoke 155 PASS, tabs 406
-PASS). The gated final white-box/black-box verification still awaits
+PASS) and Phase 29 is complete (colour-scale/data-bar custom bounds authorable, compound/kana search + lying charsets, atomic automation model caps, UI round 22 honesty, print/fabric/knitting/garden/tempo/tank/mirror tools, lazy routes 72 modules / 789 routes, design-guide import/lint/token export from the @python4dev references (credit A130), calm startup banner with exactly-once tool registration, link-device QR card in every state; shape 1,329 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 534 test files (528 top-level), 65 agent tools, 46 step types, first-load 444,790 B gzipped; verified 7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected reconciled in sections; smoke 155 PASS, tabs 406 PASS). The gated final white-box/black-box verification still awaits
 the owner's approval. Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to

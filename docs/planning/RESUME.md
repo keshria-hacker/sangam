@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-15, Asia/Calcutta (Phase 28 COMPLETE: 7,481 passed / 0 failed / 112 skipped of 7,593 collected — full milestone reconciliation in 24 sequential sections round-robin (519 top-level files) + integration 42/42 at merge head `757924bd`, seam fix `9a3d7c21` (tabs harness pin re-based to plain-words theme-token error, browser release then tabs 406 PASS + smoke 155 PASS, desktop+mobile, fresh-DB, 0 page errors); no single green full run claimed; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 525 test files (519 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,695 B gz (<455,000). Counts 729/4/0 traced to the 733 requirements, reference/credit inventory clean (95 entries), i18n held, flagged decisions untouched, local only, no push (snapshot pushes created no standing permission; Abhishek's laptop at Phase 23 + binaries `f2a282a`). Autonomous non-stop building per Abhishek 2026-12-13 — do not stop to ask choices; gates stand. "No compromise with software" (2026-12-15), filled with features per requirements + given project links. All given projects/links are the builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 28 COMPLETE section at the end of this file.)
+Updated 2026-12-15, Asia/Calcutta (Phase 29 COMPLETE: 7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected — full milestone reconciliation in 24 sequential sections round-robin (525 top-level files at merge head `9c9ea391`) + integration 42/42, raw 7,522 passed / 5 failed / 26 errors / 112 skipped; 4 genuine seam pins fixed (duplication audit `7fc43bcd`, fin4 re-base `866dad35`), 27 split-run artifacts proven standalone, late reference/quality/link-device batches delta-verified; browser release tabs 406 PASS + smoke 155 PASS (561 total), desktop+mobile, fresh-DB; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 534 test files (528 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,790 B gz (<455,000). Counts 729/4/0 traced to the 733 requirements, reference/credit inventory clean (95 entries, credit A130), i18n held, flagged decisions untouched, local only, no push (Phase 27 snapshot push being resumed separately; Abhishek's laptop at Phase 23 + binaries `f2a282a`). Autonomous non-stop building per Abhishek 2026-12-13 — do not stop to ask choices; gates stand. "No compromise with software" (2026-12-15), filled with features per requirements + given project links. All given projects/links are the builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 29 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 28 COMPLETE section at the end (shape 1,327 routes / 111 modules / 182 tables / Alembic 66 / 155 JS / 525 test files (519 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 444,695 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 29 COMPLETE section at the end (shape 1,329 routes / 111 modules / 182 tables / Alembic 66 / 155 JS / 534 test files (528 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 444,790 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -8532,3 +8532,57 @@ SG-0184, SG-0189, SG-0676). Next phase dispatches automatically
 under non-stop mode; gates stand (no push without fresh explicit
 instruction, no packaging, white-box/black-box not started, flagged
 untouched, language held).
+
+
+## Phase 29 COMPLETE (2026-12-15)
+
+Non-stop phase on base `c4fb1830` (Phase 28 close); ten batches
+merged (P29-DOCS `aa271dc1`, P29-OFFICE `1ef1d726`,
+P29-EXTRACT-RAG `4e6dd16a`, P29-AUTO-AGENT `8622d25d`, P29-UI22
+`6b63298b`, P29-CREATIVE-EVERYDAY `3be17217`, P29-PERF-STRESS
+`3a8b3757`, merge head `9c9ea391`; P29-REF `dde049d1` from
+Abhishek's @python4dev reference post; P29-QUALITY `f426733f` and
+P29-LINK-DEVICE `d0147eca` from his real laptop defects; seam
+fixes `7fc43bcd` duplication audit + `866dad35` fin4 re-base).
+Colour-scale/data-bar custom bounds authorable (x14 axis/negative/
+fading round-trip, LibreOffice verified); compound/kana search,
+lying charsets both ways, nested structured shells, embedded app
+state; automation model caps atomic DB claims; UI round 22
+fake-empty/fake-success/duplicate-spend honesty; print/fabric/
+knitting/garden/tempo/tank/mirror no-AI tools; lazy routes
+72 modules / 789 routes (469 eager, import CPU median
+4.301→3.640 s interleaved, OpenAPI byte-identical). Reference
+verdicts: Orca already adapted (A47) record-only, Strata/Magnitude
+toolkit record-only (engines not vendored), awesome-design-md
+mechanism adapted as own design-guide import/lint/token export
+(credit A130, no brand content), OpenUI record-only/deferred.
+Quality: exactly-once tool registration, broken `%d` startup logs
+fixed, `schema` field aliases, calm banner with exact address.
+Link device: QR card in every state, in-page LAN enable with
+server confirmation, virtual-only named; pairing still NOT claimed
+working until his real-phone retest.
+
+**Milestone verification:** 24 sections round-robin (525 top-level
+files at `9c9ea391`) + integration 42/42 — raw 7,522 passed /
+5 failed / 26 errors / 112 skipped; 4 genuine seam pins fixed and
+delta-verified, 27 artifacts proven standalone (workflow timing,
+workspace-cluster setup errors), late batches' 29 new tests
+delta-verified on merged tree — **7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected**;
+no single green full run claimed. Browser release **tabs 406 PASS
++ smoke 155 PASS (561 total)**, desktop+mobile, fresh-DB. Slop
+0 FAIL/1 deliberate WARN, arch exit 0, modules 155/155,
+icons/skills (46)/reference (95) clean, ruff tests/ clean. Shape:
+**1,329 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 534 test files (528 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,790 B gz (<455,000)**.
+
+**Honest leftovers:** live legs unexercised here (real providers,
+mailbox, local engines, OAuth, video/music, physical screen
+reader); Windows startup/link-device fixes await Abhishek's real
+laptop/phone retest (pairing not claimed working; laptop at
+Phase 23 + binaries, Phase 27 push resumed separately);
+extraction has no JS rendering; global budget estimate-then-record
+across runs; cold start breadth-bound on 469 eager routes;
+Instagram remaining teams UNVERIFIED (no names invented);
+4 Partials stay Partial (SG-0095, SG-0184, SG-0189, SG-0676).
+Next phase dispatches automatically under non-stop mode; gates
+stand (no push without fresh explicit instruction, no packaging,
+white-box/black-box not started, flagged untouched, language held).
