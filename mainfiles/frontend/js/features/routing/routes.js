@@ -14,6 +14,17 @@ import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 console.log('[Module] routes.js loaded');
+// P27-UI20: mark + focus the blamed field (toast/status words stay);
+// typing or picking clears it. Copied per lazy module, as rounds 17-19.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 
 let pendingRoutingAccount;
 document.addEventListener('sangam:settings-changed', ({ detail }) => {
@@ -383,8 +394,8 @@ function showRouteForm(bodyEl, selection) {
     event.preventDefault();
     const keywords = kwInput.value.split(',').map((value) => value.trim()).filter(Boolean).join(', ');
     const model_id = modelInput.value.trim();
-    if (!keywords) { showToast({ type: 'info', message: 'Enter at least one keyword.' }); kwInput.focus(); return; }
-    if (!model_id) { showToast({ type: 'info', message: 'Choose a model.' }); return; }
+    if (!keywords) { showToast({ type: 'info', message: 'Enter at least one keyword.' }); markInvalid(kwInput); return; }
+    if (!model_id) { showToast({ type: 'info', message: 'Choose a model.' }); markInvalid(modelInput); return; }
     const rules = getRoutes();
     if (selection) {
       const target = JSON.stringify(original);
@@ -424,6 +435,8 @@ function renderComboList(bodyEl) {
     combos.splice(Number(b.dataset.del), 1);
     setSetting('modelCombos', JSON.stringify(combos));
     renderComboList(bodyEl);
+    // Deleting dropped keyboard focus to the page top.
+    (list.querySelector('[data-del]') || bodyEl.querySelector('#comboAdd'))?.focus();
   }));
 }
 
@@ -468,8 +481,12 @@ function showComboForm(bodyEl) {
     event.preventDefault();
     const name = nameInput.value.trim();
     const steps = [...form.querySelectorAll('[data-combo-step]')].map((el) => el.value.trim()).filter(Boolean);
-    if (!name) { showToast({ type: 'info', message: 'Enter a combo name.' }); nameInput.focus(); return; }
-    if (!steps.length) { showToast({ type: 'info', message: 'Choose at least one model step.' }); return; }
+    if (!name) { showToast({ type: 'info', message: 'Enter a combo name.' }); markInvalid(nameInput); return; }
+    if (!steps.length) {
+      showToast({ type: 'info', message: 'Choose at least one model step.' });
+      markInvalid(form.querySelector('[data-combo-step]'));
+      return;
+    }
     const combos = getCombos();
     combos.push({ name, steps, strategy: form.querySelector('[data-combo-strategy]').value });
     setSetting('modelCombos', JSON.stringify(combos));
@@ -505,6 +522,7 @@ function renderAliasList(bodyEl) {
     delete aliases[b.dataset.aliasDel];
     setSetting('modelAliases', JSON.stringify(aliases));
     renderAliasList(bodyEl);
+    (list.querySelector('[data-alias-del]') || bodyEl.querySelector('#aliasAdd'))?.focus();
   }));
 }
 
@@ -533,10 +551,11 @@ function showAliasForm(bodyEl) {
     const target = form.querySelector('[data-alias-target]').value.trim();
     if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(name) || name.startsWith('auto')) {
       showToast({ type: 'info', message: 'Alias names are lowercase letters, digits, dots, dashes or underscores, and cannot start with "auto".' });
-      nameInput.focus();
+      markInvalid(nameInput);
       return;
     }
-    if (!target) { showToast({ type: 'info', message: 'Choose a target model.' }); return; }
+    const targetInput = form.querySelector('[data-alias-target]');
+    if (!target) { showToast({ type: 'info', message: 'Choose a target model.' }); markInvalid(targetInput); return; }
     const aliases = getAliases();
     aliases[name] = target;
     setSetting('modelAliases', JSON.stringify(aliases));
@@ -713,12 +732,25 @@ function loadEvalTasks(bodyEl) {
       const taskId = row?.dataset.evalTask;
       if (!taskId) return;
       if (approveBtn) {
-        await apiFetch(`/evals/tasks/${taskId}/approve`, { method: 'POST' });
-        await refreshEvalTasks(bodyEl);
+        if (approveBtn.disabled) return;
+        approveBtn.disabled = true;
+        try {
+          await apiFetch(`/evals/tasks/${taskId}/approve`, { method: 'POST' });
+          await refreshEvalTasks(bodyEl);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not approve that task',
+            message: err?.message || String(err) });
+          approveBtn.disabled = false;
+        }
         return;
       }
-      const model = row.querySelector('[data-eval-model]')?.value;
-      if (!model) { showToast({ type: 'info', message: 'Connect a model first.' }); return; }
+      const modelSelect = row.querySelector('[data-eval-model]');
+      const model = modelSelect?.value;
+      if (!model) {
+        showToast({ type: 'info', message: 'Connect a model first.' });
+        markInvalid(modelSelect);
+        return;
+      }
       runBtn.disabled = true;
       try {
         await apiFetch(`/evals/tasks/${taskId}/run`, {
@@ -758,10 +790,24 @@ function showEvalTaskForm(bodyEl) {
   form.querySelector('[data-eval-cancel]').addEventListener('click', close);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const name = form.querySelector('[data-eval-name]').value.trim();
-    const prompt = form.querySelector('[data-eval-prompt]').value.trim();
+    const nameInput = form.querySelector('[data-eval-name]');
+    const promptInput = form.querySelector('[data-eval-prompt]');
+    const name = nameInput.value.trim();
+    const prompt = promptInput.value.trim();
     const expected = form.querySelector('[data-eval-expected]').value.trim();
-    if (!name || !prompt) return;
+    if (!name) {
+      showToast({ type: 'info', message: 'Give the task a name first.' });
+      markInvalid(nameInput);
+      return;
+    }
+    if (!prompt) {
+      showToast({ type: 'info', message: 'Write the prompt to run first.' });
+      markInvalid(promptInput);
+      return;
+    }
+    const submitBtn = form.querySelector('[type="submit"]');
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true;
     try {
       await apiFetch('/evals/tasks', {
         method: 'POST',
@@ -773,6 +819,8 @@ function showEvalTaskForm(bodyEl) {
       refreshEvalTasks(bodyEl);
     } catch (err) {
       showToast({ type: 'info', message: `Could not save the task. ${err?.message || ''}` });
+    } finally {
+      submitBtn.disabled = false;
     }
   });
 }
