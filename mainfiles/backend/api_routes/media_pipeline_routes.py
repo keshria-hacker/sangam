@@ -15,6 +15,8 @@ Routes:
                              overlap on computed geometry)
   POST /diagrams/export      standalone HTML+SVG export
   POST /design-systems       design-system contract CRUD (file-backed)
+  POST /design-systems/import-markdown  design-guide import + lint
+  GET  /design-systems/{id}/export      tokens as CSS / JSON / guide
   POST /design-systems/{id}/critique
   POST /design-systems/{id}/transform   bolder/quieter/distill
   POST /media/graph/validate  node-graph validation
@@ -51,6 +53,10 @@ from ..media_pipeline.audio import (
     render_srt,
     render_vtt,
     validate_segments,
+)
+from ..media_pipeline.design_markdown import (
+    export_contract,
+    parse_design_markdown,
 )
 from ..media_pipeline.design import (
     critique_prototype,
@@ -291,6 +297,61 @@ async def list_design_systems(user=Depends(get_current_user)):
         if isinstance(data, dict) and isinstance(data.get("name"), str):
             out.append(data)
     return {"systems": out}
+
+
+class ImportGuideIn(BaseModel):
+    markdown: str = Field(min_length=1, max_length=262_144)
+    name: str | None = Field(default=None, max_length=128)
+    save: bool = False
+
+
+@router.post("/design-systems/import-markdown")
+async def import_design_guide(payload: ImportGuideIn,
+                              user=Depends(get_current_user)):
+    """Preview (default) or save a design guide as a contract.
+
+    Preview stores nothing. Saving refuses a guide with error-severity
+    findings (unsafe content, no tokens) in plain words; warnings
+    (missing sections, low contrast) save with the findings returned.
+    """
+    result = parse_design_markdown(payload.markdown, payload.name)
+    if not payload.save:
+        return {**result, "saved": False}
+    errors = [f for f in result["findings"] if f["severity"] == "error"]
+    if errors:
+        raise HTTPException(
+            status_code=422,
+            detail="This design guide was not saved: "
+                   + "; ".join(f["message"] for f in errors[:3]))
+    contract = result["contract"]
+    errs = validate_contract(contract)
+    if errs:
+        raise HTTPException(status_code=422, detail=errs[0]["message"])
+    sid = f"{user.id}-{uuid.uuid4().hex[:12]}"
+    contract["id"] = sid
+    atomic_write_text(_design_dir() / f"{sid}.json", json.dumps(contract))
+    return {**result, "saved": True}
+
+
+_EXPORT_MEDIA = {"css": ("text/css", "tokens.css"),
+                 "json": ("application/json", "tokens.json"),
+                 "markdown": ("text/markdown", "DESIGN.md")}
+
+
+@router.get("/design-systems/{sid}/export")
+async def export_design_system(sid: str, format: str = "css",
+                               user=Depends(get_current_user)):
+    if format not in _EXPORT_MEDIA:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose an export format: css, json or markdown.")
+    contract = _load_design_system(sid, user)
+    media_type, filename = _EXPORT_MEDIA[format]
+    return Response(
+        content=export_contract(contract, format),
+        media_type=media_type,
+        headers={"Content-Disposition":
+                 f'attachment; filename="{filename}"'})
 
 
 class CritiqueIn(BaseModel):
