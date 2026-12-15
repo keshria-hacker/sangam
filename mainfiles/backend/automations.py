@@ -766,13 +766,12 @@ def _diff_text(before: dict, after: dict) -> str:
     return _scrub_history_text(diff[:2000])
 
 
-def _record_run(db: Any, *, run_id: str, auto_id: str, user_id: Any,
-                status: str, changed: bool = False,
-                model_invoked: bool = False, before: dict | None = None,
-                after: dict | None = None, diff: str = "",
-                detail: str = "") -> None:
-    from .models import AutomationRun
-
+def _run_record_values(*, run_id: str, auto_id: str, user_id: Any,  # noqa: PLR0913
+                       status: str, changed: bool = False,
+                       model_invoked: bool = False,
+                       before: dict | None = None,
+                       after: dict | None = None, diff: str = "",
+                       detail: str = "") -> dict:
     def _scrub_state(state: dict | None) -> dict:
         # P23-AUTO-AGENT: a before-state loaded from storage may
         # carry a pre-scrubbing excerpt; do not persist it again.
@@ -782,13 +781,354 @@ def _record_run(db: Any, *, run_id: str, auto_id: str, user_id: Any,
                     "excerpt": _scrub_history_text(state["excerpt"])}
         return state or {}
 
-    db.add(AutomationRun(
-        id=run_id, automation_id=auto_id, user_id=user_id or "",
-        status=status, changed=changed, model_invoked=model_invoked,
-        state_before_json=json.dumps(_scrub_state(before)),
-        state_after_json=json.dumps(_scrub_state(after)),
-        diff_text=_scrub_history_text(diff[:2000]),
-        detail=_scrub_history_text(detail[:1000])))
+    return {
+        "id": run_id, "automation_id": auto_id,
+        "user_id": user_id or "", "status": status,
+        "changed": changed, "model_invoked": model_invoked,
+        "state_before_json": json.dumps(_scrub_state(before)),
+        "state_after_json": json.dumps(_scrub_state(after)),
+        "diff_text": _scrub_history_text(diff[:2000]),
+        "detail": _scrub_history_text(detail[:1000]),
+    }
+
+
+def _record_run(db: Any, *, run_id: str, auto_id: str, user_id: Any,  # noqa: PLR0913
+                status: str, changed: bool = False,
+                model_invoked: bool = False, before: dict | None = None,
+                after: dict | None = None, diff: str = "",
+                detail: str = "") -> None:
+    from .models import AutomationRun  # noqa: PLC0415
+
+    db.add(AutomationRun(**_run_record_values(
+        run_id=run_id, auto_id=auto_id, user_id=user_id, status=status,
+        changed=changed, model_invoked=model_invoked, before=before,
+        after=after, diff=diff, detail=detail)))
+
+
+async def _finalise_run_record(db: Any, *, reservation: bool,
+                               **kwargs: Any) -> None:
+    """Record a finished run, updating its claimed row when present.
+
+    P29-AUTO-AGENT: a claimed run already has a committed ``running``
+    history row (that row is what makes the daily model cap see
+    in-flight spend); finalising updates it in place instead of
+    inserting a second row for the same run.
+    """
+    if reservation:
+        from sqlalchemy import update  # noqa: PLC0415
+
+        from .models import AutomationRun  # noqa: PLC0415
+
+        values = _run_record_values(**kwargs)
+        values.pop("id")
+        result = await db.execute(
+            update(AutomationRun)
+            .where(AutomationRun.id == kwargs["run_id"])
+            .values(**values))
+        if result.rowcount:
+            return
+    _record_run(db, **kwargs)
+
+
+def _sync_counter(auto: Any, field: str, value: Any) -> None:
+    """Mirror a DB-claimed counter onto the ORM object, undirtied.
+
+    A plain assignment would mark the column dirty, and the final
+    commit would then write this run's claimed value back over a
+    concurrent run's later claim — the lost update the claim exists
+    to prevent.
+    """
+    if auto is None or value is None:
+        return
+    try:
+        from sqlalchemy.orm import attributes  # noqa: PLC0415
+
+        attributes.set_committed_value(auto, field, int(value))
+    except Exception:  # noqa: BLE001 — fake/namespace automation
+        try:  # noqa: SIM105
+            setattr(auto, field, int(value))
+        except Exception:  # noqa: BLE001
+            pass
+
+
+async def _refresh_after_claim(db: Any, auto: Any) -> None:
+    """Reload the automation row after a claim commit/rollback.
+
+    A rollback expires ORM attributes (reading them afterwards
+    raises MissingGreenlet on an AsyncSession); a refresh also
+    picks up the counters the claim just moved. Best-effort: a
+    fake/unsaved automation simply keeps its scalars.
+    """
+    if auto is None:
+        return
+    try:  # noqa: SIM105
+        await db.refresh(auto)
+    except Exception:  # noqa: BLE001 — scalars still drive the run
+        pass
+
+
+def _is_busy_error(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return "lock" in text or "busy" in text
+
+
+async def _claim_total_run(db: Any, auto: Any, *, auto_id: Any,  # noqa: PLR0911, PLR0913
+                           user_id: Any, run_id: str,
+                           cap: int | None) -> str:
+    """Atomically claim one ``max_runs`` slot before the run starts.
+
+    P29-AUTO-AGENT (the P28 leftover): the lifetime caps were
+    count-then-increment in Python, so two runs that both got past
+    the lease (takeover after a stalled heartbeat, lease fallback,
+    another process) could both pass the cap and both spend, with
+    the loser's counter write overwriting the winner's. The claim
+    is one conditional UPDATE — increment iff under the cap —
+    committed with a ``running`` history row before any check or
+    model call, so the database decides under its write lock
+    (SQLite serialises writers; a busy-snapshot loser rolls back
+    and re-claims against the fresh count, as in P28's workflow
+    claim). Returns ``claimed`` / ``capped`` / ``fallback`` (no
+    durable row: the in-process lease + Python counters are the
+    honest fallback, exactly as before). A claim that cannot be
+    decided while a cap is set fails closed instead of spending
+    past a cap it could not check.
+    """
+    if not auto_id:
+        return "fallback"
+    from sqlalchemy import func, select, update  # noqa: PLC0415
+    from sqlalchemy.exc import OperationalError  # noqa: PLC0415
+
+    from .models import Automation, AutomationRun  # noqa: PLC0415
+
+    for attempt in range(5):
+        try:
+            stmt = update(Automation).where(Automation.id == auto_id)
+            if cap is not None:
+                stmt = stmt.where(
+                    func.coalesce(Automation.total_runs, 0) < cap)
+            result = await db.execute(stmt.values(
+                total_runs=func.coalesce(Automation.total_runs, 0) + 1))
+            if result.rowcount:
+                db.add(AutomationRun(**_run_record_values(
+                    run_id=run_id, auto_id=auto_id, user_id=user_id,
+                    status="running", detail="Run started.")))
+                total = (await db.execute(
+                    select(Automation.total_runs)
+                    .where(Automation.id == auto_id))).scalar()
+                await db.commit()
+                _sync_counter(auto, "total_runs", total)
+                await _refresh_after_claim(db, auto)
+                return "claimed"
+            # Nothing claimed: cap reached, or no such row. Commit
+            # (not rollback) to end the transaction without expiring
+            # the caller's row, then tell the two apart.
+            await db.commit()
+            row = (await db.execute(
+                select(Automation.total_runs)
+                .where(Automation.id == auto_id))).first()
+            await db.commit()
+            if row is None:
+                return "fallback"
+            _sync_counter(auto, "total_runs", row[0])
+            await _refresh_after_claim(db, auto)
+            return "capped"  # noqa: TRY300
+        except OperationalError as exc:
+            await db.rollback()
+            if _is_busy_error(exc) and attempt < 4:
+                await asyncio.sleep(0.05 * (attempt + 1))
+                continue
+            if cap is not None:
+                raise RuntimeError(
+                    "Sangam could not claim this automation's run "
+                    "slot against its run cap, so it did not run. "
+                    "Try again in a moment.") from exc
+            logging.getLogger(__name__).warning(
+                "automation run claim failed for %s: %s", auto_id, exc)
+            return "fallback"
+        except Exception as exc:  # noqa: BLE001 — decided below
+            try:  # noqa: SIM105
+                await db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            if cap is not None:
+                raise RuntimeError(
+                    "Sangam could not claim this automation's run "
+                    "slot against its run cap, so it did not run. "
+                    "Try again in a moment.") from exc
+            logging.getLogger(__name__).warning(
+                "automation run claim failed for %s: %s", auto_id, exc)
+            return "fallback"
+    return "fallback"  # pragma: no cover — loop returns/raises
+
+
+async def _claim_model_run(db: Any, auto: Any, *, auto_id: Any,  # noqa: PLR0911, PLR0912, PLR0913, PLR0915
+                           user_id: Any, run_id: str,
+                           lifetime_cap: int | None,
+                           daily_cap: int | None,
+                           daily_lo: datetime | None) -> tuple[str, int]:
+    """Atomically claim one model-spend slot before the model call.
+
+    Same conditional-UPDATE claim as ``_claim_total_run``, for
+    ``max_model_runs`` (the counter) and ``max_model_runs_per_day``
+    (today's model-invoked history, which now includes in-flight
+    runs because the claim flips this run's history row to
+    ``model_invoked`` in the same transaction). Both conditions
+    must hold or neither is consumed. On non-SQLite dialects the
+    automation row is locked ``FOR UPDATE`` first, serialising
+    claimants so the daily count cannot be read stale. Returns
+    ``(outcome, used_today)`` with outcome ``claimed`` /
+    ``lifetime`` / ``daily`` / ``fallback``.
+    """
+    if not auto_id:
+        return "fallback", 0
+    from sqlalchemy import func, select, update  # noqa: PLC0415
+    from sqlalchemy.exc import OperationalError  # noqa: PLC0415
+
+    from .models import Automation, AutomationRun  # noqa: PLC0415
+
+    def _today_count():
+        return select(func.count()).where(
+            AutomationRun.automation_id == auto_id,
+            AutomationRun.model_invoked.is_(True),
+            AutomationRun.created_at >= daily_lo)
+
+    for attempt in range(5):
+        try:
+            bind = getattr(db, "bind", None)
+            dialect = bind.dialect.name if bind is not None else ""
+            if dialect and dialect != "sqlite":
+                await db.execute(
+                    select(Automation.id)
+                    .where(Automation.id == auto_id)
+                    .with_for_update())
+            stmt = update(Automation).where(Automation.id == auto_id)
+            if lifetime_cap is not None:
+                stmt = stmt.where(
+                    func.coalesce(Automation.model_runs, 0)
+                    < lifetime_cap)
+            result = await db.execute(stmt.values(
+                model_runs=func.coalesce(Automation.model_runs, 0) + 1))
+            if not result.rowcount:
+                await db.commit()
+                exists = (await db.execute(
+                    select(Automation.id)
+                    .where(Automation.id == auto_id))).scalar_one_or_none()
+                await db.commit()
+                if exists is None:
+                    return "fallback", 0
+                await _refresh_after_claim(db, auto)
+                return "lifetime", 0
+            # The history timestamp moves to the model-claim moment:
+            # a run claimed before midnight that spends after it
+            # counts against the day it spent in, not the day it
+            # started (and an inserted row needs a real timestamp —
+            # insert-from-select bypasses ORM defaults).
+            _spend_at = datetime.now(UTC).replace(tzinfo=None)
+            if daily_cap is not None and daily_lo is not None:
+                count = _today_count().scalar_subquery()
+                flipped = await db.execute(
+                    update(AutomationRun)
+                    .where(AutomationRun.id == run_id, count < daily_cap)
+                    .values(model_invoked=True, created_at=_spend_at))
+                if not flipped.rowcount:
+                    # Daily cap reached, or no claimed history row
+                    # (fallback total claim): insert the row iff
+                    # under the cap, else roll the counter back.
+                    from sqlalchemy import insert, literal  # noqa: PLC0415
+
+                    values = _run_record_values(
+                        run_id=run_id, auto_id=auto_id, user_id=user_id,
+                        status="running", model_invoked=True,
+                        detail="Run started.")
+                    values["created_at"] = _spend_at
+                    columns = list(values)
+                    inserted = await db.execute(
+                        insert(AutomationRun).from_select(
+                            columns,
+                            select(*[literal(values[col])
+                                     for col in columns])
+                            .where(count < daily_cap)))
+                    if not inserted.rowcount:
+                        await db.rollback()
+                        used = (await db.execute(
+                            _today_count())).scalar() or 0
+                        await db.commit()
+                        await _refresh_after_claim(db, auto)
+                        return "daily", int(used)
+            else:
+                await db.execute(
+                    update(AutomationRun)
+                    .where(AutomationRun.id == run_id)
+                    .values(model_invoked=True, created_at=_spend_at))
+            model_runs = (await db.execute(
+                select(Automation.model_runs)
+                .where(Automation.id == auto_id))).scalar()
+            await db.commit()
+            _sync_counter(auto, "model_runs", model_runs)
+            await _refresh_after_claim(db, auto)
+            return "claimed", 0  # noqa: TRY300
+        except OperationalError as exc:
+            await db.rollback()
+            if _is_busy_error(exc) and attempt < 4:
+                await asyncio.sleep(0.05 * (attempt + 1))
+                continue
+            if lifetime_cap is not None or daily_cap is not None:
+                raise RuntimeError(
+                    "Sangam could not claim this automation's model "
+                    "slot against its cap, so the model was not "
+                    "called. Try again in a moment.") from exc
+            logging.getLogger(__name__).warning(
+                "automation model claim failed for %s: %s", auto_id, exc)
+            return "fallback", 0
+        except Exception as exc:  # noqa: BLE001 — decided below
+            try:  # noqa: SIM105
+                await db.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            if lifetime_cap is not None or daily_cap is not None:
+                raise RuntimeError(
+                    "Sangam could not claim this automation's model "
+                    "slot against its cap, so the model was not "
+                    "called. Try again in a moment.") from exc
+            logging.getLogger(__name__).warning(
+                "automation model claim failed for %s: %s", auto_id, exc)
+            return "fallback", 0
+    return "fallback", 0  # pragma: no cover — loop returns/raises
+
+
+async def _bump_total_run(db: Any, auto: Any, auto_id: Any) -> bool:
+    """Atomically count one execution that claimed no slot.
+
+    Pre-claim early finishes (a broken cap/check setting) still
+    count toward ``total_runs`` as before, but as a DB increment,
+    not a Python read-modify-write a concurrent run can overwrite.
+    Returns False when there is no durable row to bump.
+    """
+    if not auto_id:
+        return False
+    try:
+        from sqlalchemy import func, select, update  # noqa: PLC0415
+
+        from .models import Automation  # noqa: PLC0415
+
+        result = await db.execute(
+            update(Automation)
+            .where(Automation.id == auto_id)
+            .values(total_runs=func.coalesce(
+                Automation.total_runs, 0) + 1))
+        if not result.rowcount:
+            return False
+        total = (await db.execute(
+            select(Automation.total_runs)
+            .where(Automation.id == auto_id))).scalar()
+        _sync_counter(auto, "total_runs", total)
+        return True  # noqa: TRY300
+    except Exception:  # noqa: BLE001 — caller falls back to Python
+        try:  # noqa: SIM105
+            await db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return False
 
 
 # P21-AUTO-AGENT: automation ids executing right now in this
@@ -826,9 +1166,9 @@ async def _claim_run_lease(db: Any, auto_id: str) -> str | None | bool:
     caller should fall back to the in-process guard alone.
     """
 
-    from sqlalchemy import or_, select, update
+    from sqlalchemy import or_, select, update  # noqa: PLC0415
 
-    from .models import Automation
+    from .models import Automation  # noqa: PLC0415
 
     token = f"lease-{uuid.uuid4().hex}"
     now = _lease_now()
@@ -851,9 +1191,9 @@ async def _claim_run_lease(db: Any, auto_id: str) -> str | None | bool:
         exists = (await db.execute(
             select(Automation.id).where(Automation.id == auto_id)
         )).scalar_one_or_none()
-        return False if exists is not None else None
+        return False if exists is not None else None  # noqa: TRY300
     except Exception as exc:  # noqa: BLE001 — lease is best-effort
-        try:
+        try:  # noqa: SIM105
             await db.rollback()
         except Exception:  # noqa: BLE001
             pass
@@ -867,9 +1207,9 @@ async def _claim_run_lease(db: Any, auto_id: str) -> str | None | bool:
 
 
 async def _renew_run_lease(db: Any, auto_id: str, token: str) -> bool:
-    from sqlalchemy import update
+    from sqlalchemy import update  # noqa: PLC0415
 
-    from .models import Automation
+    from .models import Automation  # noqa: PLC0415
 
     result = await db.execute(
         update(Automation)
@@ -883,7 +1223,7 @@ async def _renew_run_lease(db: Any, auto_id: str, token: str) -> bool:
 async def _lease_heartbeat(bind: Any, auto_id: str, token: str) -> None:
     """Renew the lease on its own session until cancelled/lost."""
 
-    from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.ext.asyncio import AsyncSession  # noqa: PLC0415
 
     try:
         while True:
@@ -897,16 +1237,16 @@ async def _lease_heartbeat(bind: Any, auto_id: str, token: str) -> None:
                 logging.getLogger(__name__).warning(
                     "automation lease heartbeat failed for %s: %s",
                     auto_id, exc)
-    except asyncio.CancelledError:
+    except asyncio.CancelledError:  # noqa: TRY203
         raise
 
 
 async def _release_run_lease(db: Any, auto_id: str, token: str) -> None:
     """Clear the lease only if it is still ours."""
 
-    from sqlalchemy import update
+    from sqlalchemy import update  # noqa: PLC0415
 
-    from .models import Automation
+    from .models import Automation  # noqa: PLC0415
 
     async def _clear() -> None:
         await db.execute(
@@ -1098,6 +1438,11 @@ async def _execute_automation_once(auto: Any, db: Any,
     changed: bool | None = None
     check_error: Exception | None = None
     now = datetime.now(UTC)
+    # P29-AUTO-AGENT: cap slots claimed atomically in the DB (see
+    # _claim_total_run/_claim_model_run). Once claimed, the final
+    # recording must not count the run a second time.
+    total_claimed = False
+    model_claimed = False
 
     def _advance(target: Any) -> None:
         """Stamp last/next run; disable when a cap is now reached."""
@@ -1116,18 +1461,20 @@ async def _execute_automation_once(auto: Any, db: Any,
                             notify: bool, disable: bool = False,
                             count_run: bool = True) -> dict:
         detail = missed_note + detail
-        if count_run:
-            auto.total_runs = (auto.total_runs or 0) + 1
+        if count_run and not total_claimed:
+            if not await _bump_total_run(db, auto, auto_id):
+                auto.total_runs = (auto.total_runs or 0) + 1
         if disable:
             auto.enabled = False
             auto.next_run = None
             auto.last_run = datetime.now(UTC)
         else:
             _advance(auto)
-        _record_run(db, run_id=run_id, auto_id=auto_id, user_id=user_id,
-                    status=status, changed=bool(changed),
-                    before=before_state, after=after_state,
-                    diff=diff, detail=detail)
+        await _finalise_run_record(
+            db, reservation=total_claimed or model_claimed, run_id=run_id,
+            auto_id=auto_id, user_id=user_id, status=status,
+            changed=bool(changed), before=before_state,
+            after=after_state, diff=diff, detail=detail)
         if notify:
             from .notifications import dedup_key_for_automation_run, record_notification
 
@@ -1168,7 +1515,9 @@ async def _execute_automation_once(auto: Any, db: Any,
                 not isinstance(ceiling, (int, float))
                 or isinstance(ceiling, bool)
                 or not math.isfinite(float(ceiling))
-                or float(ceiling) <= 0):
+                # P29-AUTO-AGENT: above the save-time maximum is a
+                # broken cap too — it silently never fired.
+                or not 0 < float(ceiling) <= 10_000):
             # P26-AUTO-AGENT: a stored NaN/Infinity budget (config
             # JSON carries both) compared false against every
             # estimate, so the spend gate silently never fired.
@@ -1189,7 +1538,10 @@ async def _execute_automation_once(auto: Any, db: Any,
         daily_cap = config.get("max_model_runs_per_day")
         if daily_cap is not None and (
                 not isinstance(daily_cap, int)
-                or isinstance(daily_cap, bool) or daily_cap < 1):
+                or isinstance(daily_cap, bool)
+                # P29-AUTO-AGENT: above the save-time maximum is a
+                # broken cap too, like max_runs/max_model_runs.
+                or not 1 <= daily_cap <= MAX_RUN_CAP):
             return (f"'{auto_name}' did not call the model: its "
                     "daily model-run cap setting is not a valid "
                     "number. Fix it in the automation settings.")
@@ -1198,7 +1550,18 @@ async def _execute_automation_once(auto: Any, db: Any,
 
             from .models import AutomationRun
 
-            zone = automation_zone(config.get("timezone")) or UTC
+            # P29-AUTO-AGENT: a stored timezone that is not a real
+            # zone silently moved the daily window to UTC, so the
+            # cap could allow a second day's spend early. The
+            # window is part of the cap: fail closed until fixed.
+            tz_raw = config.get("timezone")
+            if tz_raw is not None and automation_zone(tz_raw) is None:
+                return (f"'{auto_name}' did not call the model: its "
+                        "timezone setting is not a valid timezone, "
+                        "so Sangam cannot tell where its daily "
+                        "model-run cap day starts. Fix it in the "
+                        "automation settings.")
+            zone = automation_zone(tz_raw) or UTC
             day_start = datetime.now(zone).replace(
                 hour=0, minute=0, second=0, microsecond=0)
             lo = day_start.astimezone(UTC).replace(tzinfo=None)
@@ -1250,13 +1613,26 @@ async def _execute_automation_once(auto: Any, db: Any,
                     "is not an object, so Sangam cannot tell what to "
                     "watch. Edit the automation check."))
 
-    max_runs_cap = config.get("max_runs")
-    if isinstance(max_runs_cap, int) and not isinstance(max_runs_cap, bool) \
-            and (auto.total_runs or 0) >= max_runs_cap:
+    # P29-AUTO-AGENT: claim the run slot atomically (conditional
+    # UPDATE + running history row, committed) instead of counting
+    # in Python here and incrementing at the end — concurrent runs
+    # could both pass the count and both spend. Every later path
+    # (baseline, budget-blocked, capped, failed, completed) is this
+    # one claimed execution, counted exactly once, as before.
+    _raw_max_runs = config.get("max_runs")
+    max_runs_cap = _raw_max_runs if isinstance(_raw_max_runs, int) \
+        and not isinstance(_raw_max_runs, bool) else None
+    _claim = await _claim_total_run(
+        db, auto, auto_id=auto_id, user_id=user_id, run_id=run_id,
+        cap=max_runs_cap)
+    if _claim == "capped" or (
+            _claim == "fallback" and max_runs_cap is not None
+            and (auto.total_runs or 0) >= max_runs_cap):
         return await _finish_early(
             "capped", ok=True, disable=True, count_run=False, notify=True,
             detail=(f"'{auto_name}' reached its run cap "
                     f"({max_runs_cap}) and was disabled. It did not run."))
+    total_claimed = _claim == "claimed"
 
     if check_cfg is not None:
         try:
@@ -1374,6 +1750,49 @@ async def _execute_automation_once(auto: Any, db: Any,
                 task = (f"{task}\n\nA monitored change was detected:\n"
                         f"{diff}\nCurrent value:\n"
                         f"{after_state.get('excerpt', '')}")
+            # P29-AUTO-AGENT: claim the model-spend slot atomically
+            # now that the model really will be called (a missing
+            # model/task above is not spend, P18). The pre-checks
+            # earlier are the friendly fast path; this conditional
+            # claim is the authority a concurrent run cannot race.
+            # A lost claim preserves the pending check change (state
+            # is not advanced) and the task text, exactly like the
+            # pre-check refusals.
+            _raw_model_cap = config.get("max_model_runs")
+            _lifetime_cap = _raw_model_cap if isinstance(
+                _raw_model_cap, int) and not isinstance(
+                _raw_model_cap, bool) else None
+            _raw_daily_cap = config.get("max_model_runs_per_day")
+            _daily_cap = _raw_daily_cap if isinstance(
+                _raw_daily_cap, int) and not isinstance(
+                _raw_daily_cap, bool) \
+                and 1 <= _raw_daily_cap <= MAX_RUN_CAP else None
+            _daily_lo = None
+            if _daily_cap is not None:
+                _zone = automation_zone(config.get("timezone")) or UTC
+                _day_start = datetime.now(_zone).replace(
+                    hour=0, minute=0, second=0, microsecond=0)
+                _daily_lo = _day_start.astimezone(UTC).replace(
+                    tzinfo=None)
+            _outcome, _used_today = await _claim_model_run(
+                db, auto, auto_id=auto_id, user_id=user_id,
+                run_id=run_id, lifetime_cap=_lifetime_cap,
+                daily_cap=_daily_cap, daily_lo=_daily_lo)
+            if _outcome == "lifetime":
+                return await _finish_early(
+                    "capped", ok=True, disable=True, notify=True,
+                    detail=(
+                        (f"Change detected in '{auto_name}', but it "
+                         if changed else f"'{auto_name}' ")
+                        + f"reached its model-run cap ({_lifetime_cap}) "
+                        "and was disabled without calling the model."))
+            if _outcome == "daily":
+                return await _finish_early(
+                    "budget_blocked", ok=False, notify=True,
+                    detail=(f"'{auto_name}' did not call the model: "
+                            f"it already ran the model {_used_today} "
+                            f"time(s) today (daily cap {_daily_cap})."))
+            model_claimed = _outcome == "claimed"
             steps = []
             agent_model_invoked = True
             async for step in run_agent(task, model_id, db, user_id=user_id, max_iterations=5):
@@ -1519,17 +1938,22 @@ async def _execute_automation_once(auto: Any, db: Any,
             auto_trigger, expires_at, tz_name=config_timezone(config))
         # P7-10 history: the check state is NOT advanced on failure,
         # so a detected change retries instead of being lost.
-        if hasattr(target, "total_runs"):
+        # P29-AUTO-AGENT: a claimed slot already counted this run;
+        # only the no-durable-row fallback counts in Python here.
+        if not total_claimed and hasattr(target, "total_runs"):
             target.total_runs = (target.total_runs or 0) + 1
         # P11-AUTO-AGENT: a failed agent run still spent the model —
         # count it toward max_model_runs, or failures bypass the cap
         # forever. P18: only when the model was actually invoked —
-        # a bad task shape / no model is not spend.
-        if agent_model_invoked and hasattr(target, "model_runs"):
+        # a bad task shape / no model is not spend. P29: the claim
+        # already counted it when the slot was claimed.
+        if agent_model_invoked and not model_claimed \
+                and hasattr(target, "model_runs"):
             target.model_runs = (target.model_runs or 0) + 1
         if auto_id:
-            _record_run(
-                db, run_id=run_id, auto_id=auto_id, user_id=user_id,
+            await _finalise_run_record(
+                db, reservation=total_claimed or model_claimed, run_id=run_id,
+                auto_id=auto_id, user_id=user_id,
                 status="check_failed" if check_error is not None else "failed",
                 changed=bool(changed),
                 model_invoked=agent_model_invoked,
@@ -1593,16 +2017,20 @@ async def _execute_automation_once(auto: Any, db: Any,
     # succeeded (at-least-once: a failed action retries the change).
     if check_cfg is not None and after_state:
         auto.check_state_json = json.dumps(after_state)
-    auto.total_runs = (auto.total_runs or 0) + 1
-    if auto.action == "agent":
+    # P29-AUTO-AGENT: claimed slots already counted; only the
+    # no-durable-row fallback counts in Python here.
+    if not total_claimed:
+        auto.total_runs = (auto.total_runs or 0) + 1
+    if auto.action == "agent" and not model_claimed:
         auto.model_runs = (auto.model_runs or 0) + 1
     _advance(auto)
     status = "changed" if changed else "completed"
-    _record_run(db, run_id=run_id, auto_id=auto_id, user_id=user_id,
-                status=status, changed=bool(changed),
-                model_invoked=auto.action == "agent",
-                before=before_state, after=after_state, diff=diff,
-                detail=detail)
+    await _finalise_run_record(
+        db, reservation=total_claimed or model_claimed, run_id=run_id, auto_id=auto_id,
+        user_id=user_id, status=status, changed=bool(changed),
+        model_invoked=auto.action == "agent",
+        before=before_state, after=after_state, diff=diff,
+        detail=detail)
     # P27-AUTO-AGENT: a corrupt notify flag falls back to the
     # default (notify) — only a real boolean false silences it, so
     # a stored "false" string cannot both mean off and notify.
