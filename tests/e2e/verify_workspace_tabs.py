@@ -14401,7 +14401,7 @@ def verify_theme_tokens(page, url):
 
         accent.fill('red')
         accent.dispatch_event('change')
-        expect(root.locator('[data-tokens-error]')).to_contain_text('Invalid value for --accent')
+        expect(root.locator('[data-tokens-error]')).to_contain_text('not a colour Sangam understands')
         assert page.evaluate(
             "document.documentElement.style.getPropertyValue('--accent')") == '#2F6FB3'
         print('PASS: invalid token value is refused and the live value is unchanged')
@@ -14537,7 +14537,7 @@ def verify_theme_tokens(page, url):
             "document.querySelector('[data-accent-picker]').value") == '#2f6fb3'
         accent.fill('red')
         accent.dispatch_event('change')
-        expect(root.locator('[data-tokens-error]')).to_contain_text('Invalid value for --accent')
+        expect(root.locator('[data-tokens-error]')).to_contain_text('not a colour Sangam understands')
         assert page.evaluate(
             "document.documentElement.style.getPropertyValue('--accent')") == 'rgb(47, 111, 179)'
         print('PASS: accent rgb() input applies and syncs the picker; an invalid value is refused')
