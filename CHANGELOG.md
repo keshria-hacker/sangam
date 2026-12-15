@@ -53,6 +53,22 @@
   a stated warning — still no JavaScript rendering faked.
   Citation spans longer than the chunk (or bool) are no longer
   claimed. Counts 729/4/0.
+### Phase 29 P29-AUTO-AGENT — atomic automation cap claims (2026-12-15)
+
+- The Phase 28 leftover is closed: automation (non-workflow)
+  `max_runs` / `max_model_runs` / `max_model_runs_per_day` slots are
+  claimed with conditional UPDATEs (plus a committed `running`
+  history row the daily window can see) before any check or model
+  call, on the one execution path manual, scheduler and trigger
+  runs share — concurrent runs can no longer both pass a cap and
+  both spend. Invalid stored caps fail closed (daily/budget caps
+  above the save-time maximum, a daily cap with an invalid
+  timezone); cap refusals preserve the pending check change and
+  task text. Budget siblings: the spend ledger accumulates as a DB
+  increment and rejects non-finite amounts, an invalid stored
+  hard-stop budget fails closed, and inline trigger agent tasks get
+  the global budget gate. Counts 729/4/0; local only. Full record:
+  docs/planning/phase29/P29-AUTO-AGENT.md.
 
 ### Phase 28 COMPLETE — milestone verification (2026-12-15)
 

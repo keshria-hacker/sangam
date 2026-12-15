@@ -420,6 +420,30 @@ async def check_budget(db: Any, user_id: str, scope: str,
         return BudgetVerdict(allowed=True,
                              estimated_tokens=estimated_tokens,
                              estimated_cost_usd=estimated_cost_usd)
+    # P29-AUTO-AGENT: a stored hard-stop budget whose cap/ledger is
+    # not a valid amount (NaN/infinity/negative — save-time
+    # validation refuses these) compared false against every spend,
+    # so the gate silently never fired. Spend caps fail closed.
+    # Warn-only rows keep their chosen warn behaviour.
+    import math as _math  # noqa: PLC0415
+
+    def _bad_amount(value: Any) -> bool:
+        return not isinstance(value, (int, float)) \
+            or isinstance(value, bool) \
+            or not _math.isfinite(float(value)) or float(value) < 0
+
+    if row.hard_stop and (_bad_amount(row.token_cap)
+                          or _bad_amount(row.cost_cap_usd)
+                          or _bad_amount(row.spent_tokens)
+                          or _bad_amount(row.spent_cost_usd)):
+        return BudgetVerdict(
+            allowed=False, budget_id=row.id,
+            reason=(f"Budget hard stop: the {scope} "
+                    f"{key or 'account'} budget setting is not a "
+                    "valid amount, so the model was not called. "
+                    "Fix it in the budget settings."),
+            estimated_tokens=estimated_tokens,
+            estimated_cost_usd=estimated_cost_usd)
     # P3-71: worst-case crossing — spent + estimate over the cap.
     est_over_token = (
         estimated_tokens is not None and row.token_cap > 0
@@ -480,7 +504,7 @@ async def check_budget(db: Any, user_id: str, scope: str,
                 f"${row.spent_cost_usd:.2f} spent)."))
 
 
-async def record_run_spend(user_id: str, scope: str,
+async def record_run_spend(user_id: str, scope: str,  # noqa: PLR0911
                            scope_id: str | None, tokens: int,
                            cost_usd: float) -> bool:
     """Accumulate one finished run's spend into its budget ledger.
@@ -489,10 +513,23 @@ async def record_run_spend(user_id: str, scope: str,
     — a ledger failure is logged, never raised. Returns True when a
     row was updated.
     """
-    from sqlalchemy import select
+    import math as _math  # noqa: PLC0415
 
-    from .database import AsyncSessionLocal
+    from sqlalchemy import case, func, select, update  # noqa: PLC0415
 
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+
+    # P29-AUTO-AGENT: a non-finite amount must never enter the
+    # ledger (infinity blocks every later run forever; NaN makes
+    # every comparison false and the cap never fires).
+    try:
+        _finite = _math.isfinite(float(tokens)) \
+            and _math.isfinite(float(cost_usd))
+    except (TypeError, ValueError):
+        return False
+    if isinstance(tokens, bool) or isinstance(cost_usd, bool) \
+            or not _finite:
+        return False
     if tokens <= 0 and cost_usd <= 0:
         return False
     try:
@@ -512,11 +549,38 @@ async def record_run_spend(user_id: str, scope: str,
             row = rows[0] if rows else None
             if row is None:
                 return False
-            row.spent_tokens = max(0, row.spent_tokens + max(0, int(tokens)))
-            row.spent_cost_usd = max(
-                0.0, row.spent_cost_usd + max(0.0, float(cost_usd)))
-            await db.commit()
-            return True
+            # P29-AUTO-AGENT: accumulate as a DB increment, not a
+            # Python read-modify-write — concurrent finished runs
+            # overwrote each other's spend and the ledger under-
+            # counted toward the cap. Busy-snapshot losers retry
+            # against the fresh ledger.
+            for attempt in range(5):
+                try:
+                    _tokens = func.coalesce(
+                        RunBudget.spent_tokens, 0) + max(0, int(tokens))
+                    _cost = func.coalesce(
+                        RunBudget.spent_cost_usd, 0.0) \
+                        + max(0.0, float(cost_usd))
+                    result = await db.execute(
+                        update(RunBudget)
+                        .where(RunBudget.id == row.id)
+                        .values(
+                            spent_tokens=case(
+                                (_tokens < 0, 0), else_=_tokens),
+                            spent_cost_usd=case(
+                                (_cost < 0.0, 0.0), else_=_cost)))
+                    await db.commit()
+                    return bool(result.rowcount)
+                except Exception as exc:  # noqa: BLE001 — retry below
+                    await db.rollback()
+                    text = str(exc).lower()
+                    if ("lock" in text or "busy" in text) \
+                            and attempt < 4:
+                        import asyncio as _asyncio  # noqa: PLC0415
+
+                        await _asyncio.sleep(0.05 * (attempt + 1))
+                        continue
+                    raise
     except Exception:  # noqa: BLE001 — the ledger never breaks the run
         logger.warning("could not record run spend for %s %s",
                        scope, key, exc_info=True)
@@ -530,7 +594,7 @@ async def tightest_token_cap(db: Any, user_id: str, agent_id: str | None = None,
     The agent loop takes the tightest cap so no single budget can be
     overshot by a run that another budget would have allowed.
     """
-    from sqlalchemy import select
+    from sqlalchemy import select  # noqa: PLC0415
 
     caps: list[int] = []
     wanted = [("global", "")]
@@ -1112,14 +1176,33 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
     from .code_agent import run_agent
     from .llm import default_model_id
 
-    task = (config.get("task") or "").strip()
+    # P29-AUTO-AGENT: a non-text task/model (weak draft / hand
+    # edit) crashed raw on .strip(); refuse plainly instead.
+    _raw_task = config.get("task")
+    task = _raw_task.strip() if isinstance(_raw_task, str) else ""
     if not task:
-        raise RuntimeError("Trigger agent task is empty.")
-    model_id = (config.get("model") or "").strip()
+        raise RuntimeError(
+            "Trigger agent task is empty. Edit the trigger and add "
+            "the task text.")
+    _raw_model = config.get("model")
+    model_id = _raw_model.strip() if isinstance(_raw_model, str) else ""
     if not model_id:
         model_id = await default_model_id(db, user_id=trigger_user_id) or ""
     if not model_id:
         raise RuntimeError("No model available for trigger agent run.")
+    # P29-AUTO-AGENT: inline trigger tasks spend the model like
+    # automation agent runs, so the global budget gate applies
+    # here too — it was checked only for project scope, and a
+    # hard-stop global budget could be bypassed via a trigger.
+    _estimate = worst_case_estimate(task, steps=5,
+                                    model_id=model_id or None)
+    _verdict = await check_budget(
+        db, trigger_user_id, "global",
+        estimated_tokens=_estimate["estimated_tokens"],
+        estimated_cost_usd=_estimate["estimated_cost_usd"])
+    if not _verdict.allowed:
+        raise RuntimeError(
+            f"Trigger blocked: {_verdict.reason}")
     run_id = await begin_run(
         user_id=trigger_user_id, kind="agent",
         title=f"{prefix}{task[:150]}", model=model_id)
