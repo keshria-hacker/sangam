@@ -7267,3 +7267,24 @@ cross-process still last-writer-wins, recorded). New tests 9
 clean, touched files at base counts; first-load untouched.
 Counts 729/4/0; i18n held; flagged untouched; local only, no
 push. Record: `docs/planning/phase23/P23-PERF-STRESS.md`.
+## Phase 23 P23-UI-COMPACT (2026-12-14)
+
+Branch `phase23/uicompact`, base `39b4a726`, not merged. Direct
+Abhishek requirements: composer compact (desktop 176->131px,
+mobile 312->245px; auto-grow cap/scroll and draft preservation
+untouched, coarse targets 44px); one sidebar open/close system
+(toggle outside sidebar, reachable closed, plain label,
+aria-expanded/controls, desktop persists in sangam-sidebar-layout,
+mobile drawer same state code, content law stands — supersedes
+D-SB-15 collapse removal at his request); logo bigger (sidebar
+30->36, mobile 24->28, welcome 68->76, auth 48->54); duplicate
+title+cross bar under tab strip removed everywhere (sr-only h2
+kept, Close split relocated in-page, strip cross closes, dead
+.topbar CSS gone, harnesses updated honestly); tab strip slimmer
+51->43px (hit areas kept, coarse tab/+ 40px). First-load
+454,957 B gz (<455,000). Tests: test_p23_ui_compact 5
+failing-first -> passed; neighbours UI12-16+palette+draft+
+sidebar+budget 62 passed; modules 155/155, slop 0/1, icons
+clean, ruff clean; Chromium probe 34/34, 0 page errors.
+Counts 729/4/0; i18n held; flagged untouched; local only, no
+push. Record: `docs/planning/phase23/P23-UI-COMPACT.md`.

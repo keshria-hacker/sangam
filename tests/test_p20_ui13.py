@@ -94,7 +94,7 @@ def test_present_mode_traps_and_restores_focus():
 
 def test_mobile_dvh_and_coarse_targets():
     css = _read("css/style.css")
-    assert ".app-shell{display:flex; height:100vh; height:100dvh; overflow:hidden;}" in css
+    assert ".app-shell{display:flex; height:100vh; height:100dvh; overflow:hidden; position:relative;}" in css  # P23 toggle anchor
     assert ".app-shell{height:calc(100vh - 52px);height:calc(100dvh - 52px);}" in css
     assert ".modal{max-width:100%;max-height:100vh;max-height:100dvh;" in css
-    assert "@media (pointer:coarse){.toast-close,.tab .tab-close,.poster-layer-btn,.chat-group-export-btn{width:40px;height:40px;min-width:40px;min-height:40px;}}" in css
+    assert "@media (pointer:coarse){.toast-close,.tab .tab-close,.poster-layer-btn,.chat-group-export-btn{width:40px;height:40px;min-width:40px;min-height:40px;}.tab{min-height:40px;}.tab-add{width:40px;height:40px;}}" in css  # P23 tab targets

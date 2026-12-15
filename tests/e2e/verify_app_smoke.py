@@ -1627,7 +1627,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.get_by_role('button', name='New chat', exact=True)).to_have_count(1)
             page.locator('[data-tab-id="tool-library"]').click()
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_attribute('aria-selected', 'true')
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_count(0)
             expect(page.locator('#messageInput')).to_have_value('Preserve this unsent draft')
             print('PASS: early startup draft and sidebar/tab identity, selection, close and draft retention', flush=True)
@@ -1681,7 +1681,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # REF-9 (D-REF-20): workspace closes confirm through the
             # styled overlay, not a native dialog.
             overlay = page.locator('[data-test-id="confirm-overlay"]')
-            page.locator('#toolViewClose').press('Enter')
+            page.locator('.tab-active .tab-close').press('Enter')
             expect(overlay).to_be_visible()
             close_prompts.append(overlay.inner_text())
             overlay.get_by_role('button', name='Cancel').click()
@@ -2520,7 +2520,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
 
                 # REF-9 (D-REF-20): workspace closes confirm through
                 # the styled overlay — Cancel keeps the tab open.
-                page.locator('#toolViewClose').press('Enter')
+                page.locator('.tab-active .tab-close').press('Enter')
                 expect(overlay).to_be_visible()
                 preset_warnings.append(overlay.inner_text())
                 overlay.get_by_role('button', name='Cancel').click()
@@ -3016,7 +3016,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(knowledge_hit).to_be_focused()
             knowledge_hit.press('Escape')
             expect(knowledge_search).to_be_focused()
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             print('PASS: real Knowledge graph loads with code inclusion and preserves workspace state', flush=True)
             print('PASS: Knowledge searches real conversation text and makes its result reachable by keyboard', flush=True)
             page.evaluate('''async () => {
@@ -4831,7 +4831,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#paletteInput').press('Enter')
             expect(page.locator('#toolView')).to_contain_text('Pick up where you left off')
             expect(page.locator('[data-tab-id="tool-home"]')).to_contain_text('Overview')
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             print('PASS: overview remains accessible through the command palette without Home navigation', flush=True)
             page.keyboard.press('Control+p')
             page.locator('#paletteInput').fill('Open Agent teams')
@@ -4845,7 +4845,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(team_tab).to_have_attribute('data-unsaved-workspace', '')
             # REF-9 (D-REF-20): the workspace-close confirm is the
             # styled overlay — Cancel keeps the team task.
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Cancel').click()
             expect(team_task).to_have_value('Keep this team task')
@@ -4940,7 +4940,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert replayed_id == recorded_vote.value.json()['id']
             expect(compare.locator('#cmpLeaderboard')).to_contain_text('1 vote total')
             print('PASS: Canceling Compare close lets the real Arena vote finish and replay preserves one vote', flush=True)
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             print('PASS: Teams loads its real catalog and protects a newer task during a run', flush=True)
             page.screenshot(path=str(artifacts / 'desktop.png'), full_page=True)
             page.set_viewport_size({'width': 390, 'height': 844})
@@ -5074,7 +5074,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#paletteInput').press('Enter')
             expect(send_key).to_have_value('modifier')
             send_key.select_option('enter')
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             page.locator('#newChatBtn').click()
             page.set_viewport_size({'width': 390, 'height': 844})
             composer.fill('Enter key works on narrow screens')
@@ -5425,11 +5425,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(work_beside).to_have_attribute('data-split-pane', 'secondary')
             # REF-9 (D-REF-20): the workspace-close confirm is the
             # styled overlay — Cancel keeps the spec draft.
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Cancel').click()
             expect(work.locator('[data-spec="title"]')).to_have_value('Keep this spec draft')
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Close').click()
             expect(work_beside).to_be_visible()
@@ -5629,9 +5629,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(revision_tab).to_have_count(0)
             page.locator('[data-tab-id="feat-create.documents"]').click()
             print('PASS: a historical revision opens read-only in its own tab and returns to the document editor', flush=True)
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             page.locator('[data-tab-id="tool-create"]').click()
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             print('PASS: real document copies open independently and stale saves keep their draft', flush=True)
             rollback = page.evaluate('''async () => {
                 const {apiPost, apiPut} = await import('/js/shared/http.js');
@@ -5688,7 +5688,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             rollback_editor.get_by_role('button', name='History').press('Enter')
             rollback_editor.locator('[data-ver="2"]').press('Enter')
             expect(rollback_source).to_have_value('Second rollback source')
-            page.locator('#toolViewClose').click()
+            page.locator('.tab-active .tab-close').click()
             print('PASS: Documents can cancel, undo and save a source restore as a new version', flush=True)
             # FIN-6 (D-FIN-6-2): same REF-4 move as block A — both toggles
             # were off (memory went off in block B; documents recovery was
@@ -5745,7 +5745,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert new_order == expected_order
             work_tab.click(button='right')
             page.get_by_role('menuitem', name='Pin tab').click()
-            expect(page.locator('#toolViewClose')).to_be_disabled()
+            expect(work_tab.locator('.tab-close')).to_have_count(0)  # pinned: no close cross (P23-UI-COMPACT)
             page.locator('[data-tab-id="tool-library"]').click()
             page.reload()
             expect(page.locator('[data-tab-id="tool-library"]')).to_have_attribute('aria-selected', 'true', timeout=30000)

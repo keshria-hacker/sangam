@@ -106,10 +106,12 @@ def test_notifications_palette_action_exists():
     assert "export function openNotificationsPanel" in notifications
 
 
-def test_brand_is_plain_and_collapse_is_gone():
-    """D-SB-15: the brand is non-interactive plain branding (logo +
-    "Sangam", no button); the collapse button, its toggle, its
-    persistence and the whole .sidebar.collapsed CSS block are gone.
+def test_brand_is_plain_and_old_collapse_is_gone():
+    """D-SB-15, superseded in part by P23-UI-COMPACT (Abhishek asked
+    for a clear sidebar open/close toggle back): the brand stays
+    non-interactive plain branding and the old collapse button/rail
+    stay gone; the new toggle is chrome OUTSIDE the sidebar (so it
+    stays reachable when closed), never a sidebar destination.
     Width still adjusts via the #sidebarResize separator."""
     html = _read("index.html")
     assert 'id="collapseSidebar"' not in html
@@ -129,6 +131,8 @@ def test_brand_is_plain_and_collapse_is_gone():
     assert ".sidebar.collapsed" not in css
     assert "sidebar-w-collapsed" not in css
     assert ".sidebar-brand-toggle" not in css
+    # The P23 toggle sits before/outside the aside, not inside it.
+    assert html.index('id="sidebarToggle"') < html.index('<aside class="sidebar"')
 
 
 def test_sidebar_keeps_only_three_things():
