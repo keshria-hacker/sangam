@@ -34,6 +34,26 @@
   as structured data are read from it when the visible page is a
   JavaScript shell (price, dates and place exactly as published,
   stated in warnings). Counts 729/4/0, local only.
+### Phase 25 P25-AUTO-AGENT — privacy filters fail closed (2026-12-15)
+
+- Decision made and implemented: if one of your privacy filters
+  cannot run (a pattern that times out, saved filters that can no
+  longer be read), Sangam now stops and sends nothing, with a plain
+  message pointing at Settings → Your actions & filters — instead
+  of quietly sending your message unhidden, as it did before. No
+  filters, or a filter switched off, never blocks sending.
+- Privacy filters now also hide text in image/audio messages,
+  whose text part previously left unredacted even when the filter
+  worked; the filter preview reports a timing-out pattern honestly
+  instead of erroring.
+- Weaker/local models drive tools more reliably: no-argument
+  actions, `Create-Note`-style name spellings, and `<tool_call>`
+  blocks are understood (only for tools actually offered), and
+  their markup no longer leaks into the reply you see.
+- Shared workflow bundles, run history/exports, and the approval
+  preview no longer carry webhook URLs, database connection
+  strings, session ids, or signed-URL secrets. Counts 729/4/0,
+  local only.
 
 ### Phase 24 complete (2026-12-15)
 

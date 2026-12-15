@@ -44,6 +44,7 @@ from backend.budgets import (
     worst_case_estimate,
 )
 from backend.database import get_db
+from backend.declarative_ext import FilterBlockedError
 from backend.embeddings import embed_texts
 from backend.gateway import (
     EMBEDDING_MODEL_ID,
@@ -127,6 +128,14 @@ def _error_response(exc: GatewayError) -> JSONResponse:
 
 def _provider_error(exc: BaseException, model_id: str) -> GatewayError:
     """Map a provider failure to an honest OpenAI-shaped error."""
+    if isinstance(exc, FilterBlockedError):
+        # P25-AUTO-AGENT fail-closed privacy filter: the owner's
+        # filter could not run, so nothing was sent to a provider.
+        # A client-visible 400 with the plain message, not a 502
+        # provider error.
+        return GatewayError(
+            400, str(exc), code="privacy_filter_blocked",
+            type_="invalid_request_error")
     if isinstance(exc, BudgetExceededError):
         refusal = exc.verdict.get("refusal") or {}
         if refusal.get("confirmation_required"):

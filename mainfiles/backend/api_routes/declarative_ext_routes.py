@@ -21,6 +21,7 @@ from ..declarative_ext import (
     DeclarativeExtError,
     apply_filters,
     load_actions_filters,
+    load_filters_strict,
     save_actions_filters,
     validate_actions,
     validate_filters,
@@ -64,8 +65,13 @@ async def preview_filters(payload: dict[str, Any],
         if payload.get("filters") is not None:
             filters = validate_filters(payload.get("filters"))
         else:
-            filters = (await load_actions_filters(db, user.id))["filters"]
+            # P25-AUTO-AGENT: strict read — corrupt saved filters
+            # must not preview as "nothing to hide" when the send
+            # path would block on them.
+            filters = await load_filters_strict(db, user.id)
+        # A pattern that times out on the sample is an honest 422
+        # naming the filter, not a 500.
+        result, applied = apply_filters(text, filters)
     except DeclarativeExtError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    result, applied = apply_filters(text, filters)
     return {"result": result, "applied": applied}
