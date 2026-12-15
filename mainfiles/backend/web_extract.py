@@ -527,24 +527,47 @@ def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
                             "page could not be parsed and was skipped.")
             continue
         candidates = parsed if isinstance(parsed, list) else [parsed]
-        for cand in candidates:
-            if isinstance(cand, dict) and isinstance(cand.get("@graph"), list):
-                candidates.extend(cand["@graph"])
-            elif isinstance(cand, dict):
-                total += 1
-                body = cand.get("articleBody")
-                if isinstance(body, str) and len(body) > len(article_body):
-                    article_body = body[:MAX_MARKDOWN_CHARS]
-                if len(items) < MAX_STRUCTURED_ITEMS:
-                    items.append(_sanitize_json(cand))
-                    # articleBody is read in full above, so its
-                    # length is not a sanitising truncation.
-                    probe = {k: v for k, v in cand.items()
-                             if k != "articleBody"}
-                    for warning in _sanitize_cap_warnings(
-                            probe, subject="The structured data"):
-                        if warning not in warnings:
-                            warnings.append(warning)
+        # P29-EXTRACT-RAG: the content entity is often nested —
+        # a WebPage/ItemPage whose mainEntity is the Article or
+        # Product, inside @graph. Flatten mainEntity (bounded
+        # depth, breadth-first so top-level items keep priority)
+        # or the shell was refused despite publishing its content.
+        queue = [(cand, 0) for cand in candidates]
+        seen_ids: set[int] = set()
+        while queue:
+            cand, depth = queue.pop(0)
+            if not isinstance(cand, dict) or id(cand) in seen_ids:
+                continue
+            seen_ids.add(id(cand))
+            if isinstance(cand.get("@graph"), list):
+                queue.extend((entry, depth + 1)
+                             for entry in cand["@graph"])
+                continue
+            total += 1
+            body = cand.get("articleBody")
+            if isinstance(body, str) and len(body) > len(article_body):
+                article_body = body[:MAX_MARKDOWN_CHARS]
+            if len(items) < MAX_STRUCTURED_ITEMS:
+                items.append(_sanitize_json(cand))
+                # articleBody is read in full above, so its
+                # length is not a sanitising truncation.
+                probe = {k: v for k, v in cand.items()
+                         if k != "articleBody"}
+                for warning in _sanitize_cap_warnings(
+                        probe, subject="The structured data"):
+                    if warning not in warnings:
+                        warnings.append(warning)
+            if depth < 2:
+                nested = cand.get("mainEntity")
+                if isinstance(nested, dict):
+                    nested = [nested]
+                if isinstance(nested, list):
+                    queue.extend(
+                        (entry, depth + 1) for entry in nested
+                        if isinstance(entry, dict)
+                        and entry.get("@type")
+                        and entry.get("@type")
+                        not in _NON_CONTENT_KINDS)
     for item in _microdata_items(root):
         total += 1
         if len(items) < MAX_STRUCTURED_ITEMS:
@@ -1692,10 +1715,29 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     or _ld_plain(entity.get("text"))
                 # P26: a suggested answer is still the page's own
                 # published answer when no accepted one exists.
-                answer = _ld_plain(entity.get("acceptedAnswer")) \
-                    or _ld_plain(entity.get("suggestedAnswer"))
-                if question and answer:
-                    sections.append(f"## {question}\n\n{answer}")
+                # P29-EXTRACT-RAG: beside an accepted answer the
+                # suggested ones are still published content
+                # (QAPage), not duplicates to drop.
+                answers = []
+                for key in ("acceptedAnswer", "suggestedAnswer"):
+                    value = entity.get(key)
+                    if isinstance(value, dict):
+                        value = [value]
+                    if isinstance(value, list):
+                        answers.extend(
+                            text for text in
+                            (_ld_plain(entry) for entry in value)
+                            if text and text not in answers)
+                    elif _ld_plain(value) \
+                            and _ld_plain(value) not in answers:
+                        answers.append(_ld_plain(value))
+                if question and answers:
+                    parts = [f"## {question}"]
+                    detail = _ld_plain(entity.get("text"))
+                    if detail and detail != question:
+                        parts.append(detail)
+                    parts.extend(answers)
+                    sections.append("\n\n".join(parts))
         elif kind in ("Recipe", "HowTo", "HowToSection"):
             name = _ld_plain(item.get("name"))
             description = _ld_plain(item.get("description"))
@@ -1783,9 +1825,11 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
         elif kind in _KNOWN_KINDS or (
                 kind and kind not in _NON_CONTENT_KINDS):
             name = _ld_plain(item.get("name") or item.get("title")
-                             or item.get("headline"))
+                             or item.get("headline")
+                             or item.get("claimReviewed"))
             description = _ld_plain(item.get("description"))
             facts: list[str] = []
+            extra_parts: list[str] = []
             if kind in _PRODUCT_KINDS:
                 for label, key in (("Brand", "brand"),
                                    ("Provider", "provider"),
@@ -1902,8 +1946,37 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                           "SocialMediaPosting", "LiveBlogPosting"):
                 # A short published body is still the page's own
                 # content (the long-articleBody path runs earlier).
+                # P29-EXTRACT-RAG: abstract and body are both
+                # published content; a discussion post's text and
+                # its comments are the page, not decoration.
+                body_text = _ld_plain(item.get("articleBody")) \
+                    or _ld_plain(item.get("text"))
                 description = description or _ld_plain(
-                    item.get("articleBody"))
+                    item.get("abstract")) or body_text
+                if body_text and body_text != description:
+                    extra_parts.append(body_text)
+                comments = item.get("comment")
+                if isinstance(comments, dict):
+                    comments = [comments]
+                if isinstance(comments, list) and comments:
+                    lines = []
+                    for comment in comments[:20]:
+                        if not isinstance(comment, dict):
+                            continue
+                        text = _ld_plain(comment.get("text"))
+                        if not text:
+                            continue
+                        author = _ld_plain(comment.get("author"))
+                        lines.append(
+                            f"- {author}: {text}" if author
+                            else f"- {text}")
+                    if lines:
+                        if len(comments) > len(lines):
+                            lines.append(
+                                f"Showing {len(lines)} of "
+                                f"{len(comments)} comments.")
+                        extra_parts.append(
+                            "## Comments\n\n" + "\n".join(lines))
                 for label, key in (("Author", "author"),
                                    ("Published", "datePublished"),
                                    ("Publisher", "publisher"),
@@ -1971,10 +2044,34 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
             elif kind == "Dataset":
                 for label, key in (("Creator", "creator"),
                                    ("Published", "datePublished"),
-                                   ("Coverage", "temporalCoverage")):
+                                   ("Coverage", "temporalCoverage"),
+                                   ("Area", "spatialCoverage"),
+                                   ("Licence", "license")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                # P29-EXTRACT-RAG: what the dataset measures and
+                # where its files are is the content of the page.
+                variables = item.get("variableMeasured")
+                if isinstance(variables, list):
+                    variables = ", ".join(
+                        _ld_plain(v) for v in variables if _ld_plain(v))
+                else:
+                    variables = _ld_plain(variables)
+                if variables:
+                    facts.append(f"Variables: {variables}")
+                distributions = item.get("distribution")
+                if isinstance(distributions, dict):
+                    distributions = [distributions]
+                for dist in distributions or []:
+                    if not isinstance(dist, dict):
+                        continue
+                    url = _ld_plain(dist.get("contentUrl"))
+                    fmt = _ld_plain(dist.get("encodingFormat"))
+                    if url:
+                        facts.append(
+                            "Download: " + url
+                            + (f" ({fmt})" if fmt else ""))
             elif kind in ("RealEstateListing", "Apartment"):
                 place = _place_text(item.get("address"))
                 if place:
@@ -2004,6 +2101,23 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         ("Treatment", "possibleTreatment"),
                         ("Active ingredient", "activeIngredient"),
                         ("Dosage form", "dosageForm")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+            elif kind == "ClaimReview":
+                # P29-EXTRACT-RAG: the claim is the heading (set
+                # above from claimReviewed); the verdict is the
+                # content a fact-check shell exists to show.
+                rating = item.get("reviewRating")
+                if isinstance(rating, dict):
+                    verdict = _ld_plain(rating.get("alternateName"))
+                    value = _ld_plain(rating.get("ratingValue"))
+                    if verdict:
+                        facts.append(f"Verdict: {verdict}")
+                    if value:
+                        facts.append(f"Rating: {value}")
+                for label, key in (("Author", "author"),
+                                   ("Published", "datePublished")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -2062,6 +2176,37 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append(f"Duration: {duration}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
+            # P29-EXTRACT-RAG: chapters/episodes/tracks in
+            # hasPart (or episode/track) are published content
+            # a Book/series shell was refused for lacking.
+            for part_key in ("hasPart", "episode", "track"):
+                part_items = item.get(part_key)
+                if isinstance(part_items, dict):
+                    part_items = [part_items]
+                if not isinstance(part_items, list) \
+                        or not part_items:
+                    continue
+                lines = []
+                for part in part_items[:20]:
+                    if not isinstance(part, dict):
+                        continue
+                    part_name = _ld_plain(
+                        part.get("name") or part.get("headline"))
+                    part_text = _ld_plain(part.get("text")) \
+                        or _ld_plain(part.get("description")) \
+                        or _ld_plain(part.get("abstract"))
+                    if part_name and part_text:
+                        lines.append(f"## {part_name}\n\n{part_text}")
+                    elif part_name:
+                        lines.append(f"- {part_name}")
+                    elif part_text:
+                        lines.append(part_text)
+                if lines:
+                    if len(part_items) > 20:
+                        lines.append(
+                            f"Showing 20 of {len(part_items)} parts.")
+                    extra_parts.append("\n\n".join(lines))
+                break
             parts = []
             if name:
                 parts.append(f"# {name}")
@@ -2069,11 +2214,119 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 parts.append(description)
             if facts:
                 parts.append("\n".join(f"- {fact}" for fact in facts))
+            parts.extend(extra_parts)
             # Name alone is a label, not content: require a
             # description or published facts beside it.
             if name and len(parts) > 1:
                 sections.append("\n\n".join(parts))
     return "\n\n".join(sections)
+
+
+# P29-EXTRACT-RAG: app shells that publish their content in an
+# embedded JSON payload (__NEXT_DATA__, window.__INITIAL_STATE__
+# / __PRELOADED_STATE__ / __APOLLO_STATE__) were refused js_only
+# even though the article is in the served HTML. Reading the
+# payload as published is not JS rendering and none is faked:
+# only title+body-shaped objects with a real body count, nav/
+# user/config subtrees are skipped, and the warning states
+# where the text came from. Devalue/RSC payloads (Nuxt
+# __NUXT_DATA__, Next flight data) are not plain JSON objects
+# and stay refused rather than guessed at.
+_EMBEDDED_SKIP_KEYS = frozenset({
+    "user", "session", "auth", "token", "password", "email",
+    "menu", "nav", "navigation", "config", "settings", "theme",
+    "locale", "translations", "i18n",
+})
+_EMBEDDED_TITLE_KEYS = ("title", "headline", "name")
+_EMBEDDED_BODY_KEYS = ("articleBody", "body", "content", "text",
+                       "description", "abstract", "excerpt", "html")
+_EMBEDDED_ASSIGN_RE = re.compile(
+    r"(?:window\.|self\.)?__(?:INITIAL_STATE|PRELOADED_STATE|"
+    r"APOLLO_STATE|NEXT_DATA)__\s*=\s*(\{.*\})\s*;?\s*$",
+    re.DOTALL)
+
+
+def _embedded_state_markdown(  # noqa: PLR0915 — one linear payload walk
+        root: _Node) -> tuple[str, list]:
+    """Markdown from embedded app-state JSON, plus cap warnings."""
+    payloads = []
+    for node in _walk(root):
+        if node.tag != "script":
+            continue
+        raw = "".join(_walk_text(node)).strip()
+        if not raw or len(raw) > 2_000_000:
+            continue
+        script_id = (node.attrs.get("id") or "").strip()
+        media_type = (node.attrs.get("type") or "").split(";")[0]
+        candidate = ""
+        if script_id in ("__NEXT_DATA__", "__INITIAL_STATE__",
+                         "__PRELOADED_STATE__", "__APOLLO_STATE__") \
+                and media_type.strip().lower() in (
+                    "application/json", ""):
+            candidate = raw
+        else:
+            match = _EMBEDDED_ASSIGN_RE.match(raw)
+            if match:
+                candidate = match.group(1)
+        if not candidate:
+            continue
+        try:
+            payloads.append(json.loads(candidate))
+        except (ValueError, RecursionError):
+            continue
+    if not payloads:
+        return "", []
+    candidates: list[tuple[int, str, str]] = []
+    seen_bodies: set[str] = set()
+    budget = [20_000]
+
+    def visit(value, depth: int) -> None:
+        if depth > 12 or budget[0] <= 0:
+            return
+        budget[0] -= 1
+        if isinstance(value, dict):
+            title = next(
+                (value[key].strip() for key in _EMBEDDED_TITLE_KEYS
+                 if isinstance(value.get(key), str)
+                 and 3 <= len(value[key].strip()) <= 300), "")
+            body = next(
+                (value[key] for key in _EMBEDDED_BODY_KEYS
+                 if isinstance(value.get(key), str)
+                 and len(value[key]) >= 100), "")
+            if title and body:
+                text = body
+                if "<" in text:
+                    text = _strip_html_fragment(
+                        re.sub(r"</p\s*>", "\n\n", text,
+                               flags=re.IGNORECASE))
+                text = text.strip()
+                words = count_words(text)
+                fingerprint = " ".join(text.split())[:200]
+                if words >= 15 and fingerprint not in seen_bodies:
+                    seen_bodies.add(fingerprint)
+                    candidates.append((words, title, text))
+            for key, entry in value.items():
+                if str(key).lower() not in _EMBEDDED_SKIP_KEYS:
+                    visit(entry, depth + 1)
+        elif isinstance(value, list):
+            for entry in value[:200]:
+                visit(entry, depth + 1)
+
+    for payload in payloads:
+        visit(payload, 0)
+    if not candidates:
+        return "", []
+    candidates.sort(key=lambda c: c[0], reverse=True)
+    shown = candidates[:3]
+    sections = [f"# {title}\n\n{body}"
+                for _words, title, body in shown]
+    warnings = []
+    if len(candidates) > len(shown):
+        warnings.append(
+            f"The page's embedded data carries {len(candidates)} "
+            f"articles; only the {len(shown)} longest are included.")
+    return "\n\n".join(sections), warnings
+
 
 
 def _noscript_text(root: _Node) -> str:
@@ -2223,6 +2476,22 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                 "The visible page showed little readable text; the "
                 "content was taken from the page's own structured "
                 "data (JSON-LD).")
+    if word_count < 50:
+        # P29-EXTRACT-RAG: embedded app-state payloads publish
+        # the article in the served HTML; read it as published
+        # (stated), still without running any JavaScript.
+        embedded_md, embedded_warnings = \
+            _embedded_state_markdown(root)
+        embedded_words = count_words(embedded_md)
+        if embedded_words >= 15 and embedded_words > word_count:
+            markdown = embedded_md
+            word_count = embedded_words
+            from_fallback = True
+            warnings.append(
+                "The visible page showed little readable text; "
+                "the content was taken from data embedded in "
+                "the page itself, not from running JavaScript.")
+            warnings.extend(embedded_warnings)
     if word_count < 10:
         noscript = _noscript_text(root)
         if count_words(noscript) >= 10:

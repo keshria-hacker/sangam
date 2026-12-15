@@ -33,6 +33,26 @@
   and bar lengths are authorable and honoured when drawing
   (middle-axis bars grow from the centre), and ODS names the
   fading it cannot carry. Counts 729/4/0.
+### Phase 29 P29-EXTRACT-RAG — compound/kana search, lying charsets, embedded state (2026-12-15)
+
+- Knowledge/memory keyword search now folds compound spellings
+  both ways (well-known/wellknown, Node.js/nodejs, e-mail/email,
+  mother-in-law, snake_case, TCP/IP — the Phase 28 leftover) and
+  hiragana/katakana spellings (とうきょう/トウキョウ), in BM25,
+  coverage and the Chroma prefilter (real-Chroma verified).
+- Decoding is honest in both directions: UTF-8 under a legacy
+  Shift_JIS/GBK/EUC-KR/Big5/cp1251 declaration is read as UTF-8,
+  and legacy bytes under a utf-8 or missing declaration are
+  recovered by scored candidate readings instead of
+  windows-1252 soup; genuine western cp1252 is untouched.
+- Structured shells nested as a page's mainEntity, Book
+  chapters, ClaimReview verdicts, Dataset downloads/variables,
+  discussion comments, QAPage suggested answers and
+  abstract+body extract as published; Next.js/initial-state
+  shells publishing their article in embedded JSON extract with
+  a stated warning — still no JavaScript rendering faked.
+  Citation spans longer than the chunk (or bool) are no longer
+  claimed. Counts 729/4/0.
 
 ### Phase 28 COMPLETE — milestone verification (2026-12-15)
 

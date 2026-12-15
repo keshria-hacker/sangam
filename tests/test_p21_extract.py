@@ -99,7 +99,9 @@ def test_heading_mode_ignores_hash_lines_inside_code_fences():
 def test_tokenize_keeps_unicode_and_folds_latin_accents():
     assert tokenize("Café naïve résumé") == ["cafe", "naive", "resume"]
     assert "नमस्ते" in tokenize("नमस्ते दुनिया")
-    assert tokenize("snake_case HTTP2") == ["snake", "case", "http2"]
+    # P29-EXTRACT-RAG: parts kept, joined compound added.
+    assert tokenize("snake_case HTTP2") == [
+        "snake", "case", "http2", "snakecase"]
 
 
 def test_bm25_and_coverage_find_accented_and_nonlatin_terms():
