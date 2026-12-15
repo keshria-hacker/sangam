@@ -260,7 +260,8 @@ def user_regex_matches(pattern: str, text: str, *, flags: int = 0):
                            spans=True)
 
 
-def _bounded_regex_work(pattern: str, work):
+def _bounded_regex_work(pattern: str, work,
+                        timeout_seconds: float | None = None):
     """Run ``work(compile_fn, timeout)`` under the user-regex budget.
 
     P24-PERF-STRESS: sub/split/search-many join search/find-all under
@@ -276,7 +277,8 @@ def _bounded_regex_work(pattern: str, work):
         raise UserRegexError(
             f"pattern is too long (at most "
             f"{USER_REGEX_MAX_PATTERN_CHARS} characters)")
-    timeout = USER_REGEX_TIMEOUT_SECONDS
+    timeout = (USER_REGEX_TIMEOUT_SECONDS if timeout_seconds is None
+               else max(0.0, timeout_seconds))
     try:
         import regex as _regex_engine  # noqa: PLC0415 — optional engine
     except ImportError:
@@ -374,12 +376,16 @@ def user_regex_split(pattern: str, text: str, *,
 
 
 def user_regex_search_many(pattern: str, texts: list[str], *,
-                           flags: int = 0) -> list[bool]:
+                           flags: int = 0,
+                           timeout_seconds: float | None = None
+                           ) -> list[bool]:
     """Bounded search of one pattern over many texts (P24).
 
     One overall budget for the whole list, not per text: a
     catastrophic pattern fails honestly instead of hanging on the
     first hostile haystack. Returns one bool per text.
+    ``timeout_seconds`` (P25) lets a caller share one deadline
+    across many patterns instead of granting each the full budget.
     """
     def work(compile_fn, timeout):
         compiled = compile_fn(pattern, flags)
@@ -398,4 +404,5 @@ def user_regex_search_many(pattern: str, texts: list[str], *,
                        is not None)
         return out
 
-    return _bounded_regex_work(pattern, work)
+    return _bounded_regex_work(pattern, work,
+                               timeout_seconds=timeout_seconds)

@@ -4645,8 +4645,17 @@ def _scrub_secret_text(text: str) -> tuple[str, bool]:
     if redacted != text:
         scrubbed_any = True
         text = redacted
-    for index, template in enumerate(templates):
-        text = text.replace(f"\x00{index}\x00", template)
+    if templates:
+        # P25-PERF: one pass, not one full-text replace per template
+        # (10,000 refs took 2.13 s CPU). A placeholder naming no
+        # template is left as written; a template whose own text
+        # contains a placeholder is restored verbatim, not expanded.
+        def _restore(match: re.Match) -> str:
+            index = int(match.group(1))
+            return (templates[index] if index < len(templates)
+                    else match.group(0))
+
+        text = re.sub(r"\x00(\d+)\x00", _restore, text)
     return text, scrubbed_any
 
 

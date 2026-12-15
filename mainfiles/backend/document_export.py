@@ -1843,7 +1843,7 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
         evaluate_workbook,
         format_value,
         make_ref,
-        merge_at,
+        merge_map,
         parse_ref,
         row_hidden_by_filter,
     )
@@ -1901,26 +1901,34 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
         rows = [r for r in range(r_start, r_end + 1)
                 if r not in hidden_rows]
         heading_row = rows[0] if rows else r_start
+        # P25-PERF: merge lookup + span geometry once per print area,
+        # not a 200-merge scan (plus row/column scans) per drawn cell.
+        merges = merge_map(sheet, r_start, c_start, r_end, c_end)
+        merge_span: dict[str, tuple[int, int, float]] = {}
+        for area in set(merges.values()):
+            mr1, mc1, mr2, mc2 = _range_bounds(area)
+            span_cols = [c for c in cols if mc1 <= c <= mc2]
+            span_rows = [r for r in rows if mr1 <= r <= mr2]
+            merge_span[area] = (
+                span_rows[0] if span_rows else mr1,
+                span_cols[0] if span_cols else mc1,
+                sum(width_of[c] for c in span_cols))
 
         def draw_row(row, baseline, bold=False, cols=cols,  # noqa: PLR0913,PLR0917 — bound loop state, called in one place
-                     width_of=width_of, rows=rows):
+                     width_of=width_of, rows=rows, merges=merges,
+                     merge_span=merge_span):
             nonlocal replaced
             x = margin
             for col in cols:
-                area = merge_at(sheet, row, col)
+                area = merges.get((row, col))
                 cell_row, cell_col = row, col
                 span_width = width_of[col]
                 if area:
-                    mr1, mc1, mr2, mc2 = _range_bounds(area)
-                    span_cols = [c for c in cols if mc1 <= c <= mc2]
-                    span_rows = [r for r in rows if mr1 <= r <= mr2]
-                    if row != (span_rows[0] if span_rows else mr1) \
-                            or col != (span_cols[0] if span_cols
-                                       else mc1):
+                    first_row, first_col, span_width = merge_span[area]
+                    if row != first_row or col != first_col:
                         x += width_of[col]
                         continue
-                    cell_row, cell_col = mr1, mc1
-                    span_width = sum(width_of[c] for c in span_cols)
+                    cell_row, cell_col = _range_bounds(area)[:2]
                 ref = make_ref(cell_row, cell_col)
                 cond = cond_styles.get(ref, {})
                 if cond.get("fill"):
