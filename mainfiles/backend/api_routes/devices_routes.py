@@ -79,8 +79,10 @@ from ..lan_pairing import (
     find_pairing_by_code,
     find_pairing_by_secret,
     generate_cert,
+    is_loopback_host,
     lan_flags_from_blob,
     lan_ipv4_addresses,
+    sync_lan_marker,
     tls_serving,
 )
 from ..models import UserPreference
@@ -255,12 +257,52 @@ async def _record_failure(store, request: Request, db: AsyncSession,
         await _persist_pairing(db, pairing)
 
 
-def _pair_url_base(request: Request) -> str:
-    ips = lan_ipv4_addresses()
+def _pair_url_base(request: Request, ips: list[str] | None = None) -> str | None:
+    """QR base URL from the best-ranked LAN address, or None when the
+    laptop has no usable Wi-Fi address. Never 127.0.0.1/localhost:
+    a QR encoding loopback opens nothing on a phone (P23-LINK)."""
+    ips = lan_ipv4_addresses() if ips is None else ips
+    if not ips:
+        return None
     port = request.url.port or 8001
-    host = ips[0] if ips else "127.0.0.1"
     scheme = "https" if tls_serving() else "http"
-    return f"{scheme}://{host}:{port}"
+    return f"{scheme}://{ips[0]}:{port}"
+
+
+# Plain-language reasons a phone provably cannot open the pairing
+# page, checked before a QR is issued so the user is told what to fix
+# instead of scanning a dead code (P23-LINK-DEVICE).
+_PROBLEM_DETAILS = {
+    "loopback_only": (
+        "Sangam is only listening on this laptop, so a phone cannot open "
+        "the pairing page. Close Sangam and start it again the usual way "
+        "(start.bat or python start.py) — with LAN mode on, it now also "
+        "listens on your Wi-Fi. On Windows, if asked, allow Python "
+        "through the firewall on Private networks. Then scan a fresh code."),
+    "no_lan_address": (
+        "No Wi-Fi address was found on this laptop. Connect the laptop "
+        "to your Wi-Fi (a VPN or virtual adapter alone is not enough), "
+        "make sure the phone is on the same Wi-Fi, then try again."),
+    "tls_required_not_serving": (
+        "Encrypted LAN (TLS) is required, but this server is not serving "
+        "it yet, so the phone would be turned away. Generate a "
+        "certificate below and restart Sangam, or turn off "
+        "“Require encrypted LAN (TLS)” above."),
+}
+
+
+def _lan_problem(require_tls: bool, ips: list[str]) -> str | None:
+    """Why pairing cannot work right now, or None. An unknown bind
+    (direct uvicorn, tests) is not a problem — only a KNOWN loopback
+    bind provably cannot be reached from a phone."""
+    bound = bound_host()
+    if bound is not None and is_loopback_host(bound):
+        return "loopback_only"
+    if not ips:
+        return "no_lan_address"
+    if require_tls and not tls_serving():
+        return "tls_required_not_serving"
+    return None
 
 
 async def _present_or_fail(payload: PairingPresentIn, request: Request,
@@ -297,9 +339,14 @@ def _mark_requested(pairing: Pairing, payload: PairingPresentIn, request: Reques
 async def start_pairing(payload: PairingStartIn, request: Request,
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
-    if not await _lan_enabled(db, user.id):
+    lan_on, require_tls = await _lan_flags(db, user.id)
+    if not lan_on:
         raise HTTPException(status_code=403,
                             detail="LAN mode is off. Turn it on in Settings → Devices first.")
+    ips = lan_ipv4_addresses()
+    problem = _lan_problem(require_tls, ips)
+    if problem:
+        raise HTTPException(status_code=409, detail=_PROBLEM_DETAILS[problem])
     store = await get_rate_limit_store()
     allowed, _ = await store.check_limit(
         f"device_pairing_start:{user.id}", PAIRING_START_LIMIT, PAIRING_START_WINDOW_S)
@@ -318,7 +365,7 @@ async def start_pairing(payload: PairingStartIn, request: Request,
         pairing._code_hash = _hash_token(pairing.code)
     await _persist_pairing(db, pairing)
     fingerprint = cert_info()["fingerprint_sha256"] or ""
-    base = _pair_url_base(request)
+    base = _pair_url_base(request, ips)
     fragment = f"s={pairing.secret}"
     if fingerprint:
         fragment += f"&fp={fingerprint[:12]}"
@@ -330,6 +377,7 @@ async def start_pairing(payload: PairingStartIn, request: Request,
         "status": pairing.status,
         "expires_at": pairing.expires_at.isoformat(),
         "lan_url": base,
+        "lan_ips": ips,
         "pair_url": pair_url,
         "payload": pair_url,  # the QR encodes this URL (was JSON pre-P7-2b)
         "fingerprint": fingerprint,
@@ -543,16 +591,25 @@ async def lan_info(request: Request, db: AsyncSession = Depends(get_db),
                    user=Depends(get_current_user)):
     host_header = (request.headers.get("host") or "").split(":")[0].lower()
     lan_on, require_tls = await _lan_flags(db, user.id)
+    # Self-heal the launcher marker so the next normal start binds
+    # Wi-Fi when LAN mode is on (P23-LINK-DEVICE).
+    sync_lan_marker(lan_on)
     bound = bound_host()
-    # Three honest states for the Devices UI (P7-2b D2).
+    ips = lan_ipv4_addresses()
+    problem = _lan_problem(require_tls, ips) if lan_on else None
+    # Honest states for the Devices UI (P7-2b D2, widened P23-LINK):
+    # a known problem names itself; an unknown bind (direct uvicorn)
+    # is "unknown", never guessed as loopback or reachable.
     if not lan_on:
         state = "off"
+    elif problem:
+        state = problem
     elif bound == "0.0.0.0":
         state = "reachable"
     else:
-        state = "loopback_only"
+        state = "unknown"
     return {
-        "ips": lan_ipv4_addresses(),
+        "ips": ips,
         "port": request.url.port or 8001,
         "loaded_via_loopback": host_header in ("localhost", "127.0.0.1", "::1", ""),
         "host_header": host_header,
@@ -561,7 +618,12 @@ async def lan_info(request: Request, db: AsyncSession = Depends(get_db),
         "bound_host": bound,
         "tls": tls_serving(),
         "state": state,
-        "pair_url_base": _pair_url_base(request),
+        "problem": problem,
+        "reachable": True if state == "reachable" else
+                     False if state in ("off", "loopback_only",
+                                        "no_lan_address",
+                                        "tls_required_not_serving") else None,
+        "pair_url_base": _pair_url_base(request, ips),
         "mdns_hostname": "sangam.local",
     }
 

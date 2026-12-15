@@ -7305,3 +7305,25 @@ waivers: true cause backslash Finding.file vs forward-slash waiver
 neighbours 29+88+96+171 passed; slop 0/1; ruff tests clean.
 Counts 729/4/0; i18n held; flagged untouched; local only, no push.
 Record: `docs/planning/phase23/P23-QA-WINDOWS.md`.
+## Phase 23 P23-LINK-DEVICE (2026-12-15)
+
+Branch `phase23/link`, base `39b4a726`, not merged. Real defect:
+phone scans QR, page does not open. Root causes: normal start
+(start.bat, no --lan) bound loopback-only yet panel/backend still
+issued a dead QR; LAN IPs lexicographically sorted so
+virtual/APIPA adapters could win the QR over real Wi-Fi; loopback
+QR fallback when no LAN address; TLS-required dead QR; firewall/
+same-Wi-Fi guidance gaps. Fixes: ranked adapter selection
+(psutil names + default route, virtual/VPN last, loopback/
+link-local dropped), pairing start 409 plain-language blocks for
+loopback/no-address/TLS-not-serving, LAN-mode marker so the next
+usual start binds Wi-Fi (LanGate toggle still enforced per
+request; --no-lan escape), panel reachability gating + exact QR
+URL + "Phone page not opening?" checklist. New tests 13
+(failing-first, simulated Windows adapter lists); neighbours
+P7-2b/Batch6/P7-2/settings/P14-perf 55 passed; modules 155/155,
+slop 0/1, first-load 454,948 B gz; internal Chromium probe
+confirmed loopback 409 live. Unproven: real phone/Windows
+firewall/router legs. Counts 729/4/0; i18n held; flagged
+untouched; local only, no push. Record:
+`docs/planning/phase23/P23-LINK-DEVICE.md`.

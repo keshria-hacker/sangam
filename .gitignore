@@ -146,3 +146,6 @@ mainfiles/hive/outcomes.json
 mainfiles/instincts.json
 # Batch 6: LAN self-signed certificate + key (never commit)
 mainfiles/config/lan-cert/
+
+# P23-LINK: LAN-mode launcher marker (machine-local)
+mainfiles/config/lan-enabled

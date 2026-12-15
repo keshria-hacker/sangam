@@ -187,8 +187,13 @@ export async function renderDevicesSection(container) {
     ? ips.map((ip) => `<li><code>${scheme}://${escapeHtml(ip)}:${port}</code></li>`).join('')
       + `<li><code>${scheme}://sangam.local:${port}</code> <span class="settings-hint">(if the address changes, this name usually still finds the laptop)</span></li>`
     : `<li class="settings-hint">No LAN address detected on this machine.</li>`;
-  // P7-2b three honest states: off / on-but-loopback / reachable.
-  const lanState = lanData.state || (lanEnabled ? 'loopback_only' : 'off');
+  // Honest states (P7-2b, widened P23-LINK): off / a named problem
+  // (loopback_only, no_lan_address, tls_required_not_serving) /
+  // reachable / unknown bind. Pairing is offered only when a phone
+  // can provably (or possibly, unknown) open the page — never when
+  // the QR would be dead on arrival.
+  const lanState = lanData.state || (lanEnabled ? 'unknown' : 'off');
+  const lanReachable = lanState === 'reachable' || lanState === 'unknown';
 
   body.innerHTML = `
     ${window.location.protocol === 'http:' && !isLoopbackHost(window.location.hostname)
@@ -199,21 +204,34 @@ export async function renderDevicesSection(container) {
     <ul class="lan-url-list">${urlList}</ul>
     ${lanState === 'off'
       ? `<p class="settings-hint devices-note">LAN mode is off — nothing on your Wi-Fi can reach Sangam.
-         Turn it on above, and start Sangam with <code>python start.py --lan</code>.</p>`
+         Turn it on above, then restart Sangam the usual way (start.bat or
+         <code>python start.py</code>) so it also listens on your Wi-Fi.</p>`
       : lanState === 'loopback_only'
-        ? `<div class="lan-banner">LAN mode is on, but this server only listens on this laptop
-           (bound to ${escapeHtml(lanData.bound_host || '127.0.0.1')}). Restart it with
-           <code>python start.py --lan</code> so a phone can connect. On Windows, allow Python
-           through the firewall on Private networks when asked.</div>`
-        : `<p class="settings-hint devices-note">Reachable on your Wi-Fi${lanData.tls ? ' over TLS' : ''} —
-           scan the QR below with your phone camera. Do not port-forward Sangam to the internet.</p>`}
+        ? `<div class="lan-banner"><strong>One restart needed.</strong> LAN mode is on, but Sangam
+           is only listening on this laptop, so a phone page will not open. Close Sangam and start
+           it again the usual way (start.bat or <code>python start.py</code>) — with LAN mode on it
+           now also listens on your Wi-Fi. On Windows, if the firewall asks, allow Python on
+           <strong>Private networks</strong>. Then come back here and scan a fresh QR.</div>`
+        : lanState === 'no_lan_address'
+          ? `<div class="lan-banner"><strong>No Wi-Fi address found on this laptop.</strong>
+             Connect the laptop to your Wi-Fi (a VPN alone is not enough), keep the phone on the
+             same Wi-Fi, then reopen this page.</div>`
+          : lanState === 'tls_required_not_serving'
+            ? `<div class="lan-banner"><strong>Encrypted LAN is required but not serving yet</strong> —
+               the phone would be turned away. Generate a certificate below and restart Sangam,
+               or turn off “Require encrypted LAN (TLS)” above.</div>`
+            : `<p class="settings-hint devices-note">${lanState === 'unknown'
+              ? 'Pair a device below — if the phone page does not open, work through the checklist under the QR.'
+              : `Reachable on your Wi-Fi${lanData.tls ? ' over TLS' : ''} — scan the QR below with your phone camera.`}
+               Phone and laptop must be on the same Wi-Fi (not guest Wi-Fi or mobile data).
+               Do not port-forward Sangam to the internet.</p>`}
     ${requireTls
       ? `<p class="settings-hint devices-note">Encrypted LAN (TLS) is required: unencrypted phone
          connections are rejected. ${lanData.tls ? 'This server is serving TLS.' :
-         'This server is NOT serving TLS yet — generate a certificate below and restart with <code>python start.py --lan</code>.'}</p>`
+         'This server is NOT serving TLS yet — generate a certificate below and restart Sangam the usual way.'}</p>`
       : `<div class="lan-banner">Phones connect over plain HTTP — anyone on this Wi-Fi can read the
-         traffic. For encryption, generate a certificate below, restart with
-         <code>python start.py --lan</code> (TLS is then automatic), and turn on
+         traffic. For encryption, generate a certificate below, restart Sangam the usual way
+         (TLS is then automatic), and turn on
          “Require encrypted LAN (TLS)” above.</div>`}
     ${window.__sangamSwError
       ? `<p class="settings-hint devices-note">Diagnostics: service worker unavailable here
@@ -261,9 +279,18 @@ export async function renderDevicesSection(container) {
 
   function syncPairAvailability() {
     const enabled = Boolean(getSetting('LAN_ENABLED'));
-    pairForm.hidden = !enabled;
-    pairCard.hidden = !enabled;
-    disabledHint.hidden = enabled;
+    // P23-LINK: also require reachability — a QR issued while the
+    // server only listens on this laptop can never open on a phone.
+    const canPair = enabled && lanReachable;
+    pairForm.hidden = !canPair;
+    pairCard.hidden = !canPair;
+    disabledHint.hidden = canPair;
+    if (!canPair) {
+      disabledHint.textContent = !enabled
+        ? 'Turn on “Allow devices on my Wi-Fi (LAN mode)” above to pair a device. '
+          + 'Pairing still needs your approval here on the laptop — the code alone is never enough.'
+        : 'Pairing is paused until the step above is done — a QR shown now would not open on the phone.';
+    }
   }
   const syncDraft = () => setWorkspaceDraftStatus(wrap, nameInput.value.trim() !== submittedName);
   nameInput.addEventListener('input', syncDraft);
@@ -427,7 +454,7 @@ export async function renderDevicesSection(container) {
         On first connect, the phone browser will warn about the self-signed certificate — compare the fingerprint
         it shows with this one. Browsers do not let a web page pin a certificate automatically, so this manual
         comparison is the check. On the phone: tap Advanced / Show details, then Proceed/Continue,
-        after comparing. Restart Sangam with <code>python start.py --lan</code> to serve TLS
+        after comparing. Restart Sangam the usual way to serve TLS
         (automatic once a certificate exists; <code>--no-tls</code> overrides). If the laptop's
         Wi-Fi address changes, the certificate no longer matches it — regenerate here (revokes all devices).</p>`;
     } else {
@@ -488,11 +515,25 @@ export async function renderDevicesSection(container) {
             <div class="pair-code" data-pair-code>${escapeHtml(data.code)}</div>
             <p class="settings-hint" data-pair-countdown>Code expires at ${escapeHtml(fmtTime(data.expires_at))}</p>
             <p class="settings-hint">LAN address: <code>${escapeHtml(data.lan_url)}</code></p>
+            <p class="settings-hint">Exact address in the QR (type it on the phone if scanning
+              fails):<br><code class="cert-fingerprint">${escapeHtml(data.pair_url || data.payload)}</code></p>
             <p class="settings-hint">Certificate fingerprint: <code>${fingerprint
               ? escapeHtml(fingerprint) : 'none yet — generate a certificate below'}</code></p>
             <p class="settings-hint">The phone will appear in “Pairings waiting for you” above with its
               name and address — approve it there. The code alone is never enough; it is single-use
               and expires in 5 minutes.</p>
+            <h4>Phone page not opening?</h4>
+            <ul class="threat-list">
+              <li>Phone and laptop on the <strong>same Wi-Fi</strong> — not guest Wi-Fi,
+                mobile data, or a VPN on either device.</li>
+              <li>Windows firewall: if it asked about Python, allow it on
+                <strong>Private networks</strong> (Windows Security → Firewall → Allow an app).</li>
+              <li>Type the exact address above into the phone browser instead of scanning.</li>
+              ${data.tls ? `<li>Certificate warning on the phone? Compare the fingerprint above,
+                then tap Advanced / Show details → Proceed.</li>` : ''}
+              <li>Still stuck? Restart Sangam the usual way, then scan a fresh QR —
+                addresses change when the router reassigns them.</li>
+            </ul>
           </div>`;
         const canvas = pairCard.querySelector('[data-qr-canvas]');
         const countdownEl = pairCard.querySelector('[data-pair-countdown]');

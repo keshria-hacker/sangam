@@ -41,7 +41,7 @@
 - **Studio shell**: minimal sidebar (New chat, Search, profile), browser-style tabs, Inspector panel, Activity (run history)
 - **One Sangam key gateway**: provider/local keys added once inside Sangam; other tools use one Sangam key + base URL against `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/v1/responses`, `/v1/messages` (+ `count_tokens`) and `/v1beta/models…` (budget-checked, PAT-auth)
 - **Calendar / Email / Automations / Budgets**: recurrence + iCal/CalDAV calendar; IMAP inbox with drafts (never auto-sends); check-first automations; soft/hard spend caps with usage ledger
-- **Mobile QR pairing**: opt-in same-Wi-Fi pairing, host approval, revocable device tokens (TLS optional, `LAN_REQUIRE_TLS` off by default)
+- **Mobile QR pairing**: opt-in same-Wi-Fi pairing, host approval, revocable device tokens (TLS optional, `LAN_REQUIRE_TLS` off by default); QR carries the best-ranked real LAN address (virtual/VPN adapters last, never loopback), pairing start refuses with plain steps when provably unreachable, and LAN mode on makes the next normal start bind Wi-Fi via a machine-local marker (LanGate toggle still enforced per request)
 - **Knowledge graph**: unified graph of memories, docs, code, chats with provenance
 - **Agent Hub**: custom agents with tools, approval policies, cost budgets, run history
 - **Multi-agent Teams**: fan-out/fan-in with SSE streaming per specialist
