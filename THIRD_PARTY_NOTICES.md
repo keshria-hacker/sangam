@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A129
-through Phase 26, reimplemented natively, with source, licence and notice
+through Phase 27, reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -469,4 +469,6 @@ within third-party archives.
 | Phase 25 batches | Sangam-original work, no new upstream source: graded highlight rules on already-credited dependencies (openpyxl §2), spaceless-script search/structured shells (P25-EXTRACT-RAG record states no external code adapted), privacy-filter/automation reliability, UI round 18, everyday tools on stdlib maths (P25-CREATIVE-EVERYDAY record states no external code copied), measured perf/stress hardening, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
 | Phase 26 batches | Sangam-original work, no new upstream source: test-harness fixes, grid highlight-rule authoring + theme colours on already-credited dependencies (openpyxl §2), search folding/structured shells (P26-EXTRACT-RAG record states no external code adapted), automation/agent honesty, UI round 19, everyday tools on stdlib maths (P26-CREATIVE-EVERYDAY record states no external code copied), and measured perf/stress hardening are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A129 through Phase 26).
+| Phase 27 batches | Sangam-original work, no new upstream source: formula/icon-set and checking-rule authoring + indexed XLSX colours on already-credited dependencies (openpyxl §2, LibreOffice as external converter), mark-inserted Arabic/Hebrew search folding (P27-EXTRACT-RAG record states no external code adapted), automation/agent daily-cap and fake-success honesty, UI round 20, exact paise money + fuel/electricity/marks/scan-look on stdlib maths (P27-CREATIVE-EVERYDAY record states no external code copied), lazy routes/patience diff/grouping index, and docs accuracy are native refinement of existing surfaces. No new credit row. No code, asset, name or branding taken. | No new licence obligation. |
+
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A129 through Phase 27).

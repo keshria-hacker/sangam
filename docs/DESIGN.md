@@ -14,6 +14,7 @@
 **Updated:** 2026-12-15 (Phase 24 P24-DOCS) — token line references re-read against the Phase 23 tree: `style.css:23-27/81-92/104/129/149/219` still exact, OLED `--bg-base` moved `5213` → `5202` (UI-compact CSS); token values unchanged. UI round 16 dialog focus truth and the Phase 23 compact composer / sidebar toggle / no-duplicate-title-bar are recorded in root `DESIGN.md`.
 **Updated:** 2026-12-15 (Phase 25 P25-DOCS) — token line references re-read against the Phase 24 tree: `style.css:23-27/81-92/104/129/149/219` still exact, OLED `--bg-base` moved `5202` → `5206` (UI round 17 CSS); token values unchanged. UI round 17 validation focus is recorded in root `DESIGN.md`.
 **Updated:** 2026-12-15 (Phase 27 P27-DOCS) — token line references re-read against the Phase 26 tree: `style.css:23-27/81-92/104/129/149/219/5206` all still exact (UI rounds 18–19 touched no token values); UI rounds 18–19 submit-once / unseen-states honesty is recorded in root `DESIGN.md`.
+**Updated:** 2026-12-15 (Phase 28 P28-DOCS) — token line references re-read against the Phase 27 tree: `style.css:23-27/81-92/104/129/149/219/5206` all still exact (UI round 20 touched no token values); UI round 20 duplicate-submit / honest-cap honesty is recorded in root `DESIGN.md`.
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens
