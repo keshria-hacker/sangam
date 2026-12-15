@@ -913,6 +913,7 @@ edit_photo_tool = ToolDefinition(
         "sepia, invert colours, duotone, vignette, pencil sketch, "
         "posterize [4|8|16 levels], fix dull photo (auto "
         "contrast), trim plain edges (cut plain/clear margins), "
+        "warmer/cooler (colour balance), "
         "add white/black border, rounded corners, "
         "fit square or 16:9 (no crop), "
         "add text \"your words\" (watermark, bottom-right). "
@@ -1730,7 +1731,10 @@ everyday_tool_tool = ToolDefinition(
         "give people and expenses [{payer, amount, among}] and get "
         "balances plus who pays whom; action=format_data tidies or "
         "checks JSON/CSV/XML text (kind + format_action); action=money "
-        "does loan EMI/interest/GST/discount and currency only at a "
+        "does loan EMI, monthly saving estimate (money_action=sip: "
+        "amount a month, expected return in rate_percent, months; "
+        "an estimate, not guaranteed), interest/GST/discount and "
+        "currency only at a "
         "rate the user gives (no live rates); action=dates does days "
         "between/age/working days, add-to-a-date and add working "
         "days (skip weekends); action=text "
@@ -1751,7 +1755,10 @@ everyday_tool_tool = ToolDefinition(
         "reading/long lines (subtitle_check), works out a ratio "
         "or picture size (ratio, like '1920x1080 to width 1280' "
         "or '450/600'), converts Roman numerals both ways "
-        "(roman, 1-3999), tests a pattern "
+        "(roman, 1-3999), works out clock time (time_calc, like "
+        "'9:30 to 17:45' or '9:30 + 2h 15m', overnight named), "
+        "works out fractions exactly (fraction, like "
+        "'3/4 + 1/6' or '0.75 to fraction'), tests a pattern "
         "(regex in other, flags i/m/s/x in mode); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
@@ -1767,7 +1774,7 @@ everyday_tool_tool = ToolDefinition(
         "format_action": {"type": "string"},
         "text": {"type": "string", "maxLength": 200000},
         "money_action": {"type": "string",
-                         "enum": ["loan", "interest", "gst_add",
+                         "enum": ["loan", "sip", "interest", "gst_add",
                                   "gst_remove", "discount", "currency"]},
         "amount": {"type": "number"},
         "rate_percent": {"type": "number"},
@@ -1789,7 +1796,8 @@ everyday_tool_tool = ToolDefinition(
                                  "subtitle_shift", "units",
                                  "number_words", "percent",
                                  "subtitle_check", "ratio",
-                                 "roman"]},
+                                 "roman", "time_calc",
+                                 "fraction"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

@@ -514,6 +514,37 @@ def fix_dull_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
         "local fix dull photo (auto contrast, transparency kept)"
 
 
+def warm_cool_local(image_bytes: bytes,
+                    direction: str) -> tuple[list[GeneratedImage], str]:
+    """Warmer/cooler colour balance locally (P26-CREATIVE-EVERYDAY).
+
+    The phone-photo fix for a picture that came out too blue under
+    tube light or too orange indoors: gentle red/blue channel gains
+    that keep the colours (unlike sepia, which re-tones the whole
+    picture). Transparency is kept exactly. One fixed strength;
+    no AI white-balance is claimed.
+    """
+    gains = {"warm": (1.12, 1.03, 0.88),
+             "cool": (0.88, 1.0, 1.12)}.get(direction)
+    if gains is None:
+        raise UnsupportedOp("Direction must be warm or cool.")
+    img = _open_image(image_bytes).convert("RGBA")
+    alpha = img.getchannel("A")
+    channels = [channel.point(
+        lambda v, gain=gain: max(0, min(255, round(v * gain))))
+        for channel, gain in zip(img.convert("RGB").split(),
+                                 gains, strict=True)]
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    out = Image.merge("RGB", channels)
+    if alpha.getextrema()[0] < 255:
+        out = out.convert("RGBA")
+        out.putalpha(alpha)
+    word = "warmer" if direction == "warm" else "cooler"
+    return _encode_png(out), \
+        f"local {word} photo (colour balance, transparency kept)"
+
+
 def trim_edges_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     """Trim plain margins off a picture locally (P25).
 
@@ -784,6 +815,11 @@ _FIX_DULL_RE = _re.compile(
 _TRIM_RE = _re.compile(
     r"^\s*(?:trim\s+(?:the\s+)?(?:plain\s+)?(?:edges?|borders?|margins?)"
     r"|auto[-\s]?crop|trim)\s*$")
+# P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
+_WARM_COOL_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+|the\s+(?:photo|picture|image)\s+)?)?"
+    r"(?P<dir>warmer|warm|cooler|cool)"
+    r"(?:\s+(?:photo|picture|image|colou?rs?|tones?))?\s*$")
 
 _PRESETS = {
     "brighter": ("brightness", 20), "darker": ("brightness", -20),
@@ -902,6 +938,11 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "fix_dull", {}
     if _TRIM_RE.match(text):
         return "trim_edges", {}
+    match = _WARM_COOL_RE.match(text)
+    if match:
+        return "warm_cool", {
+            "direction": "warm" if match.group("dir").startswith("warm")
+            else "cool"}
     match = _BORDER_RE.match(text)
     if match:
         width = int(match.group("width") or 24)
@@ -931,7 +972,7 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "add white/black border [width], rounded corners [radius], "
         "fit square or 16:9 (no crop), duotone, vignette, "
         "pencil sketch, posterize [4|8|16 levels], "
-        "fix dull photo, trim plain edges, "
+        "fix dull photo, trim plain edges, warmer, cooler, "
         'add text "your words" (watermark).')
 
 
@@ -954,6 +995,7 @@ _LOCAL_EDIT_OPS = {
     "posterize": posterize_local,
     "fix_dull": fix_dull_local,
     "trim_edges": trim_edges_local,
+    "warm_cool": warm_cool_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,
