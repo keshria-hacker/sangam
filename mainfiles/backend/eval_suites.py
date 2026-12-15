@@ -255,8 +255,23 @@ def _check(scorer: dict, reply: str) -> dict[str, Any]:
         passed = text.lstrip().lower().startswith(value.lower())
         note = f"Reply {'starts' if passed else 'does not start'} with {value!r}."
     elif stype == "regex":
-        passed = re.search(value, text[:20000]) is not None
-        note = f"Pattern {'matched' if passed else 'did not match'}."
+        # P25-PERF: the scorer pattern is user-authored and the reply
+        # is model text — a catastrophic pattern hung scoring
+        # exponentially. Bounded like every other user regex; a
+        # timeout is a failed check with the reason named, never a
+        # hang and never a silent pass.
+        from .resource_limits import (  # noqa: PLC0415 — leaf bound, lazy
+                UserRegexError,
+                user_regex_search_many,
+            )
+
+        try:
+            passed = user_regex_search_many(
+                value, [text[:20000]])[0]
+            note = f"Pattern {'matched' if passed else 'did not match'}."
+        except UserRegexError as exc:
+            passed = False
+            note = f"Pattern could not be checked: {exc}."
     elif stype == "json_valid":
         try:
             json.loads(text.strip().strip("`").removeprefix("json").strip())

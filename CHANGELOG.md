@@ -82,6 +82,22 @@
 - Photo finishing gains Fix dull photo (auto contrast,
   transparency kept) and Trim plain edges (plain or clear
   margins cut to the content; nothing to trim says so).
+### Phase 25 P25-PERF-STRESS — sheet-rule quadratics, scrub and regex bounds (2026-12-15)
+
+- Duplicate/unique highlight rules no longer rescan their whole
+  range for every cell (a 2,500-cell rule: 6.3 s → 0.01 s CPU),
+  merged-cell lookup in fill and PDF export is built once per
+  grid instead of per cell, print-area cleaning stops once the
+  kept eight are found, and validation list choices read the
+  filled cells instead of scanning an empty 5,000×200 rectangle.
+- Sharing/exporting a workflow with thousands of template
+  references no longer makes secret scrubbing quadratic
+  (10,000 refs: 2.1 s → 0.03 s CPU).
+- The last unbounded user-authored patterns — eval regex
+  scorers and output-schema `pattern` — now run under the shared
+  2-second bound (one deadline per validation, however many
+  patterns the schema carries); a catastrophic pattern fails
+  honestly with the reason named instead of hanging.
   Counts 729/4/0, local only.
 
 ### Phase 24 complete (2026-12-15)
