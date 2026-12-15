@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Phase 25 P25-CREATIVE-EVERYDAY — everyday depth (2026-12-15)
+
+- Unit converter deepened: quintal/tola/carat, cent/guntha land
+  measures, metric recipe spoons, binary KiB/MiB/GiB beside
+  decimal KB/MB/GB, and height as people say it ("5 ft 6 in to
+  cm"). A bigha is refused plainly — its size changes by state,
+  so Sangam will not guess it.
+- New plain tools, all on this device with no AI: ratio /
+  picture size ("1920x1080 to width 1280" keeps the shape,
+  "450/600" gives 3:4 = 75%, rounded/repeating answers labelled)
+  and Roman numerals both ways (1–3999, non-standard writings
+  refused).
+- Photo finishing gains Fix dull photo (auto contrast,
+  transparency kept) and Trim plain edges (plain or clear
+  margins cut to the content; nothing to trim says so).
+  Counts 729/4/0, local only.
+
 ### Phase 24 complete (2026-12-15)
 
 - Seven batches: sheet layout/rules survive import/export,

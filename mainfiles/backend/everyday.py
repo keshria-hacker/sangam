@@ -1396,6 +1396,7 @@ _UNIT_TABLE = {
         "foot": (0.3048, ["ft", "feet"]),
         "yard": (0.9144, ["yd"]),
         "mile": (1609.344, ["mi"]),
+        "nautical mile": (1852.0, []),
     },
     "weight": {
         "g": (0.001, ["gram", "gramme"]),
@@ -1403,25 +1404,47 @@ _UNIT_TABLE = {
         "tonne": (1000.0, ["ton", "metric ton"]),
         "ounce": (0.028349523125, ["oz"]),
         "pound": (0.45359237, ["lb", "lbs"]),
+        # P25-CREATIVE-EVERYDAY: Indian daily weights, exact.
+        "quintal": (100.0, []),
+        "tola": (0.0116638038, []),
+        "carat": (0.0002, []),
+        "stone": (6.35029318, []),
     },
     "volume": {
         "ml": (0.001, ["millilitre", "milliliter"]),
         "litre": (1.0, ["l", "liter"]),
         "gallon": (3.785411784, ["gal"]),
         "cup": (0.2365882365, []),
+        # Metric recipe spoons (15 ml / 5 ml), stated in the note.
+        "tablespoon": (0.015, ["tbsp"]),
+        "teaspoon": (0.005, ["tsp"]),
     },
     "area": {
         "sqm": (1.0, ["square metre", "square meter", "m2"]),
         "sqft": (0.09290304, ["square foot", "square feet", "ft2"]),
         "acre": (4046.8564224, []),
         "hectare": (10000.0, ["ha"]),
+        # Indian land measures with one fixed size. Bigha is NOT
+        # here: its size changes by state, so it is refused plainly
+        # in _units instead of guessed.
+        "cent": (40.468564224, []),
+        "guntha": (101.17141056, ["gunta"]),
+        "sqyd": (0.83612736, ["square yard", "yd2"]),
+        "sqkm": (1000000.0, ["square kilometre",
+                             "square kilometer", "km2"]),
     },
     "data": {
+        "bit": (0.125, []),
         "byte": (1.0, ["b"]),
         "kb": (1000.0, ["kilobyte"]),
         "mb": (1000.0 ** 2, ["megabyte"]),
         "gb": (1000.0 ** 3, ["gigabyte"]),
         "tb": (1000.0 ** 4, ["terabyte"]),
+        # Binary sizes (1024-based), distinct from decimal above.
+        "kib": (1024.0, ["kibibyte"]),
+        "mib": (1024.0 ** 2, ["mebibyte"]),
+        "gib": (1024.0 ** 3, ["gibibyte"]),
+        "tib": (1024.0 ** 4, ["tebibyte"]),
     },
     "speed": {
         "kmh": (1.0, ["km/h", "kmph", "kilometres per hour",
@@ -1429,6 +1452,7 @@ _UNIT_TABLE = {
         "mph": (1.609344, ["miles per hour"]),
         "ms": (3.6, ["m/s", "metres per second",
                      "meters per second"]),
+        "knot": (1.852, []),
     },
     "time": {
         "second": (1.0, ["sec", "s"]),
@@ -1449,15 +1473,48 @@ _TEMP_ALIASES = {"c": "c", "celsius": "c", "centigrade": "c",
                  "k": "k", "kelvin": "k"}
 
 
-def _units(text: str) -> dict:
+def _shown_number(number: float) -> str:
+    # Plain readable rounding; the exact value rides in "value".
+    # No scientific notation for small results a beginner must read.
+    if number and abs(number) < 0.0001:
+        return f"{number:,.10f}".rstrip("0").rstrip(".")
+    if abs(number) >= 100:
+        return f"{number:,.2f}".rstrip("0").rstrip(".")
+    return f"{number:,.4g}"
+
+
+def _units(text: str) -> dict:  # noqa: PLR0912 — unit-kind table
+    lowered = (text or "").strip().lower()
+    # P25-CREATIVE-EVERYDAY: height the way people say it —
+    # "5 ft 6 in to cm" / "5 feet 6 inches to cm".
+    height = re.fullmatch(
+        r"(\d+(?:\.\d+)?)\s*(?:ft|feet|foot)\s+"
+        r"(\d+(?:\.\d+)?)\s*(?:in|inch|inches)\s+"
+        r"(?:to|=)\s+([a-z][a-z0-9 /]*?)\s*", lowered)
+    if height:
+        feet, inches = float(height.group(1)), float(height.group(2))
+        dst_raw = " ".join(height.group(3).split())
+        dst = _UNIT_ALIASES.get(dst_raw)
+        if dst is None or dst[0] != "length":
+            raise EverydayError(
+                "Height is length — convert it to cm, metres, "
+                "inches or another length unit.")
+        result = (feet * 0.3048 + inches * 0.0254) / dst[2]
+        return {"ok": True, "action": "units", "kind": "length",
+                "value": result, "from_value": feet + inches / 12,
+                "from_unit": "ft+in", "to_unit": dst[1],
+                "output": f"{_shown_number(feet)} ft "
+                          f"{_shown_number(inches)} in = "
+                          f"{_shown_number(result)} {dst[1]}",
+                "note": "Converted with exact unit definitions."}
     match = re.fullmatch(
         r"\s*([+-]?[\d,]+(?:\.\d+)?)\s*°?\s*([a-z][a-z0-9 /]*?)\s+"
         r"(?:to|in|=)\s+°?\s*([a-z][a-z0-9 /]*?)\s*",
-        (text or "").strip().lower())
+        lowered)
     if not match:
         raise EverydayError(
-            "Write it like: 5 km to miles, 100 c to f, or "
-            "2 gb to mb.")
+            "Write it like: 5 km to miles, 100 c to f, "
+            "5 ft 6 in to cm, or 2 gb to mb.")
     value = float(match.group(1).replace(",", ""))
     src_raw = " ".join(match.group(2).split())
     dst_raw = " ".join(match.group(3).split())
@@ -1479,6 +1536,12 @@ def _units(text: str) -> dict:
                   "k": celsius + 273.15}[dst]
         kind, note = "temperature", "Exact temperature conversion."
     else:
+        if "bigha" in (src_raw, dst_raw) or \
+                "beegha" in (src_raw, dst_raw):
+            raise EverydayError(
+                "A bigha is a different size in different states, "
+                "so Sangam will not guess it. Convert from square "
+                "feet or acres instead — like 1 acre to sqft.")
         src = _UNIT_ALIASES.get(src_raw)
         dst = _UNIT_ALIASES.get(dst_raw)
         if src is None or dst is None:
@@ -1487,7 +1550,8 @@ def _units(text: str) -> dict:
                 f"Sangam does not know the unit \"{unknown}\" yet. "
                 "It knows length, weight, temperature, volume, "
                 "area, data, speed and time units — like km, "
-                "miles, kg, pounds, litres, acres, gb, mph, hours.")
+                "miles, kg, quintal, litres, acres, cent, gb, "
+                "gib, mph, hours.")
         if src[0] != dst[0]:
             raise EverydayError(
                 f"{src[1]} is {src[0]} and {dst[1]} is {dst[0]} — "
@@ -1495,23 +1559,164 @@ def _units(text: str) -> dict:
         kind = src[0]
         result = value * src[2] / dst[2]
         src, dst = src[1], dst[1]
-        note = ("Data here is decimal: 1 KB = 1000 bytes, "
-                "1 MB = 1000 KB, and so on."
-                if kind == "data" else
-                "Converted with exact unit definitions.")
-    def shown(number: float) -> str:
-        # Plain readable rounding; the exact value rides in "value".
-        if abs(number) >= 10000:
-            return f"{number:,.0f}"
-        if abs(number) >= 100:
-            return f"{number:,.2f}".rstrip("0").rstrip(".")
-        return f"{number:,.4g}"
+        if kind == "data" and {src, dst} & {"kib", "mib", "gib",
+                                            "tib"}:
+            note = ("Binary data: 1 KiB = 1024 bytes, "
+                    "1 MiB = 1024 KiB, and so on. (KB/MB/GB here "
+                    "are decimal, 1000-based.)")
+        elif kind == "data":
+            note = ("Data here is decimal: 1 KB = 1000 bytes, "
+                    "1 MB = 1000 KB, and so on. For 1024-based "
+                    "sizes use KiB/MiB/GiB.")
+        elif {src, dst} & {"tablespoon", "teaspoon"}:
+            note = ("Metric recipe spoons: 1 tablespoon = 15 ml, "
+                    "1 teaspoon = 5 ml.")
+        else:
+            note = "Converted with exact unit definitions."
 
     return {"ok": True, "action": "units", "kind": kind,
             "value": result, "from_value": value,
             "from_unit": src, "to_unit": dst,
-            "output": f"{shown(value)} {src} = {shown(result)} {dst}",
+            "output": f"{_shown_number(value)} {src} = "
+                      f"{_shown_number(result)} {dst}",
             "note": note}
+
+
+# P25-CREATIVE-EVERYDAY: ratio / picture size + Roman numerals.
+# Exact Fraction maths; a rounded resize or repeating percent is
+# labelled, never presented as exact.
+def _ratio(text: str) -> dict:
+    from fractions import Fraction  # noqa: PLC0415 — small stdlib
+
+    raw = " ".join((text or "").strip().lower().split())
+    resize = re.fullmatch(
+        r"(\d[\d,]*)\s*(?:x|×|:)\s*(\d[\d,]*)\s+to\s+"
+        r"(width|height)\s+(\d[\d,]*)", raw)
+    plain = re.fullmatch(r"(\d[\d,]*)\s*(x|×|:|/)\s*(\d[\d,]*)", raw)
+    if not resize and not plain:
+        raise EverydayError(
+            "Write it like: 1920x1080, 1920x1080 to width 1280, "
+            "3:2 to height 800, or 450/600.")
+    match = resize or plain
+    first = int(match.group(1).replace(",", ""))
+    # Resize groups: first, second, width|height, target.
+    # Plain groups: first, separator, second.
+    second = int(match.group(2 if resize else 3).replace(",", ""))
+    if first <= 0 or second <= 0 or first > 10 ** 9 \
+            or second > 10 ** 9:
+        raise EverydayError(
+            "Both numbers must be above zero and not enormous.")
+    share = Fraction(first, second)
+    ratio = f"{share.numerator}:{share.denominator}"
+    result: dict = {"ok": True, "action": "ratio", "ratio": ratio,
+                    "value": float(share)}
+    if resize:
+        target = int(match.group(4).replace(",", ""))
+        if target <= 0 or target > 10 ** 7:
+            raise EverydayError(
+                "The new width/height must be above zero.")
+        exact = (Fraction(target * second, first)
+                 if match.group(3) == "width"
+                 else Fraction(target * first, second))
+        # Nearest whole pixel, halves up (not banker's rounding).
+        other = max(1, int(exact + Fraction(1, 2)))
+        width, height = ((target, other) if match.group(3) == "width"
+                         else (other, target))
+        rounded = exact.denominator != 1
+        result.update({
+            "width": width, "height": height,
+            "output": f"{first}x{second} ({ratio}) at "
+                      f"{match.group(3)} {target} is "
+                      f"{width}x{height}",
+            "note": ("Rounded to the nearest whole pixel — the "
+                     "exact size would be a fraction of a pixel."
+                     if rounded else
+                     "Exact: same shape, no rounding needed.")})
+        return result
+    if plain.group(2) in ("x", "×"):
+        result.update({
+            "width": first, "height": second,
+            "megapixels": first * second / 1_000_000,
+            "output": f"{first}x{second} is {ratio} "
+                      f"({_shown_number(first * second / 1e6)} "
+                      "megapixels)",
+            "note": "Ratio is exact. To resize keeping the shape: "
+                    f"{first}x{second} to width 1280."})
+        return result
+    percent = share * 100
+    # Exact only when the percent terminates (denominator made of
+    # 2s and 5s alone): 1/8 = 12.5% is exact, 1/3 repeats.
+    rest = percent.denominator
+    for factor in (2, 5):
+        while rest % factor == 0:
+            rest //= factor
+    exact_pct = rest == 1
+    if exact_pct:
+        from decimal import Decimal, localcontext  # noqa: PLC0415
+
+        with localcontext() as ctx:
+            ctx.prec = 50
+            shown_pct = format(
+                (Decimal(percent.numerator)
+                 / Decimal(percent.denominator)).normalize(), "f")
+    else:
+        shown_pct = f"≈{_shown_number(round(float(percent), 2))}"
+    result.update({
+        "percent": float(percent),
+        "output": f"{first}/{second} = {ratio} = {shown_pct}%",
+        "note": ("Exact." if exact_pct else
+                 "Percent repeats forever, so it is shown "
+                 "rounded with ≈.")})
+    return result
+
+
+_ROMAN_TABLE = ((1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+                (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+                (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"))
+
+
+def _roman(text: str) -> dict:
+    raw = (text or "").strip()
+    if re.fullmatch(r"\d+", raw):
+        number = int(raw)
+        if number == 0:
+            raise EverydayError(
+                "Roman numerals have no zero — they start at I (1).")
+        if number > 3999:
+            raise EverydayError(
+                "Standard Roman numerals go up to 3999 (MMMCMXCIX).")
+        out, rest = "", number
+        for value, glyph in _ROMAN_TABLE:
+            while rest >= value:
+                out += glyph
+                rest -= value
+        return {"ok": True, "action": "roman", "value": number,
+                "output": out,
+                "note": f"{number} in Roman numerals."}
+    upper = raw.upper()
+    if re.fullmatch(r"[IVXLCDM]+", upper):
+        values = {glyph: value for value, glyph in _ROMAN_TABLE
+                  if len(glyph) == 1}
+        number = 0
+        for index, glyph in enumerate(upper):
+            value = values[glyph]
+            if index + 1 < len(upper) \
+                    and values[upper[index + 1]] > value:
+                number -= value
+            else:
+                number += value
+        # Strict: only the standard writing is accepted (IIII,
+        # VX and friends are refused, not silently reinterpreted).
+        if not 1 <= number <= 3999 or _roman(str(number))["output"] \
+                != upper:
+            raise EverydayError(
+                f"\"{raw}\" is not the standard Roman writing. "
+                "For example 4 is IV and 49 is XLIX.")
+        return {"ok": True, "action": "roman", "value": number,
+                "output": str(number),
+                "note": f"{upper} is {number}."}
+    raise EverydayError(
+        "Write a number like 2026, or Roman numerals like MMXXVI.")
 
 
 _REGEX_FLAG_LETTERS = {"i": re.IGNORECASE, "m": re.MULTILINE,
@@ -1581,6 +1786,10 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _percent(text)
     if action == "subtitle_check":
         return _subtitle_check(text)
+    if action == "ratio":
+        return _ratio(text)
+    if action == "roman":
+        return _roman(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -1789,7 +1998,7 @@ def text_tool(action: str, text: str = "", mode: str = "",
     if action in ("speakable", "encode", "decode", "hash", "compare",
                   "transcript", "extract", "subtitles", "regex",
                   "subtitle_shift", "units", "number_words",
-                  "percent", "subtitle_check"):
+                  "percent", "subtitle_check", "ratio", "roman"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -1797,7 +2006,8 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "for reading, tidy a transcript, pull out emails, links "
         "and phone numbers, make subtitles, move subtitles, "
         "convert units, write an amount in words, work out a "
-        "percent, check subtitles, or test a pattern.")
+        "percent, check subtitles, work out a ratio or picture "
+        "size, convert Roman numerals, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour

@@ -493,6 +493,57 @@ def posterize_local(image_bytes: bytes,
         f"local posterize ({int(levels)} flat levels per colour)"
 
 
+def fix_dull_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Fix a dull, washed-out photo locally (P25-CREATIVE-EVERYDAY).
+
+    Auto-contrast: the darkest tones go properly dark and the
+    lightest properly light (1% of extreme pixels ignored, so one
+    stray bright speck does not block the fix). Transparency is
+    kept exactly — only the colours are stretched. Deterministic
+    Pillow work; no AI enhancement is claimed.
+    """
+    from PIL import ImageOps  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_image(image_bytes).convert("RGBA")
+    alpha = img.getchannel("A")
+    out = ImageOps.autocontrast(img.convert("RGB"), cutoff=1)
+    if alpha.getextrema()[0] < 255:
+        out = out.convert("RGBA")
+        out.putalpha(alpha)
+    return _encode_png(out), \
+        "local fix dull photo (auto contrast, transparency kept)"
+
+
+def trim_edges_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Trim plain margins off a picture locally (P25).
+
+    The screenshot/scan job: plain borders (one flat colour, or
+    clear/transparent margins) are cut away to the content. A
+    small tolerance absorbs JPEG fuzz near the border colour.
+    Nothing plain to trim returns the picture unchanged and says
+    so — never a silent crop of real content.
+    """
+    from PIL import Image, ImageChops  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_image(image_bytes).convert("RGBA")
+    alpha = img.getchannel("A")
+    if alpha.getextrema()[0] < 255:
+        box = alpha.point(lambda v: 255 if v > 8 else 0).getbbox()
+    else:
+        rgb = img.convert("RGB")
+        corner = rgb.getpixel((0, 0))
+        diff = ImageChops.difference(
+            rgb, Image.new("RGB", rgb.size, corner)).convert("L")
+        box = diff.point(lambda v: 255 if v > 16 else 0).getbbox()
+    if box is None or box == (0, 0, img.width, img.height):
+        return _encode_png(img), \
+            "local trim plain edges (nothing plain to trim)"
+    out = img.crop(box)
+    return _encode_png(out), (
+        f"local trim plain edges ({img.width}x{img.height} to "
+        f"{out.width}x{out.height})")
+
+
 def border_local(image_bytes: bytes, colour: str = "white",
                  width: int = 24) -> tuple[list[GeneratedImage], str]:
     """Add a plain frame border around the picture, locally.
@@ -726,6 +777,13 @@ _SKETCH_RE = _re.compile(
 _POSTERIZE_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+)?)?poster(?:ize|ise)?"
     r"(?:\s+(?P<levels>\d+)\s*(?:levels?|colou?rs?)?)?\s*$")
+# P25-CREATIVE-EVERYDAY: fix dull photo + trim plain edges.
+_FIX_DULL_RE = _re.compile(
+    r"^\s*(?:fix\s+(?:the\s+)?dull\s+(?:photo|picture|image)"
+    r"|auto[-\s]?contrast|fix\s+(?:the\s+)?contrast)\s*$")
+_TRIM_RE = _re.compile(
+    r"^\s*(?:trim\s+(?:the\s+)?(?:plain\s+)?(?:edges?|borders?|margins?)"
+    r"|auto[-\s]?crop|trim)\s*$")
 
 _PRESETS = {
     "brighter": ("brightness", 20), "darker": ("brightness", -20),
@@ -840,6 +898,10 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
             raise UnsupportedOp(
                 "Poster levels must be 4, 8 or 16 per colour.")
         return "posterize", {"levels": levels}
+    if _FIX_DULL_RE.match(text):
+        return "fix_dull", {}
+    if _TRIM_RE.match(text):
+        return "trim_edges", {}
     match = _BORDER_RE.match(text)
     if match:
         width = int(match.group("width") or 24)
@@ -869,6 +931,7 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "add white/black border [width], rounded corners [radius], "
         "fit square or 16:9 (no crop), duotone, vignette, "
         "pencil sketch, posterize [4|8|16 levels], "
+        "fix dull photo, trim plain edges, "
         'add text "your words" (watermark).')
 
 
@@ -889,6 +952,8 @@ _LOCAL_EDIT_OPS = {
     "vignette": vignette_local,
     "sketch": sketch_local,
     "posterize": posterize_local,
+    "fix_dull": fix_dull_local,
+    "trim_edges": trim_edges_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,

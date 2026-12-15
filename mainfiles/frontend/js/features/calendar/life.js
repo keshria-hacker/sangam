@@ -439,6 +439,8 @@ export function renderEverydaySection(container) {
           <option value="number_words">Amount in words (₹5000.25)</option>
           <option value="percent">Percent (15% of 2400)</option>
           <option value="subtitle_check">Check subtitles (.srt)</option>
+          <option value="ratio">Ratio / picture size (1920x1080)</option>
+          <option value="roman">Roman numerals (2026)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
