@@ -7552,3 +7552,15 @@ variants, 179 icons, 46 skills, first-load 444,790 B gz. Counts
 2026-12-15 22:57 IST sequenced after Phase 30 with written
 report; next phases after report, non-stop. Leftovers/gates as
 in RESUME Phase 30 section.
+
+## Q3-QUALITY (branch q3-quality, base 742763a9)
+
+Slow paths bounded (tour strict 422 + 45s notes deadline;
+reindex unknown-param 422 + 20s resumable budget), SSRF TOCTOU
+pinned (pixel Chromium host-resolver pin + fetch-time private
+guard; yt-dlp local validating proxy), lazy slice 6
+notebooks+agents (79/916, eager 405→344, OpenAPI
+byte-identical, import CPU 2.50→2.41s median), full-suite
+coverage union 86.39% (100,319/116,118; 7,617/39/7/112,
+failures classified, none Q3-caused). Record:
+docs/planning/Q3-QUALITY.md. Counts 729/4/0; no push.

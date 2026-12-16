@@ -275,7 +275,8 @@ def test_driver_is_public_ip():
     node = shutil.which("node")
     if not node:
         pytest.skip("node not available")
-    src = (_ROOT / "mainfiles/backend/browser_driver.mjs").read_text()
+    src = (_ROOT / "mainfiles/backend/browser_driver.mjs").read_text(
+        encoding="utf-8")
     match = re.search(r"function isPublicIp.*?\n}\n", src, re.DOTALL)
     assert match, "isPublicIp not found in driver"
     script = (
