@@ -1896,7 +1896,27 @@ everyday_tool_tool = ToolDefinition(
         "'voiceover 900 words, 140 words a minute, 6 pauses of 2 "
         "seconds'), chmod permissions explained both ways, "
         "read-only (chmod_calc, like 'chmod 750' or 'chmod "
-        "rwxr-x---'); "
+        "rwxr-x---'), newspaper bill with Sunday price, "
+        "missed regular days and delivery (newspaper_bill, "
+        "like 'newspaper 26 regular days at ₹6, 4 sundays at "
+        "₹10, delivery ₹50'), parking charge with part-hour "
+        "and daily cap (parking_charge, like 'parking 5 "
+        "hours, ₹40 first 2 hours, ₹20 each extra hour, "
+        "daily cap ₹150'), cricket current and required run "
+        "rate (cricket_run_rate, like 'cricket score 180 for "
+        "3, overs 32.3 of 50, target 287'; 32.3 is overs and "
+        "balls), SMS segment count for plain and unicode "
+        "messages (sms_segments, like 'sms: your message' "
+        "or 'sms ₹0.25 each: your message'), candle wax and "
+        "fragrance batch (candle_batch, like 'candles 12 "
+        "jars, 200 g wax each, fragrance 8%'), baker's "
+        "percentages both ways (baker_hydration, like "
+        "'bread flour 500 g, water 350 g' or 'bread dough "
+        "1000 g, hydration 70%'), slow-motion playback time "
+        "(slow_motion, like 'slow motion 10 seconds at 240 "
+        "fps, play at 24 fps'), IPv4 subnet facts explained "
+        "read-only (subnet_calc, like 'subnet "
+        "192.168.1.10/24'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1963,7 +1983,15 @@ everyday_tool_tool = ToolDefinition(
                                  "fees_instalments",
                                  "frame_moulding", "timelapse",
                                  "voiceover_time",
-                                 "chmod_calc"]},
+                                 "chmod_calc",
+                                 "newspaper_bill",
+                                 "parking_charge",
+                                 "cricket_run_rate",
+                                 "sms_segments",
+                                 "candle_batch",
+                                 "baker_hydration",
+                                 "slow_motion",
+                                 "subnet_calc"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

@@ -7895,3 +7895,13 @@ poll retry, no duplicate insert. 161 related tests passed,
 probe 54/54 desktop+mobile, first-load unchanged lazy
 (448,422 walk / 448,751 recorded, <455,000), counts 729/4/0.
 Record `docs/planning/phase36/P36-UI29.md`.
+
+P36-CREATIVE-EVERYDAY (2026-12-16, branch p36-creative,
+base 684d0db5): 8 no-AI everyday tools — newspaper bill,
+parking charge, cricket run rate, SMS segments, candle
+batch, bread hydration, slow motion, subnet — on existing
+everyday text/agent surfaces, no new route/tool/table.
+Failing-first 9->9, neighbours 136 passed, Chromium 12/12
+0 page errors, slop 0/1, modules 155/155, arch exit 0,
+ruff 188 = base. Counts 729/4/0; local only, no push.
+Record: docs/planning/phase36/P36-CREATIVE-EVERYDAY.md.

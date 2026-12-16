@@ -9387,3 +9387,21 @@ branch; recorded 448,751 B seam, <455,000). Pins
 suites 161 passed / 0 failed; Chromium probe desktop+mobile
 54/54 PASS, 0 page errors. Record:
 `docs/planning/phase36/P36-UI29.md`. Local only, no push.
+## Phase 36 batch P36-CREATIVE-EVERYDAY (2026-12-16)
+Landed on branch `p36-creative` (base Phase 35 close
+`684d0db5`, coordinator merges): eight no-AI everyday tools
+— newspaper bill, parking charge, cricket run rate, SMS
+segments, candle batch, bread hydration, slow motion,
+subnet — on existing `POST /everyday/text` +
+`everyday_tool` + lazy Calendar select (no new route/tool/
+table, first-load unchanged). Exact Decimal/Fraction,
+user-entered rates only, plain refusals, password maker
+stays out of the agent tool, subnet read-only. Evidence:
+failing-first 9→9 passed, neighbours 136 passed, Chromium
+12/12 (register via UI, palette → Calendar, mobile 390px
+overflow 0, 0 page errors), gates green (slop 0/1, modules
+155/155, arch exit 0, ruff 188 = base). Full record
+`docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`. Counts
+729/4/0; gates stand: no push without fresh explicit
+instruction, no packaging, flagged untouched, language
+held. Phase 36 continues non-stop.

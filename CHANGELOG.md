@@ -72,6 +72,22 @@
 - Verified: 161 related tests passed, Chromium probe 54/54
   desktop+mobile, first-load unchanged (lazy modules),
   counts 729/4/0, local only.
+### Phase 36 P36-CREATIVE-EVERYDAY — newspaper, parking, cricket, SMS, candle, bread, slow motion, subnet (2026-12-16)
+- Eight new no-AI everyday tools on the existing everyday
+  text surface and agent tool, every rate/price/percent
+  entered by the user and refusals in plain words:
+  newspaper bill with Sunday price, missed regular days
+  and delivery; parking charge with part-hour and daily
+  cap; cricket current/required run rate from
+  overs-and-balls notation; SMS segment count for plain
+  and unicode (Hindi/emoji) messages; candle wax and
+  fragrance batch; baker's percentages both ways;
+  slow-motion playback time; IPv4 subnet facts explained
+  read-only (changes nothing). Exact Decimal/Fraction
+  arithmetic; password maker stays out of the agent tool.
+  9 new tests, neighbours 136 passed, Chromium probe
+  12/12 with 0 page errors. Counts stay 729/4/0; local
+  only.
 
 ### Phase 35 COMPLETE — milestone verification (2026-12-16)
 
