@@ -8073,3 +8073,30 @@ docs/DESIGN P37 re-read, AGENTS size). Drift pin rolled to
 Phase 36 values; 145 passed isolated, check scripts exit 0.
 Pairing not claimed, Phase 32 pull unconfirmed, local only.
 Record: docs/planning/phase37/P37-DOCS.md.
+
+
+## Phase 37 COMPLETE (2026-12-16)
+
+Seven batches merged on base `4ca884ad`: P37-OFFICE
+`96bd5514`+`507f64f1`, P37-EXTRACT-RAG `bcc2e4a7`,
+P37-AUTO-AGENT `170371a4`, P37-UI30 `4352b3cf`,
+P37-CREATIVE-EVERYDAY `bf2f75e5`, P37-PERF-STRESS
+`102f85ea`, P37-DOCS `7e8b18af`; merge head `a841a940`,
+seams `fa11a589`, `825d9589`. Milestone: 24 sections
+round-robin (584 top-level) + integration 42/42, raw
+8,177 passed / 25 failed / 112 skipped = 8,314 collected;
+25 known virtual-adapter LAN environment failures
+(Q3-classified, pairing not claimed) — **8,202
+passed-equivalent / 0 genuine / 112 skipped**, no single
+green full run claimed. Tabs 406 PASS + smoke 155 PASS,
+desktop+mobile, fresh-DB, 0 uncaught page errors. Slop
+0 FAIL/1 WARN, arch exit 0, modules 155/155, icons/skills
+(46)/reference (95) clean, ruff `tests/` clean. Shape
+1,329 routes / 111 modules / 184 tables / Alembic 68 /
+155 JS / 590 test files (584 top-level) / 29 tabs / 65
+tools / 46 steps / 135 settings / 20 artwork / 68
+variants / 179 icons / 46 skills / lazy 102/1,281 (37
+eager shared) / first-load 448,751 B gz. Counts 729/4/0,
+local only, no push/packaging, flagged untouched,
+language held. Detail: RESUME.md Phase 37 COMPLETE
+section, `docs/planning/phase37/`.

@@ -1,5 +1,24 @@
 # Sangam changelog
 
+## Phase 37 (2026-12-16)
+
+- Spreadsheet: dotted spellings (STDEV.S/P, RANK.EQ,
+  PERCENTILE.INC/EXC…), YEARFRAC all bases, TEXTSPLIT,
+  bounded ReDoS-safe REGEXTEST/EXTRACT/REPLACE, honest
+  volatile RAND — both engines, LibreOffice-verified.
+- Search/extraction: period adverbs, degree acronyms,
+  markdown autolinks, lettered lists, form constraints and
+  rating scales stated honestly; real-Chroma parity.
+- Learn actions exactly-once with budget reserve before
+  claim; PBL conditional transitions; secret scrubbing.
+- UI round 30: Documents/Motion/change-review unseen-state
+  honesty. 8 new no-AI everyday tools (tiffin, coffee,
+  resin, drip, library, baggage, barcode, cron).
+- Startup deferral (RSS −1.0 MB measured); durable-task
+  transitions conditional exactly-once.
+- Milestone: 8,202 passed-equivalent / 0 genuine / 112
+  skipped of 8,314; tabs 406 + smoke 155; counts 729/4/0.
+
 ## Unreleased
 ### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
 
