@@ -7704,3 +7704,17 @@ modules / 184 tables / Alembic 68 / 155 JS / 572 test files
 729/4/0. Leftovers/gates as in RESUME Phase 34 section
 (Windows/phone retest pending, pairing not claimed; live legs
 unexercised; 4 Partials). Phase 35 next, non-stop.
+
+## Phase 35 P35-OFFICE (2026-12-16)
+
+Branch `p35-office`, code `146fc9dc` on `9b7756df`; record
+`docs/planning/phase35/P35-OFFICE.md`. Excel `_xlpm.`
+LET/LAMBDA spelling on XLSX export (scope-aware; rule
+formulas too), ODS hidden names round-trip
+(`range-usable-as="hidden"`, formula names named in export
+note), dotted workbook names separate from sheet-local in
+ODS validation/chart sources, literal series title
+re-links named heading table (no-match never guessed).
+274 office tests passed incl. 9 new (1 P10 slides artifact
+standalone-green), LibreOffice 24.2.7.2 both ways,
+Chromium 12/12. Counts 729/4/0; local only, gates stand.

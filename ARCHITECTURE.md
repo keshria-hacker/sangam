@@ -3649,7 +3649,17 @@ panel; `defined_name_from_spec`/`upsert_defined_name`/
 validation rule take `source: "name"` and a chart take `"name"`
 (+ `"sheet"` source sheet), both resolved live with the stored
 range as fallback, and evaluates bounded `LAMBDA`/`ISOMITTED`
-(depth 64, 200k calls, `#CALC!` past the caps) in both engines. P23-OFFICE adds optional cell `link` (http/https/mailto
+(depth 64, 200k calls, `#CALC!` past the caps) in both engines.
+P35-OFFICE writes Excel's `_xlpm.` LET/LAMBDA variable spelling
+on XLSX export (scope-aware in `_xlsx_formula`, rule formulas
+included; ODS keeps LibreOffice's bare spelling), round-trips
+hidden cell names through ODS (`range-usable-as="hidden"`;
+hidden formula names are named in the export note), separates
+dotted workbook names from sheet-local names in ODS validation/
+chart sources against the workbook's real sheets/names, and
+re-links a chart to a named heading table when a literal series
+title (XLSX `title.v`, ODS `loext:label-string`) matches the
+heading words — no match, no guess. P23-OFFICE adds optional cell `link` (http/https/mailto
 only) and `note` plus sheet `hidden` to the workbook JSON, carried
 through XLSX/ODS import+export in both engines; leading-zero codes
 stay text while aggregates still read them as numbers. Phase 11

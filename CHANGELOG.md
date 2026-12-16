@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Phase 35 P35-OFFICE — Excel variable spelling, ODS hidden/dotted names, literal-title charts (2026-12-16)
+
+- Excel files now carry LET/LAMBDA variables in Excel's
+  own `_xlpm.` spelling (binder and every use, scope by
+  scope; checking/highlight rule formulas too), so Excel
+  reads them exactly as it writes them. ODS keeps the
+  spelling LibreOffice preserves.
+- A hidden named range pointing at cells stays hidden
+  through ODS files too; a hidden name holding a formula
+  still travels, and the export note says plainly it will
+  show in LibreOffice's name lists (export as Excel to
+  keep it hidden).
+- A named range with a dot in its name (`My.Name`) used
+  as a checking-rule choice list or a chart series now
+  imports from ODS reading that name, instead of a
+  sheet-qualified guess pointing nowhere; sheet-local
+  dotted names still read local.
+- A chart whose series title is typed words matching the
+  heading row of a named table re-links to that name on
+  Excel/ODS import, so repointing the name moves the
+  chart; words that do not match are never guessed.
+- Counts stay 729/4/0; local only.
+
 ### Phase 34 COMPLETE — milestone verification + docs consolidation (2026-12-16)
 
 - Seven batches merged (office LAMBDA helpers + chart-name

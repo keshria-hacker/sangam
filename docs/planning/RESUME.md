@@ -9057,3 +9057,28 @@ start breadth-bound on 97 eager; coverage gate not raised
 stay Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 35 next, non-stop.
+
+## Phase 35 P35-OFFICE (2026-12-16, branch p35-office)
+
+Code `146fc9dc` on base `9b7756df` (Phase 34 COMPLETE);
+record `docs/planning/phase35/P35-OFFICE.md`. Counts stay
+729/4/0; no push, no packaging, flagged/language held.
+Excel `_xlpm.` LET/LAMBDA variable spelling on XLSX export
+(scope-aware, cells/defined names/custom+highlight rule
+formulas; ODS keeps LibreOffice's bare spelling), hidden
+defined names round-trip ODS (`range-usable-as="hidden"`;
+hidden formula names travel and are named in the export
+note), dotted workbook names (`My.Name`) separate from
+sheet-local names in ODS checking-rule/chart sources, and
+a literal series title matching the heading words re-links
+a chart to its named heading table (XLSX + ODS; no match
+never guessed). Evidence: 274 office tests passed incl. 9
+new (1 P10 slides split-run artifact, standalone-green in
+worktree and base), LibreOffice 24.2.7.2 round-trip both
+directions (hidden/dotted/validation/`_xlpm.` preserved,
+LET evaluates), Chromium probe 12/12 at 1280/390px.
+Leftovers: `_xlpm.` not verified against real Excel;
+hidden formula names show in LibreOffice ODS lists (named
+in note); dotted ambiguity with both readings keeps
+sheet-local; relative defined names read as written;
+LibreOffice still cannot calculate LET/LAMBDA/helpers.
