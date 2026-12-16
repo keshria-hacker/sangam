@@ -281,11 +281,20 @@ async def run_automation_now(automation_id: str,
         # The failure is recorded in history (run id rides the
         # exception); complete the claim so a replay returns that
         # recorded failure instead of executing a second time.
+        # P40-LOCAL-MODEL (live defect): re-raising turned a recorded,
+        # plainly-worded run failure into a generic 500 "Internal
+        # server error" toast. Return the same recorded-failure shape
+        # the deduplicated replay returns (ok/error/detail), so the
+        # user sees the real reason and history keeps the record.
         await complete_run_idempotency(
             claim["id"] if claim else None, "failed",
             resource_id=getattr(exc, "run_id", None),
             outcome="failed", detail=str(exc))
-        raise
+        return {"ok": False, "status": "failed", "changed": False,
+                "model_invoked": False, "diff": "",
+                "detail": str(exc), "error": str(exc),
+                "run_id": getattr(exc, "run_id", None),
+                "deduplicated": False}
     if result.get("status") == "already_running":
         # The scheduler/another run holds the lease — this intent
         # never ran, so it must not burn the key.
