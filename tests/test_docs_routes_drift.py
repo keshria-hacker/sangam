@@ -610,7 +610,7 @@ def test_current_shape_pointers_match_measured_tree():
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
     arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
     # Measured shape at Phase 38 close (count_docs_numbers.py + gzip walk).
-    for needle in ("601 test files", "(595 top-level)", "448,665 B",
+    for needle in ("602 test files", "(596 top-level)", "448,665 B",
                    "102 modules / 1,281 routes", "86.39%"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
@@ -633,13 +633,13 @@ def test_current_shape_pointers_match_measured_tree():
         return (_ROOT / rel).read_text(encoding="utf-8")
     coverage = _doc("docs/ALL_IN_ONE_COVERAGE.md")
     assert "Phase 38 close" in coverage
-    assert "601 test files (595 top-level)" in coverage
+    assert "602 test files (596 top-level)" in coverage
     assert "102/1,281" in coverage
     evidence = _doc("docs/TEST_EVIDENCE.md")
     assert "latest milestone claim: Phase 38 close 8,267" in evidence
     runbook = _doc("docs/OPERATOR_RUNBOOK.md")
-    assert "601 test files (595 top-level)" in runbook
-    assert "590 test files (584 top-level)" not in runbook
+    assert "602 test files (596 top-level" in runbook
+    assert "601 test files (595 top-level)" not in runbook
     ui = _doc("docs/UI_SIMPLIFICATION.md")
     assert "8,267 passed-equivalent" in ui
     assert "(Phase 38 close; UI round 31" in ui
@@ -673,7 +673,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 34, Phase 35, Phase 36, Phase 37 and Phase 38 added no new row" in notices
     register = _doc("docs/planning/ADAPTED_CODE_REGISTER.md")
     assert "remaining Phase 18–38 batches" in register
-    assert "P38-DOCS" in _doc("THIRD_PARTY_CREDITS.md")
+    assert "P39-DOCS" in _doc("THIRD_PARTY_CREDITS.md")
     for text in (readme, runbook):
         assert "only **Ask** and **Deny**" in text
         assert "snapshot" in text.lower()
@@ -690,7 +690,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "448,665 B gz" in coverage
     assert "6,335 B headroom" in arch
     assert "MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY in both engines" in arch
-    assert "1,602 at Phase 38" in runbook
+    assert "1,605 at Phase 38" in runbook
     resume = _doc("docs/planning/RESUME.md")
     # P37-CREATIVE-EVERYDAY: Phase 36 close moved the RESUME
     # pointer; the pin follows the measured current section.
@@ -730,6 +730,7 @@ def test_current_shape_pointers_match_measured_tree():
         "| Phase 35 batches |") < notices.index("| Phase 36 batches |") < notices.index(
         "| Phase 37 batches |") < notices.index("| Phase 38 batches |")
     assert "Phase 38 P38-DOCS" in docs_design
+    assert "Phase 39 P39-DOCS" in docs_design
     assert "Phase 38 is complete" in readme
     # P38-DOCS: push state current — Phase 36 pushed (remote
     # 3f464983), Phase 37 local; RESUME head + README + runbook
@@ -737,3 +738,11 @@ def test_current_shape_pointers_match_measured_tree():
     assert "3f464983" in resume and "Phase 37–38 local" in resume
     assert "Phase 33+ local" not in resume.split("Latest state is")[0]
     assert "3f464983" in readme and "3f464983" in runbook
+    # P39-DOCS: post-milestone local-model fix is current truth —
+    # 602/596 test files, plain local-model errors + proxy bypass
+    # in README/ARCH/coverage, ARCH schema/JS counts at 164/156.
+    for text in (readme, arch, coverage):
+        assert "post-milestone local-model fix" in text
+    assert "164 settings" in arch and "156 frontend JS" in arch
+    assert "135 settings" not in arch
+    assert "real Windows + real Ollama retest" in readme

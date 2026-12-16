@@ -569,7 +569,7 @@ below names the feature areas, not every file). (History: FIN-2 added the
 | `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
 | `toast.js` | Toast notifications |
 | `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
-| `settings_schema.js` | Typed settings schema (12 categories, 135 settings) |
+| `settings_schema.js` | Typed settings schema (12 categories, 164 settings) |
 | `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
 | `runlog.js` | Shared live execution log (agent steps, tool calls) |
 | `terminal.js` | Terminal viewer (`createTerminalViewer`): scrollable log region with per-line out/err kinds, ANSI + control-character stripping, error highlighting, search with match count, Copy visible, Clear, auto-scroll unless scrolled up, 2000-line cap with dropped-lines note; used by the Code Agent run log (2026-12-05) |
@@ -1363,7 +1363,7 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (601 `test_*.py` files at Phase 38 close: 595 top-level,
+The test suite is a single unified tree at `tests/` (602 `test_*.py` files after the Phase 38 post-milestone local-model fix: 596 top-level (601/595 at the milestone itself),
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
 Latest milestone (Phase 38 close,
@@ -1420,7 +1420,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 155 frontend JS files (1 `app.js` + 3 `core/` + 113 `features/` + 31 `shared/` + 7
+all 156 frontend JS files (1 `app.js` + 3 `core/` + 113 `features/` + 32 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -3451,7 +3451,7 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P29-REF +2: design-guide import-markdown + token export), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **184 tables**, **68 Alembic revisions** (single head
-`p32auto1a2b3`), **601 test files** (595 top-level), **156 frontend JS
+`p32auto1a2b3`), **602 test files** (596 top-level), **156 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 164 schema settings, 49 Theme Studio tokens, 65 agent tools (P17 extract_web_page +
@@ -3944,7 +3944,12 @@ accuracy, see-through tab bar default, customize set
 (164 settings, 49 tokens), composer customization,
 sidebar edge line, artifact side panel beside chat by
 default; shape 1,329 routes / 111 modules / 184 tables /
-Alembic 68 / 156 JS / 601 test files (595 top-level) /
+Alembic 68 / 156 JS / 601 test files (595 top-level) at
+milestone, 602 (596) after the post-milestone local-model
+fix (proxy loopback bypass, plain local-model errors,
+Windows Ollama auto-start dirs, free local calls never
+budget-cap-refused; 9 delta tests, real Windows + Ollama
+retest pending) /
 lazy 102/1,281 (37 eager shared, 0 eager public) /
 first-load 448,665 B gz; milestone 8,267
 passed-equivalent / 0 genuine / 112 skipped of 8,404,
