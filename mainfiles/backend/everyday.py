@@ -8567,6 +8567,434 @@ def _borewell_cost(text: str) -> dict:
                     "judge them."}
 
 
+# P40-CREATIVE-EVERYDAY: water can, meter units, mandi sale,
+# flower garland, bead necklace, flex banner, nursery trays,
+# screen printing. Exact Decimal maths, paise-exact money with
+# parts summing to totals, every rate/price/waste/extra the
+# user's own entered number — no tariff, commission or price feed.
+def _water_can(text: str) -> dict:
+    """Drinking-water can refills for a month (P40).
+
+    "water can 20 litres at ₹40, 15 cans a month, deposit ₹150".
+    Deposit optional and kept apart from the monthly total: it is
+    the supplier's refundable money, not a month's water.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"water\s+can\s+{num}\s+litres?\s+at\s+rs\s*{num}\s*,"
+        rf"\s*(\d+)\s+cans?\s+a\s+month"
+        rf"(?:\s*,\s*deposit\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: water can 20 litres at ₹40, "
+            "15 cans a month, deposit ₹150.")
+    litres = _entered_decimal(match.group(1))
+    if litres <= 0 or litres > 100:
+        raise EverydayError(
+            "That can size looks like a typing slip — enter "
+            "the litres in one can, from its label.")
+    cans = int(match.group(3))
+    if cans < 1 or cans > 1000:
+        raise EverydayError(
+            "Enter how many cans a month, above zero.")
+    price = _money_in(match.group(2))
+    monthly = _paise(cans * price)
+    litres_month = litres * cans
+    deposit = (_paise(_money_in(match.group(4)))
+               if match.group(4) is not None else None)
+    first = None if deposit is None else monthly + deposit
+    shown = (f"{cans} can(s) of {_plain_number(_shown2(litres))} "
+             f"litres is {_plain_number(_shown2(litres_month))} "
+             f"litres a month — ₹{_plain_number(monthly)} "
+             f"(₹{_plain_number(_paise(price / litres))} a litre)")
+    if deposit is not None:
+        shown += (f"; with the ₹{_plain_number(deposit)} "
+                  f"deposit, the first payment is "
+                  f"₹{_plain_number(first)}")
+    return {"ok": True, "action": "water_can",
+            "litres_a_can": _shown2(litres), "cans": cans,
+            "litres_a_month": _shown2(litres_month),
+            "per_litre": float(_paise(price / litres)),
+            "monthly_total": float(monthly),
+            "deposit": None if deposit is None else float(deposit),
+            "first_payment": (None if first is None
+                              else float(first)),
+            "output": shown + ".",
+            "note": "From the can size, price and count entered. "
+                    "Delivery, empty-can return and deposit "
+                    "refund rules are the supplier's own, and "
+                    "Sangam does not judge the water itself."}
+
+
+def _meter_units(text: str) -> dict:
+    """Units used between two meter readings (P40).
+
+    "meter reading 12345 to 12595, ₹7 per unit". The rate is the
+    user's entered one. A backwards reading is refused plainly:
+    rollover, a replaced meter and a typing slip look the same
+    here, and guessing one would invent a bill.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"meter\s+reading\s+{num}\s+to\s+{num}\s*,"
+        rf"\s*rs\s*{num}\s+per\s+unit", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: meter reading 12345 to 12595, "
+            "₹7 per unit.")
+    before = _entered_decimal(match.group(1))
+    after = _entered_decimal(match.group(2))
+    if after < before:
+        raise EverydayError(
+            "The second reading is lower than the first. "
+            "Sangam will not guess a meter rollover or "
+            "replacement — check both readings on the meter "
+            "and the last bill.")
+    units = after - before
+    if units > 1000000:
+        raise EverydayError(
+            "That jump looks like a typing slip — check both "
+            "readings on the meter.")
+    total = _paise(units * _money_in(match.group(3)))
+    shown = (f"{_plain_number(_shown2(units))} unit(s) used "
+             f"— ₹{_plain_number(total)} at the rate entered")
+    return {"ok": True, "action": "meter_units",
+            "reading_before": _shown2(before),
+            "reading_after": _shown2(after),
+            "units": _shown2(units), "total": float(total),
+            "output": shown + ".",
+            "note": "Reading difference at the rate entered "
+                    "only. Slabs, fixed charges, taxes, arrears "
+                    "and the reading date are the bill's own — "
+                    "match the printed bill."}
+
+
+def _mandi_sale(text: str) -> dict:
+    """Mandi sale net after commission and charges (P40).
+
+    "mandi sale ₹50000, commission 2%, transport ₹1500,
+    labour ₹500". Transport and labour optional, in order. The
+    commission percent is the user's entered one; Sangam has no
+    mandi fee table and will not invent one.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"mandi\s+sale\s+rs\s*{num}\s*,\s*commission\s+{num}"
+        rf"\s*%(?:\s*,\s*transport\s+rs\s*{num})?"
+        rf"(?:\s*,\s*labour\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: mandi sale ₹50000, commission 2%, "
+            "transport ₹1500, labour ₹500.")
+    sale = _paise(_money_in(match.group(1)))
+    percent = _entered_decimal(match.group(2))
+    if percent < 0 or percent > 20:
+        raise EverydayError(
+            "That commission looks like a typing slip — enter "
+            "the percent on your sale slip, up to 20%.")
+    commission = _paise(sale * percent / 100)
+    transport = (_paise(_money_in(match.group(3)))
+                 if match.group(3) is not None else None)
+    labour = (_paise(_money_in(match.group(4)))
+              if match.group(4) is not None else None)
+    deductions = commission + (transport or 0) + (labour or 0)
+    net = sale - deductions
+    if net <= 0:
+        raise EverydayError(
+            "The deductions eat the whole sale — check the "
+            "sale amount and each charge on the slip.")
+    shown = (f"Sale ₹{_plain_number(sale)}, commission "
+             f"₹{_plain_number(commission)}")
+    if transport is not None:
+        shown += f", transport ₹{_plain_number(transport)}"
+    if labour is not None:
+        shown += f", labour ₹{_plain_number(labour)}"
+    shown += f" — ₹{_plain_number(net)} in hand"
+    return {"ok": True, "action": "mandi_sale",
+            "sale": float(sale),
+            "commission_percent": _shown2(percent),
+            "commission_amount": float(commission),
+            "transport": (None if transport is None
+                          else float(transport)),
+            "labour": None if labour is None else float(labour),
+            "deductions": float(deductions),
+            "net": float(net),
+            "output": shown + ".",
+            "note": "From the sale and charges entered. Weighing, "
+                    "moisture or quality cuts, market fees and "
+                    "payment timing are the mandi slip's own — "
+                    "match the slip."}
+
+
+def _flower_garland(text: str) -> dict:
+    """Flowers for garlands, with entered waste (P40, creative).
+
+    "garland 12 garlands, 80 flowers each, waste 10%, flowers
+    ₹300 per 100". Waste and price optional, in order. Buying is
+    rounded up to whole hundreds, as flowers are sold that way;
+    without a price no total is faked.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"garland\s+(\d+)\s+garlands?\s*,\s*(\d+)\s+flowers?\s+"
+        rf"each(?:\s*,\s*waste\s+{num}\s*%)?"
+        rf"(?:\s*,\s*flowers\s+rs\s*{num}\s+per\s+100)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: garland 12 garlands, 80 flowers "
+            "each, waste 10%, flowers ₹300 per 100.")
+    garlands, each = int(match.group(1)), int(match.group(2))
+    if garlands < 1 or garlands > 100000:
+        raise EverydayError("Enter how many garlands, above zero.")
+    if each < 1 or each > 5000:
+        raise EverydayError(
+            "That flowers-a-garland looks like a typing slip "
+            "— count the flowers in one finished garland.")
+    waste = (_entered_decimal(match.group(3))
+             if match.group(3) is not None else None)
+    if waste is not None and not 0 <= waste <= 50:
+        raise EverydayError(
+            "That waste looks like a typing slip — enter the "
+            "waste percent you actually see, up to 50%.")
+    needed = garlands * each
+    with_waste = (needed if waste is None else math.ceil(
+        needed * (100 + waste) / 100))
+    hundreds = total = None
+    if match.group(4) is not None:
+        hundreds = math.ceil(with_waste / 100)
+        total = _paise(hundreds * _money_in(match.group(4)))
+    shown = (f"{garlands} garland(s) need {needed} flowers")
+    if waste is not None:
+        shown += f", {with_waste} with waste"
+    if total is not None:
+        shown += (f" — buy {hundreds} hundred(s), "
+                  f"₹{_plain_number(total)}")
+    return {"ok": True, "action": "flower_garland",
+            "garlands": garlands, "flowers_each": each,
+            "waste_percent": (None if waste is None
+                              else _shown2(waste)),
+            "flowers_needed": needed,
+            "flowers_with_waste": with_waste,
+            "hundreds_to_buy": hundreds,
+            "total": None if total is None else float(total),
+            "output": shown + ".",
+            "note": "From the counts and waste entered. String, "
+                    "leaves, tying time and how long the "
+                    "flowers stay fresh are outside — buy as "
+                    "close to the day as you can."}
+
+
+def _bead_necklace(text: str) -> dict:
+    """Beads and strands for a necklace (P40, creative).
+
+    "bead necklace 45 cm long, bead 8 mm, strand 40 cm at ₹120".
+    Strand and price optional, in order; a missing price never
+    fakes a total. Bead count rounds up to whole beads.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"bead\s+necklace\s+{num}\s*cm\s+long\s*,\s*bead\s+"
+        rf"{num}\s*mm(?:\s*,\s*strand\s+{num}\s*cm"
+        rf"(?:\s+at\s+rs\s*{num})?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: bead necklace 45 cm long, bead "
+            "8 mm, strand 40 cm at ₹120.")
+    length_cm = _entered_decimal(match.group(1))
+    bead_mm = _entered_decimal(match.group(2))
+    if length_cm <= 0 or length_cm > 300:
+        raise EverydayError(
+            "Enter the necklace length in cm, above zero.")
+    if bead_mm <= 0 or bead_mm > 50:
+        raise EverydayError(
+            "That bead size looks like a typing slip — enter "
+            "one bead's width in mm.")
+    beads = math.ceil(length_cm * 10 / bead_mm)
+    strands = spare = total = None
+    if match.group(3) is not None:
+        strand_cm = _entered_decimal(match.group(3))
+        if strand_cm <= 0 or strand_cm > 1000:
+            raise EverydayError(
+                "Enter the strand length in cm, above zero.")
+        beads_a_strand = math.floor(strand_cm * 10 / bead_mm)
+        if beads_a_strand < 1:
+            raise EverydayError(
+                "One strand is shorter than one bead — check "
+                "both sizes.")
+        strands = math.ceil(beads / beads_a_strand)
+        spare = strands * beads_a_strand - beads
+        if match.group(4) is not None:
+            total = _paise(strands * _money_in(match.group(4)))
+    shown = (f"A {_plain_number(_shown2(length_cm))} cm necklace "
+             f"of {_plain_number(_shown2(bead_mm))} mm beads "
+             f"takes {beads} beads")
+    if strands is not None:
+        shown += f" — {strands} strand(s), {spare} beads spare"
+    if total is not None:
+        shown += f", ₹{_plain_number(total)}"
+    return {"ok": True, "action": "bead_necklace",
+            "length_cm": _shown2(length_cm),
+            "bead_mm": _shown2(bead_mm), "beads": beads,
+            "strands": strands, "spare_beads": spare,
+            "total": None if total is None else float(total),
+            "output": shown + ".",
+            "note": "Beads laid edge to edge at the sizes "
+                    "entered. Clasp, knots, spacers and thread "
+                    "take extra length, so the spare is a "
+                    "floor, not a promise."}
+
+
+def _flex_banner(text: str) -> dict:
+    """Flex banner printing by the square foot (P40, creative).
+
+    "flex banner 6 ft x 3 ft, ₹25 per sq ft, 4 banners".
+    Banners optional. The rate is the print shop's entered one.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"flex\s+banner\s+{num}\s*ft\s*x\s*{num}\s*ft\s*,"
+        rf"\s*rs\s*{num}\s+per\s+sq\s+ft"
+        rf"(?:\s*,\s*(\d+)\s+banners?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: flex banner 6 ft x 3 ft, ₹25 "
+            "per sq ft, 4 banners.")
+    width = _entered_decimal(match.group(1))
+    height = _entered_decimal(match.group(2))
+    if width <= 0 or width > 200 or height <= 0 or height > 200:
+        raise EverydayError(
+            "That banner size looks like a typing slip — "
+            "enter width and height in feet.")
+    banners = int(match.group(4)) if match.group(4) else 1
+    if banners < 1 or banners > 100000:
+        raise EverydayError("Enter how many banners, above zero.")
+    area = width * height
+    per_banner = _paise(area * _money_in(match.group(3)))
+    total = _paise(per_banner * banners)
+    shown = (f"One banner is {_plain_number(_shown2(area))} "
+             f"sq ft, ₹{_plain_number(per_banner)}")
+    if banners > 1:
+        shown += (f" — ₹{_plain_number(total)} for "
+                  f"{banners} banners")
+    return {"ok": True, "action": "flex_banner",
+            "width_ft": _shown2(width),
+            "height_ft": _shown2(height),
+            "area_sq_ft": _shown2(area), "banners": banners,
+            "per_banner": float(per_banner),
+            "total": float(total),
+            "output": shown + ".",
+            "note": "Area at the rate entered. Design, frame, "
+                    "eyelets, fitting and any minimum-size "
+                    "charge are the print shop's own rules."}
+
+
+def _nursery_trays(text: str) -> dict:
+    """Seedling trays to sow, with entered extra (P40).
+
+    "nursery 1000 seedlings, 98 cells a tray, extra 10%, tray
+    ₹60". Extra and price optional, in order. The extra percent
+    is the grower's own allowance for seeds that do not come
+    up — Sangam recommends no germination figure.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"nursery\s+(\d+)\s+seedlings?\s*,\s*(\d+)\s+cells?\s+"
+        rf"a\s+tray(?:\s*,\s*extra\s+{num}\s*%)?"
+        rf"(?:\s*,\s*tray\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: nursery 1000 seedlings, 98 cells "
+            "a tray, extra 10%, tray ₹60.")
+    seedlings, cells_a_tray = int(match.group(1)), int(match.group(2))
+    if seedlings < 1 or seedlings > 10000000:
+        raise EverydayError(
+            "Enter how many seedlings, above zero.")
+    if cells_a_tray < 1 or cells_a_tray > 1000:
+        raise EverydayError(
+            "That cells-a-tray looks like a typing slip — "
+            "count the cells in one tray.")
+    extra = (_entered_decimal(match.group(3))
+             if match.group(3) is not None else None)
+    if extra is not None and not 0 <= extra <= 100:
+        raise EverydayError(
+            "That extra looks like a typing slip — enter the "
+            "extra percent you sow, up to 100%.")
+    to_sow = (seedlings if extra is None else math.ceil(
+        seedlings * (100 + extra) / 100))
+    trays = math.ceil(to_sow / cells_a_tray)
+    cells = trays * cells_a_tray
+    total = (_paise(trays * _money_in(match.group(4)))
+             if match.group(4) is not None else None)
+    shown = (f"Sow {to_sow} for {seedlings} seedlings — "
+             f"{trays} tray(s), {cells - to_sow} cells spare")
+    if total is not None:
+        shown += f", ₹{_plain_number(total)} for the trays"
+    return {"ok": True, "action": "nursery_trays",
+            "seedlings": seedlings,
+            "cells_a_tray": cells_a_tray,
+            "extra_percent": (None if extra is None
+                              else _shown2(extra)),
+            "to_sow": to_sow, "trays": trays, "cells": cells,
+            "spare_cells": cells - to_sow,
+            "total": None if total is None else float(total),
+            "output": shown + ".",
+            "note": "From the counts and extra entered. Seed, "
+                    "cocopeat or soil, watering and how many "
+                    "actually come up are the nursery's side "
+                    "— Sangam does not judge them."}
+
+
+def _screen_printing(text: str) -> dict:
+    """Screen printing shirts plus the screen charge (P40).
+
+    "screen printing 100 shirts, ₹80 a shirt, screen ₹500".
+    Screen charge optional; without it the per-shirt figure is
+    the entered print charge alone, never a guessed setup.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"screen\s+printing\s+(\d+)\s+shirts?\s*,\s*rs\s*{num}"
+        rf"\s+a\s+shirt(?:\s*,\s*screen\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: screen printing 100 shirts, ₹80 "
+            "a shirt, screen ₹500.")
+    shirts = int(match.group(1))
+    if shirts < 1 or shirts > 1000000:
+        raise EverydayError("Enter how many shirts, above zero.")
+    printing = _paise(shirts * _money_in(match.group(2)))
+    screen = (_paise(_money_in(match.group(3)))
+              if match.group(3) is not None else None)
+    total = printing + (screen or 0)
+    per_shirt = _paise(total / shirts)
+    shown = (f"Printing {shirts} shirt(s) is "
+             f"₹{_plain_number(printing)}")
+    if screen is not None:
+        shown += f", screen ₹{_plain_number(screen)}"
+    shown += (f" — ₹{_plain_number(total)} in all, "
+              f"₹{_plain_number(per_shirt)} a shirt")
+    return {"ok": True, "action": "screen_printing",
+            "shirts": shirts,
+            "printing_cost": float(printing),
+            "screen_cost": (None if screen is None
+                            else float(screen)),
+            "total": float(total),
+            "per_shirt": float(per_shirt),
+            "output": shown + ".",
+            "note": "From the counts and charges entered, for "
+                    "the one screen entered. Shirts themselves, "
+                    "extra colours or screens, ink and "
+                    "delivery are the printer's own rules."}
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -8817,6 +9245,22 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _flour_mill(text)
     if action == "borewell_cost":
         return _borewell_cost(text)
+    if action == "water_can":
+        return _water_can(text)
+    if action == "meter_units":
+        return _meter_units(text)
+    if action == "mandi_sale":
+        return _mandi_sale(text)
+    if action == "flower_garland":
+        return _flower_garland(text)
+    if action == "bead_necklace":
+        return _bead_necklace(text)
+    if action == "flex_banner":
+        return _flex_banner(text)
+    if action == "nursery_trays":
+        return _nursery_trays(text)
+    if action == "screen_printing":
+        return _screen_printing(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -9063,7 +9507,11 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "generator_fuel", "tent_hire",
                   "crochet_blanket", "pickle_jars",
                   "tractor_hire", "flour_mill",
-                  "borewell_cost"):
+                  "borewell_cost", "water_can",
+                  "meter_units", "mandi_sale",
+                  "flower_garland", "bead_necklace",
+                  "flex_banner", "nursery_trays",
+                  "screen_printing"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -9107,7 +9555,10 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "biogas yield, a chit fund, a laundry bill, "
         "generator fuel, tent hire, a crochet blanket, "
         "pickle jars, tractor hire, a flour mill, a "
-        "borewell cost, or test a pattern.")
+        "borewell cost, a water can month, meter units, a "
+        "mandi sale, flower garlands, a bead necklace, a "
+        "flex banner, nursery trays, screen printing, or "
+        "test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour

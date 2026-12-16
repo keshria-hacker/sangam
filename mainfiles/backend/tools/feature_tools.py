@@ -1974,7 +1974,25 @@ everyday_tool_tool = ToolDefinition(
         "wheat, grinding ₹4 per kg, loss 2%'), borewell "
         "drilling and casing (borewell_cost, like 'borewell "
         "300 feet at ₹90 per foot, casing 100 feet at ₹250 "
-        "per foot'); "
+        "per foot'), drinking-water can refills a month with "
+        "deposit kept apart (water_can, like 'water can 20 "
+        "litres at ₹40, 15 cans a month'), meter reading "
+        "units at the entered rate, backwards readings "
+        "refused not guessed (meter_units, like 'meter "
+        "reading 12345 to 12595, ₹7 per unit'), mandi sale "
+        "net after entered commission and charges "
+        "(mandi_sale, like 'mandi sale ₹50000, commission "
+        "2%'), flower garland counts with entered waste "
+        "(flower_garland, like 'garland 12 garlands, 80 "
+        "flowers each'), bead necklace beads and strands "
+        "(bead_necklace, like 'bead necklace 45 cm long, "
+        "bead 8 mm'), flex banner by the square foot "
+        "(flex_banner, like 'flex banner 6 ft x 3 ft, ₹25 "
+        "per sq ft'), nursery seedling trays with entered "
+        "extra (nursery_trays, like 'nursery 1000 seedlings, "
+        "98 cells a tray'), screen printing shirts plus "
+        "screen charge (screen_printing, like 'screen "
+        "printing 100 shirts, ₹80 a shirt'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2073,7 +2091,14 @@ everyday_tool_tool = ToolDefinition(
                                  "pickle_jars",
                                  "tractor_hire",
                                  "flour_mill",
-                                 "borewell_cost"]},
+                                 "borewell_cost",
+                                 "water_can", "meter_units",
+                                 "mandi_sale",
+                                 "flower_garland",
+                                 "bead_necklace",
+                                 "flex_banner",
+                                 "nursery_trays",
+                                 "screen_printing"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
