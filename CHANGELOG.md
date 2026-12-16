@@ -20,6 +20,20 @@
   skipped of 8,314; tabs 406 + smoke 155; counts 729/4/0.
 
 ## Unreleased
+### Phase 38 P38-DOCS — docs accuracy vs Phase 37-close tree (2026-12-16)
+
+- Re-measured shape confirmed (1,329 routes, 590 test files
+  (584 top-level), lazy 102/1,281 (37 eager), first-load
+  448,751 B gz, 1,577 commits at base, counts 729/4/0,
+  reference 95, credits A1–A130); 8 stale groups fixed:
+  RESUME head push state (Phase 36 pushed, remote `3f464983`;
+  Phase 37 local), README Phase 37 clause, ARCHITECTURE
+  §15/§12.1/shape to Phase 37, DESIGN round ranges to UI30,
+  docs/* heads to Phase 37 close, notices Phase 37 row,
+  register/credits/docs/DESIGN re-verified, AGENTS size.
+  Drift pin rolled. Pairing not claimed, pull unconfirmed.
+  See `docs/planning/phase38/P38-DOCS.md`.
+
 ### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
 
 - The modern dotted spellings calculate in the grid and
