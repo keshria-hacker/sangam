@@ -50,6 +50,22 @@ export const MAX_SAVED_THEMES = 50;
 export const MAX_THEME_NAME_LENGTH = 64;
 export const THEME_MODES = ['dark', 'light', 'system', 'contrast'];
 export const ACCENT_PRESETS = ['amber', 'blue', 'teal'];
+// P39-UI32-CUSTOM: the optional tab-bar look captured in a saved theme
+// (the P38-TABBAR leftover), same presence rule as `accent`: a theme
+// without `tabBar` says nothing and applying it leaves the current
+// tab bar untouched. Shape { style, opacity }, opacity 0-1.
+export const TAB_BAR_STYLES = ['transparent', 'solid', 'tint'];
+
+function checkTabBar(value) {
+  if (!isPlainObject(value)
+      || Object.keys(value).some((k) => k !== 'style' && k !== 'opacity')
+      || !TAB_BAR_STYLES.includes(value.style)
+      || typeof value.opacity !== 'number'
+      || !(value.opacity >= 0 && value.opacity <= 1)) {
+    return { ok: false, error: 'Saved theme "tabBar" must be {style: transparent, solid or tint, opacity: 0 to 1}.' };
+  }
+  return { ok: true, tabBar: { style: value.style, opacity: value.opacity } };
+}
 export const THEME_IMPORT_KIND = 'sangam-theme';
 export const MAX_THEME_IMPORT_BYTES = 256 * 1024;
 
@@ -101,7 +117,7 @@ function checkNoExtraFields(obj, allowed, what) {
  */
 export function validateSavedThemeObject(value, existingNames = new Set()) {
   if (!isPlainObject(value)) return { ok: false, error: 'Saved theme must be an object.' };
-  const extra = checkNoExtraFields(value, new Set(['id', 'name', 'theme', 'tokens', 'accent']), 'saved-theme');
+  const extra = checkNoExtraFields(value, new Set(['id', 'name', 'theme', 'tokens', 'accent', 'tabBar']), 'saved-theme');
   if (!extra.ok) return extra;
   if (typeof value.id !== 'string' || !ID_RE.test(value.id)) {
     return { ok: false, error: 'Saved theme id must be 1-64 letters, digits, "-" or "_".' };
@@ -123,10 +139,17 @@ export function validateSavedThemeObject(value, existingNames = new Set()) {
   if (value.accent !== undefined && !ACCENT_PRESETS.includes(value.accent)) {
     return { ok: false, error: 'Saved theme "accent" must be one of amber, blue, teal.' };
   }
+  let tabBar;
+  if (value.tabBar !== undefined) {
+    const checkedBar = checkTabBar(value.tabBar);
+    if (!checkedBar.ok) return checkedBar;
+    tabBar = checkedBar.tabBar;
+  }
   const tokens = validateThemeTokens(value.tokens);
   if (!tokens.ok) return tokens;
   const theme = { id: value.id, name, theme: value.theme, tokens: tokens.map };
   if (value.accent !== undefined) theme.accent = value.accent;
+  if (tabBar !== undefined) theme.tabBar = tabBar;
   return { ok: true, theme };
 }
 
@@ -192,6 +215,7 @@ export function themeExportObject(theme) {
   // a FIN-2 theme (or one without an accent) exports without the field
   // and imports back without it.
   if (theme.accent !== undefined) exported.accent = theme.accent;
+  if (theme.tabBar !== undefined) exported.tabBar = { ...theme.tabBar };
   return exported;
 }
 
@@ -202,7 +226,7 @@ export function themeExportObject(theme) {
  */
 export function validateThemeImport(value) {
   if (!isPlainObject(value)) return { ok: false, error: 'Theme import must be an object.' };
-  const extra = checkNoExtraFields(value, new Set(['kind', 'version', 'name', 'theme', 'tokens', 'accent']), 'theme');
+  const extra = checkNoExtraFields(value, new Set(['kind', 'version', 'name', 'theme', 'tokens', 'accent', 'tabBar']), 'theme');
   if (!extra.ok) return extra;
   if (value.kind !== THEME_IMPORT_KIND) {
     return { ok: false, error: `Theme import kind must be "${THEME_IMPORT_KIND}".` };
@@ -216,6 +240,7 @@ export function validateThemeImport(value) {
     theme: value.theme,
     tokens: value.tokens,
     ...(value.accent !== undefined ? { accent: value.accent } : {}),
+    ...(value.tabBar !== undefined ? { tabBar: value.tabBar } : {}),
   });
   if (!checked.ok) return checked;
   return { ok: true, theme: checked.theme };

@@ -130,6 +130,19 @@ export function applyPreferences() {
   document.body.style.setProperty('--tab-bar-opacity',
     String(Number.isFinite(tabBarOpacity) ? Math.min(1, Math.max(0, tabBarOpacity)) : 1));
   document.body.style.setProperty('--chat-bg-blur', `${Number(getSetting('chatBackgroundBlur')) || 0}px`);
+  // P39-UI32-CUSTOM: exact chat column width. 0 (the default) leaves
+  // the Widescreen preset in charge; a set value is held to
+  // 560-1600px and moves messages + composer together. Inline on
+  // body so it wins over the preset rules; removing it is exact.
+  const chatPx = Number(getSetting('chatColumnWidth')) || 0;
+  if (chatPx > 0) {
+    const px = `${Math.min(1600, Math.max(560, Math.round(chatPx)))}px`;
+    document.body.style.setProperty('--chat-column-width', px);
+    document.body.style.setProperty('--chat-max-w', px);
+  } else {
+    document.body.style.removeProperty('--chat-column-width');
+    document.body.style.removeProperty('--chat-max-w');
+  }
   // P9-WELCOME artwork backgrounds: perfect variant for this viewport,
   // fetched only when chosen (this runs after sign-in, never first-load).
   const art = artworkById(getSetting('chatBackground'));
