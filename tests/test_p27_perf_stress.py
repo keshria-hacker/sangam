@@ -49,9 +49,8 @@ def test_lazy_prefixes_cover_every_lazy_route(monkeypatch):
         for path in paths:
             # P32-PERF: skills_v2 registers on the /skills-prefixed
             # skills router, so its decorator paths are relative.
-            if module == "skills_v2_routes":
-                path = f"/skills{path}"
-            concrete = re.sub(r"\{[^}]+\}", "sample", path)
+            full_path = f"/skills{path}" if module == "skills_v2_routes" else path
+            concrete = re.sub(r"\{[^}]+\}", "sample", full_path)
             owners = lazy_routes.modules_for_path(f"/api{concrete}")
             assert module in owners, (module, path, owners)
             owners_v1 = lazy_routes.modules_for_path(f"/api/v1{concrete}")
