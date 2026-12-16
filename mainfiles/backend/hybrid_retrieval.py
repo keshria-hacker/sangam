@@ -1359,6 +1359,47 @@ _ACRONYM_EXPANSIONS = (
      r"life\s+insurance\s+corporation(?:\s+of\s+india)?"),
     ("sbi", "state bank india",
      r"state\s+bank\s+of\s+india"),
+    # P41-EXTRACT-RAG: tech and everyday acronyms are how
+    # the user writes these (CPU/GPU/SSD/API/FAQ/WFH/IAS/
+    # HRA/CTC); the expansion is the same evidence spelled
+    # out. ram/rom/wifi stay out — a name, a rival reading
+    # and a coined brand word the short form cannot settle.
+    ("cpu", "central processing unit",
+     r"central\s+processing\s+unit"),
+    ("gpu", "graphics processing unit",
+     r"graphics\s+processing\s+unit"),
+    ("ssd", "solid state drive", r"solid[ -]state\s+drive"),
+    ("hdd", "hard disk drive", r"hard\s+disk\s+drive"),
+    ("api", "application programming interface",
+     r"application\s+programming\s+interface"),
+    ("sdk", "software development kit",
+     r"software\s+development\s+kit"),
+    ("url", "uniform resource locator",
+     r"uniform\s+resource\s+locator"),
+    ("faq", "frequently asked questions",
+     r"frequently\s+asked\s+questions?"),
+    ("wfh", "work from home", r"work\s+from\s+home"),
+    ("ceo", "chief executive officer",
+     r"chief\s+executive\s+officer"),
+    ("cfo", "chief financial officer",
+     r"chief\s+financial\s+officer"),
+    ("cto", "chief technology officer",
+     r"chief\s+technology\s+officer"),
+    ("ias", "indian administrative service",
+     r"indian\s+administrative\s+service"),
+    ("ips", "indian police service",
+     r"indian\s+police\s+service"),
+    ("ncert", "national council educational research training",
+     r"national\s+council\s+of\s+educational\s+research"
+     r"\s+and\s+training"),
+    ("hra", "house rent allowance",
+     r"house\s+rent\s+allowance"),
+    ("ctc", "cost company", r"cost\s+to\s+company"),
+    ("lpa", "lakhs per annum", r"lakhs?\s+per\s+annum"),
+    ("hdmi", "high definition multimedia interface",
+     r"high[ -]definition\s+multimedia\s+interface"),
+    ("diy", "do yourself", r"do\s+it\s+yourself"),
+    ("asap", "as soon possible", r"as\s+soon\s+as\s+possible"),
 )
 
 
@@ -2038,6 +2079,27 @@ _ALIAS_PAIRS = [
     ("navratri", "navaratri"), ("muharram", "moharam"),
     ("biryani", "biriyani"), ("idli", "idly"),
     ("sabzi", "sabji"),
+    # P41-EXTRACT-RAG: the renamed-place list continued
+    # (Kerala/Tamil old names, Benares, Burma/Siam/Formosa/
+    # Swaziland) and transliteration spellings of the same
+    # festival/food/name word. Holland stays out — a region,
+    # not the country's other name.
+    ("jubbulpore", "jabalpur"), ("quilon", "kollam"),
+    ("alleppey", "alappuzha"), ("calicut", "kozhikode"),
+    ("trichur", "thrissur"), ("palghat", "palakkad"),
+    ("cannanore", "kannur"), ("tuticorin", "thoothukudi"),
+    ("conjeevaram", "kanchipuram"),
+    ("trichinopoly", "tiruchirappalli"),
+    ("benares", "varanasi"), ("burma", "myanmar"),
+    ("siam", "thailand"), ("formosa", "taiwan"),
+    ("swaziland", "eswatini"),
+    ("koran", "quran"), ("mohammed", "muhammad"),
+    ("mohammad", "muhammad"), ("mecca", "makkah"),
+    ("medina", "madinah"), ("ramzan", "ramadan"),
+    ("hajj", "haj"), ("laxmi", "lakshmi"),
+    ("ganpati", "ganesh"), ("cauvery", "kaveri"),
+    ("dosai", "dosa"), ("sambhar", "sambar"),
+    ("poori", "puri"), ("parantha", "paratha"),
     ("ok", "okay"), ("viz", "namely"),
     ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
     ("mins", "minute"), ("secs", "second"), ("g", "gram"),
@@ -2227,6 +2289,12 @@ _SPACE_COMPOUNDS = {
         "smart|watch", "hand|bag", "sun|glasses",
         "tooth|brush", "good|night", "good|morning",
         "thank|you", "new|year",
+        # P41-EXTRACT-RAG: everyday joined/spaced pairs a
+        # searcher types either way (backpack/back pack,
+        # download/down load, checkout/check out).
+        "back|pack", "down|load", "chat|bot", "check|out",
+        "feed|back", "super|market", "earth|quake",
+        "play|ground", "work|place", "market|place",
     )
 }
 _SPACE_COMPOUND_JOINED = {
