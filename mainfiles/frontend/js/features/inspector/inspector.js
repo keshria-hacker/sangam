@@ -15,6 +15,7 @@ import { isPromptSource, promptSourceLabel } from '../chat/message_view.js';
 let visible = false;
 let selection = null;
 let returnFocus = null;
+let liveRunsSeq = 0;
 
 function releaseSelection() {
   selection?.failureRequest?.abort();
@@ -244,6 +245,7 @@ export function toggleInspector(origin = document.activeElement, focusId = 'insp
  *  as a one-line note, never a toast — the Inspector is a side view. */
 async function loadLiveRuns() {
   const section = document.getElementById('inspectorLiveRuns');
+  const seq = ++liveRunsSeq;
   const request = document.createElement('p');
   request.className = 'settings-hint';
   request.setAttribute('role', 'status');
@@ -252,7 +254,7 @@ async function loadLiveRuns() {
   section.append(request);
   try {
     const data = await (await apiGet('/runs/live')).json();
-    if (!request.isConnected) return;
+    if (!request.isConnected || seq !== liveRunsSeq) return;
     const runs = data.runs || [];
     section.innerHTML = `<h4>Live runs</h4>
       <p class="settings-hint">Filtered view of Runs — live runs only.</p>` + (runs.length
@@ -263,11 +265,25 @@ async function loadLiveRuns() {
       + (runs.length > 5 ? `<p class="settings-hint">Showing 5 of ${runs.length} live runs.</p>` : '') +
       `<button type="button" class="btn-secondary" data-insp-open-runs>Open Activity</button>`;
     section.querySelector('[data-insp-open-runs]')?.addEventListener('click', async () => {
-      const { openToolTab } = await import('../tabs/tabs.js');
-      openToolTab('work.activity');
+      try {
+        const { openToolTab } = await import('../tabs/tabs.js');
+        openToolTab('work.activity');
+      } catch {
+        request.textContent = 'Could not open Activity. Reload Sangam and try again.';
+        section.append(request);
+      }
     });
   } catch {
-    request.textContent = 'Could not load live runs.';
+    if (seq !== liveRunsSeq) return;
+    // P31-UI24: failure was a dead end with no retry and no route on.
+    request.textContent = 'Could not load live runs. ';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn-secondary btn-sm';
+    retry.setAttribute('data-insp-runs-retry', '');
+    retry.textContent = 'Try again';
+    retry.addEventListener('click', () => void loadLiveRuns());
+    request.append(retry);
   }
 }
 
@@ -279,6 +295,10 @@ function renderOverview() {
   let html = '';
 
   // Model section
+  if (!model) {
+    html += `<section class="insp-section"><h4>Model</h4>
+      <p class="settings-hint">No model selected yet. Chat needs a key or a local model; documents, notes and automations work without one.</p></section>`;
+  }
   if (model) {
     html += `<section class="insp-section">
       <h4>Model</h4>
@@ -290,14 +310,14 @@ function renderOverview() {
   // Active runs
   if (jobs.length) {
     html += `<section class="insp-section"><h4>Active runs (${jobs.length})</h4>` +
-      jobs.map((j) => `
+      jobs.slice(0, 10).map((j) => `
         <div class="insp-job">
           <div class="insp-job-title">${escapeHtml(j.title)}</div>
-          <div class="insp-row"><span>Status</span><strong>${j.status}</strong></div>
+          <div class="insp-row"><span>Status</span><strong>${escapeHtml(j.status || '')}</strong></div>
           <div class="insp-row"><span>Elapsed</span><strong>${Math.floor((Date.now() - j.startedAt) / 1000)}s</strong></div>
           ${j.tokens ? `<div class="insp-row"><span>Tokens</span><strong>${j.tokens.toLocaleString()}</strong></div>` : ''}
           ${j.cost ? `<div class="insp-row"><span>Cost</span><strong>$${j.cost.toFixed(4)}</strong></div>` : ''}
-        </div>`).join('') + `</section>`;
+        </div>`).join('') + (jobs.length > 10 ? `<p class="settings-hint">Showing the first 10 of ${jobs.length} active runs.</p>` : '') + `</section>`;
   }
 
   overview.innerHTML = html;
@@ -322,16 +342,16 @@ function renderMessage() {
   }
   const m = selection.message;
   const toolHtml = (m.tool_calls && m.tool_calls.length)
-    ? `<div class="insp-evidence"><h5>Tool calls (${m.tool_calls.length})</h5>` + m.tool_calls.map((t) => `
+    ? `<div class="insp-evidence"><h5>Tool calls (${m.tool_calls.length})</h5>` + m.tool_calls.slice(0, 20).map((t) => `
       <div class="insp-ev-item"><strong>${escapeHtml(t.name || 'tool')}</strong>
         <span>${escapeHtml(t.status || 'done')}</span>
-        ${t.result ? `<pre>${escapeHtml(String(t.result).slice(0, 500))}</pre>` : ''}
-      </div>`).join('') + `</div>` : '';
+        ${t.result ? `<pre>${escapeHtml(String(t.result).slice(0, 500))}</pre>${String(t.result).length > 500 ? '<p class="settings-hint">Result cut at 500 characters.</p>' : ''}` : ''}
+      </div>`).join('') + (m.tool_calls.length > 20 ? `<p class="settings-hint">Showing the first 20 of ${m.tool_calls.length} tool calls.</p>` : '') + `</div>` : '';
   const sources = (m.citations || []).filter((source) => source && typeof source === 'object');
   const citations = sources.filter((source) => !isPromptSource(source));
   const context = sources.filter(isPromptSource);
   const sourceRows = (entries, heading, label) => entries.length
-    ? `<div class="insp-evidence"><h5>${heading} (${entries.length})</h5>` + entries.map((source) => {
+    ? `<div class="insp-evidence"><h5>${heading} (${entries.length})</h5>` + entries.slice(0, 20).map((source) => {
       const title = escapeHtml(source.title || source.label || 'Source');
       const url = webLink(source.url);
       // SG-0086 Gap 9: the excerpt is evidence too — Chat renders the same
@@ -349,13 +369,13 @@ function renderMessage() {
         ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title}</span></a>` : ''}
         ${excerpt ? `<details class="citation-preview"><summary>Preview source<span class="sr-only"> ${title}</span></summary><p>${escapeHtml(excerpt.slice(0, 2400))}</p></details>` : ''}
       </div>`;
-    }).join('') + '</div>' : '';
+    }).join('') + (entries.length > 20 ? `<p class="settings-hint">Showing the first 20 of ${entries.length}.</p>` : '') + '</div>' : '';
   const citeHtml = sourceRows(citations, 'Citations');
   const contextHtml = sourceRows(context, 'Context supplied to the model', promptSourceLabel);
   const artHtml = (m.artifacts && m.artifacts.length)
-    ? `<div class="insp-evidence"><h5>Artifacts (${m.artifacts.length})</h5>` + m.artifacts.map((a) => `
+    ? `<div class="insp-evidence"><h5>Artifacts (${m.artifacts.length})</h5>` + m.artifacts.slice(0, 20).map((a) => `
       <div class="insp-ev-item"><strong>${escapeHtml(a.title || 'Untitled')}</strong>
-        <span>${escapeHtml(a.type || '')}</span></div>`).join('') + `</div>` : '';
+        <span>${escapeHtml(a.type || '')}</span></div>`).join('') + (m.artifacts.length > 20 ? `<p class="settings-hint">Showing the first 20 of ${m.artifacts.length} artifacts.</p>` : '') + `</div>` : '';
   body.innerHTML = `<h4 id="inspectorMessageTitle" tabindex="-1">Message</h4>
     <dl class="insp-details">
       ${messageRow('Role', m.role || '')}
@@ -368,6 +388,7 @@ function renderMessage() {
     </dl>
     <section class="insp-evidence" data-reply-failure hidden></section>
     <div class="insp-msg-preview">${escapeHtml((m.content || '').slice(0, 300))}</div>
+    ${(m.content || '').length > 300 ? `<p class="settings-hint">Preview cut — showing the first 300 of ${(m.content || '').length.toLocaleString()} characters.</p>` : ''}
     ${toolHtml}${citeHtml}${contextHtml}${artHtml}
     ${(!toolHtml && !citeHtml && !contextHtml && !artHtml) ? '<p class="settings-hint">No tool calls, sources, or artifacts on this message.</p>' : ''}
     <section class="insp-evidence" data-proof-ledger hidden></section>`;
@@ -389,7 +410,7 @@ async function loadProofLedger(message) {
       `/ledgers/proof/message/${encodeURIComponent(message.id)}`)).json();
     if (!host.isConnected) return;
     const summary = ledger.claim_summary || {};
-    const egress = (ledger.egress || []).map((e) =>
+    const egress = (ledger.egress || []).slice(0, 20).map((e) =>
       `<div class="insp-ev-item"><strong>${escapeHtml(e.destination_label)}</strong>
         <span>${escapeHtml(e.locality)} · ~${Number(e.bytes_approx || 0).toLocaleString()} bytes · ${escapeHtml(Object.keys(e.categories || {}).join(', '))}</span></div>`).join('');
     const claims = (ledger.claims || []).slice(0, 12).map((c) =>
@@ -397,26 +418,46 @@ async function loadProofLedger(message) {
         <span>${escapeHtml(c.claim)}</span></div>`).join('');
     host.innerHTML = `<h5>Proof ledger</h5>
       <p class="settings-hint">${summary.supported || 0} supported · ${summary.weak || 0} weak · ${summary.unsupported || 0} unsupported claims · ${ledger.memories_recalled || 0} memories recalled</p>
-      ${claims}${(ledger.claims || []).length > 12 ? `<p class="settings-hint">Showing the first 12 of ${(ledger.claims || []).length} claims. Export the audit bundle for all of them.</p>` : ''}${egress}
+      ${claims}${(ledger.claims || []).length > 12 ? `<p class="settings-hint">Showing the first 12 of ${(ledger.claims || []).length} claims. Export the audit bundle for all of them.</p>` : ''}${egress}${(ledger.egress || []).length > 20 ? `<p class="settings-hint">Showing the first 20 of ${(ledger.egress || []).length} data-leaving records.</p>` : ''}
       <p class="settings-hint">${escapeHtml(ledger.method_note || '')}</p>
       <button type="button" class="btn-secondary" data-proof-export="json">Export audit bundle (JSON)</button>
       <button type="button" class="btn-secondary" data-proof-export="md">Export audit bundle (Markdown)</button>`;
     host.hidden = false;
     for (const button of host.querySelectorAll('[data-proof-export]')) {
       button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        button.disabled = true;
         const format = button.dataset.proofExport;
-        const response = await apiFetch(
-          `/ledgers/proof/message/${encodeURIComponent(message.id)}/export?format=${format}`);
-        const blob = await response.blob();
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `proof-${message.id}.${format}`;
-        link.click();
-        URL.revokeObjectURL(url);
+        try {
+          const response = await apiFetch(
+            `/ledgers/proof/message/${encodeURIComponent(message.id)}/export?format=${format}`);
+          const blob = await response.blob();
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `proof-${message.id}.${format}`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch {
+          const note = document.createElement('p');
+          note.className = 'settings-hint';
+          note.setAttribute('role', 'alert');
+          note.textContent = 'Could not download the audit bundle. Try again.';
+          host.append(note);
+        } finally {
+          button.disabled = false;
+        }
       });
     }
-  } catch { /* ledger unavailable — local evidence already shown */ }
+  } catch {
+    // P31-UI24: silent failure left the person unsure whether there
+    // was no ledger or it simply never loaded.
+    if (!host.isConnected) return;
+    host.innerHTML = '<h5>Proof ledger</h5><p class="settings-hint" role="alert">Could not load the proof ledger. '
+      + '<button type="button" class="btn-secondary btn-sm" data-proof-retry>Try again</button></p>';
+    host.hidden = false;
+    host.querySelector('[data-proof-retry]')?.addEventListener('click', () => void loadProofLedger(message));
+  }
 }
 
 export function initInspector() {
