@@ -69,6 +69,25 @@
   caps (NaN/infinite/negative cost, bool/text counts) and
   flood inputs are refused at the door. No new table, route,
   tool or migration; counts stay 729/4/0; local only.
+### Phase 34 P34-UI27 — UI round 27: unseen states tell the truth (2026-12-16)
+
+- Chat panels (side chat, ask other models, edit reply, overview,
+  rewrite/drafts, background command) and Quality & checks: spend
+  fires once with siblings disabled together, the risky-command
+  confirmation belongs to the exact words judged (editing re-asks),
+  stale answers cannot be kept under edited words, ticking five
+  models is refused plainly instead of silently asking four,
+  overview/starters/notifications/folders retry in place with focus
+  kept, review/security results for earlier inputs are labelled or
+  discarded, triage/benchmark/red-team partial failures name the
+  part that failed, lists cap with showing-notes, and panel close
+  returns focus to the opener.
+- Verified: pins 4/4 failing-first then passing; isolated
+  ui27…ui16 + chat1/chat2 = 94 passed, red-team/PoC/hunt/budget =
+  94 passed; Chromium probe 40/40 PASS, 0 page errors, desktop +
+  mobile; first-load unchanged 448,154 B gz (< 455,000). Counts
+  stay 729/4/0; local only. Record:
+  `docs/planning/phase34/P34-UI27.md`.
 
 ### Phase 33 COMPLETE — milestone verification (2026-12-16)
 
