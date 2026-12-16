@@ -68,6 +68,8 @@ html{transition:background var(--dur-med) var(--ease);}
   --z-top:20000;
 
   --font-scale:1;
+  --line-height:1.55; /* P38-CUSTOMIZE line-spacing setting */
+  --line-height-prose:1.7;
   --chat-max-w:760px;
 
   /* Compatibility aliases used by feature styles below. */
@@ -290,7 +292,7 @@ body{
   color:var(--text-primary);
   font-family:var(--font-body);
   font-size:calc(var(--text-base) * var(--font-scale));
-  line-height:1.55;
+  line-height:var(--line-height);
   -webkit-font-smoothing:antialiased;
   overflow:hidden;
   transition:background var(--dur-med) var(--ease), color var(--dur-med) var(--ease);
@@ -392,6 +394,13 @@ a{color:var(--accent);}
 :root [data-accent-swatch="teal"]{--swatch-color:#006B62;}
 :root[data-theme="dark"] [data-accent-swatch="teal"]{--swatch-color:#72DEC8;}
 :root [data-accent-swatch][aria-pressed="true"]{box-shadow:0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent); border-color:var(--accent);}
+/* P38-TABBAR: Theme Studio tab-bar section — the preview reuses the
+   real .tab-strip/.tab classes on the page ground, so what it shows
+   is exactly what the bar above does, live. */
+.studio-tabbar{margin-top:var(--space-6); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
+.studio-tabbar-preview{background:var(--bg-base); border:1px solid var(--border-soft); border-radius:var(--radius-md); overflow:hidden; margin-top:var(--space-4);}
+.studio-tabbar-preview .tab{cursor:default;}
+.studio-tabbar-value{font-variant-numeric:tabular-nums; min-width:3em;}
 .studio-group{margin-top:var(--space-8); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
 .studio-group-head{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-4);}
 .studio-row{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); margin-top:var(--space-4);}
@@ -399,7 +408,7 @@ a{color:var(--accent);}
 .studio-control{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2);}
 .studio-actions{display:flex; flex-wrap:wrap; gap:var(--space-2);}
 .studio-picker{flex:0 0 auto; width:2.75em; min-width:2.75em; height:2em; min-height:32px; padding:0; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-elevated); cursor:pointer;}
-.studio-range{width:8em;}
+.studio-range{width:8em; accent-color:var(--accent);}
 .theme-token-input.studio-number{width:5em;}
 .studio-name-input{flex:1; min-width:12em;}
 .studio-import-export{margin-top:var(--space-8); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
@@ -835,7 +844,9 @@ button:active, .model-option:active, .suggestion-card:active,
 
 .mobile-topbar{
   display:none; align-items:center; justify-content:space-between;
-  padding:var(--space-5) var(--space-6); background:var(--surface-panel); border-bottom:1px solid var(--border-soft);
+  /* P38-TABBAR: see-through by default, same look as the tab strip. */
+  padding:var(--space-5) var(--space-6); background:transparent; border-bottom:1px solid var(--border-soft);
+  transition:background var(--dur-med) var(--ease);
   position:sticky; top:0; z-index:var(--z-sticky);
 }
 .mobile-brand{display:flex; align-items:center; gap:var(--space-4); font-family:var(--font-display); font-weight:700;}
@@ -858,12 +869,32 @@ button:active, .model-option:active, .suggestion-card:active,
   transition:width var(--dur-med) var(--ease), margin var(--dur-med) var(--ease);
   overflow:hidden;
 }
+/* P38-SIDEBAR-BORDER: the 10px strip is only the grab area — it never
+   paints itself. Hover used to fill all 10px with solid accent (the
+   ugly line Abhishek reported); now a compact 2px line on the border
+   itself: faint pencil on hover, calm marigold only while dragging or
+   keyboard-focused (clearly intentional). Cursor stays col-resize on
+   the handle alone. */
 .sidebar-resize{
   position:absolute; z-index:var(--z-raised-2); inset:0 0 0 auto; width:10px;
-  cursor:col-resize; touch-action:none;
+  cursor:col-resize; touch-action:none; background:transparent;
 }
-.sidebar-resize:hover,.sidebar-resize:focus-visible{background:var(--accent);}
+.sidebar-resize::after{
+  content:""; position:absolute; top:0; bottom:0; right:0; width:2px;
+  background:transparent; transition:background var(--dur-fast) var(--ease);
+}
+.sidebar-resize:hover::after{background:var(--border);}
+.sidebar-resize:focus-visible{outline:none;}
+.sidebar-resize:focus-visible::after,
+.sidebar.is-resizing .sidebar-resize::after{background:rgba(var(--accent-rgb),.55);}
 .sidebar.is-resizing{transition:none;}
+/* "Sidebar edge line" setting (body[data-pref-sidebar-border], applied
+   by appearance.js applyPreferences): soft = the default hairline
+   above; hidden removes it; clear strengthens it. Colour only, so a
+   closed sidebar (border-right:none) and the mobile drawer shadow
+   are untouched, and resizing works in every mode. */
+body[data-pref-sidebar-border="hidden"] .app-shell .sidebar{border-right-color:transparent;}
+body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:var(--border);}
 
 .sidebar-inner{width:var(--sidebar-w); height:100%; display:flex; flex-direction:column; padding:var(--space-7) var(--space-6);}
 
@@ -1085,13 +1116,33 @@ button[data-notifications-bell]{position:relative;}
 /* ---------- Main panel ---------- */
 .main-panel{flex:1; display:flex; flex-direction:column; min-width:0; position:relative;}
 
-/* Topbar — solid surface, no heavy glass */
 /* ============ TAB STRIP (browser-like) ============ */
+/* P38-TABBAR: the tab bar is SEE-THROUGH by default — no solid bar,
+   the strip blends with the paper/ink page ground and only the tabs
+   themselves (active chip, hover) carry surface. This base rule is
+   the default before any setting loads, so first paint is already
+   transparent. Solid / Soft tint are the user's choice in
+   Appearance (body[data-pref-tab-bar-style], strength rides
+   --tab-bar-opacity 0–1); the tint is capped at 18% accent so
+   inactive tab text stays WCAG AA in every theme/accent (measured
+   ≥5.0:1). The hairline stays in every look: it organises the strip
+   and the active tab merges into the page below it. The mobile
+   topbar follows the same look so phones get no solid bar either.
+   color-mix unsupported → the transparent base stands (still AA). */
 .tab-strip{
   display:flex; align-items:flex-end; gap:var(--space-2);
-  padding:var(--space-2) var(--space-6) 0; background:var(--bg-elevated);
+  padding:var(--space-2) var(--space-6) 0; background:transparent;
   border-bottom:1px solid var(--border-soft);
   overflow-x:auto; scrollbar-width:thin; position:relative;
+  transition:background var(--dur-med) var(--ease);
+}
+body[data-pref-tab-bar-style="solid"] .tab-strip,
+body[data-pref-tab-bar-style="solid"] .mobile-topbar{
+  background:color-mix(in srgb, var(--bg-elevated) calc(var(--tab-bar-opacity,1) * 100%), transparent);
+}
+body[data-pref-tab-bar-style="tint"] .tab-strip,
+body[data-pref-tab-bar-style="tint"] .mobile-topbar{
+  background:color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 18%), transparent);
 }
 .tab{
   display:flex; align-items:center; gap:var(--space-4); max-width:180px; min-height:32px;
@@ -1176,13 +1227,46 @@ button[data-notifications-bell]{position:relative;}
 .workspace-content{display:flex; flex:1; min-height:0;}
 .workspace-views{display:flex; flex:1; min-width:0; min-height:0; position:relative;}
 .workspace-views > :is(.chat-view,.tool-view){min-width:0;}
-.workspace-views[data-main-split]{display:grid; grid-template-columns:repeat(2,minmax(0,1fr));}
+/* P38-ARTIFACT-PANEL: side panel beside chat. --panel-share is the
+   panel width (settings + divider); data-panel-side picks the side.
+   The beside pane is the panel; the primary pane keeps the rest. */
+.workspace-views[data-main-split]{display:grid;
+  grid-template-columns:minmax(0,calc(100% - var(--panel-share,50%))) minmax(0,var(--panel-share,50%));}
 .workspace-views[data-main-split] > :is(.chat-view,.tool-view){min-width:0; min-height:0; position:relative; grid-row:1;}
 .workspace-views[data-main-split="primary"] > .chat-view,
 .workspace-views[data-main-split="secondary"] > .tool-view{grid-column:1;}
 .workspace-views[data-main-split="primary"] > .tool-view,
 .workspace-views[data-main-split="secondary"] > .chat-view{grid-column:2;}
 .workspace-views[data-main-split="primary"] > .tool-view{border-inline-start:1px solid var(--border);}
+.workspace-views[data-panel-side="left"][data-main-split]{
+  grid-template-columns:minmax(0,var(--panel-share,50%)) minmax(0,calc(100% - var(--panel-share,50%)));}
+.workspace-views[data-panel-side="left"][data-main-split="primary"] > .tool-view,
+.workspace-views[data-panel-side="left"][data-main-split="secondary"] > .chat-view{grid-column:1;}
+.workspace-views[data-panel-side="left"][data-main-split="primary"] > .chat-view,
+.workspace-views[data-panel-side="left"][data-main-split="secondary"] > .tool-view{grid-column:2;}
+.workspace-views[data-panel-side="left"][data-main-split="primary"] > .tool-view{border-inline-start:none; border-inline-end:1px solid var(--border);}
+.panel-divider{position:absolute; inset-block:0; z-index:var(--z-raised-2); width:12px; margin-inline-start:calc(-1 * var(--space-3));
+  inset-inline-start:calc(100% - var(--panel-share,50%)); cursor:col-resize; touch-action:none;}
+.workspace-views[data-panel-side="left"] .panel-divider{inset-inline-start:var(--panel-share,50%);}
+.panel-divider.hidden{display:none;}
+.panel-divider::after{content:""; position:absolute; inset-block:0; inset-inline-start:5px; width:2px; background:transparent;}
+.panel-divider:hover::after,.panel-divider:focus-visible::after{background:var(--accent);}
+.panel-divider:focus-visible{outline:none;}
+.panel-divider:focus-visible::after{box-shadow:0 0 0 2px var(--focus-ring, var(--accent));}
+@media (max-width:1119px){
+  /* Narrow: the panel is a sheet over the still-mounted other pane. */
+  .workspace-views[data-main-split]{display:flex;}
+  .workspace-views[data-main-split="primary"] > .tool-view,
+  .workspace-views[data-main-split="secondary"] > .chat-view{
+    position:absolute; inset-block:0; inset-inline-end:0; z-index:var(--z-sticky-low);
+    width:min(92vw,560px); background:var(--surface-raised);
+    border-inline-start:1px solid var(--border); box-shadow:var(--shadow-2);}
+  .workspace-views[data-panel-side="left"][data-main-split="primary"] > .tool-view,
+  .workspace-views[data-panel-side="left"][data-main-split="secondary"] > .chat-view{
+    inset-inline-end:auto; inset-inline-start:0;
+    border-inline-start:none; border-inline-end:1px solid var(--border);}
+  .panel-divider{display:none;}
+}
 .tool-tab-body[data-tool="chat-workspace"]{display:flex; min-width:0; min-height:0;}
 .chat-workspace{position:relative; min-width:0;}
 .chat-workspace-model{display:flex; align-items:center; gap:var(--space-4); min-width:0; color:var(--text-secondary);}
@@ -1277,7 +1361,20 @@ server auto-selected for the Code path or the artifact workspace. */
   color:var(--text-primary); border:2px dashed var(--accent); border-radius:var(--radius-md);}
 .documents-split-drop[data-drop-ready]{background:var(--bg-hover);}
 .documents-split-drop[data-drop-side="primary"]{inset-inline-start:8px; inset-inline-end:auto;}
-.tool-view-body[data-split-documents]{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:0; overflow:hidden;}
+.tool-view-body[data-split-documents]{display:grid; padding:0; overflow:hidden;
+  grid-template-columns:minmax(0,calc(100% - var(--panel-share,50%))) minmax(0,var(--panel-share,50%));}
+.workspace-views[data-panel-side="left"] .tool-view-body[data-split-documents]{
+  grid-template-columns:minmax(0,var(--panel-share,50%)) minmax(0,calc(100% - var(--panel-share,50%)));}
+.workspace-views[data-panel-side="left"] .tool-view-body[data-split-documents] > [data-split-pane="secondary"]{grid-column:1; border-inline-start:none; border-inline-end:1px solid var(--border);}
+.workspace-views[data-panel-side="left"] .tool-view-body[data-split-documents] > [data-split-pane="primary"]{grid-column:2;}
+@media (max-width:1119px){
+  .tool-view-body[data-split-documents]{display:block; position:relative;}
+  .tool-view-body[data-split-documents] > [data-split-pane="secondary"]{
+    position:absolute; inset-block:0; inset-inline-end:0; z-index:var(--z-sticky-low);
+    width:min(92vw,560px); background:var(--surface-raised); box-shadow:var(--shadow-2);}
+  .workspace-views[data-panel-side="left"] .tool-view-body[data-split-documents] > [data-split-pane="secondary"]{
+    inset-inline-end:auto; inset-inline-start:0;}
+}
 .tool-view-body[data-split-documents] > [data-split-pane]{min-width:0; min-height:0; overflow:auto; padding:var(--space-8);}
 [data-split-pane="primary"]{grid-column:1; grid-row:1;}
 [data-split-pane="secondary"]{grid-column:2; grid-row:1; border-inline-start:1px solid var(--border);}
@@ -1465,7 +1562,7 @@ server auto-selected for the Code path or the artifact workspace. */
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 
 .msg-content{
-  font-size:calc(var(--text-body) * var(--font-scale)); line-height:1.7; color:var(--text-primary); position:relative;
+  font-size:calc(var(--text-body) * var(--font-scale)); line-height:var(--line-height-prose); color:var(--text-primary); position:relative;
   overflow-wrap:break-word; word-wrap:break-word; word-break:break-word;
 }
 .msg.user .msg-content{
@@ -1480,7 +1577,7 @@ server auto-selected for the Code path or the artifact workspace. */
 .assistant-response {
   /* Base fluid size: 14.5px clamps to 13px-16px across 320px-1920px viewport */
   font-size: var(--text-prose);
-  line-height: 1.7;
+  line-height: var(--line-height-prose);
   color: var(--text-primary);
 }
 
@@ -1575,7 +1672,7 @@ server auto-selected for the Code path or the artifact workspace. */
 }
 .assistant-response li {
   margin-bottom: var(--space-3);
-  line-height: 1.65;
+  line-height: var(--line-height-prose);
 }
 .assistant-response li > p { margin: 0; }
 .assistant-response li > p:not(:last-child) { margin-bottom: var(--space-2); }
@@ -1811,9 +1908,10 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .chat-queue{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0;}
 .chat-queue[hidden]{display:none;}
 .chat-queue-item{display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:var(--space-2) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
-.chat-queue-item span{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-.chat-queue-item button{background:none; border:none; color:var(--text-secondary); cursor:pointer; padding:var(--space-1) var(--space-2);}
-.chat-queue-item button:hover{color:var(--text-primary);}
+.chat-queue-item span{flex:1; min-width:0; overflow-wrap:anywhere;}
+.chat-queue-item button{min-height:32px; padding:var(--space-1) var(--space-4); border:1px solid var(--border-soft); border-radius:var(--radius-pill); background:var(--bg-elevated); color:var(--text-secondary); font-size:var(--text-meta); cursor:pointer; flex:0 0 auto;}
+.chat-queue-item button:hover{color:var(--text-primary); border-color:var(--border-strong);}
+@media (pointer:coarse){.chat-queue-item button{min-height:44px;}}
 /* P7-13 chat depth: background bar, follow-up chips, branch tree */
 .chat-background-bar{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0;}
 .chat-background-bar[hidden]{display:none;}
@@ -5240,7 +5338,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
    banner/OLED/accessibility/quick-actions/ghost/trigger menu. Driven by
    body[data-pref-*] + CSS vars set in settings/appearance.js. */
 :root[data-theme="oled"]{--bg-base:#000;--bg-surface:#050505;--bg-elevated:#0a0a0a;--bg-elevated-2:#101010;--bg-elevated-3:#161616;}
-body{--ui-scale:1;--chat-bg-opacity:.35;--chat-bg-blur:0px;--chat-column-width:860px;}
+body{--ui-scale:1;--chat-bg-opacity:.35;--chat-bg-blur:0px;--chat-column-width:860px;--tab-bar-opacity:1;}
 body[data-pref-widescreen-mode="narrow"]{--chat-column-width:680px;}
 body[data-pref-widescreen-mode="wide"]{--chat-column-width:1180px;}
 body[data-pref-widescreen-mode="full"]{--chat-column-width:100%;}
@@ -5287,6 +5385,9 @@ body[data-pref-chat-background^="god-"] .chat-view::before{background-image:var(
 .search-media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:var(--space-4);}
 .search-media-grid img{width:100%;height:90px;object-fit:cover;border-radius:var(--radius-xs);}
 body[data-pref-show-input-selections="false"] .model-tool-selection{display:none;}
+/* P38-CUSTOMIZE: message times / pictures are the user's choice. */
+body[data-pref-show-message-times="false"] .msg-time{display:none;}
+body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 .search-overlay-card{max-width:var(--chat-max-w);width:94vw;max-height:88vh;overflow:auto;text-align:left;}
 
 /* P8-UI-1 plain-language shell: quiet disclosure + comfortable nav rows.
@@ -5858,3 +5959,34 @@ input[type="color"]{min-height:32px;}
 .slide-block:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 @media(pointer:coarse){.slide-resize{width:24px;height:24px}}
 .create-new-menu{max-width:calc(100vw - 2rem)}
+
+/* P38-COMPOSER customization: body[data-pref-composer-*] (appearance.js);
+   defaults = Phase 23 compact composer, every rule opt-in. */
+body[data-pref-composer-size="comfortable"] .composer-textarea{min-height:54px;max-height:min(210px,42dvh)}
+body[data-pref-composer-size="roomy"] .composer-textarea{min-height:82px;max-height:min(320px,55dvh)}
+body[data-pref-composer-transparency="solid"] .composer{background:var(--bg-elevated)}
+body[data-pref-composer-transparency="clear"] .composer{background:color-mix(in srgb,var(--composer-bg) 86%,transparent)}
+body[data-pref-composer-tint="warm"] .composer{background-image:linear-gradient(color-mix(in srgb,var(--accent) 7%,transparent),color-mix(in srgb,var(--accent) 7%,transparent))}
+body[data-pref-composer-tint="accent"] .composer{background-image:linear-gradient(color-mix(in srgb,var(--accent) 14%,transparent),color-mix(in srgb,var(--accent) 14%,transparent))}
+body[data-pref-composer-tint="accent"] .composer-row{background:rgba(var(--accent-rgb),.09)}
+body[data-pref-composer-density="compact"] .composer{padding-top:var(--space-2)}
+body[data-pref-composer-density="compact"] .composer-controls{gap:var(--space-1);padding-top:var(--space-1)}
+body[data-pref-composer-density="compact"] .composer-controls :is(.pill-control,.query-mode-toggle){min-height:28px;padding-top:var(--space-1);padding-bottom:var(--space-1)}
+body[data-pref-composer-density="roomy"] .composer{padding:var(--space-5) var(--space-6) var(--space-4)}
+body[data-pref-composer-density="roomy"] .composer-controls{gap:var(--space-5);padding-top:var(--space-4)}
+body[data-pref-composer-density="roomy"] .composer-controls :is(.pill-control,.query-mode-toggle){min-height:38px}
+@media(pointer:coarse){body[data-pref-composer-density] .composer-controls :is(.pill-control,.query-mode-toggle,.model-selector-btn){min-height:44px}}
+body[data-pref-composer-radius="round"] .composer{border-radius:var(--radius-xl)}
+body[data-pref-composer-radius="square"] .composer{border-radius:var(--radius-10)}
+body[data-pref-composer-show-attach="false"] :is(#attachBtn,[data-chat-field="attachBtn"]),
+body[data-pref-composer-show-sources="false"] #sourcesBtn,
+body[data-pref-composer-show-mode="false"] .composer-popover-wrap:has(>#modeBtn),
+body[data-pref-composer-show-tools="false"] .composer-popover-wrap:has(>#toolsBtn),
+body[data-pref-composer-show-tune="false"] .composer-popover-wrap:has(>#tuneBtn),
+body[data-pref-composer-show-background="false"] [data-chat-field="chatBackgroundBtn"],
+body[data-pref-composer-show-temporary="false"] [data-chat-field="chatTemporaryBtn"],
+body[data-pref-composer-show-activity="false"] .composer-popover-wrap:has(>#runsBtn),
+body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
+/* Send quiet while empty, still clickable (focuses the box). */
+.send-btn[data-empty="true"]{background:var(--bg-elevated-2);color:var(--text-secondary);box-shadow:none;cursor:text}
+.send-btn[data-empty="true"]:hover{background:var(--bg-hover);box-shadow:none}

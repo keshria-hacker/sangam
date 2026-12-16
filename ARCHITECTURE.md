@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 35 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-35-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 38 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-38-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -226,7 +226,7 @@ The lifespan handler runs on startup:
 
 On shutdown it terminates an auto-started Ollama child process and closes the rate-limit store.
 
-Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart used to be slower (deferred imports landed there, 2.5–4.2 s vs 1.5 s); WB-STARTUP (2026-12-16) prices the turn from the bundled table and warms LiteLLM/Chroma/tiktoken in the background, so the first chat no longer imports all of LiteLLM before the first token (measured 5–6 s → 0.6 s after warm). One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms). Phase 4 P4-G7 (2026-12-11) deferred the last three single-use heavy imports the same way — tenacity (skill retry loop), PIL (OpenRouter image decode), numpy (voice VAD) are function-local, pinned by `tests/test_p4_g7_cold_start.py`; spawn-to-first-`/health` median ~5.15 s → ~4.80 s on the build machine, remaining cost being 904-route registration breadth. Phase 10 P10-PERF (2026-12-13) attacked that breadth without deferring route registration: cProfile showed ~46% of the ~5.3 s CPU `import backend.main` was FastAPI building 2,836 route/dependency `ModelField`s for only 817 distinct field definitions (the auth dependency's `authorization` header field alone was rebuilt 1,179 times, once per authenticated route), each with a fresh pydantic `TypeAdapter`. `backend/field_adapter_cache.py` (installed first thing in `backend/api.py`, guarded like the P9-PERF route-match cache, kill switch `SANGAM_FIELD_CACHE=0`) shares one stateless `TypeAdapter` per distinct (mode, config, annotation, metadata, attributes) definition — each field keeps its own `field_info` — and caches typed signatures per dependency callable. Measured interleaved A/B (5 fresh processes each, contended VM): import CPU median 5.35 s → 4.32 s (−19%), peak RSS 149.1 → 144.3 MB, spawn-to-`/health` wall median 6.34 s → 5.52 s; OpenAPI document byte-identical with the cache off vs on (2,367,112 bytes, same SHA-256), route count unchanged by the cache (1,294 on the P10-PERF branch base; 1,300 after the Phase 10 Wave 1 merges). Deferred route registration landed as a measured slice in Phase 27 P27-PERF (`backend/lazy_routes.py`): 30 route modules (271 routes) register on first request to their prefix plus background preload, leaving 987 eager routes at import (111 route modules and 182 SQLAlchemy tables at Phase 27 close); import CPU median 3.88 s → 3.29 s interleaved, OpenAPI canonical byte-identical, no shadowing proven, `SANGAM_LAZY_ROUTES=0` restores eager registration. Phase 28 P28-PERF extended lazy registration to 53 modules / 584 routes (674 eager; import CPU median 4.21 s → 3.63 s interleaved, OpenAPI byte-identical, no-shadow proven both orders). Phase 29 P29-PERF extended it to 72 modules / 789 routes (469 eager) by resolving re-exported handler names through a module-level `__getattr__` in `backend.api`, Phase 30 P30-PERF to 77 modules / 855 routes (405 eager; import CPU median 3.575 s → 3.380 s interleaved, OpenAPI byte-identical, no-shadow proven both orders), and Q3-QUALITY (2026-12-16) to 79 modules / 916 routes (notebooks + agents; 344 eager; import CPU median 2.50 s → 2.41 s interleaved, OpenAPI byte-identical). Phase 31 P31-PERF extended it to 84 modules / 1,037 routes (233 eager shared, 7 eager public; import CPU median 2.517 s → 2.450 s interleaved, OpenAPI byte-identical for the lazy slice), and Phase 32 P32-PERF to 90 modules / 1,132 routes (170 eager shared, 2 eager public; import CPU median 2.522 s → 2.176 s interleaved, OpenAPI byte-identical for the lazy slice), Phase 33 P33-PERF to 94 modules / 1,169 routes (147 eager shared, 2 eager public; import CPU median 2.244 s → 2.215 s interleaved, OpenAPI byte-identical), and Phase 34 P34-PERF to 98 modules / 1,220 routes (97 eager shared, 1 eager public; fit+models and run_memory+runs dependency-ordered pairs; import CPU median 2.238 s → 2.049 s interleaved, peak RSS −2.1 MB, OpenAPI byte-identical), Phase 35 P35-PERF to 100 modules / 1,267 routes (51 eager shared, 0 eager public; projects helpers in light `backend.project_access`, providers public `/api/health` is not the readiness probe; import CPU median 2.350 s → 2.152 s interleaved, peak RSS −2.3 MB, OpenAPI byte-identical), and Phase 36 P36-PERF to 102 modules / 1,281 routes (37 eager shared, 0 eager public; media helpers in light `backend.media_store`, media-job executor imported at call time by `tools.builtin`; import CPU median 2.249 s → 2.204 s interleaved, peak RSS −0.6 MB, OpenAPI byte-identical). Cold start is still breadth-bound on the 37 eager core routes, but the launcher now waits patiently (180 s readiness) and opens the browser by itself when ready (WB-STARTUP), so a slow cold start is messaged, not a failure. P30-PERF also swept every stored `*_json` blob reader: a deeply nested stored value now degrades like an unparseable one (RecursionError-guarded, AST-pinned) instead of 500ing the read. P22-PERF (2026-12-14) stripped the alias attributes pydantic drops for a standalone field from the adapter cache key (849 → 649 adapters at import, kill switch `SANGAM_ADAPTER_ALIAS_CACHE=0`) and cached `get_path_param_names` by path (`SANGAM_PATH_PARAM_CACHE=0`); import CPU median 3.98 s → 3.91 s interleaved, OpenAPI byte-identical.
+Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart used to be slower (deferred imports landed there, 2.5–4.2 s vs 1.5 s); WB-STARTUP (2026-12-16) prices the turn from the bundled table and warms LiteLLM/Chroma/tiktoken in the background, so the first chat no longer imports all of LiteLLM before the first token (measured 5–6 s → 0.6 s after warm). One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms). Phase 4 P4-G7 (2026-12-11) deferred the last three single-use heavy imports the same way — tenacity (skill retry loop), PIL (OpenRouter image decode), numpy (voice VAD) are function-local, pinned by `tests/test_p4_g7_cold_start.py`; spawn-to-first-`/health` median ~5.15 s → ~4.80 s on the build machine, remaining cost being 904-route registration breadth. Phase 10 P10-PERF (2026-12-13) attacked that breadth without deferring route registration: cProfile showed ~46% of the ~5.3 s CPU `import backend.main` was FastAPI building 2,836 route/dependency `ModelField`s for only 817 distinct field definitions (the auth dependency's `authorization` header field alone was rebuilt 1,179 times, once per authenticated route), each with a fresh pydantic `TypeAdapter`. `backend/field_adapter_cache.py` (installed first thing in `backend/api.py`, guarded like the P9-PERF route-match cache, kill switch `SANGAM_FIELD_CACHE=0`) shares one stateless `TypeAdapter` per distinct (mode, config, annotation, metadata, attributes) definition — each field keeps its own `field_info` — and caches typed signatures per dependency callable. Measured interleaved A/B (5 fresh processes each, contended VM): import CPU median 5.35 s → 4.32 s (−19%), peak RSS 149.1 → 144.3 MB, spawn-to-`/health` wall median 6.34 s → 5.52 s; OpenAPI document byte-identical with the cache off vs on (2,367,112 bytes, same SHA-256), route count unchanged by the cache (1,294 on the P10-PERF branch base; 1,300 after the Phase 10 Wave 1 merges). Deferred route registration landed as a measured slice in Phase 27 P27-PERF (`backend/lazy_routes.py`): 30 route modules (271 routes) register on first request to their prefix plus background preload, leaving 987 eager routes at import (111 route modules and 182 SQLAlchemy tables at Phase 27 close); import CPU median 3.88 s → 3.29 s interleaved, OpenAPI canonical byte-identical, no shadowing proven, `SANGAM_LAZY_ROUTES=0` restores eager registration. Phase 28 P28-PERF extended lazy registration to 53 modules / 584 routes (674 eager; import CPU median 4.21 s → 3.63 s interleaved, OpenAPI byte-identical, no-shadow proven both orders). Phase 29 P29-PERF extended it to 72 modules / 789 routes (469 eager) by resolving re-exported handler names through a module-level `__getattr__` in `backend.api`, Phase 30 P30-PERF to 77 modules / 855 routes (405 eager; import CPU median 3.575 s → 3.380 s interleaved, OpenAPI byte-identical, no-shadow proven both orders), and Q3-QUALITY (2026-12-16) to 79 modules / 916 routes (notebooks + agents; 344 eager; import CPU median 2.50 s → 2.41 s interleaved, OpenAPI byte-identical). Phase 31 P31-PERF extended it to 84 modules / 1,037 routes (233 eager shared, 7 eager public; import CPU median 2.517 s → 2.450 s interleaved, OpenAPI byte-identical for the lazy slice), and Phase 32 P32-PERF to 90 modules / 1,132 routes (170 eager shared, 2 eager public; import CPU median 2.522 s → 2.176 s interleaved, OpenAPI byte-identical for the lazy slice), Phase 33 P33-PERF to 94 modules / 1,169 routes (147 eager shared, 2 eager public; import CPU median 2.244 s → 2.215 s interleaved, OpenAPI byte-identical), and Phase 34 P34-PERF to 98 modules / 1,220 routes (97 eager shared, 1 eager public; fit+models and run_memory+runs dependency-ordered pairs; import CPU median 2.238 s → 2.049 s interleaved, peak RSS −2.1 MB, OpenAPI byte-identical), Phase 35 P35-PERF to 100 modules / 1,267 routes (51 eager shared, 0 eager public; projects helpers in light `backend.project_access`, providers public `/api/health` is not the readiness probe; import CPU median 2.350 s → 2.152 s interleaved, peak RSS −2.3 MB, OpenAPI byte-identical), and Phase 36 P36-PERF to 102 modules / 1,281 routes (37 eager shared, 0 eager public; media helpers in light `backend.media_store`, media-job executor imported at call time by `tools.builtin`; import CPU median 2.249 s → 2.204 s interleaved, peak RSS −0.6 MB, OpenAPI byte-identical). Phase 37 P37-PERF kept the eager route set at that first-paint floor and deferred what table registration / package re-exports dragged in instead: the Habit tables moved from the 348 KB `backend.everyday` to light `backend.habit_models` (identical re-exports, both registration lists), and the `backend.learn` / `backend.memory` package inits resolve public names lazily (PEP 562, cached identical objects; memory's table-bearing submodules register explicitly, still 184 tables at import) — everyday, learn classmates/scenario/scoping/slides (+ `multimodal_rag`), and memory benchmark/consolidation/consolidate_observations/extract_llm/pinned/visibility no longer compile at import (import CPU median 2.254 s → 2.229 s interleaved over 15 pairs, noisy; peak RSS −1.0 MB, 15/15; OpenAPI byte-identical). Cold start is still breadth-bound on the 37 eager core routes, but the launcher now waits patiently (180 s readiness) and opens the browser by itself when ready (WB-STARTUP), so a slow cold start is messaged, not a failure. P30-PERF also swept every stored `*_json` blob reader: a deeply nested stored value now degrades like an unparseable one (RecursionError-guarded, AST-pinned) instead of 500ing the read. P22-PERF (2026-12-14) stripped the alias attributes pydantic drops for a standalone field from the adapter cache key (849 → 649 adapters at import, kill switch `SANGAM_ADAPTER_ALIAS_CACHE=0`) and cached `get_path_param_names` by path (`SANGAM_PATH_PARAM_CACHE=0`); import CPU median 3.98 s → 3.91 s interleaved, OpenAPI byte-identical.
 
 #### Robustness: corrupt database-stored JSON (stabilisation batch 6, 2026-12-06)
 
@@ -1322,7 +1322,7 @@ When a message is sent with `file_ids`, the backend uses **Retrieval-Augmented G
 | Cleanup | `delete_document_chunks()` | Remove all chunks for a deleted file |
 
 **Key properties:**
-- Keyword search folds spelling variants before BM25 scoring and spells them back in the Chroma `where_document` prefilter (`backend/hybrid_retrieval.py`): accents, compound/digraph spellings, Indic anusvara/chillu, kana variants, Ethiopic/Georgian/Urdu variant letters, tech names (cpp/C++), grouped numbers/fractions/units, amount phrases (lakh/crore/compound cardinals) and clock times (canonical tokens, coverage counted once) meet in both directions; a fold the prefilter cannot spell is treated as a defect. Extraction dispatch routes a mislabelled body (HTML/CSV/JSON/SVG served as text/plain or octet-stream) by its shape/extension, SVG stated text is read never rendered, and published/modified dates are handed out only when they name a real date (first valid candidate wins). Fetched bodies decode through one shared decoder (`backend/ingest_url.py::decode_body`) with superset codecs for gbk/euc-kr/big5 labels, ISO-2022 signature detection, and scored recovery when a legacy declaration lies. Extraction reads embedded app-state payloads (including Nuxt devalue) as published and states that in warnings; it never runs JavaScript. P35-EXTRACT-RAG adds spoken-year, STD-landline, frequency-phrase and night/noon-time canonicals (prefilter-spelled, citation-folded; biweekly and unit conversions stay unfolded as ambiguous/arithmetic), published form controls as labelled lines (hidden/password values never surface, chrome forms stay boilerplate), plain-text metadata descriptions, cap warnings that coexist with true totals, list-intro/blockquote/tiny-unit chunk context, and inline-HTML-to-markdown conversion outside code fences. P36-EXTRACT-RAG adds glued-unit, duration-fraction, form-abbreviation, trunk-0-mobile, military-time and spoken half-amount canonicals (prefilter-spelled, citation-folded), HTML-table-in-markdown rendering and recording with cap totals, meter/progress/data values and media/svg labels as published, structured unit/contact facts, and nested-heading parent chains on oversized subsection chunks.
+- Keyword search folds spelling variants before BM25 scoring and spells them back in the Chroma `where_document` prefilter (`backend/hybrid_retrieval.py`): accents, compound/digraph spellings, Indic anusvara/chillu, kana variants, Ethiopic/Georgian/Urdu variant letters, tech names (cpp/C++), grouped numbers/fractions/units, amount phrases (lakh/crore/compound cardinals) and clock times (canonical tokens, coverage counted once) meet in both directions; a fold the prefilter cannot spell is treated as a defect. Extraction dispatch routes a mislabelled body (HTML/CSV/JSON/SVG served as text/plain or octet-stream) by its shape/extension, SVG stated text is read never rendered, and published/modified dates are handed out only when they name a real date (first valid candidate wins). Fetched bodies decode through one shared decoder (`backend/ingest_url.py::decode_body`) with superset codecs for gbk/euc-kr/big5 labels, ISO-2022 signature detection, and scored recovery when a legacy declaration lies. Extraction reads embedded app-state payloads (including Nuxt devalue) as published and states that in warnings; it never runs JavaScript. P35-EXTRACT-RAG adds spoken-year, STD-landline, frequency-phrase and night/noon-time canonicals (prefilter-spelled, citation-folded; biweekly and unit conversions stay unfolded as ambiguous/arithmetic), published form controls as labelled lines (hidden/password values never surface, chrome forms stay boilerplate), plain-text metadata descriptions, cap warnings that coexist with true totals, list-intro/blockquote/tiny-unit chunk context, and inline-HTML-to-markdown conversion outside code fences. P36-EXTRACT-RAG adds glued-unit, duration-fraction, form-abbreviation, trunk-0-mobile, military-time and spoken half-amount canonicals (prefilter-spelled, citation-folded), HTML-table-in-markdown rendering and recording with cap totals, meter/progress/data values and media/svg labels as published, structured unit/contact facts, and nested-heading parent chains on oversized subsection chunks. P37-EXTRACT-RAG adds period-adverb (every day/daily, hourly), glued-rs/litre, degree/country-acronym, address-shortening, compass/pincode/cannot-compound, kWh, cubic-unit and serial/reference-number folding (prefilter-spelled, citation-folded; canonical prefilter spellings are no longer starved by variant terms), markdown autolinks and reference link/image titles, lettered/roman ordered-list labels as published, datalist options and input constraints/help as stated lines, structured rating scales and dropped published fields, headed code-fence chunk context, and WHATWG charset label aliases. P38-EXTRACT-RAG adds calendar-date canonicals (16/12/2026 = 16 December 2026, day-first, impossible dates emit nothing), renamed-city/festival/title aliases, unit-plural shortenings, glued watt/volt, kmph/mbps phrases, finance acronyms (ITR/TDS/PF/SIP/BHK), form phrases (ph no, email id, std + class, hall ticket/admit card) and online/upto/payslip compounds (prefilter-spelled, citation-folded), optgroup/output/del-ins-date extraction honesty, markdown image titles, cancelled-event status and structured dropped fields, and headed blockquote/table + setext chunk context.
 - ChromaDB runs in embedded mode — no external service required
 - Vector index stored on disk at `mainfiles/.chromadb/` (overridable via `CHROMA_DB_PATH`; `TEST_MODE=1` without an explicit path uses a temp-dir store instead, so test/probe backends never write fixture data into the real index — P4-G8)
 - All RAG operations catch exceptions and log warnings; chat never breaks
@@ -1363,23 +1363,23 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (579 `test_*.py` files in the P36-CREATIVE-EVERYDAY worktree: 573 top-level,
+The test suite is a single unified tree at `tests/` (601 `test_*.py` files at Phase 38 close: 595 top-level,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
-Latest milestone (Phase 35 close,
-2026-12-16): **8,041 passed-equivalent / 0 genuine / 112 skipped of 8,178 collected** (full reconciliation
-in 24 sequential sections round-robin (572 top-level files + 4 integration); raw 8,037 passed / 29 failed / 112 skipped — 4 genuine seam pins fixed and delta-verified (27 passed), 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed; no single green full run
-claimed); smoke 155 PASS, tabs 406 PASS. The Phase 34 milestone was 7,975 passed-equivalent of 8,112. The white-box/black-box verification + Q1–Q3 refinement that
+Latest milestone (Phase 38 close,
+2026-12-16): **8,267 passed-equivalent / 0 genuine / 112 skipped of 8,404 collected** (full reconciliation
+in 24 sequential sections round-robin (595 top-level files + integration 42/42); raw 8,245 passed / 47 failed / 112 skipped — 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed, plus 22 seam failures fixed and delta-verified; no single green full run
+claimed); smoke 155 PASS, tabs 406 PASS. The Phase 37 milestone was 8,202 passed-equivalent of 8,314. The white-box/black-box verification + Q1–Q3 refinement that
 followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
 is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
 full-suite coverage run measured **86.39% union** (100,319/116,118 statements;
 7,617 passed / 39 failed / 7 errors / 112 skipped under coverage, failures
-classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 34 milestone
-(7,975 passed-equivalent of 8,112), Phase 33 milestone
-(7,907 passed-equivalent of 8,044) and Phase 32 milestone
-(7,832 passed-equivalent of 7,969) are the prior records; the
-Phase 35 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 37 milestone
+(8,202 passed-equivalent of 8,314), Phase 36 milestone
+(8,112 passed-equivalent of 8,249) and Phase 35 milestone
+(8,041 passed-equivalent of 8,178) are the prior records; the
+Phase 38 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -3282,7 +3282,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 35 to Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 38 to Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3451,15 +3451,15 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P29-REF +2: design-guide import-markdown + token export), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **184 tables**, **68 Alembic revisions** (single head
-`p32auto1a2b3`), **578 test files** (572 top-level), **155 frontend JS
+`p32auto1a2b3`), **601 test files** (595 top-level), **156 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
-135 schema settings, 65 agent tools (P17 extract_web_page +
+164 schema settings, 49 Theme Studio tokens, 65 agent tools (P17 extract_web_page +
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, lazy routes 100 modules / 1,267 routes (51 eager shared, 0 eager public),
-first-load text wire 448,751 B gzipped at Phase 35 close
-(budget <455,000 B, 6,249 B headroom; pinned by `tests/test_p12_perf.py`,
+46 indexed skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public),
+first-load text wire 448,665 B gzipped at Phase 38 close
+(budget <455,000 B, 6,335 B headroom; pinned by `tests/test_p12_perf.py`,
 `tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
@@ -3857,6 +3857,18 @@ variable with one of these spellings (Fact the LAMBDA)
 keeps its meaning and wins at call time. No routes,
 tables or counts change (729/4/0). Record:
 `docs/planning/phase36/P36-OFFICE.md`.
+P37-OFFICE (2026-12-16, recorded leftovers): dotted
+spellings (STDEV.S … CEILING.MATH, NETWORKDAYS/
+WORKDAY.INTL), YEARFRAC all bases, TEXTSPLIT and
+REGEXTEST/REGEXEXTRACT/REGEXREPLACE evaluate in both
+engines; REGEX runs on a bounded Pike-VM written in
+Python and JS (never native backtracking regex — a
+user pattern cannot hang the grid; caps refuse
+#VALUE!). RAND/RANDBETWEEN are volatile: fresh per
+recalculation, stable within one pass. XLSX `_xlfn.`
+and ODS `COM.MICROSOFT.*` spellings LibreOffice-
+verified both ways. No routes, tables or counts change
+(729/4/0). Record: `docs/planning/phase37/P37-OFFICE.md`.
 P36-UI29 (2026-12-16, UI round 29, Create tools): Design studio,
 Writing studio and Data analysis unseen-state honesty —
 confirm-before-overwrite with dialog-edit recheck, stale guide
@@ -3868,7 +3880,8 @@ large-run confirmation tied to the exact operations, bounded
 poll retry in place, per-run insert state across poll
 re-renders. No routes, tables or counts change (729/4/0); all
 three modules lazy, first-load unchanged (walk 448,422 B gz at
-base and branch; recorded 448,751 B seam, < 455,000). Record:
+base and branch omitted manifest.json 329 B; reconciled at
+Phase 36 close — recorded 448,751 B stands, < 455,000). Record:
 `docs/planning/phase36/P36-UI29.md`.
 P36-DOCS (2026-12-16, docs accuracy vs Phase 35-close tree):
 shape re-measured and confirmed (1,329 `/api` routes, 111 route
@@ -3893,3 +3906,48 @@ top-level) / first-load 448,751 B gz; milestone 8,112
 passed-equivalent / 0 genuine / 112 skipped of 8,249, tabs
 406 + smoke 155. Counts 729/4/0. See RESUME Phase 36
 COMPLETE section.
+
+P37-CREATIVE-EVERYDAY (2026-12-16, branch `p37-creative`):
+eight no-AI everyday tools on existing surfaces (tiffin
+bill, coffee brew, resin mix, drip irrigation, library
+fine, excess baggage, barcode check, cron explainer); no
+new route/tool/table; 585 test files (579 top-level) in
+this worktree; first-load 448,751 B gz unchanged. Counts
+729/4/0. Record: `docs/planning/phase37/P37-CREATIVE-EVERYDAY.md`.
+
+P38-CREATIVE-EVERYDAY (2026-12-16, branch `p38-creative`):
+eight no-AI everyday tools on existing surfaces (room rent
+split by days stayed, maid/cook wage, water tanker, spray
+mix, poultry feed, tailor cloth, biogas yield, chit fund);
+no new route/tool/table; 591 test files (585 top-level) in
+this worktree; life.js stays out of the first-load graph.
+Counts 729/4/0. Record:
+`docs/planning/phase38/P38-CREATIVE-EVERYDAY.md`.
+Phase 37 close (2026-12-16): dotted/YEARFRAC/TEXTSPLIT/REGEX/
+RAND formula parity both engines, period-adverb/acronym
+search + metadata-honest extraction, Learn/PBL exactly-once,
+UI round 30, 8 no-AI tools, startup deferral, docs accuracy;
+shape 1,329 routes / 111 modules / 184 tables / Alembic 68 /
+590 test files (584 top-level) / lazy 102/1,281 (37 eager
+shared, 0 eager public) / first-load 448,751 B gz; milestone
+8,202 passed-equivalent / 0 genuine / 112 skipped of 8,314,
+tabs 406 + smoke 155. Counts 729/4/0. Phase 36 pushed to
+GitHub (remote `3f464983`); Phase 37 local only. See RESUME
+Phase 37 COMPLETE section.
+
+Phase 38 close (2026-12-16): A-variant/MIRR/EFFECT/
+DAYS360/omitted-argument formula parity both engines,
+date/renamed-city/finance search + cancelled-event
+extraction, single-call exactly-once family, UI round
+31, 8 no-AI tools, startup table-split deferral, docs
+accuracy, see-through tab bar default, customize set
+(164 settings, 49 tokens), composer customization,
+sidebar edge line, artifact side panel beside chat by
+default; shape 1,329 routes / 111 modules / 184 tables /
+Alembic 68 / 156 JS / 601 test files (595 top-level) /
+lazy 102/1,281 (37 eager shared, 0 eager public) /
+first-load 448,665 B gz; milestone 8,267
+passed-equivalent / 0 genuine / 112 skipped of 8,404,
+tabs 406 + smoke 155. Counts 729/4/0. Phase 36 pushed
+to GitHub (remote `3f464983`); Phase 37–38 local only.
+See RESUME Phase 38 COMPLETE section.

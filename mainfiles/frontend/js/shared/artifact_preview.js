@@ -1,13 +1,9 @@
 import { escapeHtml } from './utils.js';
 import { DIAGRAM_TWEAKS_MANIFEST, normalizeTweakValues, tweakSurfaceAttributes } from './tweaks.js';
 
-export function validArtifactId(id) {
-  return typeof id === 'string' && /^art-[a-f0-9]{12}$/.test(id);
-}
-
-export function validArtifactRevisionId(id) {
-  return typeof id === 'string' && /^ver-[a-zA-Z0-9-]{1,60}$/.test(id);
-}
+// Identical validators, defined in the light artifact_ids.js so
+// first-load callers need not import this module (P38 seam).
+export { validArtifactId, validArtifactRevisionId } from './artifact_ids.js';
 
 let diagramPreviewCount = 0;
 

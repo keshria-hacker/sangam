@@ -1,6 +1,349 @@
 # Sangam changelog
 
-## Unreleased
+## Phase 38 (2026-12-16)
+
+- Spreadsheet: A-variants, MIRR/EFFECT/NOMINAL, DAYS360
+  and omitted arguments — both engines, LibreOffice-
+  verified.
+- Search/extraction: date canonicals, renamed cities/
+  festivals, finance acronyms, form phrases, cancelled
+  events and structured fields stated honestly.
+- Single-call actions exactly-once with budget gate
+  (fit/distribution/code-graph/image/knowledge).
+- UI round 31: Automations/Compare/Research unseen-state
+  honesty. 8 new no-AI everyday tools (rent split, wage,
+  tanker, spray, poultry, tailor, biogas, chit fund).
+- Startup table-split deferral; cancel races conditional.
+- Customization: see-through tab bar by default,
+  line spacing/corners/heading/sidebar/message choices,
+  Theme Studio 49 tokens, customizable composer with
+  queue Put back, compact sidebar edge line, artifacts/
+  documents/code in a side panel beside chat by default.
+- Milestone: 8,267 passed-equivalent / 0 genuine / 112
+  skipped of 8,404; tabs 406 + smoke 155; counts 729/4/0.
+  Phase 36 pushed (`3f464983`); Phase 37–38 local only.
+
+
+### Phase 38 P38-LOCAL-MODEL — local model usable again, plain errors (2026-12-16)
+
+- Real-user defect (Abhishek, Phase 36 laptop copy): "local model
+  unable to use give error". Reproduced here with a fake Ollama
+  through the real no-API-key journey; four causes fixed.
+- A proxy in the environment (VPN/corporate/dev tooling) silently
+  hid every local engine — model list empty, chat raw connection
+  error, cloud fine. Loopback now always bypasses the proxy
+  (`NO_PROXY` repaired, including the bracketed `[::1]` entry that
+  crashed httpx client construction).
+- Ollama not running / model not downloaded now say so in plain
+  words with the one next step (start Ollama, or download the model
+  in Settings → Model Fit) instead of raw httpx errors.
+- Auto-start finds Ollama in its standard Windows install folder
+  even when PATH lacks it, and retries after a failed attempt
+  instead of never.
+- A free local model is never refused by a budget hard cap that
+  paid calls already crossed — the no-money fallback always works.
+- Counts stay 729/4/0; local only. Real Windows/Ollama retest
+  pending his pull.
+
+### Phase 38 P38-EXTRACT-RAG — date canonicals, renamed cities, form phrases, cancelled events (2026-12-16)
+
+- Search now meets calendar dates in every spelling
+  (`16/12/2026` = `16 December 2026` = `2026-12-16`,
+  day-first; an impossible date matches nothing), renamed
+  cities and festivals (`Bangalore`/`Bengaluru`,
+  `Deepavali`/`Diwali`), unit-plural shortenings
+  (`500 gms`), glued `60w`/`220v`, `kmph`/`mbps` spelled
+  out, finance acronyms (`ITR`, `TDS`, `PF`, `SIP`,
+  `2 BHK`), form phrases (`ph no`, `email id`, `std 10`,
+  hall ticket/admit card) and compounds (`online`/
+  `on line`, `upto`, `payslip`), with prefilter parity
+  verified on real Chroma.
+- Extraction states optgroup groupings (`Maharashtra:
+  Pune, Mumbai`), `<output>` totals and del/ins edit
+  dates; markdown image titles are kept as captions. A
+  cancelled event now says so (status/attendance were
+  dropped), offer validity/shipping, product colour/
+  material/weight, job experience/education/skills,
+  recipe nutrition panel, course workload/level,
+  apartment bedrooms/amenities/pets, video author/views,
+  software download/size and restaurant menu/reservations
+  are stated as published. Headed blockquote/table and
+  setext continuation chunks keep their heading.
+## Unreleased — Phase 38 P38-TABBAR (2026-12-16)
+
+- The tab bar is see-through by default: the strip (and the mobile
+  topbar) blends with the paper/ink page and artwork instead of
+  sitting on it as a solid bar; the active tab is a clear chip.
+  43px strip and the other Phase 23 laws stand.
+- Fully customizable in Settings → Appearance (Theme Studio →
+  Tab bar): See-through / Solid bar / Soft colour tint, a Strength
+  slider, live preview on the real strip, and Reset tab bar.
+  Saved per user; the tint is capped so tab text stays WCAG AA in
+  light, dark and high-contrast themes.
+- Counts stay 729/4/0; local only.
+## Phase 38 P38-CUSTOMIZE (2026-12-16)
+
+- "Everything customizable" audit + gaps closed: line spacing
+  (Compact–Extra roomy), corner style (Sharp/Soft/Round, hand-set
+  Theme Studio corners still win), heading font, sidebar width and
+  starts-open as per-user settings (was device-only), message
+  times/pictures switches, separate daily-shloka switch.
+- Theme Studio 41 → 49 colours (typing box, your messages, message
+  box, floating panels, focus outline, scrollbar, delete button
+  pair) with extended live AA contrast warnings. Settings
+  135 → 143. Honest remaining-fixed list in
+  `docs/planning/phase38/P38-CUSTOMIZE.md` — literal 100% not
+  claimed.
+## Phase 38 P38-COMPOSER — chat box fix + customizable (2026-12-16)
+
+- Queued words are never discarded: Put back returns them to the
+  message box; leaving a chat merges them into its draft.
+- One send at a time while starting (no silent cancel, no
+  suggestion-card double send); focus survives Send/Stop swap.
+- Send is quiet and honestly named while empty, still clickable;
+  send-key hint and mobile enterkeyhint match the real setting.
+- Message box customizable in Settings → Chat & Composer, live,
+  persisted, resettable: size, placeholder words, see-through
+  (Solid/Soft/Clearer, AA at every choice), tint, spacing,
+  corners, and show/hide for Attach/Sources/Mode/Tools/Tune/
+  Background/Temporary/Activity/size counter. Defaults keep the
+  compact 131px composer. Counts stay 729/4/0; local only.
+
+### Phase 38 P38-OFFICE — A-variants, MIRR/EFFECT/NOMINAL, DAYS360, omitted arguments (2026-12-16)
+
+- The A-variants calculate in the grid and on the server
+  alike: AVERAGEA, MAXA, MINA, STDEVA, STDEVPA, VARA,
+  VARPA — text and TRUE/FALSE count, empty cells do not,
+  exactly as in Excel.
+- MIRR, EFFECT and NOMINAL (EFFECT's inverse) and
+  DAYS360 (US and European methods) calculate too.
+- Omitted arguments work everywhere Excel allows them:
+  `TEXTSPLIT(text,,";")`, `SUM(1,,2)`, `IF(TRUE,,5)` —
+  an omitted slot reads 0 / FALSE / "" as the function
+  asks, and an omitted LAMBDA argument reads ISOMITTED.
+- Excel/ODS spellings verified by converting real files
+  both ways with LibreOffice, omitted slots included.
+- Counts stay 729/4/0; local only.
+
+### Phase 38 P38-AUTO-AGENT — single-call actions run exactly once (2026-12-16)
+
+- Benchmarking or batch-running a model, running an eval
+  dataset, a visitor message on your embed widget, generating
+  a guided tour or domain labels, editing/describing/captioning
+  an image, asking a grounded question and saving a web page
+  now run exactly once per tap: a double-click or a lost
+  response retried by hand shows the original result with
+  plain "not run again" words instead of spending the model
+  (or your widget's daily cap) again, and a hard-stopped
+  budget refuses these too.
+- Stored prompts, replies, tour notes and image recipes are
+  secret-scrubbed, so a model echoing a labelled credential
+  persists nowhere.
+- Counts stay 729/4/0; local only.
+### Phase 38 P38-CREATIVE-EVERYDAY — eight no-AI everyday tools (2026-12-16)
+
+- Room rent split by days stayed (shares add back to the
+  rent to the paisa), maid/cook monthly wage less absent
+  days, water tanker count and cost, spray chemical from
+  the entered label dose (never a recommended one),
+  poultry feed bags and cost, tailor cloth plus stitching,
+  biogas from the entered yield, and chit-fund instalment,
+  winner amount and dividend.
+- Every rate, price, dose and yield is the user's own
+  entered number; plain refusals where a tool would
+  mislead (absent days above working days, a dose that
+  looks like a typing slip, an auction discount as large
+  as the whole chit).
+### Phase 38 P38-PERF-STRESS — faster startup, cancels that stick (2026-12-16)
+
+- Sangam opens lighter: email, ledgers, hunt campaigns, team
+  pipeline and run guardrails (268 KB) no longer load before
+  the first screen — measured import CPU median 1.946 -> 1.830 s
+  and peak memory -1.5 MB, interleaved A/B. Same screens, same
+  tables, same API.
+- Cancelling a running crew now actually cancels it (the
+  request was being silently lost), and a late cancel can no
+  longer be overwritten by a finishing crew, agent run,
+  workflow or background reply — whichever of cancel/finish
+  lands first is the truth the record keeps.
+- Counts stay 729/4/0; local only.
+
+
+- Phase 38 P38-UI31 (2026-12-16): UI round 31 — Automations,
+  Compare and Research tell the truth in unseen states: typed
+  trigger/integration/plan words are never silently discarded,
+  a scope list that cannot load holds the save instead of
+  widening it, creates/deletes fire once, earlier-run results
+  are labelled, late results cannot land on a newer run or job,
+  and failed loads keep what is shown with retry in place.
+  Counts 729/4/0, local only.
+### Phase 38 P38-DOCS — docs accuracy vs Phase 37-close tree (2026-12-16)
+
+- Re-measured shape confirmed (1,329 routes, 590 test files
+  (584 top-level), lazy 102/1,281 (37 eager), first-load
+  448,751 B gz, 1,577 commits at base, counts 729/4/0,
+  reference 95, credits A1–A130); 8 stale groups fixed:
+  RESUME head push state (Phase 36 pushed, remote `3f464983`;
+  Phase 37 local), README Phase 37 clause, ARCHITECTURE
+  §15/§12.1/shape to Phase 37, DESIGN round ranges to UI30,
+  docs/* heads to Phase 37 close, notices Phase 37 row,
+  register/credits/docs/DESIGN re-verified, AGENTS size.
+  Drift pin rolled. Pairing not claimed, pull unconfirmed.
+  See `docs/planning/phase38/P38-DOCS.md`.
+### Phase 38 P38-SIDEBAR-BORDER — compact sidebar edge line (2026-12-16)
+
+- The line between the sidebar and the main panel no longer turns
+  into a thick marigold bar when the mouse touches it: the resize
+  strip stays invisible, hover shows only a faint 2px pencil line,
+  and the calm marigold line appears only while actually dragging
+  (or keyboard-focusing) the edge. Grab area and resize cursor are
+  unchanged; phones are unaffected.
+- New Appearance setting "Sidebar edge line" (Soft / Hidden /
+  Clear, default Soft) — persisted and resettable like every
+  setting. Counts stay 729/4/0; local only.
+
+### Phase 38 P38-ARTIFACT-PANEL — side panel beside chat (2026-12-16)
+
+- Artifacts, documents, code and chat files opened from the
+  conversation now open in a side panel beside the chat by default
+  (chat stays usable, draft untouched) instead of replacing it;
+  on phones the panel is a sheet over the chat with Close + Esc.
+- The panel divider drags and resizes by keyboard (30–70%);
+  plain Appearance settings choose side (right/left), width and
+  default open mode (side panel / full tab), persisted and
+  resettable, applied live. Research:
+  docs/planning/phase38/P38-ARTIFACT-PANEL.md.
+
+## Phase 37 (2026-12-16)
+
+- Spreadsheet: dotted spellings (STDEV.S/P, RANK.EQ,
+  PERCENTILE.INC/EXC…), YEARFRAC all bases, TEXTSPLIT,
+  bounded ReDoS-safe REGEXTEST/EXTRACT/REPLACE, honest
+  volatile RAND — both engines, LibreOffice-verified.
+- Search/extraction: period adverbs, degree acronyms,
+  markdown autolinks, lettered lists, form constraints and
+  rating scales stated honestly; real-Chroma parity.
+- Learn actions exactly-once with budget reserve before
+  claim; PBL conditional transitions; secret scrubbing.
+- UI round 30: Documents/Motion/change-review unseen-state
+  honesty. 8 new no-AI everyday tools (tiffin, coffee,
+  resin, drip, library, baggage, barcode, cron).
+- Startup deferral (RSS −1.0 MB measured); durable-task
+  transitions conditional exactly-once.
+- Milestone: 8,202 passed-equivalent / 0 genuine / 112
+  skipped of 8,314; tabs 406 + smoke 155; counts 729/4/0.
+
+### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
+
+- The modern dotted spellings calculate in the grid and
+  on the server alike: STDEV.S, VAR.P, MODE.MULT,
+  RANK.AVG, PERCENTILE.EXC, CEILING.MATH, ISO.CEILING,
+  NETWORKDAYS.INTL/WORKDAY.INTL and their family, plus
+  YEARFRAC (all five bases) and TEXTSPLIT with spill.
+- REGEXTEST, REGEXEXTRACT and REGEXREPLACE calculate
+  on a bounded engine built for Sangam: a pattern you
+  type can never hang the sheet, however it is written.
+- RAND and RANDBETWEEN are honestly random: a fresh
+  draw every time the sheet recalculates, never a
+  frozen pretend value.
+- Excel/ODS spellings verified by converting real
+  files both ways with LibreOffice; formulas it cannot
+  calculate yet are named in the export note.
+- Counts stay 729/4/0; local only.
+
+
+### Phase 37 P37-EXTRACT-RAG — period adverbs, degree acronyms, markdown autolinks, lettered lists, datalist/constraints (2026-12-16)
+
+- Search now meets period adverbs (`every day`/`daily`,
+  `every week`/`weekly`, `hourly`/`per hour`), glued
+  `500rs`/`rs500`/`2l`, degree and country acronyms
+  (`B.Tech`, `MBA`, `USA`), address shortenings (`inst`,
+  `extn`, `blk`, `flr`), compass/pincode/cannot compounds,
+  `kWh`/`kilowatt hour`, cubic units and `sl no`/`ref no`,
+  with prefilter parity verified on real Chroma; canonical
+  prefilter spellings (`1.5 hours` -> `90 minutes`) are no
+  longer starved by variant terms.
+- A markdown autolink (`<https://...>`, `<help@example.com>`)
+  is a link instead of vanishing; reference images keep
+  their alt text and are images, and link titles are kept.
+  Lettered/roman ordered lists keep their published labels
+  (`A.`/`iii.`) instead of renumbering to `1.`.
+- Datalist options (cap stated with its true total) and
+  input required/min/max/placeholder/help are stated form
+  lines; a ClaimReview rating states its scale (`2 / 5`)
+  and claim source, and dropped published structured fields
+  (article modified/keywords/dateline, recipe
+  protein/category/cuisine/diet, book edition, course
+  instructor, person alumni/knows-about, organisation
+  employees/slogan, movie genre, HowTo estimated cost) are
+  kept. A headed code fence's continuation chunks keep the
+  fence and its language; WHATWG charset labels
+  (`gb-18030`, `windows-932`, `iso-ir-100`) decode as
+  browsers decode them.
+- Counts stay 729/4/0; local only.
+### Phase 37 P37-AUTO-AGENT — Learn runs exactly once (2026-12-16)
+
+- Starting a lesson, outline, quiz, roundtable, slides,
+  scenario, interactive activity or project — and asking
+  the tutor for feedback or a milestone review — now runs
+  exactly once per tap: a double-click or a lost response
+  retried by hand shows the original result with plain
+  "not run again" words instead of spending the model
+  again, and a hard-stopped budget refuses Learn too.
+- Project milestones submit and review exactly once;
+  two reviews of the same milestone cannot both spend or
+  overwrite each other.
+- Offline eval scoring no longer creates a duplicate run
+  on retry, and supplied replies are stored secret-scrubbed.
+
+- Phase 37 P37-UI30 (2026-12-16): UI round 30 — Documents, Motion and change review tell the truth in unseen states: template picks ask before replacing typed work, renders/creates/deletes/exports fire once, results from earlier words are labelled, failed checks retry in place, and review choices are never silently reset. Counts 729/4/0, local only.
+
+### Phase 37 P37-CREATIVE-EVERYDAY — tiffin, coffee, resin, drip, library, baggage, barcode, cron (2026-12-16)
+
+- Eight no-AI everyday tools, all on entered numbers only:
+  a monthly tiffin/mess bill with skipped meals and
+  delivery; coffee-to-water ratio both ways; resin and
+  hardener split by the label ratio (a price in the other
+  basis is refused, never converted with a guessed
+  density); drip irrigation water a plant, in all, and
+  tank fills; a library late fine with grace days and a
+  cap; excess baggage shown exact and whole-kg because
+  airlines differ; EAN-13/ISBN check digits checked or
+  worked out (a right digit proves typing, not a genuine
+  product); and a cron expression explained in plain
+  words, read-only, with no next run promised.
+- Password maker stays out of the agent tool; counts
+  729/4/0, local only.
+### Phase 37 P37-PERF-STRESS — lighter startup, durable-task races (2026-12-16)
+- Cold start: the everyday tools module (348 KB) no longer
+  loads at startup just to register its two habit tables —
+  they live in a light module now, and the learn/memory
+  packages load their heavier parts on first use instead of
+  at import. Import CPU median 2.254 s → 2.229 s interleaved
+  (−1.1%, noisy at this size), peak memory −1.0 MB (15/15
+  pairs); routes, tables (184) and the API document are
+  byte-identical, and the browser still opens by itself.
+- Stress: background (durable) tasks can no longer be
+  clobbered by racing actions — cancelling cannot overwrite
+  a finished task, finishing cannot overwrite a cancellation,
+  two workers cannot both claim the same task, one failure
+  cannot count twice, and a document checkpoint cannot
+  overwrite a newer one.
+- Counts stay 729/4/0; local only.
+### Phase 37 P37-DOCS — docs accuracy vs Phase 36-close tree (2026-12-16)
+
+- Re-measured shape confirmed (1,329 routes, 584 test files
+  (578 top-level), lazy 102/1,281 (37 eager), first-load
+  448,751 B gz unchanged, 1,560 commits at base, counts
+  729/4/0, reference 95, credits A1–A130); 8 stale groups
+  fixed: README Phase 36 clause, ARCHITECTURE §15/§12.1/shape
+  to Phase 36, DESIGN round ranges to UI29, docs/* heads to
+  Phase 36 close, notices Phase 36 row, register/credits/
+  docs/DESIGN re-verified, AGENTS size. Drift pin rolled;
+  145 passed isolated, check scripts exit 0. Pairing not
+  claimed, pull unconfirmed, local only.
+  See `docs/planning/phase37/P37-DOCS.md`.
+
 - Phase 36 COMPLETE (2026-12-16): 70 everyday spreadsheet functions in both engines (LibreOffice-verified spelling), search folding/extraction honesty depth, eval exactly-once + budget gate, UI round 29 Create-tools honesty, 8 no-AI everyday tools, lazy slice 12 (102/1,281, eager 37), docs accuracy. Milestone 8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249; tabs 406 + smoke 155. Counts 729/4/0, local only.
 
 ### Phase 36 P36-OFFICE — everyday formulas calculate (2026-12-16)

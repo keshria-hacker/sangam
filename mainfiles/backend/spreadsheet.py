@@ -88,6 +88,7 @@ import csv
 import io
 import json
 import math
+import random
 import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -197,6 +198,21 @@ class _CellError(Exception):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
+
+
+class _Missing:
+    """An omitted argument, ``SUM(1,,3)`` (P38-OFFICE).
+
+    Excel passes a missing argument through as a value
+    that reads 0 as a number, FALSE as a boolean and ""
+    as text, and aggregates count it (AVERAGE(1,,3) is
+    4/3, verified in LibreOffice 24.2.7.2). A cell whose
+    formula returns it shows 0. It is not an empty cell
+    (those aggregates skip) and not an omitted LAMBDA
+    parameter (ISOMITTED's _OMITTED, which errors)."""
+
+
+_MISSING = _Missing()
 
 
 # --------------------------------------------------------------------- refs
@@ -1116,16 +1132,7 @@ class _Parser:
         while self.peek() == ("op", "(") \
                 and node[0] in ("call", "name"):
             self.next()
-            args = []
-            self._enter()
-            try:
-                if self.peek() != ("op", ")"):
-                    args.append(self.comparison())
-                    while self.peek() == ("op", ","):
-                        self.next()
-                        args.append(self.comparison())
-            finally:
-                self._leave()
+            args = self._arg_list()
             self.expect(")")
             node = ("apply", node, args)
         while self.peek() == ("op", "%"):
@@ -1229,22 +1236,37 @@ class _Parser:
             return ("name", sheet, value)
         raise _CellError("#VALUE!")
 
+    def _arg_list(self):
+        """Arguments after '(', up to but not consuming ')'.
+
+        An omitted argument — ``F(1,,3)``, ``F(1,)``,
+        ``F(,3)`` (P38-OFFICE) — is a ("missing",) node,
+        counted in the arity like any other argument, so
+        IF(TRUE,1,,) is still too many arguments. A bare
+        ``F()`` stays zero arguments."""
+        args = []
+        self._enter()
+        try:
+            if self.peek() == ("op", ")"):
+                return args
+            while True:
+                if self.peek() in (("op", ","), ("op", ")")):
+                    args.append(("missing",))
+                else:
+                    args.append(self.comparison())
+                if self.peek() != ("op", ","):
+                    return args
+                self.next()
+        finally:
+            self._leave()
+
     def call(self, name, sheet):
         # A sheet-qualified call (Data!LocalFn(3), P33-OFFICE)
         # reads that sheet's local defined name; an ordinary
         # function spelled that way is #NAME? in the evaluator,
         # where the workbook is known.
         self.expect("(")
-        args = []
-        self._enter()
-        try:
-            if self.peek() != ("op", ")"):
-                args.append(self.comparison())
-                while self.peek() == ("op", ","):
-                    self.next()
-                    args.append(self.comparison())
-        finally:
-            self._leave()
+        args = self._arg_list()
         self.expect(")")
         # P30-OFFICE: Excel stores newer functions with an
         # _xlfn. prefix and LibreOffice ODS with COM.MICROSOFT.;
@@ -1298,6 +1320,8 @@ def _literal(raw: str):  # noqa: PLR0911 — one return per accepted shape
 
 
 def _to_number(value):  # noqa: PLR0911 — one return per accepted shape
+    if value is _MISSING:
+        return 0
     if isinstance(value, bool):
         return 1 if value else 0
     if isinstance(value, (int, float)):
@@ -1323,6 +1347,10 @@ def _agg_number(value):
     Numeric text counts — a leading-zero code is text in the grid
     (P23-OFFICE) but a total over it must not silently drop it.
     Plain words, booleans and dates never count."""
+    if value is _MISSING:
+        # An omitted argument counts as 0 in aggregates
+        # (COUNT(1,,3) is 3), unlike an empty cell.
+        return 0
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -1335,12 +1363,37 @@ def _agg_number(value):
     return None
 
 
+def _a_number(value):  # noqa: PLR0911 — one return per accepted shape
+    """The number an A-variant (AVERAGEA/MAXA/STDEVA/…)
+    sees (P38-OFFICE), verified in LibreOffice 24.2.7.2:
+    text — numeric text included — counts 0, TRUE 1,
+    FALSE 0, a date its Excel serial, "" 0; only a truly
+    empty cell is skipped (None)."""
+    if value is None:
+        return None
+    if value is _MISSING:
+        return 0
+    if isinstance(value, bool):
+        return 1 if value else 0
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, datetime):
+        return ((value.date() - _SERIAL_EPOCH).days
+                + (value.hour * 3600 + value.minute * 60
+                   + value.second) / 86400)
+    if isinstance(value, date):
+        return (value - _SERIAL_EPOCH).days
+    if isinstance(value, str):
+        return 0
+    return None
+
+
 def _to_text(value) -> str:
     if isinstance(value, _Lambda):
         raise _CellError("#CALC!")
     if value is _OMITTED:
         raise _CellError("#VALUE!")
-    if value is None:
+    if value is _MISSING or value is None:
         return ""
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
@@ -1352,6 +1405,8 @@ def _to_text(value) -> str:
 
 
 def _to_bool(value) -> bool:
+    if value is _MISSING:
+        return False
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
@@ -1364,6 +1419,8 @@ def _to_bool(value) -> bool:
 def _guard(value):
     """Bound a computed value (P10-STRESS): finite numbers, bounded
     integers, bounded strings — anything past is a #VALUE! cell."""
+    if value is _MISSING:
+        return value
     if isinstance(value, bool) or value is None or isinstance(value, date):
         return value
     if isinstance(value, int) and value.bit_length() > MAX_INT_BITS:
@@ -1403,6 +1460,435 @@ def _wildcard_regex(pattern: str) -> str:
 def _wildcard_match(pattern: str, text: str) -> bool:
     return re.fullmatch(_wildcard_regex(pattern), text,
                         re.IGNORECASE | re.DOTALL) is not None
+
+# P37-OFFICE: the REGEX* family runs on a small Pike-VM
+# engine written here (mirrored line for line in
+# spreadsheet_core.js), never on Python's backtracking re:
+# a user's pattern is untrusted input, and a backtracking
+# engine can be hung by one cell (ReDoS). The VM simulates
+# every thread at once, so a search costs O(text x program)
+# with a hard step budget past which the cell reads
+# #VALUE! — bounded, never a hang. Supported syntax:
+# literals, ., character classes, ^ $ \b \B \A \z,
+# \d \D \w \W \s \S (ASCII, as Excel's classes read on
+# ordinary text), groups (capturing and (?:...)),
+# alternation, greedy/lazy quantifiers * + ? {m,n},
+# \n \r \t \f \v \0 \xHH \uHHHH and escaped punctuation,
+# and a leading (?i) / (?s). Backreferences, lookaround,
+# named/atomic/possessive groups and \p{...} are refused
+# #VALUE! rather than guessed — the honest bounded subset,
+# recorded in docs/planning/phase37/P37-OFFICE.md.
+_REGEX_MAX_PATTERN = 1_000
+_REGEX_MAX_TEXT = 32_767
+_REGEX_MAX_PROGRAM = 4_000
+_REGEX_MAX_REPEAT = 10_000
+_REGEX_STEP_BUDGET = 3_000_000
+_REGEX_WORD = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    "0123456789_")
+
+
+def _regex_fold(char: str) -> str:
+    lowered = char.lower()
+    return lowered if len(lowered) == 1 else char
+
+
+class _RegexParser:
+    def __init__(self, pattern: str):
+        self.pattern = pattern
+        self.i = 0
+        self.groups = 0
+        self.ignore_case = False
+        self.dotall = False
+        match = re.match(r"\(\?([is]+)\)", pattern)
+        if match:
+            self.ignore_case = "i" in match.group(1)
+            self.dotall = "s" in match.group(1)
+            self.i = match.end()
+
+    def _peek(self) -> str:
+        return self.pattern[self.i] \
+            if self.i < len(self.pattern) else ""
+
+    def _fail(self):
+        raise _CellError("#VALUE!")
+
+    def parse(self):
+        node = self._alt()
+        if self.i != len(self.pattern):
+            self._fail()
+        return node
+
+    def _alt(self):
+        branches = [self._concat()]
+        while self._peek() == "|":
+            self.i += 1
+            branches.append(self._concat())
+        return branches[0] if len(branches) == 1 \
+            else ("alt", branches)
+
+    def _concat(self):
+        items = []
+        while self.i < len(self.pattern) \
+                and self._peek() not in "|)":
+            items.append(self._repeat())
+        if not items:
+            return ("empty",)
+        return items[0] if len(items) == 1 \
+            else ("concat", items)
+
+    def _repeat(self):
+        atom = self._atom()
+        char = self._peek()
+        if not char or char not in "*+?{":
+            return atom
+        if char == "{":
+            match = re.match(r"\{(\d+)(?:,(\d*))?\}",
+                             self.pattern[self.i:])
+            if not match:
+                return atom  # a literal brace, as in Excel
+            low = int(match.group(1))
+            if match.group(2) is None:
+                high = low
+            elif match.group(2) == "":
+                high = None
+            else:
+                high = int(match.group(2))
+            self.i += match.end()
+        else:
+            self.i += 1
+            low, high = {"*": (0, None), "+": (1, None),
+                         "?": (0, 1)}[char]
+        if atom[0] == "assert":
+            self._fail()
+        if low > _REGEX_MAX_REPEAT or (
+                high is not None
+                and (high > _REGEX_MAX_REPEAT or high < low)):
+            self._fail()
+        greedy = True
+        if self._peek() == "?":
+            greedy = False
+            self.i += 1
+        return ("repeat", atom, low, high, greedy)
+
+    def _atom(self):  # noqa: PLR0911 — one return per atom shape
+        char = self.pattern[self.i]
+        self.i += 1
+        if char == "(":
+            if self._peek() == "?":
+                if self.pattern[self.i:self.i + 2] != "?:":
+                    self._fail()
+                self.i += 2
+                index = None
+            else:
+                self.groups += 1
+                index = self.groups
+            node = self._alt()
+            if self._peek() != ")":
+                self._fail()
+            self.i += 1
+            return ("group", index, node)
+        if char == "[":
+            return self._class()
+        if char == ".":
+            return ("any",)
+        if char == "^":
+            return ("assert", "bol")
+        if char == "$":
+            return ("assert", "eol")
+        if char == "\\":
+            return self._escape(in_class=False)
+        if char in "*+?":
+            self._fail()
+        return ("char", char)
+
+    def _escape(self, in_class: bool):  # noqa: PLR0911 — one return per escape
+        if self.i >= len(self.pattern):
+            self._fail()
+        char = self.pattern[self.i]
+        self.i += 1
+        if char in "dDwWsS":
+            kind = {"d": "digit", "w": "word",
+                    "s": "space"}[char.lower()]
+            return ("shorthand", kind, char.isupper())
+        if not in_class and char in "bBAz":
+            return ("assert", {"b": "wb", "B": "nwb",
+                               "A": "bol", "z": "eol"}[char])
+        simple = {"n": "\n", "r": "\r", "t": "\t",
+                  "f": "\f", "v": "\v"}
+        if in_class and char == "b":
+            return ("char", "\b")
+        if char in simple:
+            return ("char", simple[char])
+        if char == "0" and not self._peek().isdigit():
+            return ("char", "\0")
+        if char in "xu":
+            width = 2 if char == "x" else 4
+            digits = self.pattern[self.i:self.i + width]
+            if len(digits) != width or not all(
+                    c in "0123456789abcdefABCDEF"
+                    for c in digits):
+                self._fail()
+            self.i += width
+            return ("char", chr(int(digits, 16)))
+        if char.isalnum():
+            # Backreferences, \p{...}, \k<...> and friends:
+            # refused, never guessed.
+            self._fail()
+        return ("char", char)
+
+    def _class(self):  # noqa: PLR0912 — one branch per class shape
+        negate = False
+        if self._peek() == "^":
+            negate = True
+            self.i += 1
+        items = []
+        first = True
+        while True:
+            if self.i >= len(self.pattern):
+                self._fail()
+            if self._peek() == "]" and not first:
+                self.i += 1
+                break
+            first = False
+            if self._peek() == "\\":
+                self.i += 1
+                piece = self._escape(in_class=True)
+            else:
+                piece = ("char", self.pattern[self.i])
+                self.i += 1
+            if piece[0] == "shorthand":
+                items.append(piece)
+                continue
+            low = piece[1]
+            if self._peek() == "-" \
+                    and self.i + 1 < len(self.pattern) \
+                    and self.pattern[self.i + 1] != "]":
+                self.i += 1
+                if self._peek() == "\\":
+                    self.i += 1
+                    high_piece = self._escape(in_class=True)
+                    if high_piece[0] != "char":
+                        self._fail()
+                    high = high_piece[1]
+                else:
+                    high = self.pattern[self.i]
+                    self.i += 1
+                if ord(high) < ord(low):
+                    self._fail()
+                items.append(("range", low, high))
+            else:
+                items.append(("range", low, low))
+        if not items:
+            self._fail()
+        return ("class", negate, items)
+
+
+def _regex_compile(pattern: str, ignore_case: bool):  # noqa: PLR0915 — parser-to-program in one pass
+    """(program, groups, ignore_case, dotall) or #VALUE!."""
+    if len(pattern) > _REGEX_MAX_PATTERN:
+        raise _CellError("#VALUE!")
+    parser = _RegexParser(pattern)
+    tree = parser.parse()
+    program: list[list] = []
+
+    def emit(op, arg=None, arg2=None) -> int:
+        program.append([op, arg, arg2])
+        if len(program) > _REGEX_MAX_PROGRAM:
+            raise _CellError("#VALUE!")
+        return len(program) - 1
+
+    def compile_node(node):  # noqa: PLR0912 — one branch per node kind
+        kind = node[0]
+        if kind == "empty":
+            return
+        if kind == "char":
+            emit("char", node[1])
+        elif kind == "any":
+            emit("any")
+        elif kind == "shorthand":
+            emit("class", False, [node])
+        elif kind == "class":
+            emit("class", node[1], node[2])
+        elif kind == "assert":
+            emit("assert", node[1])
+        elif kind == "group":
+            if node[1] is None:
+                compile_node(node[2])
+            else:
+                emit("save", 2 * node[1])
+                compile_node(node[2])
+                emit("save", 2 * node[1] + 1)
+        elif kind == "concat":
+            for item in node[1]:
+                compile_node(item)
+        elif kind == "alt":
+            jumps = []
+            for branch in node[1][:-1]:
+                split = emit("split")
+                program[split][1] = len(program)
+                compile_node(branch)
+                jumps.append(emit("jmp"))
+                program[split][2] = len(program)
+            compile_node(node[1][-1])
+            for jump in jumps:
+                program[jump][1] = len(program)
+        elif kind == "repeat":
+            _kind, inner, low, high, greedy = node
+            for _ in range(low):
+                compile_node(inner)
+            if high is None:
+                split = emit("split")
+                body = len(program)
+                compile_node(inner)
+                emit("jmp", split)
+                after = len(program)
+                program[split][1] = body if greedy else after
+                program[split][2] = after if greedy else body
+            else:
+                splits = []
+                for _ in range(high - low):
+                    splits.append(emit("split"))
+                    program[splits[-1]][1] = len(program)
+                    compile_node(inner)
+                after = len(program)
+                for split in splits:
+                    body = program[split][1]
+                    program[split][1] = body if greedy else after
+                    program[split][2] = after if greedy else body
+
+    emit("save", 0)
+    compile_node(tree)
+    emit("save", 1)
+    emit("match")
+    return (program, parser.groups,
+            ignore_case or parser.ignore_case, parser.dotall)
+
+
+def _regex_class_match(items, negate: bool, char: str,
+                       ignore_case: bool) -> bool:
+    variants = [char]
+    if ignore_case:
+        for variant in (char.lower(), char.upper()):
+            if len(variant) == 1 and variant not in variants:
+                variants.append(variant)
+    matched = False
+    for variant in variants:
+        for item in items:
+            if item[0] == "range":
+                if item[1] <= variant <= item[2]:
+                    matched = True
+            elif item[1] == "digit":
+                matched = matched or (
+                    variant.isascii() and variant.isdigit()
+                ) != item[2]
+            elif item[1] == "word":
+                matched = matched or (
+                    variant in _REGEX_WORD) != item[2]
+            else:
+                matched = matched or (
+                    variant in " \t\n\r\f\v") != item[2]
+    return matched != negate
+
+
+def _regex_search(compiled, text: str, start: int,  # noqa: PLR0915 — the VM loop in one place
+                  budget: list):
+    """Leftmost-first match at or after ``start`` as
+    (begin, end, slots), or None. Pike VM: every thread
+    steps together, so no pattern can backtrack-hang."""
+    program, groups, ignore_case, dotall = compiled
+    chars = list(text)
+    total = len(chars)
+
+    def add_thread(threads, visited, pc, pos, slots):
+        stack = [(pc, slots)]
+        while stack:
+            budget[0] += 1
+            if budget[0] > _REGEX_STEP_BUDGET:
+                raise _CellError("#VALUE!")
+            pc, slots = stack.pop()
+            if pc in visited:
+                continue
+            visited.add(pc)
+            op, arg, arg2 = program[pc]
+            if op == "jmp":
+                stack.append((arg, slots))
+            elif op == "split":
+                stack.append((arg2, slots))
+                stack.append((arg, slots))
+            elif op == "save":
+                copied = list(slots)
+                copied[arg] = pos
+                stack.append((pc + 1, copied))
+            elif op == "assert":
+                before = pos > 0 and chars[pos - 1] \
+                    in _REGEX_WORD
+                after = pos < total and chars[pos] \
+                    in _REGEX_WORD
+                holds = {"bol": pos == 0,
+                         "eol": pos == total,
+                         "wb": before != after,
+                         "nwb": before == after}[arg]
+                if holds:
+                    stack.append((pc + 1, slots))
+            else:
+                threads.append((pc, slots))
+
+    def consumes(pc, char) -> bool:
+        op, arg, arg2 = program[pc]
+        if op == "char":
+            if ignore_case:
+                return _regex_fold(arg) == _regex_fold(char)
+            return arg == char
+        if op == "any":
+            return dotall or char != "\n"
+        if op == "class":
+            return _regex_class_match(
+                arg2, arg, char, ignore_case)
+        return False
+
+    threads: list = []
+    visited: set = set()
+    matched = None
+    empty_slots = [None] * (2 * (groups + 1))
+    for pos in range(start, total + 1):
+        if matched is None:
+            add_thread(threads, visited, 0, pos,
+                       list(empty_slots))
+        if not threads:
+            break
+        following: list = []
+        following_visited: set = set()
+        for pc, slots in threads:
+            if program[pc][0] == "match":
+                matched = slots
+                break  # lower-priority threads are cut
+            if pos < total and consumes(pc, chars[pos]):
+                add_thread(following, following_visited,
+                           pc + 1, pos + 1, slots)
+        threads, visited = following, following_visited
+        if not threads and matched is not None:
+            break
+    if matched is None:
+        return None
+    return matched[0], matched[1], matched
+
+
+def _regex_matches(compiled, text: str) -> list:
+    if len(text) > _REGEX_MAX_TEXT:
+        raise _CellError("#VALUE!")
+    budget = [0]
+    found = []
+    pos = 0
+    while pos <= len(text):
+        hit = _regex_search(compiled, text, pos, budget)
+        if hit is None:
+            break
+        found.append(hit)
+        if len(found) > MAX_RANGE_CELLS:
+            raise _CellError("#VALUE!")
+        pos = hit[1] + 1 if hit[1] == hit[0] else hit[1]
+    return found
 
 
 def _criteria_operand(text: str):
@@ -2101,7 +2587,12 @@ class _Evaluator:
         (evaluated here, in the caller's sheet and variables)."""
         if len(arg_nodes) > len(fn.params):
             raise _CellError("#VALUE!")
-        values = [self.node(node, sheet_idx)
+        # An omitted argument in the call, F(1,,3), leaves
+        # that parameter omitted (P38-OFFICE): ISOMITTED
+        # reads it, any other use is #VALUE!, exactly as
+        # for a trailing optional parameter left out.
+        values = [_OMITTED if node[0] == "missing"
+                  else self.node(node, sheet_idx)
                   for node in arg_nodes]
         return self._apply_lambda_values(fn, values)
 
@@ -2153,6 +2644,8 @@ class _Evaluator:
         a one-cell array unwraps to its value."""
         if isinstance(value, _Lambda) or value is _OMITTED:
             raise _CellError("#CALC!")
+        if value is _MISSING:
+            return 0
         if isinstance(value, list):
             if len(value) == 1:
                 return _Evaluator._helper_scalar(value[0])
@@ -2305,7 +2798,10 @@ class _Evaluator:
                         "BYCOL", "MAKEARRAY",
                         # P36-OFFICE array shapers spill too.
                         "CHOOSECOLS", "CHOOSEROWS",
-                        "WRAPROWS", "WRAPCOLS"):
+                        "WRAPROWS", "WRAPCOLS",
+                        # P37-OFFICE array results spill too.
+                        "MODE.MULT", "TEXTSPLIT",
+                        "REGEXEXTRACT"):
                 return True
             if name == "LET" and args:
                 return self._could_spill(args[-1])
@@ -2505,9 +3001,11 @@ class _Evaluator:
                 # A lambda nobody called (P33-OFFICE): Excel
                 # shows #CALC!, never a made-up value.
                 raise _CellError("#CALC!")  # noqa: TRY301
+            if value is _MISSING:
+                value = 0
             if isinstance(value, list):
                 if len(value) == 1:
-                    value = value[0]
+                    value = 0 if value[0] is _MISSING else value[0]
                 else:
                     # An array the anchor pass did not land (its
                     # inputs were spill cells that landed after
@@ -2760,6 +3258,8 @@ class _Evaluator:
             return self._apply_lambda(fn, node[2], sheet_idx)
         if kind == "optional":
             raise _CellError("#VALUE!")
+        if kind == "missing":
+            return _MISSING
         if kind == "bin":
             return self.binary(node[1], node[2], node[3], sheet_idx)
         if kind == "call":
@@ -2866,6 +3366,11 @@ class _Evaluator:
     def compare(op, left, right) -> bool:
         # An empty cell compares as "" against text and 0 against
         # numbers, like Excel — so =IF(B2="","",…) works on blanks.
+        # An omitted argument compares the same way.
+        if left is _MISSING:
+            left = None
+        if right is _MISSING:
+            right = None
         if left is None:
             left = "" if isinstance(right, str) else 0
         if right is None:
@@ -2999,6 +3504,20 @@ class _Evaluator:
             # (or workbook) defined-name LAMBDA reads this way.
             return self._call_defined_name(
                 sheet, name, args, sheet_idx)
+        if name in ("AVERAGEA", "MAXA", "MINA", "MIRR",
+                    "EFFECT", "NOMINAL") and (
+                any(name.lower() in frame
+                    for frame in self._let_env)
+                or self._name_entry(
+                    None, name, sheet_idx)[1] is not None):
+            # P38-OFFICE, as with the P36/P37 families: a
+            # workbook that already carries a defined name
+            # (or LET variable) with one of these spellings
+            # keeps calling it; new names are refused as
+            # formula words. (STDEVA/DAYS360 ride the
+            # everyday set, which already checks.)
+            return self._call_defined_name(
+                None, name, args, sheet_idx)
         if name == "LET":
             return self._let_call(args, sheet_idx)
         if name == "LAMBDA":
@@ -3108,6 +3627,20 @@ class _Evaluator:
                     args[0], sheet_idx)
                 return r1 if name == "ROW" else c1
             raise _CellError("#VALUE!")
+        if name in ("AVERAGEA", "MAXA", "MINA"):
+            # The A-variants (P38-OFFICE): text and booleans
+            # count (see _a_number), empty cells do not.
+            if not args:
+                raise _CellError("#VALUE!")
+            nums = [n for v in self.flat(args, sheet_idx)
+                    if (n := _a_number(v)) is not None]
+            if name == "AVERAGEA":
+                if not nums:
+                    raise _CellError("#DIV/0!")
+                return _guard(sum(nums) / len(nums))
+            if not nums:
+                return 0
+            return max(nums) if name == "MAXA" else min(nums)
         if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA",
                     "AND", "OR", "CONCAT") \
                 and len(args) == 1 and args[0][0] == "range":
@@ -3257,7 +3790,7 @@ class _Evaluator:
             return self._reference_call(name, args, sheet_idx)
         if name in ("PMT", "PV", "FV", "NPER", "RATE", "IPMT",
                     "PPMT", "NPV", "IRR", "XNPV", "XIRR", "SLN",
-                    "SYD", "DDB"):
+                    "SYD", "DDB", "MIRR", "EFFECT", "NOMINAL"):
             return self._financial_call(name, args, sheet_idx)
         if name in ("SORT", "SORTBY", "UNIQUE", "FILTER",
                     "SEQUENCE", "TRANSPOSE", "TAKE", "DROP",
@@ -3661,6 +4194,51 @@ class _Evaluator:
                     v / (1 + rate) ** span
                     for v, span in zip(values, spans,
                                        strict=True)))
+            if name in ("EFFECT", "NOMINAL"):
+                # EFFECT/NOMINAL (P38-OFFICE), verified in
+                # LibreOffice 24.2.7.2: periods truncate,
+                # a negative rate or fewer than one period
+                # is #NUM! (LibreOffice Err:502); a zero
+                # EFFECT rate is honestly 0.
+                if len(args) != 2:
+                    raise _CellError("#VALUE!")
+                rate, periods = num(0), int(num(1))
+                if periods < 1 or rate < 0 \
+                        or (name == "NOMINAL" and rate == 0):
+                    raise _CellError("#NUM!")
+                if name == "EFFECT":
+                    return _guard(
+                        (1 + rate / periods) ** periods - 1)
+                return _guard(periods
+                              * ((1 + rate) ** (1 / periods)
+                                 - 1))
+            if name == "MIRR":
+                # MIRR(values, finance, reinvest) (P38-OFFICE):
+                # positives compound forward at the reinvest
+                # rate, negatives discount back at the finance
+                # rate, over n-1 periods. No positive or no
+                # negative flow is #DIV/0! (Excel; LibreOffice
+                # Err:502); a rate at or below -100% is #NUM!.
+                if len(args) != 3:
+                    raise _CellError("#VALUE!")
+                finance, reinvest = num(1), num(2)
+                if finance <= -1 or reinvest <= -1:
+                    raise _CellError("#NUM!")
+                values = [float(n) for v in
+                          self.flat(args[:1], sheet_idx)
+                          if (n := _agg_number(v)) is not None]
+                if not any(v > 0 for v in values) \
+                        or not any(v < 0 for v in values):
+                    raise _CellError("#DIV/0!")
+                last = len(values) - 1
+                future = sum(
+                    v * (1 + reinvest) ** (last - i)
+                    for i, v in enumerate(values) if v > 0)
+                present = sum(
+                    v / (1 + finance) ** i
+                    for i, v in enumerate(values) if v < 0)
+                return _guard(
+                    (future / -present) ** (1 / last) - 1)
             if name in ("SLN", "SYD", "DDB"):
                 cost, salvage = num(0), num(1)
                 life = num(2)
@@ -4300,6 +4878,13 @@ class _Evaluator:
     # differ (MODE with no repeat, TYPE(TRUE), DATEDIF "MD")
     # Excel wins and the record says so.
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P37-OFFICE dotted spellings that are the P36
+        # function under its modern name, exactly.
+        name = {"STDEV.S": "STDEV", "STDEV.P": "STDEVP",
+                "VAR.S": "VAR", "VAR.P": "VARP",
+                "MODE.SNGL": "MODE", "RANK.EQ": "RANK",
+                "PERCENTILE.INC": "PERCENTILE",
+                "QUARTILE.INC": "QUARTILE"}.get(name, name)
         scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
         num = lambda i: _to_number(scalar(i))  # noqa: E731
 
@@ -4312,10 +4897,16 @@ class _Evaluator:
 
         if name in ("PRODUCT", "SUMSQ", "STDEV", "STDEVP",
                     "VAR", "VARP", "GEOMEAN", "HARMEAN",
-                    "MODE"):
+                    "MODE", "STDEVA", "STDEVPA", "VARA",
+                    "VARPA"):
             if not args:
                 raise _CellError("#VALUE!")
-            nums = nums_of(args)
+            # The A-variants read text/booleans as 0/1
+            # (P38-OFFICE, see _a_number); the rest keep
+            # Sangam's aggregate reading.
+            nums = ([n for v in self.flat(args, sheet_idx)
+                     if (n := _a_number(v)) is not None]
+                    if name.endswith("A") else nums_of(args))
             if name == "PRODUCT":
                 result = 1
                 for value in nums:
@@ -4341,7 +4932,7 @@ class _Evaluator:
                         / len(nums)))
                 return _guard(len(nums)
                               / sum(1 / v for v in nums))
-            sample = name in ("STDEV", "VAR")
+            sample = name in ("STDEV", "VAR", "STDEVA", "VARA")
             if len(nums) < (2 if sample else 1):
                 raise _CellError("#DIV/0!")
             mean = sum(nums) / len(nums)
@@ -4365,7 +4956,46 @@ class _Evaluator:
                     raise _CellError("#NUM!")
                 fraction = quart / 4
             return _guard(_percentile(nums, fraction * 100))
-        if name == "RANK":
+        if name in ("PERCENTILE.EXC", "QUARTILE.EXC"):
+            arity(2)
+            nums = sorted(nums_of(args[:1]))
+            if name == "PERCENTILE.EXC":
+                fraction = num(1)
+            else:
+                quart = int(num(1))
+                if quart not in (1, 2, 3):
+                    # Excel #NUM! (LibreOffice reads #VALUE!
+                    # here, verified — Excel wins).
+                    raise _CellError("#NUM!")
+                fraction = quart / 4
+            # Exclusive percentile: rank k*(n+1), and a rank
+            # outside the data is #NUM!, never clamped.
+            rank = fraction * (len(nums) + 1)
+            if not nums or rank < 1 or rank > len(nums):
+                raise _CellError("#NUM!")
+            low = int(rank)
+            if low >= len(nums):
+                return _guard(nums[-1])
+            return _guard(nums[low - 1]
+                          + (nums[low] - nums[low - 1])
+                          * (rank - low))
+        if name == "MODE.MULT":
+            if not args:
+                raise _CellError("#VALUE!")
+            nums = nums_of(args)
+            counts: dict = {}
+            for value in nums:
+                counts[value] = counts.get(value, 0) + 1
+            best = max(counts.values(), default=0)
+            if best < 2:
+                raise _CellError("#N/A")
+            modes = []
+            for value in nums:
+                if counts[value] == best \
+                        and value not in modes:
+                    modes.append(value)
+            return _array_from_grid([[v] for v in modes])
+        if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
             nums = nums_of(args[1:2])
@@ -4373,7 +5003,13 @@ class _Evaluator:
             ahead = sum(1 for v in nums
                         if (v < value if ascending
                             else v > value))
-            return ahead + 1
+            if name == "RANK":
+                return ahead + 1
+            # RANK.AVG: tied values share the average of
+            # the ranks they occupy.
+            ties = sum(1 for v in nums if v == value)
+            return ahead + 1 + (ties - 1) / 2 if ties \
+                else ahead + 1
         if name in ("ROUNDUP", "ROUNDDOWN", "TRUNC"):
             arity(1, 2)
             digits = int(num(1)) if len(args) == 2 else 0
@@ -4419,6 +5055,31 @@ class _Evaluator:
                 whole = math.floor(ratio + 0.5)
             return _guard(math.copysign(whole * abs(step),
                                         value))
+        if name in ("CEILING.MATH", "FLOOR.MATH",
+                    "CEILING.PRECISE", "FLOOR.PRECISE",
+                    "ISO.CEILING"):
+            arity(1, 3) if name.endswith(".MATH") \
+                else arity(1, 2)
+            value = num(0)
+            step = abs(num(1)) if len(args) >= 2 else 1
+            if step == 0:
+                return 0
+            # The .MATH/.PRECISE family rounds toward
+            # +infinity / -infinity whatever the signs
+            # (significance's sign is ignored); a nonzero
+            # .MATH mode flips negative numbers to away
+            # from / toward zero. Verified in LibreOffice.
+            mode = len(args) == 3 and num(2) != 0
+            ratio = value / step
+            if name.startswith(("CEILING", "ISO")):
+                whole = math.floor(ratio + 1e-12) \
+                    if mode and value < 0 \
+                    else math.ceil(ratio - 1e-12)
+            else:
+                whole = math.ceil(ratio - 1e-12) \
+                    if mode and value < 0 \
+                    else math.floor(ratio + 1e-12)
+            return _guard(whole * step)
         if name == "QUOTIENT":
             arity(2)
             if num(1) == 0:
@@ -4441,6 +5102,25 @@ class _Evaluator:
         if name == "PI":
             arity(0)
             return math.pi
+        if name in ("RAND", "RANDBETWEEN"):
+            # Volatile, honestly (P37-OFFICE): a fresh draw
+            # on every recalculation — every evaluate pass
+            # in Python, every grid recompute in the
+            # browser — never a faked fixed value. Within
+            # one pass a cell's value is cached like any
+            # other, so two cells reading one RAND cell
+            # agree, as in Excel; =RAND()=RAND() in one
+            # formula draws twice, also as in Excel.
+            if name == "RAND":
+                arity(0)
+                return random.random()
+            arity(2)
+            low, high = int(num(0)), int(num(1))
+            if low > high:
+                raise _CellError("#NUM!")
+            if high - low > 9_007_199_254_740_991:
+                raise _CellError("#VALUE!")
+            return random.randint(low, high)
         if name in ("EXP", "LN", "LOG10", "LOG", "SIN",
                     "COS", "TAN", "ASIN", "ACOS", "ATAN",
                     "ATAN2", "DEGREES", "RADIANS"):
@@ -4629,8 +5309,15 @@ class _Evaluator:
                          total % 60)
             return parts[("HOUR", "MINUTE",
                           "SECOND").index(name)]
+        if name == "TEXTSPLIT":
+            return self._textsplit_call(args, sheet_idx)
+        if name in ("REGEXTEST", "REGEXEXTRACT",
+                    "REGEXREPLACE"):
+            return self._regex_call(name, args, sheet_idx)
         if name in ("DATEDIF", "DAYS", "NETWORKDAYS",
-                    "WORKDAY", "WEEKNUM", "ISOWEEKNUM"):
+                    "WORKDAY", "WEEKNUM", "ISOWEEKNUM",
+                    "YEARFRAC", "NETWORKDAYS.INTL",
+                    "WORKDAY.INTL", "DAYS360"):
             return self._workday_call(name, args, sheet_idx)
         if name in ("XMATCH", "LOOKUP"):
             return self._xmatch_call(name, args, sheet_idx)
@@ -4638,6 +5325,208 @@ class _Evaluator:
                     "WRAPROWS", "WRAPCOLS"):
             return self._shape_call(name, args, sheet_idx)
         raise _CellError("#NAME?")
+
+    def _textsplit_call(self, args, sheet_idx):
+        """TEXTSPLIT(text, col_delim, [row_delim],
+        [ignore_empty], [match_mode], [pad]) (P37-OFFICE):
+        spills right by columns, down by rows, a grid by
+        both; ragged rows pad with #N/A unless the caller
+        names a pad. A delimiter argument may carry several
+        delimiters (a range/array); an empty-string
+        delimiter means "no split on that axis", which is
+        how a row-only split is written here."""
+        if not 2 <= len(args) <= 6:
+            raise _CellError("#VALUE!")
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        text = _to_text(scalar(0))
+
+        def delimiters(index):
+            if index >= len(args):
+                return []
+            values = self.flat(args[index:index + 1],
+                               sheet_idx)
+            return [d for d in (_to_text(v) for v in values)
+                    if d != ""]
+
+        col_delims = delimiters(1)
+        row_delims = delimiters(2)
+        if not col_delims and not row_delims:
+            raise _CellError("#VALUE!")
+        ignore_empty = len(args) >= 4 \
+            and _to_number(scalar(3)) != 0
+        fold = False
+        if len(args) >= 5:
+            mode = int(_to_number(scalar(4)))
+            if mode not in (0, 1):
+                raise _CellError("#VALUE!")
+            fold = mode == 1
+        pad = scalar(5) if len(args) == 6 else "#N/A"
+
+        def split(value, delims):
+            if not delims:
+                return [value]
+            haystack = value.lower() if fold else value
+            pieces, start = [], 0
+            while True:
+                best_at, best_delim = None, None
+                for delim in delims:
+                    needle = delim.lower() if fold else delim
+                    at = haystack.find(needle, start)
+                    if at >= 0 and (best_at is None
+                                    or at < best_at
+                                    or (at == best_at
+                                        and len(delim)
+                                        > len(best_delim))):
+                        best_at, best_delim = at, delim
+                if best_at is None:
+                    pieces.append(value[start:])
+                    return pieces
+                pieces.append(value[start:best_at])
+                start = best_at + len(best_delim)
+                if len(pieces) > MAX_RANGE_CELLS:
+                    raise _CellError("#VALUE!")
+
+        rows = []
+        for line in split(text, row_delims):
+            row = split(line, col_delims)
+            if ignore_empty:
+                row = [piece for piece in row if piece != ""]
+            rows.append(row)
+        if ignore_empty:
+            rows = [row for row in rows if row]
+        if not rows or not any(rows):
+            # An empty array is #CALC!, as in Excel.
+            raise _CellError("#CALC!")
+        width = max(len(row) for row in rows)
+        if len(rows) * width > MAX_RANGE_CELLS:
+            raise _CellError("#VALUE!")
+        for row in rows:
+            row.extend([pad] * (width - len(row)))
+        return _array_from_grid(rows)
+
+    def _regex_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0915 — one branch per REGEX shape
+        """REGEXTEST / REGEXEXTRACT / REGEXREPLACE
+        (P37-OFFICE) on the bounded Pike-VM engine above:
+        case_sensitivity 0 (default) is case-sensitive, 1
+        ignores case, as Excel spells it."""
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+
+        def case_flag(index):
+            if index >= len(args):
+                return False
+            mode = int(_to_number(scalar(index)))
+            if mode not in (0, 1):
+                raise _CellError("#VALUE!")
+            return mode == 1
+
+        if name == "REGEXTEST":
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+            text = _to_text(scalar(0))
+            compiled = _regex_compile(
+                _to_text(scalar(1)), case_flag(2))
+            return bool(_regex_matches(compiled, text))
+        if name == "REGEXEXTRACT":
+            if not 2 <= len(args) <= 4:
+                raise _CellError("#VALUE!")
+            text = _to_text(scalar(0))
+            mode = int(_to_number(scalar(2))) \
+                if len(args) >= 3 else 0
+            if mode not in (0, 1, 2):
+                raise _CellError("#VALUE!")
+            compiled = _regex_compile(
+                _to_text(scalar(1)), case_flag(3))
+            found = _regex_matches(compiled, text)
+            if not found:
+                raise _CellError("#N/A")
+            if mode == 0:
+                begin, end, _slots = found[0]
+                return text[begin:end]
+            if mode == 1:
+                # All matches spill across the row, as in
+                # Excel.
+                return _array_from_grid(
+                    [[text[begin:end]
+                      for begin, end, _s in found]])
+            if compiled[1] == 0:
+                raise _CellError("#VALUE!")
+            slots = found[0][2]
+            return _array_from_grid([[
+                "" if slots[2 * g] is None
+                else text[slots[2 * g]:slots[2 * g + 1]]
+                for g in range(1, compiled[1] + 1)]])
+        # REGEXREPLACE(text, pattern, replacement,
+        # [occurrence], [case_sensitivity]); occurrence 0
+        # or omitted replaces every match.
+        if not 3 <= len(args) <= 5:
+            raise _CellError("#VALUE!")
+        text = _to_text(scalar(0))
+        replacement = _to_text(scalar(2))
+        occurrence = int(_to_number(scalar(3))) \
+            if len(args) >= 4 else 0
+        if occurrence < 0:
+            raise _CellError("#VALUE!")
+        compiled = _regex_compile(
+            _to_text(scalar(1)), case_flag(4))
+        found = _regex_matches(compiled, text)
+        if occurrence > len(found):
+            return text
+        chosen = found if occurrence == 0 \
+            else [found[occurrence - 1]]
+
+        def expand(hit):
+            begin, end, slots = hit
+            out, i = [], 0
+            while i < len(replacement):
+                char = replacement[i]
+                if char != "$" \
+                        or i + 1 >= len(replacement):
+                    out.append(char)
+                    i += 1
+                    continue
+                nxt = replacement[i + 1]
+                if nxt == "$":
+                    out.append("$")
+                    i += 2
+                elif nxt == "&":
+                    out.append(text[begin:end])
+                    i += 2
+                elif nxt == "`":
+                    out.append(text[:begin])
+                    i += 2
+                elif nxt == "'":
+                    out.append(text[end:])
+                    i += 2
+                elif nxt.isdigit():
+                    digits = nxt
+                    if i + 2 < len(replacement) \
+                            and replacement[i + 2].isdigit() \
+                            and int(digits
+                                    + replacement[i + 2]) \
+                            <= compiled[1]:
+                        digits += replacement[i + 2]
+                    group = int(digits)
+                    if group == 0 or group > compiled[1]:
+                        out.append("$")
+                        i += 1
+                    else:
+                        if slots[2 * group] is not None:
+                            out.append(text[
+                                slots[2 * group]:
+                                slots[2 * group + 1]])
+                        i += 1 + len(digits)
+                else:
+                    out.append("$")
+                    i += 1
+            return "".join(out)
+
+        pieces, cursor = [], 0
+        for hit in chosen:
+            pieces.append(text[cursor:hit[0]])
+            pieces.append(expand(hit))
+            cursor = hit[1]
+        pieces.append(text[cursor:])
+        return _guard("".join(pieces))
 
     def _workday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per date shape
         scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
@@ -4700,6 +5589,47 @@ class _Evaluator:
             # YD: days past the last anniversary.
             anchor = _add_months(first, years * 12)
             return (end - anchor).days
+        if name == "DAYS360":
+            # DAYS360(start, end, [european]) (P38-OFFICE),
+            # verified in LibreOffice 24.2.7.2: US/NASD by
+            # default — a start on February's last day or
+            # the 31st counts as the 30th, an end on the
+            # 31st counts as the 30th only when the
+            # (adjusted) start is the 30th or later, so
+            # 28 Feb -> 31 Mar is 30 here even though
+            # YEARFRAC basis 0 counts 31 (its own quirk,
+            # kept there). European caps both days at 30.
+            # Reversed dates answer negative; no swapping.
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+            end = _as_date(scalar(1))
+            european = len(args) == 3 \
+                and _to_bool(scalar(2))
+            d1, d2 = first.day, end.day
+            if european:
+                d1, d2 = min(d1, 30), min(d2, 30)
+            else:
+                feb_last = first.month == 2 and (
+                    first + timedelta(days=1)).month == 3
+                if feb_last or d1 == 31:
+                    d1 = 30
+                if d2 == 31 and d1 >= 30:
+                    d2 = 30
+            return ((end.year - first.year) * 360
+                    + (end.month - first.month) * 30
+                    + d2 - d1)
+        if name == "YEARFRAC":
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+            basis = int(num(2)) if len(args) == 3 else 0
+            if basis not in (0, 1, 2, 3, 4):
+                # Excel #NUM! (LibreOffice #VALUE!, verified).
+                raise _CellError("#NUM!")
+            return _guard(_yearfrac(
+                first, _as_date(scalar(1)), basis))
+        if name in ("NETWORKDAYS.INTL", "WORKDAY.INTL"):
+            return self._workday_intl_call(
+                name, args, sheet_idx, first)
         holidays = set()
         if len(args) == 3:
             for value in self.flat(args[2:], sheet_idx):
@@ -4735,6 +5665,81 @@ class _Evaluator:
         while remaining:
             day += timedelta(days=step)
             if day.weekday() < 5 and day not in holidays:
+                remaining -= 1
+        return day
+
+    def _workday_intl_call(self, name, args, sheet_idx,  # noqa: PLR0912 — weekend shapes + both functions
+                           first):
+        """NETWORKDAYS.INTL / WORKDAY.INTL (P37-OFFICE):
+        the weekend is a code (1-7 two-day, 11-17 one-day,
+        Excel's table) or a seven-character Monday-first
+        string of 0/1. In ODS these ride COM.MICROSOFT.
+        and LibreOffice 24.2 calculates them (verified);
+        in XLSX _xlfn. they read #NAME? there and are
+        preserved for Excel/Sangam."""
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+        if not 2 <= len(args) <= 4:
+            raise _CellError("#VALUE!")
+        # Monday=0 .. Sunday=6.
+        weekend = {5, 6}
+        if len(args) >= 3:
+            raw = scalar(2)
+            if isinstance(raw, str) and len(raw.strip()) == 7 \
+                    and set(raw.strip()) <= {"0", "1"}:
+                weekend = {day for day, mark
+                           in enumerate(raw.strip())
+                           if mark == "1"}
+            elif isinstance(raw, str) and raw.strip() != "" \
+                    and not _NUM_RE.match(raw.strip()):
+                raise _CellError("#VALUE!")
+            else:
+                code = int(_to_number(raw))
+                table = {1: (5, 6), 2: (6, 0), 3: (0, 1),
+                         4: (1, 2), 5: (2, 3), 6: (3, 4),
+                         7: (4, 5), 11: (6,), 12: (0,),
+                         13: (1,), 14: (2,), 15: (3,),
+                         16: (4,), 17: (5,)}
+                if code not in table:
+                    raise _CellError("#VALUE!")
+                weekend = set(table[code])
+        holidays = set()
+        if len(args) == 4:
+            for value in self.flat(args[3:], sheet_idx):
+                if value is not None and value != "":
+                    holidays.add(_as_date(value))
+        if name == "NETWORKDAYS.INTL":
+            end = _as_date(scalar(1))
+            sign = 1
+            start = first
+            if end < start:
+                start, end, sign = end, first, -1
+            span = (end - start).days + 1
+            count = span // 7 * (7 - len(weekend))
+            for extra in range(span % 7):
+                if (start + timedelta(
+                        days=span // 7 * 7 + extra)
+                        ).weekday() not in weekend:
+                    count += 1
+            count -= sum(
+                1 for holiday in holidays
+                if start <= holiday <= end
+                and holiday.weekday() not in weekend)
+            return sign * count
+        days = int(num(1))
+        if abs(days) > 200_000:
+            raise _CellError("#NUM!")
+        if days == 0:
+            return first
+        if len(weekend) == 7:
+            raise _CellError("#VALUE!")
+        step = 1 if days > 0 else -1
+        remaining = abs(days)
+        day = first
+        while remaining:
+            day += timedelta(days=step)
+            if day.weekday() not in weekend \
+                    and day not in holidays:
                 remaining -= 1
         return day
 
@@ -6452,6 +7457,21 @@ KNOWN_FUNCTIONS = frozenset({
     "WEEKNUM", "ISOWEEKNUM", "XMATCH", "LOOKUP",
     "TEXTBEFORE", "TEXTAFTER", "CHOOSECOLS",
     "CHOOSEROWS", "WRAPROWS", "WRAPCOLS",
+    # P37-OFFICE: the dotted modern spellings, YEARFRAC,
+    # TEXTSPLIT, the REGEX* family and volatile RAND —
+    # see _everyday_call.
+    "STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "MODE.SNGL",
+    "MODE.MULT", "RANK.EQ", "RANK.AVG", "PERCENTILE.INC",
+    "PERCENTILE.EXC", "QUARTILE.INC", "QUARTILE.EXC",
+    "CEILING.MATH", "FLOOR.MATH", "CEILING.PRECISE",
+    "FLOOR.PRECISE", "ISO.CEILING", "NETWORKDAYS.INTL",
+    "WORKDAY.INTL", "YEARFRAC", "TEXTSPLIT", "REGEXTEST",
+    "REGEXEXTRACT", "REGEXREPLACE", "RAND", "RANDBETWEEN",
+    # P38-OFFICE: the A-variants, MIRR/EFFECT/NOMINAL and
+    # DAYS360 — all old enough to ride bare in XLSX/ODS.
+    "AVERAGEA", "MAXA", "MINA", "STDEVA", "STDEVPA",
+    "VARA", "VARPA", "MIRR", "EFFECT", "NOMINAL",
+    "DAYS360",
 })
 
 
@@ -6473,7 +7493,92 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "WEEKNUM", "ISOWEEKNUM", "XMATCH", "LOOKUP",
     "TEXTBEFORE", "TEXTAFTER", "CHOOSECOLS",
     "CHOOSEROWS", "WRAPROWS", "WRAPCOLS",
+    # P37-OFFICE: the dotted modern spellings, YEARFRAC,
+    # TEXTSPLIT, the REGEX* family and volatile RAND —
+    # see _everyday_call.
+    "STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "MODE.SNGL",
+    "MODE.MULT", "RANK.EQ", "RANK.AVG", "PERCENTILE.INC",
+    "PERCENTILE.EXC", "QUARTILE.INC", "QUARTILE.EXC",
+    "CEILING.MATH", "FLOOR.MATH", "CEILING.PRECISE",
+    "FLOOR.PRECISE", "ISO.CEILING", "NETWORKDAYS.INTL",
+    "WORKDAY.INTL", "YEARFRAC", "TEXTSPLIT", "REGEXTEST",
+    "REGEXEXTRACT", "REGEXREPLACE", "RAND", "RANDBETWEEN",
+    # P38-OFFICE: STDEVA/STDEVPA/VARA/VARPA and DAYS360
+    # dispatch in _everyday_call; AVERAGEA/MAXA/MINA
+    # dispatch in call() and MIRR/EFFECT/NOMINAL in
+    # _financial_call, and ride this set so an existing
+    # defined name with their spelling is kept and wins
+    # at call time, as with the P36/P37 families.
+    "STDEVA", "STDEVPA", "VARA", "VARPA", "DAYS360",
+    "AVERAGEA", "MAXA", "MINA", "MIRR", "EFFECT",
+    "NOMINAL",
 })
+
+
+def _yearfrac(start: date, end: date, basis: int) -> float:
+    """YEARFRAC (P37-OFFICE), Excel's five bases, verified
+    against LibreOffice 24.2.7.2 values including the
+    month-end and February edges. The order of the dates
+    does not matter; the answer is never negative."""
+    if end < start:
+        start, end = end, start
+    actual = (end - start).days
+    if basis == 2:
+        return actual / 360
+    if basis == 3:
+        return actual / 365
+    if basis == 1:
+        # Actual/actual, Excel's rule (not ISDA): within a
+        # year, 366 when the span lies in a leap year or
+        # crosses 29 February; longer spans divide by the
+        # average length of the calendar years touched.
+        def leap(year):
+            return year % 4 == 0 and (
+                year % 100 != 0 or year % 400 == 0)
+
+        within_year = start.year == end.year or (
+            end.year == start.year + 1
+            and (start.month > end.month
+                 or (start.month == end.month
+                     and start.day >= end.day)))
+        if within_year:
+            feb29 = any(
+                leap(year)
+                and start <= date(year, 2, 29) <= end
+                for year in (start.year, end.year))
+            year_length = 366 if (
+                start.year == end.year and leap(start.year)
+            ) or feb29 else 365
+            return actual / year_length
+        years = range(start.year, end.year + 1)
+        average = sum(366 if leap(year) else 365
+                      for year in years) / len(years)
+        return actual / average
+    # 30/360: basis 0 US (NASD), basis 4 European.
+    d1, d2 = start.day, end.day
+    if basis == 4:
+        d1, d2 = min(d1, 30), min(d2, 30)
+    else:
+        def feb_last(day):
+            return day.month == 2 and (
+                day + timedelta(days=1)).month == 3
+
+        if d1 == 31:
+            d1 = 30
+        if d2 == 31 and d1 >= 30:
+            d2 = 30
+        if feb_last(start):
+            # Excel's known February quirk, kept faithfully:
+            # a start on February's last day counts as the
+            # 30th (after the 31st check above, so
+            # 28 Feb -> 31 Mar counts 31), and when both
+            # dates are February's last day the end does too.
+            d1 = 30
+            if feb_last(end):
+                d2 = 30
+    days360 = ((end.year - start.year) * 360
+               + (end.month - start.month) * 30 + d2 - d1)
+    return days360 / 360
 
 
 def _clock_fraction(value) -> float:
@@ -7943,7 +9048,8 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
                 r"VSTACK|TOCOL|TOROW|LET|LAMBDA|ISOMITTED|MAP|"
                 r"REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|XMATCH|"
                 r"TEXTBEFORE|TEXTAFTER|CHOOSECOLS|CHOOSEROWS|"
-                r"WRAPROWS|WRAPCOLS)\s*\(",
+                r"WRAPROWS|WRAPCOLS|TEXTSPLIT|REGEXTEST|"
+                r"REGEXEXTRACT|REGEXREPLACE)\s*\(",
                 text)})
         if found:
             joined = " and ".join(found)
@@ -8386,6 +9492,18 @@ _XLFN_FUNCTIONS = frozenset({
     "XOR", "ISOWEEKNUM", "DAYS", "XMATCH", "TEXTBEFORE",
     "TEXTAFTER", "CHOOSECOLS", "CHOOSEROWS", "WRAPROWS",
     "WRAPCOLS",
+    # P37-OFFICE: verified against LibreOffice 24.2.7.2 —
+    # the dotted family, TEXTSPLIT, REGEX* and the .INTL
+    # pair calculate or are preserved under _xlfn. there
+    # and read #NAME? written bare; YEARFRAC/RAND/
+    # RANDBETWEEN are old enough to ride bare.
+    "STDEV.S", "STDEV.P", "VAR.S", "VAR.P", "MODE.SNGL",
+    "MODE.MULT", "RANK.EQ", "RANK.AVG", "PERCENTILE.INC",
+    "PERCENTILE.EXC", "QUARTILE.INC", "QUARTILE.EXC",
+    "CEILING.MATH", "FLOOR.MATH", "CEILING.PRECISE",
+    "FLOOR.PRECISE", "ISO.CEILING", "NETWORKDAYS.INTL",
+    "WORKDAY.INTL", "TEXTSPLIT", "REGEXTEST",
+    "REGEXEXTRACT", "REGEXREPLACE",
 })
 
 
@@ -11016,7 +12134,25 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one b
                     upper = upper[len(prefix):]
                     break
             if upper in ("TEXTJOIN", "CONCAT", "IFS", "SWITCH",
-                         "CEILING", "FLOOR"):
+                         "CEILING", "FLOOR",
+                         # P37-OFFICE dotted family: ODS
+                         # rides COM.MICROSOFT.* and
+                         # LibreOffice calculates it
+                         # (verified 24.2.7.2).
+                         "STDEV.S", "STDEV.P", "VAR.S",
+                         "VAR.P", "MODE.SNGL", "MODE.MULT",
+                         "RANK.EQ", "RANK.AVG",
+                         "PERCENTILE.INC", "PERCENTILE.EXC",
+                         "QUARTILE.INC", "QUARTILE.EXC",
+                         "CEILING.MATH", "FLOOR.MATH",
+                         "CEILING.PRECISE",
+                         "FLOOR.PRECISE",
+                         # The .INTL pair and ISO.CEILING
+                         # too (verified: LibreOffice
+                         # calculates COM.MICROSOFT.* here,
+                         # #NAME? bare or _xlfn.).
+                         "NETWORKDAYS.INTL",
+                         "WORKDAY.INTL", "ISO.CEILING"):
                 # CEILING/FLOOR join the COM.MICROSOFT.
                 # spelling (P36-OFFICE, verified): the bare
                 # ODF functions have different negative
@@ -11028,7 +12164,19 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one b
                            "MAKEARRAY", "XMATCH",
                            "TEXTBEFORE", "TEXTAFTER",
                            "CHOOSECOLS", "CHOOSEROWS",
-                           "WRAPROWS", "WRAPCOLS"):
+                           "WRAPROWS", "WRAPCOLS",
+                           # P37-OFFICE: preserved under
+                           # _xlfn. in ODS, #NAME? in
+                           # LibreOffice 24.2 (verified);
+                           # the export note names them.
+                           # Bare REGEXTEST in ODS would
+                           # calculate in LibreOffice with
+                           # different meaning (it answers
+                           # a position, not TRUE/FALSE —
+                           # verified), so _xlfn. stays.
+                           "TEXTSPLIT", "REGEXTEST",
+                           "REGEXEXTRACT",
+                           "REGEXREPLACE"):
                 # LibreOffice 24.2 preserves _xlfn.LET/LAMBDA
                 # but cannot calculate them yet (the export
                 # note names them); Sangam/Excel read them
