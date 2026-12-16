@@ -43,7 +43,7 @@ from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -82,6 +82,7 @@ from ..lan_pairing import (
     is_loopback_host,
     lan_flags_from_blob,
     lan_ipv4_addresses,
+    lan_only_virtual,
     sync_lan_marker,
     tls_serving,
 )
@@ -93,15 +94,25 @@ _GENERIC_FAILURE = "invalid or expired code"
 _LIVE = ("pending", "requested", "approved")
 
 
+# P31-PERF: bounded, strict pairing inputs. These endpoints are the
+# public phone front door; an unbounded secret/code/device_name was
+# hashed, queried and (for device_name) persisted whole, and unknown
+# fields were silently dropped. Real values are tiny (128-bit secret
+# ~22 chars, 6-digit code, device_name column is String(200)), so
+# anything past these bounds is a plain 422 before any DB work.
 class PairingStartIn(BaseModel):
-    device_name: str | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    device_name: str | None = Field(default=None, max_length=200)
 
 
 class PairingPresentIn(BaseModel):
-    pairing_id: str | None = None
-    secret: str | None = None
-    code: str | None = None
-    device_name: str | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    pairing_id: str | None = Field(default=None, max_length=128)
+    secret: str | None = Field(default=None, max_length=256)
+    code: str | None = Field(default=None, max_length=32)
+    device_name: str | None = Field(default=None, max_length=200)
 
 
 async def _lan_flags(db: AsyncSession, user_id: str) -> tuple[bool, bool]:
@@ -165,8 +176,12 @@ async def _hydrate_pairing(db: AsyncSession, pairing_id: str,
 
 
 async def _hydrate_pairings_for_user(db: AsyncSession, user_id: str) -> None:
+    # P31-PERF: bounded hydration — the newest 100 rows, not every
+    # pairing ever made (the list is a host status view; older rows
+    # stay in the DB and hydrate individually by id/secret/code).
     result = await db.execute(
         select(PendingPairing).where(PendingPairing.user_id == user_id)
+        .order_by(PendingPairing.created_at.desc()).limit(100)
     )
     for row in result.scalars().all():
         if row.pairing_id in PAIRINGS:
@@ -283,6 +298,11 @@ _PROBLEM_DETAILS = {
         "No Wi-Fi address was found on this laptop. Connect the laptop "
         "to your Wi-Fi (a VPN or virtual adapter alone is not enough), "
         "make sure the phone is on the same Wi-Fi, then try again."),
+    "virtual_only": (
+        "Only virtual network adapters were found on this laptop "
+        "(for example VirtualBox, WSL or a VPN) — a phone on your "
+        "Wi-Fi cannot reach those addresses. Connect the laptop to "
+        "your Wi-Fi, keep the phone on the same Wi-Fi, then try again."),
     "tls_required_not_serving": (
         "Encrypted LAN (TLS) is required, but this server is not serving "
         "it yet, so the phone would be turned away. Generate a "
@@ -300,6 +320,8 @@ def _lan_problem(require_tls: bool, ips: list[str]) -> str | None:
         return "loopback_only"
     if not ips:
         return "no_lan_address"
+    if lan_only_virtual():
+        return "virtual_only"
     if require_tls and not tls_serving():
         return "tls_required_not_serving"
     return None
@@ -528,7 +550,8 @@ def _device_row(device: PairedDevice) -> dict:
 async def list_devices(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     result = await db.execute(select(PairedDevice)
                               .where(PairedDevice.user_id == user.id)
-                              .order_by(PairedDevice.created_at.desc()))
+                              .order_by(PairedDevice.created_at.desc())
+                              .limit(500))  # P31-PERF: bounded list
     return {"devices": [_device_row(d) for d in result.scalars().all()]}
 
 
@@ -621,7 +644,7 @@ async def lan_info(request: Request, db: AsyncSession = Depends(get_db),
         "problem": problem,
         "reachable": True if state == "reachable" else
                      False if state in ("off", "loopback_only",
-                                        "no_lan_address",
+                                        "no_lan_address", "virtual_only",
                                         "tls_required_not_serving") else None,
         "pair_url_base": _pair_url_base(request, ips),
         "mdns_hostname": "sangam.local",

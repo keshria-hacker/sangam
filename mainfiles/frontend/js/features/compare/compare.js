@@ -22,7 +22,6 @@ function markInvalid(field) {
   field.addEventListener('change', clear, { once: true });
   field.focus();
 }
-console.log('[Module] compare.js loaded');
 
 export async function renderCompareTab(bodyEl) {
   bodyEl.innerHTML = `

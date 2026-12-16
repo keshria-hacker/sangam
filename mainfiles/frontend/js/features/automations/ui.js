@@ -25,9 +25,22 @@ function markInvalid(field) {
   field.focus();
 }
 
-console.log('[Module] automations/ui.js loaded');
 
 const automationMounts = new WeakMap();
+
+// P32-AUTO-AGENT: one idempotency key per Run-now intent, kept
+// while the outcome is unknown (a lost response retried by hand
+// returns the run that already started instead of delivering /
+// spending twice) and rotated after a definitive answer, so
+// deliberately running it again is a new run.
+const runIntentKeys = new Map();
+function runIntentKey(id) {
+  if (!runIntentKeys.has(id)) {
+    runIntentKeys.set(id, globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
+  return runIntentKeys.get(id);
+}
 
 async function getModels() {
   try {
@@ -388,14 +401,24 @@ async function loadAutomations(bodyEl) {
         const btn = e.currentTarget;
         btn.disabled = true;
         try {
-          const result = await (await apiFetch(`/automations/${encodeURIComponent(id)}/run`, { method: 'POST' })).json();
-          if (!result.ok) throw new Error(result.error || 'The server could not run this automation.');
+          const result = await (await apiFetch(`/automations/${encodeURIComponent(id)}/run`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idempotency_key: runIntentKey(id) }),
+          })).json();
+          // A definitive answer (success or recorded refusal)
+          // rotates the intent; only an unknown outcome keeps it.
+          runIntentKeys.delete(id);
+          if (!result.ok) throw new Error(result.error || result.detail || 'The server could not run this automation.');
           if (bodyEl.isConnected) {
-            const titles = { unchanged: 'Checked — nothing changed', baseline: 'Check baseline recorded', changed: 'Change detected — automation ran', expired: 'Automation expired', capped: 'Automation hit its run cap' };
-            showToast({ type: 'success', title: titles[result.status] || (result.note ? 'Automation submitted' : 'Automation completed'), message: result.detail || result.note });
+            const titles = { unchanged: 'Checked — nothing changed', baseline: 'Check baseline recorded', changed: 'Change detected — automation ran', expired: 'Automation expired', capped: 'Automation hit its run cap', already_running: 'Already running — not started again' };
+            showToast({ type: 'success', title: result.deduplicated ? 'Already ran — not run twice' : (titles[result.status] || (result.note ? 'Automation submitted' : 'Automation completed')), message: result.detail || result.note });
             await loadAutomations(bodyEl);
           }
         } catch (err) {
+          // Network failure (status === 0): the run may already
+          // have started, so the intent key stays for the retry.
+          // A definitive HTTP answer rotates it.
+          if (err?.status !== 0 && err?.status !== undefined) runIntentKeys.delete(id);
           if (bodyEl.isConnected) showToast({ type: 'error', title: 'Run failed', message: err?.message });
         } finally {
           mount.running.delete(id);

@@ -13,7 +13,6 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { attachStudioImage } from '../chat/chat.js';
 import { loadChatImage } from '../chat/message_view.js';
-console.log('[Module] image.js loaded');
 
 // P24-UI17: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking a file clears it.
@@ -378,6 +377,11 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsWarmer">Warmer</button>
           <button class="btn-secondary btn-sm" type="button" id="opsCooler">Cooler</button>
           <button class="btn-secondary btn-sm" type="button" id="opsScan">Scan look</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsPassport">Passport size</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsMirror">Mirror art</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsHalftone">Newspaper dots</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsGrid">Drawing grid</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsContact">Contact sheet copies</button>
           <button class="btn-secondary btn-sm" type="button" id="opsWatermark">Add text to photo</button>
         </div>
         <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
@@ -734,6 +738,16 @@ export async function renderImageTab(bodyEl) {
   bindOperation('#opsCooler', 'edit', { fields: () => ({ instruction: 'cooler' }) });
   // P27-CREATIVE-EVERYDAY: scan look for notes/receipts.
   bindOperation('#opsScan', 'edit', { fields: () => ({ instruction: 'scan look' }) });
+  // P28-CREATIVE-EVERYDAY: passport-size photo (centre crop).
+  bindOperation('#opsPassport', 'edit', { fields: () => ({ instruction: 'passport size' }) });
+  // P29-CREATIVE-EVERYDAY: mirror-half symmetry art.
+  bindOperation('#opsMirror', 'edit', { fields: () => ({ instruction: 'mirror art' }) });
+  // P30-CREATIVE-EVERYDAY: halftone newspaper dots.
+  bindOperation('#opsHalftone', 'edit', { fields: () => ({ instruction: 'halftone' }) });
+  // P31-CREATIVE-EVERYDAY: drawing grid over a photo.
+  bindOperation('#opsGrid', 'edit', { fields: () => ({ instruction: 'drawing grid' }) });
+  // P32-CREATIVE-EVERYDAY: copies of the photo on one sheet.
+  bindOperation('#opsContact', 'edit', { fields: () => ({ instruction: 'contact sheet' }) });
   // P22-CREATIVE-EVERYDAY: name/date watermark from the prompt box.
   bindOperation('#opsWatermark', 'edit', { requiresPrompt: true,
     fields: ({ prompt }) => ({ instruction: `add text "${String(prompt || '').replace(/"/g, '')}"` }) });

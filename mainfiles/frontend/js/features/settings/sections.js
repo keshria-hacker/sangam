@@ -17,7 +17,6 @@ import { loadProvidersAndModels } from '../models/models.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { RESEARCH_RECIPIENT_DISCLOSURE, wireResearchRecipient } from '../knowledge/research.js';
 
-console.log('[Module] settings/sections.js loaded');
 
 function markInvalid(field) {
   if (!field) return;

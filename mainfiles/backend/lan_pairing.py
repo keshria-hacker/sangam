@@ -44,6 +44,7 @@ import json
 import os
 import secrets
 import socket
+import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -254,48 +255,80 @@ class Pairing:
 # a fresh process starts empty and hydrates from the DB on first use
 # (see devices_routes._hydrate_*). In-memory state wins while present.
 PAIRINGS: dict[str, Pairing] = {}
+# P31-PERF: serialises cache mutation vs iteration. create_pairing's
+# live-code uniqueness check-then-add and prune's delete-while-find-
+# iterates were both racy under concurrent host/phone requests.
+_PAIRINGS_LOCK = threading.RLock()
+
+
+def prune_pairings() -> int:
+    """Drop terminal pairings past expiry from the in-memory cache.
+
+    P31-PERF: PAIRINGS only ever grew — every pairing ever made was
+    swept and linearly scanned on each code/secret presentation for
+    the life of the process. Terminal-and-expired entries are safe
+    to drop: the DB row is the fallback and hydrates the same
+    claimed/denied/expired status on demand, so exactly-once claim
+    and the denied distinction survive. Live pairings and
+    terminal-but-unexpired ones (the phone may still poll and must
+    learn "denied") are kept."""
+    with _PAIRINGS_LOCK:
+        now = _now()
+        stale = [pid for pid, p in PAIRINGS.items()
+                 if p.status in ("claimed", "denied", "expired")
+                 and p.expires_at <= now]
+        for pid in stale:
+            del PAIRINGS[pid]
+        return len(stale)
 
 
 def create_pairing(user_id: str, device_name: str) -> Pairing:
-    for p in list(PAIRINGS.values()):
-        p.sweep()
-    pairing = Pairing(user_id, device_name)
-    live_codes = {p.code for p in PAIRINGS.values() if p.status in ("pending", "requested", "approved")}
-    while pairing.code in live_codes:
-        pairing.code = f"{secrets.randbelow(900000) + 100000:06d}"
-        pairing._code_hash = _hash_token(pairing.code)
-    PAIRINGS[pairing.pairing_id] = pairing
-    return pairing
+    with _PAIRINGS_LOCK:
+        prune_pairings()
+        for p in list(PAIRINGS.values()):
+            p.sweep()
+        pairing = Pairing(user_id, device_name)
+        live_codes = {p.code for p in PAIRINGS.values() if p.status in ("pending", "requested", "approved")}
+        while pairing.code in live_codes:
+            pairing.code = f"{secrets.randbelow(900000) + 100000:06d}"
+            pairing._code_hash = _hash_token(pairing.code)
+        PAIRINGS[pairing.pairing_id] = pairing
+        return pairing
 
 
 _LIVE_OR_TERMINAL = ("pending", "requested", "approved", "denied", "expired", "claimed")
 
 
 def find_pairing_by_code(code: str) -> Pairing | None:
-    for p in PAIRINGS.values():
-        p.sweep()
-        if p.code == code and p.status in _LIVE_OR_TERMINAL:
-            return p
-    return None
+    with _PAIRINGS_LOCK:
+        prune_pairings()
+        for p in list(PAIRINGS.values()):
+            p.sweep()
+            if p.code == code and p.status in _LIVE_OR_TERMINAL:
+                return p
+        return None
 
 
 def find_pairing_by_secret(secret: str) -> Pairing | None:
-    for p in PAIRINGS.values():
-        p.sweep()
-        if p.verify_secret(secret) and p.status in _LIVE_OR_TERMINAL:
-            return p
-    return None
+    with _PAIRINGS_LOCK:
+        prune_pairings()
+        for p in list(PAIRINGS.values()):
+            p.sweep()
+            if p.verify_secret(secret) and p.status in _LIVE_OR_TERMINAL:
+                return p
+        return None
 
 
 def expire_all_pairings() -> int:
     """Expire every pending/approved pairing (used on cert regeneration)."""
-    n = 0
-    for p in PAIRINGS.values():
-        p.sweep()
-        if p.status in ("pending", "requested", "approved"):
-            p.status = "expired"
-            n += 1
-    return n
+    with _PAIRINGS_LOCK:
+        n = 0
+        for p in list(PAIRINGS.values()):
+            p.sweep()
+            if p.status in ("pending", "requested", "approved"):
+                p.status = "expired"
+                n += 1
+        return n
 
 
 # ---------------------------------------------------------------------------
@@ -321,8 +354,10 @@ _REAL_ADAPTER_TOKENS = (
     "wi-fi", "wifi", "wlan", "wireless", "ethernet", "eth", "en0", "en1",
 )
 # Host-only ranges a phone on Wi-Fi cannot reach (mild penalty: the
-# adapter name usually already says virtual).
-_HOST_ONLY_NETWORKS = ("192.168.56.0/24", "172.17.0.0/16")
+# adapter name usually already says virtual). 198.18.0.0/15 is the
+# benchmarking range VPN/proxy fake-IP modes live in (BB-FLOWS: it was
+# offered as a LAN address with a dead QR when it was the only one).
+_HOST_ONLY_NETWORKS = ("192.168.56.0/24", "172.17.0.0/16", "198.18.0.0/15")
 
 
 def rank_lan_addresses(candidates) -> list[str]:
@@ -410,6 +445,39 @@ def lan_ipv4_addresses() -> list[str]:
     [] when none — callers must say so honestly, never fall back to
     127.0.0.1 (a QR encoding loopback opens nothing on a phone)."""
     return rank_lan_addresses(_lan_candidates())
+
+
+def only_virtual_lan_addresses(candidates=None) -> bool:
+    """True when every usable LAN address belongs to a known virtual /
+    VPN adapter (VirtualBox, WSL, VMware, Tailscale…) — a phone on
+    the Wi-Fi cannot reach any of them, so a QR would be dead on
+    arrival (P29-LINK). An address with an unknown adapter name is
+    never guessed virtual; no usable address at all is False (that
+    is the separate no_lan_address state)."""
+    candidates = _lan_candidates() if candidates is None else candidates
+    usable = rank_lan_addresses(candidates)
+    if not usable:
+        return False
+    names: dict[str, str] = {}
+    for ip, adapter, _is_default in candidates:
+        if adapter and str(ip).strip() not in names:
+            names[str(ip).strip()] = str(adapter).lower()
+    def _virtual(ip: str) -> bool:
+        # BB-FLOWS: an address in a host-only/benchmarking range is
+        # virtual by range even when the adapter name says nothing
+        # (VPN fake-IP 198.18.x) — a QR for it is dead on arrival.
+        addr = ipaddress.IPv4Address(ip)
+        if addr in ipaddress.IPv4Network("198.18.0.0/15"):
+            return True
+        return ip in names and any(
+            tok in names[ip] for tok in _VIRTUAL_ADAPTER_TOKENS)
+
+    return all(_virtual(ip) for ip in usable)
+
+
+def lan_only_virtual() -> bool:
+    """Live-machine wrapper around only_virtual_lan_addresses."""
+    return only_virtual_lan_addresses()
 
 
 # Marker the launcher reads: LAN mode was turned on in Settings, so the
@@ -619,7 +687,7 @@ def lan_flags_from_blob(settings_json: str | None) -> tuple[bool, bool]:
         return False, False
     try:
         values = json.loads(settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return False, False
     if not isinstance(values, dict):
         return False, False

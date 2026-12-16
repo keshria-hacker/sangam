@@ -14,7 +14,6 @@ import { escapeHtml } from '../../shared/utils.js';
 import { getJobs } from '../../core/jobs.js';
 import { showTool, showToolSection, showToolSub } from '../tabs/tabs.js';
 
-console.log('[Module] home.js loaded');
 
 // ---------------------------------------------------------------------------
 // Home
@@ -40,7 +39,8 @@ const SUGGESTED_STARTS = [
 ];
 
 function timeAgo(ts) {
-  const s = Math.floor((Date.now() - ts) / 1000);
+  if (!Number.isFinite(ts)) return '';
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (s < 60) return 'just now';
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
@@ -108,27 +108,34 @@ export async function renderHome(bodyEl) {
     });
   // --- Suggested starts (feature-gated) ---
   // OPT-8: shared getter — one /features request for the whole startup.
-  const features = await getFeatures();
-  const startsEl = bodyEl.querySelector('#homeStarts');
-  const visible = SUGGESTED_STARTS.filter((s) => !s.feature || features[s.feature]);
-  startsEl.innerHTML = visible.map((s) => `
+  // P31-UI24: each Home leg loads on its own (Promise.allSettled at
+  // the end) so one slow or failed leg never blocks or blanks the
+  // sections below it, and a failure never renders as "empty".
+  const loadStarts = async () => {
+    const features = await getFeatures();
+    const startsEl = bodyEl.querySelector('#homeStarts');
+    if (!startsEl?.isConnected) return;
+    const visible = SUGGESTED_STARTS.filter((s) => !s.feature || features[s.feature]);
+    startsEl.innerHTML = visible.map((s) => `
     <button type="button" class="home-card" data-start="${s.id}">
       <i class="fa-solid ${s.icon}" aria-hidden="true"></i>
       <span class="home-card-title">${escapeHtml(s.title)}</span>
       <span class="home-card-desc">${escapeHtml(s.desc)}</span>
     </button>`).join('');
-  startsEl.querySelectorAll('.home-card').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const def = SUGGESTED_STARTS.find((s) => s.id === btn.dataset.start);
-      if (!def) return;
-      if (def.tool) {
-        if (def.section) showToolSection(def.tool, def.section);
-        else if (def.sub) showToolSub(def.tool, def.sub[0], def.sub[1]);
-        else showTool(def.tool);
-      }
-      else import('../chat/chat.js').then((m) => m.startNewChat()).catch(() => {});
+    startsEl.querySelectorAll('.home-card').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const def = SUGGESTED_STARTS.find((s) => s.id === btn.dataset.start);
+        if (!def) return;
+        if (def.tool) {
+          if (def.section) showToolSection(def.tool, def.section);
+          else if (def.sub) showToolSub(def.tool, def.sub[0], def.sub[1]);
+          else showTool(def.tool);
+        }
+        else import('../chat/chat.js').then((m) => m.startNewChat())
+          .catch(() => showToast({ type: 'error', title: 'Could not start a new chat', message: 'Reload Sangam and try again.' }));
+      });
     });
-  });
+  };
 
   // P9-EXIST capability map: every area, plain name, <=1 click from
   // Overview, honest about whether a model is needed.
@@ -171,56 +178,20 @@ export async function renderHome(bodyEl) {
     btn.addEventListener('click', () => showTool(btn.dataset.explore));
   });
 
-  // --- Recent chats + jobs ---
+  // --- Recent chats + jobs / Needs attention / Setup status ---
+  // P31-UI24: three independent legs. A failed load says so with a
+  // retry instead of rendering as empty (recent), hiding quietly
+  // (suggestions), or implying a model is connected (setup).
   const recentEl = bodyEl.querySelector('#homeRecent');
-  let chats = [];
-  try {
-    const data = await (await apiFetch('/chats?limit=3')).json();
-    chats = Array.isArray(data) ? data : (data.chats || data.items || []);
-  } catch { /* offline */ }
-  const jobs = getJobs().slice(0, 3);
-
-  const chatRows = chats.slice(0, 3).map((c) => `
-    <button type="button" class="home-row" data-chat="${escapeHtml(String(c.id))}">
-      <i class="fa-regular fa-message" aria-hidden="true"></i>
-      <span class="home-row-title">${escapeHtml(c.title || 'Untitled chat')}</span>
-      <span class="home-row-meta">${c.updated_at ? timeAgo(new Date(c.updated_at).getTime()) : ''}</span>
-    </button>`).join('');
-  const jobRows = jobs.map((j) => `
-    <button type="button" class="home-row" data-job="runs" aria-label="Open Activity">
-      <i class="fa-solid ${jobStatusIcon(j.status)}" aria-hidden="true"></i>
-      <span class="home-row-title">${escapeHtml(j.title || j.kind || 'Job')}</span>
-      <span class="home-row-meta">${escapeHtml(j.status)} · ${timeAgo(j.startedAt)}</span>
-    </button>`).join('');
-
-  recentEl.innerHTML = (chatRows || jobRows)
-    ? `${chatRows}${jobRows}`
-    : '<p class="home-empty">Nothing yet — start a chat or run an agent above.</p>';
-  recentEl.querySelectorAll('[data-chat]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      import('../sidebar/sidebar.js')
-        .then((m) => m.openChat?.(btn.dataset.chat))
-        .catch(() => showToast({ type: 'warning', message: 'Could not open chat.' }));
-    });
-  });
-  recentEl.querySelectorAll('[data-job]').forEach((btn) => {
-    btn.addEventListener('click', () => showTool('work.activity'));
-  });
-
-  // --- Needs attention (SG-0733): proactive, non-intrusive —
-  // unfinished work across workflows, eval approvals, and tasks.
-  // Dismissal is client-side; a status change re-surfaces the item
-  // because the suggestion id includes its status.
   const suggestionsEl = bodyEl.querySelector('#homeSuggestions');
+  const setupEl = bodyEl.querySelector('#homeSetup');
+  let recentState = 'loading'; // loading | ready | failed
+  let suggState = 'loading';
 
-  // D-POL-14 (R-27b, variant B): the two stacked one-line empty states
-  // collapse to one. When recent work AND attention are both empty,
-  // the Continue section carries the single combined line and the
-  // Needs-attention section hides entirely.
-  // D-P4-A3 (F-P2-08): the section also hides whenever attention is
-  // empty on its own — the one-liner next to real content reads as
-  // filler. It returns the moment a suggestion appears.
+  // D-POL-14 / D-P4-A3: collapse stacked empty states — but only
+  // once both legs have actually loaded empty, never on failure.
   function syncHomeEmpty() {
+    if (recentState !== 'ready' || suggState !== 'ready') return;
     const recentEmpty = !recentEl.querySelector('[data-chat], [data-job]');
     const suggEmpty = !suggestionsEl.querySelector('[data-suggestion]');
     const suggSection = suggestionsEl.closest('.home-section');
@@ -231,59 +202,155 @@ export async function renderHome(bodyEl) {
       recentEl.innerHTML = '<p class="home-empty">Nothing yet — start a chat or run an agent above.</p>';
     }
   }
-  const dismissedKey = 'sangam-dismissed-suggestions';
-  const dismissed = new Set(JSON.parse(localStorage.getItem(dismissedKey) || '[]'));
-  try {
-    const { suggestions } = await (await apiFetch('/suggestions')).json();
-    const visible = (suggestions || []).filter((s) => !dismissed.has(s.id));
-    if (!visible.length) {
-      syncHomeEmpty();
+
+  const loadRecent = async () => {
+    recentState = 'loading';
+    recentEl.innerHTML = '<div class="loading" role="status">Loading…</div>';
+    let chats = null;
+    try {
+      const data = await (await apiFetch('/chats?limit=3')).json();
+      chats = Array.isArray(data) ? data : (data.chats || data.items || []);
+    } catch { chats = null; }
+    if (!recentEl.isConnected) return;
+    const jobs = getJobs().slice(0, 3);
+    const chatRows = (chats || []).slice(0, 3).map((c) => `
+    <button type="button" class="home-row" data-chat="${escapeHtml(String(c.id))}">
+      <i class="fa-regular fa-message" aria-hidden="true"></i>
+      <span class="home-row-title">${escapeHtml(c.title || 'Untitled chat')}</span>
+      <span class="home-row-meta">${c.updated_at ? timeAgo(new Date(c.updated_at).getTime()) : ''}</span>
+    </button>`).join('');
+    const jobRows = jobs.map((j) => `
+    <button type="button" class="home-row" data-job="runs" aria-label="Open Activity">
+      <i class="fa-solid ${jobStatusIcon(j.status)}" aria-hidden="true"></i>
+      <span class="home-row-title">${escapeHtml(j.title || j.kind || 'Job')}</span>
+      <span class="home-row-meta">${escapeHtml(j.status)} · ${timeAgo(j.startedAt)}</span>
+    </button>`).join('');
+    if (chats === null) {
+      recentState = 'failed';
+      recentEl.innerHTML = `${jobRows}<p class="home-empty" role="alert">Could not load your recent chats. `
+        + '<button type="button" class="btn-secondary btn-sm" data-home-recent-retry>Try again</button></p>';
+      recentEl.querySelector('[data-home-recent-retry]')
+        ?.addEventListener('click', () => void loadRecent());
     } else {
-      suggestionsEl.innerHTML = visible.map((s) => `
+      recentState = 'ready';
+      recentEl.innerHTML = (chatRows || jobRows)
+        ? `${chatRows}${jobRows}`
+        : '<p class="home-empty">Nothing yet — start a chat or run an agent above.</p>';
+    }
+    recentEl.querySelectorAll('[data-chat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        import('../sidebar/sidebar.js')
+          .then((m) => m.openChat?.(btn.dataset.chat))
+          .catch(() => showToast({ type: 'warning', message: 'Could not open chat.' }));
+      });
+    });
+    recentEl.querySelectorAll('[data-job]').forEach((btn) => {
+      btn.addEventListener('click', () => showTool('work.activity'));
+    });
+    syncHomeEmpty();
+  };
+
+  // Needs attention (SG-0733): unfinished work across workflows,
+  // eval approvals, and tasks. Dismissal is client-side; a status
+  // change re-surfaces the item because the id includes its status.
+  const loadSuggestions = async () => {
+    suggState = 'loading';
+    suggestionsEl.closest('.home-section').hidden = false;
+    suggestionsEl.innerHTML = '<div class="loading" role="status">Loading…</div>';
+    const dismissedKey = 'sangam-dismissed-suggestions';
+    let dismissed = new Set();
+    try { dismissed = new Set(JSON.parse(localStorage.getItem(dismissedKey) || '[]')); } catch { /* corrupt value: show all */ }
+    let visible = null;
+    try {
+      const { suggestions } = await (await apiFetch('/suggestions')).json();
+      visible = (Array.isArray(suggestions) ? suggestions : []).filter((x) => !dismissed.has(x.id));
+    } catch { visible = null; }
+    if (!suggestionsEl.isConnected) return;
+    if (visible === null) {
+      suggState = 'failed';
+      suggestionsEl.innerHTML = '<p class="home-empty" role="alert">Could not check what needs your attention. '
+        + '<button type="button" class="btn-secondary btn-sm" data-home-suggestions-retry>Try again</button></p>';
+      suggestionsEl.querySelector('[data-home-suggestions-retry]')
+        ?.addEventListener('click', () => void loadSuggestions());
+      return;
+    }
+    suggState = 'ready';
+    if (!visible.length) {
+      suggestionsEl.innerHTML = '';
+      syncHomeEmpty();
+      return;
+    }
+    const shown = visible.slice(0, 10);
+    suggestionsEl.innerHTML = shown.map((s) => `
         <div class="home-row" data-suggestion="${escapeHtml(s.id)}">
           <i class="fa-solid ${s.kind === 'workflow_attention' ? 'fa-diagram-project' : s.kind === 'eval_awaiting_approval' ? 'fa-clipboard-check' : 'fa-list-check'}" aria-hidden="true"></i>
           <span class="home-row-title">${escapeHtml(s.title)}</span>
           <span class="home-row-meta">${escapeHtml(s.detail || '')}</span>
           <button type="button" class="btn-secondary btn-sm" data-suggestion-open aria-label="Open ${escapeHtml(s.title)}">Open</button>
           <button type="button" class="btn-secondary btn-sm" data-suggestion-dismiss aria-label="Dismiss suggestion ${escapeHtml(s.title)}">Dismiss</button>
-        </div>`).join('');
-      suggestionsEl.querySelectorAll('[data-suggestion]').forEach((row) => {
-        const suggestion = visible.find((s) => s.id === row.dataset.suggestion);
-        row.querySelector('[data-suggestion-open]')?.addEventListener('click', async () => {
-          try {
-            if (suggestion?.action?.type === 'open_workflow_run') {
-              showTool('work.workflows');
-            } else if (suggestion?.action?.type === 'open_eval_task') {
-              // REF-5 (D-REF-5-A4): eval approvals live in Settings →
-              // Providers & routing → Evaluation tasks, not in Agents.
-              showToolSection('settings', 'eval-tasks');
-            } else {
-              const chat = await import('../chat/chat.js');
-              await chat.startNewChatWithText(`Continue this task: ${suggestion?.title || ''}`);
-            }
-          } catch {
-            showToast({ type: 'error', title: 'Could not open the suggestion' });
+        </div>`).join('')
+      + (visible.length > shown.length
+        ? `<p class="settings-hint">Showing the first ${shown.length} of ${visible.length} things needing attention.</p>` : '');
+    suggestionsEl.querySelectorAll('[data-suggestion]').forEach((row) => {
+      const suggestion = shown.find((x) => x.id === row.dataset.suggestion);
+      row.querySelector('[data-suggestion-open]')?.addEventListener('click', async () => {
+        try {
+          if (suggestion?.action?.type === 'open_workflow_run') {
+            showTool('work.workflows');
+          } else if (suggestion?.action?.type === 'open_eval_task') {
+            showToolSection('settings', 'eval-tasks');
+          } else {
+            const chat = await import('../chat/chat.js');
+            await chat.startNewChatWithText(`Continue this task: ${suggestion?.title || ''}`);
           }
-        });
-        row.querySelector('[data-suggestion-dismiss]')?.addEventListener('click', () => {
-          dismissed.add(row.dataset.suggestion);
-          try {
-            localStorage.setItem(dismissedKey, JSON.stringify([...dismissed]));
-          } catch { /* private mode — dismissal lasts for this view only */ }
-          row.remove();
-          if (!suggestionsEl.querySelector('[data-suggestion]')) syncHomeEmpty();
-        });
+        } catch {
+          showToast({ type: 'error', title: 'Could not open the suggestion' });
+        }
       });
-    }
-  } catch { /* offline — hide the section quietly */ suggestionsEl.innerHTML = ''; syncHomeEmpty(); }
+      row.querySelector('[data-suggestion-dismiss]')?.addEventListener('click', () => {
+        dismissed.add(row.dataset.suggestion);
+        try {
+          localStorage.setItem(dismissedKey, JSON.stringify([...dismissed]));
+        } catch { /* private mode — dismissal lasts for this view only */ }
+        const rows = [...suggestionsEl.querySelectorAll('[data-suggestion]')];
+        const nextRow = rows[rows.indexOf(row) + 1] || rows[rows.indexOf(row) - 1];
+        const hadFocus = suggestionsEl.contains(document.activeElement);
+        row.remove();
+        if (!suggestionsEl.querySelector('[data-suggestion]')) syncHomeEmpty();
+        else if (hadFocus && document.activeElement === document.body) {
+          const nextDismiss = nextRow?.querySelector('[data-suggestion-dismiss]');
+          nextDismiss?.focus();
+        }
+      });
+    });
+    syncHomeEmpty();
+  };
 
-  // --- Setup status: provider check ---
-  const setupEl = bodyEl.querySelector('#homeSetup');
-  try {
-    const providers = await (await apiFetch('/providers')).json();
-    const linked = Array.isArray(providers)
-      ? providers.filter((p) => p.state === 'online' || p.state === 'local')
-      : [];
+  const loadSetup = async () => {
+    let linked = null;
+    try {
+      const providers = await (await apiFetch('/providers')).json();
+      linked = Array.isArray(providers)
+        ? providers.filter((x) => x.state === 'online' || x.state === 'local')
+        : null;
+    } catch { linked = null; }
+    if (!setupEl.isConnected) return;
+    if (linked === null) {
+      setupEl.innerHTML = `
+        <div class="home-setup-banner">
+          <i class="fa-solid fa-plug-circle-exclamation" aria-hidden="true"></i>
+          <div>
+            <strong>Could not check whether a model is connected.</strong>
+            <span>Sangam could not be reached just now. Documents, notes, calendar and automations still work without a model.</span>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" data-home-setup-retry>Try again</button>
+          <button type="button" class="btn-secondary btn-sm" id="homeWriteBtn">Start writing — no AI needed</button>
+        </div>`;
+      setupEl.querySelector('[data-home-setup-retry]')
+        ?.addEventListener('click', () => void loadSetup());
+      setupEl.querySelector('#homeWriteBtn')?.addEventListener('click', () => showTool('create.documents'));
+      return;
+    }
     if (!linked.length) {
       setupEl.innerHTML = `
         <div class="home-setup-banner">
@@ -297,11 +364,15 @@ export async function renderHome(bodyEl) {
         </div>`;
       setupEl.querySelector('#homeWriteBtn')?.addEventListener('click', () => showTool('create.documents'));
       setupEl.querySelector('#homeConnectBtn')?.addEventListener('click', () => {
-        // Batch 1: #settingsBtn does not exist; open Settings directly.
-        import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'models'));
+        import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'models'))
+          .catch(() => showToast({ type: 'error', title: 'Could not open model settings', message: 'Reload Sangam and try again.' }));
       });
+    } else {
+      setupEl.innerHTML = '';
     }
-  } catch { /* offline — skip setup banner */ }
+  };
+
+  await Promise.allSettled([loadStarts(), loadRecent(), loadSuggestions(), loadSetup()]);
 }
 
 // ---------------------------------------------------------------------------
@@ -309,8 +380,8 @@ export async function renderHome(bodyEl) {
 // ---------------------------------------------------------------------------
 
 function pill(status) {
-  const cls = status === 'ok' ? 'ok' : status === 'warn' ? 'warn' : 'fail';
-  const label = status === 'ok' ? 'OK' : status === 'warn' ? 'Warning' : 'Failed';
+  const cls = status === 'ok' ? 'ok' : status === 'warn' || status === 'info' ? 'warn' : 'fail';
+  const label = status === 'ok' ? 'OK' : status === 'info' ? 'Not checked' : status === 'warn' ? 'Warning' : 'Failed';
   return `<span class="doc-pill doc-${cls}">${label}</span>`;
 }
 
@@ -324,23 +395,31 @@ function copyText(text, label) {
     .catch(() => showToast({ type: 'warning', message: 'Copy failed — select the text manually.' }));
 }
 
-export async function renderDoctor(bodyEl) {
+export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
   bodyEl.innerHTML = `
     <div class="doctor-view">
-      <div class="doctor-head">
+      <div class="doctor-head" style="flex-wrap:wrap">
         <div>
           <h2>Doctor</h2>
           <p class="home-sub">Health checks for your Sangam setup. Each failure has a fix.</p>
         </div>
-        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" disabled>
+        <div style="display:flex;gap:var(--space-4);flex-wrap:wrap">
+        <button type="button" class="btn-secondary" data-doctor-recheck>
+          <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Check again
+        </button>
+        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" disabled title="Available once the checks finish">
           <i class="fa-solid fa-clipboard" aria-hidden="true"></i> Review diagnostics
         </button>
+        </div>
       </div>
       <div id="docChecks" class="doc-checks" aria-busy="true"><div class="loading" role="status">Running checks…</div></div>
     </div>`;
 
   const checksEl = bodyEl.querySelector('#docChecks');
   const review = bodyEl.querySelector('#docReviewDiag');
+  const recheck = bodyEl.querySelector('[data-doctor-recheck]');
+  recheck.addEventListener('click', () => void renderDoctor(bodyEl, { focusRecheck: true }));
+  if (focusRecheck) recheck.focus();
   const checks = [];
   let providerCounts = null;
 
@@ -352,16 +431,16 @@ export async function renderDoctor(bodyEl) {
       detail: `${health.app || 'Sangam'} v${health.version || '?'} · API ${health.api_version || 'v1'}` });
   } catch {
     checks.push({ name: 'Backend reachable', status: 'fail',
-      detail: 'Could not reach the API. Is the backend running?',
-      fix: { label: 'Copy start command', cmd: 'cd ~/workspace/projects/sangam && ./start.sh' } });
+      detail: 'Sangam itself could not be reached. Start Sangam the way you usually do, then check again.',
+      fix: { label: 'Copy start command', cmd: './start.sh' } });
   }
 
   // 2. Database (from /health)
   if (health?.database) {
     const ok = health.database === 'connected';
     checks.push({ name: 'Database', status: ok ? 'ok' : 'fail',
-      detail: String(health.database),
-      fix: ok ? null : { label: 'Copy repair command', cmd: 'cd ~/workspace/projects/sangam && ls mainfiles/history/' } });
+      detail: ok ? 'Connected — your chats and files are stored safely.' : `Database reported: ${String(health.database)}`,
+      fix: null });
   }
 
   // 3. Providers + keys
@@ -373,14 +452,14 @@ export async function renderDoctor(bodyEl) {
     providerCounts = { online: online.length, local: local.length };
     if (online.length || local.length) {
       checks.push({ name: 'Providers', status: 'ok',
-        detail: `${online.length} online${local.length ? `, ${local.length} local` : ''}: ${[...online, ...local].map((p) => p.label || p.id).join(', ')}` });
+        detail: `${online.length} online${local.length ? `, ${local.length} local` : ''}: ${[...online, ...local].slice(0, 8).map((p) => p.label || p.id).join(', ')}${online.length + local.length > 8 ? `, and ${online.length + local.length - 8} more` : ''}` });
     } else {
       checks.push({ name: 'Providers', status: 'warn',
-        detail: 'No providers linked. Chat will not work until you add one.',
+        detail: 'No model connected yet. Chat needs a key or a local model; everything else still works.',
         fix: { label: 'Open Settings', settings: true } });
     }
   } catch {
-    checks.push({ name: 'Providers', status: 'fail', detail: 'Could not list providers.' });
+    checks.push({ name: 'Providers', status: 'fail', detail: 'Could not check which models are connected. Check again in a moment.' });
   }
 
   // 4. Ollama (from /health)
@@ -390,23 +469,22 @@ export async function renderDoctor(bodyEl) {
       detail: v === 'connected' ? 'Connected' : v === 'unreachable' ? 'Not running — local models unavailable.' : v,
       fix: v === 'connected' ? null : { label: 'Copy start command', cmd: 'ollama serve' } });
   } else {
-    checks.push({ name: 'Ollama (local models)', status: 'warn',
-      detail: 'Not checked — /health did not report Ollama status.',
-      fix: { label: 'Copy check command', cmd: 'curl -s http://localhost:11434/api/tags | head -c 200' } });
+    checks.push({ name: 'Ollama (local models)', status: 'info',
+      detail: 'Not checked from the browser. If you use local models, make sure Ollama is running.',
+      fix: { label: 'Copy start command', cmd: 'ollama serve' } });
   }
 
   // 5. Disk space — cannot check from the browser
-  checks.push({ name: 'Disk space', status: 'warn',
-    detail: 'Cannot check from the browser. Run the command and confirm /tmp and the project dir have free space.',
-    fix: { label: 'Copy check command', cmd: 'df -h /tmp ~/workspace | tail -3' } });
+  checks.push({ name: 'Disk space', status: 'info',
+    detail: 'Not checked from the browser. Sangam needs some free space where it is installed for chats, files and downloads.',
+    fix: null });
 
   // 6. Migrations — via /health database check + alembic stamp hint
-  checks.push({ name: 'Migrations', status: health?.database === 'connected' ? 'ok' : 'fail',
+  checks.push({ name: 'Saved-data format', status: health?.database === 'connected' ? 'ok' : 'info',
     detail: health?.database === 'connected'
-      ? 'Database connected — schema managed by Alembic.'
-      : 'Database unreachable — migrations cannot be verified.',
-    fix: health?.database === 'connected' ? null
-      : { label: 'Copy check command', cmd: 'cd ~/workspace/projects/sangam/mainfiles && alembic current 2>&1 | tail -2' } });
+      ? 'Your saved data is in the format this version of Sangam expects.'
+      : 'Not checked from the browser while the database cannot be reached.',
+    fix: null });
 
   // 7. Server readiness (P3-73): providers, engines, tools with
   // exact remediation from GET /system/doctor.
@@ -415,18 +493,18 @@ export async function renderDoctor(bodyEl) {
     for (const c of doc.checks || []) {
       checks.push({ name: `Server: ${c.name}`,
         status: c.status === 'ok' ? 'ok' : c.status === 'error' ? 'fail' : 'warn',
-        detail: c.detail + (c.fix_hint ? ` Fix: ${c.fix_hint}` : '') });
+        detail: (c.detail || 'No detail reported.') + (c.fix_hint ? ` Fix: ${c.fix_hint}` : '') });
     }
   } catch {
     checks.push({ name: 'Server readiness', status: 'warn',
-      detail: 'Could not load server readiness checks.' });
+      detail: 'Could not load the extra server checks. The checks above still stand; check again in a moment.' });
   }
 
   if (!review.isConnected) return;
-  checksEl.setAttribute('aria-busy', 'false');
-  checksEl.innerHTML = checks.map((c) => `
+  checksEl.removeAttribute('aria-busy');
+  checksEl.innerHTML = checks.slice(0, 40).map((c) => `
     <div class="doc-check">
-      <i class="fa-solid ${c.status === 'ok' ? 'fa-circle-check doc-ic-ok' : c.status === 'warn' ? 'fa-triangle-exclamation doc-ic-warn' : 'fa-circle-xmark doc-ic-fail'}" aria-hidden="true"></i>
+      <i class="fa-solid ${c.status === 'ok' ? 'fa-circle-check doc-ic-ok' : c.status === 'warn' || c.status === 'info' ? 'fa-triangle-exclamation doc-ic-warn' : 'fa-circle-xmark doc-ic-fail'}" aria-hidden="true"></i>
       <div class="doc-check-body">
         <div class="doc-check-head"><strong>${escapeHtml(c.name)}</strong>${pill(c.status)}</div>
         <p class="doc-check-detail">${escapeHtml(c.detail)}</p>
@@ -434,7 +512,7 @@ export async function renderDoctor(bodyEl) {
       ${c.fix ? `<button type="button" class="btn-secondary btn-sm doc-fix"
           data-fix-cmd="${escapeHtml(c.fix.cmd || '')}"
           data-fix-settings="${c.fix.settings ? '1' : ''}">${escapeHtml(c.fix.label)}</button>` : ''}
-    </div>`).join('');
+    </div>`).join('') + (checks.length > 40 ? `<p class="settings-hint">Showing the first 40 of ${checks.length} checks.</p>` : '');
 
   checksEl.querySelectorAll('.doc-fix').forEach((btn) => {
     btn.addEventListener('click', () => {

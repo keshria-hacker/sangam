@@ -21,6 +21,7 @@ paths escaping the workspace root are rejected.
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 
 from backend.architecture_diagnosis import diagnose_architecture
@@ -38,7 +39,7 @@ from backend.models import UploadedFile as UserFile
 from fastapi import Depends, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -370,15 +371,28 @@ async def graph_diagram(root: str | None = Query(default=None),
 # (D-P62-3).
 
 class TourIn(BaseModel):
-    root: str | None = None
+    # Q3: strict + extra=forbid — a wrong-typed or unknown field used
+    # to be silently coerced/ignored ("yes" -> with_notes=True,
+    # max_stops="200", bogus keys dropped) and the full tour ran
+    # anyway (>15 s cold). Validation now fails fast with a plain
+    # 422 before any graph work; bounds are declared, not clamped
+    # after the fact.
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    root: str | None = Field(default=None, max_length=500)
     save: bool = True
     with_notes: bool = False
-    model_id: str | None = None
-    max_stops: int = 200
+    model_id: str | None = Field(default=None, max_length=300)
+    max_stops: int = Field(default=200, ge=1, le=500)
 
 
 TOUR_NOTES_BATCH = 12
 TOUR_NOTES_MAX_STOPS = 120
+# Q3: notes are up to 10 sequential model calls; without a deadline a
+# slow local model held the request open unbounded (>15 s observed,
+# minutes possible). The whole notes pass is budgeted; partial notes
+# are kept and the shortfall is stated, never hidden.
+TOUR_NOTES_DEADLINE_S = 45.0
 
 
 async def _complete_text(model_id: str, prompt: str, db, user_id) -> str | None:
@@ -398,12 +412,17 @@ async def _complete_text(model_id: str, prompt: str, db, user_id) -> str | None:
 
 
 async def _tour_notes(stops: list[dict], model_id: str, db: AsyncSession,
-                      user_id: str | None) -> dict[str, str] | None:
+                      user_id: str | None,
+                      deadline_s: float = TOUR_NOTES_DEADLINE_S,
+                      ) -> tuple[dict[str, str] | None, bool]:
     """Plain-English notes in batches of 12 beyond the old 12-stop cap
     (P3-76, D-P3-76-5c; bounded at 120 stops for cost). Notes are the
     only LLM part (D-P62-2). Any failure returns what was gathered, or
     None when nothing was produced — never invented notes. The
-    owner's teaching profile shapes the prompt."""
+    owner's teaching profile shapes the prompt. Q3: the pass is
+    deadline-budgeted; returns ``(notes, timed_out)`` so the caller
+    can state a partial result plainly instead of holding the
+    request open for every batch."""
     from backend.learn.teaching_profile import (  # noqa: PLC0415
         load_teaching_profile,
         profile_prompt_line,
@@ -413,10 +432,12 @@ async def _tour_notes(stops: list[dict], model_id: str, db: AsyncSession,
     if not model_id:
         model_id = await default_model_id(db, user_id=user_id)
     if not model_id:
-        return None
+        return None, False
     profile = await load_teaching_profile(db, user_id) if user_id else {}
     covered = stops[:TOUR_NOTES_MAX_STOPS]
     notes: dict[str, str] = {}
+    deadline = time.monotonic() + deadline_s
+    timed_out = False
     for start in range(0, len(covered), TOUR_NOTES_BATCH):
         batch = covered[start:start + TOUR_NOTES_BATCH]
         listed = "\n".join(f"{i + 1}. {s['node']}" for i, s in enumerate(batch))
@@ -427,7 +448,17 @@ async def _tour_notes(stops: list[dict], model_id: str, db: AsyncSession,
             "Reply with exactly one line per item, in order, numbered the same way. "
             "Do not invent behaviour you cannot see from the name and location.\n\n"
             f"{listed}")
-        text = await _complete_text(model_id, prompt, db, user_id)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            timed_out = True
+            break
+        try:
+            text = await asyncio.wait_for(
+                _complete_text(model_id, prompt, db, user_id),
+                timeout=remaining)
+        except TimeoutError:
+            timed_out = True
+            break
         if not text:
             break
         for raw_line in text.splitlines():
@@ -441,7 +472,7 @@ async def _tour_notes(stops: list[dict], model_id: str, db: AsyncSession,
                 continue
             if 0 <= idx < len(batch) and rest.strip():
                 notes[batch[idx]["node"]] = rest.strip()[:300]
-    return notes or None
+    return notes or None, timed_out
 
 
 @router.post("/code-graph/tour")
@@ -456,14 +487,26 @@ async def graph_tour(payload: TourIn,
     graph, warning = await _graph_or_error(payload.root)
     base = _resolve_root(payload.root)
     project = base.name or "workspace"
-    tour = build_tour(graph, project=project,
-                      max_stops=max(1, min(payload.max_stops, 500)))
+    # Q3: build_tour is CPU work over the whole graph — off the
+    # event loop, like the graph build itself (OPT-1).
+    tour = await run_in_threadpool(
+        build_tour, graph, project=project, max_stops=payload.max_stops)
     notes_reason = None
     if payload.with_notes:
-        notes = await _tour_notes(tour["stops"], payload.model_id or "", db, user.id)
+        notes, notes_timed_out = await _tour_notes(
+            tour["stops"], payload.model_id or "", db, user.id)
         if notes:
-            tour = build_tour(graph, project=project, notes=notes,
-                              max_stops=max(1, min(payload.max_stops, 500)))
+            tour = await run_in_threadpool(
+                build_tour, graph, project=project, notes=notes,
+                max_stops=payload.max_stops)
+            if notes_timed_out:
+                notes_reason = (
+                    "Notes stopped at the time limit — only some stops "
+                    "have notes; the rest of the tour is structure-only.")
+        elif notes_timed_out:
+            notes_reason = (
+                "Notes requested but the model did not answer in time — "
+                "tour is structure-only.")
         else:
             notes_reason = ("Notes requested but no model produced them — "
                             "tour is structure-only.")

@@ -13,7 +13,6 @@ import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
-console.log('[Module] routes.js loaded');
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
 function markInvalid(field) {

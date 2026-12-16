@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Text
+from sqlalchemy import Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -293,6 +293,321 @@ class RunBudget(Base):
         onupdate=lambda: datetime.now(UTC))
 
 
+# P30-AUTO-AGENT: a reservation holds a run's worst-case estimate
+# against its budget from before the model call until the run
+# settles it with actual usage. Without it the gate was
+# estimate-then-record: two concurrent runs could both pass the
+# check before either recorded spend and together overshoot a
+# hard-stop cap (the P29 leftover). A crashed run never settles,
+# so reservations stop counting after this TTL instead of blocking
+# the budget forever; settling after expiry still records the
+# actual spend exactly once (status transition decides).
+BUDGET_RESERVATION_TTL = timedelta(hours=24)
+
+
+class BudgetReservation(Base):
+    """One in-flight run's worst-case hold against a RunBudget."""
+
+    __tablename__ = "budget_reservations"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    budget_id: Mapped[str] = mapped_column(Text, index=True)
+    user_id: Mapped[str] = mapped_column(Text, index=True)
+    reserved_tokens: Mapped[int] = mapped_column(default=0)
+    reserved_cost_usd: Mapped[float] = mapped_column(default=0.0)
+    # active -> settled (exactly once); expiry is by created_at,
+    # never a status the settler must race.
+    status: Mapped[str] = mapped_column(Text, default="active")
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC))
+    settled_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+
+# P32-AUTO-AGENT: one durable claim per client intent on the run
+# paths whose run row is not created up-front (automation run-now,
+# agent delegate, crew start — the P31 leftover). The claim is
+# inserted BEFORE any spend or side effect, under a unique
+# (user, scope, key-hash) constraint, so exactly one execution
+# wins a double-click / lost-response retry / concurrent replay;
+# every other attempt reads the claim back and returns the
+# original run instead of starting a second one. Only the hash
+# of the client key is stored (the key itself is a bearer-ish
+# intent token and never belongs in a table or a log), scoped
+# with the operation and target so one key reused across
+# operations can never return the wrong operation's run.
+# A claim whose holder died before recording its run (status
+# still running, no resource, older than the stale window) is
+# taken over rather than stuck forever; a claim WITH a resource
+# is never taken over — the run it names is the truth, however
+# long it takes. Completed claims prune after the retention
+# window so the table cannot grow without bound.
+IDEMPOTENCY_STALE_AFTER = timedelta(minutes=30)
+IDEMPOTENCY_RETENTION = timedelta(days=7)
+_RESERVED_IDEMPOTENCY_PREFIXES = ("sangam-resume-scope:", "sched:",
+                                  "sangam-idem:")
+
+
+class RunIdempotencyClaim(Base):
+    """One client intent's claim on a new-run entry path (P32)."""
+
+    __tablename__ = "run_idempotency_claims"
+    __table_args__ = (
+        UniqueConstraint("user_id", "scope", "key_hash",
+                         name="uq_run_idempotency_claim"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, index=True)
+    scope: Mapped[str] = mapped_column(Text)
+    key_hash: Mapped[str] = mapped_column(Text)
+    # The run this intent started (automation run / agent run /
+    # crew id), once known. Crew claims carry it from the start
+    # (the route mints the crew id), so a replay during
+    # decomposition already names the crew.
+    resource_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # running -> done | failed (exactly once, conditional update).
+    status: Mapped[str] = mapped_column(Text, default="running")
+    # The operation's own outcome word (automation status, crew
+    # status, delegated status) + a scrubbed plain detail, so a
+    # replay can answer truthfully even if the run row itself was
+    # later deleted with its parent.
+    outcome: Mapped[str] = mapped_column(Text, default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC))
+
+
+def clean_client_idempotency_key(value: Any) -> str | None:
+    """Shared client-key rule for the claim paths (P19/P31/P32).
+
+    Blank means no key; internal namespaces are not user keys.
+    """
+    if value is not None and not str(value).strip():
+        return None
+    if value and str(value).startswith(
+            _RESERVED_IDEMPOTENCY_PREFIXES):
+        raise ValueError(
+            "idempotency_key uses a reserved prefix; "
+            "choose a different key")
+    return value
+
+
+def _idempotency_key_hash(user_id: str, scope: str, key: str) -> str:
+    return hashlib.sha256(
+        f"{scope}\0{user_id}\0{key}".encode()).hexdigest()
+
+
+def _claim_dict(row: RunIdempotencyClaim) -> dict:
+    return {"id": row.id, "scope": row.scope,
+            "resource_id": row.resource_id, "status": row.status,
+            "outcome": row.outcome or "", "detail": row.detail or "",
+            "created_at": row.created_at}
+
+
+async def claim_run_idempotency(
+        user_id: str, scope: str, key: str | None,
+        *, resource_id: str | None = None) -> tuple[dict | None, bool]:
+    """Claim one client intent, or read back the existing claim.
+
+    Returns ``(claim, is_new)``; ``(None, True)`` when no key was
+    supplied (the caller runs unclaimed, exactly as before).
+    Fails closed with ``RuntimeError`` when the claim cannot be
+    decided — starting an unclaimed duplicate is the bug this
+    closes, so the caller refuses plainly instead. Own session:
+    the caller's transaction is never committed underneath it.
+    """
+    key = clean_client_idempotency_key(key)
+    if not key:
+        return None, True
+    import asyncio as _asyncio  # noqa: PLC0415
+    import uuid as _uuid  # noqa: PLC0415
+
+    from sqlalchemy import delete, select  # noqa: PLC0415
+    from sqlalchemy.exc import IntegrityError  # noqa: PLC0415
+
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+
+    key_hash = _idempotency_key_hash(user_id, scope, key)
+    for attempt in range(6):
+        try:
+            async with AsyncSessionLocal() as db:
+                now = datetime.now(UTC)
+                # Bounded growth: completed claims past retention
+                # go; running claims never prune here (stale
+                # takeover below is their only exit).
+                await db.execute(
+                    delete(RunIdempotencyClaim).where(
+                        RunIdempotencyClaim.user_id == user_id,
+                        RunIdempotencyClaim.status.in_(
+                            ("done", "failed")),
+                        RunIdempotencyClaim.created_at
+                        < (now - IDEMPOTENCY_RETENTION).replace(
+                            tzinfo=None)))
+                claim = RunIdempotencyClaim(
+                    id=f"idem-{_uuid.uuid4().hex[:16]}",
+                    user_id=user_id, scope=scope, key_hash=key_hash,
+                    resource_id=resource_id, status="running",
+                    created_at=now)
+                db.add(claim)
+                await db.commit()
+                return _claim_dict(claim), True
+        except IntegrityError:
+            # A concurrent attempt with the same intent won the
+            # insert; read its claim back (or take it over when
+            # its holder died before recording any run).
+            try:
+                async with AsyncSessionLocal() as db:
+                    row = (await db.execute(
+                        select(RunIdempotencyClaim).where(
+                            RunIdempotencyClaim.user_id == user_id,
+                            RunIdempotencyClaim.scope == scope,
+                            RunIdempotencyClaim.key_hash == key_hash)
+                    )).scalar_one_or_none()
+                    if row is None:
+                        continue  # pruned/taken over; retry insert
+                    created = row.created_at
+                    if created is not None and created.tzinfo is None:
+                        created = created.replace(tzinfo=UTC)
+                    stale = (
+                        row.status == "running"
+                        and not row.resource_id
+                        and created is not None
+                        and created < datetime.now(UTC)
+                        - IDEMPOTENCY_STALE_AFTER)
+                    if not stale:
+                        return _claim_dict(row), False
+                    removed = await db.execute(
+                        delete(RunIdempotencyClaim).where(
+                            RunIdempotencyClaim.id == row.id,
+                            RunIdempotencyClaim.status == "running",
+                            RunIdempotencyClaim.resource_id.is_(None)))
+                    await db.commit()
+                    if removed.rowcount:
+                        continue  # claim it fresh above
+                    return _claim_dict(row), False
+            except Exception as exc:  # noqa: BLE001 — decided below
+                text = str(exc).lower()
+                if ("lock" in text or "busy" in text) and attempt < 5:
+                    await _asyncio.sleep(0.05 * (attempt + 1))
+                    continue
+                logger.warning("idempotency claim read-back failed",
+                               exc_info=True)
+                raise RuntimeError(
+                    "Sangam could not check whether this run "
+                    "already started, so it did not start it "
+                    "again. Try again in a moment.") from exc
+        except Exception as exc:  # noqa: BLE001 — decided below
+            text = str(exc).lower()
+            if ("lock" in text or "busy" in text) and attempt < 5:
+                await _asyncio.sleep(0.05 * (attempt + 1))
+                continue
+            logger.warning("idempotency claim failed", exc_info=True)
+            raise RuntimeError(
+                "Sangam could not record this run's start, so it "
+                "did not start it. Try again in a moment.") from exc
+    raise RuntimeError(  # pragma: no cover — loop returns/raises
+        "Sangam could not record this run's start, so it did not "
+        "start it. Try again in a moment.")
+
+
+async def complete_run_idempotency(
+        claim_id: str | None, status: str, *,
+        resource_id: str | None = None, outcome: str = "",
+        detail: str = "") -> None:
+    """Close a claim exactly once with its run's outcome.
+
+    Best-effort with busy retries: the run already happened, so a
+    bookkeeping failure is logged, never raised over it. The
+    detail is secret-scrubbed before storage — an exception
+    message can carry a labelled credential.
+    """
+    if not claim_id:
+        return
+    import asyncio as _asyncio  # noqa: PLC0415
+
+    from sqlalchemy import update  # noqa: PLC0415
+
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+    from .response_events import redact_secrets  # noqa: PLC0415
+
+    values: dict[str, Any] = {
+        "status": status, "outcome": outcome or "",
+        "detail": redact_secrets(str(detail or ""))[:500],
+        "updated_at": datetime.now(UTC)}
+    if resource_id:
+        values["resource_id"] = resource_id
+    for attempt in range(5):
+        try:
+            async with AsyncSessionLocal() as db:
+                await db.execute(
+                    update(RunIdempotencyClaim)
+                    .where(RunIdempotencyClaim.id == claim_id,
+                           RunIdempotencyClaim.status == "running")
+                    .values(**values))
+                await db.commit()
+            return  # noqa: TRY300 — retry loop, not else
+        except Exception as exc:  # noqa: BLE001 — logged, not raised
+            text = str(exc).lower()
+            if ("lock" in text or "busy" in text) and attempt < 4:
+                await _asyncio.sleep(0.05 * (attempt + 1))
+                continue
+            logger.warning("idempotency claim completion failed",
+                           exc_info=True)
+            return
+
+
+async def set_run_idempotency_resource(
+        claim_id: str | None, resource_id: str) -> None:
+    """Name the run a running claim started (delegate path)."""
+    if not claim_id or not resource_id:
+        return
+    from sqlalchemy import update  # noqa: PLC0415
+
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                update(RunIdempotencyClaim)
+                .where(RunIdempotencyClaim.id == claim_id,
+                       RunIdempotencyClaim.status == "running")
+                .values(resource_id=resource_id,
+                        updated_at=datetime.now(UTC)))
+            await db.commit()
+    except Exception:  # noqa: BLE001 — replay falls back to detail
+        logger.warning("idempotency claim resource update failed",
+                       exc_info=True)
+
+
+async def release_run_idempotency(claim_id: str | None) -> None:
+    """Release a claim whose run never started.
+
+    Pre-effect refusals (validation, budget hard-stop, an
+    unrecordable run) must not burn the intent: fixing the cause
+    and retrying with the same key runs for real. Only a still-
+    running claim releases; a completed one is history.
+    """
+    if not claim_id:
+        return
+    from sqlalchemy import delete  # noqa: PLC0415
+
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                delete(RunIdempotencyClaim).where(
+                    RunIdempotencyClaim.id == claim_id,
+                    RunIdempotencyClaim.status == "running"))
+            await db.commit()
+    except Exception:  # noqa: BLE001 — stale takeover is the exit
+        logger.warning("idempotency claim release failed",
+                       exc_info=True)
+
+
 def _budget_key(scope: str, scope_id: str | None) -> tuple[str, str]:
     if scope not in BUDGET_SCOPES:
         raise ValueError(f"unknown budget scope: {scope!r}")
@@ -311,6 +626,10 @@ class BudgetVerdict:
     # (None when the caller supplied no estimate / price unknown).
     estimated_tokens: int | None = None
     estimated_cost_usd: float | None = None
+    # P30-AUTO-AGENT: reservation rows taken by ``reserve_budget``
+    # (empty for a plain check / no budget). The caller settles
+    # these with actual usage at run close, exactly once.
+    reservation_ids: tuple = ()
 
 
 # P3-71 worst-case planning ceiling for one model call's output. The
@@ -351,6 +670,12 @@ def worst_case_estimate(prompt_text: str, *, steps: int = 1,
         if prices is not None:
             cost = round(prices[0] * input_tokens
                          + prices[1] * output_tokens, 10)
+            # P32-AUTO-AGENT: a non-finite estimate is unknown,
+            # never NaN — NaN compared false against every cap.
+            import math as _math  # noqa: PLC0415
+
+            if not _math.isfinite(cost) or cost < 0:
+                cost = None
     return {"estimated_tokens": input_tokens + output_tokens,
             "estimated_input_tokens": input_tokens,
             "estimated_output_tokens": output_tokens,
@@ -383,6 +708,165 @@ async def _guardrail_rows(db: Any, stmt: Any) -> list:
         return []
 
 
+def _bad_budget_amount(value: Any) -> bool:
+    import math as _math  # noqa: PLC0415
+
+    return not isinstance(value, (int, float)) \
+        or isinstance(value, bool) \
+        or not _math.isfinite(float(value)) or float(value) < 0
+
+
+async def _reserved_sums(db: Any, budget_ids: list) -> dict:
+    """Active, unexpired reservation totals per budget id.
+
+    Tolerant like ``_guardrail_rows``: a lookup that cannot run
+    (mock session, table not yet created on an old database)
+    returns {} — the plain check keeps its fail-open shape, while
+    ``reserve_budget`` does its own strict read under the lock.
+    """
+    if not budget_ids:
+        return {}
+    from sqlalchemy import func, select  # noqa: PLC0415
+
+    cutoff = (datetime.now(UTC) - BUDGET_RESERVATION_TTL).replace(
+        tzinfo=None)
+    try:
+        result = await db.execute(
+            select(BudgetReservation.budget_id,
+                   func.coalesce(
+                       func.sum(BudgetReservation.reserved_tokens), 0),
+                   func.coalesce(
+                       func.sum(BudgetReservation.reserved_cost_usd), 0.0))
+            .where(BudgetReservation.budget_id.in_(budget_ids),
+                   BudgetReservation.status == "active",
+                   BudgetReservation.created_at >= cutoff)
+            .group_by(BudgetReservation.budget_id))
+        rows = result.all()
+        if inspect.isawaitable(rows):
+            rows = await rows
+        return {str(r[0]): (int(r[1] or 0), float(r[2] or 0.0))
+                for r in rows}
+    except Exception:  # noqa: BLE001 — see docstring
+        logger.warning("budget reservation lookup failed", exc_info=True)
+        return {}
+
+
+def _verdict_for_row(row: Any, scope: str, key: str,  # noqa: PLR0911
+                     estimated_tokens: int | None,
+                     estimated_cost_usd: float | None,
+                     reserved_tokens: int = 0,
+                     reserved_cost_usd: float = 0.0) -> BudgetVerdict:
+    """One budget row's verdict; in-flight reservations count as
+    already spent (P30), so a concurrent run's worst case is
+    visible before it records actual usage."""
+    # P29-AUTO-AGENT: a stored hard-stop budget whose cap/ledger is
+    # not a valid amount (NaN/infinity/negative — save-time
+    # validation refuses these) compared false against every spend,
+    # so the gate silently never fired. Spend caps fail closed.
+    # Warn-only rows keep their chosen warn behaviour.
+    if row.hard_stop and (_bad_budget_amount(row.token_cap)
+                          or _bad_budget_amount(row.cost_cap_usd)
+                          or _bad_budget_amount(row.spent_tokens)
+                          or _bad_budget_amount(row.spent_cost_usd)):
+        return BudgetVerdict(
+            allowed=False, budget_id=row.id,
+            reason=(f"Budget hard stop: the {scope} "
+                    f"{key or 'account'} budget setting is not a "
+                    "valid amount, so the model was not called. "
+                    "Fix it in the budget settings."),
+            estimated_tokens=estimated_tokens,
+            estimated_cost_usd=estimated_cost_usd)
+    spent_tokens = (row.spent_tokens or 0) + max(0, reserved_tokens)
+    spent_cost = (row.spent_cost_usd or 0.0) + max(0.0, reserved_cost_usd)
+    # P3-71: worst-case crossing — spent + reserved + estimate
+    # over the cap (but not already over: that is the plain
+    # over-cap verdict below, with its own wording).
+    est_over_token = (
+        estimated_tokens is not None and row.token_cap > 0
+        and spent_tokens + max(0, int(estimated_tokens)) > row.token_cap
+        and spent_tokens < row.token_cap)
+    est_over_cost = (
+        estimated_cost_usd is not None and row.cost_cap_usd > 0
+        and spent_cost + max(0.0, float(estimated_cost_usd))
+        > row.cost_cap_usd
+        and spent_cost < row.cost_cap_usd)
+    if est_over_token or est_over_cost:
+        which = "token cap" if est_over_token else "spend cap"
+        estimate_text = (
+            f"worst-case estimate {estimated_tokens} tokens"
+            + (f" / ${estimated_cost_usd:.4f}"
+               if estimated_cost_usd is not None else "")
+            + f" would cross the {which} for {scope} {key or 'account'} "
+            f"({spent_tokens} tokens, ${spent_cost:.2f} "
+            f"already spent or reserved; caps {row.token_cap} tokens / "
+            f"${row.cost_cap_usd:.2f})")
+        if row.hard_stop:
+            return BudgetVerdict(
+                allowed=False, budget_id=row.id,
+                reason=f"Budget hard stop: {estimate_text}. Refused "
+                       "before the model call.",
+                estimated_tokens=estimated_tokens,
+                estimated_cost_usd=estimated_cost_usd)
+        return BudgetVerdict(
+            allowed=True, budget_id=row.id,
+            warning=f"Budget {row.id} is warn-only; {estimate_text}.",
+            estimated_tokens=estimated_tokens,
+            estimated_cost_usd=estimated_cost_usd)
+    over_token = row.token_cap > 0 and spent_tokens >= row.token_cap
+    over_cost = row.cost_cap_usd > 0 and spent_cost >= row.cost_cap_usd
+    if not (over_token or over_cost):
+        ratio = 0.0
+        if row.token_cap > 0:
+            ratio = max(ratio, spent_tokens / row.token_cap)
+        if row.cost_cap_usd > 0:
+            ratio = max(ratio, spent_cost / row.cost_cap_usd)
+        if 0 < row.warn_fraction <= ratio:
+            return BudgetVerdict(
+                allowed=True, budget_id=row.id,
+                warning=(f"Budget {row.id} is at {ratio:.0%} of its cap "
+                         f"({spent_tokens} tokens, "
+                         f"${spent_cost:.2f} spent or reserved)."),
+                estimated_tokens=estimated_tokens,
+                estimated_cost_usd=estimated_cost_usd)
+        return BudgetVerdict(allowed=True, budget_id=row.id,
+                             estimated_tokens=estimated_tokens,
+                             estimated_cost_usd=estimated_cost_usd)
+    if not row.hard_stop:
+        return BudgetVerdict(
+            allowed=True, budget_id=row.id,
+            warning=(f"Budget {row.id} is over its cap but is warn-only; "
+                     "the run proceeds."),
+            estimated_tokens=estimated_tokens,
+            estimated_cost_usd=estimated_cost_usd)
+    which = ("token cap" if over_token else "spend cap")
+    return BudgetVerdict(
+        allowed=False, budget_id=row.id,
+        reason=(f"Budget hard stop: {which} reached for {scope} "
+                f"{key or 'account'} ({spent_tokens} tokens, "
+                f"${spent_cost:.2f} spent or reserved)."),
+        estimated_tokens=estimated_tokens,
+        estimated_cost_usd=estimated_cost_usd)
+
+
+def _combine_verdicts(verdicts: list, estimated_tokens: Any,
+                      estimated_cost_usd: Any) -> BudgetVerdict:
+    """Tightest duplicate row wins (P30): duplicate budget rows for
+    one scope exist in the wild (no unique constraint; a create
+    race can mint them), and reading one arbitrary row let the
+    looser cap govern while spend landed on the other."""
+    for verdict in verdicts:
+        if not verdict.allowed:
+            return verdict
+    for verdict in verdicts:
+        if verdict.warning:
+            return verdict
+    if verdicts:
+        return verdicts[0]
+    return BudgetVerdict(allowed=True,
+                         estimated_tokens=estimated_tokens,
+                         estimated_cost_usd=estimated_cost_usd)
+
+
 async def check_budget(db: Any, user_id: str, scope: str,
                        scope_id: str | None = None,
                        estimated_tokens: int | None = None,
@@ -403,10 +887,24 @@ async def check_budget(db: Any, user_id: str, scope: str,
     the ledger crosses. Warn-only budgets allow with a warning that
     names the estimate. An estimate of None on an axis (unknown
     price) cannot prove a crossing on that axis and does not refuse.
+
+    P30-AUTO-AGENT: in-flight reservations (``reserve_budget``)
+    count as spent here, so this plain check also sees concurrent
+    runs' worst cases. A check alone still cannot stop two runs
+    racing each other — reserving paths must use
+    ``reserve_budget``, which decides under the budget row lock.
     """
-    from sqlalchemy import select
+    from sqlalchemy import select  # noqa: PLC0415
 
     scope, key = _budget_key(scope, scope_id)
+    if estimated_tokens is not None and (
+            isinstance(estimated_tokens, bool)
+            or _bad_budget_amount(estimated_tokens)):
+        estimated_tokens = None
+    if estimated_cost_usd is not None and (
+            isinstance(estimated_cost_usd, bool)
+            or _bad_budget_amount(estimated_cost_usd)):
+        estimated_cost_usd = None
     rows = await _guardrail_rows(
         db,
         select(RunBudget).where(
@@ -415,72 +913,230 @@ async def check_budget(db: Any, user_id: str, scope: str,
             RunBudget.scope_id == key,
         ),
     )
-    row = rows[0] if rows else None
-    if row is None:
+    if not rows:
         return BudgetVerdict(allowed=True,
                              estimated_tokens=estimated_tokens,
                              estimated_cost_usd=estimated_cost_usd)
-    # P3-71: worst-case crossing — spent + estimate over the cap.
-    est_over_token = (
-        estimated_tokens is not None and row.token_cap > 0
-        and row.spent_tokens + max(0, int(estimated_tokens)) > row.token_cap
-        and row.spent_tokens < row.token_cap)
-    est_over_cost = (
-        estimated_cost_usd is not None and row.cost_cap_usd > 0
-        and row.spent_cost_usd + max(0.0, float(estimated_cost_usd))
-        > row.cost_cap_usd
-        and row.spent_cost_usd < row.cost_cap_usd)
-    if est_over_token or est_over_cost:
-        which = "token cap" if est_over_token else "spend cap"
-        estimate_text = (
-            f"worst-case estimate {estimated_tokens} tokens"
-            + (f" / ${estimated_cost_usd:.4f}"
-               if estimated_cost_usd is not None else "")
-            + f" would cross the {which} for {scope} {key or 'account'} "
-            f"({row.spent_tokens} tokens, ${row.spent_cost_usd:.2f} "
-            f"already spent; caps {row.token_cap} tokens / "
-            f"${row.cost_cap_usd:.2f})")
-        if row.hard_stop:
+    reserved = await _reserved_sums(db, [r.id for r in rows])
+    return _combine_verdicts(
+        [_verdict_for_row(r, scope, key, estimated_tokens,
+                          estimated_cost_usd,
+                          *reserved.get(r.id, (0, 0.0)))
+         for r in rows],
+        estimated_tokens, estimated_cost_usd)
+
+
+async def reserve_budget(user_id: str, scope: str,  # noqa: PLR0911
+                         scope_id: str | None = None,
+                         estimated_tokens: int | None = None,
+                         estimated_cost_usd: float | None = None,
+                         ) -> BudgetVerdict:
+    """Atomically reserve a run's worst-case estimate (P30).
+
+    The P29 leftover: the gate checked spent + estimate, then the
+    run recorded actual spend at close, so concurrent runs could
+    each pass and together overshoot a hard-stop cap. Reserving
+    decides under the budget rows' write lock (SQLite serialises
+    writers; other dialects lock the rows ``FOR UPDATE``) and
+    commits a reservation row before any model call, so the next
+    run's check/reserve sees this run's worst case. The caller
+    settles with ``settle_budget_reservations`` at close — actual
+    usage replaces the estimate in the ledger, exactly once.
+
+    No budget / no caps: allowed, nothing reserved. Warn-only:
+    allowed with the warning, still reserved (other scopes and
+    later checks stay honest). A hard-stop budget whose stored
+    amounts are invalid, or a reservation that cannot be decided,
+    fails closed — spending past an unchecked cap is the bug this
+    closes (the P29 claim rule). Own session: the caller's
+    transaction is never committed underneath it.
+    """
+    import asyncio as _asyncio  # noqa: PLC0415
+    import uuid as _uuid  # noqa: PLC0415
+
+    from sqlalchemy import select, update  # noqa: PLC0415
+
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+
+    scope, key = _budget_key(scope, scope_id)
+    if estimated_tokens is not None and (
+            isinstance(estimated_tokens, bool)
+            or _bad_budget_amount(estimated_tokens)):
+        estimated_tokens = None
+    if estimated_cost_usd is not None and (
+            isinstance(estimated_cost_usd, bool)
+            or _bad_budget_amount(estimated_cost_usd)):
+        estimated_cost_usd = None
+    for attempt in range(5):
+        try:
+            async with AsyncSessionLocal() as db:
+                # The lock is the FIRST statement: reading first
+                # would pin a WAL snapshot from before a concurrent
+                # reservation committed. A no-op UPDATE takes the
+                # SQLite write lock (waiting out the holder);
+                # other dialects lock the rows FOR UPDATE. Every
+                # read below then sees all committed reservations.
+                bind = getattr(db, "bind", None)
+                dialect = bind.dialect.name if bind is not None else ""
+                if dialect and dialect != "sqlite":
+                    await db.execute(
+                        select(RunBudget.id).where(
+                            RunBudget.user_id == user_id,
+                            RunBudget.scope == scope,
+                            RunBudget.scope_id == key,
+                        ).with_for_update())
+                else:
+                    await db.execute(
+                        update(RunBudget).where(
+                            RunBudget.user_id == user_id,
+                            RunBudget.scope == scope,
+                            RunBudget.scope_id == key,
+                        ).values(updated_at=RunBudget.updated_at))
+                rows = (await db.execute(
+                    select(RunBudget).where(
+                        RunBudget.user_id == user_id,
+                        RunBudget.scope == scope,
+                        RunBudget.scope_id == key,
+                    ))).scalars().all()
+                if not rows:
+                    await db.rollback()
+                    return BudgetVerdict(
+                        allowed=True,
+                        estimated_tokens=estimated_tokens,
+                        estimated_cost_usd=estimated_cost_usd)
+                capped = [r for r in rows
+                          if _bad_budget_amount(r.token_cap)
+                          or _bad_budget_amount(r.cost_cap_usd)
+                          or (r.token_cap or 0) > 0
+                          or (r.cost_cap_usd or 0.0) > 0]
+                if not capped:
+                    await db.rollback()
+                    return BudgetVerdict(
+                        allowed=True, budget_id=rows[0].id,
+                        estimated_tokens=estimated_tokens,
+                        estimated_cost_usd=estimated_cost_usd)
+                rows = capped
+                reserved = await _reserved_sums(
+                    db, [r.id for r in rows])
+                verdicts = [
+                    _verdict_for_row(r, scope, key, estimated_tokens,
+                                     estimated_cost_usd,
+                                     *reserved.get(r.id, (0, 0.0)))
+                    for r in rows]
+                combined = _combine_verdicts(
+                    verdicts, estimated_tokens, estimated_cost_usd)
+                if not combined.allowed:
+                    await db.rollback()
+                    return combined
+                ids = []
+                for row in rows:
+                    reservation_id = f"bres-{_uuid.uuid4().hex[:16]}"
+                    db.add(BudgetReservation(
+                        id=reservation_id, budget_id=row.id,
+                        user_id=user_id,
+                        reserved_tokens=max(
+                            0, int(estimated_tokens or 0)),
+                        reserved_cost_usd=max(
+                            0.0, float(estimated_cost_usd or 0.0)),
+                        status="active",
+                        created_at=datetime.now(UTC)))
+                    ids.append(reservation_id)
+                await db.commit()
+                return BudgetVerdict(
+                    allowed=True, warning=combined.warning,
+                    budget_id=combined.budget_id,
+                    estimated_tokens=estimated_tokens,
+                    estimated_cost_usd=estimated_cost_usd,
+                    reservation_ids=tuple(ids))
+        except Exception as exc:  # noqa: BLE001 — decided below
+            text = str(exc).lower()
+            if ("lock" in text or "busy" in text) and attempt < 4:
+                await _asyncio.sleep(0.05 * (attempt + 1))
+                continue
+            logger.warning("budget reservation failed for %s %s",
+                           scope, key, exc_info=True)
             return BudgetVerdict(
-                allowed=False, budget_id=row.id,
-                reason=f"Budget hard stop: {estimate_text}. Refused "
-                       "before the model call.",
+                allowed=False,
+                reason=("Budget hard stop: Sangam could not reserve "
+                        f"this run against the {scope} "
+                        f"{key or 'account'} budget, so the model "
+                        "was not called. Try again in a moment."),
                 estimated_tokens=estimated_tokens,
                 estimated_cost_usd=estimated_cost_usd)
-        return BudgetVerdict(
-            allowed=True, budget_id=row.id,
-            warning=f"Budget {row.id} is warn-only; {estimate_text}.",
-            estimated_tokens=estimated_tokens,
-            estimated_cost_usd=estimated_cost_usd)
-    over_token = row.token_cap > 0 and row.spent_tokens >= row.token_cap
-    over_cost = row.cost_cap_usd > 0 and row.spent_cost_usd >= row.cost_cap_usd
-    if not (over_token or over_cost):
-        ratio = 0.0
-        if row.token_cap > 0:
-            ratio = max(ratio, row.spent_tokens / row.token_cap)
-        if row.cost_cap_usd > 0:
-            ratio = max(ratio, row.spent_cost_usd / row.cost_cap_usd)
-        if 0 < row.warn_fraction <= ratio:
-            return BudgetVerdict(
-                allowed=True, budget_id=row.id,
-                warning=(f"Budget {row.id} is at {ratio:.0%} of its cap "
-                         f"({row.spent_tokens} tokens, "
-                         f"${row.spent_cost_usd:.2f} spent)."))
-        return BudgetVerdict(allowed=True, budget_id=row.id)
-    if not row.hard_stop:
-        return BudgetVerdict(
-            allowed=True, budget_id=row.id,
-            warning=(f"Budget {row.id} is over its cap but is warn-only; "
-                     "the run proceeds."))
-    which = ("token cap" if over_token else "spend cap")
-    return BudgetVerdict(
-        allowed=False, budget_id=row.id,
-        reason=(f"Budget hard stop: {which} reached for {scope} "
-                f"{key or 'account'} ({row.spent_tokens} tokens, "
-                f"${row.spent_cost_usd:.2f} spent)."))
+    return BudgetVerdict(  # pragma: no cover — loop returns
+        allowed=False, reason="Budget hard stop: reservation busy.")
 
 
-async def record_run_spend(user_id: str, scope: str,
+async def settle_budget_reservations(reservation_ids: Any,
+                                     actual_tokens: Any = 0,
+                                     actual_cost_usd: Any = 0.0) -> bool:
+    """Settle reservations with actual usage, exactly once (P30).
+
+    The status transition decides: a second settle (double finally,
+    retry) is a no-op, and settling after the TTL still records
+    the spend that really happened. Invalid actual amounts settle
+    as zero — the reservation is always released, and non-finite
+    amounts never enter the ledger (P29). Best-effort like
+    ``record_run_spend``: logged, never raised. Returns True when
+    at least one reservation settled.
+    """
+    import asyncio as _asyncio  # noqa: PLC0415
+
+    from sqlalchemy import case, func, update  # noqa: PLC0415
+
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+
+    ids = [str(i) for i in (reservation_ids or ()) if i]
+    if not ids:
+        return False
+    tokens = 0 if _bad_budget_amount(actual_tokens) \
+        else max(0, int(actual_tokens))
+    cost = 0.0 if _bad_budget_amount(actual_cost_usd) \
+        else max(0.0, float(actual_cost_usd))
+    for attempt in range(5):
+        try:
+            settled_any = False
+            async with AsyncSessionLocal() as db:
+                for reservation_id in ids:
+                    row = await db.get(BudgetReservation, reservation_id)
+                    if row is None or row.status == "settled":
+                        continue
+                    flipped = await db.execute(
+                        update(BudgetReservation)
+                        .where(BudgetReservation.id == reservation_id,
+                               BudgetReservation.status != "settled")
+                        .values(status="settled",
+                                settled_at=datetime.now(UTC)))
+                    if not flipped.rowcount:
+                        continue
+                    settled_any = True
+                    if tokens or cost:
+                        _tokens = func.coalesce(
+                            RunBudget.spent_tokens, 0) + tokens
+                        _cost = func.coalesce(
+                            RunBudget.spent_cost_usd, 0.0) + cost
+                        await db.execute(
+                            update(RunBudget)
+                            .where(RunBudget.id == row.budget_id)
+                            .values(
+                                spent_tokens=case(
+                                    (_tokens < 0, 0), else_=_tokens),
+                                spent_cost_usd=case(
+                                    (_cost < 0.0, 0.0), else_=_cost)))
+                await db.commit()
+                return settled_any
+        except Exception as exc:  # noqa: BLE001 — retry below
+            text = str(exc).lower()
+            if ("lock" in text or "busy" in text) and attempt < 4:
+                await _asyncio.sleep(0.05 * (attempt + 1))
+                continue
+            logger.warning("could not settle budget reservations %s",
+                           ids, exc_info=True)
+            return False
+    return False  # pragma: no cover — loop returns
+
+
+async def record_run_spend(user_id: str, scope: str,  # noqa: PLR0911
                            scope_id: str | None, tokens: int,
                            cost_usd: float) -> bool:
     """Accumulate one finished run's spend into its budget ledger.
@@ -489,10 +1145,23 @@ async def record_run_spend(user_id: str, scope: str,
     — a ledger failure is logged, never raised. Returns True when a
     row was updated.
     """
-    from sqlalchemy import select
+    import math as _math  # noqa: PLC0415
 
-    from .database import AsyncSessionLocal
+    from sqlalchemy import case, func, select, update  # noqa: PLC0415
 
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+
+    # P29-AUTO-AGENT: a non-finite amount must never enter the
+    # ledger (infinity blocks every later run forever; NaN makes
+    # every comparison false and the cap never fires).
+    try:
+        _finite = _math.isfinite(float(tokens)) \
+            and _math.isfinite(float(cost_usd))
+    except (TypeError, ValueError):
+        return False
+    if isinstance(tokens, bool) or isinstance(cost_usd, bool) \
+            or not _finite:
+        return False
     if tokens <= 0 and cost_usd <= 0:
         return False
     try:
@@ -509,14 +1178,45 @@ async def record_run_spend(user_id: str, scope: str,
                     RunBudget.scope_id == key,
                 ),
             )
-            row = rows[0] if rows else None
-            if row is None:
+            if not rows:
                 return False
-            row.spent_tokens = max(0, row.spent_tokens + max(0, int(tokens)))
-            row.spent_cost_usd = max(
-                0.0, row.spent_cost_usd + max(0.0, float(cost_usd)))
-            await db.commit()
-            return True
+            # P29-AUTO-AGENT: accumulate as a DB increment, not a
+            # Python read-modify-write — concurrent finished runs
+            # overwrote each other's spend and the ledger under-
+            # counted toward the cap. Busy-snapshot losers retry
+            # against the fresh ledger.
+            for attempt in range(5):
+                try:
+                    _tokens = func.coalesce(
+                        RunBudget.spent_tokens, 0) + max(0, int(tokens))
+                    _cost = func.coalesce(
+                        RunBudget.spent_cost_usd, 0.0) \
+                        + max(0.0, float(cost_usd))
+                    # P30-AUTO-AGENT: every duplicate row for the
+                    # scope gets the spend, so no ledger copy lags
+                    # behind the cap the gate reads.
+                    result = await db.execute(
+                        update(RunBudget)
+                        .where(RunBudget.user_id == user_id,
+                               RunBudget.scope == scope,
+                               RunBudget.scope_id == key)
+                        .values(
+                            spent_tokens=case(
+                                (_tokens < 0, 0), else_=_tokens),
+                            spent_cost_usd=case(
+                                (_cost < 0.0, 0.0), else_=_cost)))
+                    await db.commit()
+                    return bool(result.rowcount)
+                except Exception as exc:  # noqa: BLE001 — retry below
+                    await db.rollback()
+                    text = str(exc).lower()
+                    if ("lock" in text or "busy" in text) \
+                            and attempt < 4:
+                        import asyncio as _asyncio  # noqa: PLC0415
+
+                        await _asyncio.sleep(0.05 * (attempt + 1))
+                        continue
+                    raise
     except Exception:  # noqa: BLE001 — the ledger never breaks the run
         logger.warning("could not record run spend for %s %s",
                        scope, key, exc_info=True)
@@ -530,7 +1230,7 @@ async def tightest_token_cap(db: Any, user_id: str, agent_id: str | None = None,
     The agent loop takes the tightest cap so no single budget can be
     overshot by a run that another budget would have allowed.
     """
-    from sqlalchemy import select
+    from sqlalchemy import select  # noqa: PLC0415
 
     caps: list[int] = []
     wanted = [("global", "")]
@@ -547,9 +1247,12 @@ async def tightest_token_cap(db: Any, user_id: str, agent_id: str | None = None,
                 RunBudget.scope_id == key,
             ),
         )
-        row = rows[0] if rows else None
-        if row is not None and row.token_cap > 0:
-            caps.append(int(row.token_cap))
+        # P30-AUTO-AGENT: duplicate rows — the tightest cap among
+        # all of them binds, not an arbitrary first row.
+        for row in rows:
+            if row is not None and not _bad_budget_amount(
+                    row.token_cap) and row.token_cap > 0:
+                caps.append(int(row.token_cap))
     return min(caps) if caps else 0
 
 
@@ -1064,7 +1767,7 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
     config = {}
     try:
         config = _json.loads(trigger.config_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         config = {}
     project_id = config.get("project_id") if isinstance(config, dict) else None
     if project_id:
@@ -1112,22 +1815,55 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
     from .code_agent import run_agent
     from .llm import default_model_id
 
-    task = (config.get("task") or "").strip()
+    # P29-AUTO-AGENT: a non-text task/model (weak draft / hand
+    # edit) crashed raw on .strip(); refuse plainly instead.
+    _raw_task = config.get("task")
+    task = _raw_task.strip() if isinstance(_raw_task, str) else ""
     if not task:
-        raise RuntimeError("Trigger agent task is empty.")
-    model_id = (config.get("model") or "").strip()
+        raise RuntimeError(
+            "Trigger agent task is empty. Edit the trigger and add "
+            "the task text.")
+    _raw_model = config.get("model")
+    model_id = _raw_model.strip() if isinstance(_raw_model, str) else ""
     if not model_id:
         model_id = await default_model_id(db, user_id=trigger_user_id) or ""
     if not model_id:
         raise RuntimeError("No model available for trigger agent run.")
-    run_id = await begin_run(
-        user_id=trigger_user_id, kind="agent",
-        title=f"{prefix}{task[:150]}", model=model_id)
+    # P29-AUTO-AGENT: inline trigger tasks spend the model like
+    # automation agent runs, so the global budget gate applies
+    # here too — it was checked only for project scope, and a
+    # hard-stop global budget could be bypassed via a trigger.
+    _estimate = worst_case_estimate(task, steps=5,
+                                    model_id=model_id or None)
+    # P30-AUTO-AGENT: reserve (not just check) the worst case on
+    # every applicable scope, and settle with actual usage below —
+    # trigger runs previously recorded no spend into the ledger,
+    # and a check alone raced concurrent runs.
+    _reservation_ids: list = []
+    for _scope, _scope_id in (("project", project_id),
+                              ("global", None)):
+        if _scope == "project" and not _scope_id:
+            continue
+        _verdict = await reserve_budget(
+            trigger_user_id, _scope, _scope_id,
+            estimated_tokens=_estimate["estimated_tokens"],
+            estimated_cost_usd=_estimate["estimated_cost_usd"])
+        if not _verdict.allowed:
+            await settle_budget_reservations(_reservation_ids, 0, 0.0)
+            raise RuntimeError(
+                f"Trigger blocked: {_verdict.reason}")
+        _reservation_ids.extend(_verdict.reservation_ids)
     steps: list[dict] = []
     status = "done"
     error: str | None = None
     latest_usage: dict = {}
+    run_id = None
     try:
+        # P31-AUTO-AGENT: begin_run inside the try — its failure
+        # leaked the reservations taken above.
+        run_id = await begin_run(
+            user_id=trigger_user_id, kind="agent",
+            title=f"{prefix}{task[:150]}", model=model_id)
         async for step in run_agent(
                 task, model_id, db, user_id=trigger_user_id,
                 max_iterations=5, run_id=run_id,
@@ -1144,6 +1880,12 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
         status = "error"
         error = str(exc)
     finally:
+        # P30-AUTO-AGENT: actual usage replaces the reserved
+        # worst case in the budget ledgers, exactly once.
+        await settle_budget_reservations(
+            _reservation_ids,
+            int(latest_usage.get("total_tokens") or 0),
+            float(latest_usage.get("cost_usd") or 0.0))
         await close_run(run_id, trigger_user_id,
                         RunOutcome(status=status, error=error, steps=steps),
                         latest_usage)

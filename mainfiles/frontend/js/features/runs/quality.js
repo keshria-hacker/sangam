@@ -21,7 +21,30 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 
-console.log('[Module] quality.js loaded');
+
+// P29-UI22: success is only toasted after a checked reply;
+// validation marks/focuses the blamed field; submits fire once.
+async function jsonOrThrow(res) {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.detail) throw new Error(data?.detail || `HTTP ${res.status}`);
+  return data;
+}
+
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
+function guardForm(event) {
+  const btn = event.target.querySelector('button[type="submit"]');
+  if (btn?.disabled) return false;
+  if (btn) btn.disabled = true;
+  return () => { if (btn) btn.disabled = false; };
+}
 
 function checkRows(checks) {
   if (!Array.isArray(checks) || !checks.length) return '<p class="settings-hint">No checks recorded.</p>';
@@ -109,12 +132,19 @@ function readCriteriaRows(groupEl) {
   if (!rows.length) throw new Error('Add at least one criterion.');
   return rows.map((row) => {
     const type = row.querySelector('select[name="type"]')?.value || '';
-    const raw = (row.querySelector('input[name="value"]')?.value || '').trim();
-    if (!raw) throw new Error(`Criterion ${type || '(no type)'} needs a value.`);
+    const valueInput = row.querySelector('input[name="value"]');
+    const raw = (valueInput?.value || '').trim();
+    if (!raw) {
+      const err = new Error(`Criterion ${type || '(no type)'} needs a value.`);
+      err.field = valueInput;
+      throw err;
+    }
     if (NUMBER_CRITERION_TYPES.has(type)) {
       const num = INT_CRITERION_TYPES.has(type) ? Number.parseInt(raw, 10) : Number(raw);
       if (!Number.isFinite(num) || num < 0 || (INT_CRITERION_TYPES.has(type) && !Number.isInteger(num))) {
-        throw new Error(`Criterion ${type} needs a non-negative ${INT_CRITERION_TYPES.has(type) ? 'integer' : 'number'} value.`);
+        const err = new Error(`Criterion ${type} needs a non-negative ${INT_CRITERION_TYPES.has(type) ? 'integer' : 'number'} value.`);
+        err.field = valueInput;
+        throw err;
       }
       return { type, value: num };
     }
@@ -147,12 +177,21 @@ export async function renderQualityPanel(container) {
       apiFetch('/quality-loop/measurements'),
       apiFetch('/quality-loop/tools/costs'),
     ]);
-    graph = graphRes.ok ? await graphRes.json() : null;
-    datasets = dsRes.ok ? (await dsRes.json()).datasets || [] : [];
-    measurements = mRes.ok ? (await mRes.json()).measurements || [] : [];
-    tools = toolsRes.ok ? (await toolsRes.json()).tools || [] : [];
+    // A failed part used to render as an honest-looking empty list.
+    for (const res of [graphRes, dsRes, mRes, toolsRes]) {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    }
+    graph = await graphRes.json();
+    datasets = (await dsRes.json()).datasets || [];
+    measurements = (await mRes.json()).measurements || [];
+    tools = (await toolsRes.json()).tools || [];
   } catch (err) {
-    container.innerHTML = `<p class="settings-hint">Quality loop unavailable: ${escapeHtml(err?.message || String(err))}</p>`;
+    container.innerHTML = `<p class="settings-hint" role="alert">Quality loop unavailable: ${escapeHtml(err?.message || String(err))}. Nothing below is shown rather than showing empty lists that may not be true.</p>
+      <button type="button" class="btn-secondary" data-quality-retry>Try again</button>`;
+    container.querySelector('[data-quality-retry]').addEventListener('click', (ev) => {
+      ev.currentTarget.disabled = true;
+      void renderQualityPanel(container);
+    });
     return;
   }
   const datasetOptions = datasets.map((d) => `<option value="${escapeHtml(String(d.name))}">${escapeHtml(String(d.name))} (v${Number(d.version) || 0}, ${Number(d.entry_count) || 0} entries)</option>`).join('');
@@ -234,19 +273,21 @@ export async function renderQualityPanel(container) {
   collectForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const name = collectForm.elements.name.value.trim();
-    if (!name) return;
+    if (!name) {
+      showToast({ type: 'error', title: 'Dataset not created', message: 'Give the dataset a name first.' });
+      markInvalid(collectForm.elements.name);
+      return;
+    }
+    const done = guardForm(event);
+    if (!done) return;
     try {
-      // P3-63-F1: apiPost returns a Response, not parsed JSON — the
-      // original handler read .version/.added off the Response, so
-      // its toast always said "v1 / 0 traces" even on success.
-      const created = await (await apiPost('/quality-loop/datasets', { name, created_from: 'manual' })).json();
-      if (!created || created.detail) throw new Error(created?.detail || 'Could not create dataset');
-      const collected = await (await apiPost(`/quality-loop/datasets/${encodeURIComponent(name)}/collect`, {})).json();
+      await jsonOrThrow(await apiPost('/quality-loop/datasets', { name, created_from: 'manual' }));
+      const collected = await jsonOrThrow(await apiPost(`/quality-loop/datasets/${encodeURIComponent(name)}/collect`, {}));
       showToast({ type: 'success', title: `Dataset ${name} v${collected?.version || 1}`, message: `${collected?.added || 0} low-scoring trace(s) collected` });
       await renderQualityPanel(container);
     } catch (err) {
       showToast({ type: 'error', title: 'Dataset collect failed', message: err?.message || String(err) });
-    }
+    } finally { done(); }
   });
   // P3-63-F1: add/remove criterion rows (shared by all three forms).
   container.querySelectorAll('[data-quality-add-criterion]').forEach((button) => {
@@ -272,7 +313,17 @@ export async function renderQualityPanel(container) {
       const row = button.closest('[data-criterion-row]');
       const group = row?.parentElement;
       // Keep at least one row per group — the backend needs 1+ criteria.
-      if (group && group.querySelectorAll('[data-criterion-row]').length > 1) row.remove();
+      if (group && group.querySelectorAll('[data-criterion-row]').length > 1) {
+        const next = row.nextElementSibling?.querySelector('[data-quality-remove-criterion]')
+          || row.previousElementSibling?.querySelector('[data-quality-remove-criterion]');
+        row.remove();
+        // Focus lands on a sibling Remove, not the page top.
+        (next || group.querySelector('input[name="value"]'))?.focus();
+      } else {
+        showToast({ type: 'info', title: 'Keep at least one criterion',
+          message: 'A form needs one criterion — change this row instead of removing it.' });
+        row?.querySelector('input[name="value"]')?.focus();
+      }
     });
   }
   const criteriaForm = container.querySelector('[data-quality-criteria]');
@@ -283,6 +334,7 @@ export async function renderQualityPanel(container) {
     const capability = criteriaForm.elements.capability.value.trim();
     if (!capability) {
       if (errorEl) errorEl.textContent = 'Capability is required.';
+      markInvalid(criteriaForm.elements.capability);
       return;
     }
     let criteria;
@@ -290,16 +342,19 @@ export async function renderQualityPanel(container) {
       criteria = readCriteriaRows(criteriaForm.querySelector('[data-criteria-group]'));
     } catch (err) {
       if (errorEl) errorEl.textContent = err?.message || String(err);
+      markInvalid(err.field);
       return;
     }
+    const done = guardForm(event);
+    if (!done) return;
     try {
-      const saved = await (await apiPost(`/quality-loop/capabilities/${encodeURIComponent(capability)}/criteria`, { criteria })).json();
+      const saved = await jsonOrThrow(await apiPost(`/quality-loop/capabilities/${encodeURIComponent(capability)}/criteria`, { criteria }));
       showToast({ type: 'success', title: `Criteria v${saved?.criteria?.version || 1} saved`, message: `Capability ${capability}: ${criteria.length} criterion/criteria` });
       await renderQualityPanel(container);
     } catch (err) {
       if (errorEl) errorEl.textContent = err?.message || String(err);
       showToast({ type: 'error', title: 'Criteria save failed', message: err?.message || String(err) });
-    }
+    } finally { done(); }
   });
   // P4-A4 (F-P2-28): picking a capability loads its current criteria
   // version into the form — saving then creates the next version. The
@@ -337,6 +392,13 @@ export async function renderQualityPanel(container) {
     const label = measurementForm.elements.label.value.trim();
     if (!label) {
       if (errorEl) errorEl.textContent = 'Label is required.';
+      markInvalid(measurementForm.elements.label);
+      return;
+    }
+    const version = Number(measurementForm.elements.version.value);
+    if (!Number.isInteger(version) || version < 1) {
+      if (errorEl) errorEl.textContent = 'Version must be a whole number, 1 or more.';
+      markInvalid(measurementForm.elements.version);
       return;
     }
     let beforeCriteria;
@@ -346,34 +408,40 @@ export async function renderQualityPanel(container) {
       afterCriteria = readCriteriaRows(measurementForm.querySelector('[data-after-criteria-group]'));
     } catch (err) {
       if (errorEl) errorEl.textContent = err?.message || String(err);
+      markInvalid(err.field);
       return;
     }
+    const done = guardForm(event);
+    if (!done) return;
     try {
-      const recorded = await (await apiPost('/quality-loop/measurements', {
+      const recorded = await jsonOrThrow(await apiPost('/quality-loop/measurements', {
         dataset_name: measurementForm.elements.dataset.value,
-        dataset_version: Number(measurementForm.elements.version.value) || 1,
+        dataset_version: version,
         label,
         before_criteria: beforeCriteria,
         after_criteria: afterCriteria,
-      })).json();
+      }));
       const delta = Number(recorded?.delta ?? (recorded?.measurement?.delta ?? 0));
       showToast({ type: 'success', title: `Measurement recorded: ${label}`, message: `Delta ${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}% on ${recorded?.measurement?.dataset_name || ''} v${recorded?.measurement?.dataset_version || ''}` });
       await renderQualityPanel(container);
     } catch (err) {
       if (errorEl) errorEl.textContent = err?.message || String(err);
       showToast({ type: 'error', title: 'Measurement failed', message: err?.message || String(err) });
-    }
+    } finally { done(); }
   });
+  let datasetViewSeq = 0;
   container.querySelectorAll('[data-quality-dataset-view]').forEach((button) => {
     button.addEventListener('click', async () => {
       const detailEl = container.querySelector('[data-quality-dataset-detail]');
       const name = button.dataset.name;
       const version = Number(button.dataset.version) || 1;
       if (!detailEl || !name) return;
+      const seq = ++datasetViewSeq;
       detailEl.innerHTML = '<p class="settings-hint" role="status">Loading dataset version…</p>';
       try {
         const res = await apiFetch(`/quality-loop/datasets/${encodeURIComponent(name)}/versions/${version}`);
         const data = await res.json();
+        if (seq !== datasetViewSeq || !detailEl.isConnected) return;
         if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
         const ds = data?.dataset || {};
         const entries = Array.isArray(ds.entries) ? ds.entries : [];
@@ -383,8 +451,10 @@ export async function renderQualityPanel(container) {
           + `<button type="button" class="btn-secondary" data-quality-dataset-close>Close detail</button>`;
         detailEl.querySelector('[data-quality-dataset-close]')?.addEventListener('click', () => {
           detailEl.innerHTML = '';
+          button.focus();
         });
       } catch (err) {
+        if (seq !== datasetViewSeq || !detailEl.isConnected) return;
         detailEl.innerHTML = `<p class="settings-hint">Dataset version unavailable: ${escapeHtml(err?.message || String(err))}</p>`;
       }
     });
@@ -394,7 +464,14 @@ export async function renderQualityPanel(container) {
     event.preventDefault();
     const resultEl = container.querySelector('[data-quality-compare-result]');
     const dataset = compareForm.elements.dataset.value;
-    const version = Number(compareForm.elements.version.value) || 1;
+    const version = Number(compareForm.elements.version.value);
+    if (!Number.isInteger(version) || version < 1) {
+      if (resultEl) resultEl.innerHTML = '<p class="settings-hint">Version must be a whole number, 1 or more. Nothing was compared.</p>';
+      markInvalid(compareForm.elements.version);
+      return;
+    }
+    const done = guardForm(event);
+    if (!done) return;
     if (resultEl) resultEl.innerHTML = '<p class="settings-hint" role="status">Comparing recorded calls…</p>';
     try {
       const res = await apiFetch(`/quality-loop/compare-models?dataset=${encodeURIComponent(dataset)}&version=${version}`);
@@ -409,7 +486,7 @@ export async function renderQualityPanel(container) {
       }
     } catch (err) {
       if (resultEl) resultEl.innerHTML = `<p class="settings-hint">Compare failed: ${escapeHtml(err?.message || String(err))}</p>`;
-    }
+    } finally { done(); }
   });
   // P8-EVAL-1: eval suites panel (suites/runs/gates/proposals) lives
   // in its own module, rendered below the quality loop.

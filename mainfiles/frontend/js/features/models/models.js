@@ -12,7 +12,6 @@ import {
 } from '../../core/state.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
 
-console.log('[Module] models.js loaded');
 
 let elements = {};
 let catalogRequest;
@@ -131,7 +130,7 @@ export async function loadProvidersAndModels() {
       return;
     }
 
-    elements.onboardingHint?.classList.add('hidden');
+    elements.onboardingHint?.classList.add('hidden'); // models exist: no message needed
 
     // Select first available model or previously selected
     const selected = getSelectedModel();
@@ -159,14 +158,45 @@ export async function loadProvidersAndModels() {
 /**
  * Handle case when no models are available.
  */
+// Q1-CALM: exactly one surface explains "no model yet" at a time.
+// While first-run setup is still owed, its panel (or the banner after
+// skipping) is that surface, so the welcome hero card stays hidden;
+// once setup is done/dismissed and no banner is up, the hero card is
+// the one calm message. The chip is just a control label, and no
+// toast repeats the news.
+export function syncOnboardingHint() {
+  const hint = elements.onboardingHint || document.getElementById('onboardingHint');
+  if (!hint) return;
+  let setupSettled = false;
+  try {
+    setupSettled = Boolean(localStorage.getItem('sangam:setup-done')
+      || localStorage.getItem('sangam:setup-dismissed'));
+  } catch { /* storage unavailable: setup panel owns the message */ }
+  const setupShowing = Boolean(document.getElementById('firstRunSetup')
+    || document.getElementById('setupBanner'));
+  const show = setupSettled && !setupShowing && getModels().length === 0
+    && catalogState !== 'loading';
+  hint.classList.toggle('hidden', !show);
+}
+
+let onboardingSyncWired = false;
+function wireOnboardingSync() {
+  if (onboardingSyncWired) return;
+  onboardingSyncWired = true;
+  // Setup dismissed/skipped/finished: the hero card may become (or
+  // stop being) the one message.
+  window.addEventListener('sangam:setup-settled', syncOnboardingHint);
+}
+
 function handleNoModels() {
   if (getSelectedModel()) selectionRequired = true;
-  clearSelectedModel('No model available', 'Link a provider or start Ollama');
+  clearSelectedModel('No model yet', '');
   renderProviderFilters();
   renderModelList();
   renderProviderStatusList();
   renderConnPulse();
-  elements.onboardingHint?.classList.remove('hidden');
+  wireOnboardingSync();
+  syncOnboardingHint();
   // Wire the onboarding card's Settings button (was dead — no listener).
   const onboardingBtn = document.getElementById('onboardingOpenSettings');
   if (onboardingBtn && !onboardingBtn.dataset.wired) {
@@ -175,7 +205,8 @@ function handleNoModels() {
       import('../settings/open.js').then((m) => m.openSettings());
     });
   }
-  showToast({ type: 'info', title: 'No models available', message: 'Start Ollama with a downloaded model, or link a provider key in Settings.' });
+  // Q1-CALM: no toast here — the one calm setup/welcome message
+  // already says it; a toast was the fifth repetition.
 }
 
 /**
@@ -189,13 +220,25 @@ function handleLoadError(err) {
   showToast({ type: 'error', title: 'Could not load models', message: err.message });
 }
 
+/**
+ * Q2: the model name is the plain label of this button — visible on
+ * phones too (truncated by CSS, never hidden) and named for assistive
+ * tech, so the button never reads as bare dots.
+ */
+function setModelButtonName(name) {
+  const button = elements.modelSelectorBtn;
+  if (!button) return;
+  button.querySelector('.model-name').textContent = name;
+  button.setAttribute('aria-label', `Model: ${name}. Click to switch models or providers.`);
+}
+
 function clearSelectedModel(name, description) {
   setSelectedModel(null);
-  elements.modelSelectorBtn.querySelector('.model-name').textContent = name;
+  setModelButtonName(name);
   elements.modelSelectorBtn.querySelector('.model-provider').textContent = description;
   updateSelectedProvider();
-  const sendBtn = document.getElementById('sendBtn');
-  if (sendBtn) sendBtn.disabled = true;
+  // Q1-CALM: send stays clickable with no model — clicking explains
+  // plainly and keeps the draft, instead of a dead button.
 }
 
 /**
@@ -578,7 +621,7 @@ export function selectModel(model, opts = {}) {
   setSelectedModel(model);
   // Notify listeners (e.g. Think mode gating on reasoning capability)
   window.dispatchEvent(new CustomEvent('sangam:model-changed', { detail: { model } }));
-  elements.modelSelectorBtn.querySelector('.model-name').textContent = model.name;
+  setModelButtonName(model.name);
   updateSelectedProvider();
 
   const sendBtn = document.getElementById('sendBtn');

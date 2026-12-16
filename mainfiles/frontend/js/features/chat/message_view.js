@@ -618,7 +618,9 @@ export function showToolCallInNode(node, toolCall, source = null) {
     toolEl = document.createElement("div");
     toolEl.className = "tool-call";
     toolEl.dataset.toolId = toolCall.id;
-    toolEl.innerHTML = `<details open>
+    // Q1-CALM: collapsed by default — the summary is the plain
+    // activity line; raw input/result JSON is one click deeper.
+    toolEl.innerHTML = `<details>
       <summary><i class="fa-solid fa-wrench" aria-hidden="true"></i>
         <span class="tool-call-name" title="${escapeHtml(toolCall.name || 'Tool')}">${escapeHtml(toolActivityLabel(toolCall.name) || toolCall.name || 'Tool')}</span>
         <span class="tool-call-status" role="status"></span>
@@ -658,7 +660,9 @@ export function showToolCallInNode(node, toolCall, source = null) {
     frame.title = embed.title || `${toolCall.name || 'Tool'} result`;
     frame.style.height = `${embed.height}px`;
     frame.srcdoc = embed.html;
-    toolEl.querySelector('details').appendChild(frame);
+    // The rich embed is the readable result, not developer depth:
+    // it stays visible outside the collapsed details.
+    toolEl.appendChild(frame);
   }
   const completed = toolCall.status === 'completed' || toolCall.result != null;
   const status = toolEl.querySelector('.tool-call-status');

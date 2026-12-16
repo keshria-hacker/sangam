@@ -5,19 +5,16 @@ import re
 import urllib.parse
 import uuid
 from datetime import datetime, UTC
-from difflib import unified_diff
 from pathlib import Path
 
 from fastapi import Depends, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, literal, or_, select, desc, update
-from sqlalchemy.dialects.sqlite import insert
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import and_, func, or_, select, desc, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.artifact_reproduce import (
-    ReproduceManifest,
     build_manifest,
     delete_manifest,
     load_manifest,
@@ -44,9 +41,27 @@ from ..contracts import (
 from ..database import get_db
 from ..document import extract_text, truncate_preview
 from ..document_capability import DocumentCapabilityError
-from ..models import Artifact, ArtifactVersion, Chat, ChatReplyOrigin, Message, ProjectSavedReply, SavedChatArtifact, UploadedFile
+# P29-PERF: line_diff, not difflib — at the 1,500-line cap an
+# alternating-edit diff measured 0.22 s CPU with difflib vs
+# 0.015 s patience-bounded; small inputs delegate to difflib
+# exactly, so ordinary version diffs are byte-identical.
+from backend.line_diff import unified_diff
+from ..models import Artifact, ArtifactVersion, UploadedFile
 from ..rag import index_document
-from .common import public_router, router, visible_chat_scope
+from backend.artifact_staging import (  # noqa: F401 — re-exported for existing importers
+    _VERSION_ORDER,
+    REPLY_DOCUMENT_SLOT,
+    ArtifactIn,
+    _artifact_versions,
+    current_artifact_text,
+    locked_reply,
+    saved_family_version,
+    stage_artifact,
+    stage_reply_artifact,
+    stage_reply_document,
+    visible_reply_family,
+)
+from .common import public_router, router
 
 # Phase 1: artifact type -> download file extension / media type.
 _ARTIFACT_DOWNLOAD = {
@@ -63,140 +78,15 @@ _ARTIFACT_DOWNLOAD = {
     "poster": ("json", "application/json"),
 }
 _SVG_ROOT = re.compile(r"(?:<\?xml[^?]*\?>\s*)?<svg(?=\s|/?>)", re.ASCII)
-_VERSION_ORDER = (
-    ArtifactVersion.version.desc(), ArtifactVersion.created_at.desc(), ArtifactVersion.id.desc(),
-)
 _DIFF_SOURCE_LIMIT = 128_000
 _DIFF_LINE_LIMIT = 1_500
 _DIFF_OUTPUT_LIMIT = 64_000
-REPLY_DOCUMENT_SLOT = -1
-
-
-class ArtifactIn(BaseModel):
-    title: str
-    type: str = "doc"  # doc | diagram | code | html
-    content: str = ""
-    language: str | None = None
-    # P3-48: reproduce manifest (prompt/model/seed/params/source
-    # version), stored at generation time. Unknown fields stay unknown;
-    # an artifact created without one simply has no manifest.
-    reproduce: ReproduceManifest | None = None
-
 
 class ArtifactUpdate(BaseModel):
     title: str | None = None
     content: str | None = None
     language: str | None = Field(default=None, max_length=32)
     expected_version: int | None = Field(default=None, ge=1)
-
-
-def _artifact_versions(artifact_id: str):
-    return select(ArtifactVersion).where(ArtifactVersion.artifact_id == artifact_id).order_by(
-        *_VERSION_ORDER,
-    )
-
-
-def current_artifact_text():
-    return (select(ArtifactVersion.content).where(ArtifactVersion.artifact_id == Artifact.id)
-            .order_by(*_VERSION_ORDER).limit(1).scalar_subquery())
-
-
-def stage_artifact(db: AsyncSession, user_id: str, payload: ArtifactIn) -> tuple[Artifact, ArtifactVersion]:
-    art = Artifact(
-        id=f"art-{uuid.uuid4().hex[:12]}",
-        user_id=user_id,
-        title=payload.title[:200],
-        type=payload.type,
-        language=payload.language,
-        created_at=datetime.now(UTC),
-        updated_at=datetime.now(UTC),
-    )
-    ver = ArtifactVersion(
-        id=f"ver-{uuid.uuid4().hex[:12]}",
-        version=1,
-        content=payload.content,
-        created_at=datetime.now(UTC),
-    )
-    art.versions.append(ver)
-    db.add(art)
-    return art, ver
-
-
-async def locked_reply(db: AsyncSession, chat_id: str, message_id: str, user_id: str,
-                       project_id: str | None = None) -> Message:
-    scope = [Chat.id == chat_id, visible_chat_scope(user_id)]
-    if project_id:
-        scope.append(Chat.project_id == project_id)
-    locked = await db.execute(update(Chat).where(*scope).values(updated_at=Chat.updated_at))
-    if locked.rowcount != 1:
-        raise HTTPException(status_code=404, detail="Chat not found")
-    message = await db.scalar(select(Message).where(
-        Message.chat_id == chat_id, Message.id == message_id, Message.role == "assistant",
-    ))
-    if message is None:
-        raise HTTPException(status_code=404, detail="Reply not found in this conversation")
-    return message
-
-
-async def stage_reply_artifact(db: AsyncSession, message: Message, user_id: str, position: int,
-                               payload: ArtifactIn) -> dict[str, str]:
-    """Reuse the original revision of a source after the caller locks its chat."""
-    linked = await db.get(SavedChatArtifact, (user_id, message.id, position))
-    if linked:
-        revision = await db.get(ArtifactVersion, linked.revision_id)
-        return {"id": revision.artifact_id, "revision_id": revision.id}
-
-    family = visible_reply_family(message.id, user_id)
-    revision = await saved_family_version(
-        db, family, SavedChatArtifact, user_id, SavedChatArtifact.position == position,
-    )
-    if revision is None and position == REPLY_DOCUMENT_SLOT:
-        # Adopt a previously saved project reply without changing its edits or version history.
-        revision = await db.scalar(select(ArtifactVersion)
-            .join(Artifact, Artifact.id == ArtifactVersion.artifact_id)
-            .join(ProjectSavedReply, ProjectSavedReply.artifact_id == Artifact.id)
-            .where(ProjectSavedReply.message_id == message.id, Artifact.user_id == user_id)
-            .order_by(Artifact.created_at, Artifact.id, ArtifactVersion.version,
-                      ArtifactVersion.created_at, ArtifactVersion.id).limit(1))
-    if revision is None:
-        artifact, revision = stage_artifact(db, user_id, payload)
-        artifact_id = artifact.id
-    else:
-        artifact_id = revision.artifact_id
-    await db.flush()
-    await db.execute(insert(SavedChatArtifact).from_select(
-        ["user_id", "message_id", "position", "revision_id"],
-        family.with_only_columns(literal(user_id), Message.id, literal(position), literal(revision.id)),
-    ).on_conflict_do_nothing())
-    return {"id": artifact_id, "revision_id": revision.id}
-
-
-def visible_reply_family(message_id: str, user_id: str):
-    source = select(ChatReplyOrigin.origin_message_id).where(
-        ChatReplyOrigin.message_id == message_id,
-    ).correlate(None).scalar_subquery()
-    origin = func.coalesce(source, message_id)
-    copies = select(ChatReplyOrigin.message_id).where(ChatReplyOrigin.origin_message_id == origin)
-    return select(Message.id).join(Chat, Chat.id == Message.chat_id).where(
-        Message.role == "assistant", visible_chat_scope(user_id),
-        or_(Message.id == origin, Message.id.in_(copies)),
-    )
-
-
-async def saved_family_version(db: AsyncSession, family, association, user_id: str, identity):
-    return await db.scalar(select(ArtifactVersion)
-        .join(association, association.revision_id == ArtifactVersion.id)
-        .join(Artifact, Artifact.id == ArtifactVersion.artifact_id)
-        .where(association.message_id.in_(family), association.user_id == user_id, Artifact.user_id == user_id, identity)
-        .order_by(Artifact.created_at, Artifact.id).limit(1))
-
-
-async def stage_reply_document(db: AsyncSession, message: Message, user_id: str) -> dict[str, str]:
-    if not message.content.strip():
-        raise HTTPException(status_code=422, detail="This reply has no text to save.")
-    first_line = re.sub(r"^#+\s+", "", message.content.split("\n", 1)[0]).strip()
-    payload = ArtifactIn(title=first_line[:80] or "Chat reply", content=message.content)
-    return await stage_reply_artifact(db, message, user_id, REPLY_DOCUMENT_SLOT, payload)
 
 
 @router.post("/artifacts", status_code=201)
@@ -343,10 +233,14 @@ async def create_chart_artifact_from_data(payload: ArtifactFromDataIn,
 
 
 class RegenerateIn(BaseModel):
+    # Alias keeps the API field ``schema``; the attribute name must
+    # not shadow ``BaseModel.schema`` (startup UserWarning).
+    model_config = ConfigDict(populate_by_name=True)
+
     expected_version: int | None = Field(default=None, ge=1)
     source_text: str | None = Field(default=None, max_length=500_000)
     rows: list[ChartRowIn] | None = None
-    schema: dict | None = None
+    json_schema: dict | None = Field(default=None, alias="schema")
 
 
 @router.post("/artifacts/{artifact_id}/regenerate", status_code=201)
@@ -374,7 +268,7 @@ async def regenerate_artifact(artifact_id: str, payload: RegenerateIn,
             art.type, latest.content if latest else "",
             source_text=payload.source_text,
             rows=[row.model_dump() for row in payload.rows] if payload.rows is not None else None,
-            schema=payload.schema)
+            schema=payload.json_schema)
     except DocumentCapabilityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     now = _dt.now(UTC)

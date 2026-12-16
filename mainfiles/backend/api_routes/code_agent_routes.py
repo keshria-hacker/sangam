@@ -12,6 +12,7 @@ from fastapi import Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from .. import llm
@@ -187,7 +188,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     if preference and preference.settings_json:
         try:
             saved = json.loads(preference.settings_json)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             saved = {}
         saved_approvals = saved.get("requireApproval") if isinstance(saved, dict) else None
         if isinstance(saved_approvals, list):
@@ -198,23 +199,38 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     # (a 429 here is a clean refusal). The token cap is closed over
     # for the build runner below.
     from ..run_guardrails import (
-        check_budget, record_resume_link, record_run_spend,
-        tightest_token_cap, worst_case_estimate,
+        record_resume_link, reserve_budget,
+        settle_budget_reservations, tightest_token_cap,
+        worst_case_estimate,
     )
 
     # P3-71: worst-case estimate before any model call (see
     # run_guardrails.worst_case_estimate).
     _estimate = worst_case_estimate(task, steps=max_iter,
                                     model_id=model_id)
-    _verdict = await check_budget(
-        db, user.id, "global", None,
+    # P30-AUTO-AGENT: reserve the worst case atomically; settled
+    # with actual usage in the stream's finally.
+    _verdict = await reserve_budget(
+        user.id, "global", None,
         estimated_tokens=_estimate["estimated_tokens"],
         estimated_cost_usd=_estimate["estimated_cost_usd"])
     if not _verdict.allowed:
         raise HTTPException(status_code=429, detail=_verdict.reason)
-    max_tokens = await tightest_token_cap(db, user.id)
+    budget_reservation_ids = _verdict.reservation_ids
+    try:
+        max_tokens = await tightest_token_cap(db, user.id)
+    except Exception:
+        # P31-AUTO-AGENT: setup after the reserve releases it.
+        await settle_budget_reservations(budget_reservation_ids, 0, 0.0)
+        raise
 
-    async def _stream():  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
+    # Q1-CALM: capture the id now — during the stream the
+    # session may expire the user row (approval transitions),
+    # and a sync `user.id` read then kills the SSE stream.
+    user_id = user.id
+    latest_usage: dict = {}
+
+    async def _stream_inner():  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
         # SG-0139: recipient disclosure first — the client learns which
         # provider/model receives the task before any dispatch happens.
         yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
@@ -236,11 +252,11 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         elif ponytail_mode != "off":
             run_title = f"Ponytail {ponytail_mode}: {task}"
         run_id = await begin_run(
-            user_id=user.id, kind="code-agent", title=run_title, model=model_id)
+            user_id=user_id, kind="code-agent", title=run_title, model=model_id)
         # P3-3: resume link for the new run.
         if payload.resumed_from:
             await record_resume_link(run_id or "", payload.resumed_from,
-                                     user.id)
+                                     user_id)
         # P8-CODE-1 isolation: fresh branch worktree, tools pinned to it.
         run_root = workspace_root
         isolation_note = ""
@@ -261,13 +277,12 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             except WorktreeError as exc:
                 yield f"data: {json.dumps({'kind': 'error', 'content': f'Worktree isolation failed: {exc}'})}\n\n"
                 yield "data: {\"kind\": \"end\"}\n\n"
-                await close_run(run_id, user.id, RunOutcome(
+                await close_run(run_id, user_id, RunOutcome(
                     status="error", error=str(exc), steps=[]), {})
                 return
         steps: list[dict] = []
         status = "done"
         error: str | None = None
-        latest_usage: dict = {}
 
         def _track_usage(snap: dict) -> None:
             latest_usage.update(snap)
@@ -275,7 +290,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         try:
             if payload.lifecycle:
                 runner = run_lifecycle_agent(
-                    task, model_id=model_id, db=db, user_id=user.id,
+                    task, model_id=model_id, db=db, user_id=user_id,
                     max_iterations_per_stage=max(1, min(max_iter, 6)),
                     skip_stages=skip_stages,
                     require_approval=approval_tools,
@@ -294,7 +309,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     persist_conversation=True)
             elif mode == "review":
                 runner = run_review_agent(
-                    task, model_id=model_id, db=db, user_id=user.id,
+                    task, model_id=model_id, db=db, user_id=user_id,
                     max_iterations=max_iter,
                     require_approval=approval_tools,
                     on_usage_detail=lambda snap: latest_usage.update(snap),
@@ -302,25 +317,25 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     diff_text=payload.diff)
             elif mode == "audit":
                 runner = run_audit_agent(
-                    task, model_id=model_id, db=db, user_id=user.id,
+                    task, model_id=model_id, db=db, user_id=user_id,
                     max_iterations=max_iter,
                     require_approval=approval_tools,
                     on_usage_detail=lambda snap: latest_usage.update(snap))
             elif mode == "ponytail-review":
                 runner = run_ponytail_review_agent(
-                    task, model_id=model_id, db=db, user_id=user.id,
+                    task, model_id=model_id, db=db, user_id=user_id,
                     max_iterations=max_iter,
                     require_approval=approval_tools,
                     on_usage_detail=_track_usage)
             elif mode == "ponytail-audit":
                 runner = run_ponytail_audit_agent(
-                    task, model_id=model_id, db=db, user_id=user.id,
+                    task, model_id=model_id, db=db, user_id=user_id,
                     max_iterations=max_iter,
                     require_approval=approval_tools,
                     on_usage_detail=_track_usage)
             else:
                 runner = run_code_agent(task, model_id=model_id, db=db,
-                                        user_id=user.id,
+                                        user_id=user_id,
                                         max_iterations=max_iter,
                                         tdd_mode=payload.tdd_mode,
                                         require_approval=approval_tools,
@@ -361,7 +376,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                     from backend.run_history import checkpoint_run
 
                     await checkpoint_run(
-                        run_id, user.id, steps,
+                        run_id, user_id, steps,
                         tokens=int(latest_usage.get("total_tokens") or 0),
                         cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
@@ -389,7 +404,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             error = str(exc)
             raise
         finally:
-            await close_run(run_id, user.id,
+            await close_run(run_id, user_id,
                             RunOutcome(status=status, error=error, steps=steps),
                             latest_usage)
             # P3-37: opt-in remember step — deterministic lesson
@@ -400,7 +415,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                 try:
                     from backend.enforced_loop import remember_run  # noqa: PLC0415 — lazy
 
-                    await remember_run(run_id, user.id)
+                    await remember_run(run_id, user_id)
                 except Exception:  # noqa: BLE001 — the remember step never breaks the run
                     import logging as _logging  # noqa: PLC0415 — lazy: only the failure path needs it
 
@@ -409,12 +424,32 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                         exc_info=True)
             # P3-3: accumulate this run's spend into the global budget
             # ledger (no-op when no budget row exists).
-            await record_run_spend(
-                user.id, "global", None,
+            await settle_budget_reservations(
+                budget_reservation_ids,
                 int(latest_usage.get("total_tokens") or 0),
                 float(latest_usage.get("cost_usd") or 0.0))
 
-    return StreamingResponse(_stream(), media_type="text/event-stream")
+    async def _stream():
+        # P31-AUTO-AGENT: settle on every exit — the inner finally
+        # never runs on a recipient-yield disconnect, a begin_run
+        # failure, or the worktree-isolation early return, and each
+        # leaked the reservation for 24 h. Exactly-once settling
+        # makes this a no-op after a normal finish; the background
+        # task covers a stream that is never iterated.
+        try:
+            async for chunk in _stream_inner():
+                yield chunk
+        finally:
+            await settle_budget_reservations(
+                budget_reservation_ids,
+                int(latest_usage.get("total_tokens") or 0),
+                float(latest_usage.get("cost_usd") or 0.0))
+
+    return StreamingResponse(
+        _stream(), media_type="text/event-stream",
+        background=BackgroundTask(
+            settle_budget_reservations, budget_reservation_ids,
+            0, 0.0))
 
 
 class PlanAnnotationIn(BaseModel):
@@ -455,7 +490,7 @@ async def code_agent_plan_decide(payload: PlanDecideIn,
         raise HTTPException(status_code=404, detail="Plan not found")
     try:
         recorded = json.loads(run.steps_json or "[]")
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         recorded = []
     if not isinstance(recorded, list):
         recorded = []
@@ -553,8 +588,19 @@ async def _resolve_agent_model(model_id, db, user_id=None):
         return None
     if any(resolved is entry for entry in CURATED_MODELS.values()):
         return resolved
-    return replace(resolved, capabilities=_infer_capabilities(
-        resolved.litellm_id or model_id, resolved.provider_id))
+    inferred = _infer_capabilities(
+        resolved.litellm_id or model_id, resolved.provider_id)
+    # BB-FLOWS: a provider-declared capability (e.g. the mock provider's
+    # supports_tools=True, P9-AGENT-LIVE) is evidence, not a guess — the
+    # name heuristic must not erase it, or Agent mode rejects a model
+    # that can in fact drive tools.
+    if resolved.supports_tools and not inferred.tools:
+        inferred = inferred.model_copy(update={'tools': True})
+    if resolved.supports_vision and not inferred.vision:
+        inferred = inferred.model_copy(update={'vision': True})
+    if resolved.supports_reasoning and not inferred.reasoning:
+        inferred = inferred.model_copy(update={'reasoning': True})
+    return replace(resolved, capabilities=inferred)
 
 
 @router.post("/agent/run")
@@ -605,23 +651,35 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     # P3-3: global-budget hard stop + token cap, checked BEFORE the
     # stream starts (a 429 here is a clean refusal).
     from ..run_guardrails import (
-        check_budget as _check_budget,
-        record_run_spend as _record_run_spend,
+        reserve_budget as _reserve_budget,
+        settle_budget_reservations as _settle_budget_reservations,
         tightest_token_cap as _tightest_token_cap,
         worst_case_estimate as _worst_case_estimate,
     )
 
     _estimate = _worst_case_estimate(message, steps=max_steps,
                                      model_id=model_id)
-    _verdict = await _check_budget(
-        db, user.id, "global", None,
+    _verdict = await _reserve_budget(
+        user.id, "global", None,
         estimated_tokens=_estimate["estimated_tokens"],
         estimated_cost_usd=_estimate["estimated_cost_usd"])
     if not _verdict.allowed:
         raise HTTPException(status_code=429, detail=_verdict.reason)
-    _max_tokens = await _tightest_token_cap(db, user.id)
+    _budget_reservation_ids = _verdict.reservation_ids
+    try:
+        _max_tokens = await _tightest_token_cap(db, user.id)
+    except Exception:
+        await _settle_budget_reservations(
+            _budget_reservation_ids, 0, 0.0)
+        raise
 
-    async def _stream():
+    # Q1-CALM: capture the id now — during the stream the
+    # session may expire the user row (approval transitions),
+    # and a sync `user.id` read then kills the SSE stream.
+    user_id = user.id
+    latest_usage: dict = {}
+
+    async def _stream_inner():
         # SG-0139: recipient disclosure first (see code_agent_run above).
         yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
         # OPT-5 (D-OPT5-2): record the run in the durable run history
@@ -629,15 +687,14 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
         # run, under the same Runs-tab claim. Recording never breaks
         # the stream.
         run_id = await begin_run(
-            user_id=user.id, kind="agent", title=message, model=model_id)
+            user_id=user_id, kind="agent", title=message, model=model_id)
         steps: list[dict] = []
         status = "done"
         error: str | None = None
-        latest_usage: dict = {}
         checkpoint_at = 0
         try:
             async for step in run_agent(message, model_id, db,
-                                        user_id=user.id,
+                                        user_id=user_id,
                                         tool_names=tool_names,
                                         max_iterations=max_steps,
                                         run_id=run_id,
@@ -658,7 +715,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
                     from backend.run_history import checkpoint_run
 
                     await checkpoint_run(
-                        run_id, user.id, steps,
+                        run_id, user_id, steps,
                         tokens=int(latest_usage.get("total_tokens") or 0),
                         cost_usd=float(latest_usage.get("cost_usd") or 0.0))
                 if step.kind == "error":
@@ -677,17 +734,33 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
             error = str(exc)
             raise
         finally:
-            await close_run(run_id, user.id,
+            await close_run(run_id, user_id,
                             RunOutcome(status=status, error=error, steps=steps),
                             latest_usage)
             # P3-3: accumulate this run's spend into the global budget
             # ledger (no-op when no budget row exists).
-            await _record_run_spend(
-                user.id, "global", None,
+            await _settle_budget_reservations(
+                _budget_reservation_ids,
                 int(latest_usage.get("total_tokens") or 0),
                 float(latest_usage.get("cost_usd") or 0.0))
 
-    return StreamingResponse(_stream(), media_type="text/event-stream")
+    async def _stream():
+        # P31-AUTO-AGENT: see the code-agent run stream — settle on
+        # every exit, background task for a never-iterated stream.
+        try:
+            async for chunk in _stream_inner():
+                yield chunk
+        finally:
+            await _settle_budget_reservations(
+                _budget_reservation_ids,
+                int(latest_usage.get("total_tokens") or 0),
+                float(latest_usage.get("cost_usd") or 0.0))
+
+    return StreamingResponse(
+        _stream(), media_type="text/event-stream",
+        background=BackgroundTask(
+            _settle_budget_reservations, _budget_reservation_ids,
+            0, 0.0))
 
 
 @router.post("/designs/{project_id}/claim")
@@ -800,6 +873,26 @@ async def approve_tool_call(approval_id: str, payload: ApprovalIn,
     if not ok:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Approval not found or expired")
+    # Q1-CALM: one decision, whichever surface made it. Claim the
+    # durable row too (best-effort: some gates have no row, and the
+    # strip may have claimed first) and tell live subscribers, so
+    # the approval strip stops asking for a call already decided
+    # inline — the double-approval path. The waking loop's own
+    # transition then loses the race harmlessly.
+    try:
+        from ..hooks import transition_approval_row
+        await transition_approval_row(
+            db, approval_id,
+            "approved" if payload.approved else "denied")
+    except Exception:  # noqa: BLE001 — record is best-effort here
+        pass
+    try:
+        from ..run_events import publish_run_event
+        publish_run_event(user.id, "approvals_changed",
+                          approval_id=approval_id,
+                          decision="approved" if payload.approved else "denied")
+    except Exception:  # noqa: BLE001 — fan-out never breaks a decision
+        pass
     # SG-0145: approval decisions are durably audited (decision only —
     # never the tool arguments, which may contain sensitive values).
     # Audit failure must never break the decision response.

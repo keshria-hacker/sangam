@@ -19,7 +19,6 @@ import { toggleTheme } from '../settings/appearance.js';
 import {
   SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, dedupeContentSearchActions, rankContentSearchActions, searchNoResults,
 } from '../../shared/search.js';
-console.log('[Module] palette.js loaded');
 
 let flags = {};
 let paletteEl = null;

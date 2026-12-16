@@ -39,7 +39,7 @@ the tooling around them. Everything lives behind one browser-style tab system:
   *Automations* (29 feature tabs) — each one
   directly, mounted once, state surviving switches. Plus destination pages (Overview, Work,
   Create, Knowledge, Library, Settings) when you want to browse the whole area.
-- **"+" new-tab picker** groups all features by destination, plus destination pages.
+- **"+" new-tab picker** opens with a plain-words "Start here" group (Documents, Automations, Email, Calendar, Image, Files), then groups all features by destination, plus destination pages.
 - Middle-click closes tabs; the pinned Chat tab never closes.
 
 Providers: OpenAI-compatible cloud APIs, Anthropic, Gemini, NVIDIA NIM, Groq,
@@ -57,12 +57,15 @@ Release changes and upgrade notes are in the [changelog](CHANGELOG.md). The
 [development history](docs/planning/CODEX_PROGRESS.md#working-history) links the
 research, implementation checkpoints, test results, and current handoff.
 
-> Snapshot note (updated 2026-12-15): this branch carries the verified
-> Phase 27 state (local commit `0243ff00`, 729 of 733 requirements
+> Snapshot note (updated 2026-12-16): this branch carries the verified
+> Phase 32 state (local commit `97e3c65b`, 729 of 733 requirements
 > Implemented, 4 honestly Partially implemented) as a text snapshot on top
-> of the Phase 23 snapshot, plus the owner's own commit adding the binary
+> of the Phase 27 snapshot, plus the owner's own commit adding the binary
 > assets (fonts, artwork/images, icons) that the snapshot route cannot
-> carry. All source, tests and documentation are included. Start with
+> carry. It includes Phases 28-32 and the full white-box/black-box
+> verification fixes (clean startup, browser opens by itself,
+> link-your-phone QR states). All source, tests and documentation are
+> included. Start with
 > [`docs/planning/RESUME.md`](docs/planning/RESUME.md) for current state,
 > [`ARCHITECTURE.md`](ARCHITECTURE.md) for system design,
 > [`DESIGN.md`](DESIGN.md) for the visual language, and
@@ -120,7 +123,7 @@ surfaces; several have no dedicated frontend yet — the table says so in one pl
 Real-time two-way voice conversation (`SG-0676`) stays Partially implemented: no
 live real-time voice engine is installed or reachable here. The 4 Partial rows are
 SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only) and
-SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,327 `/api` routes).
+SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,329 `/api` routes).
 
 **Welcome, languages, no-AI use:** first screen is a welcome page (chalk Sri Krishna
 artwork, Namaste + daily shloka; empty-scene backgrounds by default, devotional
@@ -180,17 +183,29 @@ docker compose -f docker-compose.all.yml up -d
 ### 🪟 On a Windows laptop (plain steps)
 
 - **Run Sangam:** double-click `start.bat` in the Sangam folder (or run
-  `python start.py` there). Keep that window open while you use Sangam;
-  open `http://127.0.0.1:5500` in your browser. The first start creates
-  the `venv` folder and installs what Sangam needs, so it takes longer.
+  `python start.py` there). Keep that window open while you use Sangam.
+  Wait a little — on a cold start Sangam can take up to about a minute to
+  be ready, and **your browser opens by itself** when it is ready; you do
+  not need to type an address. If the browser does not open, open
+  `http://127.0.0.1:5500` yourself. The first start creates the `venv`
+  folder and installs what Sangam needs, so it takes longer. **After
+  pulling/updating Sangam, press `Ctrl+Shift+R` once** in the Sangam tab
+  (hard refresh) so the browser drops any old cached page from before the
+  update; after that once, normal opening is fine.
 - **Link your phone:** phone and laptop on the **same Wi-Fi** (not guest
   Wi-Fi, not mobile data, no VPN on either). In Sangam go to
-  **Settings → Devices**, turn on **LAN mode**, then **restart Sangam the
-  usual way once** (`start.bat` again) — the first time only, so Sangam
-  can listen on your Wi-Fi; no special command is needed. Back in
-  Settings → Devices, choose **Pair a new device** and scan the QR code
-  with the phone camera. If scanning fails, type the exact address shown
-  under the QR code into the phone browser instead. If Windows asks
+  **Settings → Devices**: the **Link your phone** card is always at the
+  top and tells you the one next step in plain words. If it says phone
+  linking is off, tap **Turn on phone linking**. If it then says **one
+  restart needed**, close Sangam and start it again the usual way
+  (`start.bat`) once — the first time only, so Sangam can listen on your
+  Wi-Fi; no special command is needed — then come back to that page. If
+  it says no Wi-Fi address / only virtual adapters were found, or that
+  encrypted LAN is required but not serving, no QR is shown on purpose
+  (it would not open): do the step named on the card, then **Check
+  again**. When linking is reachable the QR code appears on that card
+  (or tap **Pair a new device**); scan it with the phone camera. If
+  scanning fails, type the exact address shown under the QR code into the phone browser instead. If Windows asks
   whether Python may use the network, allow it on **Private networks**
   only (you can also check later in Windows Security → Firewall →
   Allow an app). Approve the phone in Sangam when it appears; the code
@@ -338,8 +353,18 @@ routes, 111 route modules, 182 tables, Alembic 66, 155 frontend
 JS, 519 test files (513 top-level), 65 agent tools, 46 step types,
 first-load 444,695 B gzipped; verified 7,409 passed-equivalent / 0
 genuine / 112 skipped of 7,521 collected; smoke 155 PASS, tabs 406
-PASS). The gated final white-box/black-box verification still awaits
-the owner's approval. Sangam runs from code (`python start.py`) — there is no
+PASS) and Phase 28 is complete (cross-sheet choice sources, expression
+bounds and newer icon sets authorable + LibreOffice round-trip,
+ligature/soft-hyphen search forms, atomic daily-cap claim on every
+entry path, UI round 21 unseen-state honesty, recipe/paint/travel/
+pay/tip/subtitle-convert/passport everyday tools, lazy routes
+extended to 53 modules / 584 routes cutting import CPU median
+4.21→3.63 s with OpenAPI byte-identical; shape 1,327 `/api` routes,
+111 route modules, 182 tables, Alembic 66, 155 frontend JS, 525 test
+files (519 top-level), 65 agent tools, 46 step types, first-load
+444,695 B gzipped; verified 7,481 passed / 0 failed / 112 skipped of
+7,593 collected reconciled in sections; smoke 155 PASS, tabs 406
+PASS) and Phase 29 is complete (colour-scale/data-bar custom bounds authorable, compound/kana search + lying charsets, atomic automation model caps, UI round 22 honesty, print/fabric/knitting/garden/tempo/tank/mirror tools, lazy routes 72 modules / 789 routes, design-guide import/lint/token export from the @python4dev references (credit A130), calm startup banner with exactly-once tool registration, link-device QR card in every state; shape 1,329 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 534 test files (528 top-level), 65 agent tools, 46 step types, first-load 444,790 B gzipped; verified 7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected reconciled in sections; smoke 155 PASS, tabs 406 PASS) and Phase 30 is complete (daily-driver formula parity — COUNTIF/SUMIF/VLOOKUP/XLOOKUP/MEDIAN/TEXTJOIN and 30+ functions in both engines with Excel `_xlfn.` spellings; atomic budget reservations closing estimate-then-record on every entry path (183 tables, Alembic 67); digraph/chillu/anusvara search folds + wrong-legacy charset recovery + devalue extraction shells; UI round 23 unseen-state honesty; unit-price/margin/cash-change/inverter/download/bricks/wallpaper everyday tools + halftone; lazy routes 77 modules / 855 routes (405 eager, import CPU median 3.575→3.380 s, OpenAPI byte-identical) + 98-reader corrupt-blob sweep; shape 1,329 `/api` routes, 111 route modules, 183 tables, Alembic 67, 155 frontend JS, 540 test files (534 top-level), 65 agent tools, 46 step types, first-load 444,790 B gzipped; verified 7,654 passed-equivalent / 0 genuine / 112 skipped of 7,766 collected reconciled in sections; smoke 155 PASS, tabs 406 PASS). The owner-approved full white-box/black-box verification after Phase 30 is complete (2026-12-16: cold-open/launcher root cause fixed so the browser opens by itself, malformed-input 500s 68 → 0, 164 tab/settings opens clean, requirements sample 179/733 with 0 feature FAILs, Q1 calm no-provider/plain transcript, Q2 quiet console/plain-name discovery/mobile/a11y, Q3 bounded slow paths + SSRF pinning + lazy routes 79 modules / 916 routes (344 eager) + coverage 86.39% union; final tabs 406 PASS + smoke 155 PASS, first-load 448,144 B gzipped; shape then 1,329 `/api` routes, 111 route modules, 183 tables, Alembic 67, 155 frontend JS, 548 test files (542 top-level), 65 agent tools, 46 step types, 135 settings, 20 artwork / 68 variants, 179 icons, 46 skills; report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`; real Windows/phone retest still pending, pairing not claimed working). Phase 31 is complete (2026-12-16: OFFSET/INDIRECT/TEXT/IFS/financial/dynamic-array formula parity in both engines, hyphenation/inflection search + metadata-honest extraction, workflow idempotency on every remaining run path + budget-reservation release, UI round 24 unseen-state honesty, concrete/solar/appliance/field/list/numbers/music no-AI tools + drawing grid, lazy routes 84 modules / 1,037 routes (233 eager shared) + devices/voice bounds, docs accuracy; shape 1,329 `/api` routes, 111 route modules, 183 tables, Alembic 67, 155 frontend JS, 554 test files (548 top-level), 65 agent tools, 46 step types, 135 settings, 20 artwork / 68 variants, 179 icons, 46 skills, first-load 448,144 B gzipped; verified 7,762 passed-equivalent / 0 genuine / 112 skipped of 7,899 collected reconciled in 24 sections + integration (raw 7,754 passed / 33 failed / 112 skipped: 8 genuine seam pins fixed and delta-verified, 25 known virtual-adapter LAN environment failures, pairing not claimed); smoke 155 PASS, tabs 406 PASS; counts 729/4/0, local only). Phase 32 is complete (2026-12-16: defined names + LET + visual spill in both sheet engines with LibreOffice round-trip, spelling/number/abbreviation search + metadata-honest extraction + reindex-to-empty, idempotency claims on automation run-now/agent delegate/crew start (184 tables, Alembic 68), UI round 25 unseen-state honesty, rainwater/LPG/stairs/power-bank/video-size/typing/rent-rise no-AI tools + contact sheet, lazy routes 90 modules / 1,132 routes (170 eager shared) + settings-race fixes, docs accuracy; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68, 155 frontend JS, 560 test files (554 top-level), 65 agent tools, 46 step types, 135 settings, 20 artwork / 68 variants, 179 icons, 46 skills, first-load 448,154 B gzipped; verified 7,832 passed-equivalent / 0 genuine / 112 skipped of 7,969 collected reconciled in 24 sections + integration (raw 7,826 passed / 31 failed / 112 skipped: 6 genuine seam failures fixed and delta-verified, 25 known virtual-adapter LAN environment failures, pairing not claimed); smoke 155 PASS, tabs 406 PASS; counts 729/4/0, local only). Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
 announce a newer approved release. Sangam reads the value locally.

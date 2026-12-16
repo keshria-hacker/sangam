@@ -8,7 +8,16 @@ import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 
-console.log('[Module] home/everyday.js loaded');
+
+// P30-UI23: validation marks and focuses the blamed field.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
 
 export async function renderEverydaySection(container) {
   container.innerHTML = `
@@ -51,11 +60,26 @@ export async function renderEverydaySection(container) {
   // 160 characters with no way to open, edit or recover a note.
   let noteQuery = '';
   let noteLimit = 50;
+  let notesSeq = 0;
   async function loadNotes() {
+    const seq = ++notesSeq;
+    // An open editor's typed words survive a refresh (search,
+    // show-more, another note's action) instead of vanishing.
+    const openEditors = new Map();
+    q('[data-qn-list]').querySelectorAll('[data-note]').forEach((card) => {
+      const editor = card.querySelector('[data-qn-editor]');
+      if (editor && !editor.hidden) {
+        openEditors.set(card.dataset.note, {
+          title: card.querySelector('[data-qn-edit-title]').value,
+          body: card.querySelector('[data-qn-edit-body]').value,
+        });
+      }
+    });
     try {
       const params = new URLSearchParams({ limit: String(noteLimit) });
       if (noteQuery) params.set('q', noteQuery);
       const data = await (await apiFetch(`/quick-notes?${params}`)).json();
+      if (seq !== notesSeq) return;
       const notes = data.notes || [];
       q('[data-qn-list]').innerHTML = notes.length ? notes.map((n) => `
         <div class="home-card" data-note="${escapeHtml(n.id)}">
@@ -91,9 +115,18 @@ export async function renderEverydaySection(container) {
           more.type = 'button';
           more.className = 'btn-secondary btn-sm';
           more.textContent = 'Show more notes';
-          more.addEventListener('click', () => { noteLimit += 50; loadNotes(); });
+          more.addEventListener('click', () => { more.disabled = true; noteLimit += 50; loadNotes(); });
           q('[data-qn-list]').appendChild(more);
         }
+      }
+      for (const [id, draft] of openEditors) {
+        const card = q('[data-qn-list]').querySelector(`[data-note="${CSS.escape(id)}"]`);
+        if (!card) continue;
+        card.querySelector('[data-qn-editor]').hidden = false;
+        card.querySelector('[data-qn-actions]').hidden = true;
+        card.querySelector('[data-qn-text]').hidden = true;
+        card.querySelector('[data-qn-edit-title]').value = draft.title;
+        card.querySelector('[data-qn-edit-body]').value = draft.body;
       }
       syncRovingTabStops(q('[data-qn-list]'), '[data-qn-action]');
       q('[data-qn-list]').querySelectorAll('[data-note]').forEach((card) => {
@@ -101,6 +134,7 @@ export async function renderEverydaySection(container) {
         const note = notes.find((n) => n.id === id);
         card.querySelectorAll('[data-act]').forEach((btn) => {
           btn.addEventListener('click', async () => {
+            if (btn.disabled) return;
             try {
               if (btn.dataset.act === 'edit') {
                 card.querySelector('[data-qn-editor]').hidden = false;
@@ -109,11 +143,35 @@ export async function renderEverydaySection(container) {
                 card.querySelector('[data-qn-edit-title]').focus();
                 return;
               }
-              if (btn.dataset.act === 'cancel') { await loadNotes(); return; }
+              if (btn.dataset.act === 'cancel') {
+                const dirty = card.querySelector('[data-qn-edit-title]').value !== note.title
+                  || card.querySelector('[data-qn-edit-body]').value !== (note.body || '');
+                if (dirty && !await showConfirmDialog({
+                  title: 'Discard your changes?',
+                  message: 'The words you typed in this note will be lost.',
+                  confirmLabel: 'Discard changes',
+                })) return;
+                // Close the editor first so the refresh does not
+                // faithfully restore the discarded draft.
+                card.querySelector('[data-qn-editor]').hidden = true;
+                await loadNotes(); return;
+              }
+              // Every write below fires once: a pin double-click
+              // toggled twice, share minted two links, delete
+              // opened two confirmations.
+              btn.disabled = true;
               if (btn.dataset.act === 'save') {
+                const titleInput = card.querySelector('[data-qn-edit-title]');
+                if (!titleInput.value.trim()) {
+                  btn.disabled = false;
+                  showToast({ type: 'error', title: 'Give the note a title first' });
+                  markInvalid(titleInput);
+                  return;
+                }
                 await apiPatch(`/quick-notes/${id}`, {
-                  title: card.querySelector('[data-qn-edit-title]').value,
+                  title: titleInput.value.trim(),
                   body: card.querySelector('[data-qn-edit-body]').value });
+                card.querySelector('[data-qn-editor]').hidden = true;
                 showToast({ type: 'success', title: 'Note saved' });
               } else if (btn.dataset.act === 'pin') {
                 await apiPatch(`/quick-notes/${id}`, { pinned: !note.pinned });
@@ -136,28 +194,36 @@ export async function renderEverydaySection(container) {
                   message: `“${note.title}” will be deleted. You can undo right after.`,
                   confirmLabel: 'Delete',
                 });
-                if (!ok) return;
+                if (!ok) { btn.disabled = false; return; }
                 await apiFetch(`/quick-notes/${id}`, { method: 'DELETE' });
                 const undoBar = q('[data-qn-undo]');
                 undoBar.innerHTML = `<p class="settings-hint">Note deleted.
                   <button type="button" class="btn-secondary btn-sm"
                     data-qn-undo-btn>Undo</button></p>`;
-                undoBar.querySelector('[data-qn-undo-btn]')
-                  .addEventListener('click', async () => {
+                const undoBtn = undoBar.querySelector('[data-qn-undo-btn]');
+                undoBtn.addEventListener('click', async () => {
+                  if (undoBtn.disabled) return;
+                  undoBtn.disabled = true;
+                  try {
                     // Undo restores title/body/pin. A share link is NOT
                     // restored — the old link stays dead, on purpose.
                     await apiPost('/quick-notes', { title: note.title,
                       body: note.body, pinned: note.pinned });
                     undoBar.innerHTML = '';
                     await loadNotes();
-                  });
+                  } catch (e) {
+                    undoBtn.disabled = false;
+                    showToast({ type: 'error', title: 'Note not restored', message: e.message });
+                  }
+                });
               }
               await loadNotes();
-            } catch (e) { showToast({ type: 'error', title: 'Note action failed', message: e.message }); }
+            } catch (e) { btn.disabled = false; showToast({ type: 'error', title: 'Note action failed', message: e.message }); }
           });
         });
       });
     } catch {
+      if (seq !== notesSeq) return;
       const list = q('[data-qn-list]');
       list.innerHTML = `<p class="settings-hint" role="alert">Notes could not be loaded just now.
         <button type="button" class="btn-secondary btn-sm" data-qn-retry>Try again</button></p>`;
@@ -175,7 +241,10 @@ export async function renderEverydaySection(container) {
     }, 300);
   });
 
-  q('[data-qn-export]').addEventListener('click', async () => {
+  q('[data-qn-export]').addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
     try {
       const data = await (await apiFetch('/quick-notes/export')).json();
       const url = URL.createObjectURL(new Blob(
@@ -184,6 +253,7 @@ export async function renderEverydaySection(container) {
       a.href = url; a.download = 'sangam-quick-notes.json'; a.click();
       URL.revokeObjectURL(url);
     } catch (e) { showToast({ type: 'error', title: 'Notes not exported', message: e.message }); }
+    finally { btn.disabled = false; }
   });
   q('[data-qn-import]').addEventListener('change', async (event) => {
     const file = event.target.files?.[0];
@@ -209,13 +279,27 @@ export async function renderEverydaySection(container) {
     } catch (e) { showToast({ type: 'error', title: 'Notes not imported', message: e.message }); }
   });
 
-  q('[data-qn-add]').addEventListener('click', async () => {
+  q('[data-qn-add]').addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    if (btn.disabled) return;
+    const titleInput = q('[data-qn-title]');
+    const bodyInput = q('[data-qn-body]');
+    if (!titleInput.value.trim()) {
+      showToast({ type: 'error', title: 'Give the note a title first' });
+      markInvalid(titleInput);
+      return;
+    }
+    const sentTitle = titleInput.value;
+    const sentBody = bodyInput.value;
+    btn.disabled = true;
     try {
-      await apiPost('/quick-notes', { title: q('[data-qn-title]').value,
-        body: q('[data-qn-body]').value });
-      q('[data-qn-title]').value = ''; q('[data-qn-body]').value = '';
+      await apiPost('/quick-notes', { title: sentTitle.trim(), body: sentBody });
+      // Clear only what was sent; words typed while saving stay.
+      if (titleInput.value === sentTitle) titleInput.value = '';
+      if (bodyInput.value === sentBody) bodyInput.value = '';
       await loadNotes(); await loadActivity();
     } catch (e) { showToast({ type: 'error', title: 'Could not add note', message: e.message }); }
+    finally { btn.disabled = false; }
   });
 
   async function loadActivity() {
@@ -232,8 +316,15 @@ export async function renderEverydaySection(container) {
     }
   }
 
-  async function loadSync() {
+  // CalDAV and telemetry reload separately: reloading both wiped
+  // whatever was typed in the other form.
+  async function loadCaldav(clearForm = false) {
     const host = q('[data-caldav]');
+    const typed = clearForm ? null : {
+      url: host.querySelector('[data-cd-url]')?.value || '',
+      user: host.querySelector('[data-cd-user]')?.value || '',
+      pass: host.querySelector('[data-cd-pass]')?.value || '',
+    };
     try {
       const data = await (await apiFetch('/caldav/accounts')).json();
       const accounts = data.accounts || [];
@@ -249,33 +340,62 @@ export async function renderEverydaySection(container) {
           <input type="password" data-cd-pass class="provider-key-input" placeholder="Password (stored encrypted)" aria-label="CalDAV password">
           <button type="button" class="btn-secondary btn-sm" data-cd-add>Connect</button>
         </div>`;
-      host.querySelector('[data-cd-add]').addEventListener('click', async () => {
+      if (typed) {
+        host.querySelector('[data-cd-url]').value = typed.url;
+        host.querySelector('[data-cd-user]').value = typed.user;
+        host.querySelector('[data-cd-pass]').value = typed.pass;
+      }
+      host.querySelector('[data-cd-add]').addEventListener('click', async (event) => {
+        const btn = event.currentTarget;
+        if (btn.disabled) return;
+        const urlInput = host.querySelector('[data-cd-url]');
+        const userInput = host.querySelector('[data-cd-user]');
+        const passInput = host.querySelector('[data-cd-pass]');
+        const missing = !urlInput.value.trim() ? urlInput
+          : !userInput.value.trim() ? userInput
+          : !passInput.value ? passInput : null;
+        if (missing) {
+          showToast({ type: 'error', title: 'Fill in the CalDAV address, username and password first' });
+          markInvalid(missing);
+          return;
+        }
+        btn.disabled = true;
         try {
-          await apiPost('/caldav/accounts', { collection_url: host.querySelector('[data-cd-url]').value,
-            username: host.querySelector('[data-cd-user]').value,
+          await apiPost('/caldav/accounts', { collection_url: urlInput.value.trim(),
+            username: userInput.value.trim(),
             password: host.querySelector('[data-cd-pass]').value });
-          await loadSync();
-        } catch (e) { showToast({ type: 'error', title: 'CalDAV not connected', message: e.message }); }
+          await loadCaldav(true);
+        } catch (e) { btn.disabled = false; showToast({ type: 'error', title: 'CalDAV not connected', message: e.message }); }
       });
       host.querySelectorAll('[data-sync]').forEach((b) => b.addEventListener('click', async () => {
-        const res = await (await apiPost(`/caldav/accounts/${b.dataset.sync}/sync`, {})).json();
-        showToast({ type: res.ok ? 'success' : 'error', title: 'CalDAV sync',
-          message: res.ok ? `Pulled ${res.pulled}, pushed ${res.pushed}, conflicts ${res.conflicts.length}.`
-            : (res.error || 'Sync failed') });
-        await loadSync(); await loadActivity();
+        if (b.disabled) return;
+        b.disabled = true;
+        try {
+          const res = await (await apiPost(`/caldav/accounts/${b.dataset.sync}/sync`, {})).json();
+          showToast({ type: res.ok ? 'success' : 'error', title: 'CalDAV sync',
+            message: res.ok ? `Pulled ${res.pulled}, pushed ${res.pushed}, conflicts ${(res.conflicts || []).length}.`
+              : (res.error || 'Sync failed') });
+        } catch (e) {
+          // This had no error handling: a refusal said nothing.
+          showToast({ type: 'error', title: 'CalDAV sync failed', message: e.message });
+        }
+        await loadCaldav(); await loadActivity();
       }));
       host.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        if (b.disabled) return;
+        b.disabled = true;
         const name = b.getAttribute('aria-label').replace('Remove CalDAV account ', '');
         const ok = await showConfirmDialog({
           title: 'Remove this CalDAV account?',
           message: `“${name}” will stop syncing. Events already in Sangam stay.`,
           confirmLabel: 'Remove',
         });
-        if (!ok) return;
+        if (!ok) { b.disabled = false; return; }
         try {
           await apiFetch(`/caldav/accounts/${b.dataset.del}`, { method: 'DELETE' });
-          await loadSync();
+          await loadCaldav();
         } catch (e) {
+          b.disabled = false;
           showToast({ type: 'error', title: 'CalDAV account could not be removed',
             message: e?.message || String(e) });
         }
@@ -283,9 +403,12 @@ export async function renderEverydaySection(container) {
     } catch {
       host.innerHTML = `<p class="settings-hint" role="alert">CalDAV could not be loaded just now.
         <button type="button" class="btn-secondary btn-sm" data-caldav-retry>Try again</button></p>`;
-      host.querySelector('[data-caldav-retry]')?.addEventListener('click', () => loadSync());
+      host.querySelector('[data-caldav-retry]')?.addEventListener('click', () => loadCaldav());
     }
 
+  }
+
+  async function loadTelemetry() {
     const tel = q('[data-telemetry]');
     try {
       const cfg = await (await apiFetch('/telemetry/config')).json();
@@ -304,7 +427,16 @@ export async function renderEverydaySection(container) {
           <button type="button" class="btn-secondary btn-sm" data-tel-export>Export now</button>
         </div>
         ${cfg.last_error ? `<p class="settings-hint">Last error: ${escapeHtml(cfg.last_error)}</p>` : ''}`;
-      tel.querySelector('[data-tel-save]').addEventListener('click', async () => {
+      tel.querySelector('[data-tel-save]').addEventListener('click', async (event) => {
+        const btn = event.currentTarget;
+        if (btn.disabled) return;
+        const endpointInput = tel.querySelector('[data-tel-url]');
+        if (tel.querySelector('[data-tel-on]').checked && !endpointInput.value.trim()) {
+          showToast({ type: 'error', title: 'Set a collector address before turning export on' });
+          markInvalid(endpointInput);
+          return;
+        }
+        btn.disabled = true;
         try {
           await apiFetch('/telemetry/config', { method: 'PUT', body: JSON.stringify({
             kind: tel.querySelector('[data-tel-kind]').value,
@@ -312,18 +444,28 @@ export async function renderEverydaySection(container) {
             secret: tel.querySelector('[data-tel-secret]').value || null,
             enabled: tel.querySelector('[data-tel-on]').checked }) });
           showToast({ type: 'success', title: 'Export settings saved' });
-          await loadSync();
-        } catch (e) { showToast({ type: 'error', title: 'Not saved', message: e.message }); }
+          await loadTelemetry();
+        } catch (e) { btn.disabled = false; showToast({ type: 'error', title: 'Not saved', message: e.message }); }
       });
-      tel.querySelector('[data-tel-export]').addEventListener('click', async () => {
+      tel.querySelector('[data-tel-export]').addEventListener('click', async (event) => {
+        const btn = event.currentTarget;
+        if (btn.disabled) return;
+        btn.disabled = true;
         try {
           const res = await (await apiPost('/telemetry/export', {})).json();
           showToast({ type: res.ok ? 'success' : 'error', title: 'Telemetry export',
             message: res.ok ? `Sent metadata for ${res.events} events.` : (res.error || 'Failed') });
         } catch (e) { showToast({ type: 'error', title: 'Export failed', message: e.message }); }
+        finally { btn.disabled = false; }
       });
-    } catch { tel.innerHTML = '<p class="settings-hint">Telemetry settings unavailable.</p>'; }
+    } catch {
+      tel.innerHTML = `<p class="settings-hint" role="alert">Telemetry settings could not be loaded just now.
+        <button type="button" class="btn-secondary btn-sm" data-tel-retry>Try again</button></p>`;
+      tel.querySelector('[data-tel-retry]')?.addEventListener('click', () => loadTelemetry());
+    }
   }
+
+  const loadSync = () => Promise.all([loadCaldav(), loadTelemetry()]);
 
   await Promise.all([loadNotes(), loadActivity(), loadSync()]);
 }

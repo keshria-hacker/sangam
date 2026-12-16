@@ -36,7 +36,6 @@ import {
   setLiveTweaks,
 } from '../../shared/tweaks.js';
 
-console.log('[Module] create/diagrams.js loaded');
 
 let catalogue = [];
 let renderSeq = 0;

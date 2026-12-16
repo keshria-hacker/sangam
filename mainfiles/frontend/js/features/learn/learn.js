@@ -15,7 +15,6 @@ import { renderRichMarkdown } from '../../shared/markdown.js';
 import { trapFocus } from '../../shared/focus_trap.js';
 import { mountLessonNarration } from './lesson_narration.js';
 import { lessonDisplay, splitLessonScenes } from './lesson_text.js';
-console.log('[Module] learn.js loaded');
 
 // P24-UI17: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking a file clears it.

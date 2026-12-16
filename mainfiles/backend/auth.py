@@ -247,7 +247,7 @@ async def get_current_user(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="token_expired")
         try:
             scopes = _json.loads(pat.scopes_json or '["read"]')
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):  # P29-PERF: deep-nested blob degrades like unparseable
             scopes = ["read"]
         if not isinstance(scopes, list):
             scopes = ["read"]
@@ -307,7 +307,7 @@ async def get_current_user(
             values = json.loads(pref.settings_json)
             # P6-C: valid JSON of the wrong type reads as LAN off.
             lan_on = isinstance(values, dict) and bool(values.get("LAN_ENABLED"))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             lan_on = False
     if not lan_on:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="lan_disabled")

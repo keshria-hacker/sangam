@@ -533,7 +533,7 @@ def approach_to_dict(row: RunApproach, reuses: list[ApproachReuse] | None = None
 def summary_to_dict(row: RunSummary) -> dict:
     try:
         turns = json.loads(row.turn_summaries_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         turns = []
     return {
         "run_id": row.run_id,

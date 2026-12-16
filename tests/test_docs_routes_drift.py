@@ -467,8 +467,11 @@ def test_docs_table_matches_live_routes():
     # P19-PLAN: +1 route — POST /api/agent/plan/decide (chat Agent
     # Plan first decision); P19-EVERYDAY: +3 routes (life import,
     # quick-notes export/import). Merged Phase 19 pin: 1323 +1 +3.
-    assert len(live) == 1327, f"expected 1327 live routes, found {len(live)}"
-    assert len(table) == 1327, f"expected 1327 §13.2 rows, found {len(table)}"
+    # P29-REF: +2 routes — POST /api/design-systems/import-markdown
+    # and GET /api/design-systems/{id}/export — pin 1327 -> 1329,
+    # rows added too; coordinator reconciles across Phase 29 branches.
+    assert len(live) == 1329, f"expected 1329 live routes, found {len(live)}"
+    assert len(table) == 1329, f"expected 1329 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -596,3 +599,51 @@ def test_ia_counts_match_architecture():
             f"ARCHITECTURE.md §4.2 says {want} — update the doc and this "
             "pin together"
         )
+
+
+def test_current_shape_pointers_match_measured_tree():
+    """P31-DOCS: current-state pointers (not dated history) must carry
+    the measured Phase 32-close shape. Dated per-phase clauses in
+    README/ARCHITECTURE/CHANGELOG keep their own numbers; only the
+    pointers a reader takes as 'now' are pinned here. Update the docs
+    and this pin together when the shape moves."""
+    readme = (_ROOT / "README.md").read_text(encoding="utf-8")
+    arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    # Measured shape at Phase 32 close (count_docs_numbers.py + gzip walk).
+    for needle in ("560 test files", "(554 top-level)", "448,154 B",
+                   "90 modules / 1,132 routes", "86.39%"):
+        assert needle in readme, f"README current shape missing {needle!r}"
+        assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
+    assert "Latest milestone (Phase 32 close," in arch
+    assert "7,832 passed-equivalent" in arch
+    # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
+    # hard refresh after a pull, QR states named, pairing not claimed.
+    for needle in ("your browser opens by itself", "Ctrl+Shift+R",
+                   "Link your phone", "one\n  restart needed",
+                   "still awaits its real-phone retest"):
+        assert needle in readme, f"README Windows steps missing {needle!r}"
+    # The stale pre-verification pointers must not come back as current.
+    assert "sequenced immediately after Phase 30" not in readme
+    assert "Latest milestone (Phase 31 close," not in arch
+    assert "kills any process holding port" not in arch
+    # P32-DOCS: the docs/* current pointers must not lag a phase
+    # behind README/ARCHITECTURE again (they sat at verification
+    # close / Phase 30 milestone through Phase 31 close).
+    def _doc(rel):
+        return (_ROOT / rel).read_text(encoding="utf-8")
+    coverage = _doc("docs/ALL_IN_ONE_COVERAGE.md")
+    assert "Phase 32 close" in coverage
+    assert "560 test files (554 top-level)" in coverage
+    assert "90/1,132" in coverage
+    evidence = _doc("docs/TEST_EVIDENCE.md")
+    assert "latest milestone claim: Phase 32 close 7,832" in evidence
+    runbook = _doc("docs/OPERATOR_RUNBOOK.md")
+    assert "560 test files (554 top-level)" in runbook
+    assert "554 test files (548 top-level)" not in runbook
+    ui = _doc("docs/UI_SIMPLIFICATION.md")
+    assert "7,832 passed-equivalent" in ui
+    assert "UI round 25" in ui
+    design = _doc("DESIGN.md")
+    assert "UI rounds 17–25" in design
+    notices = _doc("THIRD_PARTY_NOTICES.md")
+    assert "through Phase 32 (no new row since A130)" in notices

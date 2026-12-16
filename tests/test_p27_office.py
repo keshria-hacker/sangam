@@ -80,8 +80,8 @@ def test_formula_rule_refuses_plainly():
         ({"range": "A1:A5", "kind": "formula", "value": "=A1>",
           "fill": "#ffc7ce"}, "could not be read"),
         ({"range": "A1:A5", "kind": "formula",
-          "value": "=VLOOKUP(A1,B1:B5,1)", "fill": "#ffc7ce"},
-         "VLOOKUP"),
+          "value": '=WEBSERVICE("https://example.com")', "fill": "#ffc7ce"},
+         "WEBSERVICE"),
         ({"range": "A1:A5", "kind": "formula",
           "value": "=" + "A1+" * 200 + "1",
           "fill": "#ffc7ce"}, "too long"),
@@ -133,7 +133,7 @@ def test_icon_rule_refuses_plainly():
     from backend.spreadsheet import conditional_rule_from_spec
     cases = [
         ({"range": "A1:A5", "kind": "icon_set",
-          "iconSet": "3Stars", "thresholdType": "percent",
+          "iconSet": "9Stars", "thresholdType": "percent",
           "thresholds": "0, 50, 80"}, "icon"),
         ({"range": "A1:A5", "kind": "icon_set",
           "iconSet": "3Arrows", "thresholdType": "percent",
@@ -146,7 +146,8 @@ def test_icon_rule_refuses_plainly():
           "thresholds": "0, 50, 120"}, "100"),
         ({"range": "A1:A5", "kind": "icon_set",
           "iconSet": "3Arrows", "thresholdType": "formula",
-          "thresholds": "0, 50, 80"}, "threshold"),
+          "thresholds": '=0; =WEBSERVICE("https://example.com"); =80'},
+         "WEBSERVICE"),
         ({"range": "A1:A5", "kind": "icon_set",
           "iconSet": "3Arrows", "thresholdType": "num",
           "thresholds": "0, x, 80"}, "number"),
@@ -212,8 +213,10 @@ def test_validation_builder_refuses_plainly():
          "10,000"),
         ({"range": "A1:A5", "kind": "list", "choices": " \n "},
          "choice"),
+        # P28-OFFICE: Other!D1:D3 is accepted now; a source
+        # that is not cells at all still refuses plainly.
         ({"range": "A1:A5", "kind": "list",
-          "sourceRange": "Other!D1:D3"}, "this sheet"),
+          "sourceRange": "Other!banana"}, "another sheet"),
         ({"range": "A1:A5", "kind": "whole", "operator": "between",
           "value": "100", "value2": "0"}, "smaller"),
         ({"range": "A1:A5", "kind": "whole",
@@ -460,8 +463,9 @@ def test_ods_overlapping_checking_rules_are_named_not_dropped():
 
 
 def test_newer_icon_set_exports_honestly_not_a_crash():
-    """3Stars is a newer Excel set Sangam's writer cannot emit:
-    XLSX export must skip it with a named note, ODS carries it."""
+    """3Stars is a newer Excel set: since P28-OFFICE it travels
+    in XLSX as Excel's x14 extension and in ODS as calcext, and
+    no export note claims it missing."""
     from backend.spreadsheet import (
         export_notes,
         export_ods,
@@ -476,10 +480,9 @@ def test_newer_icon_set_exports_honestly_not_a_crash():
         "thresholds": [{"type": "percent", "value": v}
                        for v in ("0", "50", "80")]}]))
     back = import_xlsx(export_xlsx(wb))["sheets"][0]
-    assert not back.get("conditional")
-    notes = export_notes(wb, "xlsx")
-    assert any("icon" in note and "ODS" in note for note in notes), \
-        notes
+    assert back["conditional"][0]["icon_set"] == "3Stars"
+    assert not any("icon" in note
+                   for note in export_notes(wb, "xlsx"))
     ods_back = import_ods(export_ods(wb, "Marks")[0])["sheets"][0]
     assert ods_back["conditional"][0]["icon_set"] == "3Stars"
 
@@ -516,7 +519,7 @@ import { buildConditionalRule, conditionalRuleSpec,
 const formula = buildConditionalRule({range: 'A1:B5',
   kind: 'formula', value: '=MOD(ROW(),2)=0', fill: '#ddebf7'});
 const badFormula = buildConditionalRule({range: 'A1:A5',
-  kind: 'formula', value: '=VLOOKUP(A1,B1:B5,1)',
+  kind: 'formula', value: '=WEBSERVICE("https://example.com")',
   fill: '#ffc7ce'});
 const icons = buildConditionalRule({range: 'A1:A5',
   kind: 'icon_set', iconSet: '3TrafficLights1',
@@ -570,7 +573,7 @@ console.log(JSON.stringify({
     assert out.returncode == 0, out.stderr
     got = json.loads(out.stdout.strip().splitlines()[-1])
     assert got["formulaValues"] == ["MOD(ROW(),2)=0"]
-    assert "VLOOKUP" in got["badFormula"]
+    assert "WEBSERVICE" in got["badFormula"]
     assert got["iconSet"] == "3TrafficLights1"
     assert [t["value"] for t in got["thresholds"]] == ["0", "50", "80"]
     assert got["kinds"] == [s["kind"] for s in _validation_specs()]
@@ -588,8 +591,10 @@ console.log(JSON.stringify({
     assert got["listSpec"]["choices"] == "Yes\nNo\nMaybe"
     assert got["listSpec"]["allowBlank"] is False
     assert got["rangeSpec"]["sourceRange"] == "D1:D3"
-    assert got["crossSheet"] is None
-    assert got["exprBound"] is None
+    # P28-OFFICE: cross-sheet choices and expression bounds are
+    # editable in the form now.
+    assert got["crossSheet"]["sourceRange"] == "Other!$D$1:$D$3"
+    assert got["exprBound"]["value"] == "=$B$1"
     assert got["left"] == ["list"]
 
 

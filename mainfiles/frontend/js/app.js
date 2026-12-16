@@ -731,15 +731,11 @@ async function init() {
 }
 
 // Start the app when DOM is ready
-console.log('[App] Document readyState:', document.readyState, '- Starting module loads...');
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => {
-    console.log('[App] DOMContentLoaded - calling init()');
     init();
   });
 } else {
-  console.log('[App] Already loaded - calling init() directly');
   init();
 }
 
-console.log('[App] Module graph loaded successfully, exports available');

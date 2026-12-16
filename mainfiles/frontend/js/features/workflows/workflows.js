@@ -16,7 +16,6 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
-console.log('[Module] workflows.js loaded');
 
 const canvasLoads = new WeakMap();
 const workflowViews = new WeakMap();
@@ -64,8 +63,10 @@ async function openAppForm(bodyEl, workflow) {
         <button class="btn-primary" type="submit">Run app</button>
       </form>
       <p role="status" data-wf-app-status></p>`;
+    let appRunPending = false;
     canvas.querySelector('[data-wf-app-form]').addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (appRunPending) return;
       const status = canvas.querySelector('[data-wf-app-status]');
       const inputs = {};
       for (const item of schema.inputs || []) {
@@ -76,15 +77,25 @@ async function openAppForm(bodyEl, workflow) {
         }
       }
       status.textContent = 'Running…';
+      appRunPending = true;
+      const submitBtn = event.currentTarget.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      const scope = `app:${workflow.id}:${JSON.stringify(inputs)}`;
       try {
         const data = await (await apiFetch(`/workflows/${encodeURIComponent(workflow.id)}/app/run`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ inputs }),
+          body: JSON.stringify({ inputs, idempotency_key: intentKey(scope) }),
         })).json();
-        status.textContent = `Run ${runStatusLabel(data.status)}. See Workflow runs below.`;
+        clearIntentKey(scope);
+        status.textContent = data.deduplicated
+          ? `That run already started (${runStatusLabel(data.status)}) — not run twice. See Workflow runs below.`
+          : `Run ${runStatusLabel(data.status)}. See Workflow runs below.`;
         void loadRuns(bodyEl, workflow);
       } catch (err) {
         status.textContent = `Could not run: ${err?.message || String(err)}`;
+      } finally {
+        appRunPending = false;
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   } catch (err) {
@@ -485,13 +496,15 @@ async function loadWorkflows(bodyEl) {
           return;
         }
         const release = beginWorkflowRun(state, id, 'Running workflow…');
+        const scope = `run:${id}:${submitted}`;
         void loadRuns(bodyEl, workflow);
         try {
           const data = await (await apiFetch(`/workflows/${encodeURIComponent(id)}/run`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ input }),
+            body: JSON.stringify({ input, idempotency_key: intentKey(scope) }),
           })).json();
+          clearIntentKey(scope);
           draft.submitted = submitted;
           syncRunDrafts(state);
           setRunStatus(state, id, `Run ${runStatusLabel(data.status)}.`);
@@ -546,13 +559,23 @@ async function loadWorkflows(bodyEl) {
           setRunStatus(state, id, 'Bulk run needs a JSON array of inputs, e.g. [{"name":"Ada"},{"name":"Bo"}].');
           return;
         }
+        const release = beginWorkflowRun(state, id, 'Queueing bulk runs…');
+        if (!release) return;
+        const scope = `bulk:${id}:${field.value}`;
         try {
           const data = await (await apiFetch(`/workflows/${encodeURIComponent(id)}/bulk-run`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ inputs }),
+            body: JSON.stringify({ inputs, idempotency_key: intentKey(scope) }),
           })).json();
-          setRunStatus(state, id, `Queued ${data.count} run(s). See Activity.`);
+          // Keep the key after a partial refusal: pressing Bulk
+          // again retries only the missing runs, never duplicates
+          // the queued ones.
+          if (!data.refused) clearIntentKey(scope);
+          setRunStatus(state, id, data.refused
+            ? `Queued ${data.count} run(s); ${data.refused} not started — ${data.refused_reason || 'daily cap reached'}. See Activity.`
+            : `Queued ${data.count} run(s). See Activity.`);
         } catch (err) { setRunStatus(state, id, `Bulk run failed: ${err?.message || err}`); }
+        finally { release(); }
       });
       row.querySelector('.wf-canvas-btn').addEventListener('click', () => openCanvas(bodyEl, id));
       row.querySelector('.wf-app-btn').addEventListener('click', () => openAppForm(bodyEl, workflow));
@@ -625,6 +648,21 @@ function syncRunControls(state) {
       || state.canvas.hasAttribute('data-workspace-pending-action');
   }
 }
+
+// P31-AUTO-AGENT: one idempotency key per user intent. The key is
+// kept while the outcome is unknown (a lost response retried by
+// hand returns the run that already started instead of running the
+// flow — and spending/sending — twice) and rotated after success,
+// so deliberately running the same input again is a new run.
+const intentKeys = new Map();
+function intentKey(scope) {
+  if (!intentKeys.has(scope)) {
+    intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
+  return intentKeys.get(scope);
+}
+function clearIntentKey(scope) { intentKeys.delete(scope); }
 
 function beginWorkflowRun(state, id, message) {
   if (state.pending.has(id)) return null;
@@ -786,7 +824,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
       };
       setTimeout(refreshLater, 3000);
     }
-    const controlAction = async (btn, path, body, verb) => {
+    const controlAction = async (btn, path, body, verb, scope = null) => {
       const release = beginWorkflowRun(state, workflowId, `${verb}…`);
       if (!release) return;
       try {
@@ -797,6 +835,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
         });
         const payload = await res.json();
         if (!res.ok) throw new Error(payload.detail || `HTTP ${res.status}`);
+        if (scope) clearIntentKey(scope);
         setRunStatus(state, workflowId, `${verb} ${payload.status}.`);
         if (payload.id && payload.status === 'running') void pollRun(bodyEl, workflow, payload.id);
       } catch (err) {
@@ -812,10 +851,13 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
         const release = beginWorkflowRun(state, workflowId, 'Replaying run…');
         if (!release) return;
         try {
+          const scope = `replay:${btn.dataset.run}`;
           const data = await (await apiFetch(
             `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(btn.dataset.run)}/replay`,
-            { method: 'POST' },
+            { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ idempotency_key: intentKey(scope) }) },
           )).json();
+          clearIntentKey(scope);
           setRunStatus(state, workflowId, `Replay ${data.status}.`);
           if (data.id && data.status === 'running') void pollRun(bodyEl, workflow, data.id);
         } catch (err) {
@@ -832,10 +874,13 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
         const release = beginWorkflowRun(state, workflowId, 'Re-running changed steps…');
         if (!release) return;
         try {
+          const scope = `rerun-changed:${btn.dataset.run}`;
           const data = await (await apiFetch(
             `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(btn.dataset.run)}/rerun-changed`,
-            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+            { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ idempotency_key: intentKey(scope) }) },
           )).json();
+          clearIntentKey(scope);
           const plan = data.plan || {};
           setRunStatus(state, workflowId,
             `Partial re-run ${data.status}: re-running ${(plan.rerun || []).join(', ') || 'nothing'}; reusing ${(plan.reuse || []).join(', ') || 'nothing'}.`);
@@ -848,9 +893,13 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
       });
     });
     box.querySelectorAll('.wf-rerun-from-btn').forEach((btn) => {
-      btn.addEventListener('click', () => controlAction(
-        btn, `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(btn.dataset.run)}/rerun-from-step`,
-        { node_id: btn.dataset.node }, `Re-running from ${btn.dataset.node}`));
+      btn.addEventListener('click', () => {
+        const scope = `rerun-from:${btn.dataset.run}:${btn.dataset.node}`;
+        controlAction(
+          btn, `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(btn.dataset.run)}/rerun-from-step`,
+          { node_id: btn.dataset.node, idempotency_key: intentKey(scope) },
+          `Re-running from ${btn.dataset.node}`, scope);
+      });
     });
     box.querySelectorAll('.wf-export-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -1720,17 +1769,23 @@ async function openCanvas(bodyEl, workflowId) {
       } catch (err) { showStatus(`Plan failed: ${err?.message || err}`); }
     });
     box.querySelector('#wfRerunChangedBtn').addEventListener('click', async () => {
+      if (busy) return;
+      setBusy(true);
       try {
         const runId = await latestRunId();
         if (!runId) { showStatus('No previous run to re-run changed steps from.'); return; }
+        const scope = `rerun-changed:${runId}`;
         const data = await (await apiFetch(
           `/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}/rerun-changed`,
-          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
+          { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idempotency_key: intentKey(scope) }) })).json();
+        clearIntentKey(scope);
         const plan = data.plan || {};
         showStatus(`Partial re-run ${data.status}: re-running ${(plan.rerun || []).join(', ') || 'nothing'}; reusing ${(plan.reuse || []).join(', ') || 'nothing'}.`);
         if (data.id && data.status === 'running') void pollRun(bodyEl, { id: workflowId, name: wf.name }, data.id);
         void loadRuns(bodyEl, { id: workflowId, name: wf.name });
       } catch (err) { showStatus(`Re-run changed failed: ${err?.message || err}`); }
+      finally { if (ownsCanvas()) setBusy(false); }
     });
     const playStep = async (steps) => {
       const status = box.querySelector('#wfPlayStatus');
@@ -1896,12 +1951,14 @@ async function openCanvas(bodyEl, workflowId) {
       showStatus('Running workflow…');
       void loadRuns(bodyEl, workflow);
       try {
+        const scope = `canvas-run:${workflowId}`;
         const res = await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/run`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ input: {} }),
+          body: JSON.stringify({ input: {}, idempotency_key: intentKey(scope) }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        clearIntentKey(scope);
         if (!ownsCanvas()) return;
         lastResults = data.node_results || null;
         showStatus(`Run ${runStatusLabel(data.status)}.`);

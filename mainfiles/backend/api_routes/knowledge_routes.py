@@ -13,11 +13,12 @@ endpoint fall back to web search. The response always shows
 so a weak answer is visible, not silent.
 """
 import asyncio
+import time
 from datetime import UTC, datetime
 from itertools import zip_longest
 from typing import Literal
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
@@ -74,7 +75,6 @@ from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
     run_crawl,
 )
 from ..database import get_db
-from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..knowledge_graph import build_knowledge_graph
 from ..memory import list_memories
 from ..models import Chat, UploadedFile as UserFile
@@ -364,8 +364,10 @@ async def enrich_graph_node(
     user=Depends(get_current_user),
 ):
     """Run one enricher on one graph node; return the delta to append."""
-    node_id = (payload.get("node_id") or "").strip()
-    enricher_id = (payload.get("enricher") or "").strip()
+    node_id = payload.get("node_id")
+    node_id = node_id.strip() if isinstance(node_id, str) else ""
+    enricher_id = payload.get("enricher")
+    enricher_id = enricher_id.strip() if isinstance(enricher_id, str) else ""
     if not node_id or not enricher_id:
         raise HTTPException(
             status_code=400, detail="node_id and enricher are required")
@@ -583,7 +585,8 @@ async def ingest_url(
     )
     from ..rag import index_document
 
-    url = (payload.get("url") or "").strip()
+    url = payload.get("url")
+    url = url.strip() if isinstance(url, str) else ""
     filename = slug_from_url(url)
     existing = (await db.execute(
         select(UserFile).where(UserFile.filename == filename, UserFile.visible_to(user.id))
@@ -766,8 +769,8 @@ async def create_watched_folder(
     resolved path is a 409. Returns the source + its sync-status row
     and the initial sync summary."""
     raw_kind = str((payload or {}).get("kind") or "folder").strip().lower()
-    raw_path = ((payload or {}).get("path")
-                or (payload or {}).get("url") or "").strip()
+    raw_path = (payload or {}).get("path") or (payload or {}).get("url")
+    raw_path = raw_path.strip() if isinstance(raw_path, str) else ""
     name = str((payload or {}).get("name") or "").strip()[:200]
     if not raw_path:
         raise HTTPException(status_code=422, detail="path is required")
@@ -1009,7 +1012,8 @@ async def start_crawl(
     from ..ingest_url import IngestUrlError, slug_from_url, validate_url
     from ..rag import index_document
 
-    seed_url = ((payload or {}).get("seed_url") or "").strip()
+    seed_url = (payload or {}).get("seed_url")
+    seed_url = seed_url.strip() if isinstance(seed_url, str) else ""
     resume_job_id = (payload or {}).get("resume_job_id") or ""
     resume_job_id = str(resume_job_id).strip() or None
     if not seed_url and not resume_job_id:
@@ -1478,9 +1482,22 @@ async def kb_status(db: AsyncSession = Depends(get_db),
     }
 
 
+# Q3: one reindex request is time-budgeted. The default batch is
+# 200 files embedded sequentially — a direct caller (or a mistyped
+# request whose unknown parameters were silently ignored) held the
+# request open >15 s with no progress. The batch is already
+# resumable (next_after), so the request stops at the budget,
+# reports the partial batch plainly, and the caller continues.
+# At least one file is always processed, so progress never stalls.
+REINDEX_BUDGET_S = 20.0
+_REINDEX_QUERY_PARAMS = frozenset({
+    "file_id", "mode", "separator", "limit", "after", "only_outdated"})
+
+
 @router.post("/knowledge/reindex")
 async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params, one per documented knob
-    file_id: str = Query(default=""),
+    request: Request,
+    file_id: str = Query(default="", max_length=200),
     mode: Literal["paragraph", "sentence", "heading", "separator"] | None = Query(
         default=None),
     separator: str = Query(default="", max_length=200),
@@ -1508,6 +1525,15 @@ async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params,
     (safe swap in ``rag.index_document``), and a file whose text
     is now empty has its stale chunks cleared and says so.
     """
+    # Q3: unknown query parameters are a plain 422, fast — they used
+    # to be ignored while the full (slow) reindex ran anyway, so a
+    # mistyped knob silently did different work than asked.
+    unknown = sorted(set(request.query_params) - _REINDEX_QUERY_PARAMS)
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown parameter(s): {', '.join(unknown)}. "
+                   f"Allowed: {', '.join(sorted(_REINDEX_QUERY_PARAMS))}.")
     from starlette.concurrency import run_in_threadpool
 
     from ..rag import chunk_index_summary, delete_document_chunks, index_document  # noqa: PLC0415, TID252 — lazy rag import (file convention)
@@ -1550,7 +1576,12 @@ async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params,
             select(UserFile).where(UserFile.id.in_(batch_ids))
         )).scalars().all()}
     outcomes = []
+    budget_exceeded = False
+    deadline = time.monotonic() + REINDEX_BUDGET_S
     for fid in batch_ids:
+        if outcomes and time.monotonic() >= deadline:
+            budget_exceeded = True
+            break
         record = records.get(fid)
         if record is None:  # deleted between listing and batch
             outcomes.append({"file_id": fid, "filename": "",
@@ -1575,13 +1606,21 @@ async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params,
             "status": "indexed" if isinstance(chunks, int) and chunks > 0
                       else "failed",
         })
+    if budget_exceeded:
+        last_done = outcomes[-1]["file_id"]
+        remaining = sum(1 for fid in eligible if fid > last_done)
+        next_after = last_done if remaining else None
+    else:
+        next_after = batch_ids[-1] if remaining else None
     return {"mode": effective_mode, "files": len(outcomes),
             "indexed": sum(1 for o in outcomes if o["status"] == "indexed"),
             "failed": sum(1 for o in outcomes if o["status"] == "failed"),
             "total": total, "remaining": remaining,
-            "next_after": batch_ids[-1] if remaining else None,
+            "next_after": next_after,
             "done": remaining == 0,
             "only_outdated": only_outdated,
+            "budget_exceeded": budget_exceeded,
+            "budget_seconds": REINDEX_BUDGET_S,
             "outcomes": outcomes}
 
 

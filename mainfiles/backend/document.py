@@ -952,7 +952,21 @@ def odf_formula_to_excel(formula: str) -> str:
                 parts.append(part)
         return ":".join(parts)
 
-    text = re.sub(r"\[([^\]]+)\]", ref, text)
+    # Reference brackets and namespaces convert only outside
+    # string literals (P31-OFFICE): INDIRECT("[Book]Sheet!A1")
+    # and TEXT formats like "[Red]0" are text, not references.
+    parts = re.split(r'("(?:[^"]|"")*")', text)
+    for i, part in enumerate(parts):
+        if i % 2:
+            continue
+        converted = re.sub(r"\[([^\]]+)\]", ref, part)
+        # P30-OFFICE: newer functions ride namespaces in ODS
+        # (COM.MICROSOFT.TEXTJOIN, _xlfn.xlookup as LibreOffice
+        # preserves them); the bare name is the same function.
+        parts[i] = re.sub(
+            r"(?i)\b(?:com\.microsoft|_xlfn(?:\._xlws)?)\.",
+            "", converted)
+    text = "".join(parts)
     # Argument separator ';' -> ',', outside string literals.
     out, in_string = [], False
     for char in text:

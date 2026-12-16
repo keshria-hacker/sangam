@@ -64,7 +64,17 @@ import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { downloadText } from '../../shared/downloads.js';
 
-console.log('[Module] settings/theme_tokens.js loaded');
+
+// Validation marks and focuses the blamed field (UI rounds 17-20
+// pattern); typing clears the mark.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
 
 const THEME_MODE_LABELS = { dark: 'Dark', light: 'Light', system: 'System', contrast: 'High contrast' };
 const ACCENT_PRESET_LABELS = { amber: 'Amber', blue: 'Blue', teal: 'Teal' };
@@ -98,9 +108,9 @@ function slugify(name) {
 // pure #000 surfaces, not a new theme mode, so saved themes, import/
 // export and the contrast guard all keep working unchanged.
 const THEME_PRESETS = [
-  { id: 'sangam-dark', description: 'Warm dark, the everyday default.', label: 'Sangam Dark', theme: 'dark', accent: 'amber',
+  { id: 'sangam-dark', description: 'Warm dark ink paper, for evenings.', label: 'Sangam Dark', theme: 'dark', accent: 'amber',
     tokens: {}, swatches: ['#171512', '#221E19', '#D99A62', '#F2EAD9'] },
-  { id: 'paper-light', description: 'Warm paper white for bright rooms.', label: 'Paper Light', theme: 'light', accent: 'amber',
+  { id: 'paper-light', description: 'Warm paper — the default, matching the chalk artwork.', label: 'Paper Light', theme: 'light', accent: 'amber',
     tokens: {}, swatches: ['#F4F1EA', '#FFFFFF', '#96501A', '#2B2118'] },
   { id: 'oled-black', description: 'True black surfaces, easy on OLED screens.', label: 'OLED true black', theme: 'dark', accent: 'teal',
     tokens: { '--bg-base': '#000000', '--bg-surface': '#000000',
@@ -318,8 +328,10 @@ export function renderThemeTokensSection(container) {
     if (!raw) {
       delete next['--accent'];
     } else if (!isValidTokenValue('--accent', raw)) {
-      showError(`Invalid value for --accent: ${JSON.stringify(accentInput.value)}.`);
-      render();
+      // Keep the typed value and focus: re-rendering threw both
+      // away, so fixing one character meant starting over.
+      showError(`That is not a colour Sangam understands: ${JSON.stringify(accentInput.value)}. Try a hex value like #B45309.`);
+      markInvalid(accentInput);
       return;
     } else {
       next['--accent'] = raw;
@@ -392,9 +404,11 @@ export function renderThemeTokensSection(container) {
     };
 
     savedEl.querySelector('[data-saved-create]').addEventListener('click', () => {
-      const name = savedEl.querySelector('[data-saved-name]').value.trim();
+      const nameInput = savedEl.querySelector('[data-saved-name]');
+      const name = nameInput.value.trim();
       if (!name) {
         showSavedError('Give the theme a name first.');
+        markInvalid(nameInput);
         return;
       }
       const next = { version: SAVED_THEMES_VERSION, themes: [...store.themes, {
@@ -411,7 +425,11 @@ export function renderThemeTokensSection(container) {
         render();
       } else {
         showSavedError(err);
+        markInvalid(nameInput);
       }
+    });
+    savedEl.querySelector('[data-saved-name]').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') savedEl.querySelector('[data-saved-create]').click();
     });
 
     savedEl.querySelectorAll('[data-saved-apply]').forEach((btn) => {
@@ -474,7 +492,13 @@ export function renderThemeTokensSection(container) {
     savedEl.querySelectorAll('[data-rename-save]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.renameSave;
-        const name = savedEl.querySelector(`[data-rename-input="${id}"]`).value.trim();
+        const renameInput = savedEl.querySelector(`[data-rename-input="${id}"]`);
+        const name = renameInput.value.trim();
+        if (!name) {
+          showSavedError('Give the theme a name first.');
+          markInvalid(renameInput);
+          return;
+        }
         const storeNow = readStoredThemes();
         const next = { version: SAVED_THEMES_VERSION, themes: storeNow.themes.map((t) => (
           t.id === id ? { ...t, name } : t)) };
@@ -482,15 +506,31 @@ export function renderThemeTokensSection(container) {
         if (!err) {
           renamingId = null;
           render();
+          savedEl.querySelector(`[data-saved-rename="${id}"]`)?.focus();
         } else {
           showSavedError(err);
+          markInvalid(renameInput);
+        }
+      });
+    });
+    savedEl.querySelectorAll('[data-rename-input]').forEach((renameInput) => {
+      renameInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          savedEl.querySelector(`[data-rename-save="${renameInput.dataset.renameInput}"]`)?.click();
+        } else if (event.key === 'Escape') {
+          const id = renameInput.dataset.renameInput;
+          renamingId = null;
+          render();
+          savedEl.querySelector(`[data-saved-rename="${id}"]`)?.focus();
         }
       });
     });
     savedEl.querySelectorAll('[data-rename-cancel]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const id = btn.dataset.renameCancel;
         renamingId = null;
         render();
+        savedEl.querySelector(`[data-saved-rename="${id}"]`)?.focus();
       });
     });
     savedEl.querySelectorAll('[data-saved-delete]').forEach((btn) => {
@@ -632,11 +672,15 @@ export function renderThemeTokensSection(container) {
           // token's own validation message (rem values belong in the
           // JSON escape hatch, not this field).
           if (!/^\d+(?:\.\d+)?$/.test(raw) || !isValidTokenValue(name, `${raw}px`)) {
-            showError(`Invalid value for ${name}: ${JSON.stringify(input.value)}.`);
-            render();
+            showError(`That is not a size Sangam understands: ${JSON.stringify(input.value)}. Type a number of pixels, like 12.`);
+            markInvalid(input);
             return;
           }
           next[name] = `${raw}px`;
+        } else if (!isValidTokenValue(name, raw)) {
+          showError(`That is not a colour Sangam understands: ${JSON.stringify(input.value)}. Try a hex value like #B45309.`);
+          markInvalid(input);
+          return;
         } else {
           next[name] = raw;
         }
@@ -807,7 +851,13 @@ export function renderThemeTokensSection(container) {
     }
   });
   wrap.querySelector('[data-import-paste-btn]').addEventListener('click', () => {
-    importThemeText(wrap.querySelector('[data-import-paste]').value);
+    const pasteInput = wrap.querySelector('[data-import-paste]');
+    if (!pasteInput.value.trim()) {
+      showImportStatus('Paste a theme first, then import it.', true);
+      markInvalid(pasteInput);
+      return;
+    }
+    importThemeText(pasteInput.value);
   });
 
   wrap.querySelector('[data-tokens-reset-all]').addEventListener('click', async () => {

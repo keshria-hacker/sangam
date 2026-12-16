@@ -583,6 +583,203 @@ def scan_look_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
         "local scan look (black on white for notes and receipts)"
 
 
+def passport_size_local(
+        image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Passport-size photo, locally (P28-CREATIVE-EVERYDAY).
+
+    Centre-crops to 35x45 mm shape and sizes it 413x531 pixels
+    (300 dpi, the usual print size) for forms and print shops.
+    Size only: the background is unchanged and no face is
+    detected — the crop is the middle of the photo, so the
+    method says to check the face sits in the middle, and
+    offices set their own rules. Transparency flattens on
+    white like sepia. A small photo is enlarged and the method
+    says it may look soft.
+    """
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_rgb(image_bytes)
+    target_w, target_h = 413, 531
+    crop_w = min(img.width, img.height * target_w // target_h)
+    crop_h = crop_w * target_h // target_w
+    if crop_h > img.height:
+        crop_h = img.height
+        crop_w = crop_h * target_w // target_h
+    left = (img.width - crop_w) // 2
+    top = (img.height - crop_h) // 2
+    out = img.crop((left, top, left + crop_w, top + crop_h)) \
+        .resize((target_w, target_h), Image.LANCZOS)
+    soft = ("; the photo was small, so it was enlarged and "
+            "may look soft" if crop_w < target_w else "")
+    return _encode_png(out), (
+        "local passport size 35x45 mm at 300 dpi (413x531, "
+        "centre crop — check the face is in the middle; "
+        f"background unchanged{soft})")
+
+
+
+def mirror_half_local(image_bytes: bytes,
+                      side: str = "left") -> tuple[list[GeneratedImage], str]:
+    """Mirror-half photo art, locally (P29-CREATIVE-EVERYDAY).
+
+    One half of the photo is mirrored onto the other half —
+    the symmetry-art effect for faces, buildings and patterns.
+    Size and transparency are kept exactly; an odd width keeps
+    its centre column. This is not a flip (the whole picture
+    does not turn around) and no face is detected.
+    """
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_image(image_bytes).convert("RGBA")
+    half = img.width // 2
+    if half < 1:
+        raise UnsupportedOp(
+            "This photo is too narrow to mirror (1 pixel wide).")
+    out = img.copy()
+    if side == "right":
+        source = img.crop((img.width - half, 0, img.width, img.height))
+        out.paste(source.transpose(Image.FLIP_LEFT_RIGHT), (0, 0))
+    else:
+        source = img.crop((0, 0, half, img.height))
+        out.paste(source.transpose(Image.FLIP_LEFT_RIGHT),
+                  (img.width - half, 0))
+    if out.getchannel("A").getextrema()[0] == 255:
+        out = out.convert("RGB")
+    return _encode_png(out), (
+        f"local mirror art ({side} half mirrored onto the "
+        "other half; size unchanged)")
+
+
+def halftone_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
+    """Newspaper dots (halftone) poster look, locally (P30).
+
+    The picture becomes black dots on white, bigger where the
+    picture is darker — the printed-newspaper/poster look, and
+    it prints cleanly on a plain black-and-white printer.
+    Deterministic Pillow work; transparency flattens on white.
+    Cell size scales so a big photo stays a bounded dot grid.
+    """
+    import math  # noqa: PLC0415 — small stdlib
+
+    from PIL import Image, ImageDraw  # noqa: PLC0415 — lazy Pillow
+
+    img = _open_rgb(image_bytes).convert("L")
+    # About 160 dots across at most, at least 4px a cell when the
+    # picture allows; tiny pictures keep their exact size.
+    cell = max(4, math.ceil(max(img.size) / 160))
+    cols = max(1, img.width // cell)
+    rows = max(1, img.height // cell)
+    small = img.resize((cols, rows), Image.BOX)
+    out = Image.new("RGB", (cols * cell, rows * cell),
+                    (255, 255, 255))
+    draw = ImageDraw.Draw(out)
+    pixels = small.load()
+    for y in range(rows):
+        for x in range(cols):
+            darkness = 1 - pixels[x, y] / 255
+            if darkness <= 0.02:
+                continue
+            radius = (cell / 2) * math.sqrt(darkness)
+            cx, cy = x * cell + cell / 2, y * cell + cell / 2
+            draw.ellipse((cx - radius, cy - radius,
+                          cx + radius, cy + radius),
+                         fill=(0, 0, 0))
+    return _encode_png(out), (
+        f"local halftone newspaper dots ({cols}x{rows} dots, "
+        "black on white)")
+
+
+def grid_local(image_bytes: bytes, cols: int = 3,
+               rows: int = 3) -> tuple[list[GeneratedImage], str]:
+    """Drawing grid over a photo, locally (P31).
+
+    The artist's copy-by-squares aid: evenly spaced lines over
+    the unchanged-size photo so a beginner can copy it square
+    by square onto paper. Lines are white with a dark edge so
+    they show on light and dark photos alike. Deterministic
+    Pillow work; transparency flattens on white.
+    """
+    from PIL import ImageDraw  # noqa: PLC0415 — lazy Pillow
+
+    if not 2 <= cols <= 12 or not 2 <= rows <= 12:
+        raise UnsupportedOp(
+            "Drawing grid must be 2 to 12 squares each way, "
+            "like grid 4x3.")
+    img = _open_rgb(image_bytes)
+    draw = ImageDraw.Draw(img)
+    thick = max(1, min(4, min(img.size) // 300))
+    for i in range(1, cols):
+        x = round(i * img.width / cols)
+        draw.line((x, 0, x, img.height - 1),
+                  fill=(0, 0, 0), width=thick + 2)
+        draw.line((x, 0, x, img.height - 1),
+                  fill=(255, 255, 255), width=thick)
+    for j in range(1, rows):
+        y = round(j * img.height / rows)
+        draw.line((0, y, img.width - 1, y),
+                  fill=(0, 0, 0), width=thick + 2)
+        draw.line((0, y, img.width - 1, y),
+                  fill=(255, 255, 255), width=thick)
+    return _encode_png(img), (
+        f"local drawing grid ({cols}x{rows} squares over the "
+        "photo, size unchanged)")
+
+
+def contact_sheet_local(image_bytes: bytes, cols: int = 2,
+                        rows: int = 2) -> tuple[list[GeneratedImage], str]:
+    """Copies of one photo on one sheet, locally (P32).
+
+    The print-shop job: the same photo repeated in a grid with
+    a white cutting gap, so several copies print on one page
+    and cut apart cleanly. Copies keep their full size unless
+    the sheet would pass the weak-laptop pixel bound, in which
+    case each copy shrinks evenly and the method says so.
+    Transparency flattens on white (a printed sheet).
+    """
+    import math  # noqa: PLC0415 — small stdlib
+
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    if not 1 <= cols <= 6 or not 1 <= rows <= 6 \
+            or (cols == 1 and rows == 1):
+        raise UnsupportedOp(
+            "Contact sheet must be 1 to 6 copies each way "
+            "and more than one copy, like contact sheet 3x2.")
+    img = _open_rgb(image_bytes)
+    gap = 8
+    tile_w, tile_h = img.width, img.height
+    shrunk = ""
+    sheet_w = cols * tile_w + (cols - 1) * gap
+    sheet_h = rows * tile_h + (rows - 1) * gap
+    if sheet_w * sheet_h > MAX_LOCAL_PIXELS:
+        scale = math.sqrt(MAX_LOCAL_PIXELS / (sheet_w * sheet_h))
+        tile_w = max(1, int(tile_w * scale))
+        tile_h = max(1, int(tile_h * scale))
+        # The fixed gap does not scale, so trim a pixel at a
+        # time until the whole sheet is inside the bound.
+        while (cols * tile_w + (cols - 1) * gap) * \
+                (rows * tile_h + (rows - 1) * gap) \
+                > MAX_LOCAL_PIXELS:
+            if tile_w >= tile_h and tile_w > 1:
+                tile_w -= 1
+            elif tile_h > 1:
+                tile_h -= 1
+            else:
+                break
+        img = img.resize((tile_w, tile_h), Image.LANCZOS)
+        sheet_w = cols * tile_w + (cols - 1) * gap
+        sheet_h = rows * tile_h + (rows - 1) * gap
+        shrunk = ", each copy shrunk to fit this device"
+    out = Image.new("RGB", (sheet_w, sheet_h), (255, 255, 255))
+    for row in range(rows):
+        for col in range(cols):
+            out.paste(img, (col * (tile_w + gap),
+                            row * (tile_h + gap)))
+    return _encode_png(out), (
+        f"local contact sheet ({cols}x{rows} copies, white "
+        f"cutting gap, each copy {tile_w}x{tile_h}{shrunk})")
+
+
 def trim_edges_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     """Trim plain margins off a picture locally (P25).
 
@@ -857,6 +1054,25 @@ _TRIM_RE = _re.compile(
 _SCAN_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+)?(?:look\s+)?(?:like\s+)?(?:a\s+)?)?"
     r"(?:document\s+)?scan(?:ned)?(?:\s+(?:look|effect))?\s*$")
+# P28-CREATIVE-EVERYDAY: passport-size photo (size only).
+_PASSPORT_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?passport(?:\s+photo)?\s+size\s*$")
+# P29-CREATIVE-EVERYDAY: mirror-half symmetry art.
+_MIRROR_RE = _re.compile(
+    r"^\s*(?:make\s+)?mirror(?:\s+(?P<side>left|right)\s+half"
+    r"|\s+art)?\s*$")
+# P30-CREATIVE-EVERYDAY: halftone newspaper dots.
+_HALFTONE_RE = _re.compile(
+    r"^\s*(?:make\s+(?:it\s+)?)?(?:halftone(?:\s+dots?)?"
+    r"|newspaper\s+dots?)\s*$")
+# P31-CREATIVE-EVERYDAY: drawing grid over a photo.
+_GRID_RE = _re.compile(
+    r"^\s*(?:add\s+(?:a\s+)?)?(?:drawing\s+)?grid"
+    r"(?:\s+(?P<cols>\d+)\s*x\s*(?P<rows>\d+))?\s*$")
+# P32-CREATIVE-EVERYDAY: contact sheet of photo copies.
+_CONTACT_RE = _re.compile(
+    r"^\s*(?:make\s+(?:a\s+)?)?contact\s+sheet"
+    r"(?:\s+(?P<cols>\d+)\s*x\s*(?P<rows>\d+))?\s*$")
 # P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
 _WARM_COOL_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+|the\s+(?:photo|picture|image)\s+)?)?"
@@ -982,6 +1198,32 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "trim_edges", {}
     if _SCAN_RE.match(text):
         return "scan_look", {}
+    if _PASSPORT_RE.match(text):
+        return "passport_size", {}
+    if _HALFTONE_RE.match(text):
+        return "halftone", {}
+    match = _GRID_RE.match(text)
+    if match:
+        cols = int(match.group("cols") or 3)
+        rows = int(match.group("rows") or 3)
+        if not 2 <= cols <= 12 or not 2 <= rows <= 12:
+            raise UnsupportedOp(
+                "Drawing grid must be 2 to 12 squares each "
+                "way, like grid 4x3.")
+        return "grid", {"cols": cols, "rows": rows}
+    match = _CONTACT_RE.match(text)
+    if match:
+        cols = int(match.group("cols") or 2)
+        rows = int(match.group("rows") or 2)
+        if not 1 <= cols <= 6 or not 1 <= rows <= 6 \
+                or (cols == 1 and rows == 1):
+            raise UnsupportedOp(
+                "Contact sheet must be 1 to 6 copies each way "
+                "and more than one copy, like contact sheet 3x2.")
+        return "contact_sheet", {"cols": cols, "rows": rows}
+    match = _MIRROR_RE.match(text)
+    if match:
+        return "mirror_half", {"side": match.group("side") or "left"}
     match = _WARM_COOL_RE.match(text)
     if match:
         return "warm_cool", {
@@ -1018,6 +1260,12 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "pencil sketch, posterize [4|8|16 levels], "
         "fix dull photo, trim plain edges, warmer, cooler, "
         "scan look (black on white for notes), "
+        "passport size (35x45 mm, centre crop, background "
+        "unchanged), mirror art (one half mirrored onto the "
+        "other), halftone (newspaper dots), drawing grid "
+        "[4x3] (copy-by-squares lines over the photo), "
+        "contact sheet [3x2] (copies of the photo on one "
+        "sheet with a cutting gap), "
         'add text "your words" (watermark).')
 
 
@@ -1042,6 +1290,11 @@ _LOCAL_EDIT_OPS = {
     "trim_edges": trim_edges_local,
     "warm_cool": warm_cool_local,
     "scan_look": scan_look_local,
+    "passport_size": passport_size_local,
+    "mirror_half": mirror_half_local,
+    "halftone": halftone_local,
+    "grid": grid_local,
+    "contact_sheet": contact_sheet_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,

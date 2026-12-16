@@ -42,12 +42,12 @@ from ..schemas import (
 from ..tools import ToolCall, executor
 from ..tools.charts import CHART_MIME, LINE_CHART_MIME, create_bar_chart, create_line_chart
 from ..tools.registry import is_tool_retryable
-from .artifacts_routes import (
+from backend.artifact_staging import (
     ArtifactIn, locked_reply, saved_family_version, stage_artifact, stage_reply_artifact,
     stage_reply_document, visible_reply_family,
 )
 from .chat_media import prune_generated_media
-from .common import chat_text_matches, get_user_preference, router, visible_chat_scope
+from .common import chat_text_matches, get_user_preference, json_body, router, visible_chat_scope
 from .files_routes import read_file_preview
 from .media_routes import media_attachment_url, media_file_response, read_media_items
 from .projects_routes import MAX_PROJECT_SNAPSHOT_BYTES, _owned_project, lock_owned_project, project_context_revision
@@ -223,7 +223,7 @@ async def new_chat_uses_saved_memory(db: AsyncSession, user_id: str, request=Non
         return True
     try:
         values = json.loads(preference.settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return True
     return not isinstance(values, dict) or values.get("newChatUsesSavedMemory") is not False
 
@@ -231,8 +231,10 @@ async def new_chat_uses_saved_memory(db: AsyncSession, user_id: str, request=Non
 @router.post("/chats", response_model=ChatDetailOut)
 async def create_chat(request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
     """Create a new chat."""
-    body = await request.json()
+    body = await json_body(request)
     title = body.get("title", "New chat")
+    if not isinstance(title, str):
+        raise HTTPException(status_code=422, detail="Title must be text.")
     model_id = body.get("model")
     project_id = body.get("project_id")
     project = None

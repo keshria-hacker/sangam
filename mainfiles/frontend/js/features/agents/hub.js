@@ -23,7 +23,6 @@ function markInvalid(field) {
   field.focus();
 }
 
-console.log('[Module] hub.js loaded');
 
 // Built-in agents catalog (static)
 const BUILTINS = [
@@ -119,29 +118,45 @@ async function wireDelegatePanel(bodyEl) {
   }
   refreshRuns();
 
+  // P32-AUTO-AGENT: one idempotency key per delegate intent
+  // (scoped to the exact task), kept while the outcome is
+  // unknown so a lost response retried by hand returns the run
+  // that already started; rotated after a definitive answer.
+  let delegateIntent = null;
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const agentId = select.value;
     const task = form.querySelector('[name="task"]').value.trim();
     if (!agentId) { status.textContent = 'Choose an agent first — if none is listed, create one above.'; return; }
     if (!task) { status.textContent = 'Write the task first.'; return; }
+    const goal = form.querySelector('[name="goal"]')?.value.trim() || null;
+    const checklist = (form.querySelector('[name="checklist"]')?.value || '')
+      .split('\n').map((s) => s.trim()).filter(Boolean);
+    const scope = JSON.stringify([agentId, task, goal, checklist]);
+    if (!delegateIntent || delegateIntent.scope !== scope) {
+      delegateIntent = { scope, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     const btn = form.querySelector('[type="submit"]');
     btn.disabled = true;
     status.textContent = 'Handing it over…';
     try {
       const res = await apiFetch(`/agents/${agentId}/delegate`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task,
-          goal: form.querySelector('[name="goal"]')?.value.trim() || null,
-          checklist: (form.querySelector('[name="checklist"]')?.value || '')
-            .split('\n').map((s) => s.trim()).filter(Boolean) }),
+        body: JSON.stringify({ task, goal, checklist,
+          idempotency_key: delegateIntent.key }),
       });
       const data = await res.json();
+      delegateIntent = null;
       status.textContent = data.message || 'Delegated.';
       form.querySelector('[name="task"]').value = '';
-      showToast({ type: 'success', title: 'Task delegated' });
+      showToast({ type: 'success', title: data.deduplicated ? 'Already delegated — not started twice' : 'Task delegated' });
       refreshRuns();
     } catch (err) {
+      // Network failure (status === 0): outcome unknown, keep
+      // the intent key (and the typed task) for the retry. A
+      // definitive HTTP answer rotates the key.
+      if (err?.status !== 0) delegateIntent = null;
       status.textContent = err?.message || String(err);
     } finally {
       btn.disabled = false;
@@ -422,7 +437,7 @@ export async function renderAgentHub(bodyEl) {
       <div id="hubBuilderWrap"></div>
       <!-- P4-A4 (F-P2-25): your agents first, the catalogue second. -->
       <div class="sg-panel">
-        <div class="sg-panel-head"><h4 class="sg-panel-title">My agents</h4></div>
+        <div class="sg-panel-head"><h3 class="sg-panel-title">My agents</h3></div>
         <div class="hub-grid" id="hubMine"><p class="settings-hint" role="status">Loading agents…</p></div>
         <details><summary>Which agent fits a task? · Import an agent</summary>
           <form class="lib-form" data-route-form>
@@ -443,7 +458,7 @@ export async function renderAgentHub(bodyEl) {
         </details>
       </div>
       <div class="sg-panel" id="hubDelegate">
-        <div class="sg-panel-head"><h4 class="sg-panel-title">Delegate a task</h4></div>
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Delegate a task</h3></div>
         <p class="settings-hint">Hand a task to one of your agents and walk away. It runs in the
         background with the agent's usual tools, budgets and approval rules — you can close this
         tab. The result lands in Runs and you get a notification when it finishes.</p>
@@ -464,7 +479,7 @@ export async function renderAgentHub(bodyEl) {
         <div data-delegate-runs><p class="settings-hint">Loading delegated tasks…</p></div>
       </div>
       <div class="sg-panel" id="hubDepth">
-        <div class="sg-panel-head"><h4 class="sg-panel-title">Skills &amp; routing</h4></div>
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Skills &amp; routing</h3></div>
         <details><summary>Skill graph, freshness, model skills, dry-route, two-axis review</summary>
         <p class="settings-hint">See how skills, packs, agents and models connect;
         check the local skill registry is fresh; bind skills to a model;
@@ -502,11 +517,11 @@ export async function renderAgentHub(bodyEl) {
         </details>
       </div>
       <div class="sg-panel">
-        <div class="sg-panel-head"><h4 class="sg-panel-title">Built-in agents</h4></div>
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Built-in agents</h3></div>
         <div class="hub-grid" id="hubBuiltins"></div>
       </div>
       <div class="sg-panel">
-        <div class="sg-panel-head"><h4 class="sg-panel-title">Agent templates</h4></div>
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Agent templates</h3></div>
         <p class="settings-hint">Starter personas. Use one to create an agent you can edit and run.</p>
       <div class="lib-prompt-controls">
         <label>Division
@@ -523,12 +538,12 @@ export async function renderAgentHub(bodyEl) {
         <div class="hub-grid" id="hubTemplates"><p class="settings-hint" role="status">Loading templates…</p></div>
       </div>
       <div class="sg-panel">
-        <div class="sg-panel-head"><h4 class="sg-panel-title">Repository workers</h4></div>
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Repository workers</h3></div>
         <p class="settings-hint">Output always waits for your click — nothing is pushed or merged by the agent.</p>
         <div class="hub-grid" id="hubRepoTemplates"><p class="settings-hint" role="status">Loading repository workers…</p></div>
       </div>
       <div class="sg-panel">
-        <div class="sg-panel-head"><h4 class="sg-panel-title">Monday routines</h4></div>
+        <div class="sg-panel-head"><h3 class="sg-panel-title">Monday routines</h3></div>
         <p class="settings-hint">Creates a disabled Monday 09:00 UTC automation. Enable it in Automations.</p>
         <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint" role="status">Loading routines…</p></div>
       </div>

@@ -6,16 +6,25 @@ Sangam-native; no external product names in the API.
 import asyncio
 import json
 
+from backend.run_guardrails import (
+    claim_run_idempotency,
+    clean_client_idempotency_key,
+    complete_run_idempotency,
+    release_run_idempotency,
+    set_run_idempotency_resource,
+)
 from backend.run_history import RunOutcome, append_step, begin_run, close_run, step_to_dict
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
 from .. import llm
 from ..auth import get_current_user
 from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent
+from ..agent_access import _get_owned  # noqa: F401 — re-export (Q3-PERF)
 from ..agent_templates import agent_to_dict
 from ..database import get_db
 from ..agent_depth import (
@@ -100,13 +109,6 @@ def _policy_to_require_approval(policy: str, tool_names: list[str]) -> list[str]
     if p in ("always_ask", "ask_all", "always"):
         return tool_names or list(CHAT_AGENT_TOOLS)
     return None
-
-
-async def _get_owned(agent_id: str, user_id: str, db: AsyncSession) -> CustomAgent:
-    agent = await db.get(CustomAgent, agent_id)
-    if not agent or agent.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Agent not found")
-    return agent
 
 
 async def _snapshot_version(db: AsyncSession, agent: CustomAgent) -> None:
@@ -897,7 +899,7 @@ async def list_agent_versions(agent_id: str, limit: int = 100,
     for r in rows:
         try:
             snap = json.loads(r.snapshot_json)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             snap = {}
         out.append({"version": r.version, "name": snap.get("name"),
                     "approval_policy": snap.get("approval_policy"),
@@ -920,7 +922,7 @@ async def restore_agent_version(agent_id: str, version: int,
         raise HTTPException(status_code=404, detail="Version not found")
     try:
         snap = json.loads(row.snapshot_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         raise HTTPException(status_code=422, detail="Version snapshot is unreadable") from None
     clean, _report = validate_bundle({"agent": snap}, set(ALL_TOOLS))
     if clean is None:
@@ -991,8 +993,9 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
     # raising inside the generator could not become one). A warn-only
     # budget is surfaced as a first thought step instead of refusing.
     from ..run_guardrails import (
-        check_budget, record_resume_link, record_run_spend,
-        tightest_token_cap, worst_case_estimate,
+        record_resume_link, reserve_budget,
+        settle_budget_reservations, tightest_token_cap,
+        worst_case_estimate,
     )
 
     # P3-71: worst-case estimate for the whole run (prompt re-sent
@@ -1003,41 +1006,60 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
         "\n".join(part for part in
                   (agent.system_prompt or "", task) if part),
         steps=max_steps, model_id=model_id)
+    # P30-AUTO-AGENT: reserve the worst case atomically on both
+    # scopes (a check alone raced concurrent runs past the cap);
+    # settled with actual usage in the stream's finally. A denial
+    # on the second scope releases the first.
     budget_warnings: list[str] = []
+    budget_reservation_ids: list[str] = []
     for _scope, _scope_id in (("agent", agent.id), ("global", None)):
-        _verdict = await check_budget(
-            db, current_user.id, _scope, _scope_id,
+        _verdict = await reserve_budget(
+            current_user.id, _scope, _scope_id,
             estimated_tokens=_estimate["estimated_tokens"],
             estimated_cost_usd=_estimate["estimated_cost_usd"])
         if not _verdict.allowed:
+            await settle_budget_reservations(
+                budget_reservation_ids, 0, 0.0)
             raise HTTPException(status_code=429, detail=_verdict.reason)
+        budget_reservation_ids.extend(_verdict.reservation_ids)
         if _verdict.warning:
             budget_warnings.append(_verdict.warning)
-    max_tokens = await tightest_token_cap(
-        db, current_user.id, agent_id=agent.id)
+    # P31-AUTO-AGENT: setup after the reserve must release it on
+    # failure — a knowledge/diary error leaked the worst-case
+    # hold for 24 h and blocked later runs against the cap.
+    try:
+        max_tokens = await tightest_token_cap(
+            db, current_user.id, agent_id=agent.id)
 
-    # SG-0720 (D-WF2-4): the agent's attached knowledge sources are
-    # resolved (owner re-checked, bounded) and prepended to the system
-    # prompt. The run itself still needs a live model; live-run
-    # acceptance stays BLOCKED in the SG-0720 row.
-    knowledge = await agent_knowledge_context(db, agent, current_user.id)
-    knowledge_block = format_agent_knowledge_context(knowledge)
-    # P8-AGENT-1: bound skills ride in the system prompt; missing
-    # (uninstalled/disabled) skills are named, never silently dropped.
-    # P8-AGENT-2: per-model bindings join the agent's own skills.
-    _bound = parse_json_list(agent.skill_names)
-    _model_bound = await _model_bound_skills(db, current_user.id, model_id)
-    skills_block, _applied, _missing = skill_context(
-        list(dict.fromkeys(_bound + _model_bound)))
-    if _missing:
-        skills_block = (skills_block + "\n\n" if skills_block else "") + (
-            "Note: these bound skills are not available right now: "
-            + ", ".join(_missing))
-    # P8-AGENT-2: the agent's diary (its own home) rides along.
-    diary_block = diary_context(
-        await _diary_entries(db, agent.id, current_user.id, limit=5))
+        # SG-0720 (D-WF2-4): the agent's attached knowledge sources are
+        # resolved (owner re-checked, bounded) and prepended to the system
+        # prompt. The run itself still needs a live model; live-run
+        # acceptance stays BLOCKED in the SG-0720 row.
+        knowledge = await agent_knowledge_context(db, agent, current_user.id)
+        knowledge_block = format_agent_knowledge_context(knowledge)
+        # P8-AGENT-1: bound skills ride in the system prompt; missing
+        # (uninstalled/disabled) skills are named, never silently dropped.
+        # P8-AGENT-2: per-model bindings join the agent's own skills.
+        _bound = parse_json_list(agent.skill_names)
+        _model_bound = await _model_bound_skills(db, current_user.id, model_id)
+        skills_block, _applied, _missing = skill_context(
+            list(dict.fromkeys(_bound + _model_bound)))
+        if _missing:
+            skills_block = (skills_block + "\n\n" if skills_block else "") + (
+                "Note: these bound skills are not available right now: "
+                + ", ".join(_missing))
+        # P8-AGENT-2: the agent's diary (its own home) rides along.
+        diary_block = diary_context(
+            await _diary_entries(db, agent.id, current_user.id, limit=5))
 
-    async def _stream():
+    except Exception:
+        await settle_budget_reservations(
+            budget_reservation_ids, 0, 0.0)
+        raise
+
+    latest_usage: dict = {}
+
+    async def _stream_inner():
         kwargs = {}
         if agent.system_prompt and agent.system_prompt.strip():
             kwargs["system_prompt"] = agent.system_prompt.strip()
@@ -1055,7 +1077,6 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
         # T9: the loop reports a cumulative cost snapshot after every
         # model response; keep the latest and emit it as a final
         # 'usage' event so the UI can show tokens/cost for the run.
-        latest_usage: dict = {}
         kwargs["on_usage_detail"] = lambda snap: latest_usage.update(snap)
         # OPT-5 (D-OPT5-2): record the run in the durable run history
         # (Activity) from the start, so a run that fails mid-way is
@@ -1126,10 +1147,8 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
             # budget ledgers (no-op when no budget row exists).
             _tokens = int(latest_usage.get("total_tokens") or 0)
             _cost = float(latest_usage.get("cost_usd") or 0.0)
-            await record_run_spend(current_user.id, "agent", agent.id,
-                                   _tokens, _cost)
-            await record_run_spend(current_user.id, "global", None,
-                                   _tokens, _cost)
+            await settle_budget_reservations(
+                budget_reservation_ids, _tokens, _cost)
             # P8-BIG-1: egress ledger beyond chat turns.
             from ..ledgers import record_agent_run_egress
             await record_agent_run_egress(
@@ -1137,7 +1156,27 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
                 model_id=model_id, task_chars=len(task),
                 tool_names=tool_names)
 
-    return StreamingResponse(_stream(), media_type="text/event-stream")
+    async def _stream():
+        # P31-AUTO-AGENT: the inner finally only runs once the loop
+        # starts; a begin_run failure or a disconnect at the budget-
+        # warning yield leaked the reservation. This wrapper settles
+        # on every exit (exactly-once makes the inner settle a
+        # no-op second call), and the response background task below
+        # covers a stream that is never iterated at all.
+        try:
+            async for chunk in _stream_inner():
+                yield chunk
+        finally:
+            await settle_budget_reservations(
+                budget_reservation_ids,
+                int(latest_usage.get("total_tokens") or 0),
+                float(latest_usage.get("cost_usd") or 0.0))
+
+    return StreamingResponse(
+        _stream(), media_type="text/event-stream",
+        background=BackgroundTask(
+            settle_budget_reservations, budget_reservation_ids,
+            0, 0.0))
 
 
 # ------------------------------------------------------------- delegate
@@ -1156,13 +1195,54 @@ class DelegateIn(BaseModel):
     # agent works through and reports against.
     goal: str | None = Field(default=None, max_length=1000)
     checklist: list[str] | None = None
+    # P32-AUTO-AGENT: one key per user intent; a replay returns
+    # the original delegated run instead of starting a second.
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value):
+        return clean_client_idempotency_key(value)
 
 
-async def _run_delegated(*, agent_id: str, user_id: str, task: str,
-                         model_id: str, run_id: str | None) -> None:
+def _agent_run_shape(agent) -> tuple[int, float]:
+    """Stored max_steps / cost_budget, fail-closed (P32).
+
+    Save-time validation bounds both, but a hand-edited or legacy
+    row can carry a NaN cost budget (compared false against every
+    spend, so the per-agent cap silently never fired) or a
+    non-numeric step count (a 500 before anything was recorded).
+    A broken cap blocks the run plainly until the agent is fixed,
+    like every other spend cap.
+    """
+    import math
+
+    raw_steps = agent.max_steps
+    if isinstance(raw_steps, bool) or not isinstance(raw_steps, int):
+        raise ValueError(  # noqa: TRY004 — plain settings error, caught by caller
+            "This agent's step limit is not a valid number, so "
+            "the task was not started. Fix it in the agent "
+            "settings.")
+    raw_cost = agent.cost_budget
+    if isinstance(raw_cost, bool) \
+            or not isinstance(raw_cost, (int, float)) \
+            or not math.isfinite(float(raw_cost)) \
+            or float(raw_cost) < 0:
+        raise ValueError(
+            "This agent's cost budget is not a valid amount, so "
+            "the task was not started. Fix it in the agent "
+            "settings.")
+    return max(1, min(raw_steps or 8, 25)), float(raw_cost)
+
+
+async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR0913, PLR0915 — one delegated run, all inputs named
+                         model_id: str, run_id: str | None,
+                         budget_reservation_ids: tuple = (),
+                         claim_id: str | None = None) -> None:
     from ..database import AsyncSessionLocal
     from ..ledgers import record_agent_run_egress
-    from ..run_guardrails import record_run_spend, tightest_token_cap
+    from ..run_guardrails import (
+        settle_budget_reservations, tightest_token_cap)
 
     steps: list[dict] = []
     status, error = "done", None
@@ -1182,12 +1262,16 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
                     tool_names = []
                 tool_names = [t for t in tool_names if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
                 tool_names = effective_tools(agent.approval_policy, tool_names)
+                # P32-AUTO-AGENT: a corrupt stored cap fails the
+                # recorded run plainly instead of spending uncapped
+                # (the agent may have been edited since delegating).
+                _max_steps, _cost_budget = _agent_run_shape(agent)
                 knowledge = await agent_knowledge_context(db, agent, user_id)
                 knowledge_block = format_agent_knowledge_context(knowledge)
                 kwargs: dict = {
                     "require_approval": _policy_to_require_approval(
                         agent.approval_policy, tool_names),
-                    "max_cost_usd": float(agent.cost_budget or 0.0),
+                    "max_cost_usd": _cost_budget,
                     "on_usage_detail": lambda snap: latest_usage.update(snap),
                     "run_id": run_id,
                     "max_tokens": await tightest_token_cap(db, user_id, agent_id=agent.id),
@@ -1206,7 +1290,7 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
                         system = f"{system}\n\n{block}" if system else block
                 if system:
                     kwargs["system_prompt"] = system
-                max_steps = max(1, min(int(agent.max_steps or 8), 25))
+                max_steps = _max_steps
                 async for step in run_agent(task, model_id, db, user_id=user_id,
                                             tool_names=tool_names,
                                             max_iterations=max_steps, **kwargs):
@@ -1219,17 +1303,26 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
     except Exception as exc:  # noqa: BLE001 — terminal record must still land
         status, error = "error", str(exc)
     finally:
+        # P32 seam: egress first — once close_run shows the run
+        # done in Runs, its egress record must already exist.
+        await record_agent_run_egress(
+            user_id=user_id, run_id=run_id or "", model_id=model_id,
+            task_chars=len(task), tool_names=tool_names)
         await close_run(run_id, user_id,
                         RunOutcome(status=status, error=error, steps=steps),
                         latest_usage)
         await _record_run_diary(agent_id, user_id, task, status)
         _tokens = int(latest_usage.get("total_tokens") or 0)
         _cost = float(latest_usage.get("cost_usd") or 0.0)
-        await record_run_spend(user_id, "agent", agent_id, _tokens, _cost)
-        await record_run_spend(user_id, "global", None, _tokens, _cost)
-        await record_agent_run_egress(
-            user_id=user_id, run_id=run_id or "", model_id=model_id,
-            task_chars=len(task), tool_names=tool_names)
+        await settle_budget_reservations(
+            budget_reservation_ids, _tokens, _cost)
+        # P32-AUTO-AGENT: close the intent claim with the run's
+        # real outcome so a later replay answers truthfully and
+        # the claim can prune after retention.
+        await complete_run_idempotency(
+            claim_id, "done" if status == "done" else "failed",
+            resource_id=run_id, outcome=status,
+            detail=error or "")
         try:
             from ..database import AsyncSessionLocal as _ASL
             from ..notifications import record_notification
@@ -1248,34 +1341,83 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
 
 
 @router.post("/agents/{agent_id}/delegate", status_code=202)
-async def delegate_task(agent_id: str, payload: DelegateIn,
+async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PLR0915 — claim/validate/reserve/start in one route
                         db: AsyncSession = Depends(get_db),
                         current_user=Depends(get_current_user)):
     """Delegate a task to a saved agent; it runs in the background.
 
     Budget hard-stops are checked before anything starts (same as
-    the foreground run). Returns the run id to follow in Runs."""
-    agent = await _get_owned(agent_id, current_user.id, db)
+    the foreground run). Returns the run id to follow in Runs.
+
+    P32-AUTO-AGENT: with an idempotency key the intent is claimed
+    before any reservation, so a double-click, a lost response
+    retried by hand, or a concurrent replay returns the original
+    delegated run (``deduplicated: true``) instead of starting —
+    and spending on — a second one."""
+    from ..run_guardrails import (
+        reserve_budget, settle_budget_reservations, worst_case_estimate)
+
+    claim = None
+    if payload.idempotency_key:
+        try:
+            claim, is_new = await claim_run_idempotency(
+                current_user.id, f"agent-delegate:{agent_id}",
+                payload.idempotency_key)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503,
+                                detail=str(exc)) from exc
+        if not is_new:
+            row = await db.get(AgentRun, claim["resource_id"]) \
+                if claim.get("resource_id") else None
+            if row is not None and row.user_id != current_user.id:
+                row = None
+            status = row.status if row is not None else (
+                claim.get("outcome") or (
+                    "error" if claim["status"] == "failed"
+                    else "running"))
+            return JSONResponse(status_code=202, content={
+                "run_id": claim.get("resource_id"), "status": status,
+                "agent_id": agent_id, "deduplicated": True,
+                "message": ("That task was already handed over, so "
+                            "it was not started again. Follow it "
+                            "in Runs.")})
+    claim_id = claim["id"] if claim else None
+    try:
+        agent = await _get_owned(agent_id, current_user.id, db)
+    except Exception:
+        await release_run_idempotency(claim_id)
+        raise
     task = (payload.task or "").strip()
     if not task:
+        await release_run_idempotency(claim_id)
         raise HTTPException(status_code=422, detail="Task is required")
+    try:
+        max_steps, _cost_budget = _agent_run_shape(agent)
+    except ValueError as exc:
+        await release_run_idempotency(claim_id)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     model_id = payload.model or agent.model_id or await llm.default_model_id(
         db, user_id=current_user.id)
     if not model_id:
+        await release_run_idempotency(claim_id)
         raise HTTPException(status_code=400, detail="No model available")
-    from ..run_guardrails import check_budget, worst_case_estimate
-
-    max_steps = max(1, min(int(agent.max_steps or 8), 25))
     estimate = worst_case_estimate(
         "\n".join(p for p in (agent.system_prompt or "", task) if p),
         steps=max_steps, model_id=model_id)
+    # P30-AUTO-AGENT: reserve both scopes before the background
+    # task starts; the runner settles with actual usage.
+    budget_reservation_ids: list[str] = []
     for scope, scope_id in (("agent", agent.id), ("global", None)):
-        verdict = await check_budget(
-            db, current_user.id, scope, scope_id,
+        verdict = await reserve_budget(
+            current_user.id, scope, scope_id,
             estimated_tokens=estimate["estimated_tokens"],
             estimated_cost_usd=estimate["estimated_cost_usd"])
         if not verdict.allowed:
+            await settle_budget_reservations(
+                budget_reservation_ids, 0, 0.0)
+            await release_run_idempotency(claim_id)
             raise HTTPException(status_code=429, detail=verdict.reason)
+        budget_reservation_ids.extend(verdict.reservation_ids)
     full_task = task
     if payload.goal and payload.goal.strip():
         full_task = f"Why this matters: {payload.goal.strip()}\n\n{full_task}"
@@ -1283,16 +1425,54 @@ async def delegate_task(agent_id: str, payload: DelegateIn,
     if items:
         full_task += "\n\nWork through this checklist and report each item:\n" + "\n".join(
             f"- [ ] {i}" for i in items)
-    run_id = await begin_run(user_id=current_user.id, kind="delegated",
-                             title=f"Delegated · {agent.name} — {task}",
-                             model=model_id, agent_id=agent.id)
-    bg = asyncio.create_task(_run_delegated(
-        agent_id=agent.id, user_id=current_user.id, task=full_task,
-        model_id=model_id, run_id=run_id))
+    run_id = None
+    try:
+        run_id = await begin_run(user_id=current_user.id, kind="delegated",
+                                 title=f"Delegated · {agent.name} — {task}",
+                                 model=model_id, agent_id=agent.id)
+        if run_id is None:
+            # P32-AUTO-AGENT: recording failed, so the run could
+            # not be followed, notified or deduplicated. Fail
+            # closed instead of starting an untrackable run and
+            # reporting success with a null run id.
+            await settle_budget_reservations(
+                budget_reservation_ids, 0, 0.0)
+            await release_run_idempotency(claim_id)
+            raise HTTPException(
+                status_code=503,
+                detail=("Sangam could not record this delegated "
+                        "run, so it was not started. Try again "
+                        "in a moment."))
+        await set_run_idempotency_resource(claim_id, run_id)
+        bg = asyncio.create_task(_run_delegated(
+            agent_id=agent.id, user_id=current_user.id, task=full_task,
+            model_id=model_id, run_id=run_id,
+            budget_reservation_ids=tuple(budget_reservation_ids),
+            claim_id=claim_id))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        # P31-AUTO-AGENT: no runner will settle — release the hold.
+        await settle_budget_reservations(budget_reservation_ids, 0, 0.0)
+        if run_id is None:
+            await release_run_idempotency(claim_id)
+        else:
+            # The run row exists but no runner started: close it
+            # honestly instead of leaving it "running" forever,
+            # and complete the claim so a replay says so.
+            await close_run(run_id, current_user.id, RunOutcome(
+                status="error",
+                error=f"Delegated run could not start: {exc}",
+                steps=[]))
+            await complete_run_idempotency(
+                claim_id, "failed", resource_id=run_id,
+                outcome="error", detail=str(exc))
+        raise
     _delegated_tasks.add(bg)
     bg.add_done_callback(_delegated_tasks.discard)
     return JSONResponse(status_code=202, content={
         "run_id": run_id, "status": "running", "agent_id": agent.id,
+        "deduplicated": False,
         "message": f"{agent.name} is on it. You can close this tab — "
                    "the result will be in Runs and you'll get a notification."})
 

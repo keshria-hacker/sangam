@@ -914,7 +914,13 @@ edit_photo_tool = ToolDefinition(
         "posterize [4|8|16 levels], fix dull photo (auto "
         "contrast), trim plain edges (cut plain/clear margins), "
         "warmer/cooler (colour balance), scan look (black on "
-        "white for notes/receipts), "
+        "white for notes/receipts), passport size (35x45 mm "
+        "centre crop, background unchanged), mirror art "
+        "(left or right half mirrored onto the other), "
+        "halftone (newspaper dots, black on white), "
+        "drawing grid [4x3] (copy-by-squares lines over "
+        "the photo), contact sheet [3x2] (copies of the "
+        "photo on one sheet with a cutting gap), "
         "add white/black border, rounded corners, "
         "fit square or 16:9 (no crop), "
         "add text \"your words\" (watermark, bottom-right). "
@@ -1380,7 +1386,7 @@ async def set_automation_enabled_handler(
         if auto.enabled:
             try:
                 config = json.loads(auto.config_json or "{}")
-            except ValueError:
+            except (ValueError, RecursionError):
                 config = {}
             auto.next_run = compute_next_run(
                 auto.trigger, auto.expires_at,
@@ -1767,7 +1773,74 @@ everyday_tool_tool = ToolDefinition(
         "at ₹7.50 per unit' or '75 W for 10 hours a day for 30 "
         "days at ₹7.50/unit'; slab/fixed/tax excluded), marks and "
         "attendance (marks, like '85/100, 42/50' or 'attended 68 "
-        "of 80, need 75%'); "
+        "of 80, need 75%'), scales a recipe exactly (recipe, "
+        "like 'serves 4 to 6: 200 g flour, 2 eggs' or 'double: "
+        "...'; lines with no quantity stay unchanged), paint "
+        "and tiles for a room (home, like 'room 12 ft x 10 ft, "
+        "height 9 ft, paint covers 100 sq ft per litre, 2 "
+        "coats' or 'floor 12 ft x 10 ft, tile 2 ft x 2 ft, 10% "
+        "extra, 8 per box'), travel speed/time/distance "
+        "(travel, like '120 km in 2 hours 30 minutes' or '120 "
+        "km at 60 km/h'), pay conversion gross only (pay, like "
+        "'₹6,00,000 a year' or '₹500 an hour, 8 hours a day, "
+        "22 days a month'; in-hand/CTC refused, tax/PF vary), "
+        "tip and split a bill with shares summing exactly "
+        "(tip, like '₹1,250 bill, 10% tip, split 4'), converts "
+        "subtitles .srt to .vtt or back (subtitle_convert, "
+        "mode=vtt or srt, words/timings unchanged), print "
+        "size and pixels at a DPI (print_size, like "
+        "'3000x2000 pixels at 300 dpi' or 'a4 at 300 dpi'), "
+        "curtain fabric panels/length (fabric, like 'window "
+        "6 ft wide, 7 ft drop, fabric 54 inch wide'), "
+        "knitting/crochet gauge (knitting, like '20 stitches "
+        "per 10 cm, want 50 cm wide'), garden bed plants and "
+        "soil (garden, like 'bed 10 ft x 4 ft, spacing 12 "
+        "inch'), music tempo (tempo, like '120 bpm, 32 bars, "
+        "4 beats per bar'), water-tank litres (tank, like "
+        "'tank 4 ft x 3 ft x 3 ft'), pack unit price "
+        "(unit_price, like '₹99 for 400 g vs ₹230 for 1 kg'), "
+        "shop margin/markup/break-even (shop, like 'cost ₹80, "
+        "sell ₹100' or 'fixed ₹10,000, price ₹100, cost ₹80 "
+        "each'), cash change into notes (cash, like 'bill "
+        "₹763, paid ₹2,000'), inverter battery hours "
+        "(inverter, like 'battery 150 Ah, 12 V, load 200 W'), "
+        "download time (download, like '2 GB at 50 Mbps'), "
+        "bricks for a wall (bricks, like 'wall 10 ft long, "
+        "9 ft high, brick 9 x 4.5 x 3 inch, mortar 10 mm'), "
+        "wallpaper rolls (wallpaper, like 'wall 12 ft wide, "
+        "9 ft high, roll 53 cm wide, 10 m long'), concrete "
+        "mix materials from the user's own ratio (concrete, "
+        "like 'concrete 10 ft x 9 ft x 4 inch, mix 1:2:3'; "
+        "no strength promised), solar panel yield from "
+        "entered sun hours (solar, like 'solar 1 kW, 5 sun "
+        "hours, efficiency 80%'), one appliance's running "
+        "cost at the user's bill price (appliance, like "
+        "'appliance 75 W, 10 hours a day, 30 days, ₹7.50 "
+        "per unit'), seed and fertiliser field amounts from "
+        "the user's own rate (field, like 'seed 10 kg per "
+        "acre, field 2 acre'; dose never decided), a "
+        "shopping list total (list_total, like 'rice 2 x "
+        "₹60, dal ₹120'), a plain number summary with "
+        "average and middle (numbers, like '4, 8, 15, 16'), "
+        "music scale and chord notes with sargam (music, "
+        "like 'C major scale' or 'G major chord'), roof "
+        "rainwater litres from entered rainfall (rainwater, "
+        "like 'rain 50 mm on roof 10 ft x 12 ft, collect "
+        "80%'; no weather feed), LPG cylinder days and "
+        "daily cost from entered use (lpg, like 'lpg 14.2 "
+        "kg, use 300 g a day, refill ₹950'), stair steps "
+        "with equal risers (stairs, like 'stairs rise 3 m, "
+        "step height 17 cm, tread 25 cm'; not a building "
+        "approval), power bank phone charges from both "
+        "labels' mAh and volts (powerbank, like 'power "
+        "bank 20000 mAh, 3.7 V, phone 5000 mAh, 3.85 V, "
+        "efficiency 85%'), video file size from entered "
+        "bitrate (video_size, like 'video 8 Mbps, 10 "
+        "minutes'), typing speed and accuracy (typing, "
+        "like 'typed 1500 characters in 5 minutes, 15 "
+        "errors'), rent rise year by year at the entered "
+        "rise (rent_rise, like 'rent ₹15000 a month, rise "
+        "5% a year, 3 years'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1806,7 +1879,21 @@ everyday_tool_tool = ToolDefinition(
                                  "subtitle_check", "ratio",
                                  "roman", "time_calc",
                                  "fraction", "fuel", "electricity",
-                                 "marks"]},
+                                 "marks", "recipe", "home",
+                                 "travel", "pay", "tip",
+                                 "subtitle_convert",
+                                 "print_size", "fabric",
+                                 "knitting", "garden", "tempo",
+                                 "tank", "unit_price", "shop",
+                                 "cash", "inverter", "download",
+                                 "bricks", "wallpaper",
+                                 "concrete", "solar",
+                                 "appliance", "field",
+                                 "list_total", "numbers",
+                                 "music", "rainwater", "lpg",
+                                 "stairs", "powerbank",
+                                 "video_size", "typing",
+                                 "rent_rise"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

@@ -65,7 +65,7 @@ from ..schemas import (
     ProjectSourceSettingsIn,
 )
 from ..transcript import serialise_transcript_message
-from .artifacts_routes import current_artifact_text, locked_reply, stage_reply_document
+from backend.artifact_staging import current_artifact_text, locked_reply, stage_reply_document
 from .common import (
     chat_text_matches,
     file_text_matches,
@@ -1338,7 +1338,7 @@ async def pack_project_to_chat(  # noqa: PLR0913, PLR0917 — FastAPI route: pat
     if preference and preference.settings_json:
         try:
             values = json.loads(preference.settings_json)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             values = None
         if isinstance(values, dict):
             use_saved_memory = values.get("newChatUsesSavedMemory") is not False

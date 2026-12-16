@@ -17,7 +17,6 @@ import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from
 import { trapFocus } from '../../shared/focus_trap.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSettingsAccount } from '../../shared/settings_store.js';
-console.log('[Module] sidebar.js loaded');
 
 // Dynamic imports to break circular dependency with chat.js
 let _chatModule = null;

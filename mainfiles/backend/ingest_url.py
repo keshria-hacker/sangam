@@ -375,7 +375,7 @@ def pinned_get_sync(url: str, *, headers: dict | None = None,
 # and dashes, not the control characters strict latin-1 gives.
 _CP1252_LABELS = frozenset({
     "iso-8859-1", "iso8859-1", "iso88591", "latin1", "latin-1",
-    "us-ascii", "ascii", "ansi_x3.4-1968", "x-user-defined",
+    "us-ascii", "ascii", "ansi_x3.4-1968",
     "windows-1252", "cp1252", "cp-1252",
 })
 # P27-EXTRACT-RAG: WHATWG encoding labels Python's codec registry
@@ -388,11 +388,20 @@ _CP1252_LABELS = frozenset({
 _CHARSET_ALIASES = {
     "windows-31j": "cp932", "shift-jis": "cp932", "sjis": "cp932",
     "ms932": "cp932", "x-sjis": "cp932",
-    "gb2312": "gbk", "gb_2312": "gbk", "gb_2312-80": "gbk",
-    "iso-ir-58": "gbk", "chinese": "gbk", "csiso58gb231280": "gbk",
+    # P30-EXTRACT-RAG: the WHATWG decoders for these labels are
+    # the superset codecs — GB18030 for gbk/gb2312, windows-949
+    # for euc-kr, Big5-HKSCS for big5. The strict codecs turned
+    # superset-only characters into replacement soup.
+    "gb2312": "gb18030", "gb_2312": "gb18030",
+    "gb_2312-80": "gb18030", "gbk": "gb18030",
+    "iso-ir-58": "gb18030", "chinese": "gb18030",
+    "csiso58gb231280": "gb18030",
     "x-mac-cyrillic": "mac_cyrillic", "x-mac-ukrainian": "mac_cyrillic",
-    "ks_c_5601-1987": "euc_kr", "ksc5601": "euc_kr",
-    "ksc_5601": "euc_kr", "windows-949": "euc_kr",
+    "ks_c_5601-1987": "cp949", "ksc5601": "cp949",
+    "ksc_5601": "cp949", "windows-949": "cp949",
+    "euc-kr": "cp949", "cseuckr": "cp949",
+    "big5": "big5hkscs", "big5-hkscs": "big5hkscs",
+    "cn-big5": "big5hkscs", "csbig5": "big5hkscs",
     "iso-8859-8-i": "iso8859_8", "iso-8859-8-e": "iso8859_8",
     "utf-7": "", "csiso2022kr": "iso2022_kr",
 }
@@ -429,7 +438,257 @@ def _utf16_without_bom(body: bytes) -> str:
     return ""
 
 
-def decode_body(  # noqa: PLR0911 — one return per decoding rule
+def _wide_without_bom(body: bytes) -> str:
+    """Detect BOM-less UTF-16/32 beyond the ASCII NUL pattern
+    (P28-EXTRACT-RAG).
+
+    The P27 pattern only fires when nearly every high byte is
+    NUL — true for Latin text, false for Hindi/CJK UTF-16 (high
+    byte 0x09/0x4E) and for UTF-32. A text body containing NULs
+    is not UTF-8/cp1252 text at all, so when NULs are present
+    each wide codec is tried on the sample and scored by how
+    much of it decodes to real characters; only a clear winner
+    counts, so binary bodies stay untouched."""
+    import unicodedata  # noqa: PLC0415 — stdlib, local
+
+    sample = body[:4096]
+    if len(sample) < 32 or sample.count(b"\x00") < 2:
+        return _utf16_without_bom(body)
+    scores = []
+    for codec, unit in (("utf-32-le", 4), ("utf-32-be", 4),
+                        ("utf-16-le", 2), ("utf-16-be", 2)):
+        trimmed = sample[:len(sample) - len(sample) % unit]
+        text = trimmed.decode(codec, errors="replace")
+        if not text:
+            continue
+        # Weighted: a wrong-endian reading also decodes to real
+        # characters (Hindi UTF-16LE read as BE is braille/CJK/
+        # symbols), so letters/marks/numbers/punctuation and
+        # ordinary spaces score full, symbols and exotic spaces
+        # (the BE reading of a space is U+2000) score little.
+        def weight(ch: str) -> float:
+            if ch in " \t\n\r":
+                return 1.0
+            category = unicodedata.category(ch)
+            if category[0] in "LMNP":
+                return 1.0
+            if category == "Zs":
+                return 0.3
+            if category[0] == "S":
+                return 0.1
+            return 0.0
+
+        scores.append(
+            (sum(weight(ch) for ch in text) / len(text), codec))
+    scores.sort(reverse=True)
+    if scores and scores[0][0] >= 0.95 and (
+            len(scores) == 1 or scores[0][0] - scores[1][0] >= 0.05):
+        return scores[0][1]
+    return _utf16_without_bom(body)
+
+
+# P29-EXTRACT-RAG: legacy bytes under a utf-8 (or missing)
+# declaration used to fall back to windows-1252 unconditionally,
+# so a Shift_JIS/GBK/Big5/EUC-KR/cp1251/cp1256/cp874 page whose
+# charset header lied (or was absent) was indexed as soup and
+# search could never find its words. Candidates are scored by
+# how much of the reading is common letters of one script;
+# only a clear winner over the cp1252 reading counts, and a
+# reading whose accented letters are a minority (genuine
+# French/German/Spanish cp1252) is never second-guessed.
+_COMMON_HAN = frozenset(
+    "的一是了人我在有他这为之大来以个中上们到说国和地也子时道出而要于就"
+    "下得可你年生自会那后能对着事其里所去行过家十用发天如然作方成者多"
+    "日都三小军二无同么经法当起与好看学进种将还分此心前面又定见只主没"
+    "公从們個為來時國說產裡後麼這點開關門問間頭實當現將還進過運遠連選"
+    "邊那裡還繁體測試文章內容氣園日本語天気今日良文章")
+_COMMON_HANGUL = frozenset(
+    "이가을를은는에의하로도에서와과한하다입니다것수있는사람우리오늘날씨"
+    "좋습니다한국어문장테스트")
+_COMMON_SCRIPT = {
+    "cyrillic": frozenset("аеёиоуыэюяонтсрвлкмдпугзбчйхжш"),
+    "greek": frozenset("αειοτνρσπυκμλδγβφωήάέίόύώϊϋς"),
+    "hebrew": frozenset("הויתלמנאבשרדקעפצחטסגכזםןףץך"),
+    "arabic": frozenset("المنهيورتبعدسفقكجحخضغطظزذثشصؤئءآأإةى"),
+    "thai": frozenset("ารนเอยงกมวดตสบปทหลคชพฟะิีึืุู่้๊๋็ัแโใไฤำๆฯ"),
+    # P30-EXTRACT-RAG: central/east-European and Turkish
+    # letters are common Latin too — without them a Czech
+    # cp1250 body scored as Cyrillic soup and was "recovered"
+    # into the wrong script.
+    "latin": frozenset(
+        "éàèùçäöüßáíóúñâêîôûëïÿæœøå"
+        "šžčřěňďťľĺŕőűşğışiāēīōūăâîșțąćęłńśźżőű"),
+}
+_LEGACY_CANDIDATES = (
+    "cp932", "gb18030", "big5hkscs", "cp949", "euc_jp",
+    "cp1251", "cp1256", "cp1255", "cp1253", "cp874",
+    "koi8_r", "cp1250", "cp1254", "cp1257", "mac_roman",
+)
+
+
+_SCRIPT_RANGES = (
+    (0x4E00, 0x9FFF, "han"), (0x3040, 0x30FF, "kana"),
+    (0xAC00, 0xD7AF, "hangul"), (0x0400, 0x04FF, "cyrillic"),
+    (0x0600, 0x06FF, "arabic"), (0x0590, 0x05FF, "hebrew"),
+    (0x0370, 0x03FF, "greek"), (0x0E00, 0x0E7F, "thai"),
+    (0x00C0, 0x024F, "latin"),
+)
+
+
+def _script_bucket(ch: str) -> str:
+    code = ord(ch)
+    for low, high, bucket in _SCRIPT_RANGES:
+        if low <= code <= high:
+            return bucket
+    return "other"
+
+
+def _decode_score(  # noqa: PLR0911, PLR0912 — one branch per script family
+        text: str) -> tuple[float, int]:
+    """(score, non-ASCII count) for one candidate reading."""
+    import unicodedata  # noqa: PLC0415 — stdlib, local
+
+    score = 0.0
+    nonascii = 0
+    buckets: dict[str, int] = {}
+    for i, ch in enumerate(text):
+        code = ord(ch)
+        if code < 128:
+            if not (ch.isprintable() or ch in "\t\n\r"):
+                score -= 5
+            continue
+        nonascii += 1
+        bucket = _script_bucket(ch)
+        category = unicodedata.category(ch)
+        if ch.isalpha() or category[0] == "M":
+            buckets[bucket] = buckets.get(bucket, 0) + 1
+        if 0xE000 <= code <= 0xF8FF:
+            score -= 5  # private use: a wrong multibyte reading
+        elif 0xFF66 <= code <= 0xFF9F:
+            score -= 2  # halfwidth kana soup
+        elif ch in _COMMON_HAN or ch in _COMMON_HANGUL:
+            score += 3
+        elif bucket == "kana":
+            score += 2
+        elif bucket in _COMMON_SCRIPT:
+            if ch.lower() in _COMMON_SCRIPT[bucket]:
+                # Caseless scripts (Arabic/Hebrew/Thai) score as
+                # lowercase; a capital common letter scores less.
+                score += 3 if ch.islower()                     or ch.lower() == ch.upper() else 1.5
+            elif ch.isalpha() or category[0] == "M":
+                score += 0.5
+            else:
+                score -= 0.5
+        elif bucket in ("han", "hangul"):
+            score += 0.5  # a rare character, not a common one
+        elif ch in "。、，！？：；「」『』・ー…—–‘’“”«»":
+            score += 1.5
+        elif category[0] == "P":
+            score -= 0.5
+        elif category[0] == "S":
+            score -= 1
+        else:
+            score -= 2
+        if ch.isupper() and i > 0 and text[i - 1].isalpha():
+            score -= 2.5  # capitals inside a word: mojibake
+    total = sum(buckets.values())
+    if total:
+        significant = {b for b, c in buckets.items()
+                       if c >= max(2, 0.2 * total)}
+        # Han+kana is ordinary Japanese; any other script mix
+        # is a wrong reading (GBK read as EUC-KR, and kin).
+        if len(significant) > 1 and significant != {"han", "kana"}:
+            dominant = max(buckets, key=buckets.get)
+            score -= 0.7 * sum(
+                c for b, c in buckets.items()
+                if b in significant and b != dominant)
+    return score, nonascii
+
+
+def _legacy_recovery(body: bytes,
+                     baseline_codec: str = "cp1252",
+                     margin: float = 0.15) -> str | None:
+    """The legacy reading of a body that is not valid UTF-8, or
+    None when the baseline reading remains the honest fallback.
+
+    P30-EXTRACT-RAG: the baseline can be a declared legacy
+    charset, not only windows-1252 — legacy bytes under a
+    different legacy declaration (EUC-JP declared Shift_JIS,
+    Big5 declared GBK, cp1251 declared windows-1252) were
+    indexed as soup. The declared reading is only displaced by
+    a clear winner (a wider margin than the undeclared case),
+    and the minority-accent guard still protects genuine
+    western text."""
+    sample = body[:16_384]
+    baseline = sample.decode(baseline_codec, errors="replace")
+    base_score, base_nonascii = _decode_score(baseline)
+    letters = sum(1 for ch in baseline if ch.isalpha())
+    nonascii_letters = sum(
+        1 for ch in baseline if ord(ch) > 127 and ch.isalpha())
+    broken = baseline.count("\ufffd") >= 5
+    if base_nonascii < 10 or not letters \
+            or (nonascii_letters / letters < 0.35
+                and not broken):
+        # Too little evidence, or accented letters are a
+        # minority — genuine western cp1252, never second-guessed.
+        return None
+    base_per = base_score / base_nonascii
+    best: tuple[float, str] | None = None
+    for codec in _LEGACY_CANDIDATES:
+        if codec == baseline_codec:
+            continue
+        text = None
+        for trim in range(4):
+            try:
+                text = sample[:len(sample) - trim].decode(codec)
+                break
+            except (UnicodeDecodeError, LookupError):
+                continue
+        if text is None:
+            continue
+        score, nonascii = _decode_score(text)
+        if nonascii < 10:
+            continue
+        per = score / nonascii
+        if per >= 1.4 and per > base_per + margin and (
+                best is None or per > best[0]):
+            best = (per, codec)
+    if best is None:
+        return None
+    return body.decode(best[1], errors="replace")
+
+
+def _iso2022_recovery(body: bytes) -> str | None:
+    """Decode an undeclared ISO-2022 body by its escape
+    designators (P30-EXTRACT-RAG).
+
+    ESC $ B / ESC ( J is unambiguously Japanese, ESC $ ) C
+    Korean, ESC $ ) A/G Chinese — no other encoding emits
+    these sequences in text. Without this the body came in as
+    escape-sequence soup and search found none of its words."""
+    sample = body[:65_536]
+    if b"\x1b" not in sample:
+        return None
+    codec = ""
+    if b"\x1b$B" in sample or b"\x1b$(B" in sample \
+            or b"\x1b$(D" in sample or b"\x1b(J" in sample \
+            or b"\x1b(I" in sample:
+        codec = "iso2022_jp"
+    elif b"\x1b$)C" in sample:
+        codec = "iso2022_kr"
+    elif b"\x1b$)A" in sample or b"\x1b$)G" in sample \
+            or b"\x1b$(A" in sample or b"\x1b$(G" in sample:
+        codec = "iso2022_cn"
+    if not codec:
+        return None
+    text = body.decode(codec, errors="replace")
+    if "\x1b" in text or not any(ord(ch) > 127 for ch in text):
+        return None
+    return text
+
+
+
+def decode_body(  # noqa: PLR0911, PLR0912, PLR0915 — one branch per decoding rule
         body: bytes, declared_charset: str = "") -> str:
     """Decode a text body with its own charset when known.
 
@@ -447,6 +706,20 @@ def decode_body(  # noqa: PLR0911 — one return per decoding rule
     utf-16/utf-32 declaration over a body with no NUL pattern
     that is valid UTF-8 is a lying declaration — honouring it
     produced CJK soup, so the UTF-8 reading wins.
+    P28-EXTRACT-RAG: BOM-less UTF-16 in non-Latin scripts and
+    BOM-less UTF-32 are recognised by decode scoring (their high
+    bytes are not NUL), a wide body wins over a lying utf-8
+    declaration, and a single-byte declaration over a body that
+    is valid UTF-8 with mojibake markers under that declaration
+    (cafÃ©) is likewise lying — the UTF-8 reading wins. Genuine
+    single-byte bytes are not valid UTF-8 and are untouched.
+    P29-EXTRACT-RAG: the same lying-declaration rule covers
+    legacy multibyte charsets (UTF-8 under a Shift_JIS/GBK/
+    EUC-KR/Big5 declaration, Hindi under iso-8859-1, Russian
+    under cp1251), and legacy bytes under a utf-8/missing
+    declaration are recovered by scored candidate readings
+    instead of unconditional windows-1252 soup — genuine
+    western cp1252 (accented letters a minority) is untouched.
     """
     import codecs  # noqa: PLC0415 — stdlib, local to keep top tidy
 
@@ -459,6 +732,12 @@ def decode_body(  # noqa: PLR0911 — one return per decoding rule
 
     def resolve(label: str) -> str:
         label = label.strip().strip("\"'").lower()
+        if label == "x-user-defined":
+            # P31-EXTRACT-RAG: WHATWG x-user-defined is its own
+            # encoding (0x80-0x9F map to U+F780-U+F79F), not
+            # windows-1252 — decoding it as cp1252 invented
+            # smart quotes the page never published.
+            return "x-user-defined"
         if label in _CP1252_LABELS:
             return "cp1252"
         if label in _CHARSET_ALIASES:
@@ -482,21 +761,86 @@ def decode_body(  # noqa: PLR0911 — one return per decoding rule
         if not charset:
             # No declaration anywhere: a BOM-less UTF-16 body
             # would otherwise come in as NUL soup.
-            charset = _utf16_without_bom(body) or "utf-8"
+            charset = _wide_without_bom(body) or "utf-8"
+    if charset == "x-user-defined":
+        return "".join(
+            chr(0xF700 + byte) if 0x80 <= byte <= 0x9F
+            else chr(byte) for byte in body)
+    wide = _wide_without_bom(body)
+    if wide and charset.replace("_", "-") not in (
+            "utf-16", "utf-16-le", "utf-16-be",
+            "utf-32", "utf-32-le", "utf-32-be"):
+        # NUL-bearing wide text under a utf-8/single-byte
+        # declaration is NUL soup if the declaration is honoured.
+        charset = wide
     if charset.replace("_", "-") in (
             "utf-16", "utf-16-le", "utf-16-be",
             "utf-32", "utf-32-le", "utf-32-be") \
-            and not _utf16_without_bom(body) and b"\x00" not in body[:4096]:
+            and not wide and b"\x00" not in body[:4096]:
         try:
             return body.decode("utf-8")
         except UnicodeDecodeError:
             pass  # declaration may be right after all; fall through
+    if charset.replace("_", "-") not in ("utf-8", "utf8") \
+            and not charset.startswith("iso2022"):
+        try:
+            utf8_text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            utf8_text = ""
+        nonascii = sum(ord(ch) > 127 for ch in utf8_text)
+        if nonascii >= 6:
+            # A whole body that is valid UTF-8 with real
+            # non-ASCII content is UTF-8, whatever legacy
+            # charset it declares: genuine Shift_JIS/GBK/cp1251
+            # bytes do not accidentally form valid UTF-8
+            # sequences throughout (P29-EXTRACT-RAG).
+            return utf8_text
+        if utf8_text and nonascii >= 2 and charset.startswith((
+                "cp125", "windows-125", "iso8859", "iso-8859",
+                "latin", "koi8", "mac")):
+            declared_text = body.decode(charset, errors="replace")
+            # UTF-8 lead+continuation bytes seen through a
+            # single-byte lens (cafÃ©, à¤¹, Ð°), generalised
+            # from the P28 Ã/Â-only markers. P30-EXTRACT-RAG:
+            # the cp1251 lens reads the pair as Г©/Ð° — a
+            # Cyrillic capital plus a Latin-1 symbol.
+            if re.search(r"[Â-ô][\u0080-\u00bf]|â€"
+                         r"|[ÐÑÃÂВГ][\u0080-\u00ff]",
+                         declared_text):
+                return utf8_text
+    if charset.replace("_", "-") in ("utf-8", "utf8"):
+        iso2022 = _iso2022_recovery(body)
+        if iso2022 is not None:
+            return iso2022
     try:
-        return body.decode(charset)
+        text = body.decode(charset)
     except (UnicodeDecodeError, LookupError, ValueError):
         if charset.replace("_", "-") in ("utf-8", "utf8"):
+            recovered = _legacy_recovery(body)
+            if recovered is not None:
+                return recovered
             return body.decode("cp1252", errors="replace")
+        # P30-EXTRACT-RAG: a declared legacy charset the bytes
+        # do not even decode under is lying; a scored candidate
+        # reading beats replacement soup.
+        recovered = _legacy_recovery(
+            body, baseline_codec=charset, margin=0.5)
+        if recovered is not None:
+            return recovered
         return body.decode(charset, errors="replace")
+    if charset.replace("_", "-") not in ("utf-8", "utf8") \
+            and not charset.startswith(("iso2022", "utf-16",
+                                        "utf-32")) \
+            and sum(ord(ch) > 127 for ch in text[:16_384]) >= 10:
+        # P30-EXTRACT-RAG: decodable but wrong — EUC-JP bytes
+        # decode as halfwidth soup under Shift_JIS, Big5 as
+        # mixed kana/Han under GBK. Only a clear scored winner
+        # displaces the declared reading.
+        recovered = _legacy_recovery(
+            body, baseline_codec=charset, margin=0.5)
+        if recovered is not None:
+            return recovered
+    return text
 
 
 _TAG_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
@@ -660,7 +1004,13 @@ def normalize_url(url: str) -> str:
             and key.lower() not in _TRACKING_PARAMS
         ]
         if pairs:
-            out += "?" + urlencode(sorted(pairs), quote_via=quote)
+            # P28-EXTRACT-RAG: sort by key only (stable), so
+            # duplicate parameters keep their order — ?a=1&a=2
+            # and ?a=2&a=1 are different pages where the first
+            # value wins, and sorting pairs collided them.
+            out += "?" + urlencode(
+                sorted(pairs, key=lambda pair: pair[0]),
+                quote_via=quote)
         return out
     except (ValueError, TypeError):
         return (url or "").strip()

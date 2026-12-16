@@ -365,7 +365,17 @@ function openTabPicker(fromEnd = false) {
   // "All features" expander. The search box filters ALL pages/features
   // (plain label, one-line desc and old-term keywords), and Ctrl+P stays
   // the all-features palette. No destination is removed.
+  // Q2 beginner discovery: verification found Documents/Automations were
+  // not visible names in this menu at all — a beginner had to guess that
+  // Documents lives under "Create" or use search. A short "Start here"
+  // group now names the everyday jobs in plain words at the top (two
+  // clicks from "+": open, then the name), and each Pages row lists the
+  // plain feature names inside it. Sidebar law and the grouped IA are
+  // unchanged; "All features" still holds the full grouped map.
   const groups = featuresByGroup();
+  const START_HERE = ['create.documents', 'work.automations', 'work.email',
+    'work.calendar', 'create.image', 'knowledge.files']
+    .map((id) => resolveFeature(id)).filter(Boolean);
   const active = openTabs.find((tab) => tab.id === activeTabId);
   const currentDest = active && Object.hasOwn(TOOL_DEFS, active.tool || '')
     ? active.tool
@@ -380,6 +390,19 @@ function openTabPicker(fromEnd = false) {
   const groupHtml = ({ dest, feats }, heading) => `
     <div class="tab-picker-group" role="presentation" data-picker-group="${dest}">${esc(heading)}</div>
     ${feats.map(featureBtn).join('')}`;
+  // Start-here shortcuts reuse the feature rows but a distinct attribute,
+  // so the grouped map keeps exactly one [data-tab-tool] per feature.
+  const startBtn = (f) => `
+      <button type="button" data-picker-start="${f.id}" title="${esc(f.desc)}"
+        data-picker-search="${esc(`${f.title} ${f.desc} ${f.keywords || ''} ${GROUP_LABELS[f.dest] || ''}`.toLowerCase())}">
+        <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${esc(f.title)}</span>
+      </button>`;
+  const pageNames = (tool) => {
+    const feats = groups.find((g) => g.dest === tool)?.feats || [];
+    if (!feats.length) return '';
+    const names = feats.slice(0, 4).map((f) => f.title).join(' · ');
+    return feats.length > 4 ? `${names} · …` : names;
+  };
   const current = groups.find((g) => g.dest === currentDest);
   const others = groups.filter((g) => g.dest !== currentDest);
   picker.innerHTML = `
@@ -393,11 +416,15 @@ function openTabPicker(fromEnd = false) {
       <button type="button" data-new-chat-workspace data-picker-search="new chat tab conversation">
         <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
       </button>
+      <div data-picker-start-group>
+        <div class="tab-picker-group" role="presentation">Start here</div>
+        ${START_HERE.map(startBtn).join('')}
+      </div>
       <div class="tab-picker-group" role="presentation">Pages</div>
       ${Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
         <button type="button" data-tab-page="${tool}" title="${esc(def.desc)}"
-          data-picker-search="${esc(`${def.title} ${def.desc}`.toLowerCase())}">
-          <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span>${esc(def.i18nKey ? tr(def.i18nKey) : def.title)}</span>
+          data-picker-search="${esc(`${def.title} ${def.desc} ${pageNames(tool)}`.toLowerCase())}">
+          <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span class="tab-picker-page-text"><span>${esc(def.i18nKey ? tr(def.i18nKey) : def.title)}</span>${pageNames(tool) ? `<small>${esc(pageNames(tool))}</small>` : ''}</span>
         </button>`).join('')}
       ${current ? groupHtml(current, `In ${GROUP_LABELS[current.dest] || current.dest}`) : ''}
       <button type="button" class="tab-picker-all" data-picker-all aria-expanded="false">
@@ -431,6 +458,10 @@ function openTabPicker(fromEnd = false) {
   searchInput.addEventListener('input', () => {
     const q = searchInput.value.trim().toLowerCase();
     // Searching is the all-features path: reveal every group, then filter.
+    // The Start-here shortcuts step aside while searching so each feature
+    // name appears once, in its group.
+    const startGroup = picker.querySelector('[data-picker-start-group]');
+    if (startGroup) startGroup.hidden = Boolean(q);
     if (q && othersEl.hidden) allBtn.click();
     let any = false;
     for (const btn of picker.querySelectorAll('[data-picker-search]')) {
@@ -487,6 +518,11 @@ function openTabPicker(fromEnd = false) {
   picker.querySelectorAll('[data-tab-tool]').forEach((button) => {
     button.addEventListener('click', (event) => {
       choose(event, () => openToolTab(button.dataset.tabTool));
+    });
+  });
+  picker.querySelectorAll('[data-picker-start]').forEach((button) => {
+    button.addEventListener('click', (event) => {
+      choose(event, () => openToolTab(button.dataset.pickerStart));
     });
   });
   picker.querySelectorAll('[data-tab-page]').forEach((button) => {

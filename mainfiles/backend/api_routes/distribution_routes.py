@@ -366,7 +366,7 @@ class EmbedUpdateIn(BaseModel):
 def _pat_scopes(pat: PersonalApiToken) -> list[str]:
     try:
         scopes = json.loads(pat.scopes_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):  # P29-PERF: deep-nested blob -> no scopes
         return []
     return [s for s in scopes if isinstance(s, str)]
 
@@ -399,7 +399,7 @@ async def _validate_embed_binding(db: AsyncSession, user_id: str, pat_id: str,
 def _widget_origins(widget: EmbedWidget) -> list[str]:
     try:
         origins = json.loads(widget.origins_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return []
     return [o for o in origins if isinstance(o, str)]
 
@@ -1171,7 +1171,7 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
                 continue
             try:
                 legs = json.loads(run.results_json or "[]")
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 legs = []
             leg = next((entry for entry in legs if isinstance(entry, dict)
                         and entry.get("model") == ann.model), None)
@@ -1209,7 +1209,7 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
 def _dataset_out(dataset: EvalDataset, case_count: int = 0) -> dict:
     try:
         source = json.loads(dataset.source_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         source = {}
     return {"id": dataset.id, "name": dataset.name,
             "approved": bool(dataset.approved), "case_count": case_count,
@@ -1381,7 +1381,7 @@ async def dataset_results(dataset_id: str, db: AsyncSession = Depends(get_db),
     for row in rows:
         try:
             checks = json.loads(row.checks_json or "[]")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             checks = []
         results.append({"id": row.id, "case_id": row.case_id, "model": row.model,
                         "score": row.score, "passed": bool(row.passed),
@@ -1397,7 +1397,12 @@ async def dataset_results(dataset_id: str, db: AsyncSession = Depends(get_db),
 async def page_diff(page_id: str, db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     """What republishing would change: snapshot vs current source."""
-    import difflib
+    # P28-PERF: line_diff, not difflib — a 512 KiB snapshot of
+    # short lines is ~25k lines and difflib is quadratic on
+    # alternating edits (7.0 s CPU measured at 8k lines), while
+    # only the first 200 diff lines are ever shown. Small diffs
+    # stay byte-identical to difflib.
+    from ..line_diff import unified_diff
 
     page = await _owned_page(db, page_id, user.id)
     try:
@@ -1407,7 +1412,7 @@ async def page_diff(page_id: str, db: AsyncSession = Depends(get_db),
         return {"page_id": page.id, "source_gone": True, "changed": None,
                 "detail": "The original artifact/note no longer exists; "
                           "the published snapshot is unchanged."}
-    diff = list(difflib.unified_diff(
+    diff = list(unified_diff(
         page.content.splitlines(), content.splitlines(),
         fromfile="published", tofile="current", lineterm=""))
     return {"page_id": page.id, "source_gone": False,
