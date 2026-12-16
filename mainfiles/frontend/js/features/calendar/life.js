@@ -591,6 +591,14 @@ export function renderEverydaySection(container) {
           <option value="recharge">Recharge cost a day (recharge ₹299, 28 days, 1.5 GB a day)</option>
           <option value="grain_sale">Grain sale (grain 12 quintal 35 kg, ₹2275 per quintal)</option>
           <option value="dilution">Mix dilution (mix 1 part concentrate with 9 parts water, make 5 litres)</option>
+          <option value="gold_price">Gold price (gold 10 g, 22 karat, ₹7000 per gram)</option>
+          <option value="daily_wage">Daily wage (wage ₹600 a day, 26 days)</option>
+          <option value="printing_cost">Printing cost (print 120 pages, 2 copies, ₹3 a page)</option>
+          <option value="milk_bill">Milk bill (milk 1.5 litres a day, ₹62 per litre, 30 days)</option>
+          <option value="sheet_cut">Sheet cutting (sheet 8 ft x 4 ft, pieces 2 ft x 1.5 ft, need 10 pieces)</option>
+          <option value="yarn_balls">Yarn balls (yarn need 850 m, 120 m a ball)</option>
+          <option value="pump_fill">Pump fill time (pump 20 litres a minute, tank 1000 litres, from 25% to 100%)</option>
+          <option value="bus_pass">Bus pass or tickets (bus ₹30 a trip, 2 trips a day, 22 days, pass ₹900)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
