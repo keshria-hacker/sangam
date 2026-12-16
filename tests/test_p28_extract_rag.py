@@ -128,7 +128,8 @@ def test_math_and_circled_letters_fold_and_prefetch():
 
 
 def test_enclosed_digits_fold_and_prefetch():
-    assert tokenize("⑴ item") == ["1", "item"]
+    # P32: the cardinal word rides beside the digit.
+    assert tokenize("⑴ item") == ["1", "one", "item"]
     assert bm25_scores("2026", ["⓶⓪⓶⓺ report", "other"])[0] > 0
     assert _prefetched("2026", "⓶⓪⓶⓺ report")
     assert _prefetched("6", "⓺ items")  # double-circled six

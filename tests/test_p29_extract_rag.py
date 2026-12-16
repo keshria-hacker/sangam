@@ -98,8 +98,9 @@ def test_compound_spellings_score_both_ways():
     assert "known" in tokenize("well-known")
     assert "snake" in tokenize("snake_case")
     # Pure-number separators are not compounds (dates/decimals).
-    assert tokenize("2026-12-15") == ["2026", "12", "15"]
-    assert tokenize("3.14") == ["3", "14"]
+    # P32: cardinal words ride beside their digits.
+    assert tokenize("2026-12-15") == ["2026", "12", "twelve", "15", "fifteen"]
+    assert tokenize("3.14") == ["3", "three", "14", "fourteen"]
 
 
 def test_compound_spellings_prefetched():

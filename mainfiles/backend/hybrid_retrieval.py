@@ -681,6 +681,11 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
         # symbol side to the word for BM25.
         for variant in _SYMBOL_FORMS.get(term, ()):
             add(variant)
+        # P32-EXTRACT-RAG: document spellings no variant term
+        # substring-spells (half -> 1/2, not -> don't,
+        # website -> web site, 21 -> twenty one).
+        for variant in _PREFILTER_FORMS.get(term, ()):
+            add(variant)
         if term.isdigit() and len(term) >= 4 and not term.startswith("0"):
             add(f"{int(term):,}")
             head, tail = term[:-3], term[-3:]
@@ -1134,6 +1139,21 @@ def _prepare(text: str) -> str:
     if any(fraction in prepared for fraction in _FRACTIONS):
         prepared = prepared.translate(
             {ord(k): v for k, v in _FRACTIONS.items()})
+    # P32-EXTRACT-RAG: spelled forms that are two tokens or a
+    # fraction are one search term (per cent / 50%, half / 1/2,
+    # twenty-one / 21 — cardinals never met digits at all).
+    if "per" in prepared.casefold():
+        prepared = re.sub(r"(?i)\bper\s+cent\b", "percent", prepared)
+    if "/" in prepared:
+        prepared = re.sub(r"(?<!\d)1/2(?!\d)", " half ", prepared)
+        prepared = re.sub(r"(?<!\d)1/4(?!\d)", " quarter ", prepared)
+    if "-" in prepared or " " in prepared:
+        prepared = re.sub(
+            r"(?i)\b(twenty|thirty|forty|fifty|sixty|seventy|"
+            r"eighty|ninety)[- ](one|two|three|four|five|six|"
+            r"seven|eight|nine)\b",
+            lambda m: m.group(1).casefold() + m.group(2).casefold(),
+            prepared)
     if "+" in prepared or "#" in prepared or "." in prepared:
         for pattern, replacement in _TECH_SPELLINGS:
             prepared = pattern.sub(replacement, prepared)
@@ -1277,6 +1297,19 @@ _IRREGULAR = {
     "children": "child", "men": "man", "women": "woman",
     "feet": "foot", "teeth": "tooth", "geese": "goose",
     "mice": "mouse", "people": "person", "oxen": "ox",
+    # P32-EXTRACT-RAG: -f/-fe plurals and learned plurals.
+    "lives": "life", "wives": "wife", "wolves": "wolf",
+    "knives": "knife", "leaves": "leaf", "halves": "half",
+    "shelves": "shelf", "thieves": "thief", "loaves": "loaf",
+    "analyses": "analysis", "crises": "crisis",
+    "theses": "thesis", "diagnoses": "diagnosis",
+    "indices": "index", "matrices": "matrix",
+    "vertices": "vertex", "appendices": "appendix",
+    "criteria": "criterion", "phenomena": "phenomenon",
+    "cacti": "cactus", "fungi": "fungus", "nuclei": "nucleus",
+    "alumni": "alumnus", "bacteria": "bacterium",
+    "curricula": "curriculum", "memoranda": "memorandum",
+    "strata": "stratum", "errata": "erratum",
 }
 _IRREGULAR_REVERSE = {base: form for form, base in _IRREGULAR.items()}
 _STEM_EXCEPTIONS = frozenset({
@@ -1307,6 +1340,325 @@ _SYMBOL_FORMS = {
     "feet": ("′",), "inches": ("″",),
 }
 
+# P32-EXTRACT-RAG: the P31 leftovers plus the families probing
+# showed scored BM25 0 both ways — British/American spellings,
+# cardinal number words vs digits, comparatives, irregular
+# verbs, month/unit/title abbreviations, space compounds and
+# negated contractions. Variants ride the same _variant_group
+# machinery as inflection, so coverage counts each group as one
+# piece of evidence and the prefilter (which spells tokenize's
+# variant terms) fetches the other spelling. This is search
+# correctness for text already stored, not UI language work.
+_CARDINALS = {
+    "zero": "0", "one": "1", "two": "2", "three": "3",
+    "four": "4", "five": "5", "six": "6", "seven": "7",
+    "eight": "8", "nine": "9", "ten": "10", "eleven": "11",
+    "twelve": "12", "thirteen": "13", "fourteen": "14",
+    "fifteen": "15", "sixteen": "16", "seventeen": "17",
+    "eighteen": "18", "nineteen": "19", "twenty": "20",
+    "thirty": "30", "forty": "40", "fifty": "50",
+    "sixty": "60", "seventy": "70", "eighty": "80",
+    "ninety": "90", "hundred": "100", "thousand": "1000",
+    "million": "1000000", "billion": "1000000000",
+    "trillion": "1000000000000",
+}
+_CARDINAL_WORDS = {digit: word for word, digit in _CARDINALS.items()}
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+         "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+_UNITS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+          "six": 6, "seven": 7, "eight": 8, "nine": 9}
+_COMPOUND_CARDINALS = {
+    ten + unit: str(_TENS[ten] + _UNITS[unit])
+    for ten in _TENS for unit in _UNITS}
+_COMPOUND_CARDINAL_WORDS = {
+    digit: word for word, digit in _COMPOUND_CARDINALS.items()}
+
+_IRREGULAR_VERBS = {
+    "went": "go", "gone": "go", "made": "make",
+    "took": "take", "taken": "take", "came": "come",
+    "gave": "give", "given": "give", "found": "find",
+    "thought": "think", "bought": "buy", "brought": "bring",
+    "taught": "teach", "caught": "catch", "wrote": "write",
+    "written": "write", "spoke": "speak", "spoken": "speak",
+    "broke": "break", "broken": "break", "chose": "choose",
+    "chosen": "choose", "drove": "drive", "driven": "drive",
+    "ate": "eat", "eaten": "eat", "fell": "fall",
+    "fallen": "fall", "felt": "feel", "kept": "keep",
+    "slept": "sleep", "met": "meet", "paid": "pay",
+    "said": "say", "sold": "sell", "told": "tell",
+    "stood": "stand", "understood": "understand", "won": "win",
+    "lost": "lose", "sent": "send", "built": "build",
+    "spent": "spend", "grew": "grow", "grown": "grow",
+    "knew": "know", "known": "know", "threw": "throw",
+    "thrown": "throw", "wore": "wear", "worn": "wear",
+    "began": "begin", "begun": "begin", "drank": "drink",
+    "drunk": "drink", "sang": "sing", "sung": "sing",
+    "sat": "sit", "ran": "run", "got": "get",
+    "became": "become", "forgot": "forget",
+    "forgotten": "forget", "hid": "hide", "hidden": "hide",
+    "bit": "bite", "bitten": "bite", "rode": "ride",
+    "ridden": "ride", "rose": "rise", "risen": "rise",
+    "shook": "shake", "shaken": "shake", "stole": "steal",
+    "stolen": "steal", "woke": "wake", "woken": "wake",
+    "drew": "draw", "drawn": "draw", "flew": "fly",
+    "flown": "fly", "froze": "freeze", "frozen": "freeze",
+    "learnt": "learn", "spelt": "spell", "burnt": "burn",
+    "dreamt": "dream", "leapt": "leap", "spilt": "spill",
+    "spoilt": "spoil", "dealt": "deal", "meant": "mean",
+    "lent": "lend", "bent": "bend", "crept": "creep",
+    "wept": "weep", "swept": "sweep", "knelt": "kneel",
+    "dwelt": "dwell",
+}
+_VERB_FORMS: dict[str, list[str]] = {}
+for _form, _base in _IRREGULAR_VERBS.items():
+    _VERB_FORMS.setdefault(_base, []).append(_form)
+
+# Comparatives from a known adjective list only: a generic
+# -er strip turns mother/number/butter into moth/numb/butt.
+_COMPARATIVE_ADJECTIVES = (  # noqa: SIM905 — a word list reads as words
+    "fast slow big small large happy easy early late high low "
+    "long short strong weak young old new hard soft quick "
+    "bright dark light heavy busy pretty funny sunny rainy "
+    "healthy wealthy safe wide narrow simple gentle brave "
+    "nice fine free true full clean clear deep cheap rich "
+    "poor tall thick thin hot cold warm cool wet dry sad "
+    "glad mad fat flat red slim sweet sour sharp smooth "
+    "rough tough loud quiet clever polite common pleasant "
+    "modern simple humble subtle feeble noble stable able "
+    "likely lonely lovely friendly deadly costly timely "
+    "ugly silly merry jolly cozy cosy grey gray"
+).split()  # noqa: SIM905 — a word list reads as words
+
+
+def _comparative_forms(base: str) -> tuple[str, str]:
+    if base.endswith("y") and base[-2] not in "aeiou":
+        return base[:-1] + "ier", base[:-1] + "iest"
+    if base.endswith("e"):
+        return base + "r", base + "st"
+    if len(base) <= 4 and base[-1] not in "aeiouwxy" \
+            and base[-2] in "aeiou" and base[-3] not in "aeiou":
+        return base + base[-1] + "er", base + base[-1] + "est"
+    return base + "er", base + "est"
+
+
+_COMPARATIVES: dict[str, str] = {}
+_COMPARATIVE_FORMS: dict[str, list[str]] = {}
+for _adj in _COMPARATIVE_ADJECTIVES:
+    _er, _est = _comparative_forms(_adj)
+    _COMPARATIVES[_er] = _adj
+    _COMPARATIVES[_est] = _adj
+    _COMPARATIVE_FORMS[_adj] = [_er, _est]
+for _form, _base in {
+        "better": "good", "best": "good", "worse": "bad",
+        "worst": "bad", "farther": "far", "farthest": "far",
+        "further": "far", "furthest": "far", "elder": "old",
+        "eldest": "old"}.items():
+    _COMPARATIVES[_form] = _base
+    _COMPARATIVE_FORMS.setdefault(_base, []).append(_form)
+
+# Abbreviation <-> expansion pairs (months, units, titles,
+# common shortenings). Ambiguous ones stay out: st (saint/
+# street), rd, no (number/negation), sun/sat (words themselves).
+_ALIAS_PAIRS = [
+    ("jan", "january"), ("feb", "february"), ("mar", "march"),
+    ("apr", "april"), ("jun", "june"), ("jul", "july"),
+    ("aug", "august"), ("sep", "september"),
+    ("sept", "september"), ("oct", "october"),
+    ("nov", "november"), ("dec", "december"),
+    ("km", "kilometer"), ("km", "kilometre"),
+    ("cm", "centimeter"), ("cm", "centimetre"),
+    ("mm", "millimeter"), ("mm", "millimetre"),
+    ("kg", "kilogram"), ("mg", "milligram"),
+    ("ml", "milliliter"), ("ml", "millilitre"),
+    ("gb", "gigabyte"), ("mb", "megabyte"), ("tb", "terabyte"),
+    ("kb", "kilobyte"), ("hz", "hertz"), ("khz", "kilohertz"),
+    ("mhz", "megahertz"), ("ghz", "gigahertz"),
+    ("kw", "kilowatt"), ("mw", "megawatt"),
+    ("cal", "calorie"), ("kcal", "kilocalorie"),
+    ("sec", "second"), ("min", "minute"), ("hr", "hour"),
+    ("yr", "year"), ("wk", "week"), ("oz", "ounce"),
+    ("lb", "pound"), ("ft", "foot"),
+    ("vs", "versus"), ("approx", "approximately"),
+    ("dept", "department"), ("univ", "university"),
+    ("govt", "government"), ("assn", "association"),
+    ("prof", "professor"), ("dr", "doctor"), ("mr", "mister"),
+    ("ave", "avenue"), ("blvd", "boulevard"), ("fig", "figure"),
+    ("vol", "volume"), ("sr", "senior"), ("jr", "junior"),
+    ("bros", "brothers"), ("inc", "incorporated"),
+    ("ltd", "limited"), ("corp", "corporation"),
+    ("co", "company"), ("mt", "mount"), ("mt", "mountain"),
+    ("info", "information"), ("photo", "photograph"),
+    ("bike", "bicycle"), ("phone", "telephone"),
+    ("tv", "television"), ("fridge", "refrigerator"),
+    ("lab", "laboratory"), ("exam", "examination"),
+    ("math", "mathematics"), ("maths", "mathematics"),
+    ("ad", "advertisement"), ("advert", "advertisement"),
+    ("flu", "influenza"), ("cant", "cannot"),
+    # British/American pairs no rule spells.
+    ("grey", "gray"), ("cheque", "check"),
+    ("programme", "program"), ("licence", "license"),
+    ("practise", "practice"), ("defence", "defense"),
+    ("offence", "offense"), ("pretence", "pretense"),
+    ("kerb", "curb"), ("tyre", "tire"), ("pyjamas", "pajamas"),
+    ("pyjama", "pajama"), ("aluminium", "aluminum"),
+    ("sulphur", "sulfur"), ("sulphate", "sulfate"),
+    ("mould", "mold"), ("plough", "plow"), ("storey", "story"),
+    ("draught", "draft"), ("sceptic", "skeptic"),
+    ("cosy", "cozy"), ("doughnut", "donut"),
+    ("moustache", "mustache"), ("fulfil", "fulfill"),
+    ("enrol", "enroll"), ("instalment", "installment"),
+    ("skilful", "skillful"), ("wilful", "willful"),
+    ("ageing", "aging"), ("likeable", "likable"),
+    ("sizeable", "sizable"), ("judgement", "judgment"),
+    ("acknowledgement", "acknowledgment"),
+    ("anaemia", "anemia"), ("anaemic", "anemic"),
+    ("oestrogen", "estrogen"), ("foetus", "fetus"),
+    ("foetal", "fetal"), ("diarrhoea", "diarrhea"),
+    ("haemoglobin", "hemoglobin"), ("leukaemia", "leukemia"),
+    ("encyclopaedia", "encyclopedia"),
+    ("mediaeval", "medieval"), ("aetiology", "etiology"),
+    ("oedema", "edema"), ("oesophagus", "esophagus"),
+    ("coeliac", "celiac"), ("paediatric", "pediatric"),
+    ("gynaecology", "gynecology"),
+    ("orthopaedic", "orthopedic"), ("aeroplane", "airplane"),
+    ("aerofoil", "airfoil"), ("amoeba", "ameba"),
+    ("faeces", "feces"), ("manoeuvre", "maneuver"),
+    ("leucocyte", "leukocyte"),
+]
+_ALIASES: dict[str, set[str]] = {}
+for _a, _b in _ALIAS_PAIRS:
+    _ALIASES.setdefault(_a, set()).add(_b)
+    _ALIASES.setdefault(_b, set()).add(_a)
+
+# Productive British/American rules. Reverse directions that
+# would invent collisions (actor -> actour, doctor, motor)
+# are restricted to the stems that really vary.
+_OR_OUR_STEMS = frozenset(
+    "color favor behavior neighbor harbor labor honor rumor "  # noqa: SIM905 — a word list reads as words
+    "tumor vapor flavor endeavor humor armor parlor savior "
+    "glamour vigor rigor odor fervor splendor candor rancor "
+    "clamor ardor".split())
+_ER_RE_STEMS = frozenset(
+    "center theater fiber liter meter kilometer centimeter "  # noqa: SIM905 — a word list reads as words
+    "millimeter somber luster caliber specter saber titer "
+    "miter niter scepter".split())
+_OG_OGUE_STEMS = frozenset(
+    "catalog dialog analog prolog epilog travelog".split())  # noqa: SIM905 — a word list reads as words
+_DOUBLED_L_STEMS = (
+    "travel", "cancel", "model", "label", "fuel", "enrol",
+    "appal", "equal", "signal", "total", "panel", "channel",
+    "counsel", "marvel", "quarrel",
+)
+
+
+def _british_variants(term: str) -> set[str]:  # noqa: PLR0912 — one branch per spelling rule
+    """The other side of a British/American spelling."""
+    if not term.isascii() or not term.isalpha():
+        return set()
+    out: set[str] = set()
+    if len(term) >= 5 and term.endswith("our"):
+        out.add(term[:-3] + "or")        # colour -> color
+    if term in _OR_OUR_STEMS:
+        out.add(term[:-2] + "our")       # color -> colour
+    if len(term) >= 5 and term.endswith("re") \
+            and term[-3] not in "aeiou":
+        out.add(term[:-2] + "er")        # centre -> center
+    if term in _ER_RE_STEMS:
+        out.add(term[:-2] + "re")        # center -> centre
+    for british, american in (
+            ("isation", "ization"), ("isations", "izations"),
+            ("ised", "ized"), ("ising", "izing"),
+            ("ises", "izes"), ("iser", "izer"),
+            ("isers", "izers"), ("ise", "ize"),
+            ("yse", "yze"), ("ysed", "yzed"), ("ysing", "yzing")):
+        if len(term) > len(british) + 1 and term.endswith(british):
+            out.add(term[:-len(british)] + american)
+        if len(term) > len(american) + 1 \
+                and term.endswith(american):
+            out.add(term[:-len(american)] + british)
+    if len(term) >= 8 and term.endswith("ogue"):
+        out.add(term[:-4] + "og")        # catalogue -> catalog
+    if term in _OG_OGUE_STEMS:
+        out.add(term + "ue")             # catalog -> catalogue
+    for stem in _DOUBLED_L_STEMS:
+        if term.startswith(stem + "l"):
+            suffix = term[len(stem) + 1:]
+            if suffix in ("ed", "ing", "er", "ers"):
+                out.add(stem + suffix)   # travelled -> traveled
+        elif term.startswith(stem):
+            suffix = term[len(stem):]
+            if suffix in ("ed", "ing", "er", "ers"):
+                out.add(stem + "l" + suffix)
+    return {v for v in out if len(v) >= 3 and v != term}
+
+
+# Space compounds: one word spelled with a space or joined
+# (website/web site — the P31 leftover). Adjacent tokens emit
+# the joined form in tokenize; a sentence boundary never joins.
+_SPACE_COMPOUNDS = {
+    joined: tuple(joined.split("|"))
+    for joined in (
+        "web|site", "well|known", "data|base", "user|name",
+        "smart|phone", "health|care", "child|care",
+        "note|book", "text|book", "home|work", "week|end",
+        "birth|day", "every|thing", "any|thing", "every|one",
+        "some|one", "any|one", "every|body", "some|body",
+        "any|body", "pass|word", "home|page", "web|page",
+        "screen|shot", "key|board", "touch|screen",
+        "full|name", "first|name", "last|name", "check|list",
+        "work|flow", "time|line", "dead|line", "guide|line",
+        "frame|work", "team|work", "life|style", "world|wide",
+        "nation|wide", "country|side", "river|side",
+        "mountain|side", "down|town", "up|stairs",
+        "down|stairs", "in|doors", "out|doors", "every|day",
+        "any|more", "mean|while", "other|wise", "how|ever",
+        "what|ever", "when|ever", "where|ever", "who|ever",
+        "more|over", "soft|ware", "hard|ware", "net|work",
+        "lap|top", "desk|top", "back|ground", "fore|ground",
+        "under|stand", "over|come", "out|come",
+        "sun|rise", "sun|set", "moon|light", "day|light",
+        "rain|fall", "snow|fall", "water|fall", "fire|wall",
+        "pass|port", "air|port", "air|line", "rail|way",
+        "high|way", "foot|ball", "base|ball", "basket|ball",
+        "news|paper", "book|store", "class|room", "bed|room",
+        "bath|room", "living|room", "dining|room",
+    )
+}
+_SPACE_COMPOUND_JOINED = {
+    "".join(parts): parts for parts in _SPACE_COMPOUNDS.values()}
+_NEGATED_CONTRACTIONS = frozenset({
+    "dont", "cant", "wont", "isnt", "arent", "wasnt", "werent",
+    "havent", "hasnt", "hadnt", "doesnt", "didnt", "couldnt",
+    "wouldnt", "shouldnt", "mustnt", "aint", "neednt", "darent",
+})
+# Document spellings no variant term can substring-spell, for
+# the prefilter (half in "1/2", not in "don't", website in
+# "web site", 21 in "twenty one").
+_PREFILTER_FORMS: dict[str, tuple[str, ...]] = {
+    "half": ("1/2", "½"),
+    "quarter": ("1/4", "¼"),
+    "percent": ("per cent", "Per cent", "PER CENT"),
+    "not": ("don't", "dont", "can't", "cant", "won't", "wont",
+            "isn't", "isnt", "doesn't", "doesnt", "didn't",
+            "didnt", "couldn't", "couldnt", "wouldn't",
+            "wouldnt", "shouldn't", "shouldnt", "cannot",
+            "don’t", "can’t", "won’t", "isn’t"),
+}
+for _joined, _parts in _SPACE_COMPOUND_JOINED.items():
+    _spaced = " ".join(_parts)
+    _PREFILTER_FORMS[_joined] = (
+        _spaced, _spaced.capitalize(), _spaced.upper())
+for _word, _digit in _COMPOUND_CARDINALS.items():
+    for _ten in _TENS:
+        if _word.startswith(_ten):
+            _spaced = f"{_ten} {_word[len(_ten):]}"
+            break
+    _forms = (_spaced, _spaced.capitalize(),
+              _spaced.replace(" ", "-"),
+              _spaced.capitalize().replace(" ", "-"))
+    _PREFILTER_FORMS[_digit] = _forms
+    _PREFILTER_FORMS[_word] = _forms
+
 
 def _undoubled(base: str) -> str:
     if len(base) >= 3 and base[-1] == base[-2] \
@@ -1325,13 +1677,22 @@ def _e_restored(base: str) -> str:
     return ""
 
 
-def _stem_variants(term: str) -> set[str]:
+def _stem_variants(term: str) -> set[str]:  # noqa: PLR0912 — one branch per inflection family
     """Base forms of a regularly inflected English term."""
     if not term.isascii() or not term.isalpha() \
             or term in _STEM_EXCEPTIONS:
         return set()
     if term in _IRREGULAR:
-        return {_IRREGULAR[term]}
+        out = {_IRREGULAR[term]}
+        if term.endswith("s") and len(term) >= 5:
+            # lives is also live+s, leaves leave+s, analyses
+            # analyse+s — the regular reading stays searchable.
+            out.add(term[:-1])
+        return out
+    if term in _IRREGULAR_VERBS:
+        return {_IRREGULAR_VERBS[term]}
+    if term in _COMPARATIVES:
+        return {_COMPARATIVES[term]}
     out: set[str] = set()
     if len(term) >= 5 and term.endswith("ies"):
         out.add(term[:-3] + "y")          # cities -> city
@@ -1364,12 +1725,16 @@ def _stem_variants(term: str) -> set[str]:
 def _inflected_forms(term: str) -> list[str]:
     """Document spellings of a base term for the prefilter
     (city -> cities, child -> children, make -> making)."""
-    if not term.isascii() or not term.isalpha() or len(term) < 3 \
+    if not term.isascii() or not term.isalpha() or len(term) < 2 \
             or _stem_variants(term):
         return []
     forms = []
     if term in _IRREGULAR_REVERSE:
         forms.append(_IRREGULAR_REVERSE[term])
+    # P32: irregular verb / comparative document forms
+    # (go -> went/gone, good -> better/best, big -> bigger).
+    forms.extend(_VERB_FORMS.get(term, []))
+    forms.extend(_COMPARATIVE_FORMS.get(term, []))
     if term.endswith("y") and term[-2] not in "aeiou":
         forms += [term[:-1] + "ies", term[:-1] + "ied"]
     elif term.endswith(("s", "x", "z", "ch", "sh")):
@@ -1387,7 +1752,7 @@ def _inflected_forms(term: str) -> list[str]:
     return forms
 
 
-def _variant_group(raw: str, term: str) -> set[str]:
+def _variant_group(raw: str, term: str) -> set[str]:  # noqa: PLR0912 — one branch per variant family
     """Alternative spellings of one term, for tokenize/coverage."""
     group = {term}
     lowered = raw.casefold()
@@ -1399,14 +1764,54 @@ def _variant_group(raw: str, term: str) -> set[str]:
     if _UE_COLLAPSE_RE.search(term):
         group.add(_UE_COLLAPSE_RE.sub("u", term))
     # P31-EXTRACT-RAG: inflection and ordinal spellings.
-    group.update(_stem_variants(term))
+    stems = _stem_variants(term)
+    group.update(stems)
     if term in _ORDINALS:
         group.add(_ORDINALS[term])
         group.add(_ORDINALS[term][:-2])
     elif term in _ORDINAL_WORDS:
         group.add(_ORDINAL_WORDS[term])
         group.add(term[:-2])
-    return group
+    # P32-EXTRACT-RAG: British/American spellings, abbreviation
+    # expansions and cardinal digits, applied to the term and
+    # its stem (kilometers -> kilometer -> km, colours ->
+    # colour -> color, organised -> organise -> organize).
+    for base in {term, *stems}:
+        group.update(_ALIASES.get(base, ()))
+        group.update(_british_variants(base))
+        if base in _CARDINALS:
+            group.add(_CARDINALS[base])
+    if term in _CARDINAL_WORDS:
+        group.add(_CARDINAL_WORDS[term])
+    if term in _COMPOUND_CARDINALS:
+        group.add(_COMPOUND_CARDINALS[term])
+    elif term in _COMPOUND_CARDINAL_WORDS:
+        group.add(_COMPOUND_CARDINAL_WORDS[term])
+    if term in _NEGATED_CONTRACTIONS:
+        group.add("not")
+    return {v for v in group if v and v not in _STOPWORDS}
+
+
+def _space_compounds(text: str) -> list[tuple[str, list[str]]]:
+    """(joined, parts) per known space compound in *text*.
+
+    Only a whitespace gap joins — "the web. Site owners" is
+    two sentences, not a website (P32-EXTRACT-RAG)."""
+    if not text or " " not in text:
+        return []
+    prepared = _prepare(text)
+    matches = list(_TOKEN_RE.finditer(prepared))
+    out: list[tuple[str, list[str]]] = []
+    for first, second in zip(matches, matches[1:], strict=False):
+        gap = prepared[first.end():second.start()]
+        if not gap or gap.strip():
+            continue
+        parts = [_fold_token(first.group(0)),
+                 _fold_token(second.group(0))]
+        joined = "".join(parts)
+        if _SPACE_COMPOUND_JOINED.get(joined) == tuple(parts):
+            out.append((joined, parts))
+    return out
 
 
 def tokenize(text: str) -> list[str]:
@@ -1429,6 +1834,11 @@ def tokenize(text: str) -> list[str]:
                 if part != term:
                     tokens.append(part)
     for joined, _parts in _compounds(text):
+        tokens.append(joined)
+    # P32-EXTRACT-RAG: known space compounds emit their joined
+    # form beside the parts (web site -> website), so either
+    # spelling meets either document spelling.
+    for joined, _parts in _space_compounds(text):
         tokens.append(joined)
     # P31-EXTRACT-RAG: a word broken across lines by PDF/print
     # hyphenation (exam-\nple) is one word; the fragments above
@@ -1570,6 +1980,11 @@ def query_term_coverage(query: str, text: str) -> float:
     # "wellknown" chunk (or the reverse) is fully covered, while
     # counting parts+joined graded it 1/3.
     compounds = _compounds(query)
+    # P32-EXTRACT-RAG: space compounds are the same evidence
+    # shape (well known against a wellknown chunk).
+    compounds = compounds + [
+        (joined, [p for p in parts if p not in _STOPWORDS])
+        for joined, parts in _space_compounds(query)]
     joined_forms = {joined for joined, parts in compounds if parts}
     for joined, parts in compounds:
         if joined in present:
