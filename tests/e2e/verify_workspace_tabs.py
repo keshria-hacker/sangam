@@ -104,7 +104,10 @@ def verify_model_picker_recovery(page, url):
         expect(alpha_option).to_be_focused()
         alpha_option.press('End')
         expect(beta_option).to_be_focused()
-        expect(beta_option.get_by_role('img', name='Connected')).to_have_count(1)
+        # P39-CHATFIX: a linked key is not proof of connection — the
+        # status dot now says 'Key linked', never 'Connected'.
+        expect(beta_option.get_by_role('img', name='Key linked')).to_have_count(1)
+        expect(beta_option).to_contain_text('key linked')
         failed = failed_status = True
         page.evaluate('refreshModels()')
         expect(beta_option).to_be_focused()
@@ -208,17 +211,23 @@ def verify_selector_capability_labels(page, url):
         plain = page.locator('[data-model-id="fixture::plain"]')
         capable = page.locator('[data-model-id="fixture::capable"]')
         charter = page.locator('[data-model-id="fixture::charter"]')
-        for label in ('Reasoning', 'Vision', 'Tool calling', 'Image replies',
-                      'Audio replies', 'WAV input', 'Structured output',
-                      'Documents', 'Citations'):
-            expect(capable).to_contain_text(label)
-        expect(charter).to_contain_text('Chart generation')
-        expect(charter).not_to_contain_text('Tool calling')
-        for label in ('Reasoning', 'Vision', 'Tool calling', 'Image replies',
-                      'Audio replies', 'WAV input', 'Structured output',
-                      'Documents', 'Citations', 'Chart generation'):
-            expect(plain).not_to_contain_text(label)
-        print('PASS: Model selector shows the full capability set for a capable model and none for a plain model')
+        # P39-CHATFIX: one plain line per row; the full truthful
+        # capability set lives one step deeper in title + aria-label
+        # (lowercase 'Can: ...'), not as visible row soup.
+        for label in ('reasoning', 'vision', 'tool calling', 'image replies',
+                      'audio replies', 'wav input', 'structured output',
+                      'documents', 'citations'):
+            assert label in (capable.get_attribute('aria-label') or '').lower(), label
+            assert label in (capable.get_attribute('title') or '').lower(), label
+            expect(capable).not_to_contain_text(label.title())
+        assert 'chart generation' in (charter.get_attribute('aria-label') or '').lower()
+        assert 'tool calling' not in (charter.get_attribute('aria-label') or '').lower()
+        for label in ('reasoning', 'vision', 'tool calling', 'image replies',
+                      'audio replies', 'wav input', 'structured output',
+                      'documents', 'citations', 'chart generation'):
+            assert label not in (plain.get_attribute('aria-label') or '').lower(), label
+            expect(plain).not_to_contain_text(label.title())
+        print('PASS: Model selector carries the full capability set one step deeper (title/aria) and none for a plain model')
     finally:
         page.unroute(model_route, catalog)
         page.unroute(provider_route, providers)
@@ -565,50 +574,60 @@ def verify_history_read_recovery(page, url):
     retry = history.get_by_role('button', name='Retry chat history')
     expect(history.get_by_role('status')).to_have_text('Loading chat history…')
     page.evaluate('finishHistory(0, null, 503)')
-    expect(history.get_by_role('status')).to_have_text('Could not load chat history.')
+    # P39-CHATFIX: one quiet retry (1.5s) before any error is shown;
+    # only the second failure surfaces, in plain reassuring words.
+    page.wait_for_function('historyRequests.length === 2')
+    expect(history.get_by_role('status')).to_have_text('Loading chat history…')
+    page.evaluate('finishHistory(1, null, 503)')
+    expect(history.get_by_role('status')).to_have_text(
+        'Your chat history could not load. Your chats are safe on this computer.')
     retry.press('Enter')
     expect(search).to_be_focused()
-    page.evaluate("finishHistory(1, 'Last confirmed chat')")
+    page.evaluate("finishHistory(2, 'Last confirmed chat')")
     current = history.get_by_role('button', name='Open chat: Last confirmed chat')
     current.focus()
     page.evaluate('''() => {
         window.oldHistory = sidebar.loadChatList();
         window.latestHistory = sidebar.loadChatList();
     }''')
-    assert page.evaluate('historyRequests[2].signal.aborted')
+    assert page.evaluate('historyRequests[3].signal.aborted')
     page.evaluate('''async () => {
-        finishHistory(3, null, 503);
+        finishHistory(4, null, 503);
         await latestHistory;
-        finishHistory(2, 'Older result');
+        finishHistory(3, 'Older result');
         await oldHistory;
     }''')
+    # P39-CHATFIX quiet retry again: fail it too before the error +
+    # Retry button surface.
+    page.wait_for_function('historyRequests.length === 6')
+    page.evaluate('finishHistory(5, null, 503)')
     expect(retry).to_be_visible()
     expect(current).to_be_focused()
     expect(history.get_by_text('Older result')).to_have_count(0)
     retry.press('Enter')
-    page.evaluate("finishHistory(4, 'Current chat')")
+    page.evaluate("finishHistory(6, 'Current chat')")
     expect(history.get_by_role('button', name='Open chat: Current chat')).to_be_visible()
 
     search.fill('work')
-    page.wait_for_function('historyRequests.length === 6')
-    assert page.evaluate("historyRequests[5].url.searchParams.get('q')") == 'work'
-    page.evaluate("finishHistory(5, 'Matching chat')")
+    page.wait_for_function('historyRequests.length === 8')
+    assert page.evaluate("historyRequests[7].url.searchParams.get('q')") == 'work'
+    page.evaluate("finishHistory(7, 'Matching chat')")
     expect(history.get_by_role('button', name='Open chat: Matching chat')).to_be_visible()
     search.press('Enter')
-    page.evaluate('finishHistory(6, null, 503)')
+    page.evaluate('finishHistory(8, null, 503)')
     expect(retry).to_be_visible()
     expect(history.get_by_role('button', name='Open chat: Matching chat')).to_be_visible()
     retry.press('Enter')
-    assert page.evaluate("historyRequests[7].url.searchParams.get('q')") == 'work'
+    assert page.evaluate("historyRequests[9].url.searchParams.get('q')") == 'work'
     page.evaluate('''() => {
         switchHistoryAccount('history-second-account');
-        finishHistory(7, 'Private stale search');
+        finishHistory(9, 'Private stale search');
     }''')
     expect(history.get_by_text('Matching chat')).to_have_count(0)
-    assert page.evaluate('historyRequests[7].signal.aborted')
+    assert page.evaluate('historyRequests[9].signal.aborted')
     search.fill('')
     page.evaluate('() => { sidebar.loadChatList(); }')
-    page.evaluate("finishHistory(8, 'Second account chat')")
+    page.evaluate("finishHistory(10, 'Second account chat')")
     expect(history.get_by_role('button', name='Open chat: Second account chat')).to_be_visible()
     expect(history.get_by_text('Private stale search')).to_have_count(0)
     print('PASS: History recovers base and filtered reads, keeps focus, and ignores stale or signed-out responses')
@@ -8383,6 +8402,13 @@ def verify_chat_tool_selection(page, url):
     expect(pinned.locator('#stopBtn')).to_be_hidden()
 
     workspace = page.locator('#extraChat')
+    # P39-CHATFIX: secondary composer controls (web search, tool
+    # selection, ...) live behind More, collapsed on load; the
+    # recovered options are on, so More announces some are on.
+    workspace_more = workspace.get_by_role('button', name='More message options (some are on)')
+    expect(workspace_more).to_have_attribute('aria-expanded', 'false')
+    workspace_more.click()
+    expect(workspace_more).to_have_attribute('aria-expanded', 'true')
     restrict = workspace.get_by_role('checkbox', name='Only selected model tools for next reply')
     expect(restrict).to_be_checked()
     bar = workspace.get_by_role('checkbox', name='Bar chart')
@@ -15819,6 +15845,11 @@ def verify_accessibility_audit(page, url):
     page.goto(shell)
     page.wait_for_timeout(2500)
     dismiss_auth()
+    # P39-CHATFIX: secondary composer controls + token counter live
+    # behind More (collapsed on load) — open it so the audit walks
+    # them visible, exactly as a user reaching them would.
+    page.locator('#composerMoreBtn').click()
+    expect(page.locator('#composerMoreBtn')).to_have_attribute('aria-expanded', 'true')
     audit = page.evaluate('''() => {
       const out = {unnamed: [], dialogs: [], ariaRefsBroken: [], smallTargets: [],
         h1: 0, headingSkips: [], liveRegions: [], positiveTabindex: 0,

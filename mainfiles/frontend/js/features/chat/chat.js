@@ -202,6 +202,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   let workspaceTune;
   let workspaceToolSelection = null;
   let syncWorkspaceToolSelection;
+  let syncComposerMoreDot;
   let syncModelPicker;
   let knownHistoryRevision;
   let knownProjectContext;
@@ -1032,6 +1033,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       workspaceToolSelection = selection;
       syncWorkspaceToolSelection?.();
     }
+    // P39-CHATFIX seam: a restored draft can switch on an option
+    // inside More after init — resync the dot/aria so an active
+    // option is never hidden silently.
+    syncComposerMoreDot?.();
   }
 
   function toggleWebSearch() {
@@ -4746,6 +4751,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }, { signal });
       more.addEventListener('click', syncMoreDot, { signal });
       more.addEventListener('change', syncMoreDot, { signal });
+      syncComposerMoreDot = syncMoreDot;
       syncMoreDot();
     }
     if (elements.toolSelection) {

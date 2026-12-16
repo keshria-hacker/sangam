@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-16, Asia/Calcutta (Phase 39 COMPLETE: 8,344 passed-equivalent / 0 genuine / 112 skipped of 8,481 collected — full milestone reconciliation in 24 sequential sections round-robin (602 top-level files + integration 42/42), raw 8,339 passed / 30 failed / 112 skipped: 25 known virtual-adapter LAN environment failures (pairing not claimed) + 5 seam failures fixed and delta-verified (51 passed); browser release tabs 406 PASS + smoke 155 PASS (561 total), desktop+mobile, fresh-DB, 0 uncaught page errors; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 156 frontend JS, 608 test files (602 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 168 schema settings, 49 Theme Studio tokens, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 449,895 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, Phase 36 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `3f464983`, his pull unconfirmed; Phase 37–39 local only, no further push without a fresh explicit instruction. White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 39 COMPLETE section at the end of this file.)
+Updated 2026-12-16, Asia/Calcutta (Phase 39 COMPLETE + late defect fixes: milestone 8,344 passed-equivalent / 0 genuine / 112 skipped of 8,481 collected (24 sections round-robin, 602 top-level + integration 42/42; raw 8,339/30/112: 25 known virtual-adapter LAN environment failures + 5 seam failures fixed and delta-verified; no single green full run claimed), then three late branches merged after the milestone from Abhishek's real Phase 38 laptop/phone evidence that evening — P39-CHATFIX `b4d1c937` (Auto chat falls back to a working/local model instead of dying on a dead online pick, plain one-line model box, calm composer with secondary controls behind More, chat history survives an upgraded database, background artwork everywhere via new `backgroundScope` setting), P39-MOBILE `6d43aec2` (9 phone defects: 44px touch targets, 16px form text, tab/Settings/section-tab layout, artwork first-load −54%, warm-reload 304 revalidation, approval polling 5s→15s), P39-DESKTOP-RECORD `0d61c10e` (`docs/planning/DESKTOP_APP_REQUIREMENT.md` — end-stage separate desktop app in its own window, browser must not open; recorded only, packaging gate stands, nothing started). **QR phone pairing WORKS on Abhishek's real phone (2026-12-16 23:09 IST, first success)** — mobile quality/latency retest on his phone still pending, mobile not claimed perfect. His laptop retest of the chat/model/history fixes is pending his pull — do NOT claim chat is fixed for him until he confirms. Delta verification after the merges: new test_p39_chatfix + test_p39_mobile 20 passed; neighbours 356 passed + 1 style.css gzip tripwire re-based (78,594 B gz, first-load 453,796 B gz <455,000); browser tabs 406 PASS + smoke 155 PASS (561 total) after legitimate harness pin updates (plain model rows/'Key linked', capabilities in title/aria, composer More, history quiet-retry + plain words) and two seam fixes (Settings divider overflow, More dot resync after draft restore); slop 0 FAIL/1 deliberate WARN (16px phone form floor waived as functional), arch exit 0, modules 156/156. Shape now: 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 156 frontend JS, 610 test files (604 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 169 schema settings, 49 Theme Studio tokens, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 453,796 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, Phase 36 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `3f464983`, his pull unconfirmed; Phase 37–39 local only, no further push without a fresh explicit instruction. White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 39 COMPLETE section at the end of this file, followed by the Phase 39 late defect-fix addendum.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 39 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 156 JS / 608 test files (602 top-level) / 29 tabs / 65 tools / 46 step types / 168 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 (37 eager shared) / first-load 449,895 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 39 COMPLETE section at the end plus its late defect-fix addendum (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 156 JS / 610 test files (604 top-level) / 29 tabs / 65 tools / 46 step types / 169 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 (37 eager shared) / first-load 453,796 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -10070,4 +10070,95 @@ follow Excel where LibreOffice deviates (recorded);
 4 Partials stay Partial (SG-0095, SG-0184, SG-0189,
 SG-0676). Gates stand: no push without fresh explicit
 instruction, no packaging, flagged untouched,
+language held. Phase 40 next, non-stop.
+
+## Phase 39 late defect fixes (2026-12-16, after milestone)
+
+Three branches from base `2c18b3ed` merged in order after
+milestone `13099df1`: P39-CHATFIX `b4d1c937`, P39-MOBILE
+`6d43aec2`, P39-DESKTOP-RECORD `0d61c10e` (detail:
+`docs/planning/phase39/P39-CHATFIX.md`, `P39-MOBILE.md`,
+`docs/planning/DESKTOP_APP_REQUIREMENT.md`). One merge
+conflict: both chatfix and mobile appended to
+`style.css` — both blocks kept whole (calm composer +
+background-everywhere, then phone floors); milestone seam
+pins `46ff8e9e`/`29369af5` untouched.
+
+**Real evidence recorded:** QR phone pairing works on
+Abhishek's real phone (2026-12-16 23:09 IST, first
+success); mobile view was still bad and latency high, so
+mobile quality retest on his phone is pending and mobile
+is not claimed perfect. Chat/model-box/history/background
+fixes answer his Phase 38 laptop defects that evening;
+his laptop retest after pulling is pending — not claimed
+fixed for him. Desktop-app end-stage requirement (own
+window/environment, browser must not open, when perfect)
+is recorded only; the no-packaging gate stands and
+nothing was started.
+
+**Delta verification:** new test_p39_chatfix +
+test_p39_mobile **20 passed**; neighbours (auto/quota
+routing, composer, local model, fallback, llm, models,
+schemas, settings, saved themes, sidebar, pagination,
+budgets, tabbar, customize, artwork, ui32, welcome,
+wb_startup, perf, ui13, ui_compact, opt8) **356 passed**
++ 1 failure: opt8 style.css gzip tripwire — measured
+78,594 B gz after the intentional chatfix+mobile CSS,
+bound re-based 78,000→80,000 with the measurement
+recorded; first-load re-measured **453,796 B gz**
+(<455,000, 1,204 B headroom). Browser release **tabs
+406 PASS + smoke 155 PASS (561 total)**. Legitimate
+harness pin updates, each recorded in place: model rows
+plain ('Key linked', never 'Connected'; capabilities one
+step deeper in title/aria-label), secondary composer
+controls + token counter + project source behind More
+(opened as a user would; a11y audit opens More so they
+are walked visible), history one quiet retry then plain
+words ('Your chats are safe on this computer'). Two
+genuine seam defects found by the harness and fixed in
+product code: mobile Settings divider `width:100%` plus
+side margins overflowed the page 12px (now stretch
+between margins); composer More dot/aria did not resync
+when a restored draft switched on an option inside More
+(now resynced on draft restore). Slop 0 FAIL / 1
+deliberate WARN (new waiver: literal 16px phone form
+floor is functional — phone browsers zoom below it, a
+font-scale token could shrink under it); arch
+`count_docs_numbers.py --check-arch` exit 0 (610 test
+files); frontend modules 156/156 parse+link; settings
+recount **169** (`backgroundScope` added); counts
+729/4/0 verified from FEATURE_TRACEABILITY.json.
+
+**Shape after late fixes:** 1,329 `/api` routes, 111
+route modules, 184 tables, Alembic 68, 156 frontend JS,
+610 test files (604 top-level), 29 tabs, 65 agent tools,
+46 step types / 47 catalogue, 169 settings, 49 Theme
+Studio tokens, 20 artwork / 68 variants, 179 icons, 46
+skills, lazy 102/1,281 (37 eager shared, 0 eager
+public), first-load 453,796 B gz.
+
+**Honest leftovers:** his laptop retest of chatfix and
+his phone retest of mobile quality/latency pending
+(pairing itself works on the real phone; chat not
+claimed fixed for him, mobile not claimed perfect);
+which exact online failure he hit is unproven (dead key
+/ vanished model / budget — all three now fall back to
+local); dialogs keep solid surfaces over the background
+artwork; phone request count still high (65 first / 93
+warm — max-age/SWR would reopen the stale-module window,
+coordinator decision); lazy i18n catalogue + eager chat
+graph are the next byte wins; send/scroll-bottom/sidebar
+hint targets under 44px in chat-owned CSS; Overview
+notes crowding, Documents indent, drawer brand duplicate
+recorded not fixed; live legs unexercised (providers,
+mailbox, engines, OAuth, yt-dlp live, physical screen
+reader); literal 100% customizable not claimed; next
+exactly-once siblings gateway/chat-stream, fit
+pull/copy, knowledge ingest/crawl, distribution
+publish/import; extraction no JS rendering; cold start
+breadth-bound on 37 eager; coverage gate not raised
+(86.39% measured Q3); 4 Partials stay Partial (SG-0095,
+SG-0184, SG-0189, SG-0676). Gates stand: no push without
+fresh explicit instruction, no packaging (desktop-app
+requirement recorded, gate stands), flagged untouched,
 language held. Phase 40 next, non-stop.

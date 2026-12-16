@@ -8232,3 +8232,39 @@ Phase 36 pushed `3f464983` (pull unconfirmed), Phase
 pairing not claimed, language held, flagged
 untouched. Detail: RESUME.md Phase 39 COMPLETE
 section. Phase 40 next, non-stop.
+
+## Phase 39 late defect fixes (2026-12-16, after milestone)
+
+Three branches merged in order after milestone
+`13099df1`: P39-CHATFIX `b4d1c937` (Auto falls back to
+working/local on provider-specific failure, budget gate
+walks candidates to free/local, local guaranteed in the
+fallback cap, plain one-line model rows, composer More
+disclosure, upgraded-DB history backstop + quiet retry,
+background artwork everywhere via `backgroundScope`),
+P39-MOBILE `6d43aec2` (9 phone defects, artwork −54%,
+warm-reload 304s, polling 15s; **QR pairing works on
+Abhishek's real phone 2026-12-16 23:09 IST**, mobile
+quality retest pending), P39-DESKTOP-RECORD `0d61c10e`
+(desktop-app end-stage requirement recorded in
+`docs/planning/DESKTOP_APP_REQUIREMENT.md`; packaging
+gate stands, nothing started). One conflict (style.css
+double append, both kept); seam pins `46ff8e9e`/
+`29369af5` untouched. Delta: new tests 20 passed;
+neighbours 356 passed + opt8 style tripwire re-based
+(78,594 B gz, first-load 453,796 B gz <455,000); tabs
+406 PASS + smoke 155 PASS after legitimate harness pins
+(plain model rows/'Key linked', capabilities in
+title/aria, composer More, history quiet retry) and two
+seam fixes (Settings divider overflow, More dot resync
+on draft restore); slop 0/1 (16px phone floor waived),
+arch exit 0, modules 156/156. Shape 1,329 routes / 111
+modules / 184 tables / Alembic 68 / 156 JS / 610 test
+files (604 top-level) / 29 tabs / 65 tools / 46 step
+types / 169 settings / 49 tokens / 20 artwork / 68
+variants / 179 icons / 46 skills / lazy 102/1,281 /
+first-load 453,796 B gz. Counts 729/4/0; local only, no
+push. His laptop chatfix retest + phone mobile retest
+pending — neither claimed fixed/perfect for him.
+Detail: RESUME.md Phase 39 late defect-fix addendum.
+Phase 40 next, non-stop.

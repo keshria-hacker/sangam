@@ -6069,7 +6069,9 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .sp-cats{flex-direction:column;flex-wrap:nowrap;}
   .sp-cat{width:100%;}
   .sp-quick-label{display:block;width:100%;}
-  .sp-cats-divider{width:100%;}
+  /* Divider stretches between its side margins; width:100% plus
+     those margins overflowed the page by one margin (merge seam). */
+  .sp-cats-divider{align-self:stretch;}
   /* Section tab rows scroll sideways with a visible fade cue and
      never cut a word without signalling more. */
   .library-tabs{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;

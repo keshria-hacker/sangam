@@ -569,7 +569,7 @@ below names the feature areas, not every file). (History: FIN-2 added the
 | `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
 | `toast.js` | Toast notifications |
 | `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
-| `settings_schema.js` | Typed settings schema (12 categories, 168 settings) |
+| `settings_schema.js` | Typed settings schema (12 categories, 169 settings) |
 | `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
 | `runlog.js` | Shared live execution log (agent steps, tool calls) |
 | `terminal.js` | Terminal viewer (`createTerminalViewer`): scrollable log region with per-line out/err kinds, ANSI + control-character stripping, error highlighting, search with match count, Copy visible, Clear, auto-scroll unless scrolled up, 2000-line cap with dropped-lines note; used by the Code Agent run log (2026-12-05) |
@@ -3460,7 +3460,18 @@ web_extract), 20 artwork images / 68 variants, 179 named subset icons,
 46 indexed skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public),
 first-load text wire 449,895 B gzipped at Phase 39 close
 (budget <455,000 B, 5,105 B headroom; pinned by `tests/test_p12_perf.py`,
-`tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`). (Historical
+`tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`).
+After the Phase 39 late defect fixes (same evening): **610 test
+files** (604 top-level), **169 schema settings** (`backgroundScope`),
+first-load 453,796 B gz (1,204 B headroom) — Auto routing falls
+back to a working/local model for virtual selections, the model
+box is one plain line per row, secondary composer controls live
+behind More, background artwork can show everywhere, phone
+touch/form floors are 44px/16px with conditional static
+revalidation (ETag/304, `X-Sangam-If-None-Match` through the
+service worker), and the desktop-app end-stage requirement is
+recorded in `docs/planning/DESKTOP_APP_REQUIREMENT.md` (gate
+stands, not started). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
@@ -3976,3 +3987,10 @@ docs accuracy; shape 1,329 routes / 111 modules /
 8,481, tabs 406 + smoke 155. Counts 729/4/0. Phase 36
 pushed to GitHub (remote `3f464983`); Phase 37–39
 local only. See RESUME Phase 39 COMPLETE section.
+Late defect fixes followed the same evening (chatfix /
+mobile / desktop-record; QR pairing works on a real
+phone 2026-12-16, laptop + mobile-quality retests
+pending): 610 test files (604 top-level), 169 settings,
+first-load 453,796 B gz, delta new 20 + neighbours 356
+passed, tabs 406 + smoke 155. See RESUME Phase 39 late
+defect-fix addendum.

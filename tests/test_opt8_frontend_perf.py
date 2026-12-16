@@ -108,8 +108,13 @@ def test_serve_frontend_gzips_text_assets():
         # 2026-12-16 at the Phase 38 milestone after the tab-bar,
         # customize, sidebar-edge and artifact-panel CSS landed on top
         # of composer — first-load total re-measured at the milestone
-        # and still inside the 455,000 B budget).
-        assert len(body) < 78_000, f"style.css gzipped to {len(body)} B"
+        # and still inside the 455,000 B budget; 78,594 B gzip -9
+        # measured 2026-12-16 after the Phase 39 late defect fixes
+        # (P39-CHATFIX calm composer/model box + background-everywhere
+        # CSS and P39-MOBILE phone touch-target/layout CSS, both
+        # intentional behaviour) — first-load total re-measured
+        # 453,796 B gz, still inside the 455,000 B budget).
+        assert len(body) < 80_000, f"style.css gzipped to {len(body)} B"
 
 
 def test_serve_frontend_gzips_mermaid_below_1mb():

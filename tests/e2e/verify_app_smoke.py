@@ -74,6 +74,16 @@ def _route_collector(routes):
 
 
 
+def _open_composer_more(scope):
+    """P39-CHATFIX: secondary composer controls (sources, web search,
+    tool selection, background, temporary, activity, token counter)
+    live behind the More pill, collapsed on load. Open it (only if
+    closed) exactly as a user reaching those controls would."""
+    more = scope.get_by_role('button', name=re.compile(r'^More message options'))
+    if more.count() and more.first.get_attribute('aria-expanded') != 'true':
+        more.first.click()
+    return more
+
 class SmokeDirectory(tempfile.TemporaryDirectory):
     def cleanup(self):
         # Windows may release a terminated child process's working-directory
@@ -2200,6 +2210,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.get_by_role('button', name='Load latest conversation').click()
             expect(files_chat).to_have_value('Keep this draft when project settings change')
             expect(page.get_by_role('button', name='Load latest conversation')).to_have_count(0)
+            _open_composer_more(page)
             page.get_by_role('button', name='Project source', exact=True).click()
             chooser = page.get_by_role('dialog', name='Project source')
             expect(chooser).to_contain_text('up to 2,000 characters')
@@ -2279,6 +2290,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('[data-tab-id="tool-knowledge"]').click()
             expect(projects.get_by_role('button', name=re.compile(r'Remove .*Follow up without a project source in smoke'))).to_be_visible()
             projects.get_by_role('button', name='Project source smoke', exact=True).click()
+            _open_composer_more(page)
             page.get_by_role('button', name='Project source', exact=True).click()
             chooser = page.get_by_role('dialog', name='Project source')
             choice = chooser.locator('optgroup option').filter(
@@ -2302,6 +2314,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.get_by_role('button', name='Close inspector').click()
             desktop_viewport = page.viewport_size
             page.set_viewport_size({'width': 390, 'height': 800})
+            _open_composer_more(page)
             page.get_by_role('button', name='Project source', exact=True).click()
             chooser = page.get_by_role('dialog', name='Project source')
             expect(chooser.get_by_role('combobox', name='Source', exact=True)).to_be_visible()
@@ -2310,6 +2323,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             chooser.get_by_role('button', name='Cancel').click()
             page.set_viewport_size(desktop_viewport)
             print('PASS: The project source picker fits a mobile viewport', flush=True)
+            _open_composer_more(page)
             page.get_by_role('button', name='Project source', exact=True).click()
             chooser = page.get_by_role('dialog', name='Project source')
             old_choice = chooser.locator('optgroup option').filter(has_text='Follow up without a project source in smoke')
@@ -2357,6 +2371,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 })
                 expect(page.locator('#fileChips')).to_contain_text('routing-note.txt')
                 expect(page.locator('#fileChips')).not_to_contain_text('Uploading')
+                _open_composer_more(page)
                 page.locator('#tokenCounter').press('Enter')
                 delivery = page.get_by_role('dialog', name='Context and cost estimate')
                 expect(delivery.get_by_role('heading', name='Where your request goes')).to_be_visible()
@@ -3045,8 +3060,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             }''')
             page.locator('#modelSelectorBtn').click()
             fixture_option = page.locator('.model-option').filter(has_text='Capability fixture')
-            expect(fixture_option).to_contain_text('Reasoning · Vision · Tool calling')
-            expect(page.locator('.model-group-label').filter(has_text='Fixture provider')).to_contain_text('Connected')
+            # P39-CHATFIX: plain one-line rows; capabilities one step
+            # deeper in aria-label/title, and a linked key is never
+            # claimed as 'Connected'.
+            assert 'can: reasoning, vision, tool calling' in (
+                fixture_option.get_attribute('aria-label') or '').lower()
+            expect(fixture_option).not_to_contain_text('Reasoning · Vision')
+            expect(page.locator('.model-group-label').filter(has_text='Fixture provider')).to_contain_text('Key linked')
             # OPT-10: OPT-7 (D-OPT7-4) labels the mock 'Local test model'
             # instead of 'Status unavailable' — it is a built-in local test
             # provider, never a live one, even when /providers omits it.
@@ -3113,12 +3133,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tune_effort.select_option('off')
             expect(page.locator('#tuneTemp')).to_be_visible()
             expect(page.locator('#tunePopover [data-sampling="top_p"]')).to_be_hidden()
+            _open_composer_more(page)
             page.locator('#tokenCounter').press('Enter')
             deepseek_budget = page.get_by_role('dialog', name='Context and cost estimate')
             expect(deepseek_budget).to_contain_text('Auto reserves 8,192 tokens')
             deepseek_budget.get_by_role('button', name='Close estimate').click()
             tune_button.click()
             tune_effort.select_option('max')
+            _open_composer_more(page)
             page.locator('#tokenCounter').press('Enter')
             expect(deepseek_budget).to_contain_text('Auto reserves 131,072 tokens')
             deepseek_budget.get_by_role('button', name='Close estimate').click()
@@ -3354,6 +3376,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert image_regeneration.value.post_data_json['require_image_input'] is True
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             composer_image.fill('What about the saved smoke image?')
+            _open_composer_more(page)
             page.locator('#tokenCounter').press('Enter')
             delivery = page.get_by_role('dialog', name='Context and cost estimate')
             expect(delivery).to_contain_text('Previously attached images for this provider may be included.')
@@ -4425,6 +4448,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             beta_picker.get_by_role('searchbox', name='Search models').press('Escape')
             expect(beta.get_by_role('button', name=re.compile('^Model:'))).to_be_focused()
             beta_prompt.press('Alt+w')
+            _open_composer_more(alpha)
+            _open_composer_more(beta)
             expect(beta.get_by_role('checkbox', name='Search web for next reply')).to_be_checked()
             expect(alpha.get_by_role('checkbox', name='Search web for next reply')).not_to_be_checked()
             beta_prompt.press('Alt+w')
@@ -4539,8 +4564,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(alpha_search).to_be_focused()
             alpha_search.fill('fixture temporary vision')
             alpha_choice = alpha_catalog.get_by_role('button', name=re.compile('Temporary Alpha model'))
-            expect(alpha_choice).to_contain_text('Reasoning · Vision')
-            expect(alpha_choice.get_by_role('img', name='Connected')).to_be_visible()
+            assert 'can: reasoning, vision' in (
+                alpha_choice.get_attribute('aria-label') or '').lower()
+            expect(alpha_choice.get_by_role('img', name='Key linked')).to_be_visible()
             alpha_search.press('Enter')
             expect(alpha_catalog).to_have_count(0)
             expect(alpha_picker).to_have_attribute('data-model-id', unavailable_model)

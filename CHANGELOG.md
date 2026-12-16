@@ -25,6 +25,23 @@
   112 skipped of 8,481; tabs 406 + smoke 155; counts
   729/4/0. Phase 36 pushed (`3f464983`); Phase 37–39
   local only.
+- Late defect fixes (same evening, real laptop/phone
+  evidence): Auto chat now falls back to a working/local
+  model instead of dying on a dead online pick; plain
+  one-line model box ('Key linked', capabilities one step
+  deeper); calm composer with secondary controls behind
+  More; chat history survives an upgraded database;
+  background artwork everywhere (new Background shows
+  setting, 169 settings). Phone: 44px touch targets,
+  16px form text, calmer tab/Settings layout, artwork
+  first-load −54%, warm reloads revalidate (304) instead
+  of re-downloading, slower idle polling. QR pairing
+  works on a real phone (2026-12-16); mobile quality and
+  laptop chat retests still pending. Desktop-app
+  end-stage requirement recorded; packaging gate stands.
+  Delta: new tests 20 passed, neighbours 356 passed,
+  tabs 406 + smoke 155, first-load 453,796 B gz, 610
+  test files; counts 729/4/0.
 
 ## Phase 38 (2026-12-16)
 
