@@ -270,6 +270,9 @@ SETTINGS_TABLE: dict[str, dict] = {
     "chatColumnWidth": {"type": "number", "default": 0, "min": 0, "max": 1600},
     # P40-UI33: inspector/details panel width (mirrors settings_schema.js).
     "inspectorWidth": {"type": "number", "default": 300, "min": 240, "max": 560},
+    # P41-UI34: space between messages (mirrors settings_schema.js).
+    "messageSpacing": {"type": "select", "default": "comfortable",
+                       "options": ["compact", "comfortable", "roomy"]},
 }
 
 
