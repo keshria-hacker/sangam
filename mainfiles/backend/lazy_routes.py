@@ -48,6 +48,17 @@ now moves together and the sibling imports the literal module
 first, making registration order dependency-driven on every
 load path — lazy prefix, backend.api.__getattr__, or direct
 import; their table domains are eager-imported by backend.api).
+P35-PERF extends it to 100 modules (1,267 routes; projects and
+providers — projects' eager reason was the helper web eager
+chats/chat_stream import, now in the light
+``backend.project_access`` (Q3/P32/P33 precedent), and no startup
+caller fetches /projects (sidebar filter dialog, hub and settings
+sections fetch on demand); providers had no eager helper importer
+at all — its public /health is not the launcher readiness probe
+(that is the app-level /health in backend.main, registered before
+the included routers), and /settings/providers, /providers,
+/version and /about are settings/setup/on-demand fetches the
+background preload covers).
 All lazy modules' paths live under
 prefixes nothing at first paint needs and run no top-level side
 effects beyond route registration; agents owns one public
@@ -454,6 +465,27 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("run_memory_routes", ("runs", "memory/embedding-consistency",
                            "memory/embedding-reembed")),
     ("runs_routes", ("runs",)),
+    # P35-PERF: 2 more modules (47 routes). Recorded eager reasons
+    # re-checked, not assumed: projects stayed eager for the helper
+    # web eager chats/chat_stream import (project context/excerpt/
+    # memory, owned/lock) — those helpers now live in the light
+    # backend.project_access and projects_routes re-exports the
+    # identical objects; no startup caller fetches /projects (the
+    # sidebar fetches it only inside the history-filter dialog).
+    # providers had no eager helper importer; its public /health
+    # is not the readiness probe (app-level /health in main), and
+    # its settings/setup fetches are on-demand. Prefixes stay
+    # specific: settings/providers never loads on /user/settings,
+    # models/inaccessible co-loads fit/models via "models", and bare
+    # /providers|/version|/about|/health|/websearch are its own.
+    # Kept eager still: chats/chat-stream/media (first-paint core
+    # / eager helper importers), settings/features/notifications
+    # (startup fetches / badge poll), media_jobs (eager helper
+    # importer in tools.builtin).
+    ("projects_routes", ("projects",)),
+    ("providers_routes", ("settings/providers", "websearch",
+                          "models/inaccessible", "health",
+                          "version", "about", "providers")),
 )
 
 # P34-PERF: pairs whose registration order is load-bearing. The

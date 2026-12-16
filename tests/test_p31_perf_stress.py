@@ -55,7 +55,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 98  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules
+    assert len(names) == 100  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -83,10 +83,10 @@ def test_core_traffic_triggers_no_new_lazy_loads(monkeypatch):
 
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     for core in ("/api/chats", "/api/chats/sample",
-                 "/api/projects", "/api/approvals",
+                 "/api/approvals",  # P35: projects lazy
                  "/api/notifications",
                  "/api/user/settings",  # P34: models lazy
-                 "/api/health"):  # P32: chat_share/artifacts/devices/knowledge lazy
+                 "/api/media-jobs"):  # P35: health lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # New areas load only their owner (plus deliberate sharers).
     assert lazy_routes.modules_for_path("/api/workflows") == [
@@ -126,7 +126,8 @@ def test_core_traffic_triggers_no_new_lazy_loads(monkeypatch):
     assert set(lazy_routes.modules_for_path("/api/tools/search")) == {
         "tools_routes", "chat_depth_routes"}
     assert lazy_routes.modules_for_path(
-        "/api/projects/sample/workflows") == []
+        "/api/projects/sample/workflows") == [
+        "projects_routes"]  # P35: projects lazy, workflows not loaded
     assert lazy_routes.modules_for_path("/api/v1/workflows") == [
         "workflows_routes"]
 
@@ -151,7 +152,7 @@ def test_no_route_shadowed_in_any_lazy_order():
 
     for source_router, lazy_total, eager_total in (
             # Public: 7 routes at import, one without methods.
-            (router, 1163, 96), (public_router, 15, 1)):  # P34-PERF (runs WS has no methods)
+            (router, 1209, 50), (public_router, 16, 0)):  # P35-PERF (chat-stream WS has no methods)
         routes = [r for r in source_router.routes
                   if getattr(r, "methods", None)]
         eager = [r for r in routes if module_of(r) not in lazy_names]
@@ -231,8 +232,8 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import public_router, router
 from backend.database import Base
-assert len(router.routes) == 97  # P34-PERF, len(router.routes)  # P33-PERF
-assert len(public_router.routes) == 1, len(public_router.routes)  # P34-PERF runs ws lazy
+assert len(router.routes) == 51  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
+assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(Base.metadata.tables) == 184
 for mod in ("distribution_routes", "polish_routes",
             "deferred_routes", "run_guardrails_routes",

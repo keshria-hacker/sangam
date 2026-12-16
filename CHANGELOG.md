@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Phase 35 P35-PERF-STRESS — lazy slice 11, project/security stress (2026-12-16)
+
+- Cold start: projects + providers (47 routes) register lazily
+  — 100 modules / 1,267 routes lazy, eager shared 97 → 51,
+  eager public 1 → 0; import CPU median 2.350 s → 2.152 s
+  interleaved (−8.4%, 5/7 pairs), peak RSS −2.3 MB (7/7),
+  OpenAPI byte-identical, no shadowing either lazy order.
+  Project helpers moved to light `backend.project_access`;
+  `/api/health` is not the launcher readiness probe.
+- Stress: browser audit call sites no longer slice JSON before
+  the bounded writer (valid poc_reference again); editor
+  project edits take the project row lock; concurrent member
+  grants return the duplicate 409 instead of a primary-key 500.
+- Counts stay 729/4/0; local only.
+
 ### Phase 34 COMPLETE — milestone verification + docs consolidation (2026-12-16)
 
 - Seven batches merged (office LAMBDA helpers + chart-name

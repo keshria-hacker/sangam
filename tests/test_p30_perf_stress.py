@@ -46,7 +46,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 98  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules  # P31-PERF +5 public-route modules  # Q3-PERF +2 (notebooks, agents)
+    assert len(names) == 100  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules  # P31-PERF +5 public-route modules  # Q3-PERF +2 (notebooks, agents)
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -70,13 +70,13 @@ def test_core_traffic_triggers_no_lazy_loads(monkeypatch):
     from backend import lazy_routes
 
     monkeypatch.setattr(lazy_routes, "_loaded", set())
-    for core in ("/api/chats", "/api/chats/sample", "/api/projects",
-                 "/api/projects/sample", "/api/skills",
+    for core in ("/api/chats", "/api/chats/sample",  # P35: projects lazy
+                  "/api/skills",
                  "/api/media",  # P32: artifacts/knowledge lazy
                  "/api/media/sample", "/api/approvals",
                  "/api/notifications",
                  "/api/user/settings",  # P34: models lazy
-                 "/api/chat/temporary/stream", "/api/health"):  # P33: gateway/info|aliases lazy
+                 "/api/chat/temporary/stream"):  # P35: health lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # New areas load only their owner (plus deliberate sharers).
     assert lazy_routes.modules_for_path("/api/image/status") == [
@@ -121,9 +121,9 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 1163  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)
+    assert sum(len(v) for v in by_module.values()) == 1209  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)
     # 405 eager routes at import, one a websocket without methods.
-    assert len(eager) == 96  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF
+    assert len(eager) == 50  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF
     assert {name: len(by_module[name]) for name in NEW_MODULES} == {
         "image_routes": 17, "memory_routes": 18,
         "gateway_routes": 3, "compare_routes": 7,
@@ -189,7 +189,7 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import router
 from backend.database import Base
-assert len(router.routes) == 97  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF, len(router.routes)
+assert len(router.routes) == 51  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF, len(router.routes)
 assert len(Base.metadata.tables) == 184  # P32: +run_idempotency_claims
 for mod in ("image_routes", "memory_routes", "gateway_routes",
             "compare_routes", "chat_perfection_routes"):

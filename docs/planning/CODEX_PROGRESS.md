@@ -7704,3 +7704,19 @@ modules / 184 tables / Alembic 68 / 155 JS / 572 test files
 729/4/0. Leftovers/gates as in RESUME Phase 34 section
 (Windows/phone retest pending, pairing not claimed; live legs
 unexercised; 4 Partials). Phase 35 next, non-stop.
+
+## Phase 35 batch P35-PERF-STRESS (2026-12-16, branch p35-perf)
+
+Lazy slice 11: projects + providers (47 routes) lazy — 100
+modules / 1,267 routes, eager shared 97→51, eager public 1→0,
+import CPU median 2.350→2.152 s interleaved (−8.4%, 5/7),
+RSS −2.3 MB (7/7), OpenAPI byte-identical to base
+(2,334 paths, 2,308,619 B), no-shadow both orders (1,342
+served), tables 184 (goal_models eager-imported). Project
+helpers in light `backend.project_access`, re-exported
+identically. Stress: browser audit call sites bound valid
+JSON (slicing defeated P34 writer), editor project update
+takes row lock, add-member lock before duplicate check (409
+not PK 500). New tests 11 passed; P28–P34/Q3 pins updated.
+Counts 729/4/0, language held, flagged untouched, local only.
+Detail: `docs/planning/phase35/P35-PERF-STRESS.md`.

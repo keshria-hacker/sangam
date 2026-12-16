@@ -49,7 +49,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 98  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules  # P31-PERF +5 public-route modules  # Q3-PERF +2 (notebooks, agents)  # P30-PERF: +5 modules
+    assert len(names) == 100  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules  # P31-PERF +5 public-route modules  # Q3-PERF +2 (notebooks, agents)  # P30-PERF: +5 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -73,12 +73,12 @@ def test_core_traffic_triggers_no_lazy_loads(monkeypatch):
     from backend import lazy_routes
 
     monkeypatch.setattr(lazy_routes, "_loaded", set())
-    for core in ("/api/chats", "/api/chats/sample", "/api/projects",
-                 "/api/projects/sample", "/api/skills",
+    for core in ("/api/chats", "/api/chats/sample",  # P35: projects lazy
+                  "/api/skills",
                  "/api/media",  # P32: artifacts/knowledge lazy
                  "/api/approvals",
                  "/api/notifications", "/api/user/settings",
-                 "/api/health"):  # P34: models lazy
+                 "/api/media-jobs"):  # P35: health lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # New areas load only their owner (plus a deliberate sharer of
     # the same segment where one exists).
@@ -123,10 +123,10 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 1163  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30 (791+64)
+    assert sum(len(v) for v in by_module.values()) == 1209  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30 (791+64)
     # 405 eager routes at import (P30-PERF), one of them a
     # websocket route without methods, hence 404 here.
-    assert len(eager) == 96  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF
+    assert len(eager) == 50  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF
     for order in (dependency_order(lazy_names),
                       dependency_order(
                           list(reversed(lazy_names)))):  # P34-PERF dependency pairs
@@ -205,7 +205,7 @@ from backend import api
 from backend.api import router
 from backend.database import Base
 assert len(Base.metadata.tables) == 184  # P32: +run_idempotency_claims
-assert len(router.routes) == 97  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF, len(router.routes)  # P30-PERF
+assert len(router.routes) == 51  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF, len(router.routes)  # P30-PERF
 for mod in ("automations_routes", "security_routes",
             "data_analysis_routes", "code_agent_routes"):
     assert f"backend.api_routes.{mod}" not in sys.modules, mod

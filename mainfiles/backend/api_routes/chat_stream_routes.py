@@ -130,7 +130,7 @@ from .common import (
     visible_chat_scope,
 )
 from .media_routes import media_content_parts, media_part_bytes, read_media_items, resolve_media_json
-from .projects_routes import project_context_revision, read_project_excerpt, read_project_memory
+from ..project_access import project_context_revision, read_project_excerpt, read_project_memory
 
 # SSE heartbeat interval (seconds) — keeps proxies/load-balancers from timing out
 # long-lived streaming connections during slow model generations.
