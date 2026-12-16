@@ -1514,6 +1514,11 @@ async function openRunPanel(bodyEl, target) {
   modelSelect.addEventListener('change', syncModelNote);
   let abort = null;
   let completedTask = '';
+  // P33-AUTO-AGENT: one idempotency key per run intent (scoped to
+  // the exact task+model), kept while the outcome is unknown so a
+  // lost stream retried by hand re-shows the original run instead
+  // of spending again; rotated after a definitive answer or stop.
+  let runIntent = null;
   const syncDraft = () => {
     if (taskEl.isConnected) {
       const task = taskEl.value.trim();
@@ -1546,6 +1551,11 @@ async function openRunPanel(bodyEl, target) {
       blockRun(`Model ${modelId} does not support tool calling. Choose a model that supports tool calling to use Agent mode.`);
       return;
     }
+    const intentScope = JSON.stringify([target.agentId || 'builtin', task, modelId]);
+    if (!runIntent || runIntent.scope !== intentScope) {
+      runIntent = { scope: intentScope, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     runBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
     clearLog(logEl);
@@ -1565,13 +1575,14 @@ async function openRunPanel(bodyEl, target) {
         // SG-0045 (D-P0X-7): the picker override rides in the new
         // AgentRunIn.model field; the backend falls back to the agent's
         // saved model (then the default) when it is absent.
-        body = { task, model: modelId };
+        body = { task, model: modelId, idempotency_key: runIntent.key };
       } else {
         // Built-in: map to the generic agent endpoint with the builtin's tools
         url = '/agent/run';
         // SG-0045: honour the "Default max steps" setting instead of the
         // old hardcoded 8. Clamped to the /agent/run backend limit of 15.
         body = { message: task, tools: target.builtin.tools, model: modelId,
+          idempotency_key: runIntent.key,
           max_steps: Math.max(1, Math.min(15, Number(getSetting('agentMaxSteps')) || 8)) };
       }
       const res = await apiFetch(url, {
@@ -1596,21 +1607,28 @@ async function openRunPanel(bodyEl, target) {
         appendStep(logEl, step, { signal: controller.signal });
       }
       if (controller.signal.aborted) {
+        runIntent = null;
         finishJob(jobId, 'stopped');
       } else if (!ended) {
         throw new Error('The Agent stream ended before completion.');
       } else if (!completed) {
+        runIntent = null;
         if (!failure) throw new Error('The Agent run ended without a result.');
         finishJob(jobId, 'failed', failure);
       } else {
+        runIntent = null;
         finishJob(jobId, 'done');
         completedTask = task;
         syncDraft();
       }
     } catch (err) {
       if (controller.signal.aborted) {
+        runIntent = null;
         finishJob(jobId, 'stopped');
       } else {
+        // Definitive HTTP answer rotates; a network failure
+        // (status === 0) or a dropped stream keeps the key.
+        if (err?.status && err.status !== 0) runIntent = null;
         controller.abort();
         const message = String(err?.message || err);
         appendStep(logEl, { kind: 'error', content: message });

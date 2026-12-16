@@ -608,6 +608,21 @@ async def release_run_idempotency(claim_id: str | None) -> None:
                        exc_info=True)
 
 
+async def settle_and_release_claim(reservation_ids: Any,
+                                   claim_id: str | None) -> None:
+    """Response-background cleanup for a claimed stream (P33).
+
+    Covers a stream that is never iterated (client gone before
+    the body): the budget hold settles at zero and the still-
+    running claim releases, so the same intent may retry for
+    real. After a normal/cancelled stream the claim is already
+    completed, so the release is a no-op — it only ever deletes
+    a still-running claim.
+    """
+    await settle_budget_reservations(reservation_ids, 0, 0.0)
+    await release_run_idempotency(claim_id)
+
+
 def _budget_key(scope: str, scope_id: str | None) -> tuple[str, str]:
     if scope not in BUDGET_SCOPES:
         raise ValueError(f"unknown budget scope: {scope!r}")

@@ -17,7 +17,11 @@ export function appendStep(logEl, step, { signal } = {}) {
   const div = document.createElement('div');
   div.className = `rl-step rl-${step.kind}`;
   const text = step.content || '';
-  if (step.kind === 'thought') {
+  if (step.kind === 'deduplicated') {
+    // P33-AUTO-AGENT: this intent already ran; the steps below are
+    // the original run re-shown, not a second execution.
+    div.innerHTML = `<div class="rl-thought"><i class="fa-solid fa-copy" aria-hidden="true"></i> ${escapeHtml(text)}</div>`;
+  } else if (step.kind === 'thought') {
     if (!text || text === 'Agent starting…' || text === 'Starting code agent…') return div;
     // Q1-CALM: the per-turn tool-selection record (tool names +
     // relevance scores) is developer depth. The main flow gets one

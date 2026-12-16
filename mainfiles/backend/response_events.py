@@ -289,7 +289,10 @@ _SECRET_PATTERNS = [
     re.compile(r"glpat-[a-zA-Z0-9\-_]{20,}"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     # Generic credential assignments: keep the key name, drop the value.
-    re.compile(r"(?i)(api[_-]?key|secret|password|passwd|token|client_secret)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    # P33-AUTO-AGENT: labelled siblings (access_key/passcode/
+    # verification_code/…) rode through this canonical set while
+    # the workflow scrubber already knew them.
+    re.compile(r"(?i)(api[_-]?key|secret|password|passwd|token|client_secret|access[_-]?key|secret[_-]?access[_-]?key|pass[_-]?code|passphrase|private[_-]?key|(?:verification|recovery|backup|security|pairing|access|mfa|two[_-]?factor)[_-]?code|(?:recovery|backup)[_-]?phrase|credential)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
     # JWT-shaped tokens (three base64url segments, long middle segment).
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens ride in the URL path

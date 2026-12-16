@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Phase 33 P33-AUTO-AGENT — streaming/team/crew-rerun idempotency (2026-12-16)
+
+- Foreground agent, chat-agent and code-agent streaming runs, team
+  run/stream/retry and crew review-notes rerun now take a client
+  idempotency key (P32 durable-claim pattern): exactly one
+  execution wins a double-click/retry/concurrent replay, a replay
+  re-streams the original run's stored steps (secret-scrubbed)
+  with a plain deduplicated marker, pre-effect refusals release
+  the claim, undecidable claims fail closed (503). No new table,
+  route, tool or migration.
+- Siblings: team paths had no budget gate at all — they now
+  reserve the global worst case and record a `kind="team"` run;
+  foreground agent run fails closed on corrupt stored caps
+  (P32 fixed delegate only); unbounded task/message/diff/tool-list
+  floods bounded at the door; canonical labelled-secret redaction
+  learns access_key/passcode/verification_code siblings; a crew
+  budget refusal no longer leaves review notes half-appended.
+- Evidence: new suite 17 passed (16 failed / 1 passed pre-fix);
+  neighbours P32+P31+P30+teams+streaming+redaction 66 passed,
+  crew/agents/usage/deep-teams 54 passed; frontend modules
+  155/155 parse + link, slop 0 FAIL / 1 deliberate WARN.
+  Counts unchanged 729/4/0; local only, no push.
+
 ### Phase 32 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged (defined names/LET/spill, spelling search +

@@ -10,6 +10,13 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { appendStep } from '../../shared/runlog.js';
 
+// P33-AUTO-AGENT: one idempotency key per agent-mode intent
+// (scoped to the exact message+model), kept while the outcome is
+// unknown (network failure, status 0, dropped stream) so a retry
+// re-shows the original run; rotated after a definitive answer
+// or a stop, so sending the same message again still runs.
+let agentIntent = null;
+
 
 /**
  * Run agent mode for a user message. Appends an assistant node with
@@ -161,6 +168,11 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
     return card;
   };
 
+  const intentScope = JSON.stringify([content, model?.id || '', Boolean(planFirst)]);
+  if (!agentIntent || agentIntent.scope !== intentScope) {
+    agentIntent = { scope: intentScope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+  }
   try {
     const res = await apiFetch('/agent/run', {
       method: 'POST',
@@ -168,6 +180,7 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
       body: JSON.stringify({
         message: content,
         model: model?.id || '',
+        idempotency_key: agentIntent.key,
         // SG-0045: honour the "Default max steps" setting instead of the
         // old hardcoded 8. Clamped to the /agent/run backend limit of 15.
         max_steps: Math.max(1, Math.min(15, Number(getSetting('agentMaxSteps')) || 8)),
@@ -183,6 +196,7 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
       if (!data) continue;
       const step = JSON.parse(data);
       if (step.kind === 'end') {
+        agentIntent = null;
         // The run is not finished while an approval is still pending —
         // claiming so would mislead a screen-reader user into thinking
         // no action is needed. The step's own status announces the
@@ -222,9 +236,11 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
     throw new Error('The Agent stream ended before completion.');
   } catch (err) {
     if (signal.aborted || err?.name === 'AbortError') {
+      agentIntent = null;
       statusEl.textContent = 'Agent run stopped.';
       if (!answer) bodyEl.innerHTML = '<p class="msg-stopped"><i>Stopped.</i></p>';
     } else {
+      if (err?.status && err.status !== 0) agentIntent = null;
       statusEl.textContent = `Agent run failed: ${err?.message || err}`;
       appendStep(stepsEl, { kind: 'error', content: String(err?.message || err) });
       showToast({ type: 'warning', title: 'Agent mode', message: 'Agent run failed.' });

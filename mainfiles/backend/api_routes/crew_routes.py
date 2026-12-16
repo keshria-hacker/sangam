@@ -106,9 +106,18 @@ class ReviewNoteIn(BaseModel):
 
 
 class ReviewNotesIn(BaseModel):
-    worker_id: str = Field(min_length=1)
+    worker_id: str = Field(min_length=1, max_length=100)
     notes: list[ReviewNoteIn] = Field(min_length=1, max_length=20)
     rerun: bool = False
+    # P33-AUTO-AGENT: one key per user intent; a replay returns
+    # the original notes/rerun outcome instead of appending the
+    # notes (and re-running the worker) a second time.
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value):
+        return clean_client_idempotency_key(value)
 
 
 # ---------------------------------------------------------------------------
@@ -424,7 +433,7 @@ async def get_worker_diff(crew_id: str, worker_id: str,
 
 
 @router.post("/crew/runs/{crew_id}/review-notes")
-async def add_review_notes(crew_id: str, payload: ReviewNotesIn,
+async def add_review_notes(crew_id: str, payload: ReviewNotesIn,  # noqa: PLR0912, PLR0915 — claim/validate/reserve/rerun in one route
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     """Line-anchored review notes on a worker's diff (D-P316-9).
@@ -436,6 +445,17 @@ async def add_review_notes(crew_id: str, payload: ReviewNotesIn,
     is spawned in the SAME worktree with the kept notes as its
     instruction, and the synthesis is regenerated — the worktree must
     still exist (409 when it was cleaned up).
+
+    P33-AUTO-AGENT: with an idempotency key the intent is claimed
+    BEFORE the notes are appended, so a double-click, a
+    lost-response retry, or a concurrent replay returns the
+    original outcome (``deduplicated: true``) instead of appending
+    the notes and re-running the worker a second time. The outcome
+    is recorded on the worker (``review_reruns``) before the rerun
+    starts, so even a replay mid-rerun answers truthfully. A
+    budget refusal now saves nothing and releases the claim —
+    previously the notes were already appended, so the retry
+    appended them again.
     """
     crew = await _crew_or_404(crew_id, user.id)
     worker = _worker_or_404(crew, worker_id=payload.worker_id)
@@ -444,20 +464,51 @@ async def add_review_notes(crew_id: str, payload: ReviewNotesIn,
                               author="reviewer") for n in payload.notes]
     verdict = annotate_diff(diff.get("diff") or "", comments)
     kept = verdict["kept"]
-    now = datetime.now(UTC).isoformat()
-    workers = crew.workers()
-    target = next((w for w in workers if w.get("id") == worker["id"]), worker)
-    notes = target.setdefault("review_notes", [])
-    for note in kept:
-        notes.append({**note, "ts": now})
-    await save_workers(crew_id, workers)
-    reran = False
-    rerun_tokens = 0
-    rerun_cost = 0.0
+    claim = None
+    if payload.idempotency_key:
+        try:
+            claim, is_new = await claim_run_idempotency(
+                user.id,
+                f"crew-review:{crew_id}:{payload.worker_id}",
+                payload.idempotency_key, resource_id=crew_id)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503,
+                                detail=str(exc)) from exc
+        if not is_new:
+            fresh = await _crew_or_404(crew_id, user.id)
+            target = _worker_or_404(fresh, payload.worker_id)
+            marker = next(
+                (m for m in target.get("review_reruns") or []
+                 if m.get("claim_id") == claim["id"]), {})
+            return {
+                "crew": fresh.to_dict(),
+                "kept": marker.get("kept") or [],
+                "rejected": marker.get("rejected") or [],
+                "reran": bool(marker.get("reran")),
+                "rerun_tokens": int(marker.get("rerun_tokens") or 0),
+                "rerun_cost_usd": float(
+                    marker.get("rerun_cost_usd") or 0.0),
+                "deduplicated": True,
+                "detail": (marker.get("detail") or
+                           "These review notes already landed, so "
+                           "they were not added or run again."),
+            }
+    claim_id = claim["id"] if claim else None
+    # Reserve BEFORE saving anything when a rerun will spend, so a
+    # refusal leaves no half-applied notes behind.
+    reservation_ids: list[str] = []
+    model_id = None
+    caps: list[int] = []
     if payload.rerun and kept:
         coordinator = await db.get(AgentRun, crew.coordinator_run_id)
         model_id = (coordinator.model if coordinator is not None
-                    else None) or await _resolve_model_id(None, db, user.id)
+                    else None)
+        if not model_id:
+            try:
+                model_id = await _resolve_model_id(None, db, user.id)
+            except HTTPException:
+                await release_run_idempotency(claim_id)
+                raise
         caps = [c for c in (crew.token_budget,
                             await tightest_token_cap(db, user.id)) if c > 0]
         # P30-AUTO-AGENT: a worker rerun spends the model like a
@@ -471,7 +522,25 @@ async def add_review_notes(crew_id: str, payload: ReviewNotesIn,
             estimated_tokens=_estimate["estimated_tokens"],
             estimated_cost_usd=_estimate["estimated_cost_usd"])
         if not _verdict.allowed:
+            await release_run_idempotency(claim_id)
             raise HTTPException(status_code=409, detail=_verdict.reason)
+        reservation_ids = _verdict.reservation_ids
+    now = datetime.now(UTC).isoformat()
+    workers = crew.workers()
+    target = next((w for w in workers if w.get("id") == worker["id"]), worker)
+    notes = target.setdefault("review_notes", [])
+    for note in kept:
+        notes.append({**note, "ts": now})
+    marker = {"claim_id": claim_id, "kept": kept,
+              "rejected": verdict["rejected"], "reran": False,
+              "rerun_tokens": 0, "rerun_cost_usd": 0.0, "ts": now}
+    if claim_id:
+        target.setdefault("review_reruns", []).append(marker)
+    await save_workers(crew_id, workers)
+    reran = False
+    rerun_tokens = 0
+    rerun_cost = 0.0
+    if payload.rerun and kept:
         rerun = None
         try:
             rerun = await rerun_worker_with_notes(
@@ -479,24 +548,55 @@ async def add_review_notes(crew_id: str, payload: ReviewNotesIn,
                 model_id=model_id, db=db, user_id=user.id,
                 per_worker_max_tokens=min(caps) if caps else 0)
         except CrewError as exc:
+            # Notes landed, rerun refused: complete the claim so a
+            # replay returns this outcome instead of re-appending.
+            marker["detail"] = str(exc)
+            if claim_id:
+                fresh_workers = (await _crew_or_404(
+                    crew_id, user.id)).workers()
+                for entry in fresh_workers:
+                    for saved in entry.get("review_reruns") or []:
+                        if saved.get("claim_id") == claim_id:
+                            saved["detail"] = str(exc)
+                await save_workers(crew_id, fresh_workers)
+            await complete_run_idempotency(
+                claim_id, "failed", resource_id=crew_id,
+                outcome="error", detail=str(exc))
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            await complete_run_idempotency(
+                claim_id, "failed", resource_id=crew_id,
+                outcome="error", detail=str(exc))
+            raise
         finally:
             # P31-AUTO-AGENT: every exit settles (see crew start).
             await settle_budget_reservations(
-                _verdict.reservation_ids,
+                reservation_ids,
                 int((rerun or {}).get("tokens") or 0),
                 float((rerun or {}).get("cost_usd") or 0.0))
         reran = True
         rerun_tokens = int(rerun.get("tokens") or 0)
         rerun_cost = float(rerun.get("cost_usd") or 0.0)
-        fresh = await _crew_or_404(crew_id, user.id)
-        return {"crew": fresh.to_dict(), "kept": kept,
-                "rejected": verdict["rejected"], "reran": reran,
-                "rerun_tokens": rerun_tokens, "rerun_cost_usd": rerun_cost}
+        if claim_id:
+            # The rerun rewrote the worker list; stamp the outcome
+            # onto the marker in the fresh record for replays.
+            fresh_workers = (await _crew_or_404(
+                crew_id, user.id)).workers()
+            for entry in fresh_workers:
+                for saved in entry.get("review_reruns") or []:
+                    if saved.get("claim_id") == claim_id:
+                        saved.update({"reran": True,
+                                      "rerun_tokens": rerun_tokens,
+                                      "rerun_cost_usd": rerun_cost})
+            await save_workers(crew_id, fresh_workers)
+    await complete_run_idempotency(
+        claim_id, "done", resource_id=crew_id,
+        outcome="reran" if reran else "notes")
     fresh = await _crew_or_404(crew_id, user.id)
     return {"crew": fresh.to_dict(), "kept": kept,
             "rejected": verdict["rejected"], "reran": reran,
-            "rerun_tokens": rerun_tokens, "rerun_cost_usd": rerun_cost}
+            "rerun_tokens": rerun_tokens, "rerun_cost_usd": rerun_cost,
+            "deduplicated": False}
 
 
 # ---------------------------------------------------------------------------

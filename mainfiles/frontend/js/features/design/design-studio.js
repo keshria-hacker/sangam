@@ -362,6 +362,14 @@ export function renderDesignTab(bodyEl) {
     const task = refining
       ? `Refine the prototype at ${target}. Keep changes inside designs/${projectId}/.\n\n${description}`
       : `Build a responsive HTML prototype for this brief. Save the entry page at ${target} and keep prototype assets inside designs/${projectId}/.\n\n${description}`;
+    // P33-AUTO-AGENT: one idempotency key per design-run intent
+    // (scoped to the exact task), kept while the outcome is
+    // unknown (network failure, status 0, dropped stream).
+    const intentScope = JSON.stringify([task]);
+    if (!runAgent.intent || runAgent.intent.scope !== intentScope) {
+      runAgent.intent = { scope: intentScope, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     if (!refining) clearLog(logEl);
     genBtn.classList.add('hidden');
     refineBtn.disabled = newBtn.disabled = true;
@@ -376,7 +384,7 @@ export function renderDesignTab(bodyEl) {
       const res = await apiFetch('/code-agent/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task, max_iterations: 15, require_approval: getSetting('requireApproval') || [] }),
+        body: JSON.stringify({ task, max_iterations: 15, require_approval: getSetting('requireApproval') || [], idempotency_key: runAgent.intent.key }),
         signal: controller.signal,
       });
       let completed = false;
@@ -397,9 +405,11 @@ export function renderDesignTab(bodyEl) {
         }
       }
       if (controller.signal.aborted || !bodyEl.isConnected) {
+        runAgent.intent = null;
         finishJob(jobId, 'stopped');
         return;
       }
+      if (ended) runAgent.intent = null;
       if (!ended || !completed) throw new Error(lastError || 'The design stream ended before a prototype was confirmed.');
       saveProjectId(cacheKey, projectId);
       if (!refining) completedBrief = description;
@@ -409,7 +419,8 @@ export function renderDesignTab(bodyEl) {
       showCompletedPreview();
       finishJob(jobId, 'done');
     } catch (err) {
-      if (controller.signal.aborted) finishJob(jobId, 'stopped');
+      if (err?.status && err.status !== 0) runAgent.intent = null;
+      if (controller.signal.aborted) { runAgent.intent = null; finishJob(jobId, 'stopped'); }
       else if (bodyEl.isConnected) {
         const message = String(err?.message || err);
         appendStep(logEl, { kind: 'error', content: message });
