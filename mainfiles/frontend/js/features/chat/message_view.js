@@ -9,7 +9,7 @@ import { escapeHtml, formatTime, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
-import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
+import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_ids.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
 import { isDataChartMime, renderDataChart } from './data_chart.js';
 import { getSetting } from '../../shared/settings_store.js';

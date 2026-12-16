@@ -109,4 +109,10 @@ def test_first_load_budget_holds():
     total_gz = sum(len(gzip.compress(p.read_bytes(), compresslevel=9,
                                      mtime=0)) for p in files)
     # 448,751 B on base; panel adds ~2.3 KB gz. Budget unchanged.
+    # P38 merge seam: the five customization batches took merged
+    # first-load to 458,064 B; reclaimed honestly (budget NOT
+    # raised) by splitting the artifact id validators into light
+    # shared/artifact_ids.js, so first-load chat/tabs no longer
+    # drag artifact_preview.js + tweaks.js (~9.7 KB gz) in.
+    # Merged measured: 448,315 B.
     assert total_gz < 455_000, total_gz

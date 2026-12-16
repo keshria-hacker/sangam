@@ -18,7 +18,7 @@ import { apiFetch, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
-import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
+import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_ids.js';
 import { getActiveJobs, stopJob } from '../../core/jobs.js';
 import {
   getActiveChatId, getMaxTokens, getReasoningEffort, getSelectedModel, getTemperature, subscribeActiveChatId,

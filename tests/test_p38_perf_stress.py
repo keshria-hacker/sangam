@@ -8,7 +8,8 @@
   calendar / kb_sync load in the lifespan anyway and are honestly
   not split). Their 20 tables now live in light ``*_models``
   modules, re-exported identical; 184 tables, OpenAPI
-  byte-identical to base.
+  byte-identical to base for this batch alone (merged-seam
+  re-base for sibling P38-AUTO schemas: see the hash test).
 - Stress: the P37-named conditional-transition siblings. Crew
   cancel never persisted at all (detached-row mutation committed
   on the wrong session) and crew finalize could clobber a late
@@ -45,6 +46,20 @@ DEFERRED = (
     "backend.team_pipeline",
     "backend.run_guardrails",
 )
+
+
+def _probe_env() -> dict:
+    """Hermetic env for the fresh-process probes (P38 seam).
+
+    A sibling test module (test_saved_themes) overwrites
+    DATABASE_URL at collection time; inheriting that file DB made
+    the first-hit email probe miss the handler's 401 whenever
+    both files were collected — a combined-run-only failure
+    (verified: the pair fails, each file alone passes). Pin the
+    conftest in-memory DB and TEST_MODE explicitly; assertions
+    are unchanged."""
+    return {**os.environ, "TEST_MODE": "1",
+            "DATABASE_URL": "sqlite+aiosqlite:///:memory:"}
 
 
 # ---------------------------------------------------------------- startup
@@ -88,7 +103,7 @@ print("deferral-ok")
 """.replace("__DEFERRED__", repr(DEFERRED))
     result = subprocess.run(
         [sys.executable, "-c", script], check=False, cwd=ROOT,
-        capture_output=True, text=True, timeout=300)
+        capture_output=True, text=True, timeout=300, env=_probe_env())
     assert result.returncode == 0, result.stderr[-3000:]
     assert "deferral-ok" in result.stdout
 
@@ -150,8 +165,16 @@ def test_openapi_byte_identical_and_tables_unchanged():
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
     assert len(spec["paths"]) == 2334
+    # Re-based at the P38 merge seam: 9e80d630 was the Phase 37-close
+    # spec this batch alone left byte-identical. The merged tree's
+    # diff against that spec was verified path-by-path — no path
+    # added/removed (still 2,334); the only changes are sibling
+    # P38-AUTO-AGENT schema changes (idempotency_key intent fields
+    # on its single-call inputs/query params, tightened bounds on
+    # those same inputs, one route description). No perf-batch
+    # route/schema drift hides in the new hash.
     assert hashlib.sha256(blob).hexdigest() == (
-        "9e80d63056df9776f3569dda3fe2efc603d917b42a3d877293d805923e8de51a")
+        "5c95dc19d49a215a44b54fccd746664347d89914d651712f9765da915fb3d631")
     assert len(Base.metadata.tables) == 184
 
 
@@ -171,7 +194,7 @@ print("kill-switch-ok")
 """
     result = subprocess.run(
         [sys.executable, "-c", script], check=False, cwd=ROOT,
-        capture_output=True, text=True, timeout=300)
+        capture_output=True, text=True, timeout=300, env=_probe_env())
     assert result.returncode == 0, result.stderr[-3000:]
     assert "kill-switch-ok" in result.stdout
 

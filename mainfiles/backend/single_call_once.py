@@ -45,15 +45,11 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .run_guardrails import (
-    claim_run_idempotency,
-    clean_client_idempotency_key,
-    complete_run_idempotency,
-    release_run_idempotency,
-    reserve_budget,
-    settle_budget_reservations,
-    worst_case_estimate,
-)
+# P38 seam: run_guardrails stays deferred (P38-PERF split). This
+# module is imported by fit_routes, which co-loads with models on
+# core /api/models traffic, so a top-level guardrails import would
+# pull the 85 KB module into first paint. Import it at call time
+# instead — only the spend paths below (and key validation) need it.
 from .run_history import (
     RunOutcome,
     append_step,
@@ -78,6 +74,10 @@ class KeyedIn(BaseModel):
     @field_validator("idempotency_key")
     @classmethod
     def _key_not_reserved(cls, value):
+        from .run_guardrails import (  # noqa: PLC0415 — deferred, see top
+            clean_client_idempotency_key,
+        )
+
         return clean_client_idempotency_key(value)
 
 
@@ -177,6 +177,15 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
     model spend to gate (local op, subscription quota, extract
     save): the claim still applies, no reservation is taken.
     """
+    from .run_guardrails import (  # noqa: PLC0415 — deferred, see top
+        claim_run_idempotency,
+        complete_run_idempotency,
+        release_run_idempotency,
+        reserve_budget,
+        settle_budget_reservations,
+        worst_case_estimate,
+    )
+
     reservation_ids: tuple = ()
     if model_id is not None:
         estimate = worst_case_estimate(
