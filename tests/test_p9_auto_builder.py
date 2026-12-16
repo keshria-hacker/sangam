@@ -101,8 +101,9 @@ def test_http_request_mock_transport_and_ssrf_refused(monkeypatch):
     # P15 pinned the request to the validated address; P31 seam
     # re-points this mock from the long-gone workflows.async_client
     # to ingest_url.pinned_stream, the seam production actually uses.
-    import backend.ingest_url as ingest
     from contextlib import asynccontextmanager
+
+    import backend.ingest_url as ingest
 
     @asynccontextmanager
     async def fake_pinned_stream(target, method, *, headers=None,

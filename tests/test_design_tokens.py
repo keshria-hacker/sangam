@@ -407,7 +407,7 @@ def test_font_shorthand_sizes_are_tokens():
     )
 
 
-def test_spacing_outside_token_blocks_is_token():
+def test_spacing_outside_token_blocks_is_token():  # noqa: PLR0912 — one branch per token form
     lines = _read_lines()
     token_lines = _token_blocks(lines)
     violations = []
