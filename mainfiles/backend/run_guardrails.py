@@ -1562,14 +1562,17 @@ async def _execute_trigger_target(db: Any, trigger: RunTrigger,
             raise RuntimeError(
                 f"Trigger blocked: {_verdict.reason}")
         _reservation_ids.extend(_verdict.reservation_ids)
-    run_id = await begin_run(
-        user_id=trigger_user_id, kind="agent",
-        title=f"{prefix}{task[:150]}", model=model_id)
     steps: list[dict] = []
     status = "done"
     error: str | None = None
     latest_usage: dict = {}
+    run_id = None
     try:
+        # P31-AUTO-AGENT: begin_run inside the try — its failure
+        # leaked the reservations taken above.
+        run_id = await begin_run(
+            user_id=trigger_user_id, kind="agent",
+            title=f"{prefix}{task[:150]}", model=model_id)
         async for step in run_agent(
                 task, model_id, db, user_id=trigger_user_id,
                 max_iterations=5, run_id=run_id,

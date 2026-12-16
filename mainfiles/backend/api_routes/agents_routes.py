@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
 from .. import llm
 from ..auth import get_current_user
@@ -1016,31 +1017,42 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
         budget_reservation_ids.extend(_verdict.reservation_ids)
         if _verdict.warning:
             budget_warnings.append(_verdict.warning)
-    max_tokens = await tightest_token_cap(
-        db, current_user.id, agent_id=agent.id)
+    # P31-AUTO-AGENT: setup after the reserve must release it on
+    # failure — a knowledge/diary error leaked the worst-case
+    # hold for 24 h and blocked later runs against the cap.
+    try:
+        max_tokens = await tightest_token_cap(
+            db, current_user.id, agent_id=agent.id)
 
-    # SG-0720 (D-WF2-4): the agent's attached knowledge sources are
-    # resolved (owner re-checked, bounded) and prepended to the system
-    # prompt. The run itself still needs a live model; live-run
-    # acceptance stays BLOCKED in the SG-0720 row.
-    knowledge = await agent_knowledge_context(db, agent, current_user.id)
-    knowledge_block = format_agent_knowledge_context(knowledge)
-    # P8-AGENT-1: bound skills ride in the system prompt; missing
-    # (uninstalled/disabled) skills are named, never silently dropped.
-    # P8-AGENT-2: per-model bindings join the agent's own skills.
-    _bound = parse_json_list(agent.skill_names)
-    _model_bound = await _model_bound_skills(db, current_user.id, model_id)
-    skills_block, _applied, _missing = skill_context(
-        list(dict.fromkeys(_bound + _model_bound)))
-    if _missing:
-        skills_block = (skills_block + "\n\n" if skills_block else "") + (
-            "Note: these bound skills are not available right now: "
-            + ", ".join(_missing))
-    # P8-AGENT-2: the agent's diary (its own home) rides along.
-    diary_block = diary_context(
-        await _diary_entries(db, agent.id, current_user.id, limit=5))
+        # SG-0720 (D-WF2-4): the agent's attached knowledge sources are
+        # resolved (owner re-checked, bounded) and prepended to the system
+        # prompt. The run itself still needs a live model; live-run
+        # acceptance stays BLOCKED in the SG-0720 row.
+        knowledge = await agent_knowledge_context(db, agent, current_user.id)
+        knowledge_block = format_agent_knowledge_context(knowledge)
+        # P8-AGENT-1: bound skills ride in the system prompt; missing
+        # (uninstalled/disabled) skills are named, never silently dropped.
+        # P8-AGENT-2: per-model bindings join the agent's own skills.
+        _bound = parse_json_list(agent.skill_names)
+        _model_bound = await _model_bound_skills(db, current_user.id, model_id)
+        skills_block, _applied, _missing = skill_context(
+            list(dict.fromkeys(_bound + _model_bound)))
+        if _missing:
+            skills_block = (skills_block + "\n\n" if skills_block else "") + (
+                "Note: these bound skills are not available right now: "
+                + ", ".join(_missing))
+        # P8-AGENT-2: the agent's diary (its own home) rides along.
+        diary_block = diary_context(
+            await _diary_entries(db, agent.id, current_user.id, limit=5))
 
-    async def _stream():
+    except Exception:
+        await settle_budget_reservations(
+            budget_reservation_ids, 0, 0.0)
+        raise
+
+    latest_usage: dict = {}
+
+    async def _stream_inner():
         kwargs = {}
         if agent.system_prompt and agent.system_prompt.strip():
             kwargs["system_prompt"] = agent.system_prompt.strip()
@@ -1058,7 +1070,6 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
         # T9: the loop reports a cumulative cost snapshot after every
         # model response; keep the latest and emit it as a final
         # 'usage' event so the UI can show tokens/cost for the run.
-        latest_usage: dict = {}
         kwargs["on_usage_detail"] = lambda snap: latest_usage.update(snap)
         # OPT-5 (D-OPT5-2): record the run in the durable run history
         # (Activity) from the start, so a run that fails mid-way is
@@ -1138,7 +1149,27 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
                 model_id=model_id, task_chars=len(task),
                 tool_names=tool_names)
 
-    return StreamingResponse(_stream(), media_type="text/event-stream")
+    async def _stream():
+        # P31-AUTO-AGENT: the inner finally only runs once the loop
+        # starts; a begin_run failure or a disconnect at the budget-
+        # warning yield leaked the reservation. This wrapper settles
+        # on every exit (exactly-once makes the inner settle a
+        # no-op second call), and the response background task below
+        # covers a stream that is never iterated at all.
+        try:
+            async for chunk in _stream_inner():
+                yield chunk
+        finally:
+            await settle_budget_reservations(
+                budget_reservation_ids,
+                int(latest_usage.get("total_tokens") or 0),
+                float(latest_usage.get("cost_usd") or 0.0))
+
+    return StreamingResponse(
+        _stream(), media_type="text/event-stream",
+        background=BackgroundTask(
+            settle_budget_reservations, budget_reservation_ids,
+            0, 0.0))
 
 
 # ------------------------------------------------------------- delegate
@@ -1293,13 +1324,18 @@ async def delegate_task(agent_id: str, payload: DelegateIn,
     if items:
         full_task += "\n\nWork through this checklist and report each item:\n" + "\n".join(
             f"- [ ] {i}" for i in items)
-    run_id = await begin_run(user_id=current_user.id, kind="delegated",
-                             title=f"Delegated · {agent.name} — {task}",
-                             model=model_id, agent_id=agent.id)
-    bg = asyncio.create_task(_run_delegated(
-        agent_id=agent.id, user_id=current_user.id, task=full_task,
-        model_id=model_id, run_id=run_id,
-        budget_reservation_ids=tuple(budget_reservation_ids)))
+    try:
+        run_id = await begin_run(user_id=current_user.id, kind="delegated",
+                                 title=f"Delegated · {agent.name} — {task}",
+                                 model=model_id, agent_id=agent.id)
+        bg = asyncio.create_task(_run_delegated(
+            agent_id=agent.id, user_id=current_user.id, task=full_task,
+            model_id=model_id, run_id=run_id,
+            budget_reservation_ids=tuple(budget_reservation_ids)))
+    except Exception:
+        # P31-AUTO-AGENT: no runner will settle — release the hold.
+        await settle_budget_reservations(budget_reservation_ids, 0, 0.0)
+        raise
     _delegated_tasks.add(bg)
     bg.add_done_callback(_delegated_tasks.discard)
     return JSONResponse(status_code=202, content={

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Phase 31 P31-AUTO-AGENT — duplicate-run idempotency everywhere (2026-12-16)
+
+- App Mode, bulk, webhook (`Idempotency-Key` header), replay and
+  both partial re-runs now take an idempotency key like manual
+  runs already did: a double-click, a retried lost response or a
+  webhook re-delivery returns the run that already started instead
+  of running the flow — and spending/sending — twice. Bulk keys
+  derive per input, so a retry after a mid-bulk cap refusal queues
+  only the missing runs. The UI sends one intent key per action
+  (kept across a lost response, rotated after success) and bulk/App
+  submits gained the pending guard manual runs had.
+- Budget reservations no longer leak for 24 h when setup after the
+  reserve fails (agent knowledge/diary, stream disconnect or
+  never-iterated stream, worktree isolation, delegate/trigger
+  start); crew-start decomposition reserves before its model call,
+  and crew failures of any kind settle.
+- Secret scrub: access/consumer/hmac keys, verification/recovery
+  codes and bank identifiers no longer ride into bundles/history.
+  Weaker-model draft shapes (steps/connections, source/target
+  edges, name-as-id, workflow wrapper) repair then validate —
+  still never saved or activated. File paths over Windows'
+  260-character limit are refused plainly on every OS.
+  Counts 729/4/0 unchanged; record:
+  docs/planning/phase31/P31-AUTO-AGENT.md.
+
 ### Q1-CALM — quality/access/usability refinement (2026-12-16)
 
 - No-provider state said the same refusal five-plus times (setup

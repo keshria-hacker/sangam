@@ -1523,6 +1523,16 @@ def _workspace_path(raw: str, *, for_write: bool = False):
     from .config import settings
 
     normalised = str(raw).replace("\\", "/")
+    if for_write and len(normalised) > 260:
+        # P31-AUTO-AGENT: Windows' classic 260-character path limit
+        # includes the workspace root, so a relative path longer
+        # than that by itself works on Linux and fails on Windows.
+        # Refuse plainly like the other name traps.
+        raise WorkflowError(
+            f"file step path {raw!r} is over 260 characters — "
+            "Windows cannot store a path that long. Use shorter "
+            "folder and file names so the flow works on every "
+            "computer")
     if for_write:
         if normalised.strip() in ("", ".", "./"):
             # P27-AUTO-AGENT: a template that rendered empty (or
@@ -3752,6 +3762,13 @@ async def ai_assist(mode: str, description: str,
             "The model did not return a usable draft — try describing "
             "it again, or build it by hand.")
     draft_definition = draft.get("definition") or draft
+    if isinstance(draft_definition, dict) and "nodes" not in draft_definition:
+        # P31-AUTO-AGENT: a weaker model wraps the definition under
+        # workflow/flow/automation instead of definition.
+        for _wrap in ("workflow", "flow", "automation"):
+            if isinstance(draft_definition.get(_wrap), dict):
+                draft_definition = draft_definition[_wrap]
+                break
     if isinstance(draft_definition, str):
         # A weaker model sometimes nests the definition as a JSON
         # string; unwrap it, then validate as usual.
@@ -3762,6 +3779,30 @@ async def ai_assist(mode: str, description: str,
     # same full validation below decides. Still never saved,
     # never activated.
     if isinstance(draft_definition, dict):
+        # P31-AUTO-AGENT shape slips: steps/connections for
+        # nodes/edges, name for a node's id, source/target (or
+        # from_node/to_node) for an edge's from/to. Normalise only
+        # when the canonical field is missing — full validation
+        # below still decides, and the draft is never saved or
+        # activated.
+        if "nodes" not in draft_definition and isinstance(
+                draft_definition.get("steps"), list):
+            draft_definition = {
+                **draft_definition, "nodes": draft_definition["steps"]}
+        if "edges" not in draft_definition and isinstance(
+                draft_definition.get("connections"), list):
+            draft_definition = {
+                **draft_definition,
+                "edges": draft_definition["connections"]}
+        _raw_nodes = draft_definition.get("nodes")
+        if isinstance(_raw_nodes, list):
+            draft_definition = {**draft_definition, "nodes": [
+                {**node, "id": node["name"]}
+                if isinstance(node, dict) and "id" not in node
+                and isinstance(node.get("name"), str)
+                and node["name"].strip()
+                else node
+                for node in _raw_nodes]}
         _nodes = draft_definition.get("nodes")
         if isinstance(_nodes, dict):
             draft_definition = {**draft_definition, "nodes": [
@@ -3771,12 +3812,24 @@ async def ai_assist(mode: str, description: str,
                 for nid, node in _nodes.items()]}
         _edges = draft_definition.get("edges")
         if isinstance(_edges, list):
-            draft_definition = {**draft_definition, "edges": [
-                {"from": edge[0], "to": edge[1]}
-                if isinstance(edge, (list, tuple)) and len(edge) == 2
-                and all(isinstance(x, str) for x in edge)
-                else edge
-                for edge in _edges]}
+            def _edge(edge):
+                if isinstance(edge, (list, tuple)) and len(edge) == 2 \
+                        and all(isinstance(x, str) for x in edge):
+                    return {"from": edge[0], "to": edge[1]}
+                if isinstance(edge, dict) and not (
+                        "from" in edge and "to" in edge):
+                    _from = edge.get("source") or edge.get("from_node")
+                    _to = edge.get("target") or edge.get("to_node")
+                    if isinstance(_from, str) and isinstance(_to, str):
+                        repaired = {**edge, "from": _from, "to": _to}
+                        for _alias in ("source", "target",
+                                       "from_node", "to_node"):
+                            repaired.pop(_alias, None)
+                        return repaired
+                return edge
+
+            draft_definition = {**draft_definition,
+                                "edges": [_edge(e) for e in _edges]}
     # The draft must pass the same validation as a hand-built flow
     # before it ever reaches the canvas.
     validate_definition(draft_definition)
@@ -5051,6 +5104,17 @@ _SECRET_KEY_RE = re.compile(
     # (sort_key/cache_key stay readable — only the credential
     # compounds match).
     r"license[_-]?key|activation[_-]?key|product[_-]?key|"
+    # P31-AUTO-AGENT: access/consumer/hmac keys (the labelled-text
+    # form knew access_key since P27; the key name did not),
+    # one-time/recovery codes, and bank account identifiers rode
+    # along like the card names did before P28. sort_key and
+    # status_code stay readable — only the credential compounds
+    # match.
+    r"access[_-]?key|consumer[_-]?key|hmac[_-]?key|"
+    r"(?:verification|recovery|backup|security)[_-]?code|"
+    r"one[_-]?time[_-]?(?:code|password)|"
+    r"account[_-]?(?:number|no)|routing[_-]?(?:number|no)|"
+    r"sort[_-]?code|(?<![A-Za-z])iban(?![A-Za-z])|"
     r"card[_-]?(?:number|no)|(?<![A-Za-z])(?:cvv|cvc)(?![A-Za-z])|"
     r"(?:database|redis|mongodb|postgres|mysql|amqp)[_-]?url|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
@@ -5095,6 +5159,10 @@ _SECRET_IN_TEXT_RES = (
                r"access[_-]?key|jwt|signature|salt|webhook|dsn|"
                # P28-AUTO-AGENT labelled siblings of the key names.
                r"license[_-]?key|activation[_-]?key|"
+               # P31-AUTO-AGENT labelled siblings of the key names.
+               r"consumer[_-]?key|hmac[_-]?key|"
+               r"(?:verification|recovery|backup|security)[_-]?code|"
+               r"account[_-]?(?:number|no)|iban|"
                r"card[_-]?(?:number|no)|cvv|cvc|"
                r"connection[_-]?string|"
                r"(?:database|redis|mongodb|postgres|mysql|amqp)"
