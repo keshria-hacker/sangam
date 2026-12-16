@@ -49,6 +49,21 @@
   (`gb-18030`, `windows-932`, `iso-ir-100`) decode as
   browsers decode them.
 - Counts stay 729/4/0; local only.
+### Phase 37 P37-AUTO-AGENT — Learn runs exactly once (2026-12-16)
+
+- Starting a lesson, outline, quiz, roundtable, slides,
+  scenario, interactive activity or project — and asking
+  the tutor for feedback or a milestone review — now runs
+  exactly once per tap: a double-click or a lost response
+  retried by hand shows the original result with plain
+  "not run again" words instead of spending the model
+  again, and a hard-stopped budget refuses Learn too.
+- Project milestones submit and review exactly once;
+  two reviews of the same milestone cannot both spend or
+  overwrite each other.
+- Offline eval scoring no longer creates a duplicate run
+  on retry, and supplied replies are stored secret-scrubbed.
+
 - Phase 36 COMPLETE (2026-12-16): 70 everyday spreadsheet functions in both engines (LibreOffice-verified spelling), search folding/extraction honesty depth, eval exactly-once + budget gate, UI round 29 Create-tools honesty, 8 no-AI everyday tools, lazy slice 12 (102/1,281, eager 37), docs accuracy. Milestone 8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249; tabs 406 + smoke 155. Counts 729/4/0, local only.
 
 ### Phase 36 P36-OFFICE — everyday formulas calculate (2026-12-16)

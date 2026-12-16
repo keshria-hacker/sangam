@@ -113,7 +113,7 @@ class RunIn(_KeyedIn):
     max_tokens: int = Field(default=500, gt=0, le=8000)
 
 
-class OfflineIn(BaseModel):
+class OfflineIn(_KeyedIn):
     replies: list[dict[str, Any]] = Field(min_length=1, max_length=200)
     variant_label: str = Field(default="offline", max_length=80)
 
@@ -802,38 +802,82 @@ async def run_suite(suite_id: str, payload: RunIn,
 async def score_offline(suite_id: str, payload: OfflineIn,
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
-    """Score supplied replies with no model call (benchmark/CI shape)."""
+    """Score supplied replies with no model call (benchmark/CI shape).
+
+    P37 (the P36 leftover): a retry created a duplicate run row.
+    The intent is claimed now (no model spend, so no reservation);
+    a replay returns the original run. Unknown cases refuse before
+    the claim, so they burn no intent. Supplied replies are scored
+    raw, then stored secret-scrubbed like model replies."""
     suite = await _owned_suite(db, suite_id, user.id)
     cases = {c.id: c for c in await _suite_cases(db, suite.id)}
-    run = EvalSuiteRun(
-        suite_id=suite.id, user_id=user.id, suite_version=suite.version,
-        cases_hash=cases_hash([_case_dict(c) for c in cases.values()]),
-        variant_label=payload.variant_label, models_json=json.dumps(["offline"]),
-        kind="offline")
-    db.add(run)
-    await db.flush()
-    result_dicts = []
     for entry in payload.replies:
-        case = cases.get(str(entry.get("case_id") or ""))
-        if case is None:
-            await db.rollback()
-            raise HTTPException(status_code=422,
-                                detail=f"Unknown case_id: {entry.get('case_id')!r}")
-        reply = str(entry.get("reply") or "")[:_MAX_REPLY]
-        scored = score_reply(reply, _loads(case.scorers_json, []),
-                             case.pass_threshold)
-        row = EvalSuiteResult(
-            run_id=run.id, suite_id=suite.id, case_id=case.id,
-            user_id=user.id, model=str(entry.get("model") or "offline")[:200],
-            reply=reply, score=scored["score"], passed=bool(scored["passed"]),
-            checks_json=json.dumps(scored["checks"]),
-            tags_json=case.tags_json)
-        db.add(row)
-        result_dicts.append(_result_dict(row))
-    run.summary_json = json.dumps(summarise_results(result_dicts))
-    await db.commit()
+        if cases.get(str(entry.get("case_id") or "")) is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Unknown case_id: {entry.get('case_id')!r}")
+    minted_run_id = uuid.uuid4().hex[:12]
+    claim, is_new = await _claim_eval(
+        user.id, "eval-score-offline", payload.idempotency_key,
+        minted_run_id, ())
+    if not is_new:
+        run = await db.get(EvalSuiteRun, claim.get("resource_id") or "")
+        if (claim.get("status") == "done" and run is not None
+                and run.suite_id == suite.id
+                and run.user_id == user.id):
+            results = await _run_results(db, run.id)
+            return {"run": _run_out(run),
+                    "results": [_result_out(r) for r in results],
+                    "deduplicated": True,
+                    "detail": "This offline scoring already ran, so "
+                              "it was not run again. Showing the "
+                              "original."}
+        return _replay_refusal(claim, "offline scoring")
+    claim_id = claim["id"] if claim else None
+    try:
+        run = EvalSuiteRun(
+            id=minted_run_id,
+            suite_id=suite.id, user_id=user.id,
+            suite_version=suite.version,
+            cases_hash=cases_hash(
+                [_case_dict(c) for c in cases.values()]),
+            variant_label=payload.variant_label,
+            models_json=json.dumps(["offline"]),
+            kind="offline")
+        db.add(run)
+        await db.flush()
+        result_dicts = []
+        for entry in payload.replies:
+            case = cases[str(entry.get("case_id") or "")]
+            reply = str(entry.get("reply") or "")[:_MAX_REPLY]
+            scored = score_reply(reply, _loads(case.scorers_json, []),
+                                 case.pass_threshold)
+            row = EvalSuiteResult(
+                run_id=run.id, suite_id=suite.id, case_id=case.id,
+                user_id=user.id,
+                model=str(entry.get("model") or "offline")[:200],
+                reply=scrub_replay_value(reply),
+                score=scored["score"], passed=bool(scored["passed"]),
+                checks_json=scrub_replay_value(
+                    json.dumps(scored["checks"])),
+                tags_json=case.tags_json)
+            db.add(row)
+            result_dicts.append(_result_dict(row))
+        run.summary_json = json.dumps(summarise_results(result_dicts))
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        await complete_run_idempotency(
+            claim_id, "failed", resource_id=minted_run_id,
+            outcome="error",
+            detail=getattr(exc, "detail", "") or str(exc))
+        raise
+    await complete_run_idempotency(
+        claim_id, "done", resource_id=run.id, outcome="done")
     results = await _run_results(db, run.id)
-    return {"run": _run_out(run), "results": [_result_out(r) for r in results]}
+    return {"run": _run_out(run),
+            "results": [_result_out(r) for r in results],
+            "deduplicated": False}
 
 
 @router.get("/eval-suites/{suite_id}/runs/{run_id}")

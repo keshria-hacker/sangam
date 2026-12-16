@@ -8005,3 +8005,16 @@ P37). Counts 729/4/0, language held, flagged untouched,
 local only, no push/packaging; coordinator merges.
 Detail: `docs/planning/phase37/P37-EXTRACT-RAG.md`.
 Phase 37 continues non-stop.
+Phase 37 P37-AUTO-AGENT (branch p37-auto, base 4ca884ad):
+learn family (lesson/feedback/outline/quiz/roundtable/
+slides/scenario/interactive/PBL create+review) reserve
+worst case vs global budget then claim intent (learn-*
+scopes, P32 claims, no new table/routes/tools/settings, no
+Alembic); replays return original stored result scrubbed,
+budget/corrupt/pre-effect refusals burn no intent, claim
+failure 503. PBL submit/review conditional (CAS +
+per-milestone review mutex). Score-offline claim/replay +
+stored scrub. Frontend learnPost intent keys (10 actions).
+Failing-first 9/2 -> test_p37_auto_agent.py 11 passed;
+neighbours 77 passed. Counts 729/4/0, local only, no push.
+Detail: docs/planning/phase37/P37-AUTO-AGENT.md.

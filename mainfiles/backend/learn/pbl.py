@@ -30,7 +30,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Text, desc, select
+from sqlalchemy import Text, desc, select, update
 from sqlalchemy.orm import Mapped, mapped_column
 
 import backend.learn.classroom as classroom_mod
@@ -209,6 +209,12 @@ async def create_pbl_session(topic: str, model_id: str, db: Any, user_id: str) -
     if not raw:
         raise LearnError("The teacher produced an empty project.")
     project = validate_project(_extract_json_object(raw))
+    # P37: model text is secret-scrubbed before storage — a teacher
+    # echoing a labelled credential must not persist it in the row
+    # (list/get would ride it back out).
+    from backend.run_history import scrub_replay_value  # noqa: PLC0415 — lazy: avoids import cycle
+
+    project = scrub_replay_value(project)
     row = PBLSession(
         id=_new_id(),
         user_id=user_id,
@@ -271,10 +277,25 @@ async def submit_milestone(
         raise LearnError("That milestone is already done.")
     if milestone.get("status") == "submitted":
         raise LearnError("That milestone is already submitted and awaiting review.")
+    old_json = row.milestones_json
     milestone["status"] = "submitted"
     milestone["submission"] = text
     milestone["tutor_note"] = ""
-    _save_milestones(row, milestones)
+    # P37 conditional transition: the write lands only if the
+    # stored milestones are still exactly what was read — a
+    # concurrent submit/review that landed first is never
+    # overwritten by this stale copy.
+    result = await db.execute(
+        update(PBLSession)
+        .where(PBLSession.id == row.id,
+               PBLSession.user_id == user_id,
+               PBLSession.milestones_json == old_json)
+        .values(milestones_json=json.dumps(milestones, ensure_ascii=False)))
+    if not result.rowcount:
+        await db.rollback()
+        raise LearnError(
+            "That milestone changed while you were submitting, so "
+            "this submission was not saved. Reload and try again.")
     await db.commit()
     await db.refresh(row)
     return row
@@ -329,9 +350,25 @@ async def review_milestone(
         )
         or ""
     )
+    from backend.run_history import scrub_replay_value  # noqa: PLC0415 — lazy: avoids import cycle
+
+    old_json = row.milestones_json
     milestone["status"] = review["verdict"]
-    milestone["tutor_note"] = review["hint"]
-    _save_milestones(row, milestones)
+    # P37: the tutor hint is model text — scrubbed before storage.
+    milestone["tutor_note"] = scrub_replay_value(review["hint"])
+    # P37 conditional transition (see submit_milestone): a verdict
+    # computed from a stale copy never overwrites a newer state.
+    result = await db.execute(
+        update(PBLSession)
+        .where(PBLSession.id == row.id,
+               PBLSession.user_id == user_id,
+               PBLSession.milestones_json == old_json)
+        .values(milestones_json=json.dumps(milestones, ensure_ascii=False)))
+    if not result.rowcount:
+        await db.rollback()
+        raise LearnError(
+            "That milestone changed while it was being reviewed, so "
+            "the verdict was not recorded.")
     await db.commit()
     await db.refresh(row)
     return row

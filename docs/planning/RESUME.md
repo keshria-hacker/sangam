@@ -9600,3 +9600,37 @@ P37). Counts 729/4/0, language held, flagged untouched,
 local only, no push/packaging; coordinator merges.
 Detail: `docs/planning/phase37/P37-EXTRACT-RAG.md`.
 Phase 37 continues non-stop.
+## Phase 37 P37-AUTO-AGENT (2026-12-16, branch p37-auto)
+
+Learn single-call family exactly-once + budget gate (the P36
+leftover): lesson/feedback/outline/quiz/roundtable (all
+3xrounds+1 calls reserved)/slides/scenario/interactive/PBL
+create+review now reserve the worst case against the global
+budget, then claim the client intent (scopes learn-*,
+reusing P32 run_idempotency_claims — no new
+table/routes/tools/settings, no Alembic migration); replays
+return the original stored result secret-scrubbed (parsed
+structure, never JSON text) with deduplicated plain words,
+budget/corrupt-cap and pre-effect refusals (unknown scope,
+empty topic, unknown interactive type) burn no intent,
+undecidable claims fail closed 503, recorded failures replay
+as scrubbed 502. PBL submit/review are conditional
+transitions (CAS on milestones_json; per-milestone review
+mutex across intents, concurrent reviews spend once).
+Score-offline sibling: claim + replay original run, unknown
+case burns no intent, supplied replies scored raw then stored
+scrubbed. Model ids/grade lists bounded at the door;
+outline/quiz parse failure is a plain recorded 400, not a
+500 with raw exception. Frontend intent keys on all ten
+learn actions via learnPost, kept only while outcome unknown.
+Failing-first 9 failed / 2 passed -> tests/test_p37_auto_agent.py
+11 passed; neighbours learn/classroom/deep-extraction/
+recipients/P36 auto 77 passed; ruff tests clean, backend
+delta TID252 + targeted noqa, JS parse ok. Counts 729/4/0,
+local only, no push. Leftovers: classroom _complete does not
+thread user_id (account actuals unrecorded there); fit/
+distribution/code-graph/image-prompt/knowledge single-call
+routes are the next exactly-once siblings; crash-mid-run
+replay 409 carried. Detail:
+docs/planning/phase37/P37-AUTO-AGENT.md. Phase 37 continues
+non-stop.
