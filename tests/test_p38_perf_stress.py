@@ -172,9 +172,10 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # P38-AUTO-AGENT schema changes (idempotency_key intent fields
     # on its single-call inputs/query params, tightened bounds on
     # those same inputs, one route description). No perf-batch
-    # route/schema drift hides in the new hash.
+    # route/schema drift hides in the new hash. Re-based again at
+    # the Phase 39 milestone (P39-AUTO-AGENT idempotency_key fields).
     assert hashlib.sha256(blob).hexdigest() == (
-        "5c95dc19d49a215a44b54fccd746664347d89914d651712f9765da915fb3d631")
+        "1cbf1c513f8574a5a2cb79deadc73b594d557d70408535837a91e2dd271a9bbe")
     assert len(Base.metadata.tables) == 184
 
 

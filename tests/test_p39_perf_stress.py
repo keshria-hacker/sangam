@@ -202,9 +202,11 @@ def test_openapi_byte_identical_and_tables_unchanged():
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
     assert len(spec["paths"]) == 2334
-    # Phase 38-close spec; this batch changes no route or schema.
+    # Re-based at the Phase 39 milestone: P39-AUTO-AGENT added
+    # idempotency_key to image generate/vary/edit/rerun schemas;
+    # path count unchanged at 2,334, tables unchanged at 184.
     assert hashlib.sha256(blob).hexdigest() == (
-        "5c95dc19d49a215a44b54fccd746664347d89914d651712f9765da915fb3d631")
+        "1cbf1c513f8574a5a2cb79deadc73b594d557d70408535837a91e2dd271a9bbe")
     assert len(Base.metadata.tables) == 184
 
 

@@ -167,9 +167,11 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # Canonical hash re-based at Phase 37 merge, then again at the
     # Phase 38 milestone: sibling batches changed descriptions
     # (everyday enum, settings); path count unchanged at 2,334.
-    # Same value as the P38 perf pin.
+    # Re-based again at the Phase 39 milestone
+    # (P39-AUTO-AGENT idempotency_key schema fields); same value
+    # as the P39 perf pin.
     assert hashlib.sha256(blob).hexdigest() == (
-        "5c95dc19d49a215a44b54fccd746664347d89914d651712f9765da915fb3d631")
+        "1cbf1c513f8574a5a2cb79deadc73b594d557d70408535837a91e2dd271a9bbe")
     assert len(Base.metadata.tables) == 184
 
 
