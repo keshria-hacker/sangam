@@ -22,6 +22,7 @@
 **Updated:** 2026-12-16 (Phase 33 P33-DOCS) — token line references re-read against the Phase 32-close tree: `style.css:23-27/81-92/104/129/149/219` still exact, OLED `--bg-base` moved `5237` → `5238`; token values unchanged. UI round 25 unseen-state honesty is recorded in root `DESIGN.md`.
 **Updated:** 2026-12-16 (Phase 34 P34-DOCS) — token line references re-read against the Phase 33-close tree: `style.css:23-27/81-92/104/129/149/219` still exact, OLED `--bg-base` still `style.css:5238`; token values unchanged. UI round 26 unseen-state honesty is recorded in root `DESIGN.md`.
 **Updated:** 2026-12-16 (Phase 35 P35-DOCS) — token line references re-read against the Phase 34-close tree: `style.css:23-27/81-92/104/129/149/219` still exact, OLED `--bg-base` moved `5238` → `5242` (UI round 27 added 4 CSS lines); token values unchanged. UI round 27 unseen-state honesty is recorded in root `DESIGN.md`.
+**Updated:** 2026-12-16 (Phase 36 P36-DOCS) — token line references re-read against the Phase 35-close tree: `style.css:23-27/81-92/104/129/149/219` still exact, OLED `--bg-base` still `style.css:5242` (UI round 28 touched no CSS; first-load re-measured unchanged 448,751 B gz); token values unchanged. UI round 28 canvas-editor unseen-state honesty is recorded in root `DESIGN.md` (rounds 17–28 / 18–28 / 19–28).
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens

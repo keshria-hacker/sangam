@@ -162,9 +162,9 @@ something first, mark and focus the exact field instead of only
 showing a message (UI rounds 17–28); a submit that spends or
 changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
-18–27); unseen states tell the truth — no silent returns, stuck
+18–28); unseen states tell the truth — no silent returns, stuck
 loaders, or uncapped lists without a showing-note, and a capped
-list says how many it is showing (UI rounds 19–27, incl. approvals/
+list says how many it is showing (UI rounds 19–28, incl. approvals/
 group/podcast/settings-security/life/devices/theme, setup/profile/
 personalization/eval-suites/quality-loop and watched folders/everyday/
 library/actions-filters; home/doctor/notifications/inspector/
@@ -178,8 +178,10 @@ refresh never wipes typed words, a partial load shows what loaded
 and names what did not, a failed toggle returns to its true state;
 chat panels + Quality & checks UI27 — a confirmation belongs to the
 exact words judged, stale answers cannot be kept under edited
-words, a ticked model is never silently dropped); one calm message at a time when no model is
-set up, plain activity first with developer depth one click deeper, and
+words, a ticked model is never silently dropped; canvas editors
+UI28 — edits during a save stay unsaved, downloading is not
+saving, a stale preview is never exported as current); one calm
+message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); verify in a
 real browser at desktop and mobile widths, empty and data-filled.

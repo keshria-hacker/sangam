@@ -9282,3 +9282,33 @@ teams UNVERIFIED; 4 Partials stay Partial (SG-0095,
 SG-0184, SG-0189, SG-0676). Gates stand: no push without
 fresh explicit instruction, no packaging, flagged
 untouched, language held. Phase 36 next, non-stop.
+
+## Phase 36 P36-DOCS (2026-12-16, branch `p36-docs`, base `684d0db5`)
+
+Docs accuracy vs the measured Phase 35-close tree (re-measured
+here: 1,329 routes / 111 modules / 184 tables / Alembic 68
+`p32auto1a2b3` / 155 JS / 578 test files (572 top-level) / 29
+tabs / 65 tools / 46 steps / 135 settings / 20 artwork / 68
+variants / 179 icons / 46 skills / lazy 100/1,267 (51 eager
+shared, 0 eager public) / first-load 448,751 B gz unchanged,
+headroom 6,249 / counts 729/4/0 / reference 95, credits
+A1–A130 / 1,544 commits at base). The Phase 35 consolidation
+numbers all confirmed; 6 stale groups fixed: DESIGN.md round
+ranges 18–27/19–27 → 18–28/19–28 + canvas UI28 clause;
+ARCHITECTURE §15 heading/TOC stopped at verification/Phase 30
+(anchor matched neither) → Phase 35 to Phase 6 onwards with
+matching anchor; ARCH §12.1 prior records Phase 29/28
+superseded by Phase 30 → Phase 34/33/32 superseded by Phase 35;
+ARCH tail P35-UI28 448,154 seam note → resolved by P35-DOCS;
+notices §5 Phase 33 row before Phase 32 → phase order;
+docs/DESIGN P36 re-read (OLED still `style.css:5242`) + credits
+re-verified P36-DOCS. Drift pin extended in
+`test_docs_routes_drift.py` (no new test file). Windows
+cold-open + link-phone text re-read vs `start.py` (180 s,
+browser auto-open, foreign holder never killed, 5500/8001) and
+devices states — already current; pairing not claimed, owner's
+Phase 32 pull unconfirmed, Phase 33+ local. Evidence: drift +
+neighbours 145 passed isolated (`/dev/shm/p36docs`), check
+scripts exit 0 (slop 0 FAIL/1 WARN). Counts 729/4/0, i18n held,
+flagged untouched, local only, no push/packaging. Record:
+`docs/planning/phase36/P36-DOCS.md`.

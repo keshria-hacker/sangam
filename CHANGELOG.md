@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Phase 36 P36-DOCS — docs accuracy vs Phase 35-close tree (2026-12-16)
+
+- Re-measured shape confirmed (1,329 routes, 578 test files,
+  lazy 100/1,267 (51 eager), first-load 448,751 B gz unchanged,
+  1,544 commits at base, counts 729/4/0, reference 95, credits
+  A1–A130); 6 stale groups fixed: DESIGN round ranges to UI28,
+  ARCHITECTURE §15 heading/TOC to Phase 35, §12.1 prior records
+  to Phase 34/33/32, tail first-load seam resolved, notices §5
+  row order, docs/DESIGN + credits re-verified. Drift pin
+  extended; 145 passed isolated, check scripts exit 0. Pairing
+  not claimed, pull unconfirmed, local only.
+  See `docs/planning/phase36/P36-DOCS.md`.
+
 ### Phase 35 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged: office `_xlpm.`/ODS names/chart
