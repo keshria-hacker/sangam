@@ -174,8 +174,13 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # those same inputs, one route description). No perf-batch
     # route/schema drift hides in the new hash. Re-based again at
     # the Phase 39 milestone (P39-AUTO-AGENT idempotency_key fields).
+    # Re-based at the Phase 40 seam: P40-AUTO-AGENT added
+    # idempotency_key (KeyedIn) to automation/workflow/template/
+    # AI-assist/bundle-import schemas; paths unchanged at 2,334,
+    # tables unchanged at 184. P40-PERF alone was byte-identical
+    # to the Phase 39 hash, so no perf drift hides in the new hash.
     assert hashlib.sha256(blob).hexdigest() == (
-        "1cbf1c513f8574a5a2cb79deadc73b594d557d70408535837a91e2dd271a9bbe")
+        "19c27929bb17c93b0801fad4c34c2d1dd693c04b109efd8e5e2e5ec0c72c1786")
     assert len(Base.metadata.tables) == 184
 
 

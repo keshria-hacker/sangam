@@ -254,9 +254,15 @@ def test_openapi_byte_identical_and_tables_unchanged():
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
     assert len(spec["paths"]) == 2334
-    # Same hash as the Phase 39 milestone pin: no route/schema moved.
+    # On the p40-perf branch alone this was byte-identical to the
+    # Phase 39 milestone pin; the seam hash below is P40-AUTO's.
+    # Re-based at the Phase 40 seam: P40-AUTO-AGENT added
+    # idempotency_key (KeyedIn) to automation/workflow/template/
+    # AI-assist/bundle-import schemas; paths unchanged at 2,334,
+    # tables unchanged at 184. P40-PERF alone was byte-identical
+    # to the Phase 39 hash, so no perf drift hides in the new hash.
     assert hashlib.sha256(blob).hexdigest() == (
-        "1cbf1c513f8574a5a2cb79deadc73b594d557d70408535837a91e2dd271a9bbe")
+        "19c27929bb17c93b0801fad4c34c2d1dd693c04b109efd8e5e2e5ec0c72c1786")
     assert len(Base.metadata.tables) == 184
 
 
@@ -313,10 +319,14 @@ def test_first_load_budget_and_chart_lazy():
     total_gz = sum(len(gzip.compress(p.read_bytes(), compresslevel=9,
                                      mtime=0)) for p in files)
     # 453,796 B gz at base; chart lazy-load reclaims ~3.1 KB, the
-    # conditional-poll wiring adds back ~0.8 KB: 451,481 B measured.
-    # Budget is 455,000 and is NOT raised.
+    # conditional-poll wiring adds back ~0.8 KB: 451,481 B measured
+    # on the p40-perf branch. Phase 40 seam re-measure on the merged
+    # tree: 452,364 B gz (P40-UI33 eager +~603 B for inspector-width
+    # settings/appearance/CSS, remainder sibling eager CSS/JS) —
+    # still 2,636 B under the budget. Budget is 455,000 and is NOT
+    # raised; the sub-pin trips ~2 KB before it.
     assert total_gz < 455_000, total_gz
-    assert total_gz < 452_000, total_gz
+    assert total_gz < 453_000, total_gz
     message_view = (FRONTEND / "js/features/chat/message_view.js") \
         .read_text(encoding="utf-8")
     assert "import('./data_chart.js')" in message_view

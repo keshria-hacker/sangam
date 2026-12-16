@@ -10,6 +10,15 @@
   PERMUTATIONA, ROMAN/ARABIC, BASE/DECIMAL, BIT*,
   UNICHAR/UNICODE) — both engines, LibreOffice-verified
   both directions, regression arrays spill.
+- Search/extraction depth continued; automation/workflow
+  create + AI-assist exactly-once with budget gate.
+- UI round 33: Voice/Media/Teams honesty, phone floors
+  completed, inspector panel width setting (170 settings).
+- 8 new no-AI everyday tools; conditional polls (ETag/304)
+  + hidden-tab guards, chart renderer lazy-loads.
+- Seam (2026-12-16): branches merged; 616 test files
+  (610 top-level), first-load 452,364 B gz, counts 729/4/0;
+  Phase 39+ local only, no milestone claim yet.
 
 ## Phase 39 (2026-12-16)
 

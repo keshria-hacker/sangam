@@ -603,15 +603,17 @@ def test_ia_counts_match_architecture():
 
 def test_current_shape_pointers_match_measured_tree():
     """P31-DOCS: current-state pointers (not dated history) must carry
-    the measured Phase 39 late-fix shape (P40-DOCS). Dated per-phase clauses in
+    the measured Phase 40 seam shape. Dated per-phase clauses in
     README/ARCHITECTURE/CHANGELOG keep their own numbers; only the
     pointers a reader takes as 'now' are pinned here. Update the docs
     and this pin together when the shape moves."""
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
     arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
-    # Measured shape after Phase 39 late defect fixes
-    # (count_docs_numbers.py + gzip walk, P40-DOCS).
-    for needle in ("610 test files", "(604 top-level)", "453,796 B",
+    # Measured shape after the Phase 40 branch merges (seam
+    # 2026-12-16: count_docs_numbers.py 616 test files, SETTINGS_TABLE
+    # 170 entries, gzip walk first-load 452,364 B gz). The Phase 39
+    # late-fix numbers (610/(604)/453,796 B) remain as dated history.
+    for needle in ("616 test files", "(610 top-level)", "452,364 B",
                    "102 modules / 1,281 routes", "86.39%"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
@@ -636,12 +638,12 @@ def test_current_shape_pointers_match_measured_tree():
         return (_ROOT / rel).read_text(encoding="utf-8")
     coverage = _doc("docs/ALL_IN_ONE_COVERAGE.md")
     assert "Phase 39 close" in coverage
-    assert "610 test files (604 top-level)" in coverage
+    assert "616 test files (610 top-level)" in coverage
     assert "102/1,281" in coverage
     evidence = _doc("docs/TEST_EVIDENCE.md")
     assert "latest milestone claim: Phase 39 close 8,344" in evidence
     runbook = _doc("docs/OPERATOR_RUNBOOK.md")
-    assert "610 test files (604 top-level" in runbook
+    assert "616 test files (610 top-level" in runbook
     assert "608 test files (602 top-level" not in runbook
     ui = _doc("docs/UI_SIMPLIFICATION.md")
     assert "8,344 passed-equivalent" in ui
@@ -690,7 +692,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "of 8,481 collected" in evidence
     assert "raw 8,339 passed / 30 failed" in evidence
     assert "lazy 94/1,169 (147 eager shared), Phase 34" in coverage
-    assert "453,796 B gz" in coverage
+    assert "452,364 B gz" in coverage
     assert "5,105 B headroom" in arch
     assert "MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY in both engines" in arch
     assert "1,628 at Phase 39" in runbook
@@ -748,28 +750,30 @@ def test_current_shape_pointers_match_measured_tree():
     # in README/ARCH/coverage, ARCH schema/JS counts at 164/156.
     for text in (readme, arch, coverage):
         assert "post-milestone local-model fix" in text
-    assert "169 settings" in arch and "156 frontend JS" in arch
+    assert "170 settings" in arch and "156 frontend JS" in arch
     assert "135 settings" not in arch
     assert "real Windows + real Ollama retest" in readme
-    # P40-DOCS: late-fix truth + token set — 169 settings /
-    # backgroundScope, QR pairing works, chat retest pending (not
-    # claimed fixed for the owner), desktop-app recorded only,
-    # 49 Theme Studio tokens everywhere current (not stale 41),
-    # SETTINGS_TABLE mirror is 169 entries, 156 modules total.
+    # P40-DOCS + Phase 40 seam: late-fix truth + token set —
+    # 170 settings (backgroundScope + inspectorWidth), QR pairing
+    # works, chat retest pending (not claimed fixed for the owner),
+    # desktop-app recorded only, 49 Theme Studio tokens everywhere
+    # current (not stale 41), SETTINGS_TABLE mirror is 170 entries,
+    # 156 modules total.
     for text in (readme, coverage):
         assert "QR pairing works on a real phone" in text
-        assert "169 settings" in text or "169 schema settings" in text
+        assert "170 settings" in text or "170 schema settings" in text
     assert "not claimed fixed for him" in readme
     assert "desktop-app end-stage requirement recorded" in readme
     assert "49 theme tokens" in readme
     assert "41 theme tokens" not in readme
     assert "Overridable tokens: 49" in arch
     assert "Overridable tokens: 41" not in arch
-    assert "169-entry `SETTINGS_TABLE`" in arch
+    assert "170-entry `SETTINGS_TABLE`" in arch
     assert "156 modules total" in arch
     contract = _doc("docs/extensions/CONTRACT.md")
     assert "**49 tokens**" in contract and "**41 tokens**" not in contract
     assert "--glass-bg" in contract and "--glass-bg" in docs_design
     assert "Phase 40 P40-DOCS" in docs_design
+    assert "Phase 40 seam" in docs_design
     assert "style.css:5339" in docs_design
-    assert "169 schema settings" in ui
+    assert "170 schema settings" in ui

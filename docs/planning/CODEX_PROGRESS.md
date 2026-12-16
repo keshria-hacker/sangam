@@ -8268,3 +8268,22 @@ push. His laptop chatfix retest + phone mobile retest
 pending — neither claimed fixed/perfect for him.
 Detail: RESUME.md Phase 39 late defect-fix addendum.
 Phase 40 next, non-stop.
+
+Phase 40 seam (2026-12-16): p40-office/extract/auto/ui/creative
+merged by coordinator; p40-perf merge conflict in media.js
+resolved keeping the UI33 watchJob rewrite (hidden-tab skip,
+no overlap, 2s->15s backoff, cancelled terminal), which already
+carries perf's hidden-tab guard; duplicate perf guard dropped
+in teams.js. p40-docs merged clean. Seam pins re-based with
+evidence: OpenAPI hash (P40-AUTO idempotency_key KeyedIn fields,
+paths 2,334/tables 184 unchanged, perf alone byte-identical),
+first-load sub-pin 452,000 -> 453,000 (merged tree measured
+452,364 B gz, 2,636 B under the unchanged 455,000 budget;
+perf branch alone 451,481, UI33 eager +~603), stale SLOP-02
+16px waiver removed (UI33 token). Delta: 6 new P40 files +
+docs drift 70 tests, first run 68 passed / 2 seam pins failed,
+after re-base with p26/p37/p38/p39 perf + opt8/p12/p14
+neighbours 132 passed. Slop 0 FAIL / 1 deliberate WARN, arch
+exit 0, modules 156/156. Shape: 616 test files (610 top-level),
+170 settings, first-load 452,364 B gz, counts 729/4/0.
+Phase in progress, no milestone claim; local only, no push.
