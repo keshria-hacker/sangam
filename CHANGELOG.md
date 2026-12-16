@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 35 P35-CREATIVE-EVERYDAY — auto fare, parcel, catering, fees, frame, timelapse, voiceover, chmod (2026-12-16)
+
+- Eight new no-AI everyday tools on the existing everyday
+  text surface and agent tool, every rate/price/pace entered
+  by the user and refusals in plain words: auto fare from an
+  entered fare chart with waiting, parcel charge by weight
+  slab, catering plates with extra plates and advance
+  balance, fees instalments summing exactly to the paisa,
+  picture-frame moulding length and cost, timelapse frames/
+  clip/storage, voiceover speaking time from an entered
+  pace, and chmod permissions explained both ways
+  (read-only, changes no file). Exact Decimal/Fraction
+  arithmetic; password maker stays out of the agent tool.
+  9 new tests, neighbours 127 passed, Chromium probe 11/11
+  with 0 page errors. Counts stay 729/4/0; local only.
+
 ### Phase 34 COMPLETE — milestone verification + docs consolidation (2026-12-16)
 
 - Seven batches merged (office LAMBDA helpers + chart-name

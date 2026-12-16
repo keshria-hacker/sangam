@@ -5921,6 +5921,589 @@ def _bus_pass(text: str) -> dict:
                     "not cover your route saves nothing."}
 
 
+def _auto_fare(text: str) -> dict:
+    """Auto fare from the user's entered fare chart (P35).
+
+    "auto ₹30 first 1.5 km, ₹15 per km, trip 7 km, waiting 10
+    minutes at ₹2 a minute". The chart is the user's own —
+    Sangam has no live fare and will not invent one.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"auto\s+rs\s*{num}\s+first\s+{num}\s*km\s*,"
+        rf"\s*rs\s*{num}\s+per\s+km\s*,\s*trip\s+{num}\s*km"
+        rf"(?:\s*,\s*waiting\s+{num}\s+minutes?\s+at\s+rs\s*"
+        rf"{num}\s+a\s+minute)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: auto ₹30 first 1.5 km, ₹15 per "
+            "km, trip 7 km, waiting 10 minutes at ₹2 a "
+            "minute — the fare chart from the meter card or "
+            "the driver, copied as entered.")
+    base = _paise(_money_in(match.group(1)))
+    first_km = _entered_decimal(match.group(2))
+    per_km = _money_in(match.group(3))
+    trip_km = _entered_decimal(match.group(4))
+    if first_km <= 0 or first_km > 1000:
+        raise EverydayError(
+            "Enter the first distance the base fare covers, "
+            "in km, above zero.")
+    if trip_km <= 0 or trip_km > 100000:
+        raise EverydayError(
+            "Enter the trip distance in km, above zero.")
+    extra_km = max(trip_km - first_km, type(trip_km)(0))
+    distance_charge = _paise(extra_km * per_km)
+    waiting_charge = None
+    if match.group(5) is not None:
+        minutes = _entered_decimal(match.group(5))
+        if minutes <= 0 or minutes > 10080:
+            raise EverydayError(
+                "Enter the waiting minutes, above zero.")
+        waiting_charge = _paise(minutes * _money_in(match.group(6)))
+    total = base + distance_charge + (waiting_charge or 0)
+    parts = [f"base fare ₹{_plain_number(base)}"]
+    if extra_km:
+        parts.append(
+            f"{_plain_number(extra_km)} extra km "
+            f"₹{_plain_number(distance_charge)}")
+    if waiting_charge is not None:
+        parts.append(f"waiting ₹{_plain_number(waiting_charge)}")
+    return {"ok": True, "action": "auto_fare",
+            "base_fare": float(base),
+            "extra_km": _shown2(extra_km),
+            "distance_charge": float(distance_charge),
+            "waiting_charge": (None if waiting_charge is None
+                               else float(waiting_charge)),
+            "total": float(total),
+            "output": (", ".join(parts)
+                       + f" — fare ₹{_plain_number(total)}."),
+            "note": "From the fare chart you entered only — "
+                    "Sangam has no live fare. Night charges, "
+                    "luggage, tolls and any rounding the "
+                    "meter or app applies are not included; "
+                    "match this against the meter or bill."}
+
+
+def _parcel_charge(text: str) -> dict:
+    """Parcel charge by weight slab (P35).
+
+    "parcel 2.5 kg, ₹80 first 500 g, ₹40 each extra 500 g".
+    Slab prices are the courier's entered prices; a part slab
+    counts as a whole slab, as entered charts usually bill.
+    """
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"parcel\s+{num}\s*(kg|g)\s*,\s*rs\s*{num}\s+first\s+"
+        rf"{num}\s*(kg|g)\s*,\s*rs\s*{num}\s+each\s+extra\s+"
+        rf"{num}\s*(kg|g)", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: parcel 2.5 kg, ₹80 first 500 g, "
+            "₹40 each extra 500 g — the courier's own slab "
+            "prices, copied as entered.")
+
+    def grams(value: str, unit_name: str):
+        amount = _entered_decimal(value)
+        return amount * 1000 if unit_name == "kg" else amount
+
+    weight_g = grams(match.group(1), match.group(2))
+    first_g = grams(match.group(4), match.group(5))
+    extra_g = grams(match.group(7), match.group(8))
+    if weight_g <= 0 or weight_g > 10000000:
+        raise EverydayError(
+            "Enter the parcel weight, above zero.")
+    if first_g <= 0 or extra_g <= 0:
+        raise EverydayError(
+            "Enter the slab weight, above zero.")
+    if first_g != extra_g:
+        raise EverydayError(
+            "The first slab and each extra slab are "
+            "different sizes here, so one slab count cannot "
+            "price it. Enter the chart as the courier "
+            "states it, with one slab size.")
+    slabs = -(-Fraction(weight_g) // Fraction(first_g))
+    if slabs > 100000:
+        raise EverydayError(
+            "That is over 100,000 slabs — check the weight "
+            "and slab size.")
+    total = _paise(_money_in(match.group(3))
+                   + (slabs - 1) * _money_in(match.group(6)))
+    return {"ok": True, "action": "parcel_charge",
+            "slabs": int(slabs),
+            "extra_slabs": int(slabs - 1),
+            "total": float(total),
+            "output": (f"{slabs} slab(s) of "
+                       f"{_plain_number(first_g)} g — charge "
+                       f"₹{_plain_number(total)}."),
+            "note": "From the slab prices you entered only. "
+                    "A part slab counts as a whole slab. "
+                    "Volumetric (size-based) weight, fuel "
+                    "surcharge, insurance, remote-area and "
+                    "COD charges are not included unless "
+                    "they are already in the prices entered."}
+
+
+def _catering_plates(text: str) -> dict:
+    """Catering plates with extra plates and advance (P35).
+
+    "catering 200 plates, ₹350 a plate, extra 10%, advance
+    ₹20000". Plate price is the caterer's entered price.
+    """
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"catering\s+(\d+)\s+plates?\s*,\s*rs\s*{num}\s+a\s+"
+        rf"plate(?:\s*,\s*extra\s+{num}\s*%)?"
+        rf"(?:\s*,\s*advance\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: catering 200 plates, ₹350 a "
+            "plate, extra 10%, advance ₹20000.")
+    plates = int(match.group(1))
+    if plates < 1 or plates > 1000000:
+        raise EverydayError(
+            "Enter how many plates, above zero.")
+    extra_plates = 0
+    if match.group(3) is not None:
+        extra_percent = _entered_decimal(match.group(3))
+        if extra_percent < 0 or extra_percent > 100:
+            raise EverydayError(
+                "Extra plates must be between 0 and 100 "
+                "percent.")
+        extra_plates = int(
+            -(-Fraction(plates) * Fraction(extra_percent)
+              // 100))
+    total_plates = plates + extra_plates
+    total = _paise(total_plates * _money_in(match.group(2)))
+    advance = None
+    balance = None
+    if match.group(4) is not None:
+        advance = _paise(_entered_decimal(match.group(4)))
+        if advance < 0 or advance > 10 ** 12:
+            raise EverydayError("Enter the advance amount.")
+        if advance > total:
+            raise EverydayError(
+                f"The advance ₹{_plain_number(advance)} is "
+                f"more than the ₹{_plain_number(total)} "
+                "total here. Check the plates, price and "
+                "advance.")
+        balance = total - advance
+    shown = (f"{total_plates} plate(s) in all"
+             + (f" ({plates} + {extra_plates} extra)"
+                if extra_plates else "")
+             + f" — total ₹{_plain_number(total)}")
+    if balance is not None:
+        shown += (f", less advance ₹{_plain_number(advance)}"
+                  f", balance ₹{_plain_number(balance)}")
+    return {"ok": True, "action": "catering_plates",
+            "plates": plates,
+            "extra_plates": extra_plates,
+            "total_plates": total_plates,
+            "total": float(total),
+            "advance": None if advance is None else float(advance),
+            "balance": None if balance is None else float(balance),
+            "output": shown + ".",
+            "note": "From the plate price you entered only. "
+                    "Extra plates round up to whole plates. "
+                    "Menu items, tax, service charge, "
+                    "transport, crockery and staff are not "
+                    "included unless they are already in "
+                    "the plate price entered."}
+
+
+def _fees_instalments(text: str) -> dict:
+    """Fees split into exact-paise instalments (P35).
+
+    "fees ₹48000, 4 instalments, admission ₹5000" — admission
+    is added to the first payment. Instalments sum exactly to
+    the fees; the paise remainder rides on the first ones.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    # Admission rides at the end; parse it off first so both
+    # instalment spellings share one grammar.
+    admission = None
+    admission_match = re.search(
+        rf",\s*admission\s+rs\s*{num}$", raw)
+    if admission_match:
+        admission = _paise(
+            _entered_decimal(admission_match.group(1)))
+        raw = raw[:admission_match.start()]
+    match = re.fullmatch(
+        rf"fees\s+rs\s*{num}\s*,\s*(\d+)\s+"
+        rf"instal(?:l)?ments?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: fees ₹48000, 4 instalments, "
+            "admission ₹5000.")
+    fees = _paise(_money_in(match.group(1)))
+    count = int(match.group(2))
+    if count < 1 or count > 60:
+        raise EverydayError(
+            "Enter the instalments, from 1 to 60.")
+    if admission is not None and admission > 10 ** 12:
+        raise EverydayError("Enter the admission amount.")
+    total_paise = int(fees * 100)
+    each, remainder = divmod(total_paise, count)
+    instalments = [
+        (each + (1 if index < remainder else 0)) / 100
+        for index in range(count)]
+    first_payment = _paise(instalments[0]) + (admission or 0)
+    total = fees + (admission or 0)
+    shown = (f"{count} instalment(s) of "
+             f"₹{_plain_number(instalments[0])}"
+             + ("" if len(set(instalments)) == 1 else
+                f" then ₹{_plain_number(instalments[-1])}")
+             + f" — fees ₹{_plain_number(fees)}")
+    if admission is not None:
+        shown += (f", first payment with admission "
+                  f"₹{_plain_number(first_payment)}, total "
+                  f"₹{_plain_number(total)}")
+    return {"ok": True, "action": "fees_instalments",
+            "instalments": instalments,
+            "admission": (None if admission is None
+                          else float(admission)),
+            "first_payment": float(first_payment),
+            "total": float(total),
+            "output": shown + ".",
+            "note": "From the fees you entered only; the "
+                    "instalments add up to the fees exactly, "
+                    "to the paisa. Due dates, late fees, "
+                    "books, transport and any discount are "
+                    "the school's or institute's — match "
+                    "this against their fee slip."}
+
+
+def _frame_moulding(text: str) -> dict:
+    """Picture-frame moulding length and cost (P35, creative).
+
+    "frame picture 12 inch x 18 inch, border 2 inch, ₹150 per
+    foot, waste 10%". Border/waste optional in that order;
+    units inch, cm, ft or m, mixed freely. Exact Fraction
+    perimeter maths; the price per foot is entered.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    unit = r"(ft|feet|inch|inches|in|cm|m|metres?|meters?)"
+    match = re.fullmatch(
+        rf"frame\s+picture\s+{num}\s*{unit}\s*x\s*{num}\s*{unit}"
+        rf"(?:\s*,\s*border\s+{num}\s*{unit})?"
+        rf"\s*,\s*rs\s*{num}\s+per\s+foot"
+        rf"(?:\s*,\s*waste\s+{num}\s*%)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: frame picture 12 inch x 18 "
+            "inch, border 2 inch, ₹150 per foot, waste 10%.")
+    millimetres = {"ft": Fraction(1524, 5),
+                   "feet": Fraction(1524, 5),
+                   "inch": Fraction(127, 5),
+                   "inches": Fraction(127, 5),
+                   "in": Fraction(127, 5),
+                   "cm": Fraction(10), "m": Fraction(1000),
+                   "metre": Fraction(1000),
+                   "metres": Fraction(1000),
+                   "meter": Fraction(1000),
+                   "meters": Fraction(1000)}
+
+    def side(value: str, unit_name: str) -> Fraction:
+        return (Fraction(value.replace(",", ""))
+                * millimetres[unit_name])
+
+    width = side(match.group(1), match.group(2))
+    height = side(match.group(3), match.group(4))
+    border = (side(match.group(5), match.group(6))
+              if match.group(5) is not None else Fraction(0))
+    if min(width, height) <= 0 or max(width, height) > 100000:
+        raise EverydayError(
+            "Enter the picture size, above zero.")
+    if border < 0 or border > 10000:
+        raise EverydayError(
+            "Enter the border width, above zero.")
+    outer_w = width + 2 * border
+    outer_h = height + 2 * border
+    perimeter_feet = (2 * (outer_w + outer_h)
+                      / Fraction(1524, 5))
+    waste_percent = (Fraction(0) if match.group(8) is None
+                     else Fraction(
+                         match.group(8).replace(",", "")))
+    if waste_percent < 0 or waste_percent > 100:
+        raise EverydayError(
+            "Waste must be between 0 and 100 percent.")
+    moulding_feet = perimeter_feet * (1 + waste_percent / 100)
+    price = _money_in(match.group(7))
+    cost = _paise(
+        Decimal(moulding_feet.numerator)
+        / Decimal(moulding_feet.denominator) * price)
+    inch = Fraction(127, 5)
+    return {"ok": True, "action": "frame_moulding",
+            "outer_width_inch": _shown2(
+                Decimal((outer_w / inch).numerator)
+                / Decimal((outer_w / inch).denominator)),
+            "outer_height_inch": _shown2(
+                Decimal((outer_h / inch).numerator)
+                / Decimal((outer_h / inch).denominator)),
+            "perimeter_feet": _shown2(
+                Decimal(perimeter_feet.numerator)
+                / Decimal(perimeter_feet.denominator)),
+            "moulding_feet": _shown2(
+                Decimal(moulding_feet.numerator)
+                / Decimal(moulding_feet.denominator)),
+            "cost": float(cost),
+            "output": (f"Outer size "
+                       f"{_plain_number(float(outer_w / inch))} x "
+                       f"{_plain_number(float(outer_h / inch))} "
+                       f"inch; moulding about "
+                       f"{_plain_number(float(moulding_feet))} "
+                       f"foot with waste — "
+                       f"₹{_plain_number(cost)}."),
+            "note": "Perimeter of the outer size, plus the "
+                    "waste you entered for mitre cuts and "
+                    "mistakes. Glass, backing board, mount "
+                    "board, hanging fittings and labour are "
+                    "not included; measure the real picture "
+                    "and moulding before cutting."}
+
+
+def _timelapse(text: str) -> dict:
+    """Timelapse frames, clip length and storage (P35, creative).
+
+    "timelapse 2 hours, photo every 5 seconds, each photo 8
+    MB, video 24 fps". Photo size and fps optional in that
+    order. The first frame is taken at the start.
+    """
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"timelapse\s+{num}\s+(hours?|minutes?)\s*,\s*photo\s+"
+        rf"every\s+{num}\s+seconds?"
+        rf"(?:\s*,\s*each\s+photo\s+{num}\s*mb)?"
+        rf"(?:\s*,\s*video\s+{num}\s*fps)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: timelapse 2 hours, photo every "
+            "5 seconds, each photo 8 MB, video 24 fps.")
+    span = _entered_decimal(match.group(1))
+    seconds = span * 3600 if match.group(2).startswith("hour") \
+        else span * 60
+    interval = _entered_decimal(match.group(3))
+    if seconds <= 0 or seconds > 604800:
+        raise EverydayError(
+            "Enter the recording time, above zero and up "
+            "to a week.")
+    if interval <= 0:
+        raise EverydayError(
+            "Enter the seconds between photos, above zero.")
+    if interval > seconds:
+        raise EverydayError(
+            "The gap between photos is longer than the "
+            "whole recording, so only the first photo "
+            "would be taken. Shorten the gap or record "
+            "for longer.")
+    frames = int(Fraction(seconds) // Fraction(interval)) + 1
+    if frames > 10000000:
+        raise EverydayError(
+            "That is over 10,000,000 photos — check the "
+            "time and gap.")
+    clip_seconds = None
+    if match.group(5) is not None:
+        fps = _entered_decimal(match.group(5))
+        if fps <= 0 or fps > 1000:
+            raise EverydayError(
+                "Enter the video frames a second (fps), "
+                "above zero.")
+        clip_seconds = _entered_decimal(str(frames)) / fps
+    storage_mb = None
+    storage_gb = None
+    if match.group(4) is not None:
+        photo_mb = _entered_decimal(match.group(4))
+        if photo_mb <= 0 or photo_mb > 100000:
+            raise EverydayError(
+                "Enter each photo's size in MB, above zero.")
+        storage_mb = photo_mb * frames
+        storage_gb = storage_mb / 1000
+    shown = f"{frames:,} photo(s)"
+    if clip_seconds is not None:
+        shown += (f", a clip of about "
+                  f"{_plain_number(clip_seconds)} second(s)")
+    if storage_mb is not None:
+        shown += (f", using {_plain_number(storage_mb)} MB "
+                  f"({_plain_number(storage_gb)} GB)")
+    return {"ok": True, "action": "timelapse",
+            "frames": frames,
+            "clip_seconds": (None if clip_seconds is None
+                             else _shown2(clip_seconds)),
+            "storage_mb": (None if storage_mb is None
+                           else _shown2(storage_mb)),
+            "storage_gb": (None if storage_gb is None
+                           else _shown2(storage_gb)),
+            "output": shown + ".",
+            "note": "Counts the first photo at the start, "
+                    "then one every gap you entered. Real "
+                    "photo sizes vary with the scene, and "
+                    "the card or phone also needs room for "
+                    "the finished video — keep spare space. "
+                    "GB here is 1,000 MB, as card labels "
+                    "state it."}
+
+
+def _voiceover_time(text: str) -> dict:
+    """Voiceover speaking time from an entered pace (P35, voice).
+
+    "voiceover 900 words, 140 words a minute, 6 pauses of 2
+    seconds". Pace is the speaker's own entered pace; Sangam
+    does not decide how fast anyone should speak.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"voiceover\s+(\d+)\s+words?\s*,\s*{num}\s+words?\s+a\s+"
+        rf"minute(?:\s*,\s*(\d+)\s+pauses?\s+of\s+{num}\s+"
+        rf"seconds?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: voiceover 900 words, 140 words "
+            "a minute, 6 pauses of 2 seconds — your own "
+            "reading pace, timed from a rehearsal.")
+    words = int(match.group(1))
+    pace = _entered_decimal(match.group(2))
+    if words < 1 or words > 10000000:
+        raise EverydayError(
+            "Enter how many words, above zero.")
+    if pace < 40 or pace > 300:
+        raise EverydayError(
+            "That pace is outside 40 to 300 words a "
+            "minute, so it is probably a typing slip. "
+            "Time one minute of your own reading and "
+            "enter that pace.")
+    speaking = _entered_decimal(str(words)) / pace * 60
+    pause_seconds = None
+    if match.group(3) is not None:
+        pauses = int(match.group(3))
+        each = _entered_decimal(match.group(4))
+        if pauses < 1 or pauses > 100000 or each <= 0 \
+                or each > 3600:
+            raise EverydayError(
+                "Enter the pauses and their length, above "
+                "zero.")
+        pause_seconds = pauses * each
+    total = speaking + (pause_seconds or 0)
+    rounded = int(total + type(total)("0.5"))
+    hours, rest = divmod(rounded, 3600)
+    minutes, secs = divmod(rest, 60)
+    shown = (f"{hours}:{minutes:02d}:{secs:02d}" if hours
+             else f"{minutes}:{secs:02d}")
+    return {"ok": True, "action": "voiceover_time",
+            "speaking_seconds": _shown2(speaking),
+            "pause_seconds": (None if pause_seconds is None
+                              else _shown2(pause_seconds)),
+            "total_seconds": _shown2(total),
+            "shown": shown,
+            "output": (f"About {shown} of speaking"
+                       + (", pauses included"
+                          if pause_seconds is not None else "")
+                       + f" at {_plain_number(pace)} words a "
+                         "minute."),
+            "note": "From the pace you entered only. Real "
+                    "reading speeds up and slows down, and "
+                    "names, numbers and retakes add time — "
+                    "rehearse once with a timer and enter "
+                    "that pace for a closer estimate."}
+
+
+def _chmod_calc(text: str) -> dict:  # noqa: PLR0912 — two spellings
+    """Explain chmod permissions both ways (P35, code).
+
+    "chmod 750", "chmod rwxr-x---", "chmod 4755". Read-only
+    explanation only — nothing is changed on any file.
+    """
+    raw = " ".join((text or "").strip().lower().split())
+    match = re.fullmatch(r"chmod\s+([0-7]{3,4}|[rwxst-]{9})", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: chmod 750 or chmod rwxr-x--- "
+            "(three or four digits 0-7, or nine letters). "
+            "This only explains permissions; it does not "
+            "change any file.")
+    value = match.group(1)
+    roles = ("owner", "group", "others")
+    if value[0].isdigit():
+        digits = [int(ch) for ch in value.rjust(4, "0")]
+        special, perms = digits[0], digits[1:]
+        letters = []
+        for index, perm in enumerate(perms):
+            letters.append("r" if perm & 4 else "-")
+            letters.append("w" if perm & 2 else "-")
+            execute = bool(perm & 1)
+            if index < 2 and special & (4 >> index):
+                letters.append("s" if execute else "S")
+            elif index == 2 and special & 1:
+                letters.append("t" if execute else "T")
+            else:
+                letters.append("x" if execute else "-")
+        symbolic = "".join(letters)
+        octal = value if len(value) == 4 else value
+        if len(value) == 4 and value[0] == "0":
+            octal = value[1:]
+    else:
+        symbolic = value
+        pattern = (r"[r-][w-][xSs-][r-][w-][xSs-]"
+                   r"[r-][w-][xTt-]")
+        if not re.fullmatch(pattern, symbolic):
+            raise EverydayError(
+                "Those nine letters are not in permission "
+                "order. Write it like: chmod rwxr-x--- — "
+                "read, write, execute for owner, then "
+                "group, then others, with - for none.")
+        special = 0
+        perms = []
+        for index in range(3):
+            chunk = symbolic[index * 3:index * 3 + 3]
+            perm = ((4 if chunk[0] == "r" else 0)
+                    + (2 if chunk[1] == "w" else 0)
+                    + (1 if chunk[2] in "xst" else 0))
+            perms.append(perm)
+            if chunk[2] in "sS" and index < 2:
+                special |= 4 >> index
+            if chunk[2] in "tT" and index == 2:
+                special |= 1
+        octal = "".join(str(perm) for perm in perms)
+        if special:
+            octal = str(special) + octal
+
+    def words(perm: int) -> str:
+        names = [name for bit, name in
+                 ((4, "read"), (2, "write"), (1, "execute"))
+                 if perm & bit]
+        return " and ".join(names) if names else "no access"
+
+    described = {role: words(perm)
+                 for role, perm in zip(roles, perms, strict=True)}
+    return {"ok": True, "action": "chmod_calc",
+            "octal": octal,
+            "symbolic": symbolic,
+            **described,
+            "output": (f"{octal} is {symbolic}: owner can "
+                       f"{described['owner']}, group can "
+                       f"{described['group']}, others can "
+                       f"{described['others']}."),
+            "note": "This only explains the permission "
+                    "letters and numbers; it does not change "
+                    "any file. Who owns the file, access "
+                    "lists (ACLs) and folder permissions "
+                    "also decide real access."}
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -6091,6 +6674,22 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _pump_fill(text)
     if action == "bus_pass":
         return _bus_pass(text)
+    if action == "auto_fare":
+        return _auto_fare(text)
+    if action == "parcel_charge":
+        return _parcel_charge(text)
+    if action == "catering_plates":
+        return _catering_plates(text)
+    if action == "fees_instalments":
+        return _fees_instalments(text)
+    if action == "frame_moulding":
+        return _frame_moulding(text)
+    if action == "timelapse":
+        return _timelapse(text)
+    if action == "voiceover_time":
+        return _voiceover_time(text)
+    if action == "chmod_calc":
+        return _chmod_calc(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -6318,7 +6917,11 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "ev_charge", "recharge", "grain_sale",
                   "dilution", "gold_price", "daily_wage",
                   "printing_cost", "milk_bill", "sheet_cut",
-                  "yarn_balls", "pump_fill", "bus_pass"):
+                  "yarn_balls", "pump_fill", "bus_pass",
+                  "auto_fare", "parcel_charge",
+                  "catering_plates", "fees_instalments",
+                  "frame_moulding", "timelapse",
+                  "voiceover_time", "chmod_calc"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -6347,8 +6950,11 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "charging, recharge cost a day, a grain sale, a "
         "dilution mix, gold price by karat, daily wage, "
         "printing cost, a milk bill, sheet cutting, yarn "
-        "balls, pump fill time, bus pass or tickets, or "
-        "test a pattern.")
+        "balls, pump fill time, bus pass or tickets, "
+        "auto fare, parcel charge, catering plates, fees "
+        "instalments, frame moulding, timelapse, "
+        "voiceover time, chmod permissions, or test a "
+        "pattern.")
 
 
 # ---------------------------------------------------- P18: colour

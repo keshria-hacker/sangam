@@ -7704,3 +7704,20 @@ modules / 184 tables / Alembic 68 / 155 JS / 572 test files
 729/4/0. Leftovers/gates as in RESUME Phase 34 section
 (Windows/phone retest pending, pairing not claimed; live legs
 unexercised; 4 Partials). Phase 35 next, non-stop.
+
+## Phase 35 batch P35-CREATIVE-EVERYDAY (2026-12-16)
+
+Branch `p35-creative` on Phase 34 close `9b7756df`:
+auto fare / parcel slab / catering plates / fees
+instalments / frame moulding / timelapse / voiceover time /
+chmod explanation no-AI tools on existing everyday surfaces
+(no new route/tool/table; exact Decimal/Fraction, entered
+rates only, plain refusals; password maker stays out of the
+agent tool). Failing-first 9 failed → 9 passed, neighbours
+127 passed (P35–P20 creative + P19/P18 everyday), Chromium
+probe 11/11, 0 page errors, mobile overflow 0; slop 0 FAIL/
+1 WARN, modules 155/155, arch check exit 0, ruff 188 = base.
+Record `docs/planning/phase35/P35-CREATIVE-EVERYDAY.md`.
+Counts 729/4/0; language held, flagged untouched, local
+only, no push/packaging. Coordinator merges; Phase 35
+continues non-stop.

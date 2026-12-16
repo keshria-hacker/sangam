@@ -9057,3 +9057,23 @@ start breadth-bound on 97 eager; coverage gate not raised
 stay Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 35 next, non-stop.
+
+## Phase 35 batch P35-CREATIVE-EVERYDAY (2026-12-16)
+
+Landed on branch `p35-creative` (base Phase 34 close
+`9b7756df`, coordinator merges): eight no-AI everyday tools
+— auto fare, parcel charge, catering plates, fees
+instalments, frame moulding, timelapse, voiceover time,
+chmod permissions — on existing `POST /everyday/text` +
+`everyday_tool` + lazy Calendar select (no new route/tool/
+table, first-load unchanged). Exact Decimal/Fraction,
+user-entered rates only, plain refusals, password maker
+stays out of the agent tool, chmod read-only. Evidence:
+failing-first 9→9 passed, neighbours 127 passed, Chromium
+11/11 (register via UI, palette → Calendar, mobile 390px
+overflow 0, 0 page errors), gates green (slop 0/1, modules
+155/155, arch exit 0, ruff 188 = base). Full record
+`docs/planning/phase35/P35-CREATIVE-EVERYDAY.md`. Counts
+729/4/0; gates stand: no push without fresh explicit
+instruction, no packaging, flagged untouched, language
+held. Phase 35 continues non-stop.

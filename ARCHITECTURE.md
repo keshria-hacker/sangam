@@ -3451,7 +3451,7 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P29-REF +2: design-guide import-markdown + token export), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **184 tables**, **68 Alembic revisions** (single head
-`p32auto1a2b3`), **572 test files** (566 top-level), **155 frontend JS
+`p32auto1a2b3`), **573 test files** (567 top-level; P35-CREATIVE-EVERYDAY +1, coordinator reconciles merged Phase 35 count), **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +

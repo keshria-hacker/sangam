@@ -599,6 +599,14 @@ export function renderEverydaySection(container) {
           <option value="yarn_balls">Yarn balls (yarn need 850 m, 120 m a ball)</option>
           <option value="pump_fill">Pump fill time (pump 20 litres a minute, tank 1000 litres, from 25% to 100%)</option>
           <option value="bus_pass">Bus pass or tickets (bus ₹30 a trip, 2 trips a day, 22 days, pass ₹900)</option>
+          <option value="auto_fare">Auto fare (auto ₹30 first 1.5 km, ₹15 per km, trip 7 km)</option>
+          <option value="parcel_charge">Parcel charge (parcel 2.5 kg, ₹80 first 500 g, ₹40 each extra 500 g)</option>
+          <option value="catering_plates">Catering plates (catering 200 plates, ₹350 a plate, extra 10%)</option>
+          <option value="fees_instalments">Fees instalments (fees ₹48000, 4 instalments, admission ₹5000)</option>
+          <option value="frame_moulding">Frame moulding (frame picture 12 inch x 18 inch, border 2 inch, ₹150 per foot)</option>
+          <option value="timelapse">Timelapse (timelapse 2 hours, photo every 5 seconds, each photo 8 MB, video 24 fps)</option>
+          <option value="voiceover_time">Voiceover time (voiceover 900 words, 140 words a minute)</option>
+          <option value="chmod_calc">Chmod permissions (chmod 750 or chmod rwxr-x---)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
