@@ -134,7 +134,9 @@ def verify_model_picker_recovery(page, url):
         page.evaluate('refreshModels()')
         expect(beta_option).to_be_focused()
         expect(picker).to_contain_text('Choose a model')
-        expect(page.get_by_role('button', name='Send')).to_be_disabled()
+        # Q1-CALM: send stays clickable with no model chosen — clicking
+        # explains plainly and keeps the draft, not a dead button.
+        expect(page.get_by_role('button', name='Send')).to_be_enabled()
         incomplete = 'ollama'
         page.evaluate('refreshModels()')
         expect(page.get_by_text('Some providers could not refresh. Earlier results remain available.')).to_have_count(0)
@@ -6725,6 +6727,11 @@ def verify_streaming_evidence_view(page, url):
     citation = page.locator('.citation-item')
     first_tool = page.locator('.tool-call').filter(has_text='Read values')
     second_tool = page.locator('.tool-call').filter(has_text='Check values')
+    # Q1-CALM: tool cards are collapsed by default (plain activity
+    # first, raw JSON one click deeper) — open both to read inputs.
+    expect(first_tool.locator('details')).not_to_have_attribute('open', '')
+    first_tool.locator('summary').press('Enter')
+    second_tool.locator('summary').press('Enter')
     expect(first_tool.get_by_role('region', name='Tool input')).to_have_text('{ "month": "February" }')
     expect(second_tool.get_by_role('region', name='Tool input')).to_have_text('{"month":"March"}')
     expect(first_tool.get_by_role('status')).to_have_text(re.compile(r'Running…( \d+s)?'))  # P10-AGENT elapsed progress
@@ -12756,7 +12763,9 @@ def verify_ui_polish_rendering_parity(page, url):
             assert m['sendVisible'] and m['inputVisible'], (theme, width, m)
             if width <= 900:
                 assert m['sidebarPosition'] == 'fixed' and m['sidebarX'] < 0, (theme, width, m)
-                assert m['modelName'] == 'none', (theme, width, m)
+                # Q2: model name stays readable (truncated) on phones,
+                # never hidden down to bare dots.
+                assert m['modelName'] != 'none', (theme, width, m)
             else:
                 assert m['sidebarX'] == 0, (theme, width, m)
                 assert m['sidebarW'] == 280, (theme, width, m)
@@ -16200,8 +16209,11 @@ def main():
             first_item = picker.get_by_role('button', name='New Chat tab')
             expect(first_item).to_be_focused()
             page.keyboard.press('ArrowDown')
-            # The picker is new-chat, then Pages — the second button is
-            # the Overview page.
+            # Q2: the picker is new-chat, then the plain-name "Start
+            # here" group (Documents first), then Pages (Overview).
+            expect(picker.get_by_role('button', name='Documents', exact=True)).to_be_focused()
+            for _ in range(6):
+                page.keyboard.press('ArrowDown')
             expect(picker.get_by_role('button', name='Overview', exact=True)).to_be_focused()
             page.keyboard.press('End')
             # With no current workspace, other features sit behind the
@@ -16217,7 +16229,7 @@ def main():
             # Tab is trapped inside the dialog (search first, then rows):
             # Shift+Tab from the last row stays in the picker.
             page.keyboard.press('Shift+Tab')
-            expect(picker.get_by_role('button', name='Settings', exact=True)).to_be_focused()
+            expect(picker.get_by_role('button', name='Settings Models', exact=True)).to_be_focused()
             page.keyboard.press('Escape')
             expect(picker).to_have_count(0)
             expect(add_tab).to_be_focused()

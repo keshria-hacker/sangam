@@ -4609,7 +4609,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(alpha_catalog.get_by_role('searchbox', name='Search models')).to_be_visible()
             alpha_catalog.get_by_role('searchbox', name='Search models').press('Escape')
             expect(alpha_model).to_be_focused()
-            expect(alpha.get_by_role('button', name='Send message')).to_be_disabled()
+            # Q1-CALM: send stays clickable with an unavailable model —
+            # clicking explains plainly and keeps the draft (asserted next).
+            expect(alpha.get_by_role('button', name='Send message')).to_be_enabled()
             expect(alpha_prompt).to_have_value('Recover blank Alpha draft')
             accepted_close = []
 
