@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Phase 33 P33-EXTRACT-RAG — amounts, times, dispatch, date honesty (2026-12-16)
+
+- Search: lakh/crore and compound amount phrases, compound
+  ordinals (twenty-first/21st) and clock times (3 pm/15:00)
+  meet their digit/other spellings via canonical tokens with
+  coverage counted once and prefilter spellings; weekday,
+  kmph, m², e.g., v2, 0.5/half and dozen spellings join.
+- Extraction: HTML/CSV/JSON/SVG bodies mislabelled
+  text/plain or octet-stream route by shape/extension (SVG
+  stated text read, never rendered); invalid published/
+  modified/feed/frontmatter dates are dropped instead of
+  handed out (first valid candidate wins, epoch converted);
+  nested-table cells, SVG chart labels, image-map area links
+  and img titles survive; keywords dedupe.
+- Chunking/citations: nested-list sub-items stay with their
+  parent (parent line repeated on splits); citation folding
+  covers ₹/Rs/rupees, grouped digits, month abbreviations,
+  number words, amounts and clock times — a different
+  currency/amount still proves nothing.
+- Evidence: 17 new tests (16 failing-first on base), P17–P33
+  extract-RAG 283 passed, wider RAG neighbours 349 + pin
+  delta-verified; counts 729/4/0; local only.
+
 ### Phase 32 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged (defined names/LET/spill, spelling search +

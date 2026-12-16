@@ -115,6 +115,107 @@ class ExtractError(ValueError):
         super().__init__(message or default)
 
 
+_MONTH_NAMES = {
+    name: index for index, name in enumerate(
+        ("january", "february", "march", "april", "may", "june",
+         "july", "august", "september", "october", "november",
+         "december"), start=1)}
+_MONTH_NAMES.update({
+    name[:3]: index for name, index in list(_MONTH_NAMES.items())})
+_MONTH_NAMES["sept"] = 9
+
+
+def _valid_date_text(value) -> str:  # noqa: PLR0911, PLR0912 — one return/branch per date shape
+    """A published/modified date the page actually states, else "".
+
+    P33-EXTRACT-RAG: "2026-13-45" and "not-a-date" were handed
+    out as the published date (and an invalid first candidate
+    poisoned a valid fallback). ISO, RFC-822, human
+    ("16 December 2026") and year/year-month shapes are kept
+    exactly as published when they name a real date; an epoch
+    is converted to a readable UTC date instead of handed raw;
+    anything else proves nothing and is dropped.
+    """
+    from datetime import UTC, date, datetime  # noqa: PLC0415
+
+    text = " ".join(str(value or "").split())
+    if not text:
+        return ""
+    if re.fullmatch(r"\d{9,13}", text):
+        stamp = int(text)
+        if len(text) == 13:
+            stamp //= 1000
+        try:
+            moment = datetime.fromtimestamp(stamp, UTC)
+        except (OverflowError, OSError, ValueError):
+            return ""
+        return moment.date().isoformat() \
+            if 1970 <= moment.year <= 2100 else ""
+    match = re.fullmatch(r"(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?"
+                         r"(?:[T ](\d{1,2}):(\d{2})"
+                         r"(?::(\d{2})(?:\.\d+)?)?"
+                         r"(?:\s*(?:Z|[+-]\d{2}:?\d{2}))?)?", text)
+    if match:
+        year, month, day, hour, minute, second = (
+            int(part) if part else None for part in match.groups())
+        try:
+            date(year, month or 1, day or 1)
+            if hour is not None and not (
+                    hour <= 23 and minute <= 59
+                    and (second or 0) <= 60):
+                return ""
+        except ValueError:
+            return ""
+        return text
+    match = re.fullmatch(
+        r"(?:\w{3,9},?\s+)?(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+"
+        r"(\d{4})(?:\s+.*)?", text) or re.fullmatch(
+        r"(?:\w{3,9},?\s+)?([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+"
+        r"(\d{4})(?:\s+.*)?", text)
+    if match:
+        first, second, year = match.groups()
+        if first.isdigit():
+            day, month_name = int(first), second
+        else:
+            day, month_name = int(second), first
+        month = _MONTH_NAMES.get(month_name.casefold())
+        if not month:
+            return ""
+        try:
+            date(int(year), month, day)
+        except ValueError:
+            return ""
+        return text
+    match = re.fullmatch(
+        r"(\d{4})[/.](\d{1,2})[/.](\d{1,2})", text)
+    if match:
+        try:
+            date(*(int(part) for part in match.groups()))
+        except ValueError:
+            return ""
+        return text
+    match = re.fullmatch(
+        r"(\d{1,2})[/.](\d{1,2})[/.](\d{4})", text)
+    if match:
+        first, second, year = (int(part) for part in match.groups())
+        for day, month in ((first, second), (second, first)):
+            try:
+                date(year, month, day)
+            except ValueError:
+                continue
+            return text
+        return ""
+    return ""
+
+
+def _first_valid_date(*candidates) -> str:
+    for candidate in candidates:
+        valid = _valid_date_text(candidate)
+        if valid:
+            return valid
+    return ""
+
+
 def _empty_metadata() -> dict:
     return {"description": "", "author": "", "published": "",
             "modified": "", "site_name": "", "language": "",
@@ -172,7 +273,10 @@ _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
          "link", "meta", "param", "source", "track", "wbr"}
 _DROP_ALWAYS = {"script", "style", "noscript", "form",
                 "button", "select", "textarea", "input", "nav", "aside",
-                "map", "template"}
+                "template"}
+# P33-EXTRACT-RAG: <map>/<area> left _DROP_ALWAYS — an image
+# map's areas are published links with published names, and
+# dropping the map dropped every one of them.
 # P32-EXTRACT-RAG: iframe/object/embed left _DROP_ALWAYS — a
 # titled video embed or a PDF object is published content;
 # _blocks/_extract_html_inner surface it as a stated link
@@ -924,14 +1028,16 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                 twitter[tw_key] = resolved
             else:
                 del twitter[tw_key]
-    published = (meta.get("article:published_time")
-                 or meta.get("citation_publication_date")
-                 or meta.get("citation_date") or meta.get("date")
-                 or meta.get("dc.date") or meta.get("dc.date.issued")
-                 or meta.get("prism.publicationdate")
-                 or meta.get("eprints.date")
-                 or meta.get("publishdate")
-                 or _ld_text(structured, "datePublished", "dateCreated"))
+    # P33-EXTRACT-RAG: the first *valid* date wins — an invalid
+    # article:published_time must not poison a valid fallback.
+    published = _first_valid_date(
+        meta.get("article:published_time"),
+        meta.get("citation_publication_date"),
+        meta.get("citation_date"), meta.get("date"),
+        meta.get("dc.date"), meta.get("dc.date.issued"),
+        meta.get("prism.publicationdate"),
+        meta.get("eprints.date"), meta.get("publishdate"),
+        _ld_text(structured, "datePublished", "dateCreated"))
     if not published:
         # P32: only a time the page itself labels as its
         # publication date counts — any <time> (an event, a
@@ -942,8 +1048,10 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
             props = set((node.attrs.get("itemprop") or "").split())
             if props & {"datePublished", "dateCreated"} or \
                     "pubdate" in node.attrs:
-                published = node.attrs["datetime"].strip()
-                break
+                published = _valid_date_text(
+                    node.attrs["datetime"])
+                if published:
+                    break
     author = (", ".join(citation_authors)
               or ", ".join(meta_authors)
               or ", ".join(article_authors) or "")
@@ -975,7 +1083,12 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
             if isinstance(entry, str) and entry.strip() \
                     and entry.strip() not in keywords:
                 keywords.append(entry.strip()[:200])
-    keywords = keywords[:20]
+    # P33-EXTRACT-RAG: "rain, Rain, rain" is one keyword stated
+    # three ways, not three keywords.
+    seen_keywords: set = set()
+    keywords = [keyword for keyword in keywords
+                if not (keyword.casefold() in seen_keywords
+                        or seen_keywords.add(keyword.casefold()))][:20]
     metadata = _empty_metadata()
     metadata.update({
         "description": (meta.get("description") or meta.get("og:description")
@@ -983,11 +1096,12 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                         or _ld_text(structured, "description")),
         "author": author,
         "published": published,
-        "modified": (meta.get("article:modified_time")
-                     or meta.get("og:updated_time")
-                     or meta.get("dc.date.modified")
-                     or meta.get("prism.modificationdate")
-                     or _ld_text(structured, "dateModified")),
+        "modified": _first_valid_date(
+            meta.get("article:modified_time"),
+            meta.get("og:updated_time"),
+            meta.get("dc.date.modified"),
+            meta.get("prism.modificationdate"),
+            _ld_text(structured, "dateModified")),
         "site_name": meta.get("og:site_name") or "",
         # P32: DC.language / citation_language / content-
         # language / JSON-LD inLanguage state the language
@@ -1076,6 +1190,15 @@ def _image_url(node: _Node) -> str:
     return ""
 
 
+def _image_alt(node) -> str:
+    """Alt text, else the title the page states for the image
+    (P33-EXTRACT-RAG: alt="" + title lost the only name)."""
+    if node is None:
+        return ""
+    return (node.attrs.get("alt") or "").strip() or \
+        (node.attrs.get("title") or "").strip()
+
+
 def _media_url(node: _Node) -> str:
     """A video/audio element's own src, else its first <source>."""
     src = (node.attrs.get("src") or "").strip()
@@ -1122,8 +1245,13 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
         elif tag == "time":
             stamp = (child.attrs.get("datetime") or "").strip()
             label = inner.strip()
-            parts.append(f"{label} ({stamp})" if stamp and label
-                         and stamp not in label else inner)
+            # P33-EXTRACT-RAG: a garbage datetime is not a date
+            # to state beside the label ("16 Dec (garbage)").
+            stated = stamp if _valid_date_text(stamp) or re.fullmatch(
+                r"\d{1,2}:\d{2}(?::\d{2})?|P[\dYMDTHMS.]+", stamp) \
+                else ""
+            parts.append(f"{label} ({stated})" if stated and label
+                         and stated not in label else inner)
         elif tag == "q":
             # P32: a <q cite> source is attribution, like the
             # blockquote cite kept since P21 — not decoration.
@@ -1187,12 +1315,20 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
         elif tag == "img":
             src = _image_url(child)
             if src:
-                parts.append(f"![{child.attrs.get('alt') or ''}]"
+                parts.append(f"![{_image_alt(child)}]"
                              f"({urljoin(base_url, src)})")
         elif tag == "picture":
             parts.append(_picture_markdown(child, base_url))
         elif tag == "br":
             parts.append("\n")
+        elif tag in ("table", "ul", "ol", "dl", "div", "p",
+                     "blockquote", "figure", "pre", "section",
+                     "article", "h1", "h2", "h3", "h4", "h5", "h6"):
+            # P33-EXTRACT-RAG: a block inside an inline context
+            # (a table in a list item) glued onto the words
+            # before it ("First itemcell one").
+            parts.append(f" {inner.strip()} " if inner.strip()
+                         else "")
         else:
             parts.append(inner)
     return "".join(parts)
@@ -1210,7 +1346,7 @@ def _picture_markdown(node: _Node, base_url: str) -> str:
         src = _image_url(img)
     if not src or src.startswith("data:"):
         return ""
-    alt = (img.attrs.get("alt") or "") if img is not None else ""
+    alt = _image_alt(img)
     return f"![{alt}]({urljoin(base_url, src)})"
 
 
@@ -1345,12 +1481,23 @@ def _table_data(  # noqa: PLR0912, PLR0915 — span grid + header/footer shapes
                 cell = cells[idx]
                 idx += 1
                 text = _text_of(cell, skip_tags=("table",))
-                if not text:
+                nested = [desc for desc in _walk(cell)
+                          if desc.tag == "table"]
+                if nested:
                     # P21-EXTRACT: a cell holding only a nested
                     # table read as empty; its text is the cell's
                     # content (the inner table also stays structured
-                    # in the tables list).
-                    text = _text_of(cell)
+                    # in the tables list). P33-EXTRACT-RAG: a
+                    # mixed cell (text + nested table) lost the
+                    # inner table from the markdown entirely —
+                    # the text RAG chunks — so it rides after
+                    # the cell's own words.
+                    inner_text = "; ".join(
+                        _text_of(table) for table in nested
+                        if _text_of(table))
+                    if inner_text and inner_text not in text:
+                        text = f"{text} ({inner_text})" if text \
+                            else inner_text
                 colspan, rowspan = _span(cell, "colspan"), _span(cell, "rowspan")
                 for offset in range(colspan):
                     row.append(text)
@@ -1719,8 +1866,19 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
                          if n.tag == "desc"), "")
             svg_title = next((_text_of(n) for n in _walk(child)
                               if n.tag == "title"), "")
-            text = desc or (svg_title
-                            if len(svg_title.split()) >= 3 else "")
+            # P33-EXTRACT-RAG: a chart's <text> axis/data labels
+            # are its published words; dropping them left the
+            # chart as a title with no data.
+            labels = [_text_of(n) for n in _walk(child)
+                      if n.tag == "text" and _text_of(n)]
+            if labels:
+                heading = desc or svg_title
+                text = (f"{heading}: " if heading else "") \
+                    + ", ".join(labels)
+            else:
+                text = desc or (svg_title
+                                if len(svg_title.split()) >= 3
+                                else "")
             if text:
                 blocks.append(text)
         elif tag == "canvas":
@@ -3156,9 +3314,11 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                     links.append({
                         "text": label, "url": url, "kind": "embed",
                         "rel": [], "title": label})
-        elif node.tag == "a":
+        elif node.tag in ("a", "area"):
             # P32: tab-obfuscated javascript:/data: is still
             # javascript:/data: once a browser reads it.
+            # P33-EXTRACT-RAG: image-map areas are links whose
+            # name is their alt text.
             href = _clean_href(node.attrs.get("href") or "")
             if href and not href.lower().startswith(
                     ("#", "javascript:", "data:", "vbscript:")):
@@ -3172,7 +3332,12 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                         links.append({
                             "text": _text_of(node) or " ".join(
                                 (node.attrs.get("aria-label")
-                                 or "").split()),
+                                 or "").split())
+                            or _image_alt(node)
+                            or next((_image_alt(desc)
+                                     for desc in _walk(node)
+                                     if desc.tag == "img"
+                                     and _image_alt(desc)), ""),
                             "url": absolute,
                             "kind": _link_kind(href, absolute, base_url),
                             "rel": (node.attrs.get("rel") or "").split(),
@@ -3197,8 +3362,7 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                     totals["images"] += 1
                     if len(images) < MAX_IMAGES:
                         images.append({
-                            "alt": (alt_node.attrs.get("alt") or "")
-                                   if alt_node is not None else "",
+                            "alt": _image_alt(alt_node),
                             "url": absolute,
                             "caption": captions.get(id(node), ""),
                             "width": _int_attr(alt_node, "width")
@@ -3350,6 +3514,9 @@ def _entry(**fields) -> dict:
              "updated": "", "author": "", "summary": "", "content": "",
              "categories": [], "attachments": []}
     entry.update(fields)
+    # P33-EXTRACT-RAG: a feed's garbage date is not a date.
+    entry["published"] = _valid_date_text(entry["published"])
+    entry["updated"] = _valid_date_text(entry["updated"])
     return entry
 
 
@@ -3775,7 +3942,7 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
     metadata.update({
         "description": frontmatter.get("description", ""),
         "author": frontmatter.get("author", ""),
-        "published": frontmatter.get("date", ""),
+        "published": _valid_date_text(frontmatter.get("date", "")),
         "language": frontmatter.get("lang")
         or frontmatter.get("language", ""),
         "keywords": [k.strip(" []") for k in re.split(
@@ -3921,7 +4088,8 @@ def extract_pdf_document(  # noqa: PLR0912, PLR0915 — one branch per PDF kind
     metadata.update({
         "author": str(getattr(info, "author", "") or "").strip(),
         "description": str(getattr(info, "subject", "") or "").strip(),
-        "published": str(getattr(info, "creation_date", "") or ""),
+        "published": _valid_date_text(
+            str(getattr(info, "creation_date", "") or "")),
         "keywords": keywords[:20],
         "type": "pdf"})
     return _result("pdf", url, title, "\n\n".join(sections),
@@ -3990,6 +4158,7 @@ _EXTENSION_KINDS = {
     ".pdf": "pdf", ".csv": "csv", ".tsv": "csv", ".json": "json",
     ".xml": "feed", ".rss": "feed", ".atom": "feed", ".opml": "feed",
     ".md": "markdown", ".markdown": "markdown",
+    ".html": "html", ".htm": "html", ".svg": "svg",
 }
 
 
@@ -3998,6 +4167,37 @@ def _decode_body(body: bytes, declared_charset: str) -> str:
     charset, meta/XML sniff, windows-1252 recovery — the same
     decoding every ingest path uses (P24-EXTRACT-RAG)."""
     return decode_body(body, declared_charset)
+
+def extract_svg_document(text: str, url: str) -> dict:
+    """An SVG document's published words: title, description
+    and <text> labels (P33-EXTRACT-RAG — an SVG served as
+    image/svg+xml was refused as a non-feed XML). Shapes are
+    not rendered or guessed at; only stated text is read."""
+    parser = _DomParser()
+    parser.feed(text or "")
+    title = next((_text_of(n) for n in _walk(parser.root)
+                  if n.tag == "title" and _text_of(n)), "")
+    desc = next((_text_of(n) for n in _walk(parser.root)
+                 if n.tag == "desc" and _text_of(n)), "")
+    labels = [_text_of(n) for n in _walk(parser.root)
+              if n.tag == "text" and _text_of(n)][:200]
+    if not title and not desc and not labels:
+        raise ExtractError(
+            "empty",
+            "That image has no readable text in it.")
+    lines = []
+    if title:
+        lines.append(f"# {title}")
+    if desc:
+        lines.append(desc)
+    if labels:
+        lines.append(", ".join(labels))
+    metadata = _empty_metadata()
+    metadata["description"] = desc
+    metadata["type"] = "svg"
+    return _result("svg", url, title or "Image",
+                   "\n\n".join(lines), metadata=metadata)
+
 
 def _dispatch(  # noqa: PLR0911, PLR0912 — one return per document kind
         body: bytes, content_type: str, url: str) -> dict:
@@ -4026,18 +4226,53 @@ def _dispatch(  # noqa: PLR0911, PLR0912 — one return per document kind
         if "opml" in content_type:
             return extract_feed(text(), url)
         return extract_markdown_document(text(), url)
+    if "svg" in content_type:
+        return extract_svg_document(text(), url)
     if "xml" in content_type:
+        if b"<svg" in body[:1024].lower():
+            return extract_svg_document(text(), url)
         return extract_feed(text(), url)
     if "text/plain" in content_type:
+        # P33-EXTRACT-RAG: servers mislabel pages/documents as
+        # text/plain — an HTML page extracted as raw tags, a
+        # CSV/JSON stayed raw text. The body's own shape (and
+        # the extension) outranks the lying label; a plain
+        # document that merely starts with "[" stays plain
+        # unless it really parses as JSON.
         stripped = text().lstrip()
+        lowered = stripped[:512].lower()
+        if lowered.startswith(("<!doctype html", "<html",
+                               "<head", "<body")):
+            return extract_html(text(), url)
+        if lowered.startswith("<svg") or (
+                lowered.startswith("<?xml")
+                and "<svg" in lowered):
+            return extract_svg_document(text(), url)
         if stripped.startswith(("<?xml", "<rss", "<feed", "<opml",
                                 "<urlset", "<sitemapindex")):
             return extract_feed(text(), url)
-        if urlparse(url).path.lower().endswith((".md", ".markdown")):
+        path = urlparse(url).path.lower()
+        if path.endswith((".md", ".markdown")):
             return extract_markdown_document(text(), url)
+        if path.endswith((".csv", ".tsv")):
+            return extract_csv_document(text(), url)
+        if path.endswith(".json") or stripped[:1] in ("{", "["):
+            try:
+                json.loads(stripped)
+            except ValueError:
+                pass
+            else:
+                return extract_json_document(text(), url)
         return extract_plain_text(text(), url)
     # Undeclared / generic type: sniff, then trust the extension.
     stripped = body[:512].lstrip()
+    lowered = stripped.lower()
+    if lowered.startswith((b"<!doctype html", b"<html",
+                           b"<head", b"<body")):
+        return extract_html(text(), url)
+    if lowered.startswith(b"<svg") or (
+            lowered.startswith(b"<?xml") and b"<svg" in lowered):
+        return extract_svg_document(text(), url)
     if stripped.startswith((b"<?xml", b"<rss", b"<feed", b"<opml",
                             b"<urlset", b"<sitemapindex")):
         return extract_feed(text(), url)
@@ -4054,6 +4289,10 @@ def _dispatch(  # noqa: PLR0911, PLR0912 — one return per document kind
                 return extract_csv_document(text(), url)
             if kind == "markdown":
                 return extract_markdown_document(text(), url)
+            if kind == "html":
+                return extract_html(text(), url)
+            if kind == "svg":
+                return extract_svg_document(text(), url)
             return extract_pdf_document(body, url)
     raise ExtractError("unsupported_type")
 
