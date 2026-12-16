@@ -381,20 +381,20 @@ if (location.protocol === 'file:') {
         <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
 
         <div class="composer-row">
-          <button class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files" data-i18n-aria="attach_files" data-i18n-title="attach_files">
+          <button type="button" class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files" data-i18n-aria="attach_files" data-i18n-title="attach_files">
             <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
           </button>
-          <button class="icon-btn" id="sourcesBtn" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" data-i18n-aria="knowledge_sources" aria-expanded="false">
+          <button type="button" class="icon-btn" id="sourcesBtn" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" data-i18n-aria="knowledge_sources" aria-expanded="false">
             <i class="fa-solid fa-book-open" aria-hidden="true"></i>
           </button>
-          <button class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message" data-i18n-aria="dictate">
+          <button type="button" class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message" data-i18n-aria="dictate">
             <i class="fa-solid fa-microphone" aria-hidden="true"></i>
           </button>
           <span class="dict-timer hidden" id="dictTimer" role="timer" aria-label="Recording time">0s</span>
-          <button class="icon-btn hidden dict-cancel" id="dictCancelBtn" title="Cancel dictation (discard)" aria-label="Cancel dictation">
+          <button type="button" class="icon-btn hidden dict-cancel" id="dictCancelBtn" title="Cancel dictation (discard)" aria-label="Cancel dictation">
             <i class="fa-solid fa-xmark" aria-hidden="true"></i>
           </button>
-          <button class="icon-btn hidden" id="imageBtn" title="Generate image" aria-label="Generate image" data-i18n-aria="generate_image" data-i18n-title="generate_image">
+          <button type="button" class="icon-btn hidden" id="imageBtn" title="Generate image" aria-label="Generate image" data-i18n-aria="generate_image" data-i18n-title="generate_image">
             <i class="fa-solid fa-image" aria-hidden="true"></i>
           </button>
           <input type="file" id="fileInput" multiple hidden
@@ -404,15 +404,16 @@ if (location.protocol === 'file:') {
             id="messageInput"
             class="composer-textarea"
             aria-label="Message Sangam" data-i18n-aria="message_sangam"
-            placeholder="Message Sangam…" data-i18n-placeholder="message_sangam"
-            title="Ctrl+Enter or Command+Enter to send"
+            placeholder="Message Sangam…"
+            title="Enter to send. Shift+Enter makes a new line."
+            enterkeyhint="send" autocapitalize="sentences" spellcheck="true"
             rows="1"
           ></textarea>
 
-          <button class="send-btn" id="sendBtn" title="Send message" aria-label="Send message" data-i18n-aria="send" data-i18n-title="send">
+          <button type="button" class="send-btn" id="sendBtn" title="Send message" aria-label="Send message" data-i18n-aria="send" data-i18n-title="send">
             <i class="fa-solid fa-arrow-up" id="sendBtnIcon" aria-hidden="true"></i>
           </button>
-          <button class="send-btn hidden" id="stopBtn" title="Stop generating" aria-label="Stop generating" data-i18n-aria="stop" data-i18n-title="stop"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
+          <button type="button" class="send-btn hidden" id="stopBtn" title="Stop generating" aria-label="Stop generating" data-i18n-aria="stop" data-i18n-title="stop"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
         </div>
 
         <!-- P4-G1 (G-17): offline boundary line. Hidden unless a
@@ -452,13 +453,13 @@ if (location.protocol === 'file:') {
             <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
           </label>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="toolsBtn" title="Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off." aria-controls="toolsPopover" aria-expanded="false">
+            <button type="button" class="pill-control" id="toolsBtn" title="Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off." aria-controls="toolsPopover" aria-expanded="false">
               <i class="fa-solid fa-wrench" aria-hidden="true"></i><span data-i18n="tools">Tools</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="toolsPopover" role="group" aria-label="Tools for this message"></div>
           </div>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="tuneBtn" title="Tune generation — reply length, creativity and style for the next reply" aria-controls="tunePopover" aria-expanded="false">
+            <button type="button" class="pill-control" id="tuneBtn" title="Tune generation — reply length, creativity and style for the next reply" aria-controls="tunePopover" aria-expanded="false">
               <i class="fa-solid fa-sliders" aria-hidden="true"></i><span data-tune-summary>Tune</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
@@ -468,7 +469,7 @@ if (location.protocol === 'file:') {
             <i class="fa-solid fa-ghost" aria-hidden="true"></i><span data-i18n="temporary">Temporary</span>
           </button>
           <div class="composer-popover-wrap">
-            <button class="pill-control" id="runsBtn" title="Activity — see what is running and what finished" aria-label="Open Activity">
+            <button type="button" class="pill-control" id="runsBtn" title="Activity — see what is running and what finished" aria-label="Open Activity">
               <i class="fa-solid fa-list-check" aria-hidden="true"></i><span data-i18n="activity">Activity</span>
             </button>
           </div>
@@ -482,7 +483,7 @@ if (location.protocol === 'file:') {
           </label>
           <button type="button" class="pill-control chat-project-source" id="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
           <span class="composer-provider" id="chatProviderNotice" hidden></span>
-          <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog"></button>
+          <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
         </div>
       </div>
     </div>
@@ -529,7 +530,9 @@ if (location.protocol === 'file:') {
               </button>
               <input type="file" data-chat-field="fileInput" multiple hidden>
               <textarea class="composer-textarea" data-chat-field="messageInput" rows="1"
-                        aria-label="Message Sangam" data-i18n-aria="message_sangam" placeholder="Message Sangam…" data-i18n-placeholder="message_sangam"></textarea>
+                        aria-label="Message Sangam" data-i18n-aria="message_sangam" placeholder="Message Sangam…"
+                        title="Enter to send. Shift+Enter makes a new line."
+                        enterkeyhint="send" autocapitalize="sentences" spellcheck="true"></textarea>
               <button type="button" class="send-btn" data-chat-field="sendBtn" aria-label="Send message" data-i18n-aria="send">
                 <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
               </button>
@@ -578,7 +581,7 @@ if (location.protocol === 'file:') {
                 <i class="fa-solid fa-ghost" aria-hidden="true"></i><span data-i18n="temporary">Temporary</span>
               </button>
               <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
-              <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog"></button>
+              <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
             </div>
           </div>
         </div>

@@ -1811,9 +1811,10 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .chat-queue{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0;}
 .chat-queue[hidden]{display:none;}
 .chat-queue-item{display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:var(--space-2) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
-.chat-queue-item span{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-.chat-queue-item button{background:none; border:none; color:var(--text-secondary); cursor:pointer; padding:var(--space-1) var(--space-2);}
-.chat-queue-item button:hover{color:var(--text-primary);}
+.chat-queue-item span{flex:1; min-width:0; overflow-wrap:anywhere;}
+.chat-queue-item button{min-height:32px; padding:var(--space-1) var(--space-4); border:1px solid var(--border-soft); border-radius:var(--radius-pill); background:var(--bg-elevated); color:var(--text-secondary); font-size:var(--text-meta); cursor:pointer; flex:0 0 auto;}
+.chat-queue-item button:hover{color:var(--text-primary); border-color:var(--border-strong);}
+@media (pointer:coarse){.chat-queue-item button{min-height:44px;}}
 /* P7-13 chat depth: background bar, follow-up chips, branch tree */
 .chat-background-bar{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0;}
 .chat-background-bar[hidden]{display:none;}
@@ -5858,3 +5859,34 @@ input[type="color"]{min-height:32px;}
 .slide-block:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 @media(pointer:coarse){.slide-resize{width:24px;height:24px}}
 .create-new-menu{max-width:calc(100vw - 2rem)}
+
+/* P38-COMPOSER customization: body[data-pref-composer-*] (appearance.js);
+   defaults = Phase 23 compact composer, every rule opt-in. */
+body[data-pref-composer-size="comfortable"] .composer-textarea{min-height:54px;max-height:min(210px,42dvh)}
+body[data-pref-composer-size="roomy"] .composer-textarea{min-height:82px;max-height:min(320px,55dvh)}
+body[data-pref-composer-transparency="solid"] .composer{background:var(--bg-elevated)}
+body[data-pref-composer-transparency="clear"] .composer{background:color-mix(in srgb,var(--composer-bg) 86%,transparent)}
+body[data-pref-composer-tint="warm"] .composer{background-image:linear-gradient(color-mix(in srgb,var(--accent) 7%,transparent),color-mix(in srgb,var(--accent) 7%,transparent))}
+body[data-pref-composer-tint="accent"] .composer{background-image:linear-gradient(color-mix(in srgb,var(--accent) 14%,transparent),color-mix(in srgb,var(--accent) 14%,transparent))}
+body[data-pref-composer-tint="accent"] .composer-row{background:rgba(var(--accent-rgb),.09)}
+body[data-pref-composer-density="compact"] .composer{padding-top:var(--space-2)}
+body[data-pref-composer-density="compact"] .composer-controls{gap:var(--space-1);padding-top:var(--space-1)}
+body[data-pref-composer-density="compact"] .composer-controls :is(.pill-control,.query-mode-toggle){min-height:28px;padding-top:var(--space-1);padding-bottom:var(--space-1)}
+body[data-pref-composer-density="roomy"] .composer{padding:var(--space-5) var(--space-6) var(--space-4)}
+body[data-pref-composer-density="roomy"] .composer-controls{gap:var(--space-5);padding-top:var(--space-4)}
+body[data-pref-composer-density="roomy"] .composer-controls :is(.pill-control,.query-mode-toggle){min-height:38px}
+@media(pointer:coarse){body[data-pref-composer-density] .composer-controls :is(.pill-control,.query-mode-toggle,.model-selector-btn){min-height:44px}}
+body[data-pref-composer-radius="round"] .composer{border-radius:30px}
+body[data-pref-composer-radius="square"] .composer{border-radius:10px}
+body[data-pref-composer-show-attach="false"] :is(#attachBtn,[data-chat-field="attachBtn"]),
+body[data-pref-composer-show-sources="false"] #sourcesBtn,
+body[data-pref-composer-show-mode="false"] .composer-popover-wrap:has(>#modeBtn),
+body[data-pref-composer-show-tools="false"] .composer-popover-wrap:has(>#toolsBtn),
+body[data-pref-composer-show-tune="false"] .composer-popover-wrap:has(>#tuneBtn),
+body[data-pref-composer-show-background="false"] [data-chat-field="chatBackgroundBtn"],
+body[data-pref-composer-show-temporary="false"] [data-chat-field="chatTemporaryBtn"],
+body[data-pref-composer-show-activity="false"] .composer-popover-wrap:has(>#runsBtn),
+body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
+/* Send quiet while empty, still clickable (focuses the box). */
+.send-btn[data-empty="true"]{background:var(--bg-elevated-2);color:var(--text-secondary);box-shadow:none;cursor:text}
+.send-btn[data-empty="true"]:hover{background:var(--bg-hover);box-shadow:none}
