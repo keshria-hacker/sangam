@@ -386,21 +386,37 @@ function wireDepthPanel(bodyEl) {
     } catch (err) { show(err?.message || String(err)); }
   });
 
+  // P42-AUTO-AGENT: one key per review intent (exact diff/spec/
+  // standards), kept while the outcome is unknown.
+  let twoAxisIntent = null;
   panel.querySelector('[data-two-axis-form]')?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const form = ev.target;
     show('Reviewing on both axes…');
+    const scope = JSON.stringify(
+      [form.diff.value, form.spec.value, form.standards.value]);
+    if (!twoAxisIntent || twoAxisIntent.scope !== scope) {
+      twoAxisIntent = { scope, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     try {
       const data = await (await apiFetch('/agents/code-review/two-axis', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ diff: form.diff.value, spec: form.spec.value,
-                               standards: form.standards.value }),
+                               standards: form.standards.value,
+                               idempotency_key: twoAxisIntent.key }),
       })).json();
-      show(`Standards verdict: ${data.standards.verdict || 'not stated'}\n`
+      twoAxisIntent = null;
+      show((data.deduplicated
+        ? 'That review already ran, so it was not run again.\n\n' : '')
+        + `Standards verdict: ${data.standards.verdict || 'not stated'}\n`
         + `${data.standards.findings}\n\n`
         + `Spec verdict: ${data.spec.verdict || 'not stated'}\n`
         + `${data.spec.findings}\n\n${data.note}`);
-    } catch (err) { show(err?.message || String(err)); }
+    } catch (err) {
+      if (err?.status && err.status !== 409) twoAxisIntent = null;
+      show(err?.message || String(err));
+    }
   });
 }
 

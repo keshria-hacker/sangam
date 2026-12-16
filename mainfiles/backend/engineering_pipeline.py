@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -147,6 +147,21 @@ async def advance_pipeline(db: AsyncSession, pipe: EngineeringPipeline,
                 "finish requires both reviews (review-spec and "
                 "review-quality) to have verdict 'pass'")
 
+    # P42-AUTO-AGENT: conditional transition on the exact stage
+    # read — two concurrent advances cannot both land a stage row.
+    current = pipe.current_stage
+    condition = (EngineeringPipeline.current_stage.is_(None)
+                 if current is None
+                 else EngineeringPipeline.current_stage == current)
+    result = await db.execute(
+        update(EngineeringPipeline)
+        .where(EngineeringPipeline.id == pipe.id, condition)
+        .values(current_stage=stage)
+        .execution_options(synchronize_session=False))
+    if not result.rowcount:
+        await db.rollback()
+        raise ValueError(
+            "Pipeline changed while advancing; reload and try again")
     row = EngineeringStage(
         id=f"engs-{uuid.uuid4().hex[:12]}", pipeline_id=pipe.id,
         stage=stage, artifact=artifact or "", verdict=verdict,
@@ -188,9 +203,11 @@ async def produce_subagent_output(goal: str, prior_text: str,
                     t.get("task_id", "?"), t.get("brief", ""),
                     model_id, db, files=t.get("files") or [])
                 ran_any = True
+                from .run_history import scrub_replay_value  # noqa: PLC0415
+
                 parts.append(
                     f"## Task {result.task_id}\n"
-                    f"error: {result.error or '(none)'}\n"
+                    f"error: {scrub_replay_value(result.error or '(none)')}\n"
                     f"diff:\n{result.diff or '(no file changes)'}\n"
                     f"answer: {result.answer or '(none)'}")
             if ran_any:

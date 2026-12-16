@@ -663,7 +663,12 @@ async def ask_decision(  # noqa: PLR0913 — keyword-only ask+route+record flow;
         outcome = "routed-to-human"
     stored_evidence = dict(evidence or {})
     if note:
-        stored_evidence["engine_note"] = str(note)[:500]
+        # P42-AUTO-AGENT: engine error text is secret-scrubbed
+        # before it is stored/returned (it previously rode raw).
+        from .run_history import scrub_replay_value  # noqa: PLC0415
+
+        stored_evidence["engine_note"] = str(
+            scrub_replay_value(str(note)))[:500]
     if db is not None:
         row = await record_decision(
             db, user_id=user_id, payload=payload,
@@ -816,7 +821,32 @@ async def confirm_decision(db: Any, *, decision_id: str, user_id: str,
     row = await db.get(DecisionRecord, decision_id)
     if row is None or row.user_id != user_id:
         return None
-    row.user_verdict = verdict
-    row.decided_at = datetime.now(UTC)
+    if row.user_verdict is not None:
+        # P42-AUTO-AGENT: the recorded outcome applies exactly
+        # once — a same-verdict retry answers the record, a
+        # different verdict cannot flip calibration history.
+        if row.user_verdict == verdict:
+            return row
+        raise ValueError(
+            "decision already confirmed; the recorded outcome "
+            "cannot be changed")
+    from sqlalchemy import update  # noqa: PLC0415
+
+    result = await db.execute(
+        update(DecisionRecord)
+        .where(DecisionRecord.id == decision_id,
+               DecisionRecord.user_id == user_id,
+               DecisionRecord.user_verdict.is_(None))
+        .values(user_verdict=verdict, decided_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False))
+    if not result.rowcount:
+        await db.rollback()
+        fresh = await db.get(DecisionRecord, decision_id)
+        if fresh is not None and fresh.user_verdict == verdict:
+            return fresh
+        raise ValueError(
+            "decision already confirmed; the recorded outcome "
+            "cannot be changed")
     await db.commit()
+    await db.refresh(row)
     return row

@@ -220,6 +220,22 @@ export async function renderEngineeringPage(bodyEl) {
   const stageDrafts = new Map();
   const pendingStages = new Set();
   const completedStages = new Set();
+  // P42-AUTO-AGENT: one idempotency key per create/advance
+  // intent, scoped to the exact submitted content, kept while
+  // the outcome is unknown and rotated after a definitive answer.
+  const intentKeys = new Map();
+  const intentKey = (scope) => {
+    if (!intentKeys.has(scope)) {
+      intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    }
+    return intentKeys.get(scope);
+  };
+  const settleIntent = (scope, err) => {
+    if (!err || (err.status && err.status !== 409)) {
+      intentKeys.delete(scope);
+    }
+  };
   let creating = false;
   let listRevision = 0;
   const updatePending = () => bodyEl.toggleAttribute('data-workspace-pending-action', creating || pendingStages.size > 0);
@@ -328,15 +344,23 @@ export async function renderEngineeringPage(bodyEl) {
           // the subagent stage runs a team run server-side, so the
           // wait is real and the tab must say what it is doing.
           if (statusEl) statusEl.textContent = `Advancing to ${pipe.next_stage}…`;
+          const scope = `eng-advance:${pipeId}:${JSON.stringify(body)}`;
           try {
-            await apiPost(`/engineering/${encodeURIComponent(pipeId)}/advance`, body);
+            const result = await (await apiPost(
+              `/engineering/${encodeURIComponent(pipeId)}/advance`,
+              { ...body, idempotency_key: intentKey(scope) })).json();
+            settleIntent(scope);
             completedStages.add(key);
             stageDrafts.delete(key);
             setWorkspaceDraftStatus(listEl, stageDrafts.size > 0);
             if (!bodyEl.isConnected) return;
-            showToast({ type: 'success', title: `Advanced to ${pipe.next_stage}` });
+            showToast({ type: 'success',
+              title: result.deduplicated
+                ? `Already advanced to ${pipe.next_stage} — not run again`
+                : `Advanced to ${pipe.next_stage}` });
             await load();
           } catch (err) {
+            settleIntent(scope, err);
             if (bodyEl.isConnected) showToast({ type: 'error', title: 'Advance failed', message: err?.message || String(err) });
           } finally {
             pendingStages.delete(key);
@@ -384,17 +408,23 @@ export async function renderEngineeringPage(bodyEl) {
     creating = true;
     createButton.disabled = true;
     updatePending();
+    const scope = `eng-create:${titleDraft.trim()}:${goalDraft.trim()}`;
     try {
-      await apiPost('/engineering', {
+      const result = await (await apiPost('/engineering', {
         title: titleDraft.trim(),
         goal: goalDraft.trim(),
-      });
+        idempotency_key: intentKey(scope),
+      })).json();
+      settleIntent(scope);
       if (!bodyEl.isConnected) return;
       if (titleInput.value === titleDraft && goalInput.value === goalDraft) createForm.reset();
       updateCreationDraft();
-      showToast({ type: 'success', title: 'Pipeline created' });
+      showToast({ type: 'success',
+        title: result.deduplicated
+          ? 'That pipeline already exists' : 'Pipeline created' });
       await load();
     } catch (err) {
+      settleIntent(scope, err);
       if (bodyEl.isConnected) showToast({ type: 'error', title: 'Create failed', message: err?.message || String(err) });
     } finally {
       creating = false;

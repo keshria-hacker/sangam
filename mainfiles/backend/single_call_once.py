@@ -91,6 +91,37 @@ class PreEffectRefusal(Exception):
         self.detail = detail
 
 
+_LOCAL_PROVIDERS = frozenset({
+    "ollama", "mock", "gateway", "lmstudio", "llamacpp", "local",
+})
+
+
+def model_is_local_or_free(model_id: str | None) -> bool:
+    """P42-AUTO-AGENT: a local/free model bills nobody, so it is
+    never cap-refused (the no-money user must always be able to
+    fall back to it — budgets.py P38/P40 rule, extended to the
+    run-budget reservation, whose token axis otherwise refused a
+    local model under a crossed/corrupt cap). Locality is the
+    provider prefix (``ollama::…`` / ``ollama/…``); free is a
+    known-zero price in the bundled table. An unknown price is
+    NOT free — it still reserves on the token axis."""
+    if not model_id or not isinstance(model_id, str):
+        return False
+    provider = model_id.split("::", 1)[0] if "::" in model_id else \
+        model_id.split("/", 1)[0]
+    if provider.strip().lower() in _LOCAL_PROVIDERS:
+        return True
+    try:
+        from .providers.pricing import model_prices  # noqa: PLC0415
+
+        litellm_id = model_id.split("::", 1)[1] \
+            if "::" in model_id else model_id
+        prices = model_prices(litellm_id)
+    except Exception:  # noqa: BLE001 — pricing is best-effort
+        return False
+    return prices is not None and prices[0] == 0 and prices[1] == 0
+
+
 def scrubbed(out: dict) -> dict:
     """Model output secret-scrubbed before it is returned or stored.
 
@@ -187,7 +218,7 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
     )
 
     reservation_ids: tuple = ()
-    if model_id is not None:
+    if model_id is not None and not model_is_local_or_free(model_id):
         estimate = worst_case_estimate(
             text, steps=max(1, calls), model_id=model_id,
             output_tokens_per_step=max(1, output_tokens))
@@ -297,7 +328,7 @@ async def run_create_once(  # noqa: PLR0913 — all inputs named, helper precede
     """
     if not key:
         reservation_ids: tuple = ()
-        if model_id is not None:
+        if model_id is not None and not model_is_local_or_free(model_id):
             from .run_guardrails import (  # noqa: PLC0415 — deferred
                 reserve_budget,
                 settle_budget_reservations,
