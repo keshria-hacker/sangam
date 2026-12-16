@@ -569,6 +569,13 @@ export function renderEverydaySection(container) {
           <option value="download">Download time (2 GB at 50 Mbps)</option>
           <option value="bricks">Bricks for a wall (wall 10 ft long, 9 ft high)</option>
           <option value="wallpaper">Wallpaper rolls (wall 12 ft wide, 9 ft high)</option>
+          <option value="concrete">Concrete mix (10 ft x 9 ft x 4 inch, mix 1:2:3)</option>
+          <option value="solar">Solar panel (1 kW, 5 sun hours)</option>
+          <option value="appliance">Appliance cost (75 W, 10 hours a day, 30 days)</option>
+          <option value="field">Seed &amp; fertiliser (10 kg per acre, field 2 acre)</option>
+          <option value="list_total">Shopping list total (rice 2 x ₹60, dal ₹120)</option>
+          <option value="numbers">Number summary (4, 8, 15, 16, 23, 42)</option>
+          <option value="music">Music scale &amp; chord (C major scale)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
