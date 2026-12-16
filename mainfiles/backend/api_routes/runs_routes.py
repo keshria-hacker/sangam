@@ -40,6 +40,11 @@ from backend.jsonutil import dumps_bounded_list, loads_or  # P30/P33: corrupt-bl
 from ..models import AgentRun
 from ..run_guardrails import RunResumeLink
 from ..run_verification import latest_verification_verdict
+# P34-PERF: run_memory registers BEFORE runs on every load path:
+# its literal GET /runs/approaches must beat GET /runs/{run_id}
+# below. Dependency-driven order lets the pair register lazily
+# together (see backend.lazy_routes).
+from . import run_memory_routes as _run_memory_routes  # noqa: F401
 from .common import public_router, router
 
 logger = logging.getLogger(__name__)

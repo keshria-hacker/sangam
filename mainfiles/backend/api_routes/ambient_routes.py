@@ -48,6 +48,7 @@ from backend.auth import get_current_user
 from backend.automations import parse_schedule
 from backend.database import get_db
 from backend.hooks import AgentApproval, transition_approval_row
+from backend.jsonutil import dumps_bounded_value
 from backend.models import AgentRun, Automation, Chat, Message, ToolPermission
 from backend.permission_policy import PERMISSION_MATRIX
 from backend.run_events import publish_run_event
@@ -243,7 +244,10 @@ async def answer_questions(approval_id: str, payload: AnswerIn,
     instruction = answers_instruction(questions, answers)
     if not await transition_approval_row(
             db, approval_id, "approved",
-            json.dumps({"answers": answers})[:2000]):
+            # P34-STRESS: bounded valid JSON, never a sliced
+            # string — long free-text answers past 2000 chars
+            # stored invalid JSON in the approval reason.
+            dumps_bounded_value({"answers": answers}, 2000)):
         raise HTTPException(
             status_code=409,
             detail="Approval already decided; decisions apply once")

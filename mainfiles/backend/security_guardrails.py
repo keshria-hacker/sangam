@@ -28,6 +28,7 @@ durable record, RunStore is only the live plane.
 """
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import socket
@@ -44,6 +45,7 @@ from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .jsonutil import dumps_bounded_list, dumps_bounded_value
 
 # ---------------------------------------------------------------- models
 
@@ -278,12 +280,36 @@ def mirror_runstore(run_id: str, owner_id: str, title: str, state: str) -> None:
         pass
 
 
+def _bounded_poc_reference(poc_reference: str) -> str:
+    """Cap the audit reference at 2000 chars without corrupting JSON.
+
+    P34-STRESS: poc_reference is written as JSON by the browser
+    routes (results list, barrier/judge/replay dicts) and parsed
+    back by the barrier/judge endpoints. Slicing the serialised
+    string past the cap stored invalid JSON, so a long browser
+    run's record silently degraded to the human-summary fallback
+    (or "unparseable record") — the P33 sliced-JSON family, one
+    layer down in the shared writer. JSON values now shrink via
+    dumps_bounded_* (valid JSON, same cap); a non-JSON human
+    reference keeps the plain slice it always had."""
+    if len(poc_reference) <= 2000:
+        return poc_reference
+    try:
+        parsed = json.loads(poc_reference)
+    except (ValueError, TypeError, RecursionError):
+        return poc_reference[:2000]
+    if isinstance(parsed, list):
+        return dumps_bounded_list(parsed, 2000)
+    return dumps_bounded_value(parsed, 2000)
+
+
 def audit_row(run_id: str, user_id: str, action: str, summary: str = "",
               poc_reference: str = "") -> SecurityAudit:
     import uuid
     return SecurityAudit(
         id=f"sa-{uuid.uuid4().hex[:12]}", run_id=run_id, user_id=user_id,
-        action=action, summary=summary[:2000], poc_reference=poc_reference[:2000],
+        action=action, summary=summary[:2000],
+        poc_reference=_bounded_poc_reference(poc_reference),
     )
 
 

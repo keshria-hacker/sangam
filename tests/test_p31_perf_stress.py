@@ -55,7 +55,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 94  # P33-PERF +4 modules  # P32-PERF +6 modules
+    assert len(names) == 98  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -85,7 +85,7 @@ def test_core_traffic_triggers_no_new_lazy_loads(monkeypatch):
     for core in ("/api/chats", "/api/chats/sample",
                  "/api/projects", "/api/approvals",
                  "/api/notifications",
-                 "/api/user/settings", "/api/models",
+                 "/api/user/settings",  # P34: models lazy
                  "/api/health"):  # P32: chat_share/artifacts/devices/knowledge lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # New areas load only their owner (plus deliberate sharers).
@@ -112,7 +112,9 @@ def test_core_traffic_triggers_no_new_lazy_loads(monkeypatch):
     assert lazy_routes.modules_for_path("/api/approvals/pending") == [
         "run_guardrails_routes"]
     assert lazy_routes.modules_for_path(
-        "/api/runs/sample/tool-journal") == ["run_guardrails_routes"]
+        "/api/runs/sample/tool-journal") == [
+        # P34: runs pair co-loads on any /runs path.
+        "run_guardrails_routes", "run_memory_routes", "runs_routes"]
     # Bare /notes is notebooks'; the shared-note public path also
     # loads deferred (notebooks is a harmless sharer there).
     assert lazy_routes.modules_for_path("/api/notes") == [
@@ -132,7 +134,11 @@ def test_core_traffic_triggers_no_new_lazy_loads(monkeypatch):
 def test_no_route_shadowed_in_any_lazy_order():
     """First-match proof on BOTH routers, list + reversed order."""
     from backend.api import public_router, router
-    from backend.lazy_routes import LAZY_ROUTE_MODULES, ensure_all
+    from backend.lazy_routes import (
+        LAZY_ROUTE_MODULES,
+        dependency_order,
+        ensure_all,
+    )
 
     ensure_all()
     assert len(router.routes) == 1260
@@ -145,7 +151,7 @@ def test_no_route_shadowed_in_any_lazy_order():
 
     for source_router, lazy_total, eager_total in (
             # Public: 7 routes at import, one without methods.
-            (router, 1113, 146), (public_router, 15, 1)):  # P33-PERF
+            (router, 1163, 96), (public_router, 15, 1)):  # P34-PERF (runs WS has no methods)
         routes = [r for r in source_router.routes
                   if getattr(r, "methods", None)]
         eager = [r for r in routes if module_of(r) not in lazy_names]
@@ -160,7 +166,9 @@ def test_no_route_shadowed_in_any_lazy_order():
                 "distribution_routes": 22, "polish_routes": 20,
                 "deferred_routes": 16, "run_guardrails_routes": 15,
                 "workflows_routes": 38}
-        for order in (lazy_names, list(reversed(lazy_names))):
+        for order in (dependency_order(lazy_names),
+                      dependency_order(
+                          list(reversed(lazy_names)))):  # P34-PERF dependency pairs
             served = eager + [r for name in order
                               for r in by_module[name]]
             for route in served:
@@ -223,8 +231,8 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import public_router, router
 from backend.database import Base
-assert len(router.routes) == 147, len(router.routes)  # P33-PERF
-assert len(public_router.routes) == 2, len(public_router.routes)  # P32-PERF
+assert len(router.routes) == 97  # P34-PERF, len(router.routes)  # P33-PERF
+assert len(public_router.routes) == 1, len(public_router.routes)  # P34-PERF runs ws lazy
 assert len(Base.metadata.tables) == 184
 for mod in ("distribution_routes", "polish_routes",
             "deferred_routes", "run_guardrails_routes",

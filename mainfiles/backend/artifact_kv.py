@@ -17,9 +17,12 @@ Caps (deliberately small — this is app state, not a database):
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 MAX_KEY_LENGTH = 128
 MAX_VALUE_BYTES = 16 * 1024
@@ -85,7 +88,35 @@ def encode_value(value: object) -> tuple[str, int]:
 
 
 def decode_value(text: str) -> object:
-    return json.loads(text)
+    """Parse a stored value; a corrupt/hand-edited row reads as None.
+
+    P34-STRESS: this was a bare json.loads, so one corrupt
+    value_json 500d the list/get/batch reads for the whole
+    artifact (the conn2 bindings reader already degraded to []).
+    None is also a legitimate stored value, so corruption is
+    indistinguishable from a stored null — acceptable for app
+    state, and the next set heals the row."""
+    try:
+        return json.loads(text)
+    except (ValueError, TypeError, RecursionError):
+        return None
+
+
+# Per-artifact in-process write locks (P34-STRESS, settings_blob
+# precedent): KV set/batch/bind do check-then-write (totals cap,
+# key count, bindings read-modify-write) across await points, so
+# two concurrent writers could both pass the cap check, lose a
+# binding, or collide on the (artifact_id, key) unique index as
+# a 500. Single-process server, so an asyncio lock per artifact
+# is the right scope; take it BEFORE reading totals/bindings.
+_write_locks: dict[str, asyncio.Lock] = {}
+
+
+@asynccontextmanager
+async def artifact_kv_write_lock(artifact_id: str) -> AsyncIterator[None]:
+    lock = _write_locks.setdefault(str(artifact_id), asyncio.Lock())
+    async with lock:
+        yield
 
 
 LIMITS = {
