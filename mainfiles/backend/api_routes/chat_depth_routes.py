@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +39,7 @@ from ..chat_depth import (
     search_tools,
     turn_out,
 )
+from ..conditional_json import conditional_json
 from ..database import get_db
 from ..models import BackgroundTurn, Chat, Message
 from .common import router, visible_chat_scope
@@ -98,7 +99,8 @@ async def create_background_turn(chat_id: str, payload: BackgroundTurnIn,
 
 @router.get("/chats/{chat_id}/background-turns")
 async def list_background_turns(chat_id: str, db: AsyncSession = Depends(get_db),
-                                current_user=Depends(get_current_user)):
+                                current_user=Depends(get_current_user),
+                                request: Request = None):
     chat = await _visible_chat(db, chat_id, current_user.id)
     await reconcile_background_turns(db, current_user.id)
     rows = list(await db.scalars(
@@ -107,7 +109,10 @@ async def list_background_turns(chat_id: str, db: AsyncSession = Depends(get_db)
             BackgroundTurn.user_id == current_user.id)
         .order_by(BackgroundTurn.created_at.desc(), BackgroundTurn.id.desc())
         .limit(50)))
-    return {"turns": [turn_out(t) for t in reversed(rows)]}
+    # P40-PERF: the 3 s background-turn poll revalidates by ETag —
+    # turn content/steer text no longer re-ships while unchanged.
+    return conditional_json(
+        request, {"turns": [turn_out(t) for t in reversed(rows)]})
 
 
 async def _own_turn(db: AsyncSession, turn_id: str, user_id: str) -> BackgroundTurn:

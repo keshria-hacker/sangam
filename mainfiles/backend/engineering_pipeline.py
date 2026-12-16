@@ -35,12 +35,18 @@ precedent); models.py is untouched.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .database import Base
+
+# P40-PERF: tables live in the light engineering_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .engineering_models import (  # noqa: F401,E402
+    EngineeringPipeline,
+    EngineeringStage,
+)
 
 STAGES = ["grill", "brainstorm", "design", "plan", "subagent",
           "review-spec", "review-quality", "finish"]
@@ -50,36 +56,6 @@ PREREQUISITE_STAGE = {
     "review-spec": "design",
     "review-quality": ("plan", "subagent"),
 }
-
-
-class EngineeringPipeline(Base):
-    """P5-C: scoped per account. ``user_id`` is NULL for pipelines
-    created before scoping (legacy rows stay readable by every
-    account, the single-owner-legacy precedent — no guessed owners,
-    no bulk backfill); every pipeline created now is stamped with
-    its owner and visible only to that account."""
-
-    __tablename__ = "engineering_pipelines"
-
-    id = Column(String, primary_key=True)
-    user_id = Column(String(64), index=True, default=None)
-    title = Column(String, nullable=False)
-    goal = Column(Text, nullable=False, default="")
-    current_stage = Column(String, nullable=False, default="")
-    created_at = Column(DateTime, default=lambda: datetime.now(UTC))
-
-
-class EngineeringStage(Base):
-    __tablename__ = "engineering_stages"
-
-    id = Column(String, primary_key=True)
-    pipeline_id = Column(String, ForeignKey("engineering_pipelines.id"), nullable=False)
-    stage = Column(String, nullable=False)
-    artifact = Column(Text, nullable=False, default="")
-    verdict = Column(String, nullable=True)
-    source = Column(String, nullable=False, default="user")  # user|team|handoff
-    position = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime, default=lambda: datetime.now(UTC))
 
 
 def new_pipeline_id() -> str:

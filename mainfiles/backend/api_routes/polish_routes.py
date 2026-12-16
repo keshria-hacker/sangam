@@ -49,11 +49,19 @@ from backend.polish_cluster import (
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 from .common import public_router, router
+
+
+# P40-STRESS: one render per episode at a time — two concurrent
+# renders both synthesised the whole script, and an edit landing
+# mid-render was then marked "rendered" for a script that never
+# rendered. The claim is in-process (crawl precedent); the settle
+# write is conditional on the exact script/speakers rendered.
+_RENDERING: set[str] = set()
 
 
 # ---------------------------------------------------------- notify ingress
@@ -508,9 +516,6 @@ async def render_podcast(episode_id: str, payload: PodcastRenderIn | None = None
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """Render the whole episode to one audio file via the TTS lane."""
-
-    from backend.voice import VoiceError  # noqa: PLC0415 — lazy: engines load on first use
-
     ep = await _own_episode(db, user.id, episode_id)
     script = loads_or(ep.script_json, [])
     if not script:
@@ -523,6 +528,22 @@ async def render_podcast(episode_id: str, payload: PodcastRenderIn | None = None
                             detail="music_bed must be none, calm or bright")
     if payload.format not in ("wav", "mp3"):
         raise HTTPException(status_code=422, detail="format must be wav or mp3")
+    if episode_id in _RENDERING:
+        raise HTTPException(
+            status_code=409,
+            detail="This episode is already rendering; wait for that "
+                   "render to finish.")
+    _RENDERING.add(episode_id)
+    try:
+        return await _render_claimed(db, ep, script, speakers, payload)
+    finally:
+        _RENDERING.discard(episode_id)
+
+
+async def _render_claimed(db, ep, script, speakers, payload):
+    from backend.voice import VoiceError  # noqa: PLC0415 — lazy: engines load on first use
+
+    rendered_script, rendered_speakers = ep.script_json, ep.speakers_json
     try:
         audio, mime = await asyncio.to_thread(_render_lines, script, speakers)
     except VoiceError as exc:
@@ -539,7 +560,18 @@ async def render_podcast(episode_id: str, payload: PodcastRenderIn | None = None
             mime, ext = "audio/mpeg", "mp3"
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    ep.status = "rendered"
+    # Conditional settle: only the exact script/speakers that
+    # rendered may flip to "rendered" — an edit that landed
+    # mid-render keeps its own (scripted) status, and the audio
+    # returned is still the render the caller asked for.
+    await db.execute(
+        update(PodcastEpisode)
+        .where(PodcastEpisode.id == ep.id,
+               PodcastEpisode.user_id == ep.user_id,
+               PodcastEpisode.script_json == rendered_script,
+               PodcastEpisode.speakers_json == rendered_speakers)
+        .values(status="rendered")
+        .execution_options(synchronize_session=False))
     await db.commit()
     return Response(content=audio, media_type=mime, headers={
         "X-Podcast-Lines": str(len(script)),

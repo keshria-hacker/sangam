@@ -21,12 +21,17 @@ import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from urllib.parse import urljoin, urlparse
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, LargeBinary, String, Text, UniqueConstraint, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import select
 
 from .calendar_events import CalendarEvent, export_ics, normalise_event_payload, parse_ics
-from .database import Base
-from .security import decrypt_field
+
+# P40-PERF: tables live in the light caldav_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .caldav_models import (  # noqa: F401,E402
+    CalDavAccount,
+    CalDavLink,
+)
 
 NS = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav"}
 MAX_REPORT_BYTES = 5_000_000  # same bound as iCal feeds (P9-STRESS)
@@ -50,42 +55,6 @@ def _new_id() -> str:
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
-
-
-class CalDavAccount(Base):
-    __tablename__ = "caldav_accounts"
-
-    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    name: Mapped[str] = mapped_column(String(120), default="CalDAV")
-    collection_url: Mapped[str] = mapped_column(String(500))
-    username: Mapped[str] = mapped_column(String(200))
-    password_encrypted: Mapped[bytes] = mapped_column(LargeBinary)
-    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-    def password(self) -> str:
-        return decrypt_field(self.password_encrypted)
-
-
-class CalDavLink(Base):
-    """Mapping local event <-> remote object; survives local delete as
-    a tombstone (event_id NULL) so the next sync DELETEs remotely."""
-    __tablename__ = "caldav_links"
-    __table_args__ = (UniqueConstraint("account_id", "href",
-                                       name="uq_caldav_links_account_href"),)
-
-    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
-    account_id: Mapped[str] = mapped_column(
-        ForeignKey("caldav_accounts.id", ondelete="CASCADE"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    event_id: Mapped[str | None] = mapped_column(String(12), nullable=True, index=True)
-    href: Mapped[str] = mapped_column(String(1000))
-    etag: Mapped[str] = mapped_column(String(300), default="")
-    # Hash of the local ICS last synced; detects local edits.
-    local_hash: Mapped[str] = mapped_column(String(64), default="")
 
 
 def validate_collection_url(url: str) -> str:

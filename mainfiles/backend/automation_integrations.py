@@ -40,12 +40,17 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import LargeBinary, Text
-from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import AsyncSessionLocal, Base
+from .database import AsyncSessionLocal
 from .http_client import async_client  # P9-PERF: shared SSL context
-from .security import decrypt_field, encrypt_field
+
+# P40-PERF: tables live in the light automation_integration_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .automation_integration_models import (  # noqa: F401,E402
+    AutomationIntegration,
+    IntegrationPostAttempt,
+)
 
 logger = logging.getLogger("sangam.automation_integrations")
 
@@ -65,84 +70,6 @@ _GITHUB_TARGET_RE = re.compile(r"^[\w.\-]+/[\w.\-]+$")
 # ---------------------------------------------------------------------------
 # Tables (Base.metadata.create_all — the run_guardrails.py precedent)
 # ---------------------------------------------------------------------------
-
-class AutomationIntegration(Base):
-    """One result-posting integration owned by one account.
-
-    ``type`` is slack | github | webhook_out. ``target`` is the
-    non-secret destination: a display label for Slack (e.g.
-    ``#reports``), ``owner/repo`` for GitHub, an http(s) URL for
-    webhook-out. ``secret_encrypted`` holds the credential (Slack
-    webhook URL / GitHub PAT / optional webhook-out HMAC key),
-    encrypted with the ProviderKey Fernet pattern — never plaintext.
-    ``trigger_id`` NULL means "every triggered run for this account";
-    set means only runs from that trigger. ``enabled`` defaults True
-    (creation with a secret is explicit consent to post).
-    """
-
-    __tablename__ = "automation_integrations"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    type: Mapped[str] = mapped_column(Text)  # slack | github | webhook_out
-    name: Mapped[str] = mapped_column(Text)
-    target: Mapped[str] = mapped_column(Text, default="")
-    secret_encrypted: Mapped[bytes | None] = mapped_column(
-        LargeBinary, nullable=True)
-    trigger_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    enabled: Mapped[bool] = mapped_column(default=True)
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC),
-        onupdate=lambda: datetime.now(UTC))
-
-    @property
-    def secret_set(self) -> bool:
-        return bool(self.secret_encrypted)
-
-    def set_secret(self, secret: str | None) -> None:
-        """Store a secret encrypted (empty/None clears it)."""
-        self.secret_encrypted = (
-            encrypt_field(secret) if secret else None)
-
-    def get_secret(self) -> str:
-        """Decrypt the stored secret (empty when none is set).
-
-        Raises EncryptionError when the stored bytes cannot be
-        decrypted — the caller treats that as a failed post, never
-        logs the value.
-        """
-        if not self.secret_encrypted:
-            return ""
-        return decrypt_field(self.secret_encrypted)
-
-
-class IntegrationPostAttempt(Base):
-    """One post attempt set for (integration, run).
-
-    ``run_id`` NULL marks a Test post (no run). ``run_status`` is the
-    run's terminal status (``done`` | ``error``) for run posts.
-    ``error`` is sanitised (URLs stripped, 500 chars) — it must never
-    carry a secret. ``attempts`` counts the tries inside this row's
-    single bounded retry loop.
-    """
-
-    __tablename__ = "integration_post_attempts"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    integration_id: Mapped[str] = mapped_column(Text, index=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    run_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    trigger_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    run_status: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status: Mapped[str] = mapped_column(Text, default="failed")
-    attempts: Mapped[int] = mapped_column(default=0)
-    http_status: Mapped[int | None] = mapped_column(nullable=True)
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC))
-    completed_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
 
 # ---------------------------------------------------------------------------

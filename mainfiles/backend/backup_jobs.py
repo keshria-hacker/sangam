@@ -32,36 +32,21 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from sqlalchemy import Text, desc, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import desc, select
 
 from .config import BASE_DIR, settings
-from .database import Base
+
+# P40-PERF: tables live in the light backup_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .backup_models import (  # noqa: F401,E402
+    BackupRun,
+)
 
 MANIFEST_MARKER = "sangam_backup"
 BACKUP_PREFIX = "sangam-backup-"
 DEFAULT_RETENTION = 7
 MAX_RETENTION = 100
-
-
-class BackupRun(Base):
-    """One backup execution (scheduled or manual), owner-scoped."""
-
-    __tablename__ = "backup_runs"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    automation_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
-    status: Mapped[str] = mapped_column(Text, default="running")  # running|succeeded|failed
-    destination: Mapped[str] = mapped_column(Text, default="")
-    path: Mapped[str | None] = mapped_column(Text, nullable=True)
-    verified: Mapped[bool] = mapped_column(default=False)
-    verify_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
-    size_bytes: Mapped[int] = mapped_column(default=0)
-    pruned_count: Mapped[int] = mapped_column(default=0)
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
-    finished_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
 
 def backup_out(row: BackupRun) -> dict:

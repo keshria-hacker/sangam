@@ -60,13 +60,20 @@ import uuid
 from datetime import UTC, datetime
 from urllib.parse import quote
 
-from sqlalchemy import DateTime, LargeBinary, String, Text, delete, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import Base
 from .security import decrypt_field, encrypt_field
 from .token_hash import hash_token
+
+# P40-PERF: tables live in the light account_security_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .account_security_models import (  # noqa: F401,E402
+    PersonalApiToken,
+    TotpCredential,
+    TotpRecoveryCode,
+)
 
 # ---------------------------------------------------------------------------
 # Personal API tokens
@@ -107,24 +114,6 @@ _CHAT_SCOPE_WRITES = (
     re.compile(r"^/chats/[^/]+/messages$"),
     re.compile(r"^/messages/[^/]+/feedback$"),
 )
-
-
-class PersonalApiToken(Base):
-    """One personal API token. ``token_hash`` is all the server stores
-    of the secret — the raw token is returned once, at creation."""
-
-    __tablename__ = "personal_api_tokens"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    name: Mapped[str] = mapped_column(String(80))
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    prefix: Mapped[str] = mapped_column(String(16))
-    scopes_json: Mapped[str] = mapped_column(Text, default='["read"]')
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
-    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 
 
 def new_pat_id() -> str:
@@ -205,33 +194,6 @@ TOTP_DIGITS = 6
 TOTP_WINDOW = 1  # accept ±1 step for clock drift
 RECOVERY_CODE_COUNT = 8
 ISSUER = "Sangam"
-
-
-class TotpCredential(Base):
-    """One account's TOTP credential. ``enabled`` flips only after a
-    valid code proves the authenticator was set up (pending enrolment
-    rows have ``enabled=False`` and never gate login)."""
-
-    __tablename__ = "totp_credentials"
-
-    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    secret_encrypted: Mapped[bytes] = mapped_column(LargeBinary)
-    enabled: Mapped[bool] = mapped_column(default=False)
-    last_counter: Mapped[int | None] = mapped_column(nullable=True, default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
-    enabled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
-
-
-class TotpRecoveryCode(Base):
-    """One single-use recovery code, stored SHA-256-hashed only."""
-
-    __tablename__ = "totp_recovery_codes"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
 
 def generate_totp_secret() -> str:

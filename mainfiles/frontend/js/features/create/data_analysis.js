@@ -289,7 +289,7 @@ export async function renderDataSection(container) {
   }
 
   async function pollRun() {
-    if (!runId) return;
+    if (!runId || document.hidden) return; // P40-PERF: no 1 s poll while hidden
     const thisRun = runId;
     try {
       const run = await (await apiFetch(`/data-analysis/runs/${thisRun}`)).json();

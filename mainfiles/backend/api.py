@@ -79,28 +79,38 @@ from .lazy_routes import lazy_enabled as _lazy_routes_enabled
 # run_memory, budgets, team_mailbox, polish_cluster, eval_depth,
 # eval_suites, quality_loop, crawl_job, spec_chain, distribution,
 # life_data) for their light *_models table modules, same precedent.
+# P40-PERF swaps the remaining registration-only set (deep_research,
+# notify_channels/gotify, note_graph, automation_integrations,
+# caldav_sync, backup_jobs, account_security, hook_monitor,
+# phone_approval, diagrams, engineering_pipeline, embedding_guard,
+# quick_notes, telemetry_export, durable_conversations,
+# run_file_snapshots, learn pbl/progress, memory graph/log/
+# observations/standing/entities/transcripts) the same way;
+# notify_models registers here explicitly now that notifications
+# imports dispatch at call time instead of pulling the channel
+# stack into every startup.
 from . import (  # noqa: F401, I001 — registration order is load-bearing
-    account_security,
-    automation_integrations,
-    backup_jobs,
+    account_security_models,  # P40-PERF: tables (was via account_security)
+    automation_integration_models,  # P40-PERF: tables (was via automation_integrations)
+    backup_models,  # P40-PERF: tables (was via backup_jobs)
     budget_models,  # P39-PERF: budget tables (was via budgets)
-    caldav_sync,
+    caldav_models,  # P40-PERF: tables (was via caldav_sync)
     calendar_events,
     crawl_models,  # P39-PERF: crawl tables (was via crawl_job)
     crew,
-    diagrams,
+    diagram_models,  # P40-PERF: tables (was via diagrams)
     distribution_models,  # P39-PERF: distribution tables (was via distribution)
-    durable_conversations,
+    durable_conversation_models,  # P40-PERF: tables (was via durable_conversations)
     durable_tasks,
     email_models,  # P38-PERF: email tables (was via email_inbox, 55 KB)
-    engineering_pipeline,
+    engineering_models,  # P40-PERF: tables (was via engineering_pipeline)
     eval_depth_models,  # P39-PERF: trained-model table (was via eval_depth)
     eval_suite_models,  # P39-PERF: eval-suite tables (was via eval_suites)
-    embedding_guard,
+    embedding_guard_models,  # P40-PERF: tables (was via embedding_guard)
     goal_models,  # P35-PERF: goals/tasks tables (was via projects_routes)
-    gotify,
+    gotify_models,  # P40-PERF: tables (was via gotify)
     habit_models,  # P37-PERF: habits tables (was via everyday, 348 KB)
-    hook_monitor,
+    hook_models,  # P40-PERF: tables (was via hook_monitor)
     hunt_models,  # P38-PERF: hunt tables (was via hunt_campaign)
     kb_sync,
     lan_pairing,
@@ -108,32 +118,34 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     life_models,  # P39-PERF: life table (was via life_data)
     mcp_catalogue,
     model_fit_models,  # P39-PERF: benchmark table (was via model_fit)
-    note_graph,  # Q3-PERF: note_link_index table (was via notebooks_routes)
-    phone_approval,
+    note_graph_models,  # P40-PERF: note_link_index table (was via note_graph)
+    notify_models,  # P40-PERF: notify tables (was transitive via notifications)
+    phone_approval_models,  # P40-PERF: tables (was via phone_approval)
     polish_models,  # P39-PERF: polish tables (was via polish_cluster)
     quality_loop_models,  # P39-PERF: quality tables (was via quality_loop)
-    quick_notes,
-    run_file_snapshots,
+    quick_note_models,  # P40-PERF: tables (was via quick_notes)
+    run_snapshot_models,  # P40-PERF: tables (was via run_file_snapshots)
     run_guardrail_models,  # P38-PERF: guardrail tables (was transitive via team_pipeline)
     run_memory_models,  # P39-PERF: run-memory tables (was via run_memory)
     spec_chain_models,  # P39-PERF: spec-chain tables (was via spec_chain)
     team_mailbox_models,  # P39-PERF: mailbox tables (was via team_mailbox)
     team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
-    telemetry_export,
+    telemetry_models,  # P40-PERF: tables (was via telemetry_export)
     workflows,
 )
-from .learn import pbl as _learn_pbl_tables  # noqa: F401
-from .learn import progress as _learn_progress_tables  # noqa: F401
+from .learn import pbl_models as _learn_pbl_tables  # noqa: F401
+from .learn import progress_models as _learn_progress_tables  # noqa: F401
 # P37-PERF: memory/__init__ is lazy now; its table-bearing submodules
 # (7 tables) register explicitly here, as they did via the old eager
 # package import. Benchmark/consolidation/pinned stay deferred.
-from .memory import entities as _memory_entities_tables  # noqa: F401
-from .memory import graph as _memory_graph_tables  # noqa: F401
-from .memory import log as _memory_log_tables  # noqa: F401
-from .memory import observations as _memory_observations_tables  # noqa: F401
-from .memory import standing as _memory_standing_tables  # noqa: F401
-from .memory import transcripts as _memory_transcripts_tables  # noqa: F401
-from .research import deep_research as _deep_research_tables  # noqa: F401
+# P40-PERF: those submodules' tables live in light *_models modules.
+from .memory import entity_models as _memory_entities_tables  # noqa: F401
+from .memory import graph_models as _memory_graph_tables  # noqa: F401
+from .memory import log_models as _memory_log_tables  # noqa: F401
+from .memory import observation_models as _memory_observations_tables  # noqa: F401
+from .memory import standing_models as _memory_standing_tables  # noqa: F401
+from .memory import transcript_models as _memory_transcripts_tables  # noqa: F401
+from .research import deep_research_models as _deep_research_tables  # noqa: F401
 
 from . import (
     llm,  # noqa: F401 — re-exported for backward-compatible patching

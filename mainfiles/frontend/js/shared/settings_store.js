@@ -21,6 +21,7 @@ let savedRevision = 0;
 let saving = false;
 let saveState = 'idle';
 let removeLegacyAfterSave = false;
+let settingsEtag = null; // P40-PERF: conditional sync poll
 const MAX_SAVE_RETRIES = 3;
 
 export function initSettingsAccount(username) {
@@ -38,6 +39,7 @@ export function initSettingsAccount(username) {
   savedRevision = 0;
   saving = false;
   removeLegacyAfterSave = false;
+  settingsEtag = null;
   loaded = false;
   settings = { ...getAllDefaults() };
   setSaveState('idle');
@@ -185,6 +187,7 @@ async function saveNow() {
     });
     if (signal.aborted) return;
     savedRevision = submitted;
+    settingsEtag = null;
     saveRetries = 0;
     if (removeLegacyAfterSave) {
       try { localStorage.removeItem('sangam-settings'); } catch {}
@@ -244,7 +247,13 @@ export async function refreshSettingsFromServer() {
   if (!accountController || revision !== savedRevision || refreshing) return false;
   refreshing = true;
   try {
-    const data = await (await apiFetch('/user/settings', { signal: accountController.signal })).json();
+    const res = await apiFetch('/user/settings', {
+      signal: accountController.signal,
+      headers: settingsEtag ? { 'X-Sangam-If-None-Match': settingsEtag } : {},
+    });
+    if (res.status === 304) return false; // unchanged: no body shipped
+    settingsEtag = res.headers.get('etag') || settingsEtag;
+    const data = await res.json();
     if (accountController.signal.aborted || revision !== savedRevision) return false;
     const changed = mergeServerSettings(data.settings || {});
     if (!changed.length) return false;
@@ -301,7 +310,13 @@ export async function loadSettings() {
   let serverSettings = {};
   let serverRead = false;
   try {
-    const data = await (await apiFetch('/user/settings', { signal })).json();
+    const res = await apiFetch('/user/settings', {
+      signal,
+      headers: settingsEtag ? { 'X-Sangam-If-None-Match': settingsEtag } : {},
+    });
+    if (res.status === 304) { loaded = true; return getAllSettings(); }
+    settingsEtag = res.headers.get('etag') || settingsEtag;
+    const data = await res.json();
     if (signal.aborted || revision !== loadRevision) return getAllSettings();
     serverSettings = data.settings || {};
     serverRead = true;

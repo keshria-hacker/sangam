@@ -864,27 +864,27 @@ def _register_models() -> None:
     against the full app metadata.
     """
     from . import (  # noqa: F401 — registration imports, see docstring
-        account_security,
-        automation_integrations,
-        backup_jobs,
+        account_security_models,  # P40-PERF: tables (was via account_security)
+        automation_integration_models,  # P40-PERF: tables (was via automation_integrations)
+        backup_models,  # P40-PERF: tables (was via backup_jobs)
         budget_models,  # P39-PERF: budget tables (was via budgets)
-        caldav_sync,
+        caldav_models,  # P40-PERF: tables (was via caldav_sync)
         calendar_events,
         crawl_models,  # P39-PERF: crawl tables (was via crawl_job)
         crew,
-        diagrams,
+        diagram_models,  # P40-PERF: tables (was via diagrams)
         distribution_models,  # P39-PERF: distribution tables (was via distribution)
-        durable_conversations,
+        durable_conversation_models,  # P40-PERF: tables (was via durable_conversations)
         durable_tasks,
         email_models,  # P38-PERF: email tables (was via email_inbox, 55 KB)
-        embedding_guard,
-        engineering_pipeline,
+        embedding_guard_models,  # P40-PERF: tables (was via embedding_guard)
+        engineering_models,  # P40-PERF: tables (was via engineering_pipeline)
         eval_depth_models,  # P39-PERF: trained-model table (was via eval_depth)
         eval_suite_models,  # P39-PERF: eval-suite tables (was via eval_suites)
         goal_models,
-        gotify,
+        gotify_models,  # P40-PERF: tables (was via gotify)
         habit_models,
-        hook_monitor,
+        hook_models,  # P40-PERF: tables (was via hook_monitor)
         hunt_models,  # P38-PERF: hunt tables (was via hunt_campaign)
         lan_pairing,
         ledger_models,  # P38-PERF: ledger tables (was via ledgers)
@@ -892,34 +892,34 @@ def _register_models() -> None:
         mcp_catalogue,
         model_fit_models,  # P39-PERF: benchmark table (was via model_fit)
         models,
-        note_graph,
-        notify_channels,
-        phone_approval,
+        note_graph_models,  # P40-PERF: tables (was via note_graph)
+        notify_models,  # P40-PERF: tables (was via notify_channels)
+        phone_approval_models,  # P40-PERF: tables (was via phone_approval)
         polish_models,  # P39-PERF: polish tables (was via polish_cluster)
         quality_loop_models,  # P39-PERF: quality tables (was via quality_loop)
-        quick_notes,
-        run_file_snapshots,
+        quick_note_models,  # P40-PERF: tables (was via quick_notes)
+        run_snapshot_models,  # P40-PERF: tables (was via run_file_snapshots)
         run_guardrail_models,  # P38-PERF: guardrail tables (was via run_guardrails, 85 KB)
         run_memory_models,  # P39-PERF: run-memory tables (was via run_memory)
         spec_chain_models,  # P39-PERF: spec-chain tables (was via spec_chain)
         team_mailbox_models,  # P39-PERF: mailbox tables (was via team_mailbox)
         team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
-        telemetry_export,
+        telemetry_models,  # P40-PERF: tables (was via telemetry_export)
         typed_decisions,
         workflows,
     )
-    from .learn import pbl as _learn_pbl  # noqa: F401, PLC0415
-    from .learn import progress as _learn_progress  # noqa: F401
+    from .learn import pbl_models as _learn_pbl  # noqa: F401, PLC0415
+    from .learn import progress_models as _learn_progress  # noqa: F401
 
     # P37-PERF: memory/__init__ is lazy; register its table-bearing
     # submodules explicitly (7 tables, as via the old eager import).
-    from .memory import entities as _memory_entities  # noqa: F401, PLC0415
-    from .memory import graph as _memory_graph  # noqa: F401, PLC0415
-    from .memory import log as _memory_log  # noqa: F401, PLC0415
-    from .memory import observations as _memory_observations  # noqa: F401, PLC0415
-    from .memory import standing as _memory_standing  # noqa: F401, PLC0415
-    from .memory import transcripts as _memory_transcripts  # noqa: F401, PLC0415
-    from .research import deep_research as _deep_research  # noqa: F401, PLC0415
+    from .memory import entity_models as _memory_entities  # noqa: F401, PLC0415
+    from .memory import graph_models as _memory_graph  # noqa: F401, PLC0415
+    from .memory import log_models as _memory_log  # noqa: F401, PLC0415
+    from .memory import observation_models as _memory_observations  # noqa: F401, PLC0415
+    from .memory import standing_models as _memory_standing  # noqa: F401, PLC0415
+    from .memory import transcript_models as _memory_transcripts  # noqa: F401, PLC0415
+    from .research import deep_research_models as _deep_research  # noqa: F401, PLC0415
 
 
 async def init_db() -> None:

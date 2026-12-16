@@ -56,11 +56,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import DateTime, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import Base
 from .json_store import atomic_update, read_json_locked
+
+# P40-PERF: tables live in the light hook_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .hook_models import (  # noqa: F401,E402
+    HookApprovalRow,
+)
 
 MAX_PENDING = 5
 FIELD_CAP = 2000
@@ -87,23 +91,6 @@ DIFF_FIELDS = {"old_text", "new_text", "diff", "file_diff", "content"}
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-class HookApprovalRow(Base):
-    """Durable row for one queued external-agent approval (lan_pairing
-    pattern: the row is the fallback a fresh process hydrates from).
-    No secrets are stored here — only capped previews."""
-
-    __tablename__ = "hook_approvals"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    session_id: Mapped[str] = mapped_column(String(128), default="")
-    agent: Mapped[str] = mapped_column(String(64), default="")
-    tool: Mapped[str] = mapped_column(String(128), default="")
-    command_preview: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[str] = mapped_column(String(32), default="pending")
-    decision: Mapped[str] = mapped_column(String(32), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 def normalize_event_name(name: str) -> str:

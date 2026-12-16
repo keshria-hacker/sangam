@@ -39,12 +39,17 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Integer, String, Text, desc, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
-from ..database import Base
 from ..jsonutil import loads_or
+
+# P40-PERF: tables live in the light standing_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .standing_models import (  # noqa: F401,E402
+    StandingAnswer,
+)
 
 MAX_SOURCES = 5
 MAX_CLAIMS_IN_ANSWER = 3
@@ -71,23 +76,6 @@ def _content_words(text: str) -> set[str]:
         w for w in re.findall(r"[a-z0-9]+", (text or "").lower())
         if len(w) >= 4
     }
-
-
-class StandingAnswer(Base):
-    """A standing answer to a fixed question. ``revision`` 0 means
-    defined but never refreshed (no answer stored yet)."""
-
-    __tablename__ = "standing_answers"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    question: Mapped[str] = mapped_column(Text)
-    question_norm: Mapped[str] = mapped_column(Text, index=True)
-    answer: Mapped[str] = mapped_column(Text, default="")
-    source_ids_json: Mapped[str] = mapped_column(Text, default="[]")
-    revision: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 def standing_answer_out(row: StandingAnswer) -> dict:

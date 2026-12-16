@@ -447,6 +447,7 @@ async function wireTeamMailboxBoard(bodyEl) {
   });
   await refreshAll();
   pollTimer = setInterval(() => {
+    if (document.hidden) return; // P40-PERF
     if (!bodyEl.isConnected) {
       clearInterval(pollTimer);
       return;

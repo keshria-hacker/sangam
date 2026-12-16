@@ -252,6 +252,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // P7-13: background turns poll + follow-up chips for this workspace.
   let backgroundPollTimer = null;
   let backgroundKnownStatus = new Map();
+  let backgroundEtag = null; // P40-PERF: conditional 3 s poll
   let queuedMessages = [];
   // P38-COMPOSER: one send at a time while it is starting (routing,
   // upload wait, confirm dialog). A second click/Enter in that
@@ -2325,6 +2326,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function refreshChatDepth(chatId) {
     stopBackgroundPoll();
     backgroundKnownStatus = new Map();
+    backgroundEtag = null;
     if (elements.followups) { elements.followups.hidden = true; elements.followups.replaceChildren(); }
     if (!chatId || temporaryMode) { renderBackgroundBar([]); return; }
     await pollBackgroundTurns(chatId, true);
@@ -2335,8 +2337,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (getActiveChatId() !== chatId) { stopBackgroundPoll(); return; }
     let turns = [];
     try {
-      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}/background-turns`, {}, false);
+      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}/background-turns`, {
+        headers: backgroundEtag ? { 'X-Sangam-If-None-Match': backgroundEtag } : {},
+      }, false);
+      if (res.status === 304) return; // unchanged; timer keeps running
       if (!res.ok) return;
+      backgroundEtag = res.headers.get('etag') || backgroundEtag;
       turns = (await res.json()).turns || [];
     } catch { return; }
     if (getActiveChatId() !== chatId) return;
@@ -2356,7 +2362,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     renderBackgroundBar(turns);
     const active = turns.some((t) => ['queued', 'running'].includes(t.status));
     if (active && !backgroundPollTimer) {
-      backgroundPollTimer = setInterval(() => void pollBackgroundTurns(chatId), 3000);
+      backgroundPollTimer = setInterval(() => { if (!document.hidden) void pollBackgroundTurns(chatId); }, 3000);
     } else if (!active) {
       stopBackgroundPoll();
     }

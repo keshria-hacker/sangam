@@ -13,7 +13,7 @@ from typing import Any
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -300,6 +300,18 @@ async def patch_trained_model(model_id: str, payload: TrainedModelPatchIn,
             raise HTTPException(
                 status_code=422,
                 detail=f"status must be one of {ADAPTER_STATUSES}.")
+        if payload.status == "active":
+            # P40-STRESS: PATCH could mint a second active version of
+            # the same name (activate retired siblings, patch did
+            # not) — serving then had two "active" rows. Retire
+            # siblings in the same transaction.
+            await db.execute(
+                update(TrainedModel)
+                .where(TrainedModel.user_id == user.id,
+                       TrainedModel.name == row.name,
+                       TrainedModel.id != row.id)
+                .values(status="retired")
+                .execution_options(synchronize_session=False))
         row.status = payload.status
     if payload.serving_model_id is not None:
         row.serving_model_id = payload.serving_model_id.strip()
@@ -323,12 +335,24 @@ async def activate_trained_model(model_id: str,
     Activating an older version is the rollback path.
     """
     row = await _owned_model(db, model_id, user.id)
-    siblings = list((await db.execute(
-        select(TrainedModel).where(TrainedModel.user_id == user.id,
-                                   TrainedModel.name == row.name)
-    )).scalars().all())
-    for sibling in siblings:
-        sibling.status = "active" if sibling.id == row.id else "retired"
+    # P40-STRESS: retire-others + activate-target as conditional
+    # UPDATEs in one transaction. The ORM read-modify-write let two
+    # concurrent activations interleave field writes; now the
+    # database serialises the pair and exactly one version of a
+    # name is active afterwards (the last activation wins whole).
+    await db.execute(
+        update(TrainedModel)
+        .where(TrainedModel.user_id == user.id,
+               TrainedModel.name == row.name,
+               TrainedModel.id != row.id)
+        .values(status="retired")
+        .execution_options(synchronize_session=False))
+    await db.execute(
+        update(TrainedModel)
+        .where(TrainedModel.id == row.id,
+               TrainedModel.user_id == user.id)
+        .values(status="active")
+        .execution_options(synchronize_session=False))
     await db.commit()
     await db.refresh(row)
     return {"model": trained_model_out(row),
