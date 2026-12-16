@@ -20,6 +20,15 @@
   skipped of 8,314; tabs 406 + smoke 155; counts 729/4/0.
 
 ## Unreleased
+
+- Phase 38 P38-UI31 (2026-12-16): UI round 31 — Automations,
+  Compare and Research tell the truth in unseen states: typed
+  trigger/integration/plan words are never silently discarded,
+  a scope list that cannot load holds the save instead of
+  widening it, creates/deletes fire once, earlier-run results
+  are labelled, late results cannot land on a newer run or job,
+  and failed loads keep what is shown with retry in place.
+  Counts 729/4/0, local only.
 ### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
 
 - The modern dotted spellings calculate in the grid and
