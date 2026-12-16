@@ -7700,6 +7700,436 @@ def _cron_explain(text: str) -> dict:  # noqa: PLR0912 — field table
             "output": summary, "note": note}
 
 
+def _room_rent_split(text: str) -> dict:
+    """Room/PG rent split by days each person stayed (P38).
+
+    "room rent ₹9000, stayed 30, 20, 10 days" — shares follow
+    person-days and add back to the rent to the paisa
+    (largest-remainder), so nobody's share is invented.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"room\s+rent\s+rs\s*{num}\s*,\s*stayed\s+"
+        rf"(\d+(?:\s*,\s*\d+)+)\s+days?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: room rent ₹9000, stayed 30, 20, "
+            "10 days — one number of days for each person.")
+    rent = _paise(_money_in(match.group(1)))
+    stayed = [int(part) for part in match.group(2).split(",")]
+    if len(stayed) > 12:
+        raise EverydayError(
+            "That is more than 12 people — split the room "
+            "rent in smaller groups, or check the numbers.")
+    if any(days < 1 or days > 366 for days in stayed):
+        raise EverydayError(
+            "Enter each person's days stayed, from 1 to 366.")
+    person_days = sum(stayed)
+    total_paise = int(rent * 100)
+    exact = [Decimal(total_paise * days) / person_days
+             for days in stayed]
+    shares_paise = [int(value) for value in exact]
+    leftover = total_paise - sum(shares_paise)
+    order = sorted(range(len(stayed)),
+                   key=lambda i: exact[i] - shares_paise[i],
+                   reverse=True)
+    for index in order[:leftover]:
+        shares_paise[index] += 1
+    shares = [Decimal(paise) / 100 for paise in shares_paise]
+    shown = ", ".join(
+        f"{days} days → ₹{_plain_number(share)}"
+        for days, share in zip(stayed, shares, strict=True))
+    return {"ok": True, "action": "room_rent_split",
+            "rent": float(rent), "stayed_days": stayed,
+            "person_days": person_days,
+            "shares": [float(share) for share in shares],
+            "output": (f"Rent ₹{_plain_number(rent)} split by "
+                       f"days stayed: {shown}."),
+            "note": "Shares follow the days entered and add "
+                    "back to the rent exactly. Deposit, food, "
+                    "electricity, guests and who was away on "
+                    "which dates are your own agreement — "
+                    "match that."}
+
+
+def _maid_wage(text: str) -> dict:
+    """Maid/cook monthly wage less absent days (P38).
+
+    "maid ₹4000 a month, 26 working days, absent 3 days".
+    Payable and deduction add back to the monthly wage.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"(?:maid|cook)\s+rs\s*{num}\s+a\s+month\s*,\s*"
+        rf"(\d+)\s+working\s+days?"
+        rf"(?:\s*,\s*absent\s+(\d+)\s+days?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: maid ₹4000 a month, 26 working "
+            "days, absent 3 days.")
+    wage = _paise(_money_in(match.group(1)))
+    working = int(match.group(2))
+    absent = int(match.group(3)) if match.group(3) else 0
+    if working < 1 or working > 31:
+        raise EverydayError(
+            "Enter the working days in the month, from 1 "
+            "to 31.")
+    if absent > working:
+        raise EverydayError(
+            f"Absent days ({absent}) are more than the "
+            f"working days entered ({working}) — check both "
+            "numbers.")
+    per_day = wage / working
+    payable = _paise(wage * (working - absent) / working)
+    deduction = wage - payable
+    return {"ok": True, "action": "maid_wage",
+            "monthly_wage": float(wage),
+            "working_days": working, "absent_days": absent,
+            "per_day": float(_paise(per_day)),
+            "deduction": float(deduction),
+            "payable": float(payable),
+            "output": (f"₹{_plain_number(_paise(per_day))} a "
+                       f"working day; absent {absent} day(s) "
+                       f"less ₹{_plain_number(deduction)} — "
+                       f"to pay ₹{_plain_number(payable)}."),
+            "note": "From the monthly wage and days entered "
+                    "only. Paid leave, festival bonus, extra "
+                    "work and your own agreement govern the "
+                    "real pay, and this does not say what "
+                    "any minimum wage is."}
+
+
+def _water_tanker(text: str) -> dict:
+    """Water tanker count and cost for a need (P38).
+
+    "tanker 5000 litres at ₹800, need 12000 litres".
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"tanker\s+{num}\s+litres?\s+at\s+rs\s*{num}\s*,\s*"
+        rf"need\s+{num}\s+litres?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: tanker 5000 litres at ₹800, "
+            "need 12000 litres.")
+    capacity = _entered_decimal(match.group(1))
+    price = _money_in(match.group(2))
+    need = _entered_decimal(match.group(3))
+    if capacity <= 0 or capacity > 1000000:
+        raise EverydayError(
+            "Enter the tanker size in litres, above zero.")
+    if need <= 0 or need > 100000000:
+        raise EverydayError(
+            "Enter how many litres you need, above zero.")
+    tankers = math.ceil(need / capacity)
+    delivered = capacity * tankers
+    total = _paise(price * tankers)
+    return {"ok": True, "action": "water_tanker",
+            "capacity_litres": _shown2(capacity),
+            "need_litres": _shown2(need),
+            "tankers": tankers,
+            "delivered_litres": _shown2(delivered),
+            "spare_litres": _shown2(delivered - need),
+            "total": float(total),
+            "output": (f"{tankers} tanker(s) bring "
+                       f"{_plain_number(_shown2(delivered))} "
+                       f"litres for ₹{_plain_number(total)} "
+                       f"({_plain_number(_shown2(delivered - need))} "
+                       "litres spare)."),
+            "note": "From the tanker size and price entered. "
+                    "How much water actually arrives, its "
+                    "quality and waiting time are the "
+                    "seller's side — check the level before "
+                    "paying."}
+
+
+def _spray_mix(text: str) -> dict:
+    """Spray chemical from the entered label dose (P38).
+
+    "spray tank 15 litres, dose 2 ml per litre, spray 200
+    litres". The dose is the user's, from the label; Sangam
+    never recommends one.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"spray\s+tank\s+{num}\s+litres?\s*,\s*dose\s+{num}\s*"
+        rf"(ml|g)\s+per\s+litre\s*,\s*spray\s+{num}\s+litres?",
+        raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: spray tank 15 litres, dose 2 ml "
+            "per litre, spray 200 litres — the dose from "
+            "the label.")
+    tank = _entered_decimal(match.group(1))
+    dose = _entered_decimal(match.group(2))
+    unit = match.group(3)
+    spray = _entered_decimal(match.group(4))
+    if tank <= 0 or tank > 100000 or spray <= 0 \
+            or spray > 10000000:
+        raise EverydayError(
+            "Enter the tank and spray litres, above zero.")
+    limit = 1000 if unit == "ml" else 500
+    if dose <= 0 or dose > limit:
+        raise EverydayError(
+            "That dose looks like a typing slip — enter "
+            "the label dose per litre of water.")
+    chemical = dose * spray
+    per_tank = dose * tank
+    tanks = math.ceil(spray / tank)
+    return {"ok": True, "action": "spray_mix",
+            "tank_litres": _shown2(tank),
+            "dose": _shown2(dose), "chemical_unit": unit,
+            "spray_litres": _shown2(spray),
+            "chemical_amount": _shown2(chemical),
+            "per_tank": _shown2(per_tank), "tanks": tanks,
+            "output": (f"{_plain_number(_shown2(chemical))} "
+                       f"{unit} in all, "
+                       f"{_plain_number(_shown2(per_tank))} "
+                       f"{unit} a full tank, {tanks} tank(s) "
+                       "to spray."),
+            "note": "Arithmetic on the dose you entered "
+                    "only. The label's dose, crop, safety "
+                    "steps and waiting period before harvest "
+                    "govern the real spray — Sangam does not "
+                    "recommend a dose or a chemical."}
+
+
+def _poultry_feed(text: str) -> dict:
+    """Poultry feed amount, bags and cost (P38).
+
+    "poultry 500 birds, 110 g feed a bird a day, 30 days,
+    bag 50 kg at ₹1800". Bag and price optional, in order.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"poultry\s+(\d+)\s+birds?\s*,\s*{num}\s*g\s+feed\s+"
+        rf"a\s+bird\s+a\s+day\s*,\s*(\d+)\s+days?"
+        rf"(?:\s*,\s*bag\s+{num}\s*kg"
+        rf"(?:\s+at\s+rs\s*{num})?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: poultry 500 birds, 110 g feed "
+            "a bird a day, 30 days, bag 50 kg at ₹1800.")
+    birds = int(match.group(1))
+    grams = _entered_decimal(match.group(2))
+    days = int(match.group(3))
+    if birds < 1 or birds > 10000000:
+        raise EverydayError("Enter the birds, above zero.")
+    if grams <= 0 or grams > 1000:
+        raise EverydayError(
+            "That feed a bird looks like a typing slip — "
+            "enter grams a bird a day from your feed chart.")
+    if days < 1 or days > 3660:
+        raise EverydayError("Enter the days, above zero.")
+    per_day_kg = birds * grams / 1000
+    feed_kg = per_day_kg * days
+    bags = total = None
+    if match.group(4) is not None:
+        bag_kg = _entered_decimal(match.group(4))
+        if bag_kg <= 0 or bag_kg > 10000:
+            raise EverydayError(
+                "Enter the bag size in kg, above zero.")
+        bags = math.ceil(feed_kg / bag_kg)
+        if match.group(5) is not None:
+            total = _paise(_money_in(match.group(5)) * bags)
+    shown = (f"{_plain_number(_shown2(per_day_kg))} kg a "
+             f"day, {_plain_number(_shown2(feed_kg))} kg in "
+             f"{days} days")
+    if bags is not None:
+        shown += f", {bags} bag(s)"
+    if total is not None:
+        shown += f", ₹{_plain_number(total)}"
+    return {"ok": True, "action": "poultry_feed",
+            "birds": birds, "grams_a_bird": _shown2(grams),
+            "days": days,
+            "feed_kg_a_day": _shown2(per_day_kg),
+            "feed_kg": _shown2(feed_kg), "bags": bags,
+            "total": None if total is None else float(total),
+            "output": shown + ".",
+            "note": "From the birds and grams entered. Real "
+                    "feed follows breed, age and the feed "
+                    "chart, and wastage, mortality and price "
+                    "changes are not modelled."}
+
+
+def _tailor_cloth(text: str) -> dict:
+    """Tailor cloth amount, cloth and stitching cost (P38).
+
+    "tailor 4 kurtas, 2.5 m cloth each, cloth ₹180 per
+    metre, stitching ₹600 each". Prices optional, in order;
+    a missing price never fakes a total.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"tailor\s+(\d+)\s+([a-z]+)\s*,\s*{num}\s*m\s+cloth\s+"
+        rf"each(?:\s*,\s*cloth\s+rs\s*{num}\s+per\s+metre)?"
+        rf"(?:\s*,\s*stitching\s+rs\s*{num}\s+each)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: tailor 4 kurtas, 2.5 m cloth "
+            "each, cloth ₹180 per metre, stitching ₹600 "
+            "each.")
+    count = int(match.group(1))
+    garment = match.group(2)
+    metres_each = _entered_decimal(match.group(3))
+    if count < 1 or count > 100000:
+        raise EverydayError("Enter how many, above zero.")
+    if metres_each <= 0 or metres_each > 20:
+        raise EverydayError(
+            "That cloth each looks like a typing slip — "
+            "enter metres a garment, as your tailor said.")
+    cloth_metres = metres_each * count
+    cloth_cost = stitching_cost = total = None
+    if match.group(4) is not None:
+        cloth_cost = _paise(
+            cloth_metres * _money_in(match.group(4)))
+    if match.group(5) is not None:
+        stitching_cost = _paise(
+            _money_in(match.group(5)) * count)
+    if cloth_cost is not None and stitching_cost is not None:
+        total = cloth_cost + stitching_cost
+    shown = (f"{_plain_number(_shown2(cloth_metres))} m "
+             f"cloth for {count} {garment}")
+    if total is not None:
+        shown += (f"; cloth ₹{_plain_number(cloth_cost)} + "
+                  f"stitching ₹{_plain_number(stitching_cost)}"
+                  f" = ₹{_plain_number(total)}")
+    return {"ok": True, "action": "tailor_cloth",
+            "count": count, "garment": garment,
+            "metres_each": _shown2(metres_each),
+            "cloth_metres": _shown2(cloth_metres),
+            "cloth_cost": (None if cloth_cost is None
+                           else float(cloth_cost)),
+            "stitching_cost": (None if stitching_cost is None
+                               else float(stitching_cost)),
+            "total": None if total is None else float(total),
+            "output": shown + ".",
+            "note": "From the metres and prices entered. "
+                    "Shrinkage, pattern matching, lining, "
+                    "buttons and the tailor's own measure "
+                    "govern the real cloth — confirm with "
+                    "the tailor before cutting."}
+
+
+def _biogas_yield(text: str) -> dict:
+    """Biogas from dung at the entered yield (P38).
+
+    "biogas 40 kg dung a day, yield 0.04 cubic metres per
+    kg, stove 0.45 cubic metres an hour". Stove optional.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"biogas\s+{num}\s*kg\s+dung\s+a\s+day\s*,\s*yield\s+"
+        rf"{num}\s+cubic\s+metres?\s+per\s+kg"
+        rf"(?:\s*,\s*stove\s+{num}\s+cubic\s+metres?\s+an\s+"
+        rf"hour)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: biogas 40 kg dung a day, yield "
+            "0.04 cubic metres per kg, stove 0.45 cubic "
+            "metres an hour.")
+    dung = _entered_decimal(match.group(1))
+    yield_each = _entered_decimal(match.group(2))
+    if dung <= 0 or dung > 1000000:
+        raise EverydayError(
+            "Enter the dung in kg a day, above zero.")
+    if yield_each <= 0 or yield_each > 1:
+        raise EverydayError(
+            "That yield looks like a typing slip — enter "
+            "cubic metres of gas per kg of dung, from your "
+            "plant's own figures.")
+    gas = dung * yield_each
+    stove_hours = None
+    if match.group(3) is not None:
+        stove = _entered_decimal(match.group(3))
+        if stove <= 0 or stove > 100:
+            raise EverydayError(
+                "Enter the stove use in cubic metres an "
+                "hour, above zero.")
+        stove_hours = gas / stove
+    shown = (f"{_plain_number(_shown2(gas))} cubic metres "
+             "of gas a day")
+    if stove_hours is not None:
+        shown += (f", about "
+                  f"{_plain_number(_shown2(stove_hours))} "
+                  "hours of stove use")
+    return {"ok": True, "action": "biogas_yield",
+            "dung_kg": _shown2(dung),
+            "yield_per_kg": _shown2(yield_each),
+            "gas_cubic_metres": _shown2(gas),
+            "stove_hours": (None if stove_hours is None
+                            else _shown2(stove_hours)),
+            "output": shown + ".",
+            "note": "From the yield you entered. Real gas "
+                    "shifts with feed, water, temperature "
+                    "and plant condition, and gas safety is "
+                    "not approved here — follow your plant's "
+                    "own instructions."}
+
+
+def _chit_fund(text: str) -> dict:
+    """Chit instalment, winner amount and dividend (P38).
+
+    "chit ₹100000, 20 members, auction discount ₹18000".
+    Arithmetic on entered figures only; organiser commission
+    and rules are not modelled.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"chit\s+rs\s*{num}\s*,\s*(\d+)\s+members?\s*,\s*"
+        rf"auction\s+discount\s+rs\s*{num}", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: chit ₹100000, 20 members, "
+            "auction discount ₹18000.")
+    pot = _paise(_money_in(match.group(1)))
+    members = int(match.group(2))
+    discount = _paise(_entered_decimal(match.group(3)))
+    if members < 2 or members > 200:
+        raise EverydayError(
+            "Enter the members, from 2 to 200.")
+    if discount < 0:
+        raise EverydayError("Enter the auction discount.")
+    if discount >= pot:
+        raise EverydayError(
+            "The auction discount is as much as the whole "
+            "chit, so the winner would receive nothing — "
+            "check both numbers.")
+    instalment = _paise(pot / members)
+    dividend = _paise(discount / members)
+    winner = pot - discount
+    pay = instalment - dividend
+    return {"ok": True, "action": "chit_fund",
+            "pot": float(pot), "members": members,
+            "discount": float(discount),
+            "instalment": float(instalment),
+            "winner_receives": float(winner),
+            "dividend": float(dividend),
+            "pay_this_month": float(pay),
+            "output": (f"Instalment ₹{_plain_number(instalment)}"
+                       f"; winner receives "
+                       f"₹{_plain_number(winner)}; dividend "
+                       f"₹{_plain_number(dividend)} a member, "
+                       f"so pay ₹{_plain_number(pay)} this "
+                       "month."),
+            "note": "Arithmetic on the figures entered. "
+                    "Organiser commission, late fees and the "
+                    "group's own rules are not included — "
+                    "match your passbook. Sangam does not "
+                    "judge whether a chit is safe or "
+                    "registered; that check is yours."}
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -7918,6 +8348,22 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _barcode_check(text)
     if action == "cron_explain":
         return _cron_explain(text)
+    if action == "room_rent_split":
+        return _room_rent_split(text)
+    if action == "maid_wage":
+        return _maid_wage(text)
+    if action == "water_tanker":
+        return _water_tanker(text)
+    if action == "spray_mix":
+        return _spray_mix(text)
+    if action == "poultry_feed":
+        return _poultry_feed(text)
+    if action == "tailor_cloth":
+        return _tailor_cloth(text)
+    if action == "biogas_yield":
+        return _biogas_yield(text)
+    if action == "chit_fund":
+        return _chit_fund(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -8157,7 +8603,10 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "tiffin_bill", "coffee_brew", "resin_mix",
                   "drip_irrigation", "library_fine",
                   "excess_baggage", "barcode_check",
-                  "cron_explain"):
+                  "cron_explain", "room_rent_split",
+                  "maid_wage", "water_tanker", "spray_mix",
+                  "poultry_feed", "tailor_cloth",
+                  "biogas_yield", "chit_fund"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -8195,7 +8644,10 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "motion, a subnet, a tiffin bill, a coffee brew "
         "ratio, a resin mix, drip irrigation water, a "
         "library fine, excess baggage, a barcode check "
-        "digit, a cron expression, or test a pattern.")
+        "digit, a cron expression, a room rent split by "
+        "days stayed, a maid or cook wage, a water "
+        "tanker, a spray mix, poultry feed, tailor cloth, "
+        "biogas yield, a chit fund, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour

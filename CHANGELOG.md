@@ -79,6 +79,22 @@
   secret-scrubbed, so a model echoing a labelled credential
   persists nowhere.
 - Counts stay 729/4/0; local only.
+### Phase 38 P38-CREATIVE-EVERYDAY — eight no-AI everyday tools (2026-12-16)
+
+- Room rent split by days stayed (shares add back to the
+  rent to the paisa), maid/cook monthly wage less absent
+  days, water tanker count and cost, spray chemical from
+  the entered label dose (never a recommended one),
+  poultry feed bags and cost, tailor cloth plus stitching,
+  biogas from the entered yield, and chit-fund instalment,
+  winner amount and dividend.
+- Every rate, price, dose and yield is the user's own
+  entered number; plain refusals where a tool would
+  mislead (absent days above working days, a dose that
+  looks like a typing slip, an auction discount as large
+  as the whole chit).
+- Counts stay 729/4/0; local only.
+
 ### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
 
 - The modern dotted spellings calculate in the grid and
