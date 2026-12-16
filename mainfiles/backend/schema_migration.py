@@ -223,6 +223,17 @@ SETTINGS_TABLE: dict[str, dict] = {
     "LAN_ALLOW_HTTP": {"type": "boolean", "default": False},
     # P7-2b: enforced by LanGateMiddleware (plain-HTTP LAN rejected).
     "LAN_REQUIRE_TLS": {"type": "boolean", "default": False},
+    # P38-CUSTOMIZE: plain-language customization (mirrors settings_schema.js).
+    "lineHeight": {"type": "select", "default": "comfortable",
+                   "options": ["compact", "comfortable", "roomy", "extra"]},
+    "cornerStyle": {"type": "select", "default": "soft",
+                    "options": ["sharp", "soft", "round"]},
+    "displayFontFamily": {"type": "string", "default": ""},
+    "sidebarWidth": {"type": "number", "default": 280, "min": 220, "max": 420},
+    "sidebarStartsOpen": {"type": "boolean", "default": True},
+    "welcomeShloka": {"type": "boolean", "default": True},
+    "showMessageTimes": {"type": "boolean", "default": True},
+    "showMessageAvatars": {"type": "boolean", "default": True},
 }
 
 
@@ -256,7 +267,8 @@ _RESERVED_BINDINGS = frozenset({
 })
 _FKEY_RE = re.compile(r"^f([1-9]|1[0-2])$")
 
-# FIN-1 (D-FIN-1-1): the full grouped set — 41 tokens. Must match
+# FIN-1 (D-FIN-1-1) grouped set, 41 tokens; P38-CUSTOMIZE adds 8 visible
+# surfaces (input/bubble/composer/glass/focus/scrollbar/danger pair) — 49. Must match
 # shared/theme_tokens.js THEME_TOKENS key-for-key (kind-for-kind); the
 # drift test pins it. Syntax palette (--hljs-*) stays preset-linked
 # (D-FIN-2); type/spacing/layout tokens stay internal (D-P0X-3).
@@ -267,15 +279,19 @@ _THEME_TOKENS = {
     "--bg-base": "color", "--bg-surface": "color", "--bg-elevated": "color",
     "--bg-elevated-2": "color", "--bg-elevated-3": "color",
     "--bg-hover": "color", "--bg-active": "color",
+    "--input-bg": "color", "--user-bubble": "color",
+    "--composer-bg": "color", "--glass-bg": "color",
     # Text
     "--text-primary": "color", "--text-secondary": "color",
     "--text-tertiary": "color", "--text-disabled": "color",
     # Borders
     "--border": "color", "--border-strong": "color", "--border-soft": "color",
+    "--focus-ring": "color", "--scrollbar": "color",
     # Semantic
     "--success": "color", "--success-soft": "color",
     "--warning": "color", "--warning-soft": "color",
     "--danger": "color", "--danger-soft": "color",
+    "--danger-strong": "color", "--on-danger": "color",
     "--info": "color", "--info-soft": "color",
     "--reasoning": "color", "--reasoning-soft": "color",
     # Code chrome

@@ -59,6 +59,11 @@ export const THEME_TOKENS = [
   { name: '--bg-elevated-3', label: 'Raised background (deeper)', kind: 'color', group: 'surfaces', description: 'Deeper raised layer, e.g. nested cards.' },
   { name: '--bg-hover', label: 'Hover background', kind: 'color', group: 'surfaces', description: 'Hover state for rows and buttons.' },
   { name: '--bg-active', label: 'Active background', kind: 'color', group: 'surfaces', description: 'Pressed / active state for rows and buttons.' },
+  // P38-CUSTOMIZE: visible surfaces that were fixed colours before.
+  { name: '--input-bg', label: 'Typing box background', kind: 'color', group: 'surfaces', description: 'Background of text fields and dropdowns.' },
+  { name: '--user-bubble', label: 'Your message background', kind: 'color', group: 'surfaces', description: 'Background of your own messages in a chat.' },
+  { name: '--composer-bg', label: 'Message box background', kind: 'color', group: 'surfaces', description: 'Background of the box you type your message in.' },
+  { name: '--glass-bg', label: 'Floating panel background', kind: 'color', group: 'surfaces', description: 'Background of floating panels and popovers.' },
   // Text
   { name: '--text-primary', label: 'Primary text', kind: 'color', group: 'text', description: 'Main body text.' },
   { name: '--text-secondary', label: 'Secondary text', kind: 'color', group: 'text', description: 'Supporting text.' },
@@ -68,6 +73,8 @@ export const THEME_TOKENS = [
   { name: '--border', label: 'Border', kind: 'color', group: 'borders', description: 'Default borders and dividers.' },
   { name: '--border-strong', label: 'Strong border', kind: 'color', group: 'borders', description: 'Emphasised borders.' },
   { name: '--border-soft', label: 'Soft border', kind: 'color', group: 'borders', description: 'Subtle borders and dividers.' },
+  { name: '--focus-ring', label: 'Keyboard focus outline', kind: 'color', group: 'borders', description: 'Outline shown around the control you reached with the keyboard.' },
+  { name: '--scrollbar', label: 'Scrollbar', kind: 'color', group: 'borders', description: 'The scrollbar thumb colour.' },
   // Semantic
   { name: '--success', label: 'Success', kind: 'color', group: 'semantic', description: 'Success states and confirmations.' },
   { name: '--success-soft', label: 'Success (soft)', kind: 'color', group: 'semantic', description: 'Soft success background tint.' },
@@ -75,6 +82,8 @@ export const THEME_TOKENS = [
   { name: '--warning-soft', label: 'Warning (soft)', kind: 'color', group: 'semantic', description: 'Soft warning background tint.' },
   { name: '--danger', label: 'Danger', kind: 'color', group: 'semantic', description: 'Errors and destructive actions.' },
   { name: '--danger-soft', label: 'Danger (soft)', kind: 'color', group: 'semantic', description: 'Soft danger background tint.' },
+  { name: '--danger-strong', label: 'Delete button background', kind: 'color', group: 'semantic', description: 'Background of strong destructive buttons.' },
+  { name: '--on-danger', label: 'Text on delete button', kind: 'color', group: 'semantic', description: 'Text placed on the delete button background.' },
   { name: '--info', label: 'Info', kind: 'color', group: 'semantic', description: 'Informational states.' },
   { name: '--info-soft', label: 'Info (soft)', kind: 'color', group: 'semantic', description: 'Soft info background tint.' },
   { name: '--reasoning', label: 'Reasoning', kind: 'color', group: 'semantic', description: 'Thinking / reasoning states.' },

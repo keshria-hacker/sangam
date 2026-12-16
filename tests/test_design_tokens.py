@@ -23,7 +23,7 @@ inline styles to them. The only literals the guard still allows are
 `em` font-sizes (relative-to-parent by design: heading `#` anchors,
 inline code, external-link indicator) and `em` list indents
 (`padding-inline-start`, proportional by design) — both allowlisted
-below with their justification. The 41 overridable THEME_TOKENS in
+below with their justification. The 49 overridable THEME_TOKENS in
 `shared/theme_tokens.js` are the grouped set FIN-1 defined (D-FIN-1-1):
 accent, surfaces, text, borders, semantic, code chrome, radius. The
 type/spacing tokens are internal, in `:root`, like `--text-xs`/`--text-sm`

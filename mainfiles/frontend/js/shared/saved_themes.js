@@ -245,7 +245,8 @@ export const CONTRAST_AA_MIN = 4.5;
 
 /**
  * Measure the contrast pairs of a theme from its effective colour
- * values. `values` is `{ accent, onAccent, textPrimary, bgBase }`
+ * values. `values` is `{ accent, onAccent, textPrimary, bgBase, inputBg,
+ * userBubble, composerBg, dangerStrong, onDanger, focusRing }`
  * (CSS colour strings; a missing value skips that pair). Returns one
  * entry per measurable pair: `{ pair, ratio, passes, derived }`.
  * `derived` is true when the on-accent was derived from the accent
@@ -281,6 +282,31 @@ export function checkThemeContrastPairs(values) {
   if (textRgb && bgRgb) {
     const ratio = contrastRatio(textRgb.slice(0, 3), bgRgb.slice(0, 3));
     out.push({ pair: 'text', ratio, passes: ratio >= CONTRAST_AA_MIN, derived: false });
+  }
+  // P38-CUSTOMIZE: the newly overridable text-bearing surfaces get the
+  // same live AA warning (never a rejection — D-FIN-1-3). The focus
+  // outline is non-text, so its floor is the WCAG 3:1 non-text minimum.
+  const surfacePairs = [
+    ['input-text', values?.inputBg], ['bubble-text', values?.userBubble],
+    ['composer-text', values?.composerBg],
+  ];
+  for (const [pair, surface] of surfacePairs) {
+    const surfaceRgb = parseColorToRgb(surface);
+    if (textRgb && surfaceRgb) {
+      const ratio = contrastRatio(textRgb.slice(0, 3), surfaceRgb.slice(0, 3));
+      out.push({ pair, ratio, passes: ratio >= CONTRAST_AA_MIN, derived: false });
+    }
+  }
+  const dangerRgb = parseColorToRgb(values?.dangerStrong);
+  const onDangerRgb = parseColorToRgb(values?.onDanger);
+  if (dangerRgb && onDangerRgb) {
+    const ratio = contrastRatio(dangerRgb.slice(0, 3), onDangerRgb.slice(0, 3));
+    out.push({ pair: 'danger-text', ratio, passes: ratio >= CONTRAST_AA_MIN, derived: false });
+  }
+  const focusRgb = parseColorToRgb(values?.focusRing);
+  if (focusRgb && bgRgb) {
+    const ratio = contrastRatio(focusRgb.slice(0, 3), bgRgb.slice(0, 3));
+    out.push({ pair: 'focus-ring', ratio, passes: ratio >= 3, derived: false });
   }
   return out;
 }

@@ -51,6 +51,7 @@ export const WELCOME_ART_CAPTION_KEY = 'welcome_art_caption';
 
 export const WELCOME_LANG_KEY = 'sangam:welcome-lang';
 export const WELCOME_GREETING_KEY = 'sangam:welcome-greeting';
+export const WELCOME_SHLOKA_KEY = 'sangam:welcome-shloka';
 export const WELCOME_KNOWN_KEY = 'sangam:welcome-known-user';
 
 const RTL = new Set(['ur', 'sd', 'ks', 'ar']);
@@ -141,6 +142,11 @@ export function storedWelcomeLang() {
   } catch { /* storage unavailable */ }
   const nav = (navigator.language || 'en').slice(0, 2).toLowerCase();
   return WELCOME_LANGUAGES.some((l) => l.code === nav) ? nav : 'en';
+}
+
+export function welcomeShlokaOn() {
+  try { return localStorage.getItem(WELCOME_SHLOKA_KEY) !== 'off'; }
+  catch { return true; }
 }
 
 export function welcomeGreetingOn() {
@@ -257,7 +263,7 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
     }
     if (taglineEl) taglineEl.textContent = t('welcome_tagline');
     if (captionEl) captionEl.textContent = t(WELCOME_ART[storedWelcomeArt()] ? WELCOME_ART_CAPTION_KEY : 'welcome_motif_caption');
-    if (shlokaEl && !returning) {
+    if (shlokaEl && !returning && welcomeShlokaOn()) {
       shlokaEl.innerHTML = '';
       const dev = document.createElement('p');
       dev.className = 'auth-welcome-shloka-dev';
@@ -377,6 +383,11 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
 document.addEventListener('sangam:settings-changed', (e) => {
   if (e.detail?.key === 'welcomeArt') {
     try { localStorage.setItem(WELCOME_ART_KEY, e.detail.value); } catch { /* ok */ }
+  }
+  if (e.detail?.key === 'welcomeShloka') {
+    try {
+      localStorage.setItem(WELCOME_SHLOKA_KEY, e.detail.value ? 'on' : 'off');
+    } catch { /* ok */ }
   }
   if (e.detail?.key === 'welcomeGreeting') {
     try {
