@@ -12,6 +12,7 @@ from fastapi import Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from .. import llm
@@ -216,13 +217,20 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     if not _verdict.allowed:
         raise HTTPException(status_code=429, detail=_verdict.reason)
     budget_reservation_ids = _verdict.reservation_ids
-    max_tokens = await tightest_token_cap(db, user.id)
+    try:
+        max_tokens = await tightest_token_cap(db, user.id)
+    except Exception:
+        # P31-AUTO-AGENT: setup after the reserve releases it.
+        await settle_budget_reservations(budget_reservation_ids, 0, 0.0)
+        raise
 
     # Q1-CALM: capture the id now — during the stream the
     # session may expire the user row (approval transitions),
     # and a sync `user.id` read then kills the SSE stream.
     user_id = user.id
-    async def _stream():  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
+    latest_usage: dict = {}
+
+    async def _stream_inner():  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
         # SG-0139: recipient disclosure first — the client learns which
         # provider/model receives the task before any dispatch happens.
         yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
@@ -275,7 +283,6 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         steps: list[dict] = []
         status = "done"
         error: str | None = None
-        latest_usage: dict = {}
 
         def _track_usage(snap: dict) -> None:
             latest_usage.update(snap)
@@ -422,7 +429,27 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                 int(latest_usage.get("total_tokens") or 0),
                 float(latest_usage.get("cost_usd") or 0.0))
 
-    return StreamingResponse(_stream(), media_type="text/event-stream")
+    async def _stream():
+        # P31-AUTO-AGENT: settle on every exit — the inner finally
+        # never runs on a recipient-yield disconnect, a begin_run
+        # failure, or the worktree-isolation early return, and each
+        # leaked the reservation for 24 h. Exactly-once settling
+        # makes this a no-op after a normal finish; the background
+        # task covers a stream that is never iterated.
+        try:
+            async for chunk in _stream_inner():
+                yield chunk
+        finally:
+            await settle_budget_reservations(
+                budget_reservation_ids,
+                int(latest_usage.get("total_tokens") or 0),
+                float(latest_usage.get("cost_usd") or 0.0))
+
+    return StreamingResponse(
+        _stream(), media_type="text/event-stream",
+        background=BackgroundTask(
+            settle_budget_reservations, budget_reservation_ids,
+            0, 0.0))
 
 
 class PlanAnnotationIn(BaseModel):
@@ -639,13 +666,20 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     if not _verdict.allowed:
         raise HTTPException(status_code=429, detail=_verdict.reason)
     _budget_reservation_ids = _verdict.reservation_ids
-    _max_tokens = await _tightest_token_cap(db, user.id)
+    try:
+        _max_tokens = await _tightest_token_cap(db, user.id)
+    except Exception:
+        await _settle_budget_reservations(
+            _budget_reservation_ids, 0, 0.0)
+        raise
 
     # Q1-CALM: capture the id now — during the stream the
     # session may expire the user row (approval transitions),
     # and a sync `user.id` read then kills the SSE stream.
     user_id = user.id
-    async def _stream():
+    latest_usage: dict = {}
+
+    async def _stream_inner():
         # SG-0139: recipient disclosure first (see code_agent_run above).
         yield f"data: {json.dumps({'kind': 'recipient', 'model': model_id, 'provider': model_id.split('::', 1)[0] if '::' in model_id else None, 'content': ''})}\n\n"
         # OPT-5 (D-OPT5-2): record the run in the durable run history
@@ -657,7 +691,6 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
         steps: list[dict] = []
         status = "done"
         error: str | None = None
-        latest_usage: dict = {}
         checkpoint_at = 0
         try:
             async for step in run_agent(message, model_id, db,
@@ -711,7 +744,23 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
                 int(latest_usage.get("total_tokens") or 0),
                 float(latest_usage.get("cost_usd") or 0.0))
 
-    return StreamingResponse(_stream(), media_type="text/event-stream")
+    async def _stream():
+        # P31-AUTO-AGENT: see the code-agent run stream — settle on
+        # every exit, background task for a never-iterated stream.
+        try:
+            async for chunk in _stream_inner():
+                yield chunk
+        finally:
+            await _settle_budget_reservations(
+                _budget_reservation_ids,
+                int(latest_usage.get("total_tokens") or 0),
+                float(latest_usage.get("cost_usd") or 0.0))
+
+    return StreamingResponse(
+        _stream(), media_type="text/event-stream",
+        background=BackgroundTask(
+            _settle_budget_reservations, _budget_reservation_ids,
+            0, 0.0))
 
 
 @router.post("/designs/{project_id}/claim")

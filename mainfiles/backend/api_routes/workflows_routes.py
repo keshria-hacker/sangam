@@ -19,6 +19,7 @@ their checkpoint. Webhook runs stay synchronous (external callers
 need the result). Every lifecycle transition and human decision is
 recorded as a WorkflowRunEvent row (audit trail, SG-0640).
 """
+import hashlib
 import json
 import secrets
 import uuid
@@ -42,7 +43,7 @@ from backend.workflows import (  # noqa: F401
     scrub_for_export,
     workflow_bundle,
 )
-from fastapi import BackgroundTasks, Depends, HTTPException, Request
+from fastapi import BackgroundTasks, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import desc, select
@@ -78,6 +79,46 @@ from .common import public_router, router
 RUN_STATUSES = {"pending", "running", "succeeded",
                 "succeeded_with_errors", "failed",
                 "awaiting_input", "paused", "cancelled", "interrupted"}
+
+
+# P31-AUTO-AGENT: idempotency on every remaining new-run entry path.
+# Manual runs already took a key; App Mode, bulk, webhook, replay and
+# the partial re-runs did not, so a double-click, a retried lost
+# response or a webhook re-delivery queued the whole flow again
+# (duplicate spend/send). Keys on the new paths are stored derived
+# (hashed with the path + parent run) so one client key reused across
+# different operations can never return the wrong operation's run,
+# and a bulk key derives one key per input index.
+_RESERVED_KEY_PREFIXES = ("sangam-resume-scope:", "sched:",
+                          "sangam-idem:")
+
+
+def _clean_idempotency_key(value):
+    """Shared key rule for every run path (P19 + P31)."""
+    if value is not None and not str(value).strip():
+        return None
+    if value and str(value).startswith(_RESERVED_KEY_PREFIXES):
+        raise ValueError(
+            "idempotency_key uses a reserved prefix; "
+            "choose a different key")
+    return value
+
+
+def _derived_idempotency_key(scope: str, key, extra: str = ""):
+    if not key:
+        return None
+    digest = hashlib.sha256(
+        f"{scope}\0{extra}\0{key}".encode()).hexdigest()
+    return f"sangam-idem:{digest[:64]}"
+
+
+class _IdempotentIn(BaseModel):
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value):
+        return _clean_idempotency_key(value)
 
 
 def _wf_out(wf: Workflow) -> dict:
@@ -177,14 +218,15 @@ async def _queue_background_run(db: AsyncSession, wf: Workflow, run_input: dict,
     existing run and stays uncapped by design (P27). Raises
     DailyCapReached / WorkflowError for the route to translate.
     """
-    wf_id = wf.id  # scalar: a rollback below expires the row
-    wf_name = wf.name
+    wf_id = wf.id  # scalars: a rollback below expires the row, and
+    wf_name = wf.name  # a bulk loop queues the next input after it
+    wf_user_id = wf.user_id
     cap = daily_cap_from_definition(definition, wf_name) \
         if definition is not None else None
     run = WorkflowRun(
         id=f"wfr-{uuid.uuid4().hex[:12]}",
         workflow_id=wf_id,
-        user_id=wf.user_id,
+        user_id=wf_user_id,
         status="running",
         input_json=json.dumps(run_input),
         idempotency_key=idempotency_key,
@@ -200,6 +242,9 @@ async def _queue_background_run(db: AsyncSession, wf: Workflow, run_input: dict,
                 existing = await _existing_idempotent_run(
                     db, wf_id, idempotency_key)
                 if existing is not None:
+                    await db.refresh(existing)
+                    await db.refresh(wf)
+                    object.__setattr__(existing, "_deduplicated", True)
                     return existing
             raise await _daily_cap_refusal(db, wf_id, wf_name, cap)
         run = claimed
@@ -213,9 +258,15 @@ async def _queue_background_run(db: AsyncSession, wf: Workflow, run_input: dict,
             existing = await _existing_idempotent_run(
                 db, wf_id, idempotency_key)
             if existing is not None:
+                # The rollback expired every loaded row; refresh or
+                # the caller's _run_out raises MissingGreenlet.
+                await db.refresh(existing)
+                await db.refresh(wf)
+                object.__setattr__(existing, "_deduplicated", True)
                 return existing
         raise
     await db.refresh(run)
+    object.__setattr__(run, "_deduplicated", False)
     background_tasks.add_task(execute_workflow_run_background, run.id, user.id)
     return run
 
@@ -227,25 +278,10 @@ class WorkflowIn(BaseModel):
     enabled: bool = True
 
 
-class RunIn(BaseModel):
+class RunIn(_IdempotentIn):
+    # P19-AUTO-AGENT: internal namespaces are not user keys (see
+    # _clean_idempotency_key).
     input: dict = {}
-    idempotency_key: str | None = Field(default=None, max_length=128)
-
-    @field_validator("idempotency_key")
-    @classmethod
-    def _key_not_reserved(cls, value: str | None) -> str | None:
-        # P19-AUTO-AGENT: internal namespaces are not user keys. A
-        # "sangam-resume-scope:" key would impersonate a resume's
-        # inherited intent scope (and escape the uniqueness index);
-        # a "sched:" key would collide with a scheduler slot.
-        if value is not None and not value.strip():
-            return None
-        if value and value.startswith(
-                ("sangam-resume-scope:", "sched:")):
-            raise ValueError(
-                "idempotency_key uses a reserved prefix; "
-                "choose a different key")
-        return value
 
 class WorkflowPreviewIn(BaseModel):
     definition: dict
@@ -766,7 +802,7 @@ async def export_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
     })
 
 
-class AppRunIn(BaseModel):
+class AppRunIn(_IdempotentIn):
     inputs: dict = Field(default_factory=dict)
 
 
@@ -805,19 +841,71 @@ async def workflow_app_run(workflow_id: str, payload: AppRunIn,
         elif item.get("required"):
             raise HTTPException(status_code=422, detail=f"Missing required input: {name}")
     # P28-AUTO-AGENT: App Mode is a new run — the daily cap applies
-    # (it bypassed the cap entirely before).
+    # (it bypassed the cap entirely before). P31-AUTO-AGENT: it also
+    # takes an idempotency key, like the manual run.
     try:
         run = await _queue_background_run(
             db, wf, run_input, background_tasks, user,
+            idempotency_key=_derived_idempotency_key(
+                "app", payload.idempotency_key),
             definition=_definition_of(wf))
     except DailyCapReached as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {**_run_out(run, _definition_of(wf)), "app_title": schema["title"]}
+    return {**_run_out(run, _definition_of(wf)),
+            "app_title": schema["title"],
+            "deduplicated": bool(getattr(run, "_deduplicated", False))}
 
 
-class RerunChangedIn(BaseModel):
+
+async def _queue_partial_rerun(db, wf, old, *, merged, resume_outputs,
+                               resume_results, idempotency_key,
+                               event, detail, background_tasks, user):
+    """Create + queue one partial re-run, exactly once per key.
+
+    P31-AUTO-AGENT: a double-clicked re-run executed the changed
+    steps twice. The derived key rides the P19 partial unique
+    index; a repeat (or a concurrent loser) returns the first
+    re-run and queues nothing.
+    """
+    if idempotency_key:
+        existing = await _existing_idempotent_run(
+            db, wf.id, idempotency_key)
+        if existing is not None:
+            object.__setattr__(existing, "_deduplicated", True)
+            return existing
+    run = WorkflowRun(
+        id=f"wfr-{uuid.uuid4().hex[:12]}",
+        workflow_id=wf.id, user_id=wf.user_id, status="running",
+        input_json=json.dumps(merged),
+        output_json=json.dumps(resume_outputs),
+        node_results_json=json.dumps(resume_results),
+        replay_of=old.id, idempotency_key=idempotency_key,
+        started_at=datetime.now(UTC),
+    )
+    db.add(run)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        if idempotency_key:
+            existing = await _existing_idempotent_run(
+                db, wf.id, idempotency_key)
+            if existing is not None:
+                await db.refresh(existing)
+                object.__setattr__(existing, "_deduplicated", True)
+                return existing
+        raise
+    await _record_workflow_event(db, run, event, detail)
+    await db.commit()
+    await db.refresh(run)
+    object.__setattr__(run, "_deduplicated", False)
+    background_tasks.add_task(
+        execute_workflow_run_background, run.id, user.id)
+    return run
+
+class RerunChangedIn(_IdempotentIn):
     input_patch: dict | None = None
 
 
@@ -866,30 +954,24 @@ async def rerun_changed(workflow_id: str, run_id: str, payload: RerunChangedIn, 
     merged = loads_or(old.input_json, {})
     if payload.input_patch:
         merged.update(payload.input_patch)
-    run = WorkflowRun(
-        id=f"wfr-{uuid.uuid4().hex[:12]}",
-        workflow_id=wf.id, user_id=wf.user_id, status="running",
-        input_json=json.dumps(merged),
-        output_json=json.dumps(resume_outputs),
-        node_results_json=json.dumps(resume_results),
-        replay_of=old.id, started_at=datetime.now(UTC),
-    )
-    db.add(run)
-    await db.flush()
-    await _record_workflow_event(
-        db, run, "run.partial_rerun",
-        f"Partial re-execution of {old.id}: re-running "
-        f"{', '.join(plan['rerun']) or 'nothing'}; reusing "
-        f"{', '.join(plan['reuse']) or 'nothing'}"
-        + (" (old run has no node fingerprints, so nothing was "
-           "provably unchanged)" if plan["fingerprints_missing"] else ""))
-    await db.commit()
-    await db.refresh(run)
-    background_tasks.add_task(execute_workflow_run_background, run.id, user.id)
-    return {**_run_out(run, definition), "plan": plan}
+    run = await _queue_partial_rerun(
+        db, wf, old, merged=merged, resume_outputs=resume_outputs,
+        resume_results=resume_results,
+        idempotency_key=_derived_idempotency_key(
+            "rerun-changed", payload.idempotency_key, old.id),
+        event="run.partial_rerun",
+        detail=(f"Partial re-execution of {old.id}: re-running "
+                f"{', '.join(plan['rerun']) or 'nothing'}; reusing "
+                f"{', '.join(plan['reuse']) or 'nothing'}"
+                + (" (old run has no node fingerprints, so nothing "
+                   "was provably unchanged)"
+                   if plan["fingerprints_missing"] else "")),
+        background_tasks=background_tasks, user=user)
+    return {**_run_out(run, definition), "plan": plan,
+            "deduplicated": bool(getattr(run, "_deduplicated", False))}
 
 
-class RerunFromStepIn(BaseModel):
+class RerunFromStepIn(_IdempotentIn):
     node_id: str = Field(min_length=1, max_length=200)
     input_patch: dict | None = None
 
@@ -922,25 +1004,19 @@ async def rerun_from_step(workflow_id: str, run_id: str,  # noqa: PLR0913,PLR091
     merged = loads_or(old.input_json, {})
     if payload.input_patch:
         merged.update(payload.input_patch)
-    run = WorkflowRun(
-        id=f"wfr-{uuid.uuid4().hex[:12]}",
-        workflow_id=wf.id, user_id=wf.user_id, status="running",
-        input_json=json.dumps(merged),
-        output_json=json.dumps(resume_outputs),
-        node_results_json=json.dumps(resume_results),
-        replay_of=old.id, started_at=datetime.now(UTC),
-    )
-    db.add(run)
-    await db.flush()
-    await _record_workflow_event(
-        db, run, "run.rerun_from_step",
-        f"Re-run from step {payload.node_id} of {old.id}: re-running "
-        f"{', '.join(plan['rerun']) or 'nothing'}; reusing "
-        f"{', '.join(plan['reuse']) or 'nothing'}")
-    await db.commit()
-    await db.refresh(run)
-    background_tasks.add_task(execute_workflow_run_background, run.id, user.id)
-    return {**_run_out(run, definition), "plan": plan}
+    run = await _queue_partial_rerun(
+        db, wf, old, merged=merged, resume_outputs=resume_outputs,
+        resume_results=resume_results,
+        idempotency_key=_derived_idempotency_key(
+            "rerun-from-step", payload.idempotency_key,
+            f"{old.id}:{payload.node_id}"),
+        event="run.rerun_from_step",
+        detail=(f"Re-run from step {payload.node_id} of {old.id}: "
+                f"re-running {', '.join(plan['rerun']) or 'nothing'}; "
+                f"reusing {', '.join(plan['reuse']) or 'nothing'}"),
+        background_tasks=background_tasks, user=user)
+    return {**_run_out(run, definition), "plan": plan,
+            "deduplicated": bool(getattr(run, "_deduplicated", False))}
 
 
 @router.post("/workflows/{workflow_id}/runs/{run_id}/pause", status_code=202)
@@ -1099,19 +1175,31 @@ async def redirect_run(workflow_id: str, run_id: str, payload: RedirectIn,
     return _run_out(new_run, _definition_of(wf))
 
 
+class ReplayIn(_IdempotentIn):
+    pass
+
+
 @router.post("/workflows/{workflow_id}/runs/{run_id}/replay", status_code=202)
 async def replay_run(workflow_id: str, run_id: str,
                      background_tasks: BackgroundTasks,
+                     payload: ReplayIn | None = Body(default=None),
                      db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
     """Replay a run from its original input (full re-execution, unlike
     resume-from-checkpoint). Creates a new run row linked via
-    ``replay_of`` and executes it in the background; returns 202."""
+    ``replay_of`` and executes it in the background; returns 202.
+    P31-AUTO-AGENT: an optional idempotency key makes a double-click
+    or retried request return the first replay instead of running
+    the whole flow again; no body at all still works as before."""
     wf, old = await _get_owned_run(db, user, workflow_id, run_id)
     run = await _queue_background_run(
         db, wf, loads_or(old.input_json, {}), background_tasks, user,
-        replay_of=old.id)
-    return _run_out(run, _definition_of(wf))
+        replay_of=old.id,
+        idempotency_key=_derived_idempotency_key(
+            "replay", payload.idempotency_key if payload else None,
+            old.id))
+    return {**_run_out(run, _definition_of(wf)),
+            "deduplicated": bool(getattr(run, "_deduplicated", False))}
 
 
 @public_router.post("/workflows/{workflow_id}/webhook", status_code=201)
@@ -1124,7 +1212,10 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
     (not 401) so workflow ids cannot be probed for existence.
 
     Webhooks stay synchronous (unlike manual runs): external callers
-    need the result in the response.
+    need the result in the response. P31-AUTO-AGENT: an
+    ``Idempotency-Key`` header makes a re-delivered webhook return
+    the first delivery's run instead of executing the flow again —
+    external callers retry, and the flow may spend or send.
     """
     import hashlib
     import hmac as _hmac
@@ -1145,11 +1236,30 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
             authed = secrets.compare_digest(sig[len("sha256="):], expected)
     if not wf or not authed:
         raise HTTPException(status_code=404, detail="Workflow not found")
+    raw_key = (request.headers.get("idempotency-key") or "").strip()
+    if len(raw_key) > 128:
+        raise HTTPException(
+            status_code=422,
+            detail="Idempotency-Key is too long (128 characters max)")
+    try:
+        _clean_idempotency_key(raw_key or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    derived_key = _derived_idempotency_key("webhook", raw_key or None)
+    if derived_key:
+        # A re-delivery returns the original run even if the owner
+        # has since disabled the workflow: it already happened, and
+        # answering with its result is the truthful reply.
+        existing = await _existing_idempotent_run(db, wf.id, derived_key)
+        if existing is not None:
+            return {**_run_out(existing, _definition_of(wf)),
+                    "deduplicated": True}
     if not wf.enabled:
         raise HTTPException(status_code=422, detail="Workflow is disabled")
     try:
         run = await run_workflow_row(
-            wf, db, payload if isinstance(payload, dict) else {})
+            wf, db, payload if isinstance(payload, dict) else {},
+            idempotency_key=derived_key)
     except WorkflowError as exc:
         # P27-AUTO-AGENT: the daily cap (and a corrupt definition)
         # now refuse here too — plainly, not as a 500.
@@ -1158,7 +1268,7 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
         raise HTTPException(
             status_code=429 if isinstance(exc, DailyCapReached) else 422,
             detail=str(exc)) from exc
-    return _run_out(run, _definition_of(wf))
+    return {**_run_out(run, _definition_of(wf)), "deduplicated": False}
 
 
 # --- P8-LIFE-1: version history, bundle share, bulk run ---
@@ -1247,7 +1357,7 @@ async def import_workflow_bundle(payload: BundleImportIn,
     return _wf_out(wf)
 
 
-class BulkRunIn(BaseModel):
+class BulkRunIn(_IdempotentIn):
     inputs: list[dict] = Field(min_length=1, max_length=20)
 
 
@@ -1265,14 +1375,21 @@ async def bulk_run_workflow(workflow_id: str, payload: BulkRunIn,
     fake-success count, never a silent partial.
     """
     wf = await _get_owned_workflow(db, user, workflow_id)
+    wf_id = wf.id  # scalar: a lost idempotency race rolls back
     definition = _definition_of(wf)
     runs = []
     refused = 0
     refused_reason = None
     for index, run_input in enumerate(payload.inputs):
         try:
+            # P31-AUTO-AGENT: one derived key per input index, so a
+            # retried bulk returns the runs it already queued and
+            # only the missing remainder is attempted (a mid-bulk
+            # cap refusal stays honest on retry too).
             run = await _queue_background_run(
                 db, wf, run_input, background_tasks, user,
+                idempotency_key=_derived_idempotency_key(
+                    "bulk", payload.idempotency_key, str(index)),
                 definition=definition)
         except DailyCapReached as exc:
             refused = len(payload.inputs) - index
@@ -1281,6 +1398,8 @@ async def bulk_run_workflow(workflow_id: str, payload: BulkRunIn,
         except WorkflowError as exc:
             raise HTTPException(
                 status_code=422, detail=str(exc)) from exc
-        runs.append({"id": run.id, "status": run.status})
-    return {"workflow_id": wf.id, "runs": runs, "count": len(runs),
+        runs.append({"id": run.id, "status": run.status,
+                     "deduplicated": bool(
+                         getattr(run, "_deduplicated", False))})
+    return {"workflow_id": wf_id, "runs": runs, "count": len(runs),
             "refused": refused, "refused_reason": refused_reason}

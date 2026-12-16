@@ -222,11 +222,27 @@ async def start_crew_run(payload: CrewStartIn,
     subtasks = [s.strip() for s in (payload.subtasks or []) if s.strip()]
     decomposition = "explicit"
     if not subtasks:
+        # P31-AUTO-AGENT: decomposition is a model call — reserve
+        # its worst case first (crew start decomposed unreserved,
+        # so a hard-stop budget was spent past before the crew
+        # reservation below ever decided).
+        _split_estimate = worst_case_estimate(
+            payload.task, steps=1, model_id=model_id)
+        _split_verdict = await reserve_budget(
+            user.id, "global", None,
+            estimated_tokens=_split_estimate["estimated_tokens"],
+            estimated_cost_usd=_split_estimate["estimated_cost_usd"])
+        if not _split_verdict.allowed:
+            raise HTTPException(status_code=409,
+                                detail=_split_verdict.reason)
         try:
             split = await decompose_task(payload.task, model_id, db,
                                          user_id=user.id)
         except Exception as exc:  # noqa: BLE001 — fall back, don't fail the run
             split = {"subtasks": [], "source": "fallback", "raw": str(exc)}
+        finally:
+            await settle_budget_reservations(
+                _split_verdict.reservation_ids, 0, 0.0)
         subtasks = split["subtasks"]
         decomposition = split["source"]
         if not subtasks:
@@ -261,6 +277,7 @@ async def start_crew_run(payload: CrewStartIn,
         estimated_cost_usd=_estimate["estimated_cost_usd"])
     if not _verdict.allowed:
         raise HTTPException(status_code=409, detail=_verdict.reason)
+    crew = None
     try:
         crew = await run_crew(
             user_id=user.id, task=payload.task, repo=str(repo),
@@ -271,15 +288,15 @@ async def start_crew_run(payload: CrewStartIn,
             per_worker_max_tokens=per_worker_max_tokens,
             decomposition=decomposition)
     except CrewError as exc:
-        await settle_budget_reservations(
-            _verdict.reservation_ids, 0, 0.0)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    # Settle the reservation with the crew's reported spend
-    # (best-effort; the ledger never breaks the response).
-    await settle_budget_reservations(
-        _verdict.reservation_ids,
-        int(crew.get("tokens") or 0),
-        float(crew.get("cost_usd") or 0.0))
+    finally:
+        # P31-AUTO-AGENT: settle on EVERY exit — a non-CrewError
+        # failure leaked the reservation for 24 h. Actual spend
+        # when the crew reported it, zero (release) otherwise.
+        await settle_budget_reservations(
+            _verdict.reservation_ids,
+            int((crew or {}).get("tokens") or 0),
+            float((crew or {}).get("cost_usd") or 0.0))
     return crew
 
 
@@ -376,20 +393,23 @@ async def add_review_notes(crew_id: str, payload: ReviewNotesIn,
             estimated_cost_usd=_estimate["estimated_cost_usd"])
         if not _verdict.allowed:
             raise HTTPException(status_code=409, detail=_verdict.reason)
+        rerun = None
         try:
             rerun = await rerun_worker_with_notes(
                 crew_id=crew_id, worker_id=worker["id"], notes=kept,
                 model_id=model_id, db=db, user_id=user.id,
                 per_worker_max_tokens=min(caps) if caps else 0)
         except CrewError as exc:
-            await settle_budget_reservations(
-                _verdict.reservation_ids, 0, 0.0)
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        finally:
+            # P31-AUTO-AGENT: every exit settles (see crew start).
+            await settle_budget_reservations(
+                _verdict.reservation_ids,
+                int((rerun or {}).get("tokens") or 0),
+                float((rerun or {}).get("cost_usd") or 0.0))
         reran = True
         rerun_tokens = int(rerun.get("tokens") or 0)
         rerun_cost = float(rerun.get("cost_usd") or 0.0)
-        await settle_budget_reservations(
-            _verdict.reservation_ids, rerun_tokens, rerun_cost)
         fresh = await _crew_or_404(crew_id, user.id)
         return {"crew": fresh.to_dict(), "kept": kept,
                 "rejected": verdict["rejected"], "reran": reran,
