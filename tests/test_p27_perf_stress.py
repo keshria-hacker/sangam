@@ -320,9 +320,16 @@ def test_lazy_modules_have_no_public_routes():
     from backend.lazy_routes import LAZY_ROUTE_MODULES
 
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
+    # P31-PERF exception: five public-route modules are lazy with
+    # every public path prefix-covered (pinned in
+    # test_p31_perf_stress.py); the guard still holds for the rest.
+    public_ok = {"distribution_routes", "polish_routes",
+                 "deferred_routes", "run_guardrails_routes",
+                 "workflows_routes"}
     for module, _prefixes in LAZY_ROUTE_MODULES:
         source = (routes_dir / f"{module}.py").read_text(encoding="utf-8")
-        assert "@public_router" not in source, module
+        if module not in public_ok:
+            assert "@public_router" not in source, module
         tree = ast.parse(source)
         for node in tree.body:
             if isinstance(node, ast.ClassDef):

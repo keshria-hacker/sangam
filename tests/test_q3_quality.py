@@ -393,7 +393,7 @@ def test_notebooks_and_agents_lazy(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 79
+    assert len(names) == 84  # P31-PERF +5 public-route modules
     assert "notebooks_routes" in names and "agents_routes" in names
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     assert lazy_routes.modules_for_path("/api/notebooks") == [

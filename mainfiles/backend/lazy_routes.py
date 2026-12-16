@@ -15,7 +15,13 @@ lazy. P30-PERF extends it to 77 modules (855 routes; the P29
 late design-guide batch had already taken the lazy total to
 791 before this slice). Q3-PERF extends it to 79 modules (916
 routes; notebooks + agents, whose eager reasons were single
-helpers now in light modules). All lazy modules' paths live under
+helpers now in light modules). P31-PERF extends it to 84 modules
+(1,037 routes; the five public-route modules distribution,
+polish, deferred, run-guardrails and workflows — Q3's agents
+precedent showed a public route is served identically when its
+prefix is covered, because the middleware loads the module before
+routing regardless of auth; each public path here is
+prefix-covered and pinned). All lazy modules' paths live under
 prefixes nothing at first paint needs and run no top-level side
 effects beyond route registration; agents owns one public
 (link-shared card) route, served identically because the
@@ -70,6 +76,7 @@ from __future__ import annotations
 import importlib
 import logging
 import os
+import re
 import threading
 from typing import Any
 
@@ -276,6 +283,40 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     # bare /notes list route.
     ("notebooks_routes", ("notebooks", "notes")),
     ("agents_routes", ("agents", "delegated-runs")),
+    # P31-PERF: 5 public-route modules (121 routes). Their recorded
+    # eager reason was "public routes", but Q3's agents slice proved
+    # the mechanism serves public routes identically: the middleware
+    # loads the owning module before routing, auth or not, and the
+    # lifespan preload makes even that a background cost. Every
+    # public path is prefix-covered below (distribution
+    # /public/page + /public/embed*, polish /opensearch*, deferred
+    # /notes/shared/{token}, run-guardrails trigger webhook,
+    # workflows webhook) and pinned by prefix-coverage tests on both
+    # mounts, including a public-router no-shadow proof. Kept eager
+    # still: chat_share (its literal /chats/shared would be shadowed
+    # by eager GET /chats/{chat_id} if appended late — verified),
+    # devices (pairing is the phone first-run journey and its table
+    # lives in the module), artifacts (eager helper importers in
+    # chats/projects), plus the P30 first-paint/helper/ordering set.
+    # Shared segments stay specific: deferred owns
+    # telemetry/config|export only (telemetry/contract stays
+    # analytics), run-guardrails owns approvals/pending +
+    # approvals/*/decide only (approvals/strip etc. stay ambient),
+    # polish owns the whole search segment (no other module serves
+    # /search*).
+    ("distribution_routes", ("distribution", "public/page",
+                             "public/embed.js", "public/embed")),
+    ("polish_routes", ("notify", "opensearch.xml",
+                       "opensearch-suggest", "search",
+                       "group-chats", "podcasts")),
+    ("deferred_routes", ("quick-notes", "notes/shared",
+                         "activity", "caldav",
+                         "telemetry/config", "telemetry/export")),
+    ("run_guardrails_routes", ("run-budgets", "run-triggers",
+                               "approvals/pending",
+                               "approvals/*/decide",
+                               "runs/*/tool-journal")),
+    ("workflows_routes", ("workflows", "workflow-runs")),
     ("chat_perfection_routes", ("chats/*/messages",
                                 "chats/*/side-ask",
                                 "chats/*/multi-ask",
@@ -320,13 +361,20 @@ def ensure_all() -> None:
 
 
 def _candidate_tails(path: str) -> list[str]:
-    """Path tails after the /api and /api/<version> mounts."""
+    """Path tails after the /api and /api/<version> mounts.
+
+    P31-PERF: the version segment is stripped only when it really
+    looks like one (``v1``). The old code stripped any second
+    segment, so ``/api/tools/search`` matched polish's ``search``
+    prefix and ``/api/<anything>/workflows`` would load workflows —
+    spurious one-time imports on unrelated traffic (harmless to
+    routing, wasteful, and confusing to reason about)."""
     clean = (path or "").strip("/")
     tails = [clean]
     parts = clean.split("/") if clean else []
     if parts and parts[0] == "api":
         tails.append("/".join(parts[1:]))
-        if len(parts) > 2:
+        if len(parts) > 2 and re.fullmatch(r"v\d+", parts[1]):
             tails.append("/".join(parts[2:]))
     return tails
 
