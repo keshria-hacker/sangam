@@ -68,6 +68,22 @@ class ProviderRegistry:
             except Exception:
                 pass
             return cfg
+        if provider_id == "ollama":
+            # P40-LOCAL-MODEL: the static config hardcodes
+            # localhost:11434; honour the configured OLLAMA_BASE_URL
+            # (a user who moved Ollama's port otherwise gets agent
+            # calls to a dead address while chat works).
+            try:
+                from ..config import settings
+                import dataclasses
+                base = (settings.OLLAMA_BASE_URL or "").rstrip("/")
+                if base:
+                    cfg = dataclasses.replace(
+                        cfg, api_base=base,
+                        model_endpoint=f"{base}/api/tags")
+            except Exception:
+                pass
+            return cfg
         if provider_id == "gateway":
             try:
                 from ..gateway_config import get_endpoint
