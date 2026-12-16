@@ -384,8 +384,10 @@ def _rows(content: str, artifact_type: str) -> list[list[str]]:
         if not sheet["cells"]:
             return [[""]]
         values = evaluate_workbook(wb)[0]
-        max_row = max(parse_ref(r)[0] for r in sheet["cells"])
-        max_col = max(parse_ref(r)[1] for r in sheet["cells"])
+        # Spilled values past the last filled cell are data
+        # too (P32-OFFICE); the rectangle covers them.
+        max_row = max(parse_ref(r)[0] for r in values)
+        max_col = max(parse_ref(r)[1] for r in values)
         from .spreadsheet import MAX_EXPORT_GRID_CELLS  # noqa: PLC0415 — lazy, same reason
         if max_row * max_col > MAX_EXPORT_GRID_CELLS:
             raise DocumentExportError(
@@ -1849,7 +1851,9 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
     )
     sheet = wb["sheets"][wb.get("active", 0)]
     values = evaluate_workbook(wb)[wb.get("active", 0)]
-    refs = list(sheet["cells"])
+    # Spilled values past the last filled cell print too
+    # (P32-OFFICE).
+    refs = list(values)
     max_row = max((parse_ref(r)[0] for r in refs), default=1)
     max_col = max((parse_ref(r)[1] for r in refs), default=1)
     areas = []

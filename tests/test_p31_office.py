@@ -170,15 +170,16 @@ def test_array_family_composes_and_spill_ref_reads_it():
         '=SUM(TAKE(B1:B4,2))', '=SUM(DROP(B1:B4,2))',
         '=SUM(HSTACK(B1:B2,B3:B4))', '=SUM(VSTACK(B1:B2,B3))',
         '=SUM(TOCOL(A3:B4))', '=INDEX(SORTBY(A1:A2,B1:B2,-1),1)',
-        # A bare array in one cell is honest #VALUE! (no visual
-        # spill yet); the spill reference reads the whole array.
+        # A bare array spills (P32-OFFICE): here the cell below
+        # is filled, so it is honestly #SPILL!; the spill
+        # reference still reads the whole array.
         '=SORT(B1:B4)', '=SUM(AA1#)', '=INDEX(AA1#,2)',
         '=SUM(B1#)',
     ]
     assert _values(formulas, cells) == [
         200, "5,7,100,200", 16, "Banana", 300, "#CALC!", "none",
         6, 35, "#VALUE!", "#VALUE!", 5, 5, 12, 300, 312,
-        112, 330, "Banana", "#VALUE!", 312, 7, "#REF!"]
+        112, 330, "Banana", "#SPILL!", 312, 7, "#REF!"]
 
 
 def test_rules_may_use_new_functions_but_not_external_indirect():

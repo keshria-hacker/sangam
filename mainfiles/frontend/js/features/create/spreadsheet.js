@@ -19,7 +19,8 @@ import {
   insertCol, insertRow, lettersToCol, listOptions, makeRef,
   mergeAt, normalizeWorkbook, parseCsv, parseWorkbook,
   rangeBounds, replaceInSheet, rewriteFormula, rowHiddenByFilter,
-  serializeWorkbook, sortRange, upsertConditionalRule,
+  serializeWorkbook, sortRange, spillOverlay,
+  upsertConditionalRule,
   upsertValidationRule, validationAt, validationCheck,
   validationDescription, validationRuleSpec, validationWarning,
   valueToText,
@@ -779,7 +780,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       reverse: ruleEl('reverse').checked,
       stopIfTrue: ruleEl('stop').checked,
     };
-    const built = buildConditionalRule(spec);
+    const built = buildConditionalRule(spec, wb.names || []);
     if (built.error) {
       ruleEl('message').textContent = built.error;
       return;
@@ -937,7 +938,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       }
       if (before?.error_title) spec.errorTitle = before.error_title;
     }
-    const built = buildValidationRule(spec);
+    const built = buildValidationRule(spec, wb.names || []);
     if (built.error) {
       validEl('message').textContent = built.error;
       return;
@@ -961,6 +962,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     normalizeSel();
     const current = sheet();
     const values = evaluateWorkbook(wb)[sheetIdx];
+    // P32-OFFICE: which empty cells show a spilled value, and
+    // the formula cell it spills from.
+    const spillFrom = spillOverlay(wb)[sheetIdx];
     const { r1, r2, c1, c2 } = range();
     const rowsShown = Math.min(current.rows, renderRows);
     const hiddenRows = hiddenRowSet();
@@ -1070,7 +1074,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         const ref = makeRef(cellRow, cellCol);
         const cell = current.cells[ref];
         const value = values[ref];
-        const text = cell ? formatValue(value, cell.fmt || 'general') : '';
+        const spilled = !cell?.v && spillFrom[ref];
+        const text = cell || spilled
+          ? formatValue(value, cell?.fmt || 'general') : '';
         const numeric = typeof value === 'number';
         const isError = typeof value === 'string' && value.startsWith('#');
         const selected = cellRow >= r1 && cellRow <= r2
@@ -1102,6 +1108,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
             })
             .map((r) => `Highlight: ${conditionalDescription(r)}`),
           merge ? `Merged cells ${merge.area}` : '',
+          spilled ? `Spilled from ${spillFrom[ref]} — edit `
+            + `${spillFrom[ref]} to change these values` : '',
+          value === '#SPILL!' ? 'This formula makes more values '
+            + 'than fit here — clear the cells below or beside '
+            + 'it so they can spill' : '',
           cell?.note ? `Note: ${cell.note}` : '',
           cell?.link || '',
         ].filter(Boolean).join(' · ');
@@ -1111,7 +1122,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           ${styleParts.length ? `style="${styleParts.join(';')}"` : ''}
           ${cellTitle ? `title="${escapeHtml(cellTitle)}"` : ''}
           tabindex="${active ? '0' : '-1'}">
-          <span class="sheet-cell-text${numeric && !merge ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}">${cond.icon ? iconSvg(cond.icon) : ''}${hideValue ? '' : escapeHtml(text)}${cell?.note ? ' <span aria-label="has a note">•</span>' : ''}</span>
+          <span class="sheet-cell-text${numeric && !merge ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}${spilled ? ' sheet-spill' : ''}">${cond.icon ? iconSvg(cond.icon) : ''}${hideValue ? '' : escapeHtml(text)}${cell?.note ? ' <span aria-label="has a note">•</span>' : ''}</span>
           ${active && !readOnly ? '<span class="sheet-fill-handle" title="Drag to fill" aria-hidden="true"></span>' : ''}
         </td>`;
       }
@@ -1173,6 +1184,17 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       layoutNotes.push(
         `${current.validations.length} checking rule(s) — `
         + 'the Checking rules button edits them');
+    }
+    const activeRef = makeRef(sel.row, sel.col);
+    if (spillFrom[activeRef] && !current.cells[activeRef]?.v) {
+      layoutNotes.push(
+        `${activeRef} is spilled from ${spillFrom[activeRef]} `
+        + `— edit ${spillFrom[activeRef]} to change it`);
+    }
+    if (values[activeRef] === '#SPILL!') {
+      layoutNotes.push(
+        `${activeRef} makes more values than fit here — clear `
+        + 'the cells below or beside it so they can spill');
     }
     if (activeRule) {
       layoutNotes.push(

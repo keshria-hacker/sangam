@@ -4398,6 +4398,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.5;}
 .sheet-num{text-align:right; font-variant-numeric:tabular-nums;}
 .sheet-error{color:var(--danger); font-family:var(--font-mono); font-size:var(--text-meta);}
+.sheet-spill{color:var(--text-secondary);}
 .sheet-selected{background:var(--accent-soft);}
 .sheet-active{box-shadow:inset 0 0 0 2px var(--accent);}
 .sheet-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--accent), inset 0 0 0 4px var(--focus-ring);}

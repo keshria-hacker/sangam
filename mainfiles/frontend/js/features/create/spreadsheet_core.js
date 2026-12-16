@@ -414,6 +414,50 @@ function cleanName(name, fallback) {
   return text || fallback;
 }
 
+// P32-OFFICE defined names, mirroring backend/spreadsheet.py:
+// a letter, _ or \\ first, then letters/digits/_/. (unicode
+// letters included); never a cell reference, a boolean, a
+// known function, or an Excel built-in _xlnm.* name.
+const NAME_RE = /^(?:[\p{L}_\\])[\p{L}\p{N}\p{M}_.]*$/u;
+const R1C1_NAME_RE = /^[Rr](?:\d+[Cc]\d*|[Cc]\d+)?$|^[Cc]$/;
+function validDefinedName(name) {
+  const text = String(name || '').trim();
+  if (!text || text.length > 255 || text.endsWith('.')
+      || !NAME_RE.test(text) || REF_RE.test(text)
+      || R1C1_NAME_RE.test(text)
+      || ['TRUE', 'FALSE'].includes(text.toUpperCase())
+      || KNOWN_FUNCTIONS.has(text.toUpperCase())
+      || text.toLowerCase().startsWith('_xlnm.')
+      || text.toLowerCase().startsWith('_xlfn.')) return null;
+  return text;
+}
+function cleanNames(raw, sheetNames) {
+  if (!Array.isArray(raw)) return [];
+  const canonical = new Map(sheetNames.map((n) => [n.toLowerCase(), n]));
+  const names = [];
+  const seen = new Set();
+  for (const entry of raw.slice(0, 1000)) {
+    if (names.length >= 500 || !entry || typeof entry !== 'object') continue;
+    const name = validDefinedName(entry.name);
+    let ref = String(entry.ref || '').trim();
+    if (ref.startsWith('=')) ref = ref.slice(1).trim();
+    if (!name || !ref || ref.length > 1000) continue;
+    let sheet = null;
+    if (entry.sheet !== undefined && entry.sheet !== null) {
+      sheet = canonical.get(String(entry.sheet).trim().toLowerCase());
+      if (!sheet) continue;
+    }
+    const key = `${(sheet || '').toLowerCase()}:${name.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const cleaned = { name, ref };
+    if (sheet) cleaned.sheet = sheet;
+    if (entry.hidden === true) cleaned.hidden = true;
+    names.push(cleaned);
+  }
+  return names;
+}
+
 export function normalizeWorkbook(data) {
   if (!data || data.sangam_sheet !== 1 || !Array.isArray(data.sheets) || !data.sheets.length) {
     throw new Error('This is not a Sangam spreadsheet workbook.');
@@ -486,7 +530,11 @@ export function normalizeWorkbook(data) {
     };
   });
   const active = Number.isInteger(data.active) ? data.active : 0;
-  return { sangam_sheet: 1, active: Math.max(0, Math.min(active, sheets.length - 1)), sheets };
+  // P32-OFFICE: defined names, present only when non-empty.
+  const names = cleanNames(data.names, sheets.map((sh) => sh.name));
+  return { sangam_sheet: 1,
+    active: Math.max(0, Math.min(active, sheets.length - 1)), sheets,
+    ...(names.length ? { names } : {}) };
 }
 
 export function serializeWorkbook(wb) {
@@ -540,7 +588,10 @@ class CellError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
-const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}|[A-Za-z_][A-Za-z0-9_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]])/y;
+// P32-OFFICE: identifiers/sheet names may carry unicode
+// letters, and a reference must not be the head of a longer
+// name (Q1Sales is a defined name, not Q1 plus junk).
+const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]])/yu;
 
 function tokenize(formula) {
   const tokens = [];
@@ -556,12 +607,25 @@ function tokenize(formula) {
     else if (text.length > 1 && text.endsWith('!')) kind = 'sheet';
     else if (/^[\d.]/.test(text)) kind = 'number';
     else if (REF_RE.test(text)) kind = 'ref';
-    else if (/^[A-Za-z_]/.test(text)) kind = 'ident';
+    else if (/^[\p{L}_]/u.test(text)) kind = 'ident';
     tokens.push({ kind, text });
     pos = TOKEN_RE.lastIndex;
   }
   tokens.push({ kind: 'end', text: '' });
   return tokens;
+}
+
+const parseCache = new Map();
+function parseFormula(formula) {
+  // Cached (P32-OFFICE), mirroring the Python engine: spill
+  // scanning parses every formula once. Errors are not cached.
+  let node = parseCache.get(formula);
+  if (!node) {
+    node = new Parser(tokenize(formula.slice(1))).parse();
+    if (parseCache.size > 4096) parseCache.clear();
+    parseCache.set(formula, node);
+  }
+  return node;
 }
 
 class Parser {
@@ -624,6 +688,21 @@ class Parser {
       finally { this.leave(); }
     }
     let node = this.primary();
+    // Calling a result, LAMBDA(x,x*2)(21) (P32-OFFICE): parses
+    // and reads #NAME? instead of degrading to text on export.
+    while (this.isOp('(') && ['call', 'name'].includes(node.k)) {
+      this.next();
+      const args = [];
+      this.enter();
+      try {
+        if (!this.isOp(')')) {
+          args.push(this.comparison());
+          while (this.isOp(',')) { this.next(); args.push(this.comparison()); }
+        }
+      } finally { this.leave(); }
+      this.expect(')');
+      node = { k: 'apply', fn: node, args };
+    }
     while (this.isOp('%')) { this.next(); node = { k: 'unary', op: '%', v: node }; }
     return node;
   }
@@ -659,6 +738,12 @@ class Parser {
       sheet = text.slice(0, -1);
       if (sheet.startsWith("'")) sheet = sheet.slice(1, -1).replace(/''/g, "'");
       ({ kind, text } = this.next());
+      if (kind === 'op' && text === '#') {
+        // Data!#REF! (P32-OFFICE): a deleted name target.
+        while (this.peek().kind === 'ident') this.next();
+        if (this.isOp('!')) this.next();
+        throw new CellError('#REF!');
+      }
     }
     if (kind === 'ref') {
       if (this.isOp('(')) return this.call(text, sheet);
@@ -682,7 +767,8 @@ class Parser {
         return { k: 'bool', v: upper === 'TRUE' };
       }
       if (this.isOp('(')) return this.call(text, sheet);
-      throw new CellError('#NAME?');
+      // A bare name (P32-OFFICE): LET variable or defined name.
+      return { k: 'name', sheet, name: text };
     }
     throw new CellError('#VALUE!');
   }
@@ -1172,6 +1258,195 @@ class Evaluator {
     this.rangeCache = new Map();
     this.aggCache = new Map();
     this.prefixCache = new Map();
+    // P32-OFFICE defined names: `${scope}:${lower}` -> entry,
+    // scope -1 for workbook names. Cleaned here too, so a
+    // workbook handed straight to a rule check resolves the
+    // same names normalizeWorkbook would keep.
+    this.names = new Map();
+    for (const entry of cleanNames(wb.names,
+      wb.sheets.map((sh) => sh.name))) {
+      const scope = entry.sheet
+        ? this.byName.get(entry.sheet.toLowerCase()) : -1;
+      this.names.set(`${scope}:${entry.name.toLowerCase()}`, entry);
+    }
+    this.visitingNames = new Set();
+    this.letEnv = [];
+    // P32-OFFICE visual spill state, mirroring the Python twin.
+    this.spillOverlay = wb.sheets.map(() => new Map());
+    this.spillAnchorOf = wb.sheets.map(() => new Map());
+    this.spillState = wb.sheets.map(() => new Map());
+    this.spillCandidates = wb.sheets.map(() => null);
+    this.spillsReady = false;
+  }
+  nameEntry(sheet, name, sheetIdx) {
+    const lower = name.toLowerCase();
+    if (sheet !== null) {
+      const idx = this.byName.get(sheet.toLowerCase());
+      if (idx === undefined) throw new CellError('#REF!');
+      const local = this.names.get(`${idx}:${lower}`);
+      if (local) return [idx, local];
+      const global = this.names.get(`-1:${lower}`);
+      return global ? [-1, global] : [null, null];
+    }
+    const local = this.names.get(`${sheetIdx}:${lower}`);
+    if (local) return [sheetIdx, local];
+    const global = this.names.get(`-1:${lower}`);
+    return global ? [-1, global] : [null, null];
+  }
+  nameValue(sheet, name, sheetIdx) {
+    if (sheet === null) {
+      for (let i = this.letEnv.length - 1; i >= 0; i -= 1) {
+        if (name.toLowerCase() in this.letEnv[i]) {
+          return this.letEnv[i][name.toLowerCase()];
+        }
+      }
+    }
+    const [scope, entry] = this.nameEntry(sheet, name, sheetIdx);
+    if (!entry) throw new CellError('#NAME?');
+    const key = `${scope}:${name.toLowerCase()}`;
+    if (this.visitingNames.has(key)) throw new CellError('#CIRC!');
+    const context = scope >= 0 ? scope : sheetIdx;
+    this.visitingNames.add(key);
+    const outerEnv = this.letEnv;
+    this.letEnv = [];
+    try {
+      return this.node(parseFormula(`=${entry.ref}`), context);
+    } finally {
+      this.letEnv = outerEnv;
+      this.visitingNames.delete(key);
+    }
+  }
+  letCall(args, sheetIdx) {
+    if (args.length < 3 || args.length % 2 === 0) {
+      throw new CellError('#VALUE!');
+    }
+    const frame = {};
+    this.letEnv.push(frame);
+    try {
+      for (let i = 0; i < args.length - 1; i += 2) {
+        const nameNode = args[i];
+        if (nameNode.k !== 'name' || nameNode.sheet !== null
+            || !NAME_RE.test(nameNode.name)
+            || nameNode.name.endsWith('.')
+            || ['TRUE', 'FALSE'].includes(nameNode.name.toUpperCase())) {
+          throw new CellError('#NAME?');
+        }
+        frame[nameNode.name.toLowerCase()] = this.node(args[i + 1], sheetIdx);
+      }
+      return this.node(args[args.length - 1], sheetIdx);
+    } finally {
+      this.letEnv.pop();
+    }
+  }
+  couldSpill(node) {
+    if (['range', 'spill', 'name', 'apply'].includes(node.k)) return true;
+    if (node.k === 'unary') return this.couldSpill(node.v);
+    if (node.k === 'bin') return this.couldSpill(node.l) || this.couldSpill(node.r);
+    if (node.k === 'call') {
+      if (['SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE',
+        'TRANSPOSE', 'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL',
+        'TOROW', 'OFFSET', 'INDIRECT', 'INDEX'].includes(node.name)) return true;
+      if (node.name === 'LET' && node.args.length) {
+        return this.couldSpill(node.args[node.args.length - 1]);
+      }
+      if (['IF', 'IFERROR', 'IFNA', 'IFS', 'SWITCH', 'CHOOSE']
+        .includes(node.name)) {
+        return node.args.slice(1).some((arg) => this.couldSpill(arg));
+      }
+    }
+    return false;
+  }
+  ensureSpills() {
+    if (this.spillsReady || this.visiting.size) return;
+    this.spillsReady = true;
+    this.wb.sheets.forEach((sheet, idx) => {
+      const candidates = [];
+      for (const [ref, cell] of Object.entries(sheet.cells)) {
+        const raw = cell.v || '';
+        if (!raw.startsWith('=')) continue;
+        let node;
+        try { node = parseFormula(raw); } catch { continue; }
+        if (this.couldSpill(node)) {
+          const { row, col } = parseRef(ref);
+          candidates.push({ row, col, ref });
+        }
+      }
+      candidates.sort((a, b) => a.row - b.row || a.col - b.col);
+      this.spillCandidates[idx] = candidates;
+      for (const cand of candidates) this.spillAnchor(idx, cand.ref);
+    });
+  }
+  spillAnchor(idx, ref) {
+    const state = this.spillState[idx];
+    if (state.has(ref)) return state.get(ref);
+    state.set(ref, null);
+    const cell = this.wb.sheets[idx].cells[ref];
+    const raw = cell ? (cell.v || '') : '';
+    if (!raw.startsWith('=')) return null;
+    const { row, col } = parseRef(ref);
+    const key = `${idx}:${ref}`;
+    if (this.visiting.has(key)) return null;
+    this.visiting.add(key);
+    const outer = this.current;
+    this.current = { row, col };
+    let value;
+    try {
+      value = guard(this.node(parseFormula(raw), idx));
+    } catch (err) {
+      if (err instanceof CellError) return null;
+      throw err;
+    } finally {
+      this.visiting.delete(key);
+      this.current = outer;
+    }
+    if (Array.isArray(value) && value.rows === undefined) {
+      value = makeArray(value, value.length, 1);
+    }
+    if (!Array.isArray(value) || value.rows * value.cols <= 1) return null;
+    return this.landSpill(idx, ref, row, col, value);
+  }
+  landSpill(idx, ref, row, col, value) {
+    const state = this.spillState[idx];
+    const r2 = row + value.rows - 1;
+    const c2 = col + value.cols - 1;
+    if (r2 > MAX_ROWS || c2 > MAX_COLS
+        || this.spillBlocked(idx, row, col, r2, c2)) {
+      state.set(ref, '#SPILL!');
+      return '#SPILL!';
+    }
+    state.set(ref, value);
+    for (let dr = 0; dr < value.rows; dr += 1) {
+      for (let dc = 0; dc < value.cols; dc += 1) {
+        if (dr === 0 && dc === 0) continue;
+        const target = makeRef(row + dr, col + dc);
+        this.spillOverlay[idx].set(target, value[dr * value.cols + dc]);
+        this.spillAnchorOf[idx].set(target, ref);
+      }
+    }
+    return value;
+  }
+  spillBlocked(idx, r1, c1, r2, c2) {
+    const sheet = this.wb.sheets[idx];
+    for (let r = r1; r <= r2; r += 1) {
+      for (let c = c1; c <= c2; c += 1) {
+        if (r === r1 && c === c1) continue;
+        const cell = sheet.cells[makeRef(r, c)];
+        if (cell && cell.v) return true;
+      }
+    }
+    for (const area of sheet.merges || []) {
+      const b = rangeBounds(area);
+      if (b.r1 <= r2 && b.r2 >= r1 && b.c1 <= c2 && b.c2 >= c1) return true;
+    }
+    for (const cand of this.spillCandidates[idx] || []) {
+      if (cand.row > r1 || (cand.row === r1 && cand.col >= c1)) break;
+      if (cand.row > r2 || cand.col > c2) continue;
+      const landed = this.spillAnchor(idx, cand.ref);
+      if (Array.isArray(landed)
+          && cand.row + landed.rows - 1 >= r1
+          && cand.col + landed.cols - 1 >= c1) return true;
+    }
+    return false;
   }
   rangeBounds(node, sheetIdx) {
     const idx = this.sheetIndex(node.sheet, sheetIdx);
@@ -1276,6 +1551,7 @@ class Evaluator {
   cellValue(sheetIdx, ref) {
     const { row, col } = parseRef(ref);
     if (row < 1 || row > MAX_ROWS || col > MAX_COLS) throw new CellError('#REF!');
+    if (!this.visiting.size) this.ensureSpills();
     const key = `${sheetIdx}:${makeRef(row, col)}`;
     if (this.cache.has(key)) {
       const v = this.cache.get(key);
@@ -1284,21 +1560,54 @@ class Evaluator {
     }
     if (this.visiting.has(key)) throw new CellError('#CIRC!');
     const cell = this.wb.sheets[sheetIdx].cells[makeRef(row, col)];
-    if (!cell) return null;
+    if (!cell || !cell.v) {
+      // An empty cell inside a spill reads the spilled value
+      // (P32-OFFICE), as in Excel.
+      const overlay = this.spillOverlay[sheetIdx];
+      const target = makeRef(row, col);
+      if (!overlay.has(target)) {
+        for (const cand of this.spillCandidates[sheetIdx] || []) {
+          if (cand.row > row || cand.col > col) continue;
+          if (!this.spillState[sheetIdx].has(cand.ref)) {
+            this.spillAnchor(sheetIdx, cand.ref);
+          }
+          if (overlay.has(target)) break;
+        }
+      }
+      if (overlay.has(target)) return overlay.get(target);
+      if (!cell) return null;
+    }
     const raw = cell.v || '';
     if (!raw.startsWith('=')) {
       const v = literal(raw);
       this.cache.set(key, v);
       return v;
     }
+    const anchor = this.spillState[sheetIdx].get(makeRef(row, col));
+    if (anchor === '#SPILL!') {
+      const err = new CellError('#SPILL!');
+      this.cache.set(key, err);
+      throw err;
+    }
+    if (Array.isArray(anchor)) {
+      this.cache.set(key, anchor[0]);
+      return anchor[0];
+    }
     this.visiting.add(key);
     const outer = this.current;
     this.current = { row, col };
     try {
-      let value = this.node(new Parser(tokenize(raw.slice(1))).parse(), sheetIdx);
+      let value = guard(this.node(parseFormula(raw), sheetIdx));
       if (Array.isArray(value)) {
         if (value.length === 1) [value] = value;
-        else throw new CellError('#VALUE!');
+        else {
+          const shaped = value.rows !== undefined
+            ? value : makeArray(value, value.length, 1);
+          const landed = this.landSpill(
+            sheetIdx, makeRef(row, col), row, col, shaped);
+          if (landed === '#SPILL!') throw new CellError('#SPILL!');
+          [value] = shaped;
+        }
       }
       this.cache.set(key, value);
       return value;
@@ -1311,6 +1620,7 @@ class Evaluator {
     }
   }
   nodeAt(node, sheetIdx, row, col) {
+    if (!this.visiting.size) this.ensureSpills();
     const outer = this.current;
     this.current = { row, col };
     try { return this.node(node, sheetIdx); } finally {
@@ -1329,6 +1639,8 @@ class Evaluator {
     switch (node.k) {
       case 'num': case 'str': case 'bool': return guard(node.v);
       case 'ref': return this.cellValue(this.sheetIndex(node.sheet, sheetIdx), node.ref);
+      case 'name': return this.nameValue(node.sheet, node.name, sheetIdx);
+      case 'apply': throw new CellError('#NAME?');
       case 'range': {
         const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
         const key = `${idx}:${r1}:${c1}:${r2}:${c2}`;
@@ -1349,6 +1661,9 @@ class Evaluator {
         if (row < 1 || row > MAX_ROWS || col > MAX_COLS) {
           throw new CellError('#REF!');
         }
+        if (this.spillState[idx].get(makeRef(row, col)) === '#SPILL!') {
+          throw new CellError('#SPILL!');
+        }
         const key = `${idx}:${makeRef(row, col)}`;
         if (this.visiting.has(key)) throw new CellError('#CIRC!');
         const cell = this.wb.sheets[idx].cells[makeRef(row, col)];
@@ -1359,7 +1674,7 @@ class Evaluator {
         this.current = { row, col };
         try {
           const value = this.node(
-            new Parser(tokenize(raw.slice(1))).parse(), idx);
+            parseFormula(raw), idx);
           if (Array.isArray(value) && value.rows !== undefined) return value;
           if (Array.isArray(value)) return makeArray(value, value.length, 1);
           return makeArray([value], 1, 1);
@@ -1540,6 +1855,23 @@ class Evaluator {
       return { idx, r1: row, c1: col, r2: row, c2: col };
     }
     if (node.k === 'range') return this.rangeBounds(node, sheetIdx);
+    if (node.k === 'name') {
+      if (node.sheet === null
+          && this.letEnv.some((f) => node.name.toLowerCase() in f)) {
+        throw new CellError('#VALUE!');
+      }
+      const [scope, entry] = this.nameEntry(node.sheet, node.name, sheetIdx);
+      if (!entry) throw new CellError('#NAME?');
+      const key = `${scope}:${node.name.toLowerCase()}`;
+      if (this.visitingNames.has(key)) throw new CellError('#CIRC!');
+      this.visitingNames.add(key);
+      try {
+        return this.refBounds(parseFormula(`=${entry.ref}`),
+          scope >= 0 ? scope : sheetIdx);
+      } finally {
+        this.visitingNames.delete(key);
+      }
+    }
     if (node.k === 'call' && node.name === 'OFFSET') {
       return this.offsetBounds(node.args, sheetIdx);
     }
@@ -1610,8 +1942,20 @@ class Evaluator {
         throw new CellError('#REF!');
       }
     }
+    if (a1 && validDefinedName(rest.trim()) !== null) {
+      try {
+        return this.refBounds(
+          { k: 'name', sheet, name: rest.trim() }, sheetIdx);
+      } catch (err) {
+        if (err instanceof CellError
+            && ['#NAME?', '#VALUE!'].includes(err.code)) {
+          throw new CellError('#REF!');
+        }
+        throw err;
+      }
+    }
     const idx = this.sheetIndex(sheet, sheetIdx);
-    rest = rest.replace(/:(?:'[^']+'|[A-Za-z_][\w.]*)!/, ':');
+    rest = rest.replace(/:(?:'[^']+'|[\p{L}_][\p{L}\p{N}\p{M}_.]*)!/u, ':');
     let r1; let c1; let r2; let c2;
     if (a1) {
       const match = /^\$?([A-Za-z]{1,3})\$?(\d{1,7})(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?$/
@@ -2364,6 +2708,7 @@ class Evaluator {
   }
   call(node, sheetIdx) {
     const { name, args } = node;
+    if (name === 'LET') return this.letCall(args, sheetIdx);
     const scalar = (i) => this.scalar(args[i], sheetIdx);
     const num = (i) => toNumber(scalar(i));
     if (name === 'IF') {
@@ -2593,10 +2938,12 @@ class Evaluator {
   }
 }
 
-/** Computed value per filled cell, per sheet. Errors are code strings. */
+/** Computed value per filled cell, per sheet, plus spilled
+ * values in empty cells (P32-OFFICE). Errors are code strings. */
 export function evaluateWorkbook(wb) {
   const book = normalizeWorkbook(wb);
   const ev = new Evaluator(book);
+  ev.ensureSpills();
   return book.sheets.map((sheet, idx) => {
     const values = {};
     for (const ref of Object.keys(sheet.cells)) {
@@ -2606,8 +2953,20 @@ export function evaluateWorkbook(wb) {
         values[ref] = err instanceof CellError ? err.code : '#VALUE!';
       }
     }
+    for (const [ref, value] of ev.spillOverlay[idx]) {
+      if (!(ref in values)) values[ref] = value;
+    }
     return values;
   });
+}
+
+/** Per sheet, {ref: anchor ref} for spilled cells (P32-OFFICE),
+ * so the grid can say where the value comes from. */
+export function spillOverlay(wb) {
+  const book = normalizeWorkbook(wb);
+  const ev = new Evaluator(book);
+  ev.ensureSpills();
+  return ev.spillAnchorOf.map((m) => Object.fromEntries(m));
 }
 
 // --------------------------------------------------------------- formatting
@@ -2654,11 +3013,34 @@ export function formatValue(value, fmt = 'general') {
 }
 
 // --------------------------------------------------------- structural edits
-const REF_TOKEN_RE = /"(?:[^"]|"")*"|'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!|(\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\()/g;
+// A cell reference with its optional sheet prefix, outside
+// string literals; the lookahead keeps a defined name that
+// starts like a reference (Q1Sales) and a call (LOG10() from
+// being read as a reference (P32-OFFICE).
+const REF_TOKEN_RE = /"(?:[^"]|"")*"|('(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!)?(\$?[A-Za-z]{1,3}\$?\d{1,7})(?![\p{L}\p{N}\p{M}_.(])/gu;
 
 export function rewriteFormula(formula, fn) {
   if (!formula.startsWith('=')) return formula;
-  return formula.replace(REF_TOKEN_RE, (whole, ref) => (ref ? fn(ref) : whole));
+  return formula.replace(REF_TOKEN_RE,
+    (whole, sheet, ref) => (ref ? (sheet || '') + fn(ref) : whole));
+}
+
+function rewriteStructural(formula, editedSheet, ownSheet, fn) {
+  // Shift only references pointing at the edited sheet
+  // (P32-OFFICE): Other!A5 keeps pointing at Other's cells
+  // when rows move here.
+  if (!formula.startsWith('=')) return formula;
+  return formula.replace(REF_TOKEN_RE, (whole, sheet, ref) => {
+    if (!ref) return whole;
+    if (sheet) {
+      let target = sheet.slice(0, -1);
+      if (target.startsWith("'")) {
+        target = target.slice(1, -1).replaceAll("''", "'");
+      }
+      if (target.toLowerCase() !== editedSheet) return whole;
+    } else if (ownSheet !== editedSheet) return whole;
+    return (sheet || '') + fn(ref);
+  });
 }
 
 function shiftRef(ref, { dRow = 0, dCol = 0, rowAt = null, colAt = null,
@@ -2720,18 +3102,40 @@ function structural(wb, sheetIdx, opts) {
     }
     return `${makeRef(top, left)}:${makeRef(bottom, right)}`;
   };
-  const rewrite = (raw) => rewriteFormula(raw, (ref) => shiftRef(ref, {
+  const shift = (ref) => shiftRef(ref, {
     dRow: opts.insertRow ? 1 : 0, dCol: opts.insertCol ? 1 : 0,
     rowAt: opts.insertRow || null, colAt: opts.insertCol || null,
     deleteRow: opts.deleteRow || null, deleteCol: opts.deleteCol || null,
-  }));
+  });
+  const editedName = sheet.name.toLowerCase();
   const cells = {};
   for (const [ref, cell] of Object.entries(sheet.cells)) {
     const { row, col } = parseRef(ref);
     const spot = moved(row, col);
-    if (spot) cells[makeRef(spot.row, spot.col)] = { ...cell, v: rewrite(cell.v) };
+    if (spot) {
+      cells[makeRef(spot.row, spot.col)] = {
+        ...cell,
+        v: rewriteStructural(cell.v, editedName, editedName, shift),
+      };
+    }
   }
   sheet.cells = cells;
+  // Formulas on other sheets pointing here shift too; their own
+  // references stay put. Defined names follow the same rule.
+  book.sheets.forEach((other, idx) => {
+    if (idx === sheetIdx) return;
+    for (const cell of Object.values(other.cells)) {
+      if (cell.v.startsWith('=') && cell.v.includes('!')) {
+        cell.v = rewriteStructural(cell.v, editedName, null, shift);
+      }
+    }
+  });
+  for (const entry of book.names || []) {
+    const own = (entry.sheet || '').toLowerCase() === editedName
+      ? editedName : null;
+    entry.ref = rewriteStructural(
+      `=${entry.ref}`, editedName, own, shift).slice(1);
+  }
   const widths = {};
   for (const [letters, px] of Object.entries(sheet.col_widths)) {
     const spot = moved(1, lettersToCol(letters));
@@ -3030,7 +3434,7 @@ function validationBound(kind, text, rule, row, col, wb, sheetIdx) {
   try {
     const shifted = shiftRuleFormula(text, rule, row, col);
     result = new Evaluator(wb).nodeAt(
-      new Parser(tokenize(shifted.slice(1))).parse(),
+      parseFormula(shifted),
       sheetIdx, row, col);
   } catch { return null; }
   if (['whole', 'decimal', 'text_length'].includes(kind)) {
@@ -3328,8 +3732,7 @@ function cfvoValue(bound, numbers, rule, ev, sheetIdx = 0) {
         const { r1, c1 } = rangeBounds(rule.range);
         const shifted = shiftRuleFormula(bound.value || '', rule,
           r1, c1);
-        return aggNumber(ev.nodeAt(new Parser(tokenize(
-          shifted.slice(1))).parse(), sheetIdx, r1, c1));
+        return aggNumber(ev.nodeAt(parseFormula(shifted), sheetIdx, r1, c1));
       } catch { return null; }
     }
   }
@@ -3561,11 +3964,11 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ISREF', 'TEXT', 'PMT', 'PV', 'FV', 'NPER', 'RATE', 'IPMT',
   'PPMT', 'NPV', 'IRR', 'XNPV', 'XIRR', 'SLN', 'SYD', 'DDB',
   'SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE', 'TRANSPOSE',
-  'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL', 'TOROW']);
+  'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL', 'TOROW', 'LET']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
-function authoredFormula(raw) {
+function authoredFormula(raw, names = null) {
   let text = String(raw || '').trim();
   if (text.startsWith('=')) text = text.slice(1).trim();
   if (!text) {
@@ -3584,27 +3987,70 @@ function authoredFormula(raw) {
       + 'and try again. Write it for the first cell of the '
       + 'range; other cells adjust.'];
   }
-  const stack = [node];
-  while (stack.length) {
-    const item = stack.pop();
-    if (!item || typeof item !== 'object') continue;
-    if (item.k === 'call' && item.name === 'INDIRECT'
-        && item.args.length && item.args[0].k === 'str'
-        && ['[', '://', '\\'].some((m) => item.args[0].v.includes(m))) {
-      return [null, 'That formula points to another file, '
-        + 'which Sangam does not open — point it at a cell in '
-        + 'this workbook instead.'];
+  // P32-OFFICE: a bare name the workbook does not carry would
+  // never match, so it is refused by name when the caller
+  // passes the workbook's names; LET-bound names are in scope.
+  const knownNames = Array.isArray(names)
+    ? new Set(names.filter((e) => e && typeof e === 'object')
+      .map((e) => String(e.name || '').toLowerCase()))
+    : null;
+  const check = (item, bound) => {
+    if (!item || typeof item !== 'object') return null;
+    if (item.k === 'name') {
+      if (item.sheet === null && bound.has(item.name.toLowerCase())) {
+        return null;
+      }
+      if (knownNames && !knownNames.has(item.name.toLowerCase())) {
+        return `This workbook has no name "${item.name}", so `
+          + 'that rule would never match — check the spelling, '
+          + 'or use a cell reference instead.';
+      }
+      return null;
     }
-    if (item.k === 'call' && !KNOWN_FUNCTIONS.has(item.name)) {
-      return [null, `Sangam does not know the ${item.name} `
-        + 'function yet, so that rule would never match — use '
-        + 'a simpler formula.'];
+    if (item.k === 'call') {
+      if (item.name === 'INDIRECT' && item.args.length
+          && item.args[0].k === 'str'
+          && ['[', '://', '\\'].some((m) => item.args[0].v.includes(m))) {
+        return 'That formula points to another file, '
+          + 'which Sangam does not open — point it at a cell in '
+          + 'this workbook instead.';
+      }
+      if (!KNOWN_FUNCTIONS.has(item.name)) {
+        return `Sangam does not know the ${item.name} `
+          + 'function yet, so that rule would never match — use '
+          + 'a simpler formula.';
+      }
+      if (item.name === 'LET') {
+        const inner = new Set(bound);
+        const { args } = item;
+        for (let i = 0; i < Math.max(0, args.length - 1); i += 2) {
+          const nameNode = args[i];
+          if (nameNode.k !== 'name' || nameNode.sheet !== null) {
+            return 'That LET formula could not be read — write '
+              + 'it like =LET(x,B1*2,x+1).';
+          }
+          const problem = check(args[i + 1], inner);
+          if (problem) return problem;
+          inner.add(nameNode.name.toLowerCase());
+        }
+        return args.length ? check(args[args.length - 1], inner) : null;
+      }
     }
     for (const part of Object.values(item)) {
-      if (Array.isArray(part)) stack.push(...part);
-      else if (part && typeof part === 'object') stack.push(part);
+      if (Array.isArray(part)) {
+        for (const sub of part) {
+          const problem = check(sub, bound);
+          if (problem) return problem;
+        }
+      } else if (part && typeof part === 'object') {
+        const problem = check(part, bound);
+        if (problem) return problem;
+      }
     }
-  }
+    return null;
+  };
+  const problem = check(node, new Set());
+  if (problem) return [null, problem];
   return [text, null];
 }
 
@@ -3621,7 +4067,7 @@ function authoredValue(text) {
 
 /** One colour-scale stop / data-bar bound from the editor
  * (P29-OFFICE): [bound, null] or [null, plain error]. */
-function authoredBound(kind, value, label) {
+function authoredBound(kind, value, label, names = null) {
   if (!CFVO_TYPES.includes(kind)) {
     return [null, `Choose how the ${label} is measured: lowest `
       + 'value, highest value, a number, percent of the span, '
@@ -3633,7 +4079,7 @@ function authoredBound(kind, value, label) {
     if (!text) {
       return [null, `Type a formula for the ${label}, like =$D$2/2.`];
     }
-    const [stored, error] = authoredFormula(text);
+    const [stored, error] = authoredFormula(text, names);
     return error ? [null, error]
       : [{ type: 'formula', value: stored }, null];
   }
@@ -3660,7 +4106,7 @@ function boundsIncreasing(bounds) {
 /** Build one highlight rule from the simple editor's fields:
  * {rule} or {error} in plain words, never a half-built rule.
  * Mirrors conditional_rule_from_spec in the backend. */
-export function buildConditionalRule(spec) {
+export function buildConditionalRule(spec, names = null) {
   if (!spec || typeof spec !== 'object') {
     return { error: 'That rule could not be read.' };
   }
@@ -3697,7 +4143,7 @@ export function buildConditionalRule(spec) {
     for (const text of texts) {
       if (!text) return { error: 'Type the second value too.' };
       if (text.startsWith('=')) {
-        const [stored, error] = authoredFormula(text);
+        const [stored, error] = authoredFormula(text, names);
         if (error) return { error };
         rule.values.push(stored);
       } else {
@@ -3720,7 +4166,7 @@ export function buildConditionalRule(spec) {
     rule.operator = spec.operator;
     rule.values = [value.slice(0, 500)];
   } else if (kind === 'formula') {
-    const [stored, error] = authoredFormula(spec.value);
+    const [stored, error] = authoredFormula(spec.value, names);
     if (error) return { error };
     rule.values = [stored];
   } else if (kind === 'icon_set') {
@@ -3747,7 +4193,7 @@ export function buildConditionalRule(spec) {
     if (spec.thresholdType === 'formula') {
       const thresholds = [];
       for (const part of parts) {
-        const [stored, error] = authoredFormula(part);
+        const [stored, error] = authoredFormula(part, names);
         if (error) return { error };
         thresholds.push({ type: 'formula', value: stored });
       }
@@ -3818,7 +4264,7 @@ export function buildConditionalRule(spec) {
     const stops = [];
     for (const [label, boundKind, boundValue, colour] of ends) {
       const [bound, error] = authoredBound(
-        boundKind, boundValue, label);
+        boundKind, boundValue, label, names);
       if (error) return { error };
       stops.push({ ...bound, colour });
     }
@@ -3839,7 +4285,7 @@ export function buildConditionalRule(spec) {
       ['min', 'shortest bar', 'barMinType', 'barMinValue', 'min'],
       ['max', 'longest bar', 'barMaxType', 'barMaxValue', 'max']]) {
       const [bound, error] = authoredBound(
-        spec[typeKey] || fallback, spec[valueKey], label);
+        spec[typeKey] || fallback, spec[valueKey], label, names);
       if (error) return { error };
       bounds[key] = bound;
     }
@@ -4084,7 +4530,7 @@ function authoredTime(text) {
 /** Build one checking rule from the simple editor's fields
  * (P27-OFFICE): {rule} or {error} in plain words. Mirrors
  * validation_rule_from_spec in the backend. */
-export function buildValidationRule(spec) {
+export function buildValidationRule(spec, names = null) {
   if (!spec || typeof spec !== 'object') {
     return { error: 'That rule could not be read.' };
   }
@@ -4150,7 +4596,7 @@ export function buildValidationRule(spec) {
       rule.values = choices;
     }
   } else if (kind === 'custom') {
-    const [stored, error] = authoredFormula(spec.value);
+    const [stored, error] = authoredFormula(spec.value, names);
     if (error) return { error };
     rule.values = [stored];
   } else {
@@ -4171,7 +4617,7 @@ export function buildValidationRule(spec) {
       const numbers = [];
       for (const text of texts) {
         if (text.startsWith('=')) {
-          const [stored, error] = authoredFormula(text);
+          const [stored, error] = authoredFormula(text, names);
           if (error) return { error };
           storedValues.push(stored);
         } else if (['whole', 'decimal', 'text_length']
@@ -4602,7 +5048,7 @@ export function sortRange(wb, sheetIdx, rangeText, keyCol,
   };
   // A sheet qualifier is part of the reference: =Other!A2 must never
   // follow this sheet's sort; =Main!A2 on Main follows like a bare ref.
-  const pattern = /"(?:[^"]|"")*"|('(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)?(\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7})|('(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)?(\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\()/g;
+  const pattern = /"(?:[^"]|"")*"|('(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!)?(\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7})|('(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!)?(\$?[A-Za-z]{1,3}\$?\d{1,7})(?![\p{L}\p{N}\p{M}_.(])/gu;
   Object.values(sheet.cells).forEach((cell) => {
     if (!cell.v.startsWith('=')) return;
     cell.v = cell.v.replace(pattern, (whole, spanSheet, span, refSheet, ref) => {

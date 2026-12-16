@@ -38,6 +38,11 @@ highest, number, percent, percentile, formula), data bars carry
 "axis_position"/"axis_colour"/"gradient" (fading) and travel in
 XLSX as Excel's x14 extension; the layout/rule keys are
 absent when empty, so older workbooks stay byte-identical),
+plus workbook-level "names": [{"name", "ref", optional "sheet"
+for a sheet-local name, optional "hidden"}] (P32-OFFICE: defined
+names survive XLSX/ODS import and export and evaluate in
+formulas; "ref" is the expression text without "=", a range, a
+constant or a formula),
 "rows", "cols", "freeze_rows", "freeze_cols",
 "filter": [{"col", "text"}, ...] | None (every condition must match;
 the P12 single {"col", "text"} dict still reads), "print_areas":
@@ -111,6 +116,7 @@ MAX_NOTE_CHARS = 2_000
 # P24-OFFICE layout/rule caps: an imported file can declare a merge
 # or rule per cell, so each list is bounded like charts are; extras
 # past the cap drop (the data itself always imports).
+MAX_DEFINED_NAMES = 500
 MAX_MERGES_PER_SHEET = 200
 MAX_VALIDATIONS_PER_SHEET = 100
 MAX_CONDITIONAL_PER_SHEET = 100
@@ -673,6 +679,68 @@ def _clean_sheet_name(name: object, fallback: str) -> str:
     return text or fallback
 
 
+# P32-OFFICE: a defined name (TaxRate, Prices) — a letter, _ or \
+# first, then letters/digits/_/. (unicode letters included, as
+# Excel allows). It must not read as a cell reference (A1, R1C1),
+# a boolean, a function Sangam knows, or one of Excel's built-in
+# _xlnm.* names (print area/titles ride their own keys already).
+# Combining marks (Devanagari vowel signs and friends) are
+# part of a name but not \w in Python re, so they are
+# listed by block.
+_NAME_RE = re.compile(r"(?:[^\W\d_]|[\\_])(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*\Z")
+_R1C1_NAME_RE = re.compile(r"[Rr](?:\d+[Cc]\d*|[Cc]\d+)?\Z|[Cc]\Z")
+
+
+def _valid_defined_name(name: object) -> str | None:
+    text = str(name or "").strip()
+    if not text or len(text) > 255 or text.endswith(".") \
+            or not _NAME_RE.match(text) \
+            or _REF_RE.match(text) or _R1C1_NAME_RE.match(text) \
+            or text.upper() in ("TRUE", "FALSE") \
+            or text.upper() in KNOWN_FUNCTIONS \
+            or text.lower().startswith(("_xlnm.", "_xlfn.")):
+        return None
+    return text
+
+
+def _clean_names(raw: object, sheet_names: list[str]) -> list[dict]:
+    """Defined names a workbook carries (P32-OFFICE), bounded and
+    deduped per scope; a sheet-local name whose sheet is gone
+    drops with its sheet, like a rule on a deleted sheet would.
+    The expression is kept as written (a broken #REF! name stays
+    a name and reads #REF!, as in Excel)."""
+    if not isinstance(raw, list):
+        return []
+    canonical = {name.lower(): name for name in sheet_names}
+    names, seen = [], set()
+    for entry in raw[:MAX_DEFINED_NAMES * 2]:
+        if len(names) >= MAX_DEFINED_NAMES \
+                or not isinstance(entry, dict):
+            continue
+        name = _valid_defined_name(entry.get("name"))
+        ref = str(entry.get("ref") or "").strip()
+        if ref.startswith("="):
+            ref = ref[1:].strip()
+        if name is None or not ref or len(ref) > MAX_FORMULA_CHARS:
+            continue
+        sheet = entry.get("sheet")
+        if sheet is not None:
+            sheet = canonical.get(str(sheet).strip().lower())
+            if sheet is None:
+                continue
+        key = ((sheet or "").lower(), name.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned = {"name": name, "ref": ref}
+        if sheet:
+            cleaned["sheet"] = sheet
+        if entry.get("hidden") is True:
+            cleaned["hidden"] = True
+        names.append(cleaned)
+    return names
+
+
 def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one branch per malformed shape; validation reads top-down
     if not isinstance(data, dict) or data.get("sangam_sheet") != 1:
         raise SpreadsheetError("This is not a Sangam spreadsheet workbook.")
@@ -789,8 +857,13 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
         })
     active = data.get("active") if isinstance(data.get("active"), int) \
         and not isinstance(data.get("active"), bool) else 0
+    # P32-OFFICE: defined names, present only when non-empty so
+    # older workbooks serialise exactly as before.
+    names = _clean_names(data.get("names"),
+                         [sheet["name"] for sheet in sheets])
     return {"sangam_sheet": 1, "active": max(0, min(active, len(sheets) - 1)),
-            "sheets": sheets}
+            "sheets": sheets,
+            **({"names": names} if names else {})}
 
 
 def serialize_workbook(wb: dict) -> str:
@@ -817,13 +890,17 @@ def parse_workbook(content: str) -> dict:
 
 
 # --------------------------------------------------------------- tokenising
+# P32-OFFICE: identifiers and unquoted sheet names may carry
+# unicode letters (a defined name or sheet in any language), and
+# a reference must not be the head of a longer name -- Q1Sales is
+# a defined name, not Q1 plus junk. (TAX2024 is a cell.)
 _TOKEN_RE = re.compile(r"""
     \s*(?:
       (?P<string>"(?:[^"]|"")*")
-    | (?P<sheet>'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)
+    | (?P<sheet>'(?:[^']|'')+'!|(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*!)
     | (?P<number>\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)
-    | (?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})
-    | (?P<ident>[A-Za-z_][A-Za-z0-9_.]*)
+    | (?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\w.\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]))
+    | (?P<ident>(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*)
     | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]])
     )""", re.VERBOSE)
 
@@ -931,6 +1008,25 @@ class _Parser:
             finally:
                 self._leave()
         node = self.primary()
+        # Calling a result, LAMBDA(x,x*2)(21) (P32-OFFICE):
+        # lambda values are not evaluated yet, but the formula
+        # parses and reads #NAME? instead of degrading to text
+        # on export.
+        while self.peek() == ("op", "(") \
+                and node[0] in ("call", "name"):
+            self.next()
+            args = []
+            self._enter()
+            try:
+                if self.peek() != ("op", ")"):
+                    args.append(self.comparison())
+                    while self.peek() == ("op", ","):
+                        self.next()
+                        args.append(self.comparison())
+            finally:
+                self._leave()
+            self.expect(")")
+            node = ("apply", node, args)
         while self.peek() == ("op", "%"):
             self.next()
             node = ("unary", "%", node)
@@ -981,6 +1077,14 @@ class _Parser:
             if sheet.startswith("'"):
                 sheet = sheet[1:-1].replace("''", "'")
             kind, value = self.next()
+            if kind == "op" and value == "#":
+                # Data!#REF! — a defined name whose cells were
+                # deleted (P32-OFFICE) reads #REF!, as in Excel.
+                while self.peek()[0] == "ident":
+                    self.next()
+                if self.peek() == ("op", "!"):
+                    self.next()
+                raise _CellError("#REF!")
         if kind == "ref":
             if self.peek() == ("op", "("):  # e.g. LOG10( — a function, not a ref
                 return self.call(value, sheet)
@@ -1008,7 +1112,10 @@ class _Parser:
                 return ("bool", upper == "TRUE")
             if self.peek() == ("op", "("):
                 return self.call(value, sheet)
-            raise _CellError("#NAME?")
+            # A bare name (P32-OFFICE): a LET variable or a defined
+            # name, resolved by the evaluator; an unknown name is
+            # #NAME? there, where the workbook is known.
+            return ("name", sheet, value)
         raise _CellError("#VALUE!")
 
     def call(self, name, sheet):
@@ -1037,7 +1144,11 @@ class _Parser:
         return ("call", upper, args)
 
 
+@lru_cache(maxsize=4096)
 def _parse_formula(formula: str):
+    # Cached (P32-OFFICE): spill-anchor scanning parses every
+    # formula once, and evaluation then reuses the same tree.
+    # Trees are never mutated. Errors are not cached.
     try:
         return _Parser(_tokenize(formula[1:])).parse()
     except RecursionError:
@@ -1693,11 +1804,264 @@ class _Evaluator:
         self._range_cache: dict[tuple, list] = {}
         self._agg_cache: dict[tuple, object] = {}
         self._prefix_cache: dict[tuple, dict] = {}
+        # P32-OFFICE defined names: (scope sheet index or None,
+        # lower name) -> entry. Cleaned here too, so a workbook
+        # handed straight to a rule check resolves the same names
+        # normalize_workbook would keep.
+        self._names: dict[tuple, dict] = {}
+        for entry in _clean_names(
+                wb.get("names"),
+                [s["name"] for s in wb["sheets"]]):
+            scope = self.by_name[entry["sheet"].lower()] \
+                if entry.get("sheet") else None
+            self._names[(scope, entry["name"].lower())] = entry
+        self._visiting_names: set[tuple] = set()
+        # LET variables (P32-OFFICE): a stack of lower-name ->
+        # value frames; inner frames shadow outer ones and any
+        # defined name of the same spelling.
+        self._let_env: list[dict] = []
+        # P32-OFFICE visual spill: per sheet, the overlay values
+        # a successful spill writes into empty cells, which
+        # anchor each came from, and each anchor's outcome
+        # ("done" with its array, or "blocked"). Built lazily at
+        # the outermost entry (visiting empty) so circular
+        # detection is never poisoned by a half-built map.
+        self._spill_overlay: list[dict] = [
+            {} for _ in wb["sheets"]]
+        self._spill_anchor_of: list[dict] = [
+            {} for _ in wb["sheets"]]
+        self._spill_state: list[dict] = [{} for _ in wb["sheets"]]
+        self._spill_candidates: list[list | None] = [
+            None for _ in wb["sheets"]]
+        self._spills_ready = False
 
-    def cell_value(self, sheet_idx: int, ref: str):
+    # ---- P32-OFFICE defined names + LET ----
+    def _name_entry(self, sheet, name: str, sheet_idx: int):
+        """(scope, entry) for a name as written, or (None, None).
+        Sheet-qualified reads that sheet's local name (a global
+        of the same spelling still reads, as Excel allows);
+        unqualified reads the current sheet's local name first,
+        then the workbook name."""
+        lower = name.lower()
+        if sheet is not None:
+            idx = self.by_name.get(sheet.lower())
+            if idx is None:
+                raise _CellError("#REF!")
+            entry = self._names.get((idx, lower))
+            if entry is not None:
+                return idx, entry
+            entry = self._names.get((None, lower))
+            return (None, entry) if entry is not None \
+                else (None, None)
+        entry = self._names.get((sheet_idx, lower))
+        if entry is not None:
+            return sheet_idx, entry
+        entry = self._names.get((None, lower))
+        return (None, entry) if entry is not None else (None, None)
+
+    def _name_value(self, sheet, name: str, sheet_idx: int):
+        if sheet is None:
+            for frame in reversed(self._let_env):
+                if name.lower() in frame:
+                    return frame[name.lower()]
+        scope, entry = self._name_entry(sheet, name, sheet_idx)
+        if entry is None:
+            raise _CellError("#NAME?")
+        key = (scope, name.lower())
+        if key in self._visiting_names:
+            raise _CellError("#CIRC!")
+        # The name's expression reads in its own scope: a local
+        # name on its sheet, a global name on the caller's sheet
+        # (its references are normally sheet-qualified anyway).
+        # LET variables do not leak into it.
+        context = scope if scope is not None else sheet_idx
+        self._visiting_names.add(key)
+        outer_env, self._let_env = self._let_env, []
+        try:
+            return self.node(
+                _parse_formula("=" + entry["ref"]), context)
+        finally:
+            self._let_env = outer_env
+            self._visiting_names.discard(key)
+
+    def _let_call(self, args, sheet_idx):
+        """LET(name, value, ..., calculation) (P32-OFFICE):
+        later values may use earlier names; the calculation may
+        return an array, which then spills like any other."""
+        if len(args) < 3 or len(args) % 2 == 0:
+            raise _CellError("#VALUE!")
+        frame: dict = {}
+        self._let_env.append(frame)
+        try:
+            for i in range(0, len(args) - 1, 2):
+                name_node = args[i]
+                if name_node[0] != "name" or name_node[1] is not None \
+                        or not _NAME_RE.match(name_node[2]) \
+                        or name_node[2].endswith(".") \
+                        or name_node[2].upper() in ("TRUE", "FALSE"):
+                    raise _CellError("#NAME?")
+                frame[name_node[2].lower()] = self.node(
+                    args[i + 1], sheet_idx)
+            return self.node(args[-1], sheet_idx)
+        finally:
+            self._let_env.pop()
+
+    # ---- P32-OFFICE visual spill ----
+    def _could_spill(self, node) -> bool:  # noqa: PLR0911 — one return per node kind
+        """Could this formula's value be a multi-cell array?
+        A syntactic over-approximation, so sheets without array
+        formulas never pay for spill scanning."""
+        kind = node[0]
+        if kind in ("range", "spill", "name", "apply"):
+            return True
+        if kind == "unary":
+            return self._could_spill(node[2])
+        if kind == "bin":
+            return self._could_spill(node[2]) \
+                or self._could_spill(node[3])
+        if kind == "call":
+            name, args = node[1], node[2]
+            if name in ("SORT", "SORTBY", "UNIQUE", "FILTER",
+                        "SEQUENCE", "TRANSPOSE", "TAKE", "DROP",
+                        "HSTACK", "VSTACK", "TOCOL", "TOROW",
+                        "OFFSET", "INDIRECT", "INDEX"):
+                return True
+            if name == "LET" and args:
+                return self._could_spill(args[-1])
+            if name in ("IF", "IFERROR", "IFNA") and len(args) >= 2:
+                return any(self._could_spill(arg)
+                           for arg in args[1:])
+            if name in ("IFS", "SWITCH", "CHOOSE"):
+                return any(self._could_spill(arg)
+                           for arg in args[1:])
+            return False
+        return False
+
+    def _ensure_spills(self):
+        """Build every sheet's spill overlay once, at an
+        outermost entry. Only formulas that could return an
+        array are evaluated as anchors; the rest of the sheet
+        is untouched, so ordinary workbooks pay one parse per
+        formula (cached) and nothing more."""
+        if self._spills_ready or self.visiting:
+            return
+        self._spills_ready = True
+        for idx, sheet in enumerate(self.wb["sheets"]):
+            candidates = []
+            for ref, cell in sheet["cells"].items():
+                raw = cell.get("v", "")
+                if not raw.startswith("="):
+                    continue
+                try:
+                    node = _parse_formula(raw)
+                except _CellError:
+                    continue
+                if self._could_spill(node):
+                    row, col = parse_ref(ref)
+                    candidates.append((row, col, ref))
+            candidates.sort()
+            self._spill_candidates[idx] = candidates
+            for _row, _col, ref in candidates:
+                self._spill_anchor(idx, ref)
+
+    def _spill_anchor(self, idx: int, ref: str):
+        """An anchor's outcome: its _Array when the spill lands,
+        None when the formula is scalar/error, or the string
+        "#SPILL!" when something blocks the spill area."""
+        state = self._spill_state[idx]
+        if ref in state:
+            return state[ref]
+        state[ref] = None  # re-entry while processing: no spill yet
+        sheet = self.wb["sheets"][idx]
+        cell = sheet["cells"].get(ref)
+        raw = cell.get("v", "") if cell else ""
+        if not raw.startswith("="):
+            return None
+        row, col = parse_ref(ref)
+        key = (idx, ref)
+        if key in self.visiting:
+            return None
+        self.visiting.add(key)
+        outer = self.current
+        self.current = (row, col)
+        try:
+            value = _guard(self.node(_parse_formula(raw), idx))
+        except (_CellError, RecursionError):
+            return None
+        finally:
+            self.visiting.discard(key)
+            self.current = outer
+        if isinstance(value, list) and not isinstance(value, _Array):
+            value = _Array(value, len(value), 1)
+        if not isinstance(value, _Array) \
+                or value.rows * value.cols <= 1:
+            return None
+        return self._land_spill(idx, ref, row, col, value)
+
+    def _land_spill(self, idx: int, ref: str, row: int, col: int,
+                    value):
+        """Record an anchor's array: overlay when it lands,
+        "#SPILL!" when blocked. Returns the recorded outcome."""
+        state = self._spill_state[idx]
+        r2, c2 = row + value.rows - 1, col + value.cols - 1
+        if r2 > MAX_ROWS or c2 > MAX_COLS \
+                or self._spill_blocked(idx, row, col, r2, c2):
+            state[ref] = "#SPILL!"
+            return state[ref]
+        state[ref] = value
+        overlay = self._spill_overlay[idx]
+        for dr in range(value.rows):
+            for dc in range(value.cols):
+                if dr == 0 and dc == 0:
+                    continue
+                target = make_ref(row + dr, col + dc)
+                overlay[target] = value[dr * value.cols + dc]
+                self._spill_anchor_of[idx][target] = ref
+        return value
+
+    def _spill_blocked(self, idx: int, r1: int, c1: int,
+                       r2: int, c2: int) -> bool:
+        """Excel's obstruction rule: any filled cell, merged
+        cell, or earlier successful spill inside the area
+        blocks the whole spill (#SPILL!), never a partial one."""
+        sheet = self.wb["sheets"][idx]
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                if (r, c) == (r1, c1):
+                    continue
+                cell = sheet["cells"].get(make_ref(r, c))
+                if cell and cell.get("v"):
+                    return True
+        for area in sheet.get("merges") or []:
+            mr1, mc1, mr2, mc2 = _range_bounds(area)
+            if mr1 <= r2 and mr2 >= r1 and mc1 <= c2 and mc2 >= c1:
+                return True
+        # An earlier anchor (reading order) whose spill already
+        # landed in this area wins; this one is blocked.
+        for row, col, ref in self._spill_candidates[idx] or []:
+            if (row, col) >= (r1, c1):
+                break
+            if row > r2 or col > c2:
+                continue
+            landed = self._spill_anchor(idx, ref)
+            if isinstance(landed, _Array) \
+                    and row + landed.rows - 1 >= r1 \
+                    and col + landed.cols - 1 >= c1:
+                return True
+        return False
+
+    def spill_overlay(self, idx: int) -> dict:
+        """{ref: (value, anchor ref)} for one sheet's spill."""
+        self._ensure_spills()
+        return {ref: (value, self._spill_anchor_of[idx][ref])
+                for ref, value in self._spill_overlay[idx].items()}
+
+    def cell_value(self, sheet_idx: int, ref: str):  # noqa: PLR0912,PLR0915 — cache, spill, circular and literal paths in one read
         row, col = parse_ref(ref)
         if row < 1 or row > MAX_ROWS or col > MAX_COLS:
             raise _CellError("#REF!")
+        if not self.visiting:
+            self._ensure_spills()
         key = (sheet_idx, make_ref(row, col))
         if key in self.cache:
             value = self.cache[key]
@@ -1707,23 +2071,59 @@ class _Evaluator:
         if key in self.visiting:
             raise _CellError("#CIRC!")
         cell = self.wb["sheets"][sheet_idx]["cells"].get(key[1])
-        if cell is None:
-            return None
+        if cell is None or not cell.get("v"):
+            # An empty cell inside a spill reads the spilled
+            # value (P32-OFFICE), as in Excel. During the spill
+            # build a covering anchor may not have run yet, so
+            # run the candidates that could cover this cell.
+            overlay = self._spill_overlay[sheet_idx]
+            if key[1] not in overlay:
+                for cand_row, cand_col, cand_ref in \
+                        self._spill_candidates[sheet_idx] or []:
+                    if cand_row > row or cand_col > col:
+                        continue
+                    if cand_ref not in self._spill_state[sheet_idx]:
+                        self._spill_anchor(sheet_idx, cand_ref)
+                    if key[1] in overlay:
+                        break
+            if key[1] in overlay:
+                return overlay[key[1]]
+            if cell is None:
+                return None
         raw = cell.get("v", "")
         if not raw.startswith("="):
             value = _literal(raw)
             self.cache[key] = value
             return value
+        # A spill anchor reads its top-left value, or #SPILL!
+        # when the spill is blocked (P32-OFFICE).
+        anchor = self._spill_state[sheet_idx].get(key[1])
+        if anchor == "#SPILL!":
+            exc = _CellError("#SPILL!")
+            self.cache[key] = exc
+            raise exc
+        if isinstance(anchor, _Array):
+            self.cache[key] = anchor[0]
+            return anchor[0]
         self.visiting.add(key)
         outer = self.current
         self.current = (row, col)
         try:
             value = _guard(self.node(_parse_formula(raw), sheet_idx))
-            if isinstance(value, list):  # a bare range in a cell
+            if isinstance(value, list):
                 if len(value) == 1:
                     value = value[0]
                 else:
-                    raise _CellError("#VALUE!")  # noqa: TRY301 — cached by the except below, by design
+                    # An array the anchor pass did not land (its
+                    # inputs were spill cells that landed after
+                    # it ran): decide the spill now, same rule.
+                    shaped = value if isinstance(value, _Array) \
+                        else _Array(value, len(value), 1)
+                    landed = self._land_spill(
+                        sheet_idx, key[1], row, col, shaped)
+                    if landed == "#SPILL!":
+                        raise _CellError("#SPILL!")  # noqa: TRY301
+                    value = shaped[0]
         except _CellError as exc:
             self.cache[key] = exc
             raise
@@ -1741,6 +2141,8 @@ class _Evaluator:
 
     def node_at(self, node, sheet_idx: int, row: int, col: int):
         """Evaluate a rule formula for one checked cell."""
+        if not self.visiting:
+            self._ensure_spills()
         outer = self.current
         self.current = (row, col)
         try:
@@ -1889,6 +2291,9 @@ class _Evaluator:
             return _guard(node[1])
         if kind == "ref":
             return self.cell_value(self.sheet_index(node[1], sheet_idx), node[2])
+        if kind == "name":
+            # LET variable or defined name (P32-OFFICE).
+            return self._name_value(node[1], node[2], sheet_idx)
         if kind == "range":
             idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
             key = (idx, r1, c1, r2, c2)
@@ -1910,12 +2315,15 @@ class _Evaluator:
             return values
         if kind == "spill":
             # AA1# (P31-OFFICE): the whole array AA1's formula
-            # produces, even though AA1 alone shows #VALUE!
-            # (no visual spill). A plain value has no spill.
+            # produces. A plain value has no spill; a blocked
+            # spill reads #SPILL! here too (P32-OFFICE).
             idx = self.sheet_index(node[1], sheet_idx)
             row, col = parse_ref(node[2])
             if row < 1 or row > MAX_ROWS or col > MAX_COLS:
                 raise _CellError("#REF!")
+            if self._spill_state[idx].get(make_ref(row, col)) \
+                    == "#SPILL!":
+                raise _CellError("#SPILL!")
             key = (idx, make_ref(row, col))
             if key in self.visiting:
                 raise _CellError("#CIRC!")
@@ -1950,6 +2358,8 @@ class _Evaluator:
             value = _to_number(raw)
             return _guard(-value if node[1] == "-"
                           else value / 100 if node[1] == "%" else value)
+        if kind == "apply":
+            raise _CellError("#NAME?")
         if kind == "bin":
             return self.binary(node[1], node[2], node[3], sheet_idx)
         if kind == "call":
@@ -2175,6 +2585,8 @@ class _Evaluator:
                 if (n := _agg_number(v)) is not None]
 
     def call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per spreadsheet function; a dispatch table would hide arity/laziness
+        if name == "LET":
+            return self._let_call(args, sheet_idx)
         # Lazy forms first: IF / IFERROR must not evaluate the dead branch.
         if name == "IF":
             if len(args) not in (2, 3):
@@ -2424,7 +2836,7 @@ class _Evaluator:
         raise _CellError("#NAME?")
 
     # ---- P31-OFFICE reference family ----
-    def _ref_bounds(self, node, sheet_idx):
+    def _ref_bounds(self, node, sheet_idx):  # noqa: PLR0912 — one branch per reference shape
         """(sheet, r1, c1, r2, c2) for a reference-shaped node —
         a ref/range, or OFFSET/INDIRECT/INDEX producing one —
         without reading the cells. Anything else is #VALUE!;
@@ -2438,6 +2850,28 @@ class _Evaluator:
             return idx, row, col, row, col
         if node[0] == "range":
             return self._range_bounds(node, sheet_idx)
+        if node[0] == "name":
+            # A defined name that points at cells is a reference
+            # (ROW(Prices), OFFSET(Prices,...), ISREF(TaxRate));
+            # a LET variable or a constant name is not.
+            if node[1] is None and any(
+                    node[2].lower() in frame
+                    for frame in self._let_env):
+                raise _CellError("#VALUE!")
+            scope, entry = self._name_entry(
+                node[1], node[2], sheet_idx)
+            if entry is None:
+                raise _CellError("#NAME?")
+            context = scope if scope is not None else sheet_idx
+            key = (scope, node[2].lower())
+            if key in self._visiting_names:
+                raise _CellError("#CIRC!")
+            self._visiting_names.add(key)
+            try:
+                return self._ref_bounds(
+                    _parse_formula("=" + entry["ref"]), context)
+            finally:
+                self._visiting_names.discard(key)
         if node[0] == "call" and node[1] == "OFFSET":
             return self._offset_bounds(node[2], sheet_idx)
         if node[0] == "call" and node[1] == "INDIRECT":
@@ -2486,14 +2920,13 @@ class _Evaluator:
             raise _CellError("#REF!")
         return idx, top, left, top + height - 1, left + width - 1
 
-    def _indirect_bounds(self, args, sheet_idx):
+    def _indirect_bounds(self, args, sheet_idx):  # noqa: PLR0912 — one branch per address shape
         if len(args) not in (1, 2):
             raise _CellError("#VALUE!")
         text = _to_text(self.scalar(args[0], sheet_idx)).strip()
         a1 = _to_bool(self.scalar(args[1], sheet_idx)) \
             if len(args) == 2 else True
-        # Another file, a URL or a path is never opened; a
-        # defined name Sangam does not carry is equally #REF!.
+        # Another file, a URL or a path is never opened.
         if not text or any(mark in text
                            for mark in ("[", "]", "://", "\\")):
             raise _CellError("#REF!")
@@ -2508,6 +2941,17 @@ class _Evaluator:
             sheet = sheet.strip()
             if not sheet or "/" in sheet or ":" in sheet:
                 raise _CellError("#REF!")
+        # INDIRECT("TaxRate") / INDIRECT("Data!Prices")
+        # (P32-OFFICE): a defined name that points at cells.
+        # An unknown name is #REF!, as in Excel.
+        if a1 and _valid_defined_name(rest.strip()) is not None:
+            try:
+                return self._ref_bounds(
+                    ("name", sheet, rest.strip()), sheet_idx)
+            except _CellError as exc:
+                if exc.code in ("#NAME?", "#VALUE!"):
+                    raise _CellError("#REF!") from None
+                raise
         idx = self.sheet_index(sheet, sheet_idx)
         # The far corner may repeat the sheet (Sheet!A1:Sheet!B2).
         rest = re.sub(r":(?:'[^']+'|[A-Za-z_][\w.]*)!", ":", rest)
@@ -3397,10 +3841,12 @@ class _Evaluator:
 
 
 def evaluate_workbook(wb: dict) -> list[dict]:
-    """Computed value per filled cell, per sheet. Errors are error-code
-    strings ("#DIV/0!" etc.), never exceptions."""
+    """Computed value per filled cell, per sheet, plus the
+    spilled values in empty cells (P32-OFFICE). Errors are
+    error-code strings ("#DIV/0!" etc.), never exceptions."""
     wb = normalize_workbook(wb)
     ev = _Evaluator(wb)
+    ev._ensure_spills()
     out = []
     for idx, sheet in enumerate(wb["sheets"]):
         values = {}
@@ -3411,8 +3857,21 @@ def evaluate_workbook(wb: dict) -> list[dict]:
                 values[ref] = exc.code
             except RecursionError:
                 values[ref] = "#VALUE!"
+        for ref, value in ev._spill_overlay[idx].items():
+            values.setdefault(ref, value)
         out.append(values)
     return out
+
+
+def spill_overlay(wb: dict) -> list[dict]:
+    """Per sheet, {ref: anchor ref} for cells whose value is
+    spilled from an array formula elsewhere (P32-OFFICE) — so
+    the grid can say where the value comes from."""
+    wb = normalize_workbook(wb)
+    ev = _Evaluator(wb)
+    ev._ensure_spills()
+    return [dict(ev._spill_anchor_of[idx])
+            for idx in range(len(wb["sheets"]))]
 
 
 # --------------------------------------------------------------- formatting
@@ -3470,11 +3929,14 @@ def format_value(value, fmt: str = "general") -> str:  # noqa: PLR0911 — one r
 
 
 # --------------------------------------------------------- structural edits
+# A cell reference with its optional sheet prefix, outside string
+# literals. The lookahead keeps a defined name that starts like
+# a reference (Q1Sales) and a function call (LOG10()
+# from being read as a reference (P32-OFFICE).
 _REF_TOKEN_RE = re.compile(
     r'"(?:[^"]|"")*"'                       # string literal: leave alone
-    r"|'(?:[^']|'')+'!"                     # quoted sheet name
-    r"|[A-Za-z_][A-Za-z0-9_.]*!"            # sheet name
-    r"|(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\()")  # cell ref, not a call
+    r"|(?P<sheet>'(?:[^']|'')+'!|(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*!)?"
+    r"(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?![\w.(\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])")
 
 
 def rewrite_formula(formula: str, fn) -> str:
@@ -3484,7 +3946,36 @@ def rewrite_formula(formula: str, fn) -> str:
         return formula
 
     def repl(m: re.Match) -> str:
-        return fn(m.group("ref")) if m.group("ref") else m.group(0)
+        if not m.group("ref"):
+            return m.group(0)
+        return (m.group("sheet") or "") + fn(m.group("ref"))
+
+    return _REF_TOKEN_RE.sub(repl, formula)
+
+
+def _rewrite_structural(formula: str, edited_sheet: str,
+                        own_sheet: str | None, fn) -> str:
+    """Shift only the references that point at the edited sheet
+    (P32-OFFICE): a qualified reference to another sheet keeps
+    pointing at that sheet's cells when rows move here, and an
+    unqualified reference shifts only in a formula that lives
+    on the edited sheet (``own_sheet``)."""
+    if not formula.startswith("="):
+        return formula
+
+    def repl(m: re.Match) -> str:
+        if not m.group("ref"):
+            return m.group(0)
+        prefix = m.group("sheet")
+        if prefix:
+            target = prefix[:-1]
+            if target.startswith("'"):
+                target = target[1:-1].replace("''", "'")
+            if target.lower() != edited_sheet:
+                return m.group(0)
+        elif own_sheet != edited_sheet:
+            return m.group(0)
+        return (prefix or "") + fn(m.group("ref"))
 
     return _REF_TOKEN_RE.sub(repl, formula)
 
@@ -3580,29 +4071,39 @@ def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR091
             right = c2 - 1
         return f"{make_ref(top, left)}:{make_ref(bottom, right)}"
 
-    def rewrite(raw: str) -> str:
-        return rewrite_formula(raw, lambda ref: _shift_ref(
+    def shift(ref: str) -> str:
+        return _shift_ref(
             ref, 1 if insert_row_at else 0, 1 if insert_col_at else 0,
-            insert_row_at, insert_col_at, delete_row_at, delete_col_at))
+            insert_row_at, insert_col_at, delete_row_at, delete_col_at)
 
+    name = sheet["name"].lower()
     cells = {}
     for ref, cell in sheet["cells"].items():
         spot = moved(*parse_ref(ref))
         if spot is None:
             continue
-        cells[make_ref(*spot)] = {**cell, "v": rewrite(cell["v"])}
+        cells[make_ref(*spot)] = {**cell, "v": _rewrite_structural(
+            cell["v"], name, name, shift)}
     sheet["cells"] = cells
-    # Formulas on other sheets that point here shift too (same-sheet refs
-    # on other sheets are theirs, not ours — only qualified refs to this
-    # sheet). Keep it simple and correct for the common case: qualified.
-    name = sheet["name"].lower()
+    # Formulas on other sheets that point here shift too; their
+    # own unqualified references and references to third sheets
+    # stay put (P32-OFFICE: inserting a row here used to shift
+    # Other!A5 as well).
     for idx, other in enumerate(wb["sheets"]):
         if idx == sheet_idx:
             continue
         for cell in other["cells"].values():
             raw = cell["v"]
             if raw.startswith("=") and "!" in raw:
-                cell["v"] = _rewrite_qualified(raw, name, rewrite)
+                cell["v"] = _rewrite_structural(raw, name, None, shift)
+    # Defined names follow their cells the same way: a local
+    # name of this sheet shifts its plain references, every
+    # name shifts its qualified references to this sheet.
+    for entry in wb.get("names") or []:
+        own = name if (entry.get("sheet") or "").lower() == name \
+            else None
+        entry["ref"] = _rewrite_structural(
+            "=" + entry["ref"], name, own, shift)[1:]
     widths = {}
     for letters, px in sheet["col_widths"].items():
         spot = moved(1, letters_to_col(letters))
@@ -3703,22 +4204,6 @@ def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR091
     if insert_col_at:
         sheet["cols"] = min(MAX_COLS, sheet["cols"] + 1)
     return normalize_workbook(wb)
-
-
-def _rewrite_qualified(formula: str, sheet_name: str, rewrite) -> str:
-    pattern = re.compile(
-        r"(?P<sheet>'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)"
-        r"(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})")
-
-    def repl(m: re.Match) -> str:
-        name = m.group("sheet")[:-1]
-        if name.startswith("'"):
-            name = name[1:-1].replace("''", "'")
-        if name.lower() != sheet_name:
-            return m.group(0)
-        return m.group("sheet") + rewrite("=" + m.group("ref"))[1:]
-
-    return pattern.sub(repl, formula)
 
 
 def insert_row(wb: dict, sheet_idx: int, at_row: int) -> dict:
@@ -4609,12 +5094,20 @@ KNOWN_FUNCTIONS = frozenset({
     "XIRR", "SLN", "SYD", "DDB", "SORT", "SORTBY", "UNIQUE",
     "FILTER", "SEQUENCE", "TRANSPOSE", "TAKE", "DROP", "HSTACK",
     "VSTACK", "TOCOL", "TOROW",
+    # P32-OFFICE: LET (defined names resolve against the workbook).
+    "LET",
 })
 
 
-def _authored_formula(raw: object) -> tuple[str | None, str | None]:
+def _authored_formula(raw: object,
+                      names: object = None) -> tuple[str | None, str | None]:
     """(stored formula, None) or (None, plain error). The stored
-    form drops the leading "=", as imported rules carry it."""
+    form drops the leading "=", as imported rules carry it.
+    ``names`` is the workbook's defined-name list when the
+    caller has it (P32-OFFICE): a bare name the workbook does
+    not carry would never match, so it is refused by name;
+    without it, bare names are allowed (they resolve against
+    the workbook when the rule runs)."""
     text = str(raw or "").strip()
     if text.startswith("="):
         text = text[1:].strip()
@@ -4630,34 +5123,75 @@ def _authored_formula(raw: object) -> tuple[str | None, str | None]:
         return None, ("That formula could not be read — check it "
                       "and try again. Write it for the first cell "
                       "of the range; other cells adjust.")
-    stack = [node]
-    while stack:
-        item = stack.pop()
+    known_names = None
+    if isinstance(names, list):
+        known_names = {str(entry.get("name") or "").lower()
+                       for entry in names
+                       if isinstance(entry, dict)}
+
+    def check(item, bound: frozenset) -> str | None:  # noqa: PLR0911,PLR0912 — one refusal per node kind
         if not isinstance(item, tuple) or not item:
-            continue
-        if item[0] == "call" and item[1] == "INDIRECT" \
-                and len(item) > 2 and item[2] \
-                and item[2][0][0] == "str" and any(
-                    mark in item[2][0][1]
-                    for mark in ("[", "://", "\\")):
-            return None, ("That formula points to another file, "
-                          "which Sangam does not open — point "
-                          "it at a cell in this workbook "
-                          "instead.")
-        if item[0] == "call" and item[1] not in KNOWN_FUNCTIONS:
-            return None, (f"Sangam does not know the {item[1]} "
-                          "function yet, so that rule would never "
-                          "match — use a simpler formula.")
-        stack.extend(part for part in item[1:]
-                     if isinstance(part, (tuple, list)))
+            return None
+        if item[0] == "name":
+            if item[1] is None and item[2].lower() in bound:
+                return None
+            if known_names is not None \
+                    and item[2].lower() not in known_names:
+                return (f"This workbook has no name "
+                        f"\"{item[2]}\", so that rule would never "
+                        "match — check the spelling, or use a "
+                        "cell reference instead.")
+            return None
+        if item[0] == "call":
+            if item[1] == "INDIRECT" and item[2] \
+                    and item[2][0][0] == "str" and any(
+                        mark in item[2][0][1]
+                        for mark in ("[", "://", "\\")):
+                return ("That formula points to another file, "
+                        "which Sangam does not open — point "
+                        "it at a cell in this workbook "
+                        "instead.")
+            if item[1] not in KNOWN_FUNCTIONS:
+                return (f"Sangam does not know the {item[1]} "
+                        "function yet, so that rule would never "
+                        "match — use a simpler formula.")
+            if item[1] == "LET":
+                # Names LET binds are in scope for the values
+                # after them and for the calculation.
+                inner = bound
+                args = item[2]
+                for i in range(0, max(0, len(args) - 1), 2):
+                    name_node = args[i]
+                    if name_node[0] != "name" \
+                            or name_node[1] is not None:
+                        return ("That LET formula could not be "
+                                "read — write it like "
+                                "=LET(x,B1*2,x+1).")
+                    problem = check(args[i + 1], inner)
+                    if problem:
+                        return problem
+                    inner = inner | {name_node[2].lower()}
+                return check(args[-1], inner) if args else None
         for part in item[1:]:
             if isinstance(part, list):
-                stack.extend(part)
+                for sub in part:
+                    problem = check(sub, bound)
+                    if problem:
+                        return problem
+            elif isinstance(part, tuple):
+                problem = check(part, bound)
+                if problem:
+                    return problem
+        return None
+
+    problem = check(node, frozenset())
+    if problem:
+        return None, problem
     return text, None
 
 
 def _authored_bound(kind: object, value: object,  # noqa: PLR0911 — one return per bound kind
-                    label: str) -> tuple[dict | None, str | None]:
+                    label: str, names: object = None) -> tuple[dict | None, str | None]:
     """One colour-scale stop / data-bar bound from the editor
     (P29-OFFICE): lowest/highest value, a number, a percent of
     the span, a percentile, or a formula typed with "=". Returns
@@ -4674,7 +5208,7 @@ def _authored_bound(kind: object, value: object,  # noqa: PLR0911 — one return
         if not text:
             return None, (f"Type a formula for the {label}, "
                           "like =$D$2/2.")
-        stored, error = _authored_formula(text)
+        stored, error = _authored_formula(text, names)
         if error:
             return None, error
         return {"type": "formula", "value": stored}, None
@@ -4709,7 +5243,8 @@ def _authored_value(text: str) -> str:
     return '"' + text.replace('"', '""') + '"'
 
 
-def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+def conditional_rule_from_spec(  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+        spec: object, names: object = None) -> dict:
     """Build one highlight rule from the simple editor's fields.
 
     Returns {"rule": rule} or {"error": plain message}; never a
@@ -4752,7 +5287,7 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
             if not text:
                 return {"error": "Type the second value too."}
             if text.startswith("="):
-                stored, error = _authored_formula(text)
+                stored, error = _authored_formula(text, names)
                 if error:
                     return {"error": error}
                 rule["values"].append(stored)
@@ -4774,7 +5309,7 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
         rule["operator"] = operator
         rule["values"] = [value[:MAX_RULE_VALUE_CHARS]]
     elif kind == "formula":
-        stored, error = _authored_formula(spec.get("value"))
+        stored, error = _authored_formula(spec.get("value"), names)
         if error:
             return {"error": error}
         rule["values"] = [stored]
@@ -4806,7 +5341,7 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
         if threshold_type == "formula":
             thresholds = []
             for part in parts:
-                stored, error = _authored_formula(part)
+                stored, error = _authored_formula(part, names)
                 if error:
                     return {"error": error}
                 thresholds.append({"type": "formula",
@@ -4883,7 +5418,7 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
         stops = []
         for label, bound_kind, bound_value, colour in ends:
             bound, error = _authored_bound(
-                bound_kind, bound_value, label)
+                bound_kind, bound_value, label, names)
             if error:
                 return {"error": error}
             stops.append({**bound, "colour": colour})
@@ -4911,7 +5446,7 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
                  "barMaxValue", "max")):
             bound, error = _authored_bound(
                 spec.get(type_key) or fallback,
-                spec.get(value_key), label)
+                spec.get(value_key), label, names)
             if error:
                 return {"error": error}
             bounds[key] = bound
@@ -5042,7 +5577,8 @@ def _authored_time(text: str) -> str | None:
     return f"{hour:02d}:{minute:02d}"
 
 
-def validation_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+def validation_rule_from_spec(  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+        spec: object, names: object = None) -> dict:
     """Build one checking rule from the simple editor's fields
     (P27-OFFICE). Returns {"rule": rule} or {"error": plain
     message}; mirrors buildValidationRule in spreadsheet_core.js
@@ -5110,7 +5646,7 @@ def validation_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PL
                         f"{MAX_RULE_VALUES} choices."}
             rule["values"] = choices
     elif kind == "custom":
-        stored, error = _authored_formula(spec.get("value"))
+        stored, error = _authored_formula(spec.get("value"), names)
         if error:
             return {"error": error}
         rule["values"] = [stored]
@@ -5136,7 +5672,7 @@ def validation_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PL
                 if text.startswith("="):
                     # An expression bound (=$B$1, =TODAY()),
                     # stored without "=" as imported rules are.
-                    stored, error = _authored_formula(text)
+                    stored, error = _authored_formula(text, names)
                     if error:
                         return {"error": error}
                     stored_values.append(stored)
@@ -5471,9 +6007,9 @@ def _rewrite_sort_refs(formula: str, follow, row_map: dict,  # noqa: PLR0913, PL
     # the qualifier used to match separately, leaving the ref bare).
     pattern = re.compile(
         r'"(?:[^"]|"")*"'
-        r"|(?P<sheet>'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)?"
+        r"|(?P<sheet>'(?:[^']|'')+'!|(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*!)?"
         r"(?:(?P<range>\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7})"
-        r"|(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\())")
+        r"|(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?![\w.(\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]))")
 
     def repl(m: re.Match) -> str:
         qualifier = m.group("sheet") or ""
@@ -5653,8 +6189,10 @@ def export_csv(wb: dict, sheet_idx: int = 0) -> bytes:
     values = evaluate_workbook(wb)[sheet_idx]
     if not sheet["cells"]:
         return b""
-    max_row = max(parse_ref(r)[0] for r in sheet["cells"])
-    max_col = max(parse_ref(r)[1] for r in sheet["cells"])
+    # Spilled values past the last filled cell are data too
+    # (P32-OFFICE); the rectangle covers them.
+    max_row = max(parse_ref(r)[0] for r in values)
+    max_col = max(parse_ref(r)[1] for r in values)
     if max_row * max_col > MAX_EXPORT_GRID_CELLS:
         raise SpreadsheetError(
             "This sheet's filled cells span too wide an area to "
@@ -5759,28 +6297,43 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
                 "a formula points to another file, which "
                 "Sangam does not open — it shows #REF! here "
                 "and only works where that file is present")
+        dropped = [entry["name"] for entry in wb.get("names") or []
+                   if not _name_exportable(entry["ref"])]
+        if dropped:
+            notes.append(
+                f"the named range {dropped[0]} could not be "
+                "carried into this Excel file because its "
+                "formula could not be read")
         return notes
     if fmt == "ods":
-        # P30/P31-OFFICE: LibreOffice (24.2, verified) cannot
-        # calculate XLOOKUP or the dynamic-array family from
-        # an ODS file yet; the formula is written and
-        # Sangam/Excel read it, but name it.
-        for sheet in sheets:
-            found = sorted({
-                match.group(1).upper()
-                for cell in sheet["cells"].values()
-                for match in re.finditer(
-                    r"(?i)\b(XLOOKUP|MAXIFS|MINIFS|SORT|SORTBY|"
-                    r"UNIQUE|FILTER|SEQUENCE|TAKE|DROP|HSTACK|"
-                    r"VSTACK|TOCOL|TOROW)\s*\(",
-                    cell.get("v", ""))})
-            if found:
-                names = " and ".join(found)
-                notes.append(
-                    f"{names} formulas are in this ODS file, "
-                    "but LibreOffice may show them as #NAME? — "
-                    f"export as Excel for {names} there")
-                break
+        # P30/P31/P32-OFFICE: LibreOffice (24.2, verified)
+        # cannot calculate XLOOKUP, the dynamic-array family
+        # or LET from an ODS file yet; the formula is written
+        # and Sangam/Excel read it, but name it.
+        texts = [cell.get("v", "") for sheet in sheets
+                 for cell in sheet["cells"].values()]
+        texts += [entry["ref"] for entry in wb.get("names") or []]
+        found = sorted({
+            match.group(1).upper()
+            for text in texts
+            for match in re.finditer(
+                r"(?i)\b(XLOOKUP|MAXIFS|MINIFS|SORT|SORTBY|"
+                r"UNIQUE|FILTER|SEQUENCE|TAKE|DROP|HSTACK|"
+                r"VSTACK|TOCOL|TOROW|LET)\s*\(",
+                text)})
+        if found:
+            joined = " and ".join(found)
+            notes.append(
+                f"{joined} formulas are in this ODS file, "
+                "but LibreOffice may show them as #NAME? — "
+                f"export as Excel for {joined} there")
+        dropped = [entry["name"] for entry in wb.get("names") or []
+                   if not _name_exportable(entry["ref"])]
+        if dropped:
+            notes.append(
+                f"the named range {dropped[0]} could not be "
+                "carried into this ODS file because its "
+                "formula could not be read")
         if _points_to_another_file(sheets):
             notes.append(
                 "a formula points to another file, which "
@@ -6159,7 +6712,24 @@ def _xlsx_add_x14(data: bytes, wb: dict) -> bytes:  # noqa: PLR0915 — icon and
 _XLFN_FUNCTIONS = frozenset({
     "XLOOKUP", "TEXTJOIN", "CONCAT", "MAXIFS", "MINIFS", "IFS",
     "IFNA", "SWITCH",
+    # P32-OFFICE: LET evaluates in Sangam and Excel (LibreOffice
+    # 24.2 preserves the spelling but cannot calculate it yet);
+    # LAMBDA stays unknown by name, but its spelling is kept so
+    # a file carrying it round-trips instead of being repaired.
+    "LET", "LAMBDA",
 })
+
+
+def _name_exportable(ref: str) -> bool:
+    """A defined name's expression can ride in a file: it
+    parses, or it is a broken/external reference Excel itself
+    stores (#REF!, [Book.xlsx]Sheet!A1). Anything else is
+    named in the export note instead of breaking the file."""
+    try:
+        _parse_formula("=" + ref)
+    except _CellError:
+        return "#REF!" in ref or "]!" in ref or ref.startswith("[")
+    return True
 # P31-OFFICE: the dynamic-array family rides Excel's
 # _xlfn._xlws. namespace in XLSX.
 _XLWS_FUNCTIONS = frozenset({
@@ -6324,6 +6894,25 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
             elif chart["kind"] != "pie":
                 xl_chart.legend = None
             ws.add_chart(xl_chart, f"A{max_row + 2 + n * 16}")
+    # P32-OFFICE: defined names back into Excel's own shapes —
+    # workbook names on the book, sheet-local names on their
+    # sheet. A name whose expression cannot ride is named in
+    # the export note, never written broken.
+    from openpyxl.workbook.defined_name import DefinedName  # noqa: PLC0415
+    sheet_pos = {sheet["name"].lower(): i
+                 for i, sheet in enumerate(wb["sheets"])}
+    for entry in wb.get("names") or []:
+        if not _name_exportable(entry["ref"]):
+            continue
+        defined = DefinedName(
+            entry["name"],
+            attr_text=xml_safe(_xlsx_formula("=" + entry["ref"])[1:]),
+            hidden=True if entry.get("hidden") else None)
+        if entry.get("sheet"):
+            book.worksheets[sheet_pos[entry["sheet"].lower()]] \
+                .defined_names[entry["name"]] = defined
+        else:
+            book.defined_names[entry["name"]] = defined
     buf = io.BytesIO()
     book.save(buf)
     return _xlsx_add_x14(buf.getvalue(), wb)
@@ -7242,7 +7831,33 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
         sheets.append(sheet)
     if not sheets:
         raise SpreadsheetError("That Excel file has no sheets.")
-    return normalize_workbook({"sangam_sheet": 1, "sheets": sheets})
+    # P32-OFFICE: defined names — workbook names on the book,
+    # sheet-local names on each sheet. Excel's built-in
+    # _xlnm.* names (print area/titles, filter database) ride
+    # their own keys already and are not user names.
+    names = []
+
+    def collect(defined, sheet_name):
+        for entry in list(defined.values())[:MAX_DEFINED_NAMES * 2]:
+            name = str(getattr(entry, "name", "") or "")
+            ref = str(getattr(entry, "attr_text", "") or "").strip()
+            if not name or not ref \
+                    or name.lower().startswith("_xlnm."):
+                continue
+            cleaned = {"name": name, "ref": ref}
+            if sheet_name:
+                cleaned["sheet"] = sheet_name
+            if getattr(entry, "hidden", None):
+                cleaned["hidden"] = True
+            names.append(cleaned)
+
+    with contextlib.suppress(Exception):
+        collect(book.defined_names, None)
+    for ws, sheet in zip(book.worksheets, sheets, strict=True):
+        with contextlib.suppress(Exception):
+            collect(ws.defined_names, sheet["name"])
+    return normalize_workbook({"sangam_sheet": 1, "sheets": sheets,
+                               "names": names})
 
 
 def _ods_local(tag: object) -> str:
@@ -8305,7 +8920,47 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
                         with contextlib.suppress(ValueError):
                             sheet[field] = _clean_freeze(
                                 int(items.get(pos_key) or 0))
-    return normalize_workbook({"sangam_sheet": 1, "sheets": sheets})
+    # P32-OFFICE: defined names — sheet-local named-expressions
+    # inside each table, workbook ones under the spreadsheet.
+    # A named-range address and a named-expression both convert
+    # through the same ODS formula translator cells use.
+    from .document import odf_formula_to_excel  # noqa: PLC0415
+    names = []
+
+    def collect_named(container_el, sheet_name):
+        for holder in container_el:
+            if _ods_local(holder.tag) != "named-expressions":
+                continue
+            for entry in holder:
+                local = _ods_local(entry.tag)
+                name = _ods_attr(entry, "name").strip()
+                if not name or local not in (
+                        "named-range", "named-expression"):
+                    continue
+                if local == "named-range":
+                    address = _ods_attr(
+                        entry, "cell-range-address").strip()
+                    if not address:
+                        continue
+                    ref = odf_formula_to_excel(
+                        f"of:=[{address}]")[1:]
+                else:
+                    expression = _ods_attr(
+                        entry, "expression").strip()
+                    if not expression:
+                        continue
+                    ref = odf_formula_to_excel(
+                        f"of:={expression}")[1:]
+                cleaned = {"name": name, "ref": ref}
+                if sheet_name:
+                    cleaned["sheet"] = sheet_name
+                names.append(cleaned)
+
+    for table, sheet in zip(tables, sheets, strict=True):
+        collect_named(table, sheet["name"])
+    collect_named(container, None)
+    return normalize_workbook({"sangam_sheet": 1, "sheets": sheets,
+                               "names": names})
 
 
 def _is_ods(data: bytes) -> bool:
@@ -8443,6 +9098,11 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one b
                     break
             if upper in ("TEXTJOIN", "CONCAT", "IFS", "SWITCH"):
                 out.append(f"COM.MICROSOFT.{upper}")
+            elif upper in ("LET", "LAMBDA"):
+                # LibreOffice 24.2 preserves _xlfn.LET but
+                # cannot calculate it yet (the export note names
+                # LET); Sangam/Excel read it back (P32-OFFICE).
+                out.append(f"_xlfn.{upper}")
             elif upper in _XLWS_FUNCTIONS:
                 # LibreOffice 24.2 cannot calculate these yet
                 # (the export note names it); the spelling is
@@ -8946,6 +9606,39 @@ def _ods_graded_xml(rule: dict, esc_attr) -> str | None:
     return None
 
 
+def _ods_name_xml(entry: dict, wb: dict, esc_attr) -> str | None:
+    """One defined name as ODS named-range / named-expression
+    (P32-OFFICE), the shapes LibreOffice writes. None when the
+    expression cannot ride (named in the export note)."""
+    if not _name_exportable(entry["ref"]):
+        return None
+    try:
+        node = _parse_formula("=" + entry["ref"])
+    except _CellError:
+        return None
+    first_sheet = wb["sheets"][0]["name"]
+    if node[0] in ("ref", "range"):
+        sheet = node[1] or entry.get("sheet") or first_sheet
+        start = node[2]
+        end = node[3] if node[0] == "range" else node[2]
+        address = (f"${_ods_address(sheet, start)}:"
+                   f"${_ods_address(sheet, end)}")
+        base = f"${_ods_address(sheet, '$A$1')}"
+        return (f'<table:named-range '
+                f'table:name="{esc_attr(entry["name"])}" '
+                f'table:base-cell-address="{esc_attr(base)}" '
+                f'table:cell-range-address="{esc_attr(address)}"/>')
+    converted = excel_formula_to_odf("=" + entry["ref"])
+    if converted is None:
+        return None
+    sheet = entry.get("sheet") or first_sheet
+    base = f"${_ods_address(sheet, '$A$1')}"
+    return (f'<table:named-expression '
+            f'table:name="{esc_attr(entry["name"])}" '
+            f'table:base-cell-address="{esc_attr(base)}" '
+            f'table:expression="{esc_attr(converted[4:])}"/>')
+
+
 def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912,PLR0915 — styles, tables, layout, rules and note in one pass
     """Workbook -> (ODS bytes, honest note about anything not carried)."""
     from .odf import NS, esc, esc_attr, package  # noqa: PLC0415 — lazy
@@ -9354,10 +10047,18 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             calcext_xml = ("<calcext:conditional-formats>"
                            + "".join(conditional_formats)
                            + "</calcext:conditional-formats>")
+        local_names = "".join(
+            xml for entry in wb.get("names") or []
+            if entry.get("sheet") == sheet["name"]
+            and (xml := _ods_name_xml(entry, wb, esc_attr)))
+        if local_names:
+            local_names = ("<table:named-expressions>" + local_names
+                           + "</table:named-expressions>")
         tables.append(
             f'<table:table table:name="{esc_attr(sheet["name"])}"'
             f"{table_style}{print_attr}>"
             + column_xml + "".join(rows_xml) + calcext_xml
+            + local_names
             + "</table:table>")
         if sheet.get("filter"):
             # The saved filter as a database range over the used
@@ -9399,6 +10100,13 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                 '<config:config-item config:name="ActiveSplitRange" '
                 'config:type="short">2</config:config-item>'
                 "</config:config-item-map-entry>")
+    global_names = "".join(
+        xml for entry in wb.get("names") or []
+        if not entry.get("sheet")
+        and (xml := _ods_name_xml(entry, wb, esc_attr)))
+    global_names_xml = ("<table:named-expressions>" + global_names
+                        + "</table:named-expressions>"
+                        if global_names else "")
     data_styles = "".join(_ODS_DATA_STYLES[fmt] for fmt in sorted(used_fmts))
     content_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -9417,6 +10125,7 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
         + "".join(tables)
         + ("<table:database-ranges>" + "".join(database_ranges)
            + "</table:database-ranges>" if database_ranges else "")
+        + global_names_xml
         + "</office:spreadsheet></office:body></office:document-content>")
     styles_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -9484,6 +10193,13 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             f"{covered_values} value(s) sat inside merged cells, "
             "where only the top-left value shows, so they were not "
             "carried into this ODS file.")
+    dropped_names = [entry["name"] for entry in wb.get("names") or []
+                     if _ods_name_xml(entry, wb, esc_attr) is None]
+    if dropped_names:
+        notes.append(
+            f"The named range {dropped_names[0]} could not be "
+            "carried into this ODS file because its formula "
+            "could not be read.")
     return package("ods", content_xml, styles_xml,
                    xml_safe(title or wb["sheets"][0]["name"]),
                    settings_xml=settings_xml,
