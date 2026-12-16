@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 34 P34-DOCS — docs accuracy (2026-12-16)
+
+- Stale current-state pointers brought to Phase 33 close
+  (frozen audits, repo coverage, design token references,
+  third-party notices/register/credits — Phase 33 recorded as
+  Sangam-original, no new credit row beyond A130).
+- Plain explanation added (README Windows steps +
+  `docs/OPERATOR_RUNBOOK.md` §10): GitHub pushes travel as
+  snapshots, so GitHub shows far fewer commits than the build
+  machine while the code is the same; the GitHub permission
+  offers only Ask and Deny (no Allow setting exists), so each
+  chunk of a push asks once. Windows cold-open, pull +
+  `Ctrl+Shift+R` once and Link-your-phone QR states re-verified
+  against the tree, unchanged.
+- Counts stay 729/4/0; local only.
+
 ### Phase 33 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged (office named ranges/LAMBDA, extract-RAG
