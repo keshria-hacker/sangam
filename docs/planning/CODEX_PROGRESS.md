@@ -7810,3 +7810,31 @@ start.py/devices states, already current; pairing not claimed.
 Drift pin extended; evidence 3 + 142 passed isolated, check
 scripts exit 0. Counts 729/4/0, i18n held, flagged untouched,
 local only, no push. Record: docs/planning/phase35/P35-DOCS.md.
+## Phase 35 COMPLETE (2026-12-16)
+Seven batches merged on base 9b7756df: P35-OFFICE
+146fc9dc+f65d7e9d (_xlpm. spelling, ODS hidden/dotted names,
+literal-title chart re-link), P35-EXTRACT-RAG b512fb26
+(spoken years/landlines/frequency/night times, form
+controls, chunking/citations), P35-AUTO-AGENT 2e797563
+(compare exactly-once+budget, approval exactly-once),
+P35-UI28 74713675 (canvas editors unseen-state honesty),
+P35-CREATIVE-EVERYDAY 321e169c (8 no-AI everyday tools),
+P35-PERF-STRESS 4077464a (lazy slice 11: 100 modules/1,267
+routes, eager 97->51, CPU 2.350->2.152s), P35-DOCS 38d78844
+(docs accuracy, first-load corrected 448,751 B gz). Merge
+65d82564 union docs; seams c796d2ab + da687d98. Milestone:
+24 sections round-robin (572 top-level) + integration —
+raw 8,037 passed / 29 failed / 112 skipped = 8,178; 4
+genuine seam pins fixed, delta 27 passed; 25 LAN
+virtual-adapter environment failures (pairing not claimed);
+8,041 passed-equivalent / 0 genuine / 112 skipped, no
+single green full run claimed. Browser tabs 406 + smoke
+155 PASS, 0 uncaught page errors. Slop 0/1, arch 0,
+modules 155/155, icons/skills46/reference95 clean, ruff
+tests/ clean, first-load 448,751 <455,000. Shape 1,329
+routes / 111 modules / 184 tables / Alembic 68 / 155 JS /
+578 test files (572 top-level) / 29 tabs / 65 tools / 46
+steps / 135 settings / 179 icons / 46 skills / lazy
+100/1,267 (51 eager). Counts 729/4/0; Partials SG-0095,
+SG-0184, SG-0189, SG-0676. Local only, no push/packaging,
+flagged untouched, language held. Phase 36 next non-stop.

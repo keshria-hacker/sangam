@@ -603,19 +603,19 @@ def test_ia_counts_match_architecture():
 
 def test_current_shape_pointers_match_measured_tree():
     """P31-DOCS: current-state pointers (not dated history) must carry
-    the measured Phase 34-close shape. Dated per-phase clauses in
+    the measured Phase 35-close shape. Dated per-phase clauses in
     README/ARCHITECTURE/CHANGELOG keep their own numbers; only the
     pointers a reader takes as 'now' are pinned here. Update the docs
     and this pin together when the shape moves."""
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
     arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
-    # Measured shape at Phase 34 close (count_docs_numbers.py + gzip walk).
-    for needle in ("572 test files", "(566 top-level)", "448,751 B",
-                   "98 modules / 1,220 routes", "86.39%"):
+    # Measured shape at Phase 35 close (count_docs_numbers.py + gzip walk).
+    for needle in ("578 test files", "(572 top-level)", "448,751 B",
+                   "100 modules / 1,267 routes", "86.39%"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
-    assert "Latest milestone (Phase 34 close," in arch
-    assert "7,975 passed-equivalent" in arch
+    assert "Latest milestone (Phase 35 close," in arch
+    assert "8,041 passed-equivalent" in arch
     # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
     # hard refresh after a pull, QR states named, pairing not claimed.
     for needle in ("your browser opens by itself", "Ctrl+Shift+R",
@@ -624,7 +624,7 @@ def test_current_shape_pointers_match_measured_tree():
         assert needle in readme, f"README Windows steps missing {needle!r}"
     # The stale pre-verification pointers must not come back as current.
     assert "sequenced immediately after Phase 30" not in readme
-    assert "Latest milestone (Phase 33 close," not in arch
+    assert "Latest milestone (Phase 34 close," not in arch
     assert "kills any process holding port" not in arch
     # P32-DOCS: the docs/* current pointers must not lag a phase
     # behind README/ARCHITECTURE again (they sat at verification
@@ -632,21 +632,21 @@ def test_current_shape_pointers_match_measured_tree():
     def _doc(rel):
         return (_ROOT / rel).read_text(encoding="utf-8")
     coverage = _doc("docs/ALL_IN_ONE_COVERAGE.md")
-    assert "Phase 34 close" in coverage
-    assert "572 test files (566 top-level)" in coverage
-    assert "98/1,220" in coverage
+    assert "Phase 35 close" in coverage
+    assert "578 test files (572 top-level)" in coverage
+    assert "100/1,267" in coverage
     evidence = _doc("docs/TEST_EVIDENCE.md")
-    assert "latest milestone claim: Phase 34 close 7,975" in evidence
+    assert "latest milestone claim: Phase 35 close 8,041" in evidence
     runbook = _doc("docs/OPERATOR_RUNBOOK.md")
-    assert "572 test files (566 top-level)" in runbook
+    assert "578 test files (572 top-level)" in runbook
     assert "560 test files (554 top-level)" not in runbook
     ui = _doc("docs/UI_SIMPLIFICATION.md")
-    assert "7,975 passed-equivalent" in ui
-    assert "(Phase 34 close; UI round 27" in ui
+    assert "8,041 passed-equivalent" in ui
+    assert "(Phase 35 close; UI round 28" in ui
     design = _doc("DESIGN.md")
-    assert "UI rounds 17–27" in design
+    assert "UI rounds 17–28" in design
     notices = _doc("THIRD_PARTY_NOTICES.md")
-    assert "through Phase 34 (no new row since A130)" in notices
+    assert "through Phase 35 (no new row since A130)" in notices
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).
@@ -663,16 +663,16 @@ def test_current_shape_pointers_match_measured_tree():
     # GitHub permission is Ask/Deny only — never advise Allow.
     for rel in ("docs/AUDIT_2026-10-26.md", "docs/STUDIO_AUDIT.md",
                 "docs/REPO_COVERAGE.md"):
-        assert "Phase 34 close" in _doc(rel), rel
-        assert "Phase 33 close" not in _doc(rel), rel
-    assert "Phase 3–34 + verification" in _doc("docs/REPO_COVERAGE.md")
+        assert "Phase 35 close" in _doc(rel), rel
+        assert "Phase 34 close" not in _doc(rel), rel
+    assert "Phase 3–35 + verification" in _doc("docs/REPO_COVERAGE.md")
     docs_design = _doc("docs/DESIGN.md")
     assert "Phase 35 P35-DOCS" in docs_design
     assert "OLED `#000` (`style.css:5242`)" in docs_design
-    assert "| Phase 34 batches |" in notices
-    assert "Phase 32, Phase 33 and Phase 34 added no new row" in notices
+    assert "| Phase 35 batches |" in notices
+    assert "Phase 33, Phase 34 and Phase 35 added no new row" in notices
     register = _doc("docs/planning/ADAPTED_CODE_REGISTER.md")
-    assert "remaining Phase 18–34 batches" in register
+    assert "remaining Phase 18–35 batches" in register
     assert "P35-DOCS" in _doc("THIRD_PARTY_CREDITS.md")
     for text in (readme, runbook):
         assert "only **Ask** and **Deny**" in text
@@ -684,13 +684,13 @@ def test_current_shape_pointers_match_measured_tree():
     # Phase 34 headline, ALL_IN_ONE's Phase 33 clause carried the
     # Phase 34 lazy count, and first-load was re-measured 448,751 B
     # (chat.js + style.css grew in Phase 34), not 448,154 B.
-    assert "of 8,112 collected" in evidence
-    assert "raw 7,970 passed / 30 failed" in evidence
+    assert "of 8,178 collected" in evidence
+    assert "raw 8,037 passed / 29 failed" in evidence
     assert "lazy 94/1,169 (147 eager shared), Phase 34" in coverage
     assert "448,751 B gz" in coverage
     assert "6,249 B headroom" in arch
     assert "MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY in both engines" in arch
-    assert "1,527 at Phase 34" in runbook
+    assert "1,544 at Phase 35" in runbook
     resume = _doc("docs/planning/RESUME.md")
-    assert "Phase 34 COMPLETE section at the end" in resume
-    assert "~9,100 lines" in _doc("AGENTS.md")
+    assert "Phase 35 COMPLETE section at the end" in resume
+    assert "~9,300 lines" in _doc("AGENTS.md")

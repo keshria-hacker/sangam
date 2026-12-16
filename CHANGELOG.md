@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Phase 35 COMPLETE — milestone verification (2026-12-16)
+
+- Seven batches merged: office `_xlpm.`/ODS names/chart
+  re-link, extract spoken-year/landline/frequency search +
+  form controls, compare/approval exactly-once, UI round
+  28 canvas honesty, 8 everyday tools, lazy slice 11
+  (100 modules / 1,267 routes, eager 51), docs accuracy.
+- Verified 8,041 passed-equivalent / 0 genuine / 112
+  skipped of 8,178 collected reconciled in 24 sections +
+  integration (raw 8,037 / 29 / 112: 4 seam pins fixed,
+  25 known LAN environment failures, pairing not
+  claimed); tabs 406 PASS + smoke 155 PASS; first-load
+  448,751 B gz; counts 729/4/0; local only.
+
 ### Phase 35 P35-OFFICE — Excel variable spelling, ODS hidden/dotted names, literal-title charts (2026-12-16)
 
 - Excel files now carry LET/LAMBDA variables in Excel's

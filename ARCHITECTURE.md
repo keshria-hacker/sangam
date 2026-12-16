@@ -1363,14 +1363,13 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (572 `test_*.py` files: 566 top-level,
+The test suite is a single unified tree at `tests/` (578 `test_*.py` files: 572 top-level,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`).
-Latest milestone (Phase 34 close,
-2026-12-16): **7,975 passed-equivalent / 0 genuine / 112 skipped of 8,112 collected** (full reconciliation
-in 24 sequential sections round-robin (566 top-level files + 4 integration); raw 7,970 passed / 30 failed / 112 skipped — 4 genuine seam pins fixed and 1 split-run artifact, all delta-verified (25 passed), 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed; no single green full run
-claimed); smoke 155 PASS (one timing flake on first run, clean on re-run),
-tabs 406 PASS. The Phase 33 milestone was 7,907 passed-equivalent of 8,044. The white-box/black-box verification + Q1–Q3 refinement that
+Latest milestone (Phase 35 close,
+2026-12-16): **8,041 passed-equivalent / 0 genuine / 112 skipped of 8,178 collected** (full reconciliation
+in 24 sequential sections round-robin (572 top-level files + 4 integration); raw 8,037 passed / 29 failed / 112 skipped — 4 genuine seam pins fixed and delta-verified (27 passed), 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed; no single green full run
+claimed); smoke 155 PASS, tabs 406 PASS. The Phase 34 milestone was 7,975 passed-equivalent of 8,112. The white-box/black-box verification + Q1–Q3 refinement that
 followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
 is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
@@ -3451,14 +3450,14 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P29-REF +2: design-guide import-markdown + token export), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **184 tables**, **68 Alembic revisions** (single head
-`p32auto1a2b3`), **573 test files** (567 top-level; P35-CREATIVE-EVERYDAY +1, coordinator reconciles merged Phase 35 count), **155 frontend JS
+`p32auto1a2b3`), **578 test files** (572 top-level), **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, lazy routes 98 modules / 1,220 routes (97 eager shared),
-first-load text wire 448,751 B gzipped at Phase 34 close
+46 indexed skills, lazy routes 100 modules / 1,267 routes (51 eager shared, 0 eager public),
+first-load text wire 448,751 B gzipped at Phase 35 close
 (budget <455,000 B, 6,249 B headroom; pinned by `tests/test_p12_perf.py`,
 `tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`). (Historical
 P7-19 part B
