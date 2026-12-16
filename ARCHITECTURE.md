@@ -2448,11 +2448,11 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/skills/personas` | Yes | File-based persona registry listing (Deep-read Wave-2) |
 | GET | `/api/skills/personas/suggest` | Yes | Task-based persona suggestions (Deep-read Wave-2) |
 | GET | `/api/skills/personas/validate` | Yes | Roster validation report (Deep-read Wave-2) |
-| POST | `/api/teams/council/deliberate` | Yes | Council Deliberate mode; splits returned, never manufactured consensus (Deep-read Wave-2); Batch 13 adds panel/profile/manual members, domain-seat locking, Chairman synthesis, enforcement re-prompts, session metadata, verdict-specific kill criteria; the response names the provider recipient (SG-0139). Stabilisation batch 12 (2026-12-07, D-STAB12-7) adds modes: `full` (default, unchanged), `duo` (exactly 2 lenses; a 1–1 tie is broken only by a pre-locked domain seat, otherwise the tie stands — never by mining chairman prose), `triad` (exactly 3 lenses; verdict carries "Strongest argument per option" extracted deterministically from Round-2 "strengthen" sentences); unknown mode or a panel size mismatching the mode → 422 |
+| POST | `/api/teams/council/deliberate` | Yes | Council Deliberate mode; splits returned, never manufactured consensus (Deep-read Wave-2); Batch 13 adds panel/profile/manual members, domain-seat locking, Chairman synthesis, enforcement re-prompts, session metadata, verdict-specific kill criteria; the response names the provider recipient (SG-0139). Stabilisation batch 12 (2026-12-07, D-STAB12-7) adds modes: `full` (default, unchanged), `duo` (exactly 2 lenses; a 1–1 tie is broken only by a pre-locked domain seat, otherwise the tie stands — never by mining chairman prose), `triad` (exactly 3 lenses; verdict carries "Strongest argument per option" extracted deterministically from Round-2 "strengthen" sentences); unknown mode or a panel size mismatching the mode → 422; P34-AUTO-AGENT adds an optional client `idempotency_key` + budget gate — outcome ledger appended exactly once, a still-running replay is a plain 409 |
 | POST | `/api/teams/debate/scenarios` | Yes | Scenario branches: same debate under 1-3 injected variables, stated as assumptions (Batch 13) |
 | GET | `/api/teams/debate/jobs/{job_id}/report` | Yes | Closing report for a finished debate: position ledger, quoted disagreements, what would change it (Batch 13); owner-scoped — 404 for other accounts (2026-12-05) |
 | POST | `/api/teams/debate/estimate` | Yes | Debate cost estimate before start (Deep-read Wave-2) |
-| POST | `/api/teams/debate/run` | Yes | Start a capped debate job (202 + poll id) (Deep-read Wave-2); the 202 response and the job record the provider recipient; 422 when no model is configured (SG-0139) |
+| POST | `/api/teams/debate/run` | Yes | Start a capped debate job (202 + poll id) (Deep-read Wave-2); the 202 response and the job record the provider recipient; 422 when no model is configured (SG-0139); P34-AUTO-AGENT adds an optional client `idempotency_key` + global budget reservation before any model call — exactly-once, a replay returns the stored result |
 | GET | `/api/teams/debate/jobs/{job_id}` | Yes | Debate job status/result (Deep-read Wave-2); owner-scoped — 404 for other accounts (2026-12-05) |
 | POST | `/api/teams/debate/jobs/{job_id}/stop` | Yes | Hard-stop a running debate job (Deep-read Wave-2) |
 | GET | `/api/teams/hive/agents` | Yes | Hive agent registry (Deep-read Wave-2) |
@@ -3458,8 +3458,8 @@ Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
 46 indexed skills, lazy routes 98 modules / 1,220 routes (97 eager shared),
-first-load text wire 448,154 B gzipped at Phase 34 close
-(budget <455,000 B, 6,846 B headroom; pinned by `tests/test_p12_perf.py`,
+first-load text wire 448,751 B gzipped at Phase 34 close
+(budget <455,000 B, 6,249 B headroom; pinned by `tests/test_p12_perf.py`,
 `tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
@@ -3649,7 +3649,7 @@ panel; `defined_name_from_spec`/`upsert_defined_name`/
 validation rule take `source: "name"` and a chart take `"name"`
 (+ `"sheet"` source sheet), both resolved live with the stored
 range as fallback, and evaluates bounded `LAMBDA`/`ISOMITTED`
-(depth 64, 200k calls, `#CALC!` past the caps) in both engines. P23-OFFICE adds optional cell `link` (http/https/mailto
+(depth 64, 200k calls, `#CALC!` past the caps) in both engines. P34-OFFICE adds the LAMBDA helpers MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY in both engines (bounded, honest errors; LibreOffice cannot calculate them, so ODS export says so and preserves the spelling) and re-links a name-fed chart to its named range on XLSX/ODS import when exactly one name points at the exported cells (never guessing between two names). P23-OFFICE adds optional cell `link` (http/https/mailto
 only) and `note` plus sheet `hidden` to the workbook JSON, carried
 through XLSX/ODS import+export in both engines; leading-zero codes
 stay text while aggregates still read them as numbers. Phase 11

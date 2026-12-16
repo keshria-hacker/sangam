@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-16, Asia/Calcutta (Phase 34 COMPLETE: 7,975 passed-equivalent / 0 genuine / 112 skipped of 8,112 collected — full milestone reconciliation in 24 sequential sections round-robin (566 top-level files + 4 integration), raw 7,970 passed / 30 failed / 112 skipped: 4 genuine seam pins fixed + 1 split-run artifact delta-verified (25 passed), 25 known virtual-adapter LAN environment failures (Q3-classified, pairing not claimed); browser release tabs 406 PASS + smoke 155 PASS (561 total, one smoke timing flake clean on re-run), desktop+mobile, fresh-DB; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 155 frontend JS, 572 test files (566 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 98 modules / 1,220 routes (97 eager shared), first-load 448,154 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, local only, no push (Phase 32 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `24a52903`, his pull unconfirmed; Phase 33+ local). White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 34 COMPLETE section at the end of this file.)
+Updated 2026-12-16, Asia/Calcutta (Phase 34 COMPLETE: 7,975 passed-equivalent / 0 genuine / 112 skipped of 8,112 collected — full milestone reconciliation in 24 sequential sections round-robin (566 top-level files + 4 integration), raw 7,970 passed / 30 failed / 112 skipped: 4 genuine seam pins fixed + 1 split-run artifact delta-verified (25 passed), 25 known virtual-adapter LAN environment failures (Q3-classified, pairing not claimed); browser release tabs 406 PASS + smoke 155 PASS (561 total, one smoke timing flake clean on re-run), desktop+mobile, fresh-DB; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 155 frontend JS, 572 test files (566 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 98 modules / 1,220 routes (97 eager shared), first-load 448,751 B gz (<455,000; corrected P35-DOCS — Phase 34 record said 448,154, the Phase 33 value). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, local only, no push (Phase 32 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `24a52903`, his pull unconfirmed; Phase 33+ local). White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 34 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 33 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 155 JS / 566 test files (560 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 94/1,169 (147 eager shared) / first-load 448,154 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 34 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 155 JS / 572 test files (566 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 98/1,220 (97 eager shared) / first-load 448,751 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -9057,3 +9057,30 @@ start breadth-bound on 97 eager; coverage gate not raised
 stay Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 35 next, non-stop.
+
+## Phase 35 P35-DOCS (2026-12-16, branch p35-docs, base 9b7756df)
+
+Docs accuracy vs the measured Phase 34-close tree; record
+`docs/planning/phase35/P35-DOCS.md`. Shape re-measured (count
+script + --check-arch, traceability 729/4/0, skills 46, icons
+179, reference 95, SBOM 30/148, commits 1,527 at base): 1,329
+routes / 111 modules / 184 tables / Alembic 68 / 155 JS / 572
+test files (566 top-level) / 29 tabs / 65 tools / 46 steps / 135
+settings / 20 artwork / 68 variants / lazy 98/1,220 (97 eager
+shared). **First-load corrected: 448,751 B gz** re-measured by
+the static-graph gzip-9 walk at base vs 448,154 at Phase 33
+close over the identical file set (+597: chat.js +509 gz,
+style.css +88 gz in Phase 34; headroom 6,249 under <455,000,
+249 B under the <449,000 pin bound) — the Phase 34 record's
+448,154 was carried forward unmeasured; head corrected, dated
+section left as written. 9 stale groups fixed (TEST_EVIDENCE/
+UI_SIMPLIFICATION Phase 33 numbers under Phase 34 headlines,
+ALL_IN_ONE lazy clause + Phase 34 clause, frozen/repo pointers,
+notices/register/credits Phase 34, DESIGN rounds/OLED 5242, ARCH
+P34 capability rows, runbook/RESUME-pointer/AGENTS miscellany);
+drift pin extended. Windows cold-open + link-phone text re-read
+vs start.py (180 s wait, auto-open) and devices states, already
+current; real Windows/phone retest pending, pairing not
+claimed. Evidence: drift 3 passed + neighbours 142 passed
+isolated (/dev/shm/p35docs), check scripts exit 0. Counts
+729/4/0, i18n held, flagged untouched, local only, no push.
