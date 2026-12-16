@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A130
-through Phase 29, reimplemented natively, with source, licence and notice
+through Phase 30 + verification (no new row since A130), reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -477,4 +477,6 @@ within third-party archives.
 
 | Phase 29 P29-REF design-guide import/lint/export (credit A130) | Mechanism adapted idea-level from VoltAgent/awesome-design-md (MIT repo text; brand identities not licensed, none used): one Markdown design guide as a machine-checkable visual language. Sangam imports the user's own guide into its design-system contracts; no brand file or upstream code copied. Same post's other references: stablyai/orca already credited A47 (crew mode); Niko1221/Strata (MIT) and magnitudedev/magnitude (Apache-2.0) inference engines audited toolkit/record-only, not vendored; thesysdev/openui (MIT) generative-UI language deferred. Full verdicts: `docs/planning/phase29/P29-REF.md`. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF).
+| Phase 30 + verification/Q1–Q3 batches | Sangam-original work, no new upstream source: formula parity and budget reservations on already-credited dependencies, extraction/search depth (P30-EXTRACT-RAG record states no external code adapted), UI round 23, everyday tools on stdlib maths (P30-CREATIVE-EVERYDAY record states no external code copied), white-box/black-box defect fixes and Q1–Q3 quality/access/usability refinement are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
+
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30 + verification added no new row).

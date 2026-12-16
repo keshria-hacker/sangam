@@ -39,7 +39,7 @@ the tooling around them. Everything lives behind one browser-style tab system:
   *Automations* (29 feature tabs) — each one
   directly, mounted once, state surviving switches. Plus destination pages (Overview, Work,
   Create, Knowledge, Library, Settings) when you want to browse the whole area.
-- **"+" new-tab picker** groups all features by destination, plus destination pages.
+- **"+" new-tab picker** opens with a plain-words "Start here" group (Documents, Automations, Email, Calendar, Image, Files), then groups all features by destination, plus destination pages.
 - Middle-click closes tabs; the pinned Chat tab never closes.
 
 Providers: OpenAI-compatible cloud APIs, Anthropic, Gemini, NVIDIA NIM, Groq,
@@ -169,17 +169,29 @@ docker compose -f docker-compose.all.yml up -d
 ### 🪟 On a Windows laptop (plain steps)
 
 - **Run Sangam:** double-click `start.bat` in the Sangam folder (or run
-  `python start.py` there). Keep that window open while you use Sangam;
-  open `http://127.0.0.1:5500` in your browser. The first start creates
-  the `venv` folder and installs what Sangam needs, so it takes longer.
+  `python start.py` there). Keep that window open while you use Sangam.
+  Wait a little — on a cold start Sangam can take up to about a minute to
+  be ready, and **your browser opens by itself** when it is ready; you do
+  not need to type an address. If the browser does not open, open
+  `http://127.0.0.1:5500` yourself. The first start creates the `venv`
+  folder and installs what Sangam needs, so it takes longer. **After
+  pulling/updating Sangam, press `Ctrl+Shift+R` once** in the Sangam tab
+  (hard refresh) so the browser drops any old cached page from before the
+  update; after that once, normal opening is fine.
 - **Link your phone:** phone and laptop on the **same Wi-Fi** (not guest
   Wi-Fi, not mobile data, no VPN on either). In Sangam go to
-  **Settings → Devices**, turn on **LAN mode**, then **restart Sangam the
-  usual way once** (`start.bat` again) — the first time only, so Sangam
-  can listen on your Wi-Fi; no special command is needed. Back in
-  Settings → Devices, choose **Pair a new device** and scan the QR code
-  with the phone camera. If scanning fails, type the exact address shown
-  under the QR code into the phone browser instead. If Windows asks
+  **Settings → Devices**: the **Link your phone** card is always at the
+  top and tells you the one next step in plain words. If it says phone
+  linking is off, tap **Turn on phone linking**. If it then says **one
+  restart needed**, close Sangam and start it again the usual way
+  (`start.bat`) once — the first time only, so Sangam can listen on your
+  Wi-Fi; no special command is needed — then come back to that page. If
+  it says no Wi-Fi address / only virtual adapters were found, or that
+  encrypted LAN is required but not serving, no QR is shown on purpose
+  (it would not open): do the step named on the card, then **Check
+  again**. When linking is reachable the QR code appears on that card
+  (or tap **Pair a new device**); scan it with the phone camera. If
+  scanning fails, type the exact address shown under the QR code into the phone browser instead. If Windows asks
   whether Python may use the network, allow it on **Private networks**
   only (you can also check later in Windows Security → Firewall →
   Allow an app). Approve the phone in Sangam when it appears; the code
@@ -338,7 +350,7 @@ extended to 53 modules / 584 routes cutting import CPU median
 files (519 top-level), 65 agent tools, 46 step types, first-load
 444,695 B gzipped; verified 7,481 passed / 0 failed / 112 skipped of
 7,593 collected reconciled in sections; smoke 155 PASS, tabs 406
-PASS) and Phase 29 is complete (colour-scale/data-bar custom bounds authorable, compound/kana search + lying charsets, atomic automation model caps, UI round 22 honesty, print/fabric/knitting/garden/tempo/tank/mirror tools, lazy routes 72 modules / 789 routes, design-guide import/lint/token export from the @python4dev references (credit A130), calm startup banner with exactly-once tool registration, link-device QR card in every state; shape 1,329 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 534 test files (528 top-level), 65 agent tools, 46 step types, first-load 444,790 B gzipped; verified 7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected reconciled in sections; smoke 155 PASS, tabs 406 PASS) and Phase 30 is complete (daily-driver formula parity — COUNTIF/SUMIF/VLOOKUP/XLOOKUP/MEDIAN/TEXTJOIN and 30+ functions in both engines with Excel `_xlfn.` spellings; atomic budget reservations closing estimate-then-record on every entry path (183 tables, Alembic 67); digraph/chillu/anusvara search folds + wrong-legacy charset recovery + devalue extraction shells; UI round 23 unseen-state honesty; unit-price/margin/cash-change/inverter/download/bricks/wallpaper everyday tools + halftone; lazy routes 77 modules / 855 routes (405 eager, import CPU median 3.575→3.380 s, OpenAPI byte-identical) + 98-reader corrupt-blob sweep; shape 1,329 `/api` routes, 111 route modules, 183 tables, Alembic 67, 155 frontend JS, 540 test files (534 top-level), 65 agent tools, 46 step types, first-load 444,790 B gzipped; verified 7,654 passed-equivalent / 0 genuine / 112 skipped of 7,766 collected reconciled in sections; smoke 155 PASS, tabs 406 PASS). The owner approved the full white-box/black-box verification on 2026-12-15, sequenced immediately after Phase 30. Sangam runs from code (`python start.py`) — there is no
+PASS) and Phase 29 is complete (colour-scale/data-bar custom bounds authorable, compound/kana search + lying charsets, atomic automation model caps, UI round 22 honesty, print/fabric/knitting/garden/tempo/tank/mirror tools, lazy routes 72 modules / 789 routes, design-guide import/lint/token export from the @python4dev references (credit A130), calm startup banner with exactly-once tool registration, link-device QR card in every state; shape 1,329 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 534 test files (528 top-level), 65 agent tools, 46 step types, first-load 444,790 B gzipped; verified 7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected reconciled in sections; smoke 155 PASS, tabs 406 PASS) and Phase 30 is complete (daily-driver formula parity — COUNTIF/SUMIF/VLOOKUP/XLOOKUP/MEDIAN/TEXTJOIN and 30+ functions in both engines with Excel `_xlfn.` spellings; atomic budget reservations closing estimate-then-record on every entry path (183 tables, Alembic 67); digraph/chillu/anusvara search folds + wrong-legacy charset recovery + devalue extraction shells; UI round 23 unseen-state honesty; unit-price/margin/cash-change/inverter/download/bricks/wallpaper everyday tools + halftone; lazy routes 77 modules / 855 routes (405 eager, import CPU median 3.575→3.380 s, OpenAPI byte-identical) + 98-reader corrupt-blob sweep; shape 1,329 `/api` routes, 111 route modules, 183 tables, Alembic 67, 155 frontend JS, 540 test files (534 top-level), 65 agent tools, 46 step types, first-load 444,790 B gzipped; verified 7,654 passed-equivalent / 0 genuine / 112 skipped of 7,766 collected reconciled in sections; smoke 155 PASS, tabs 406 PASS). The owner-approved full white-box/black-box verification after Phase 30 is complete (2026-12-16: cold-open/launcher root cause fixed so the browser opens by itself, malformed-input 500s 68 → 0, 164 tab/settings opens clean, requirements sample 179/733 with 0 feature FAILs, Q1 calm no-provider/plain transcript, Q2 quiet console/plain-name discovery/mobile/a11y, Q3 bounded slow paths + SSRF pinning + lazy routes 79 modules / 916 routes (344 eager) + coverage 86.39% union; final tabs 406 PASS + smoke 155 PASS, first-load 448,144 B gzipped; current shape 1,329 `/api` routes, 111 route modules, 183 tables, Alembic 67, 155 frontend JS, 548 test files (542 top-level), 65 agent tools, 46 step types, 135 settings, 20 artwork / 68 variants, 179 icons, 46 skills; report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`; real Windows/phone retest still pending, pairing not claimed working). Sangam runs from code (`python start.py`) — there is no
 packaged installer build. A self-hosted deployment can set
 `DEPLOYMENT_UPDATE_VERSION=1.1.0` in its backend environment or `.env` to
 announce a newer approved release. Sangam reads the value locally.

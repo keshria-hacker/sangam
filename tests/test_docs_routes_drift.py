@@ -599,3 +599,30 @@ def test_ia_counts_match_architecture():
             f"ARCHITECTURE.md §4.2 says {want} — update the doc and this "
             "pin together"
         )
+
+
+def test_current_shape_pointers_match_measured_tree():
+    """P31-DOCS: current-state pointers (not dated history) must carry
+    the measured verification-close shape. Dated per-phase clauses in
+    README/ARCHITECTURE/CHANGELOG keep their own numbers; only the
+    pointers a reader takes as 'now' are pinned here. Update the docs
+    and this pin together when the shape moves."""
+    readme = (_ROOT / "README.md").read_text(encoding="utf-8")
+    arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    # Measured shape at eff22c31 (count_docs_numbers.py + gzip walk).
+    for needle in ("548 test files", "(542 top-level)", "448,144 B",
+                   "79 modules / 916 routes", "86.39%"):
+        assert needle in readme, f"README current shape missing {needle!r}"
+        assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
+    assert "Latest milestone (Phase 30 close," in arch
+    assert "7,654 passed-equivalent" in arch
+    # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
+    # hard refresh after a pull, QR states named, pairing not claimed.
+    for needle in ("your browser opens by itself", "Ctrl+Shift+R",
+                   "Link your phone", "one\n  restart needed",
+                   "still awaits its real-phone retest"):
+        assert needle in readme, f"README Windows steps missing {needle!r}"
+    # The stale pre-verification pointers must not come back as current.
+    assert "sequenced immediately after Phase 30" not in readme
+    assert "Latest milestone (Phase 29 close," not in arch
+    assert "kills any process holding port" not in arch

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Phase 31 P31-DOCS — docs accuracy vs verification-close tree (2026-12-16)
+
+- Docs-only sweep against the measured `eff22c31` tree (1,329 routes,
+  111 modules, 183 tables, Alembic 67, 155 JS, 548 test files (542
+  top-level), 29 tabs, 65 tools, 46 step types / 47-entry catalogue,
+  135 settings, 20 artwork / 68 variants, 179 icons, 46 indexed
+  skills, lazy routes 79 modules / 916 routes (344 eager),
+  first-load 448,144 B gz, coverage 86.39% union — each re-measured,
+  not trusted): README Windows steps now tell the cold-open truth
+  (wait, browser opens by itself, Ctrl+Shift+R once after a pull,
+  "Link your phone" QR states in plain words, pairing not claimed);
+  README version tail and ARCHITECTURE §2/§3.2/§12/§13.4/§15 current
+  pointers moved from Phase 29 close to verification close (latest
+  milestone Phase 30, 7,654 of 7,766); docs/* snapshot pointers,
+  DESIGN UI-round ranges (23 + Q1/Q2) and the OLED token line
+  (`style.css:5237`) refreshed; adapted-code range A1–A130 now runs
+  through Phase 30 + verification with no new row; drift pin added to
+  `tests/test_docs_routes_drift.py`. Counts 729/4/0; honest leftovers
+  unchanged (Windows/phone retest pending, live legs unexercised,
+  4 Partials). Full record: docs/planning/phase31/P31-DOCS.md.
+
 ### Q1-CALM — quality/access/usability refinement (2026-12-16)
 
 - No-provider state said the same refusal five-plus times (setup
