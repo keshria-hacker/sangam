@@ -117,7 +117,7 @@ from ..browser_agent import (
 )
 from ..browser_judge import judge_browser_run
 from ..database import get_db
-from ..jsonutil import loads_or
+from backend.jsonutil import dumps_bounded_list, dumps_bounded_value, loads_or
 from ..security_catalog import (
     catalog_entry,
     execution_command,
@@ -428,7 +428,7 @@ def _parse_tool_output(tool_name: str, target: str, stdout: str) -> list[dict]:
                 "title": f"{item.get('url') or target} — HTTP {item.get('status_code') or '?'} "
                          f"{item.get('title') or ''}".strip(),
                 "severity": "info", "cvss_score": None, "owasp_category": "",
-                "evidence": json.dumps(item)[:2000],
+                "evidence": dumps_bounded_value(item, 2000),  # P35-STRESS: valid JSON evidence
             })
             if len(out) >= 50:
                 break
@@ -1415,7 +1415,7 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                      f"screenshots: {', '.join(result.screenshot_paths) or 'none'}"
                      + (f"; downloads: {', '.join(d['filename'] for d in downloads)}"
                         if downloads else ""),
-                     poc_reference=json.dumps(result.results)[:2000]))
+                     poc_reference=dumps_bounded_list(result.results, 2000)))  # P35-STRESS: valid JSON
     # SG-0659: an out-of-scope navigation is audited as its own row and
     # stops the run (the driver already stopped at the first exit; this
     # is the durable record + the response signal).
@@ -1885,7 +1885,7 @@ async def resume_browser(run_id: str, payload: ResumeIn,
                      f"screenshots: {', '.join(result.screenshot_paths) or 'none'}"
                      + (f"; downloads: {', '.join(d['filename'] for d in downloads)}"
                         if downloads else ""),
-                     poc_reference=json.dumps(result.results)[:2000]))
+                     poc_reference=dumps_bounded_list(result.results, 2000)))  # P35-STRESS: valid JSON
     if result.out_of_scope:
         db.add(audit_row(
             run.id, user.id, "browser.out_of_scope",

@@ -31,7 +31,7 @@ from .common import (
     router,
     validate_upload_file,
 )
-from .projects_routes import lock_owned_project
+from ..project_access import lock_owned_project
 
 logger = logging.getLogger(__name__)
 

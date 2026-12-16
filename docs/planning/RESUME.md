@@ -9167,3 +9167,22 @@ overflow 0, 0 page errors), gates green (slop 0/1, modules
 729/4/0; gates stand: no push without fresh explicit
 instruction, no packaging, flagged untouched, language
 held. Phase 35 continues non-stop.
+## Phase 35 batch P35-PERF-STRESS (2026-12-16, branch p35-perf)
+Lazy slice 11 on Phase 34 base `9b7756df`: projects (27) +
+providers (19 shared + 1 public health) register lazily —
+100 modules / 1,267 routes lazy, eager shared 97→51, eager
+public 1→0, tables 184 at import (goal_models eager-imported),
+OpenAPI canonical byte-identical to base, no-shadow both lazy
+orders, import CPU median 2.350→2.152 s interleaved (−8.4%,
+5/7 pairs), peak RSS −2.3 MB (7/7). Project helpers moved to
+light `backend.project_access` (identical re-exports);
+providers `/api/health` is not the launcher readiness probe.
+Stress siblings: browser audit poc_reference call sites bound
+valid JSON again (pre-slicing defeated P34's writer), editor
+project update takes the project row lock before the revision
+check, add-member locks before the duplicate check (409, not
+primary-key 500). Remaining eager: chats/chat-stream/media,
+settings/features/notifications, media_jobs (tools.builtin
+helper). Counts 729/4/0; gates stand (no push, no packaging,
+flagged untouched, language held). Detail:
+`docs/planning/phase35/P35-PERF-STRESS.md`.

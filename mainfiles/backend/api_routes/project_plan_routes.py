@@ -12,7 +12,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .common import router
-from .projects_routes import _owned_project, lock_owned_project
+from ..project_access import _owned_project, lock_owned_project
 
 
 class PlanItemEdit(ProjectPlanIn):

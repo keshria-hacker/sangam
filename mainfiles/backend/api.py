@@ -67,7 +67,9 @@ from .lazy_routes import lazy_enabled as _lazy_routes_enabled
 # behind fit/models/run_memory/runs: model_benchmarks (model_fit),
 # embedding_consistency (embedding_guard), run_approaches/
 # run_summaries/approach_reuses (run_memory), run_file_snapshots
-# and durable_conversations.
+# and durable_conversations. P35-PERF adds goal_models: its
+# goals/tasks tables were registered only via the now-lazy
+# projects route module (providers' tables live in models).
 from . import (  # noqa: F401, I001 — registration order is load-bearing
     account_security,
     automation_integrations,
@@ -87,6 +89,7 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     eval_suites,
     embedding_guard,
     everyday,
+    goal_models,  # P35-PERF: goals/tasks tables (was via projects_routes)
     gotify,
     hook_monitor,
     hunt_campaign,
@@ -513,7 +516,11 @@ from .api_routes.common import (  # noqa: F401, I001 — registration order is l
 # chats uses the light backend.file_preview helper instead.
 if not _lazy_routes_enabled():
     from .api_routes.files_routes import upload_file  # noqa: F401
-from .api_routes import projects_routes  # noqa: F401
+# P35-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Helpers eager chats/chat_stream need live
+# in backend.project_access.
+if not _lazy_routes_enabled():
+    from .api_routes import projects_routes  # noqa: F401
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import project_plan_routes  # noqa: F401
@@ -645,16 +652,22 @@ if not _lazy_routes_enabled():
         get_models,
         get_provider_models,
     )
-from .api_routes.providers_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    clear_inaccessible_models,
-    delete_provider_key,
-    get_providers,
-    get_websearch,
-    health,
-    list_provider_keys,
-    refresh_provider_models,
-    set_provider_key,
-)
+# P35-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access. Its
+# public /health is not the launcher readiness probe (that is
+# the app-level /health in backend.main).
+if not _lazy_routes_enabled():
+    from .api_routes.providers_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        clear_inaccessible_models,
+        delete_provider_key,
+        get_providers,
+        get_websearch,
+        health,
+        list_provider_keys,
+        refresh_provider_models,
+        set_provider_key,
+    )
 # P30-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
 # __getattr__ below, loading the module on first access.
@@ -969,6 +982,14 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "record_run": ("runs_routes", "record_run"),
     "runs_get_run": ("runs_routes", "get_run"),
     "runs_list_runs": ("runs_routes", "list_runs"),
+    "clear_inaccessible_models": ("providers_routes", "clear_inaccessible_models"),
+    "delete_provider_key": ("providers_routes", "delete_provider_key"),
+    "get_providers": ("providers_routes", "get_providers"),
+    "get_websearch": ("providers_routes", "get_websearch"),
+    "health": ("providers_routes", "health"),
+    "list_provider_keys": ("providers_routes", "list_provider_keys"),
+    "refresh_provider_models": ("providers_routes", "refresh_provider_models"),
+    "set_provider_key": ("providers_routes", "set_provider_key"),
 }
 
 

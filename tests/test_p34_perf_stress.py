@@ -48,7 +48,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 98
+    assert len(names) == 100  # P35-PERF +2 modules
     assert set(names) >= NEW_MODULES
     # Dependency pairs: literal module listed before its sibling.
     assert names.index("fit_routes") < names.index("models_routes")
@@ -182,8 +182,8 @@ def test_openapi_and_tables_unchanged():
 
 
 def test_fresh_import_first_hit_and_pair_order():
-    """Fresh process: none of the four at import (97 eager
-    shared, 1 public, 184 tables); core traffic loads none;
+    """Fresh process: none of the four at import (51 eager
+    shared, 0 public, 184 tables; P35-PERF); core traffic loads none;
     accessing backend.api.get_models FIRST (the __getattr__
     path) still registers fit literals before models, so
     /models/hardware is not shadowed; runs first hit likewise."""
@@ -194,8 +194,8 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 97, len(router.routes)
-assert len(public_router.routes) == 1, len(public_router.routes)
+assert len(router.routes) == 51  # P35-PERF, len(router.routes)
+assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(Base.metadata.tables) == 184, len(Base.metadata.tables)
 NEW = ("fit_routes", "models_routes",
        "run_memory_routes", "runs_routes")

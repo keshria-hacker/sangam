@@ -346,7 +346,7 @@ def test_lazy_modules_have_no_public_routes():
                  "devices_routes", "artifacts_routes",
                  # P34-PERF: runs public WS, prefix-covered
                  # by "runs" (pinned in test_p34_perf_stress.py).
-                 "runs_routes"}
+                 "runs_routes", "providers_routes"}  # P35-PERF: public /health prefix-covered
     for module, _prefixes in LAZY_ROUTE_MODULES:
         source = (routes_dir / f"{module}.py").read_text(encoding="utf-8")
         if module not in public_ok:

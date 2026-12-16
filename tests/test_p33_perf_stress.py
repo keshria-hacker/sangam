@@ -53,7 +53,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 98  # P34-PERF +4 modules
+    assert len(names) == 100  # P35-PERF +2 modules  # P34-PERF +4 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -226,8 +226,8 @@ from backend.protocol_routers import (
     GeminiError, gateway_router, gemini_router, mcp_router,
     ollama_router)
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 97  # P34-PERF, len(router.routes)
-assert len(public_router.routes) == 1, len(public_router.routes)  # P34-PERF
+assert len(router.routes) == 51  # P35-PERF  # P34-PERF, len(router.routes)
+assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(skills_router.routes) == 18, len(skills_router.routes)
 assert len(gateway_router.routes) == 0
 assert len(ollama_router.routes) == 0
