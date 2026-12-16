@@ -4918,7 +4918,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
    toggle (top:56px when closed) sat on top of the strip's first
    words — reserve its lane while the sidebar is closed. */
 .approval-strip-main .settings-hint{overflow-wrap:anywhere; margin:0;}
-.app-shell.sidebar-closed .approval-strip{padding-left:56px;}
+.app-shell.sidebar-closed .approval-strip{padding-left:calc(var(--space-24) + var(--space-4));}
 .approval-strip-actions{display:flex; gap:var(--space-2); flex-wrap:wrap;}
 .approval-question{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-3); margin:var(--space-2) 0 0; display:flex; flex-direction:column; gap:var(--space-2);}
 .approval-option{display:flex; gap:var(--space-2); align-items:center;}

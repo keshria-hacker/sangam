@@ -17,7 +17,6 @@ reproduced cold-open defect:
 """
 import base64
 import importlib.util
-import os
 import socket
 import subprocess
 import sys
@@ -65,14 +64,14 @@ def test_wait_for_ready_is_patient_beyond_old_budget():
 def test_wait_for_ready_reports_exited_backend_at_once():
     status = launcher.wait_for_ready(
         _FakeProc(exited=True), _FakeProc(), timeout_s=180,
-        ready_fn=lambda: False, sleep_fn=lambda s: None)
+        ready_fn=lambda: False, sleep_fn=lambda _s: None)
     assert status == "backend_exited"
 
 
 def test_wait_for_ready_reports_dead_frontend():
     status = launcher.wait_for_ready(
         _FakeProc(), _FakeProc(exited=True), timeout_s=180,
-        ready_fn=lambda: False, sleep_fn=lambda s: None)
+        ready_fn=lambda: False, sleep_fn=lambda _s: None)
     assert status == "frontend_exited"
 
 

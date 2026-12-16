@@ -106,8 +106,7 @@ def test_lost_approval_race_does_not_expire_session(tmp_path, monkeypatch):
     import backend.models  # noqa: F401
     from backend import hooks
     from backend.config import settings
-    from backend.database import (
-        AsyncSessionLocal, Base, get_engine, reset_engine_for_testing)
+    from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_for_testing
     from backend.models import User
 
     monkeypatch.setattr(settings, "DATABASE_URL",
