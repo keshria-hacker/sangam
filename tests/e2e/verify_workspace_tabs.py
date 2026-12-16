@@ -4317,7 +4317,9 @@ def verify_diagram_drafts(page, url):
             body.get_by_role('button', name='Download source').click()
         assert download.value.suggested_filename == 'diagram.mmd'
         assert download.value.path().read_text(encoding='utf-8') == newest
-        expect(source).to_have_attribute('data-workspace-draft', 'false')
+        # P35-UI28 honesty: downloading the source is not saving it
+        # in Sangam, so the draft state stays truthfully unsaved.
+        expect(source).to_have_attribute('data-workspace-draft', 'true')
         # Mermaid text view: the same "Read diagram" pattern as the saved flow
         # diagrams, rebuilt from the edited source — the old nodes are gone,
         # the decision and labeled connections are listed, and it opens and
