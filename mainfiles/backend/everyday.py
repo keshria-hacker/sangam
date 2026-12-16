@@ -2024,7 +2024,7 @@ def _plain_number(value, places: int = 2) -> str:
 
     rounded = Decimal(str(value)).quantize(
         Decimal(1).scaleb(-places))
-    text = f"{rounded:,.2f}".rstrip("0").rstrip(".")
+    text = f"{rounded:,.{places}f}".rstrip("0").rstrip(".")
     return text or "0"
 
 
@@ -4766,6 +4766,614 @@ def _rent_rise(text: str) -> dict:
                     "owner to agree."}
 
 
+# P33-CREATIVE-EVERYDAY: slab bill, CGPA, steel rod, plaster, EV
+# charging, recharge a day, grain sale, dilution mix. Exact
+# Decimal/Fraction maths, paise-exact money with parts summing to
+# totals, every rate/price/ratio the user's own entered number.
+def _slab_bill(text: str) -> dict:  # noqa: PLR0912, PLR0915 — slab table
+    """Slab-wise bill from the user's own entered slabs (P33).
+
+    "bill 250 units, slabs 100 at ₹3, next 100 at ₹5, rest at
+    ₹7, fixed ₹50, tax 5%". Slabs, fixed charge and tax are all
+    copied from the user's bill — Sangam has no tariff feed and
+    will not invent one. Each part is rounded to the paise and
+    the total is the sum of the rounded parts.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    head = re.fullmatch(
+        rf"bill\s+{num}\s+units?\s*,\s*slabs\s+(.+)", raw)
+    if not head:
+        raise EverydayError(
+            "Write it like: bill 250 units, slabs 100 at ₹3, "
+            "next 100 at ₹5, rest at ₹7, fixed ₹50 — copy the "
+            "slabs from your own bill.")
+    units = Decimal(head.group(1).replace(",", ""))
+    if units < 0 or units > Decimal(10) ** 9:
+        raise EverydayError("Enter the units used, zero or more.")
+    segments = [seg.strip() for seg in head.group(2).split(",")]
+    if not segments or len(segments) > 14:
+        raise EverydayError(
+            "Write the slabs like: slabs 100 at ₹3, next 100 "
+            "at ₹5, rest at ₹7.")
+    slabs: list[tuple[Decimal | None, Decimal]] = []
+    fixed = Decimal(0)
+    tax_percent = Decimal(0)
+    seen_fixed = seen_tax = False
+    for index, segment in enumerate(segments):
+        finite = re.fullmatch(
+            rf"(?:first\s+|next\s+)?{num}\s+at\s+{_RUPEE}{num}",
+            segment)
+        rest = re.fullmatch(rf"rest\s+at\s+{_RUPEE}{num}", segment)
+        fixed_match = re.fullmatch(rf"fixed\s+{_RUPEE}{num}", segment)
+        tax_match = re.fullmatch(rf"tax\s+{num}%", segment)
+        if finite and not seen_fixed and not seen_tax:
+            if index and not segment.startswith("next"):
+                raise EverydayError(
+                    "After the first slab write 'next', like: "
+                    "slabs 100 at ₹3, next 100 at ₹5, rest at ₹7.")
+            if not index and segment.startswith("next"):
+                raise EverydayError(
+                    "The first slab is written without 'next', "
+                    "like: slabs 100 at ₹3, next 100 at ₹5.")
+            width = Decimal(finite.group(1).replace(",", ""))
+            rate = Decimal(finite.group(2).replace(",", ""))
+            if width <= 0 or width > Decimal(10) ** 9:
+                raise EverydayError(
+                    "Each slab size must be above zero units.")
+            if rate < 0 or rate > 100000:
+                raise EverydayError(
+                    "Each slab rate must be ₹0 or more per unit.")
+            slabs.append((width, rate))
+        elif rest and not seen_fixed and not seen_tax:
+            rate = Decimal(rest.group(1).replace(",", ""))
+            if rate < 0 or rate > 100000:
+                raise EverydayError(
+                    "Each slab rate must be ₹0 or more per unit.")
+            slabs.append((None, rate))
+            # Anything slab-like after 'rest' is refused below
+            # because a finite/rest segment after this one finds
+            # a None-width slab already present.
+            if any(width is None for width, _rate in slabs[:-1]):
+                raise EverydayError(
+                    "'rest' must be the last slab, like: slabs "
+                    "100 at ₹3, rest at ₹7.")
+        elif fixed_match and not seen_fixed and not seen_tax:
+            seen_fixed = True
+            fixed = Decimal(fixed_match.group(1).replace(",", ""))
+            if fixed < 0 or fixed > Decimal(10) ** 9:
+                raise EverydayError(
+                    "Enter the fixed charge, ₹0 or more.")
+        elif tax_match and not seen_tax:
+            seen_tax = True
+            tax_percent = Decimal(tax_match.group(1).replace(",", ""))
+            if tax_percent < 0 or tax_percent > 100:
+                raise EverydayError("Tax must be between 0% and 100%.")
+        else:
+            raise EverydayError(
+                "Write it like: bill 250 units, slabs 100 at "
+                "₹3, next 100 at ₹5, rest at ₹7, fixed ₹50 — "
+                "slabs first, then fixed, then tax.")
+        if (finite or rest) and any(
+                width is None for width, _rate in slabs[:-1]):
+            raise EverydayError(
+                "'rest' must be the last slab, like: slabs "
+                "100 at ₹3, rest at ₹7.")
+    if not slabs:
+        raise EverydayError(
+            "Add at least one slab, like: slabs rest at ₹7.")
+    remaining = units
+    rows = []
+    energy = Decimal(0)
+    for width, rate in slabs:
+        used = remaining if width is None else min(remaining, width)
+        amount = _paise(used * rate)
+        energy += amount
+        rows.append({"units": float(_paise(used)),
+                     "rate": float(rate),
+                     "amount": float(amount)})
+        remaining -= used
+    if remaining > 0:
+        raise EverydayError(
+            "Those slabs do not cover all the units — add a "
+            "final 'rest at ₹…' slab copied from your bill.")
+    fixed_q = _paise(fixed)
+    tax = _paise((energy + fixed_q) * tax_percent / 100)
+    total = energy + fixed_q + tax
+    shown = "; ".join(
+        f"{_plain_number(row['units'])} units at "
+        f"₹{_plain_number(row['rate'])} = "
+        f"₹{_plain_number(row['amount'])}" for row in rows)
+    return {"ok": True, "action": "slab_bill", "units": float(units),
+            "slabs": rows, "energy_charge": float(energy),
+            "fixed_charge": float(fixed_q),
+            "tax": float(tax), "total": float(total),
+            "output": f"{shown}. Energy ₹{_plain_number(energy)}"
+                      + (f", fixed ₹{_plain_number(fixed_q)}"
+                         if seen_fixed else "")
+                      + (f", tax ₹{_plain_number(tax)}"
+                         if seen_tax else "")
+                      + f". Total ₹{_plain_number(total)}.",
+            "note": "Worked out slab by slab from the slabs, "
+                    "fixed charge and tax you entered — copy "
+                    "them from your own bill, as they differ by "
+                    "state and connection. Subsidy, arrears, "
+                    "late fees and rounding on the real bill "
+                    "are not included."}
+
+
+def _cgpa(text: str) -> dict:
+    """Credit-weighted grade average from entered points (P33).
+
+    "cgpa 9 for 4 credits, 8 for 3 credits". Exact Fraction
+    maths. No percentage conversion: universities convert
+    differently, so inventing one would mislead.
+    """
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    head = re.fullmatch(r"cgpa\s+(.+)", raw)
+    if not head:
+        raise EverydayError(
+            "Write it like: cgpa 9 for 4 credits, 8 for "
+            "3 credits — grade points and credits for each "
+            "subject or semester.")
+    parts = [part.strip() for part in head.group(1).split(",")]
+    if not parts or len(parts) > 100:
+        raise EverydayError(
+            "Write it like: cgpa 9 for 4 credits, 8 for 3 credits.")
+    points = Fraction(0)
+    credits_total = Fraction(0)
+    for part in parts:
+        match = re.fullmatch(
+            rf"{num}\s+for\s+{num}\s+credits?", part)
+        if not match:
+            raise EverydayError(
+                "Write each one like: 9 for 4 credits — grade "
+                "points, then that subject's credits.")
+        grade = Fraction(match.group(1).replace(",", ""))
+        credits = Fraction(match.group(2).replace(",", ""))
+        if grade < 0 or grade > 10:
+            raise EverydayError(
+                "Grade points must be between 0 and 10 — check "
+                "your marksheet's scale.")
+        if credits <= 0 or credits > 100:
+            raise EverydayError(
+                "Credits for each subject must be above zero.")
+        points += grade * credits
+        credits_total += credits
+    average = points / credits_total
+    from decimal import Decimal  # noqa: PLC0415
+
+    shown = _paise(Decimal(average.numerator)
+                   / Decimal(average.denominator))
+    credits_shown = _plain_number(
+        Decimal(credits_total.numerator)
+        / Decimal(credits_total.denominator))
+    return {"ok": True, "action": "cgpa", "cgpa": float(shown),
+            "total_credits": float(_paise(
+                Decimal(credits_total.numerator)
+                / Decimal(credits_total.denominator))),
+            "output": f"That works out to {_plain_number(shown)} "
+                      f"over {credits_shown} credits.",
+            "note": "Credit-weighted from the grade points and "
+                    "credits you entered. Sangam does not "
+                    "convert this to a percentage — universities "
+                    "convert differently, so use your own "
+                    "university's formula and rounding rule."}
+
+
+def _steel_rod(text: str) -> dict:
+    """Steel rod weight and cost from diameter/length (P33).
+
+    "steel rod 12 mm, length 12 m, 10 rods, ₹75 per kg".
+    Weight uses steel density 7850 kg per cubic metre and the
+    nominal diameter, both stated; cost from exact weight.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"steel\s+rod\s+{num}\s*mm\s*,\s*length\s+{num}\s*"
+        rf"{_LENGTH_UNIT}(?:\s*,\s*{num}\s+rods?)?"
+        rf"(?:\s*,\s*{_RUPEE}{num}\s+per\s+kg)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: steel rod 12 mm, length 12 m, "
+            "10 rods, ₹75 per kg — diameter, length, how "
+            "many, and your dealer's price.")
+    diameter_mm = Decimal(match.group(1).replace(",", ""))
+    if diameter_mm < 2 or diameter_mm > 100:
+        raise EverydayError(
+            "Rod diameter looks out of range — enter between "
+            "2 mm and 100 mm, like 12 mm.")
+    length_m = _length_cm(match.group(2), match.group(3)) / 100
+    rods = Decimal(1)
+    if match.group(4):
+        rods = Decimal(match.group(4).replace(",", ""))
+        if rods != int(rods) or not 1 <= rods <= 100000:
+            raise EverydayError("Enter whole rods, 1 or more.")
+    radius_m = diameter_mm / 2000
+    kg_per_rod = (Decimal("3.141592653589793238462643383279")
+                  * radius_m ** 2 * length_m * 7850)
+    total_kg = kg_per_rod * rods
+    result = {"ok": True, "action": "steel_rod",
+              "kg_per_rod": float(_paise(kg_per_rod)),
+              "rods": int(rods),
+              "total_kg": float(_paise(total_kg)),
+              "cost": None,
+              "note": "Weight from the nominal diameter and "
+                      "steel density 7850 kg per cubic metre. "
+                      "Ribs, coating and making tolerance mean "
+                      "the weighbridge figure can differ a "
+                      "little — settle payment on the weighed "
+                      "weight. Cutting and wastage are not "
+                      "included."}
+    output = (f"One rod weighs about "
+              f"{_plain_number(kg_per_rod)} kg")
+    if rods > 1:
+        output += (f"; {_plain_number(rods)} rods about "
+                   f"{_plain_number(total_kg)} kg")
+    output += "."
+    if match.group(5):
+        price = _money_in(match.group(5))
+        cost = _paise(total_kg * price)
+        result["cost"] = float(cost)
+        output += (f" At ₹{_plain_number(price)} per kg that "
+                   f"is ₹{_plain_number(cost)}.")
+    result["output"] = output
+    return result
+
+
+def _plaster(text: str) -> dict:
+    """Plaster cement bags and sand from wall size (P33).
+
+    "plaster wall 10 ft x 9 ft, thickness 12 mm, mix 1:4",
+    optional ", both sides". Dry volume is 1.33 times wet and
+    a 50 kg bag is 0.035 cubic metres, both stated; the mix
+    ratio is the user's — Sangam does not choose it.
+    """
+    from decimal import ROUND_CEILING, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    part = r"(\d+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"plaster\s+wall\s+{num}\s*{_LENGTH_UNIT}\s*x\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s*,\s*thickness\s+{num}\s*mm"
+        rf"\s*,\s*mix\s+{part}\s*:\s*{part}"
+        rf"(?:\s*,\s*both\s+sides)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: plaster wall 10 ft x 9 ft, "
+            "thickness 12 mm, mix 1:4 — wall size, plaster "
+            "thickness, then the cement:sand mix you were given.")
+    sides = 2 if raw.endswith("both sides") else 1
+    area_m2 = (_length_cm(match.group(1), match.group(2))
+               * _length_cm(match.group(3), match.group(4))
+               / 10000 * sides)
+    thickness_mm = Decimal(match.group(5).replace(",", ""))
+    if thickness_mm < 5 or thickness_mm > 50:
+        raise EverydayError(
+            "Plaster thickness looks out of range — enter "
+            "between 5 mm and 50 mm, like 12 mm.")
+    cement = Decimal(match.group(6))
+    sand = Decimal(match.group(7))
+    if cement != 1 or sand <= 0 or sand > 12:
+        raise EverydayError(
+            "Mix is written starting with 1 part cement, like "
+            "1:4 (cement:sand). Sangam will not choose the mix "
+            "for you — use the ratio you were given.")
+    wet = area_m2 * thickness_mm / 1000
+    if wet > 10000:
+        raise EverydayError(
+            "That wall is out of range — check the sizes.")
+    dry = wet * Decimal("1.33")
+    total_parts = cement + sand
+    bags_exact = dry * cement / total_parts / Decimal("0.035")
+    bags = int(bags_exact.to_integral_value(rounding=ROUND_CEILING))
+    sand_m3 = dry * sand / total_parts
+    return {"ok": True, "action": "plaster",
+            "area_square_metres": float(_paise(area_m2)),
+            "cement_bags": bags,
+            "cement_bags_exact": float(_paise(bags_exact)),
+            "sand_cubic_metres": float(_paise(sand_m3)),
+            "output": f"That is {_plain_number(area_m2)} square "
+                      f"metres of plaster"
+                      f"{' counting both sides' if sides == 2 else ''}. "
+                      f"For a 1:{_plain_number(sand)} mix you "
+                      f"need about {bags} bag(s) of cement "
+                      f"({_plain_number(bags_exact)} before "
+                      f"rounding up) and "
+                      f"{_plain_number(sand_m3)} cubic metres "
+                      f"of sand.",
+            "note": "Dry material is taken as 1.33 times the "
+                    "wet plaster volume and one 50 kg cement "
+                    "bag as 0.035 cubic metres — the usual site "
+                    "rule, stated so you can check it. Doors, "
+                    "windows, uneven walls, curing water and "
+                    "wastage are not taken off or added; "
+                    "measure openings and ask your mason "
+                    "before buying."}
+
+
+def _ev_charge(text: str) -> dict:
+    """EV charging energy, time and cost (P33).
+
+    "ev battery 40 kWh, from 20% to 80%, charger 7 kW,
+    efficiency 90%, ₹15 per unit". Battery size, charge levels,
+    charger, efficiency and price are the user's; without
+    efficiency the units are named before-losses.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"ev\s+battery\s+{num}\s*kwh\s*,\s*from\s+{num}%"
+        rf"\s+to\s+{num}%"
+        rf"(?:\s*,\s*charger\s+{num}\s*kw)?"
+        rf"(?:\s*,\s*efficiency\s+{num}%)?"
+        rf"(?:\s*,\s*{_RUPEE}{num}\s+per\s+unit)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: ev battery 40 kWh, from 20% to "
+            "80%, charger 7 kW, efficiency 90%, ₹15 per unit "
+            "— battery size and charge levels from your car.")
+    battery = Decimal(match.group(1).replace(",", ""))
+    start = Decimal(match.group(2).replace(",", ""))
+    end = Decimal(match.group(3).replace(",", ""))
+    if battery <= 0 or battery > 1000:
+        raise EverydayError(
+            "Enter the battery size above zero, in kWh.")
+    if start < 0 or end > 100 or end <= start:
+        raise EverydayError(
+            "Charge levels must go up within 0% to 100%, "
+            "like from 20% to 80%.")
+    to_battery = battery * (end - start) / 100
+    efficiency = Decimal(100)
+    shown_eff = " before losses"
+    if match.group(5):
+        efficiency = Decimal(match.group(5).replace(",", ""))
+        if efficiency <= 0 or efficiency > 100:
+            raise EverydayError(
+                "Efficiency must be between 1% and 100%.")
+        shown_eff = (f" at {_plain_number(efficiency)}% "
+                     f"efficiency")
+    drawn = to_battery * 100 / efficiency
+    result = {"ok": True, "action": "ev_charge",
+              "energy_to_battery_kwh": float(_paise(to_battery)),
+              "units_drawn": float(_paise(drawn)),
+              "hours": None, "cost": None,
+              "note": "From the battery size and charge levels "
+                      "you entered: usable capacity can be less "
+                      "than the printed size, and charging slows "
+                      "down (tapers) near full, so real time is "
+                      "usually longer than this steady-rate "
+                      "figure. Public-charger fees and tax are "
+                      "not included."}
+    output = (f"That puts {_plain_number(to_battery)} kWh "
+              f"into the battery and draws about "
+              f"{_plain_number(drawn)} unit(s){shown_eff}.")
+    if match.group(4):
+        charger = Decimal(match.group(4).replace(",", ""))
+        if charger <= 0 or charger > 1000:
+            raise EverydayError(
+                "Enter the charger size above zero, in kW.")
+        hours = drawn / charger
+        result["hours"] = float(_paise(hours))
+        result["minutes"] = float(_paise(hours * 60))
+        output += (f" On a {_plain_number(charger)} kW charger "
+                   f"that is about {_plain_number(hours)} "
+                   f"hours at a steady rate.")
+    if match.group(6):
+        price = _money_in(match.group(6))
+        cost = _paise(drawn * price)
+        result["cost"] = float(cost)
+        output += (f" At ₹{_plain_number(price)} per unit "
+                   f"that is ₹{_plain_number(cost)}.")
+    result["output"] = output
+    return result
+
+
+def _recharge(text: str) -> dict:
+    """Phone recharge cost a day and per GB (P33).
+
+    "recharge ₹299, 28 days, 1.5 GB a day" or ", 56 GB total".
+    Price, validity and data are the user's plan details —
+    Sangam has no plan feed and will not invent one.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"recharge\s+{_RUPEE}{num}\s*,\s*{num}\s+days?"
+        rf"(?:\s*,\s*{num}\s*gb\s+(a\s+day|total))?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: recharge ₹299, 28 days, 1.5 GB a "
+            "day — price, validity and data from your plan.")
+    price = _money_in(match.group(1))
+    days = Decimal(match.group(2).replace(",", ""))
+    if days != int(days) or not 1 <= days <= 3660:
+        raise EverydayError("Enter whole days of validity, 1 or more.")
+    per_day = _paise(price / days)
+    result = {"ok": True, "action": "recharge",
+              "cost_per_day": float(per_day),
+              "total_gb": None, "cost_per_gb": None,
+              "note": "From the price, validity and data you "
+                      "entered. How validity days are counted "
+                      "(calendar days or 24-hour cycles), when "
+                      "unused data expires and what calls or "
+                      "SMS are included are your operator's "
+                      "rules — check the plan details."}
+    output = (f"That recharge is ₹{_plain_number(per_day)} "
+              f"a day over {_plain_number(days)} days.")
+    if match.group(3):
+        data = Decimal(match.group(3).replace(",", ""))
+        if data <= 0 or data > 100000:
+            raise EverydayError("Enter the data above zero, in GB.")
+        total_gb = data * days if match.group(4) == "a day" else data
+        per_gb = _paise(price / total_gb)
+        result["total_gb"] = float(_paise(total_gb))
+        result["cost_per_gb"] = float(per_gb)
+        output += (f" Data is {_plain_number(total_gb)} GB in "
+                   f"all, about ₹{_plain_number(per_gb)} per GB.")
+    result["output"] = output
+    return result
+
+
+def _grain_sale(text: str) -> dict:
+    """Grain sale by quintal, deduction and transport (P33).
+
+    "grain 12 quintal 35 kg, ₹2275 per quintal, deduction 2%,
+    transport ₹500" or "grain 500 kg, ₹2000 per quintal".
+    1 quintal is 100 kg. Price, deduction and transport are
+    the user's; parts are paise-exact and add up.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"grain\s+(?:{num}\s+quintal(?:\s+{num}\s*kg)?"
+        rf"|{num}\s*kg)\s*,\s*{_RUPEE}{num}\s+per\s+quintal"
+        rf"(?:\s*,\s*deduction\s+{num}%)?"
+        rf"(?:\s*,\s*transport\s+{_RUPEE}{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: grain 12 quintal 35 kg, ₹2275 "
+            "per quintal, deduction 2%, transport ₹500 — "
+            "weight from the weighbridge, price from your sale.")
+    if match.group(1):
+        quintals = Decimal(match.group(1).replace(",", ""))
+        extra_kg = Decimal(match.group(2).replace(",", "")) \
+            if match.group(2) else Decimal(0)
+        if extra_kg >= 100:
+            raise EverydayError(
+                "The kg part must be under 100 — write extra "
+                "hundreds as more quintals, like 13 quintal "
+                "35 kg.")
+        total_kg = quintals * 100 + extra_kg
+    else:
+        total_kg = Decimal(match.group(3).replace(",", ""))
+    if total_kg <= 0 or total_kg > Decimal(10) ** 9:
+        raise EverydayError("Enter the grain weight above zero.")
+    price = _money_in(match.group(4))
+    gross = _paise(total_kg / 100 * price)
+    deduction_amount = None
+    net = gross
+    if match.group(5):
+        deduction = Decimal(match.group(5).replace(",", ""))
+        if deduction < 0 or deduction >= 100:
+            raise EverydayError(
+                "Deduction must be between 0% and under 100%.")
+        deduction_amount = _paise(gross * deduction / 100)
+        net -= deduction_amount
+    transport = Decimal(0)
+    if match.group(6):
+        transport = _paise(_money_in(match.group(6)))
+        net -= transport
+    if net < 0:
+        raise EverydayError(
+            "Deduction and transport come to more than the "
+            "grain is worth — check the numbers.")
+    output = (f"{_plain_number(total_kg)} kg at "
+              f"₹{_plain_number(price)} per quintal is "
+              f"₹{_plain_number(gross)}")
+    if deduction_amount is not None:
+        output += (f", less ₹{_plain_number(deduction_amount)} "
+                   f"deduction")
+    if match.group(6):
+        output += f", less ₹{_plain_number(transport)} transport"
+    output += f". You receive ₹{_plain_number(net)}."
+    return {"ok": True, "action": "grain_sale",
+            "total_kg": float(_paise(total_kg)),
+            "gross": float(gross),
+            "deduction_amount": (float(deduction_amount)
+                                 if deduction_amount is not None
+                                 else None),
+            "transport": float(transport) if match.group(6) else None,
+            "net": float(net),
+            "output": output,
+            "note": "1 quintal is 100 kg. Price, deduction and "
+                    "transport are the numbers you entered: "
+                    "moisture or quality cuts, mandi fees and "
+                    "tax are included only if you put them in "
+                    "the deduction or transport. Settle on the "
+                    "weighbridge weight."}
+
+
+def _dilution(text: str) -> dict:
+    """Parts dilution mix amounts (P33).
+
+    "mix 1 part concentrate with 9 parts water, make 5 litres"
+    or "make 500 ml". The ratio is the user's, copied from the
+    product label — Sangam does not decide strength or dose.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"mix\s+{num}\s+parts?\s+concentrate\s+with\s+{num}"
+        rf"\s+parts?\s+water\s*,\s*make\s+{num}\s*"
+        rf"(litres?|liters?|ml)", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: mix 1 part concentrate with 9 "
+            "parts water, make 5 litres — the ratio copied "
+            "from the product label.")
+    concentrate_parts = Decimal(match.group(1).replace(",", ""))
+    water_parts = Decimal(match.group(2).replace(",", ""))
+    total = Decimal(match.group(3).replace(",", ""))
+    unit = match.group(4)
+    if concentrate_parts <= 0 or concentrate_parts > 1000 \
+            or water_parts <= 0 or water_parts > 1000:
+        raise EverydayError(
+            "Both parts must be above zero, like 1 part with "
+            "9 parts.")
+    total_litres = total / 1000 if unit == "ml" else total
+    if total_litres <= 0 or total_litres > 10000:
+        raise EverydayError(
+            "Enter how much to make, above zero (up to "
+            "10,000 litres).")
+    parts_total = concentrate_parts + water_parts
+    concentrate = total_litres * concentrate_parts / parts_total
+    water = total_litres * water_parts / parts_total
+
+    def litres3(value):
+        from decimal import ROUND_HALF_UP  # noqa: PLC0415
+
+        return float(value.quantize(Decimal("0.001"),
+                                     rounding=ROUND_HALF_UP))
+
+    if unit == "ml":
+        shown = (f"{_plain_number(concentrate * 1000, 1)} ml "
+                 f"concentrate and "
+                 f"{_plain_number(water * 1000, 1)} ml water")
+    else:
+        shown = (f"{_plain_number(concentrate, 3)} litres "
+                 f"concentrate and {_plain_number(water, 3)} "
+                 f"litres water")
+    return {"ok": True, "action": "dilution",
+            "concentrate_litres": litres3(concentrate),
+            "water_litres": litres3(water),
+            "output": f"For {_plain_number(total)} {unit} in "
+                      f"all: {shown}.",
+            "note": "Arithmetic from the ratio you entered "
+                    "only. Follow the product label exactly for "
+                    "strength, safety gear and what it may be "
+                    "mixed with — Sangam does not decide the "
+                    "dose, and never mix chemicals unless the "
+                    "label says to."}
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -4904,6 +5512,22 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _typing(text)
     if action == "rent_rise":
         return _rent_rise(text)
+    if action == "slab_bill":
+        return _slab_bill(text)
+    if action == "cgpa":
+        return _cgpa(text)
+    if action == "steel_rod":
+        return _steel_rod(text)
+    if action == "plaster":
+        return _plaster(text)
+    if action == "ev_charge":
+        return _ev_charge(text)
+    if action == "recharge":
+        return _recharge(text)
+    if action == "grain_sale":
+        return _grain_sale(text)
+    if action == "dilution":
+        return _dilution(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -5126,7 +5750,10 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "appliance", "field", "list_total",
                   "numbers", "music", "rainwater", "lpg",
                   "stairs", "powerbank", "video_size",
-                  "typing", "rent_rise"):
+                  "typing", "rent_rise", "slab_bill",
+                  "cgpa", "steel_rod", "plaster",
+                  "ev_charge", "recharge", "grain_sale",
+                  "dilution"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -5150,8 +5777,10 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "number summary, music scale and chord notes, "
         "rainwater from a roof, LPG cylinder days, stair "
         "steps, power bank phone charges, video file size, "
-        "typing speed, rent rise year by year, or test a "
-        "pattern.")
+        "typing speed, rent rise year by year, a slab bill, "
+        "CGPA, steel rod weight, plaster materials, EV "
+        "charging, recharge cost a day, a grain sale, a "
+        "dilution mix, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour

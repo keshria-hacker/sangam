@@ -1840,7 +1840,24 @@ everyday_tool_tool = ToolDefinition(
         "like 'typed 1500 characters in 5 minutes, 15 "
         "errors'), rent rise year by year at the entered "
         "rise (rent_rise, like 'rent ₹15000 a month, rise "
-        "5% a year, 3 years'); "
+        "5% a year, 3 years'), slab-wise bill from entered "
+        "slabs (slab_bill, like 'bill 250 units, slabs 100 "
+        "at ₹3, rest at ₹7, fixed ₹50'), credit-weighted "
+        "CGPA with no percentage conversion (cgpa, like "
+        "'cgpa 9 for 4 credits, 8 for 3 credits'), steel "
+        "rod weight and cost (steel_rod, like 'steel rod "
+        "12 mm, length 12 m, 10 rods, ₹75 per kg'), plaster "
+        "cement and sand (plaster, like 'plaster wall 10 ft "
+        "x 9 ft, thickness 12 mm, mix 1:4'), EV charging "
+        "energy, time and cost (ev_charge, like 'ev battery "
+        "40 kWh, from 20% to 80%, charger 7 kW'), recharge "
+        "cost a day and per GB (recharge, like 'recharge "
+        "₹299, 28 days, 1.5 GB a day'), grain sale by "
+        "quintal with deduction and transport (grain_sale, "
+        "like 'grain 12 quintal 35 kg, ₹2275 per quintal'), "
+        "parts dilution mix from the label ratio (dilution, "
+        "like 'mix 1 part concentrate with 9 parts water, "
+        "make 5 litres'; dose never decided); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1893,7 +1910,11 @@ everyday_tool_tool = ToolDefinition(
                                  "music", "rainwater", "lpg",
                                  "stairs", "powerbank",
                                  "video_size", "typing",
-                                 "rent_rise"]},
+                                 "rent_rise", "slab_bill",
+                                 "cgpa", "steel_rod",
+                                 "plaster", "ev_charge",
+                                 "recharge", "grain_sale",
+                                 "dilution"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
