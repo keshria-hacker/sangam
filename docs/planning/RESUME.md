@@ -9057,3 +9057,25 @@ start breadth-bound on 97 eager; coverage gate not raised
 stay Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 35 next, non-stop.
+
+## Phase 35 P35-EXTRACT-RAG batch (2026-12-16, branch p35-extract)
+
+On base `9b7756df` (Phase 34 complete): spoken years, STD
+landlines, frequency phrases, night/noon spoken times and
+abbreviation/unit folding with prefilter parity (real Chroma
+verified; biweekly and unit conversions stay unfolded as
+ambiguous/arithmetic); published form controls as labelled
+lines (hidden/password values never surface, search/login
+chrome forms stay boilerplate); metadata descriptions plain
+text, structured author lists unglued, Person/Organization/
+JobPosting/HowTo fields stated; markdown truncation warning
+states its true total beside other cap warnings; double-
+encoded text stated as published; list-intro/blockquote/
+tiny-unit chunk context; markdown inline HTML converts
+outside code fences; citation folding for the new families.
+18 new tests (17 failing-first), P17–P35 extract-RAG 319
+passed, neighbours 353 passed (incl. P35). Counts 729/4/0,
+language held, flagged untouched, local only, no
+push/packaging; coordinator merges. Detail:
+`docs/planning/phase35/P35-EXTRACT-RAG.md`. Phase 35
+continues non-stop.

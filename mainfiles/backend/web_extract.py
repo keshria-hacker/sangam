@@ -290,13 +290,39 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
         "truncated": truncated,
     }
     result.update(extra)
-    if truncated and not any("truncated" in w for w in result["warnings"]):
-        # P28-EXTRACT-RAG: state the true total, not only the cap.
+    # P35-EXTRACT-RAG: metadata text is plain text — a
+    # JSON-LD/meta description carrying raw HTML was handed
+    # out with tags while the markdown stripped them.
+    metadata = result.get("metadata") or {}
+    if isinstance(metadata.get("description"), str) \
+            and "<" in metadata["description"]:
+        metadata["description"] = _strip_html_fragment(
+            metadata["description"])
+    for field in ("open_graph", "twitter"):
+        values = metadata.get(field)
+        if isinstance(values, dict):
+            for key in ("description", "title"):
+                if isinstance(values.get(key), str) \
+                        and "<" in values[key]:
+                    values[key] = _strip_html_fragment(values[key])
+    if truncated and not any(
+            "full text is" in w for w in result["warnings"]):
+        # P28-EXTRACT-RAG: state the true total, not only the
+        # cap. P35: another cap's "truncated" warning (code
+        # blocks) must not suppress this one.
         result["warnings"] = [*result["warnings"],
                               f"Text was truncated at "
                               f"{MAX_MARKDOWN_CHARS:,} characters "
                               f"(the full text is {full_chars:,} "
                               f"characters)."]
+    # P35-EXTRACT-RAG: double-encoded page text is stated,
+    # not silently rewritten (search repairs it, P34).
+    if re.search(r"Ã[\u0080-\u00bf]|â€", markdown) and not any(
+            "double-encoded" in w for w in result["warnings"]):
+        result["warnings"] = [*result["warnings"],
+                              "Some text appears double-encoded "
+                              "(for example cafÃ© for café); it "
+                              "is shown as published."]
     return result
 
 
@@ -304,8 +330,14 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
 
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
          "link", "meta", "param", "source", "track", "wbr"}
-_DROP_ALWAYS = {"script", "style", "noscript", "form",
-                "button", "select", "textarea", "input", "nav", "aside",
+# P35-EXTRACT-RAG: form/select/textarea/input left
+# _DROP_ALWAYS — a labelled control in the content is
+# published content (options, textarea default, visible
+# value); _blocks renders it as a stated line, password/
+# hidden values never surface, and chrome forms (nav,
+# search/login class) stay boilerplate.
+_DROP_ALWAYS = {"script", "style", "noscript",
+                "button", "nav", "aside",
                 "template"}
 # P33-EXTRACT-RAG: <map>/<area> left _DROP_ALWAYS — an image
 # map's areas are published links with published names, and
@@ -476,13 +508,25 @@ def _is_hidden(node: _Node) -> bool:
             or re.search(r"opacity:0(?:\.0+)?(?:;|$)", style) is not None)
 
 
-def _is_boilerplate(node: _Node, root_is_body: bool) -> bool:
+def _is_boilerplate(node: _Node, root_is_body: bool) -> bool:  # noqa: PLR0911 — one return per chrome shape
     if node.tag in _DROP_ALWAYS or _is_hidden(node):
         return True
     if node.tag == "dialog" and "open" not in node.attrs:
         return True  # a closed dialog is not visible content
     if root_is_body and node.tag in ("header", "footer"):
         return True
+    if node.tag == "form":
+        # P35-EXTRACT-RAG: a search/login/newsletter form is
+        # chrome wherever it sits; a content form is not.
+        if (node.attrs.get("role") or "").lower() == "search":
+            return True
+        hint = f"{node.attrs.get('class') or ''} " \
+               f"{node.attrs.get('id') or ''}"
+        tokens = {t for t in re.split(r"[^a-z0-9]+", hint.lower())
+                  if t}
+        if tokens & {"search", "login", "signin", "signup",
+                     "newsletter", "subscribe", "cookie"}:
+            return True
     if node.tag in ("div", "section", "ul", "span"):
         hint = f"{node.attrs.get('class') or ''} {node.attrs.get('id') or ''}"
         tokens = [t for t in re.split(r"[^a-z0-9]+", hint.lower()) if t]
@@ -1269,6 +1313,13 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
             continue
         inner = _inline(child, base_url, root_is_body)
         tag = child.tag
+        # P35-EXTRACT-RAG: adjacent microdata fields are
+        # separate facts (author span + date time glued into
+        # "Asha Rao16 Dec"); a field boundary is a space.
+        if child.attrs.get("itemprop") and parts \
+                and "".join(parts).rstrip()[-1:].isalnum() \
+                and inner.strip()[:1].isalnum():
+            parts.append(" ")
         if tag in ("strong", "b"):
             parts.append(f"**{inner.strip()}**" if inner.strip() else "")
         elif tag in ("em", "i"):
@@ -1816,6 +1867,109 @@ def _embed_link(node: _Node, base_url: str) -> tuple[str, str]:
     return "", ""
 
 
+def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per control kind
+    """Labelled form controls as stated lines (P35-EXTRACT-RAG).
+
+    Select options, a textarea's published default and a
+    visible input's value are page content; hidden/password/
+    file/button values are never content and never surface.
+    Caps state their true totals in the line itself."""
+    labels: dict[str, str] = {}
+    for desc in _walk(node):
+        if desc.tag == "label" and desc.attrs.get("for"):
+            text = _text_of(desc, skip_tags=(
+                "select", "textarea", "input", "button"))
+            if text:
+                labels[desc.attrs["for"]] = text
+
+    def label_for(control: _Node, wrapping: str) -> str:
+        label = labels.get(control.attrs.get("id") or "") \
+            or wrapping \
+            or " ".join((control.attrs.get("aria-label")
+                         or "").split()) \
+            or " ".join((control.attrs.get("placeholder")
+                         or "").split())
+        if not label and control.attrs.get("name"):
+            label = re.sub(r"[_-]+", " ",
+                           control.attrs["name"]).strip().capitalize()
+        return label.rstrip(":").strip()
+
+    lines: list[str] = []
+
+    def visit(current: _Node, wrapping: str) -> None:  # noqa: PLR0912, PLR0915 — one branch per control kind
+        for child in current.children:
+            if not isinstance(child, _Node):
+                continue
+            if child.tag in ("script", "style", "button", "nav",
+                             "aside", "template") \
+                    or _is_hidden(child):
+                continue
+            child_wrapping = wrapping
+            if child.tag == "label":
+                child_wrapping = _text_of(child, skip_tags=(
+                    "select", "textarea", "input", "button")) \
+                    or wrapping
+            if child.tag == "select":
+                options = []
+                selected = []
+                for desc in _walk(child):
+                    if desc.tag != "option":
+                        continue
+                    text = _text_of(desc)
+                    if text:
+                        options.append(text)
+                        if "selected" in desc.attrs:
+                            selected.append(text)
+                if options:
+                    shown = options[:50]
+                    value = ", ".join(shown)
+                    if len(options) > len(shown):
+                        value += f", and {len(options) - len(shown)}" \
+                                 " more options"
+                    if selected:
+                        value += " (selected: " \
+                                 + ", ".join(selected) + ")"
+                    label = label_for(child, child_wrapping)
+                    lines.append(f"- {label}: {value}" if label
+                                 else f"- {value}")
+                continue
+            if child.tag == "textarea":
+                value = " ".join(
+                    "".join(_walk_text(child)).split())
+                label = label_for(child, child_wrapping)
+                if value or label:
+                    shown = value[:2_000]
+                    if len(value) > 2_000:
+                        shown += f" [truncated at 2,000 of " \
+                                 f"{len(value):,} characters]"
+                    lines.append(f"- {label}: {shown}".rstrip()
+                                 if label else f"- {shown}")
+                continue
+            if child.tag == "input":
+                kind = (child.attrs.get("type")
+                        or "text").lower()
+                if kind in ("hidden", "password", "file",
+                            "submit", "button", "reset", "image"):
+                    continue
+                label = label_for(child, child_wrapping)
+                if kind in ("checkbox", "radio"):
+                    if label:
+                        state = "checked" if "checked" \
+                            in child.attrs else "not checked"
+                        lines.append(f"- {label}: {state}")
+                    continue
+                value = " ".join(
+                    (child.attrs.get("value") or "").split())
+                if label or value:
+                    lines.append(f"- {label}: {value}".rstrip()
+                                 if label else f"- {value}")
+                continue
+            visit(child, child_wrapping)
+
+    visit(node, "")
+    return lines
+
+
 def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
         node: _Node, base_url: str, root_is_body: bool,
         depth: int = 0) -> list[str]:
@@ -1954,6 +2108,21 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
             text = " ".join(_inline(child, base_url, root_is_body).split())
             if text:
                 blocks.append(f"**{text}**")
+        elif tag in ("form", "fieldset", "select", "textarea",
+                     "input", "label"):
+            # P35-EXTRACT-RAG: published form controls as
+            # stated lines (see _form_lines); a bare label
+            # with no control keeps its text.
+            holder = _Node("div", {})
+            holder.children = [child]
+            lines = _form_lines(holder)
+            if lines:
+                blocks.append("\n".join(lines))
+            elif tag == "label":
+                text = " ".join(
+                    _inline(child, base_url, root_is_body).split())
+                if text:
+                    blocks.append(text)
         else:  # containers: div/section/article/header/footer/...
             blocks.extend(_blocks(child, base_url, root_is_body, depth + 1))
     flush_run()
@@ -1996,7 +2165,10 @@ def _ld_plain(value) -> str:
             if text:
                 return text
     if isinstance(value, list):
-        return " ".join(t for t in (_ld_plain(v) for v in value) if t)
+        # P35-EXTRACT-RAG: a list of names is comma-joined;
+        # space-joining glued two authors into one person.
+        return ", ".join(
+            t for t in (_ld_plain(v) for v in value) if t)
     return ""
 
 
@@ -2355,6 +2527,17 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         step.get("itemListElement"), list):
                     steps.extend(_ld_plain(s)
                                  for s in step["itemListElement"])
+                elif isinstance(step, dict):
+                    # P35-EXTRACT-RAG: a HowToStep's name is
+                    # its heading; _ld_plain took text first
+                    # and dropped the name entirely.
+                    step_name = _ld_plain(step.get("name"))
+                    step_text = _ld_plain(step.get("text"))
+                    if step_name and step_text \
+                            and step_name != step_text:
+                        steps.append(f"{step_name}: {step_text}")
+                    else:
+                        steps.append(step_text or step_name)
                 else:
                     steps.append(_ld_plain(step))
             steps = [step for step in steps if step]
@@ -2522,6 +2705,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 facts.extend(_salary_facts(item))
                 if _ld_plain(item.get("jobLocationType")) == "TELECOMMUTE":
                     facts.append("Remote: yes")
+                # P35-EXTRACT-RAG: who may apply is part of
+                # the posting, not decoration.
+                eligible = _ld_plain(
+                    item.get("applicantLocationRequirements"))
+                if eligible:
+                    facts.append(f"Applicants from: {eligible}")
             elif kind == "Course":
                 provider = _ld_plain(item.get("provider"))
                 if provider:
@@ -2635,6 +2824,7 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         facts.append(f"{label}: {value}")
             elif kind == "Person":
                 for label, key in (("Job title", "jobTitle"),
+                                   ("Works for", "worksFor"),
                                    ("Affiliation", "affiliation"),
                                    ("Born", "birthDate")):
                     value = _ld_plain(item.get(key))
@@ -2647,6 +2837,7 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append(f"Address: {place}")
                 for label, key in (("Phone", "telephone"),
                                    ("Email", "email"),
+                                   ("Website", "url"),
                                    ("Founded", "foundingDate"),
                                    ("Sport", "sport")):
                     value = _ld_plain(item.get(key))
@@ -3914,10 +4105,74 @@ def extract_json_document(text: str, url: str) -> dict:
                    warnings=_sanitize_cap_warnings(parsed))
 
 
+def _convert_inline_html(body: str) -> str:
+    """Inline HTML in a markdown document as markdown
+    (P35-EXTRACT-RAG: the recorded leftover — <strong>/<a>
+    stayed verbatim and the link was not a link). Fenced
+    code and inline code spans stay verbatim; unknown tags
+    keep their text, block tags become line breaks."""
+    def attr(attrs: str, name: str) -> str:
+        match = re.search(
+            rf"{name}\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|(\S+))",
+            attrs, re.IGNORECASE)
+        if not match:
+            return ""
+        return next(g for g in match.groups() if g is not None)
+
+    def convert(segment: str) -> str:
+        codes: list[str] = []
+
+        def stash(match):
+            codes.append(match.group(0))
+            return f"\x00{len(codes) - 1}\x00"
+
+        segment = re.sub(r"`[^`\n]+`", stash, segment)
+        segment = re.sub(
+            r"<img\b([^>]*)>",
+            lambda m: f"![{attr(m.group(1), 'alt')}]"
+                      f"({attr(m.group(1), 'src')})"
+            if attr(m.group(1), "src") else "",
+            segment, flags=re.IGNORECASE)
+        segment = re.sub(
+            r"<a\b([^>]*)>(.*?)</a\s*>",
+            lambda m: f"[{_strip_html_fragment(m.group(2))}]"
+                      f"({attr(m.group(1), 'href')})"
+            if attr(m.group(1), "href") else m.group(2),
+            segment, flags=re.IGNORECASE | re.DOTALL)
+        for tags, mark in ((("strong", "b"), "**"),
+                           (("em", "i"), "*"),
+                           (("del", "s"), "~~"),
+                           (("code", "kbd"), "`")):
+            segment = re.sub(
+                rf"<(?:{'|'.join(tags)})\b[^>]*>(.*?)"
+                rf"</(?:{'|'.join(tags)})\s*>",
+                lambda m, mark=mark:
+                    f"{mark}{m.group(1).strip()}{mark}"
+                    if m.group(1).strip() else "",
+                segment, flags=re.IGNORECASE | re.DOTALL)
+        segment = re.sub(r"<br\s*/?>", "\n", segment,
+                         flags=re.IGNORECASE)
+        segment = re.sub(
+            r"</?(?:div|p|section|article|header|footer|"
+            r"blockquote|ul|ol|li|table|tr|h[1-6])\b[^>]*>",
+            "\n", segment, flags=re.IGNORECASE)
+        segment = re.sub(r"</?[a-zA-Z][^>]*>", "", segment)
+        for index, code in enumerate(codes):
+            segment = segment.replace(f"\x00{index}\x00", code)
+        return segment
+
+    parts = re.split(r"(```.*?```|~~~.*?~~~)", body,
+                     flags=re.DOTALL)
+    return "".join(
+        part if part.startswith(("```", "~~~"))
+        else convert(part) for part in parts)
+
+
 def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per element kind
         text: str, url: str) -> dict:
     """A Markdown document URL: title/headings/links/images read
-    from the Markdown itself, body kept verbatim."""
+    from the Markdown itself; inline HTML converts to
+    markdown (P35), fenced code stays verbatim."""
     body = (text or "").strip().lstrip("\ufeff").strip()
     if not body:
         raise ExtractError("empty")
@@ -3948,6 +4203,7 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
                 break
     if not body:
         raise ExtractError("empty")
+    body = _convert_inline_html(body)
     headings, links, images = [], [], []
     seen_links, seen_images = set(), set()
     # P28-EXTRACT-RAG: caps stated with true totals (headings were

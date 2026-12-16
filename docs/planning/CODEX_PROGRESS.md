@@ -7704,3 +7704,19 @@ modules / 184 tables / Alembic 68 / 155 JS / 572 test files
 729/4/0. Leftovers/gates as in RESUME Phase 34 section
 (Windows/phone retest pending, pairing not claimed; live legs
 unexercised; 4 Partials). Phase 35 next, non-stop.
+
+## Phase 35 P35-EXTRACT-RAG (2026-12-16, branch p35-extract)
+
+Spoken years, STD landlines, frequency phrases, night/noon
+spoken times and abbreviation/unit folding (prefilter-spelled,
+real Chroma verified; biweekly/unit conversions stay unfolded);
+published form controls as labelled lines (hidden/password
+never surface, chrome forms out); metadata plain-text honesty,
+structured-shell fields, cap-warning coexistence with true
+totals, mojibake stated; list-intro/blockquote/tiny-unit chunk
+context; markdown inline HTML conversion; citation folding
+for the new families. 18 new tests (17 failing-first on
+`9b7756df`), P17–P35 extract-RAG 319 passed, neighbours
+353 passed (incl. P35). Counts 729/4/0, language held, flagged
+untouched, local only, no push/packaging. Detail:
+`docs/planning/phase35/P35-EXTRACT-RAG.md`.
