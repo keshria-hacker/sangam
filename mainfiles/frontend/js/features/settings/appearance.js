@@ -7,14 +7,13 @@
  */
 import { getSetting, setSetting, startSettingsSync } from '../../shared/settings_store.js';
 import { applyThemeTokens } from '../../shared/theme_tokens.js';
-import { CODE_THEME_URLS } from '../../shared/constants.js';
+import { CODE_THEME_URLS, STORAGE_KEYS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
 import { SETTINGS_SCHEMA } from '../../shared/settings_schema.js';
 import { applyI18n, resolveInitialLang, setLang, setLabelOverrides } from '../../shared/i18n.js';
 import { artworkById, backgroundVariant } from '../../shared/artwork.js';
 
-console.log('[Module] settings/appearance.js loaded');
 
 let wired = false;
 
@@ -105,6 +104,7 @@ export function applyPreferences() {
   }
   applyAnnouncementBanner();
   applyPersonalization();
+  checkVersionNotices();
 }
 
 // P8-PREF-1: language/direction, own button words, opt-in own CSS.
@@ -162,7 +162,12 @@ function applyAnnouncementBanner() {
 }
 let versionChecked = false;
 async function checkVersionNotices() {
-  if (versionChecked) return; versionChecked = true;
+  if (versionChecked) return;
+  // WB-STARTUP: /api/version needs auth; calling it on the welcome
+  // screen produced a 401 console error on every cold open. Wait
+  // until a session exists (applyAppearance runs again after login).
+  if (!localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN)) return;
+  versionChecked = true;
   try {
     const res = await apiFetch('/version', {}, false);
     if (!res.ok) return;

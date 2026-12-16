@@ -444,7 +444,15 @@ async def transition_approval_row(db: Any, approval_id: str, status: str,
                         if reason is not None else None),
                 decided_at=datetime.now(UTC)))
         if not result.rowcount:
-            await db.rollback()
+            # Q1-CALM: commit, never rollback, on a lost race. The
+            # UPDATE changed nothing, but rollback expires every
+            # instance in the caller's session — including the run
+            # stream's user row — so the next plain `user.id` read
+            # raised MissingGreenlet, tore down the SSE stream, and
+            # the browser showed "network error" after a strip
+            # approval had already woken the run. Commit with
+            # expire_on_commit=False leaves loaded rows readable.
+            await db.commit()
             return False
         await db.commit()
         return True

@@ -22,7 +22,6 @@ import { apiFetch, apiDelete, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-console.log('[Module] memory-ui.js loaded');
 
 function markInvalid(field) {
   if (!field) return;

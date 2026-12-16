@@ -16,7 +16,6 @@ import { showToast } from '../../shared/toast.js';
 import { refreshSettingsFromServer } from '../../shared/settings_store.js';
 import { getFeatures, invalidateFeatureCache } from '../../shared/features.js';
 
-console.log('[Module] setup-presets.js loaded');
 
 function formatValue(value) {
   if (typeof value === 'boolean') return value ? 'on' : 'off';
@@ -66,12 +65,19 @@ async function refreshLocalState() {
   } catch { /* feature toggles re-read on next visit */ }
 }
 
-export async function renderSetupPresets(body) {
+export async function renderSetupPresets(body, focusPreset = null) {
   let data;
   try {
     data = await (await apiFetch('/presets')).json();
   } catch {
-    body.innerHTML = '<p class="settings-hint">Setup presets unavailable.</p>';
+    // P31-UI24: a failed load was a dead end with no way forward.
+    body.innerHTML = '<p class="settings-hint" role="alert">Setup presets could not be loaded. '
+      + '<button type="button" class="btn-secondary btn-sm" data-presets-retry>Try again</button></p>';
+    body.querySelector('[data-presets-retry]')?.addEventListener('click', () => void renderSetupPresets(body));
+    return;
+  }
+  if (!Array.isArray(data.presets) || !data.presets.length) {
+    body.innerHTML = '<p class="settings-hint">No setup presets are available.</p>';
     return;
   }
   const applied = data.applied_preset || null;
@@ -107,10 +113,19 @@ export async function renderSetupPresets(body) {
   let busy = false;
   const setBusy = (on) => {
     busy = on;
+    // P31-UI24: aria-disabled alone still let keyboard/AT users land
+    // on controls that silently did nothing; disable for real, and
+    // restore only the buttons this busy period disabled.
     body.querySelectorAll('button').forEach((b) => {
-      if (on) b.setAttribute('aria-disabled', 'true');
-      else b.removeAttribute('aria-disabled');
+      if (on && !b.disabled) { b.disabled = true; b.dataset.presetBusyDisabled = '1'; }
+      else if (!on && b.dataset.presetBusyDisabled) { b.disabled = false; delete b.dataset.presetBusyDisabled; }
     });
+  };
+  const restorePresetFocus = (name) => {
+    const card = body.querySelector(`[data-setup-preset="${CSS.escape(name)}"]`);
+    const target = card?.querySelector('[data-undo]:not([hidden])')
+      || card?.querySelector('[data-preview]');
+    target?.focus();
   };
 
   body.querySelectorAll('[data-preview]').forEach((btn) => {
@@ -119,6 +134,7 @@ export async function renderSetupPresets(body) {
       const name = btn.dataset.preview;
       const card = body.querySelector(`[data-setup-preset="${name}"]`);
       const region = card.querySelector('[data-preview-region]');
+      const hadFocus = document.activeElement === btn;
       setBusy(true);
       try {
         const preview = await (await apiFetch(`/presets/${encodeURIComponent(name)}/preview`, { method: 'POST' })).json();
@@ -126,13 +142,14 @@ export async function renderSetupPresets(body) {
         const unchanged = preview.changes.filter((c) => !c.changed);
         region.innerHTML = `
           <div class="lib-card-meta-list">
-            <p class="settings-hint">${changed.length
+            <p class="settings-hint" role="status">${changed.length
               ? `${changed.length} change${changed.length === 1 ? '' : 's'} would apply:`
               : 'Already applied — nothing would change.'}</p>
-            ${changed.map((c) => `
+            ${changed.slice(0, 12).map((c) => `
               <div class="lib-card-meta"><strong>${escapeHtml(c.label)}:</strong>
                 ${escapeHtml(formatValue(c.previous))} → ${escapeHtml(formatValue(c.next))}
               </div>`).join('')}
+            ${changed.length > 12 ? `<p class="settings-hint">Showing the first 12 of ${changed.length} changes.</p>` : ''}
             ${unchanged.length ? `<p class="settings-hint">${unchanged.length} already set.</p>` : ''}
           </div>
           <div class="lib-card-foot">
@@ -148,7 +165,7 @@ export async function renderSetupPresets(body) {
             document.dispatchEvent(new CustomEvent('sangam:setup-preset-applied',
               { detail: { preset: name } }));
             showToast({ type: 'success', title: `Setup preset applied: ${name}` });
-            await renderSetupPresets(body);
+            await renderSetupPresets(body, name);
           } catch (error) {
             showToast({ type: 'error', title: `Could not apply ${name}`, message: String(error?.message || error) });
           } finally {
@@ -160,6 +177,9 @@ export async function renderSetupPresets(body) {
         showToast({ type: 'error', title: 'Preview failed', message: String(error?.message || error) });
       } finally {
         setBusy(false);
+        if (hadFocus && document.activeElement === document.body) {
+          (region.querySelector('[data-apply]:not([disabled])') || btn).focus();
+        }
       }
     });
   });
@@ -180,7 +200,7 @@ export async function renderSetupPresets(body) {
           title: `Setup preset undone: ${name}`,
           message: kept ? `${kept} item${kept === 1 ? '' : 's'} you edited were kept as-is.` : undefined,
         });
-        await renderSetupPresets(body);
+        await renderSetupPresets(body, name);
       } catch (error) {
         showToast({ type: 'error', title: `Could not undo ${name}`, message: String(error?.message || error) });
       } finally {
@@ -188,4 +208,5 @@ export async function renderSetupPresets(body) {
       }
     });
   });
+  if (focusPreset) restorePresetFocus(focusPreset);
 }

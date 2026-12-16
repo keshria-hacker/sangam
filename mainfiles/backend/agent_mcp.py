@@ -192,7 +192,7 @@ async def execute_mcp_tool(db: Any, agent: Any, user_id: str,  # noqa: PLR0913,P
                         return {"ok": True,
                                 "result": json.loads(claim["result_json"]),
                                 "run_id": run_id, "replayed": True}
-                    except (ValueError, TypeError):
+                    except (ValueError, TypeError, RecursionError):
                         pass
                 return {"ok": False,
                         "error": "This tool call was already started and "

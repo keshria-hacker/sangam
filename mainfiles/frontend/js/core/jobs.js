@@ -10,7 +10,6 @@
  */
 import { getSetting } from '../shared/settings_store.js';
 
-console.log('[Module] jobs.js loaded');
 
 const jobs = new Map(); // id -> job
 const listeners = new Set();

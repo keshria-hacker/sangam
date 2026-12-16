@@ -174,3 +174,25 @@ def test_duplication_audit_is_current():
     assert rendered == (PLANNING / "DUPLICATION_AUDIT.md").read_text(encoding="utf-8")
     assert route_dups == []
     assert redis["identical"] is True
+
+
+def test_traceability_evidence_pointers_exist_in_repo():
+    # Verification step 2a (2026-12-16): every evidence pointer in
+    # FEATURE_TRACEABILITY.json must resolve to a real in-repo path.
+    # Three pointers had rotted: SG-0168/SG-0169 cited the deliberately
+    # removed api_routes/system_routes.py (HTTP backup stays 404 by
+    # decision; the CLI is the real surface) and SG-0658 cited a probe
+    # script under ~/workspace, outside the repo. Section suffixes
+    # ("path.md: Heading", "ARCHITECTURE.md §13.2") are stripped.
+    import re
+
+    traceability = json.loads(
+        (PLANNING / "FEATURE_TRACEABILITY.json").read_text(encoding="utf-8")
+    )
+    missing = []
+    for row in traceability:
+        for pointer in row.get("evidence", []):
+            path = re.split(r"\s+§", pointer.split(":")[0].strip())[0].strip()
+            if path.startswith("~") or not (_ROOT / path).exists():
+                missing.append((row["feature_id"], pointer))
+    assert missing == []

@@ -300,7 +300,7 @@ def run_stats(rows: list) -> dict:
     for r in rows:
         try:
             steps = json.loads(r.steps_json or "[]")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             steps = []
         for s in steps if isinstance(steps, list) else []:
             kind = s.get("kind") if isinstance(s, dict) else None

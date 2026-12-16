@@ -11,7 +11,16 @@ import { apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 
-console.log('[Module] settings/actions_filters.js loaded');
+
+// P30-UI23: validation marks and focuses the blamed field.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
 
 async function jsonOrThrow(response) {
   const data = await response.json().catch(() => ({}));
@@ -36,13 +45,19 @@ export async function renderActionsFiltersSection(container) {
   const status = wrap.querySelector('[data-af-status]');
 
   let state = { actions: [], filters: [] };
-  try {
-    state = await jsonOrThrow(await apiGet('/ext/actions-filters'));
-  } catch (err) {
-    body.innerHTML = `<p class="settings-hint">Could not load: ${escapeHtml(err.message)}</p>`;
-    return;
+  let previewText = '';
+  async function load() {
+    try {
+      state = await jsonOrThrow(await apiGet('/ext/actions-filters'));
+    } catch (err) {
+      if (!wrap.isConnected) return;
+      body.innerHTML = `<p class="settings-hint" role="alert">Your actions and filters could not be loaded just now. Nothing was changed.
+        <button type="button" class="btn-secondary btn-sm" data-af-retry>Try again</button></p>`;
+      body.querySelector('[data-af-retry]')?.addEventListener('click', load);
+      return;
+    }
+    if (wrap.isConnected) render();
   }
-  if (!wrap.isConnected) return;
 
   function actionRow(action, index) {
     return `<fieldset data-af-action="${index}">
@@ -101,7 +116,7 @@ export async function renderActionsFiltersSection(container) {
         <summary>Try your filters</summary>
         <label>Sample text
           <textarea class="provider-key-input" data-af-preview-text rows="3"
-            placeholder="Paste text with something a filter should hide…"></textarea></label>
+            placeholder="Paste text with something a filter should hide…">${escapeHtml(previewText)}</textarea></label>
         <button type="button" class="btn-secondary btn-sm" data-af-preview>Preview</button>
         <p class="settings-hint" data-af-preview-out role="status"></p>
       </details>
@@ -112,6 +127,7 @@ export async function renderActionsFiltersSection(container) {
   }
 
   function collect() {
+    previewText = body.querySelector('[data-af-preview-text]')?.value || '';
     const read = (selector) => [...body.querySelectorAll(selector)].map((row) => {
       const item = {};
       for (const field of row.querySelectorAll('[data-af-field]')) {
@@ -119,7 +135,12 @@ export async function renderActionsFiltersSection(container) {
       }
       return item;
     });
-    return { actions: read('[data-af-action]'), filters: read('[data-af-filter]') };
+    // The unreadable-filters warning stays until a save replaces
+    // them: sending is still paused in the meantime.
+    return {
+      actions: read('[data-af-action]'), filters: read('[data-af-filter]'),
+      filters_unreadable: state.filters_unreadable,
+    };
   }
 
   function wire() {
@@ -127,17 +148,20 @@ export async function renderActionsFiltersSection(container) {
       state = collect();
       state.actions.push({ label: '', prompt: '{{CONTENT}}', send: false, enabled: true });
       render();
+      body.querySelector(`[data-af-action="${state.actions.length - 1}"] [data-af-field="label"]`)?.focus();
     });
     body.querySelector('[data-af-add-filter]')?.addEventListener('click', () => {
       state = collect();
       state.filters.push({ label: '', pattern: '', kind: 'literal', replacement: '[removed]', enabled: true });
       render();
+      body.querySelector(`[data-af-filter="${state.filters.length - 1}"] [data-af-field="label"]`)?.focus();
     });
     for (const btn of body.querySelectorAll('[data-af-remove-action]')) {
       btn.addEventListener('click', () => {
         state = collect();
         state.actions.splice(Number(btn.dataset.afRemoveAction), 1);
         render();
+        body.querySelector('[data-af-add-action]')?.focus();
       });
     }
     for (const btn of body.querySelectorAll('[data-af-remove-filter]')) {
@@ -145,11 +169,16 @@ export async function renderActionsFiltersSection(container) {
         state = collect();
         state.filters.splice(Number(btn.dataset.afRemoveFilter), 1);
         render();
+        body.querySelector('[data-af-add-filter]')?.focus();
       });
     }
-    body.querySelector('[data-af-preview]')?.addEventListener('click', async () => {
+    body.querySelector('[data-af-preview]')?.addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      if (btn.disabled) return;
       const out = body.querySelector('[data-af-preview-out]');
       const text = body.querySelector('[data-af-preview-text]').value;
+      previewText = text;
+      btn.disabled = true;
       try {
         const data = await jsonOrThrow(await apiPost('/ext/filters/preview',
           { text, filters: collect().filters }));
@@ -158,20 +187,51 @@ export async function renderActionsFiltersSection(container) {
           : `No filter matched. Text would be sent as-is: ${data.result}`;
       } catch (err) {
         out.textContent = `Preview failed: ${err.message}`;
+      } finally {
+        btn.disabled = false;
       }
     });
-    body.querySelector('[data-af-save]')?.addEventListener('click', async () => {
+    body.querySelector('[data-af-save]')?.addEventListener('click', async (event) => {
+      const saveBtn = event.currentTarget;
+      if (saveBtn.disabled) return;
+      // Whitespace-only rows were a server error with no marked
+      // field; name the exact box instead.
+      for (const row of body.querySelectorAll('[data-af-action]')) {
+        for (const name of ['label', 'prompt']) {
+          const field = row.querySelector(`[data-af-field="${name}"]`);
+          if (!field.value.trim()) {
+            status.textContent = name === 'label'
+              ? 'Give every reply button a label, or remove it.'
+              : 'Write the prompt for every reply button, or remove it.';
+            markInvalid(field);
+            return;
+          }
+        }
+      }
+      for (const row of body.querySelectorAll('[data-af-filter]')) {
+        // A filter name is optional and a pattern of spaces is a
+        // real pattern; only a truly empty pattern is refused.
+        const field = row.querySelector('[data-af-field="pattern"]');
+        if (!field.value) {
+          status.textContent = 'Type what every filter should hide, or remove it.';
+          markInvalid(field);
+          return;
+        }
+      }
+      saveBtn.disabled = true;
       status.textContent = 'Saving…';
       try {
         state = await jsonOrThrow(await apiPut('/ext/actions-filters', collect()));
         status.textContent = 'Saved. Reply buttons appear under replies; filters guard every message sent to a model.';
         showToast({ type: 'success', title: 'Actions & filters', message: 'Saved.' });
         render();
+        body.querySelector('[data-af-save]')?.focus();
       } catch (err) {
+        saveBtn.disabled = false;
         status.textContent = `Could not save. ${err.message}`;
       }
     });
   }
 
-  render();
+  await load();
 }

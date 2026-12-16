@@ -158,8 +158,6 @@ def _headers(cfg: GenConfig) -> dict:
 
 
 def _client(transport=None):
-    import httpx  # noqa: PLC0415 — lazy: same pattern as voice/image engines
-
     return sync_client(timeout=120, follow_redirects=False,
                         transport=transport)
 

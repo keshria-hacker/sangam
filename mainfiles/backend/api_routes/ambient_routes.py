@@ -60,7 +60,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 def _approval_out(row: AgentApproval, run_title: str = "") -> dict:
     try:
         summary = json.loads(row.args_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         summary = {}
     if not isinstance(summary, dict):
         summary = {}
@@ -86,10 +86,17 @@ async def _owned_pending(db: AsyncSession, user_id: str) -> list[AgentApproval]:
     )).scalars().all())
 
 
-def _publish_approvals_changed(user_id: str, approval_id: str) -> None:
-    """P3-76: push strip refresh to the owner's live subscribers."""
+def _publish_approvals_changed(user_id: str, approval_id: str,
+                               decision: str | None = None) -> None:
+    """P3-76: push strip refresh to the owner's live subscribers.
+
+    Q1-CALM: the decision rides along so an inline approval card for
+    the same call can close as Approved/Denied instead of staying
+    live for a second, contradictory decision.
+    """
     with suppress(Exception):  # fan-out never breaks a decision
-        publish_run_event(user_id, "approvals_changed", approval_id=approval_id)
+        publish_run_event(user_id, "approvals_changed",
+                          approval_id=approval_id, decision=decision)
 
 
 @router.get("/approvals/strip")
@@ -175,7 +182,7 @@ async def approve_always(approval_id: str,
         perm.choice = "allow_always"
         perm.updated_at = datetime.now(UTC)
     await db.commit()
-    _publish_approvals_changed(user.id, approval_id)
+    _publish_approvals_changed(user.id, approval_id, decision="approved")
     return {"ok": True, "id": approval_id, "status": "approved",
             "tool": row.tool, "choice": "allow_always",
             "live_run_woken": live}
@@ -228,7 +235,7 @@ async def answer_questions(approval_id: str, payload: AnswerIn,
                             detail="This approval is not a question set")
     try:
         questions = json.loads(row.args_json or "{}").get("questions") or []
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         questions = []
     answers, errors = validate_answers(questions, payload.answers)
     if errors or answers is None:
@@ -370,7 +377,7 @@ async def weekly_recap_route(db: AsyncSession = Depends(get_db),
     for run in runs:
         try:
             steps = json.loads(run.steps_json or "[]")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             steps = []
         run_rows.append({
             "status": run.status, "kind": run.kind, "model": run.model,
@@ -429,7 +436,7 @@ async def team_lead_report(run_id: str,
     if pipeline is not None:
         try:
             unmet = json.loads(pipeline.unmet_goals_json or "[]")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             unmet = []
         pipeline_dict = {
             "status": pipeline.status,

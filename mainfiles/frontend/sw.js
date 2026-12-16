@@ -35,7 +35,7 @@ self.addEventListener('fetch', (event) => {
 
   // Never cache API traffic (also never fail offline on it)
   if (url.pathname.startsWith('/api/')) {
-    event.respondWith(fetch(request));
+    event.respondWith(fetch(request, { cache: 'no-store' }));
     return;
   }
 
@@ -43,9 +43,13 @@ self.addEventListener('fetch', (event) => {
     url.origin === self.location.origin;
 
   if (isStatic) {
-    // Network-first: always fresh when online, cache as offline fallback
+    // Network-first: always fresh when online, cache as offline fallback.
+    // cache:'no-cache' forces revalidation with the server — a plain
+    // fetch(request) can be answered from the HTTP cache without
+    // asking, and heuristic freshness pinned stale modules for days
+    // after an update (WB-STARTUP).
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((resp) => {
           // Cache only successful same-origin responses
           if (resp && resp.ok && url.origin === self.location.origin) {

@@ -1,6 +1,6 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-15 (Phase 26 close: 29 feature tabs, 1,327 `/api` routes, 111 route modules, 66 Alembic revisions, 182 tables, 513 test files (507 top-level)); §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-16 (Phase 31 close, Phase 32 P32-DOCS: 29 feature tabs, 1,329 `/api` routes, 111 route modules, 67 Alembic revisions, 183 tables, 560 test files (554 top-level)); §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
@@ -157,8 +157,8 @@ reverse SQL, preconditions) is `docs/planning/ROLLBACK_PLAN.md` §1.1.
 - The live schema path is startup migration: `init_db` runs
   `Base.metadata.create_all`, then `_add_missing_columns` (ALTERs) and
   `_rebuild_provider_keys_pk`. Startup never runs Alembic.
-- The Alembic chain (`mainfiles/backend/migrations/versions/`, 66 revisions,
-  single head `p22auto1a2b3`) is a verified mirror of the same schema (182 tables).
+- The Alembic chain (`mainfiles/backend/migrations/versions/`, 67 revisions,
+  single head `p30auto1a2b3`) is a verified mirror of the same schema (183 tables).
   `alembic upgrade head` on an empty database must produce exactly the
   `create_all` schema; `alembic stamp head` is the documented way to adopt
   Alembic tracking for a database built by `create_all`.
@@ -249,33 +249,43 @@ to repair by hand.
   actually saved (Settings → Appearance) before touching `style.css`.
   Line-height choice is still not implemented.
 
-## 9. Windows laptop — run, link a phone, run tests (Phase 23/24)
+## 9. Windows laptop — run, link a phone, run tests (Phase 23/24; cold-open refreshed 2026-12-16)
 
 Plain steps for the common Windows install (the README "On a Windows
 laptop" section is the short version of this).
 
 - **Run:** double-click `start.bat` in the Sangam folder, or
-  `python start.py` from that folder. Keep the window open; the app is
-  at `http://127.0.0.1:5500`, the backend at `http://127.0.0.1:8001`.
+  `python start.py` from that folder. Keep the window open. Wait a
+  little on a cold start (up to about a minute): the launcher waits for
+  Sangam to be ready and **the browser opens by itself** — no address
+  needs typing. If it does not open, the app is at
+  `http://127.0.0.1:5500`, the backend at `http://127.0.0.1:8001`.
   First start creates `venv\` and `.env` and installs dependencies.
-  Sangam runs from code — there is no packaged installer.
+  After pulling/updating Sangam, press `Ctrl+Shift+R` once in the Sangam
+  tab to drop any pre-update cached page. A foreign app already using
+  port 8001/5500 is never killed by the launcher; it is reported in
+  plain words. Sangam runs from code — there is no packaged installer.
 - **Link a phone (same Wi-Fi):** phone and laptop on the same Wi-Fi —
   not guest Wi-Fi (client isolation blocks it), not mobile data, no VPN
-  on either device. Settings → Devices → turn on **LAN mode**, then
-  **restart Sangam the usual way once**: turning LAN mode on writes a
+  on either device. Settings → Devices: the **Link your phone** card is
+  always at the top and names the one next step (off → **Turn on phone
+  linking**; one restart needed; no Wi-Fi/virtual-only address; TLS
+  required but not serving — in the last three no QR is shown on
+  purpose, do the named step then **Check again**). Turning LAN mode on writes a
   machine-local marker (`mainfiles/config/lan-enabled`) and the next
   normal start binds Wi-Fi (`0.0.0.0:8001`); no `--lan` flag is needed
-  (`--no-lan` forces laptop-only). The per-request LAN gate still
+  (`--no-lan` forces laptop-only) — so after first turning it on,
+  **restart Sangam the usual way once** if the card says so. The per-request LAN gate still
   enforces the Settings toggle, so the marker alone exposes nothing
-  while LAN mode is off. Then Settings → Devices → **Pair a new
-  device**: scan the QR, or type the exact address printed under the QR
+  while LAN mode is off. When reachable, the QR appears on the card
+  (or **Pair a new device**): scan the QR, or type the exact address printed under the QR
   into the phone browser. If Windows Firewall asks about Python, allow
   it on **Private networks** only (Windows Security → Firewall →
   Allow an app). Approve the phone in Sangam; the code is single-use
   and expires in 5 minutes. Pairing refuses with plain steps when it
   provably cannot work (laptop-only bind, no usable Wi-Fi address, TLS
   required but not serving) instead of issuing a dead QR. Honest
-  status: the Phase 23 fix is proven by simulation/static pins here;
+  status: the link-device fixes are proven by simulation/static pins and black-box state walks here;
   the real-phone retest on the owner's laptop is still pending, so
   treat a failure as a reportable bug and use the in-panel
   "Phone page not opening?" checklist first.

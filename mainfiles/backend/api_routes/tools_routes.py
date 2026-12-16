@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import get_db
+from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 from ..models import OpenAPIToolServer
 from ..openapi_tools import (
     AUTH_TYPES,
@@ -90,7 +91,7 @@ def _operations(server: OpenAPIToolServer) -> list[dict]:
     try:
         ops = json.loads(server.operations_json or "[]")
         return ops if isinstance(ops, list) else []
-    except ValueError:
+    except (ValueError, RecursionError):
         return []
 
 
@@ -111,7 +112,7 @@ def _server_out(server: OpenAPIToolServer) -> dict:
             "tool_name": tool_name(server.id, op["operation_id"]),
             "parameters_schema": op.get("parameters_schema") or {},
         } for op in ops],
-        "last_test": json.loads(server.last_test_json)
+        "last_test": loads_or(server.last_test_json, None)
         if server.last_test_json else None,
         "created_at": server.created_at.isoformat() if server.created_at else None,
     }

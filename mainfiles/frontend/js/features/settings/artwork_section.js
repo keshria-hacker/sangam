@@ -13,7 +13,6 @@ import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { escapeHtml } from '../../shared/utils.js';
 
-console.log('[Module] artwork_section.js loaded');
 
 export function renderArtworkSection(host) {
   const current = () => getSetting('chatBackground') || 'none';

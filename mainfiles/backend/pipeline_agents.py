@@ -13,7 +13,7 @@ records the error and test_passed=False — it never invents output.
 
 Diff discipline: before the run, the current content of the task's
 target files is snapshotted; after the run, a real unified diff
-(difflib) is computed per changed/created file, plus any further files
+(line_diff) is computed per changed/created file, plus any further files
 the agent touched via write_file/edit_file tool calls. BASE/HEAD refs
 in the review package are hashes of the pre-run snapshot and the
 post-run diff — scoped to the task's files, never a repo-wide git diff
@@ -22,12 +22,17 @@ their changes to this pipeline).
 """
 from __future__ import annotations
 
-import difflib
 import shlex
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+# P28-PERF: line_diff, not difflib — workspace files are read whole
+# for the snapshot diff and difflib is quadratic on alternating
+# edits (7.0 s CPU measured at 8k lines); small diffs stay
+# byte-identical to difflib.
+from .line_diff import unified_diff
 
 
 @dataclass
@@ -55,7 +60,7 @@ def build_diff_from_snapshots(before: dict[str, str | None],
             continue
         old_lines = (old or "").splitlines(keepends=True)
         new_lines = (new or "").splitlines(keepends=True)
-        diff = "".join(difflib.unified_diff(
+        diff = "".join(unified_diff(
             old_lines, new_lines,
             fromfile=f"a/{path}", tofile=f"b/{path}"))
         if diff:

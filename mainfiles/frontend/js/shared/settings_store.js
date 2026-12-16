@@ -9,7 +9,6 @@ import { apiFetch, getApiBaseUrl } from './http.js';
 import { showToast } from './toast.js';
 import { getAllDefaults, SETTINGS_SCHEMA } from './settings_schema.js';
 
-console.log('[Module] settings_store.js loaded');
 
 let cacheKey = null;
 let accountController = null;

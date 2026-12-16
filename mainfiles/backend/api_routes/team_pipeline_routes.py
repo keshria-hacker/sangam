@@ -400,7 +400,7 @@ async def get_run_verdicts(
     if pipeline_row is not None and pipeline_row.user_id == user.id:
         try:
             unmet = json.loads(pipeline_row.unmet_goals_json or "[]")
-        except ValueError:
+        except (ValueError, RecursionError):
             unmet = []
         fix = {
             "iterations": pipeline_row.fix_iterations,

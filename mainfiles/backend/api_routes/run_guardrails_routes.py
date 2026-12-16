@@ -35,6 +35,7 @@ from ..models import AgentRun
 from ..run_guardrails import (
     BUDGET_SCOPES,
     RunBudget,
+    _reserved_sums,
     RunTrigger,
     ToolCallJournal,
     fire_trigger_now,
@@ -44,6 +45,7 @@ from ..run_guardrails import (
 )
 from ..token_hash import hash_token
 from .common import public_router, router
+from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 
 
 # ---------------------------------------------------------------- budgets
@@ -51,8 +53,10 @@ from .common import public_router, router
 class BudgetIn(BaseModel):
     scope: str  # agent | project | global
     scope_id: str = ""
-    token_cap: int = Field(default=0, ge=0)
-    cost_cap_usd: float = Field(default=0.0, ge=0.0)
+    # P30-AUTO-AGENT: bounded — an infinite cap (JSON 1e999)
+    # passed ge=0 and stored a hard stop that could never fire.
+    token_cap: int = Field(default=0, ge=0, le=10**12)
+    cost_cap_usd: float = Field(default=0.0, ge=0.0, le=10**9)
     warn_fraction: float = Field(default=0.8, ge=0.0, le=1.0)
     hard_stop: bool = True
 
@@ -103,7 +107,17 @@ async def list_budgets(db: AsyncSession = Depends(get_db),
         select(RunBudget).where(RunBudget.user_id == user.id)
         .order_by(desc(RunBudget.created_at))
     )).scalars().all()
-    return {"budgets": [_budget_out(r) for r in rows]}
+    # P30-AUTO-AGENT: in-flight reservations are part of the
+    # honest picture — spent alone understates what concurrent
+    # runs have already committed against the cap.
+    reserved = await _reserved_sums(db, [r.id for r in rows])
+    budgets = []
+    for row in rows:
+        out = _budget_out(row)
+        out["reserved_tokens"], out["reserved_cost_usd"] = \
+            reserved.get(row.id, (0, 0.0))
+        budgets.append(out)
+    return {"budgets": budgets}
 
 
 @router.get("/run-budgets/{budget_id}")
@@ -112,7 +126,10 @@ async def get_budget(budget_id: str, db: AsyncSession = Depends(get_db),
     row = await db.get(RunBudget, budget_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Budget not found")
-    return _budget_out(row)
+    out = _budget_out(row)
+    out["reserved_tokens"], out["reserved_cost_usd"] = (
+        await _reserved_sums(db, [row.id])).get(row.id, (0, 0.0))
+    return out
 
 
 @router.put("/run-budgets/{budget_id}")
@@ -177,7 +194,7 @@ def _trigger_out(row: RunTrigger) -> dict:
     return {
         "id": row.id, "name": row.name, "kind": row.kind,
         "target_kind": row.target_kind, "target_id": row.target_id,
-        "config": json.loads(row.config_json or "{}"),
+        "config": loads_or(row.config_json, {}),
         "cron_expr": row.cron_expr, "enabled": row.enabled,
         "concurrency_policy": row.concurrency_policy,
         "catchup_policy": row.catchup_policy,
@@ -407,7 +424,7 @@ def _gate_plan_direction(row, run, payload: DecideIn,
                    "edit, not both — one direction would be lost.")
     try:
         summary = json.loads(row.args_json or "{}")
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         summary = {}
     plan_steps = summary.get("plan_steps") \
         if isinstance(summary, dict) else None
@@ -489,7 +506,9 @@ async def decide_approval(approval_id: str, payload: DecideIn,
                             reason=payload.reason or None, owner_id=user.id,
                             edited_instruction=edited or None)
     with suppress(Exception):  # fan-out never breaks a decision
-        publish_run_event(user.id, "approvals_changed", approval_id=approval_id)
+        publish_run_event(user.id, "approvals_changed",
+                          approval_id=approval_id,
+                          decision="approved" if payload.approved else "denied")
     out = {"ok": True, "id": approval_id,
            "status": "approved" if payload.approved else "denied",
            "live_run_woken": live}

@@ -41,7 +41,8 @@ def _cand(id_, text, dist=None):
 
 
 def test_tokenize_lowercases_and_drops_stopwords():
-    assert tokenize("The Cat sat ON the mat") == ["cat", "sat", "mat"]
+    # P32: the irregular-verb base rides beside "sat".
+    assert tokenize("The Cat sat ON the mat") == ["cat", "sat", "sit", "mat"]
 
 
 def test_bm25_repeated_term_beats_single_beats_absent():

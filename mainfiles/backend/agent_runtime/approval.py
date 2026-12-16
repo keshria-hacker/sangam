@@ -75,12 +75,17 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "passphrase", "pwd", "totp", "mnemonic",
     # P27-AUTO-AGENT: jwt/signature/salt/keystore siblings.
     "jwt", "signature", "salt", "keystore",
+    # P28-AUTO-AGENT: payment-card segments (see workflows).
+    "cvv", "cvc",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
                       "encryptionkey", "masterkey",
                       "connectionstring", "seedphrase",
-                      "databaseurl", "redisurl", "mongodburl")
+                      "databaseurl", "redisurl", "mongodburl",
+                      # P28-AUTO-AGENT licence/payment compounds.
+                      "licensekey", "activationkey", "productkey",
+                      "cardnumber")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -96,6 +101,8 @@ _SECRET_IN_TEXT_RES = (
                r"secret[_-]?access[_-]?key|access[_-]?key|"
                # P27-AUTO-AGENT labelled siblings (see workflows).
                r"jwt|signature|salt|webhook|dsn|"
+               r"license[_-]?key|activation[_-]?key|"
+               r"card[_-]?(?:number|no)|cvv|cvc|"
                r"connection[_-]?string|"
                r"(?:database|redis|mongodb|postgres|mysql|amqp)"
                r"[_-]?url)"

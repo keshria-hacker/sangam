@@ -160,7 +160,7 @@ async def _execute_run(run_id: str) -> None:
         # try below (which left the run stuck "running" forever).
         try:
             spec = json.loads(run.spec_json)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             run.status = "failed"
             run.error = f"Run {run.id}: stored run spec is corrupt."
             run.updated_at = datetime.now(UTC)
@@ -320,8 +320,9 @@ async def create_run_artifact(run_id: str, db: AsyncSession = Depends(get_db),
     output becomes an artifact — a chart artifact from the run's
     recommended chart, or a doc artifact with the run report when the run
     produced no chart."""
+    from backend.artifact_staging import ArtifactIn, stage_artifact
+
     from ..artifact_capability import validate_chart_content
-    from .artifacts_routes import ArtifactIn, stage_artifact
 
     run = await _get_owned_run(db, run_id, user.id)
     if run.status != "done" or not run.result_json:

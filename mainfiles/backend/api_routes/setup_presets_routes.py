@@ -42,6 +42,7 @@ from backend.schema_migration import (
     migrate_settings,
     validate_settings,
 )
+from backend.settings_blob import CORRUPT_MESSAGE, settings_write_lock
 from backend.setup_presets import (
     PRESET_TAG,
     change_list,
@@ -62,16 +63,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # ---------------------------------------------------------------------------
 
 
-async def _load_settings_blob(db: AsyncSession, user_id: str):
-    """(UserPreference row or None, stored settings dict)."""
+async def _load_settings_blob(db: AsyncSession, user_id: str,
+                              *, for_write: bool = False):
+    """(UserPreference row or None, stored settings dict).
+
+    Reads degrade a corrupt blob to ``{}``; writes fail closed
+    (P32-PERF/STRESS): a preset apply/undo is a partial writer, and
+    merging into ``{}`` then saving would silently destroy every
+    other setting in a damaged blob — the settings_blob rule every
+    other partial writer already follows.
+    """
     pref = await db.get(UserPreference, user_id)
     if not pref or not pref.settings_json:
         return pref, {}
     try:
         stored = json.loads(pref.settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
+        stored = None
+    if not isinstance(stored, dict):
+        if for_write:
+            raise HTTPException(status_code=409,
+                                detail=CORRUPT_MESSAGE) from None
         return pref, {}
-    return pref, stored if isinstance(stored, dict) else {}
+    return pref, stored
 
 
 def _effective_setting(stored: dict, key: str):
@@ -189,7 +203,17 @@ async def _write_settings(
     errors = validate_settings(updates)
     if errors:
         raise HTTPException(status_code=422, detail=f"Invalid settings for: {', '.join(errors)}")
-    pref, stored = await _load_settings_blob(db, user_id)
+    # P32-PERF/STRESS: serialise with PUT /user/settings and every
+    # other partial writer; the read must happen inside the lock or
+    # a concurrent save's keys are lost to this merge.
+    async with settings_write_lock(user_id):
+        await _write_settings_locked(db, user_id, updates, deletions)
+
+
+async def _write_settings_locked(
+    db: AsyncSession, user_id: str, updates: dict, deletions: set[str]
+) -> None:
+    pref, stored = await _load_settings_blob(db, user_id, for_write=True)
     merged = dict(stored)
     merged.update(updates)
     for key in deletions:

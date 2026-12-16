@@ -157,7 +157,7 @@ def _safe_command(row: McpServerRow) -> list[str]:
     an empty target can never match an approval hash)."""
     try:
         value = json.loads(row.command_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return []
     if not isinstance(value, list) or not all(
             isinstance(p, str) for p in value):

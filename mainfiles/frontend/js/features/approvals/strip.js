@@ -11,11 +11,10 @@
  * exposes quota — unknown renders nothing, never an invented number.
  */
 import { apiFetch } from '../../shared/http.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plainToolName, plainToolSubject } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { onLiveEvent } from '../../shared/live_events.js';
 
-console.log('[Module] approvals/strip.js loaded');
 
 const POLL_MS = 5000; // same interval as the live run board
 let wired = false;
@@ -52,10 +51,12 @@ function itemHtml(item) {
   const isQuestion = Array.isArray(item.questions) && item.questions.length;
   const title = isQuestion
     ? 'A run has questions for you'
-    : `Approve ${escapeHtml(item.tool || 'tool call')}?`;
+    : `Allow Sangam to ${escapeHtml(plainToolName(item.tool))}?`;
+  // Q1-CALM: plain subject, not the raw argument preview.
+  const subject = plainToolSubject(item.args_preview);
   const context = [
-    item.run_title ? escapeHtml(item.run_title) : '',
-    item.args_preview ? escapeHtml(item.args_preview) : '',
+    subject ? escapeHtml(subject) : '',
+    item.run_title && item.run_title !== subject ? escapeHtml(item.run_title) : '',
     item.summary?.reason ? escapeHtml(item.summary.reason) : '',
     item.summary?.stage ? `stage: ${escapeHtml(item.summary.stage)}` : '',
   ].filter(Boolean).join(' · ');
@@ -85,47 +86,107 @@ async function decide(item, approved) {
   }
 }
 
+// One decision per approval: Allow/Deny/Always are siblings, so
+// disabling only the clicked button let contradictory decisions
+// both fire. Busy disables the whole row; failure re-enables it.
+function setRowBusy(row, busy) {
+  row.querySelectorAll('button, input').forEach((el) => { el.disabled = busy; });
+  if (busy) row.dataset.stripBusy = '1'; else delete row.dataset.stripBusy;
+}
+
 function wireItem(row, item, refresh) {
   row.querySelectorAll('[data-strip-decide]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      btn.disabled = true;
+      if (row.dataset.stripBusy) return;
+      setRowBusy(row, true);
       try {
         await decide(item, btn.dataset.stripDecide === 'allow');
         showToast({ type: 'success', title: btn.dataset.stripDecide === 'allow' ? 'Allowed.' : 'Denied.' });
         await refresh(true);
       } catch (err) {
         showToast({ type: 'error', title: 'Could not decide', message: err?.message || String(err) });
-        btn.disabled = false;
+        setRowBusy(row, false);
       }
     });
   });
-  row.querySelector('[data-strip-always]')?.addEventListener('click', async (e) => {
-    e.currentTarget.disabled = true;
+  row.querySelector('[data-strip-always]')?.addEventListener('click', async () => {
+    if (row.dataset.stripBusy) return;
+    setRowBusy(row, true);
     try {
       await postJson(`/approvals/${encodeURIComponent(item.id)}/always`, {});
       showToast({ type: 'success', title: `Always allowing ${item.tool}.`, message: 'Revoke any time in Agents, Approvals.' });
       await refresh(true);
     } catch (err) {
       showToast({ type: 'error', title: 'Could not set always-allow', message: err?.message || String(err) });
-      e.currentTarget.disabled = false;
+      setRowBusy(row, false);
     }
   });
-  row.querySelector('[data-strip-answer]')?.addEventListener('click', async (e) => {
+  row.querySelector('[data-strip-answer]')?.addEventListener('click', async () => {
+    if (row.dataset.stripBusy) return;
     const answers = {};
     for (const q of item.questions || []) {
       answers[q.id] = [...row.querySelectorAll(
         `[data-question-id="${CSS.escape(q.id)}"] input:checked`)].map((i) => i.value);
+      if (!answers[q.id].length) {
+        // Empty answers used to send and toast "Answers sent."
+        showToast({ type: 'error', title: 'Pick an answer for each question first.' });
+        const fieldset = row.querySelector(`[data-question-id="${CSS.escape(q.id)}"]`);
+        fieldset?.setAttribute('aria-invalid', 'true');
+        fieldset?.querySelector('input')?.focus();
+        return;
+      }
     }
-    e.currentTarget.disabled = true;
+    setRowBusy(row, true);
     try {
       await postJson(`/approvals/${encodeURIComponent(item.id)}/answer`, { answers });
       showToast({ type: 'success', title: 'Answers sent.' });
       await refresh(true);
     } catch (err) {
       showToast({ type: 'error', title: 'Could not send answers', message: err?.message || String(err) });
-      e.currentTarget.disabled = false;
+      setRowBusy(row, false);
     }
   });
+  row.querySelectorAll('.approval-question input').forEach((input) => {
+    input.addEventListener('change', () => {
+      input.closest('.approval-question')?.removeAttribute('aria-invalid');
+    });
+  });
+}
+
+// A new approval arriving must not wipe answers already picked (or
+// keyboard focus) on the rows that stay.
+function preserveStripState(listEl) {
+  const checked = new Set([...listEl.querySelectorAll('input:checked')]
+    .map((i) => `${i.name}\u0000${i.value}`));
+  const busy = new Set([...listEl.querySelectorAll('[data-strip-busy]')]
+    .map((row) => row.dataset.stripId));
+  const active = document.activeElement;
+  const focusKey = active && listEl.contains(active)
+    ? (active.name ? `input:${active.name}\u0000${active.value}`
+      : active.dataset.stripDecide ? `decide:${active.closest('[data-strip-id]')?.dataset.stripId}:${active.dataset.stripDecide}`
+        : active.hasAttribute('data-strip-answer') ? `answer:${active.closest('[data-strip-id]')?.dataset.stripId}`
+          : active.hasAttribute('data-strip-always') ? `always:${active.closest('[data-strip-id]')?.dataset.stripId}` : '')
+    : '';
+  return () => {
+    listEl.querySelectorAll('input').forEach((i) => {
+      i.checked = checked.has(`${i.name}\u0000${i.value}`);
+    });
+    listEl.querySelectorAll('[data-strip-id]').forEach((row) => {
+      if (busy.has(row.dataset.stripId)) setRowBusy(row, true);
+    });
+    if (!focusKey) return;
+    const kind = focusKey.slice(0, focusKey.indexOf(':'));
+    const rest = focusKey.slice(kind.length + 1);
+    const [a, b] = kind === 'input' ? [rest, ''] : rest.split(':');
+    const target = kind === 'input'
+      ? [...listEl.querySelectorAll('input')].find((i) => `${i.name}\u0000${i.value}` === a)
+      : listEl.querySelector(kind === 'decide'
+        ? `[data-strip-id="${CSS.escape(a)}"] [data-strip-decide="${b}"]`
+        : `[data-strip-id="${CSS.escape(a)}"] [data-strip-${kind}]`);
+    // The decided row is gone: land on the next approval instead
+    // of stranding keyboard focus on <body>.
+    (target || listEl.querySelector('button:not([disabled]), input:not([disabled])'))?.focus();
+  };
 }
 
 async function loadPlanPill(el) {
@@ -156,14 +217,20 @@ export function initApprovalStrip() {
     try {
       const data = await (await apiFetch('/approvals/strip')).json();
       const items = data.pending || [];
-      const signature = items.map((i) => i.id).join(',');
-      if (!force && signature === lastSignature) return;
+      const signature = items.map((i) => `${i.id}:${i.can_always ? 1 : 0}:${(i.questions || []).length}`).join(',');
+      // Forced refreshes (live events) with the same items used to
+      // re-render anyway: picked answers, focus, and in-flight
+      // disabled state were all wiped, so a second click could
+      // decide twice. Same items = nothing to redraw.
+      if (signature === lastSignature) return;
       lastSignature = signature;
       strip.hidden = !items.length && pillEl.hidden;
+      const restore = preserveStripState(listEl);
       listEl.innerHTML = items.map(itemHtml).join('');
       listEl.querySelectorAll('[data-strip-id]').forEach((row, i) => {
         wireItem(row, items[i], refresh);
       });
+      restore();
     } catch { /* strip stays as-is; next poll retries */ }
   }
 

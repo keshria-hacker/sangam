@@ -267,7 +267,7 @@ def parse_tool_directives(
         for pattern in (_TOOL_CALL_TAG, _TOOL_FENCE, _JSON_FENCE, _BARE):
             found: list[dict[str, Any]] = []
 
-            def _take_maybe(match: re.Match) -> str:
+            def _take_maybe(match: re.Match, found=found) -> str:
                 parsed_calls = _directive_calls(
                     _loads_tolerant(match.group("body")
                                     if "body" in match.re.groupindex

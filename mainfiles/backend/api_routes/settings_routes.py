@@ -52,7 +52,7 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
         return {"settings": {}, "migrated": False, "migration": None}
     try:
         stored = json.loads(pref.settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return {"settings": {}, "migrated": False, "migration": None}
     if not isinstance(stored, dict):
         return {"settings": {}, "migrated": False, "migration": None}
@@ -64,8 +64,30 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
         return {"settings": {}, "migrated": False,
                 "migration": {"error": str(exc)}}
     if report["changed"]:
-        pref.settings_json = json.dumps(migrated)
-        await db.commit()
+        # P32-PERF/STRESS: this GET is a writer (one-time migration),
+        # so it takes the same per-user write lock as PUT and every
+        # partial writer, and re-reads inside it. Without this, a
+        # concurrent PUT landing between the read above and the
+        # commit below was silently overwritten by the stale
+        # migrated blob (lost update). The common path (blob already
+        # current) stays lock-free.
+        from backend.settings_blob import settings_write_lock
+
+        async with settings_write_lock(user.id):
+            await db.refresh(pref)
+            try:
+                fresh = json.loads(pref.settings_json or "{}")
+            except (ValueError, TypeError, RecursionError):
+                fresh = None
+            if isinstance(fresh, dict):
+                try:
+                    migrated, report = migrate_settings(fresh)
+                except ValueError as exc:
+                    return {"settings": {}, "migrated": False,
+                            "migration": {"error": str(exc)}}
+                if report["changed"]:
+                    pref.settings_json = json.dumps(migrated)
+                    await db.commit()
     return {"settings": migrated, "migrated": report["changed"],
             "migration": report}
 
@@ -73,7 +95,7 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
 @router.put("/user/settings")
 async def put_user_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
-    from ..settings_blob import settings_write_lock
+    from backend.settings_blob import settings_write_lock
 
     async with settings_write_lock(user.id):
         """Replace the user's settings blob (validated server-side).
@@ -103,7 +125,7 @@ async def put_user_settings(payload: SettingsIn, db: AsyncSession = Depends(get_
         if pref is not None and pref.settings_json:
             try:
                 stored = json.loads(pref.settings_json)
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 stored = {}
             if isinstance(stored, dict):
                 for key in INTERNAL_SETTINGS_KEYS:

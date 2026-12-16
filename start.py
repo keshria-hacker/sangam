@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import os
 import shutil
@@ -85,25 +86,32 @@ def get_python_executable() -> str:
     return str(VENV_DIR / "bin" / "python")
 
 
-def free_port(port: int) -> None:
-    """Terminate any process currently holding *port* so the launcher can bind.
-
-    Uses ``psutil`` when available (cross-platform). On Windows without psutil
-    we fall back to ``netstat`` + ``taskkill``. Failures are non-fatal — if we
-    can't free the port the bind error will still surface, just as before.
-    """
+def _listener_pids(port: int) -> set[int]:
+    """PIDs listening on *port* (best effort; empty when unknown)."""
     pids: set[int] = set()
     if psutil is not None:
-        for conn in psutil.net_connections(kind="tcp"):
+        try:
+            connections = psutil.net_connections(kind="tcp")
+        except Exception:
+            # AccessDenied is common on Windows for other users'
+            # processes; an uninspectable socket table must not crash
+            # the launcher before Sangam even starts.
+            connections = []
+        for conn in connections:
+            if getattr(conn, "status", None) not in (None, "LISTEN"):
+                continue
             if getattr(conn, "laddr", None) and getattr(conn.laddr, "port", None) == port:
                 if conn.pid:
                     pids.add(conn.pid)
     elif os.name == "nt":
         # netstat -ano: last column is the PID.
-        out = subprocess.run(
-            ["netstat", "-ano", "-p", "TCP"],
-            capture_output=True, text=True,
-        ).stdout
+        try:
+            out = subprocess.run(
+                ["netstat", "-ano", "-p", "TCP"],
+                capture_output=True, text=True, timeout=15,
+            ).stdout
+        except Exception:
+            out = ""
         for line in out.splitlines():
             parts = line.split()
             if len(parts) >= 5 and parts[1].endswith(f":{port}") and parts[3] == "LISTENING":
@@ -111,19 +119,91 @@ def free_port(port: int) -> None:
                     pids.add(int(parts[4]))
                 except ValueError:
                     pass
+    pids.discard(os.getpid())
+    return pids
 
-    for pid in pids:
+
+def _process_cmdline(pid: int) -> str:
+    """Command line of *pid*, or "" when it cannot be read."""
+    if psutil is not None:
+        try:
+            return " ".join(psutil.Process(pid).cmdline())
+        except Exception:
+            return ""
+    if os.name == "nt":
+        # The launcher runs under the system Python, which may not
+        # have psutil (it is only in the venv). PowerShell ships with
+        # Windows and can name the process holding the port.
+        try:
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}')"
+                 ".CommandLine"],
+                capture_output=True, text=True, timeout=20,
+            ).stdout
+            return out.strip()
+        except Exception:
+            return ""
+    try:
+        return Path(f"/proc/{pid}/cmdline").read_bytes().replace(
+            b"\x00", b" ").decode(errors="replace")
+    except Exception:
+        return ""
+
+
+def _is_sangam_process(pid: int) -> bool:
+    """True only when *pid* is recognisably a previous Sangam server.
+
+    WB-STARTUP: the old free_port killed ANY process holding 8001 /
+    5500 — starting Sangam could silently terminate an unrelated app
+    the user had on that port. Only a stale Sangam (backend uvicorn
+    or the frontend static server) may be cleared automatically.
+    """
+    cmdline = _process_cmdline(pid)
+    return ("backend.main" in cmdline
+            or "serve_frontend.py" in cmdline)
+
+
+def free_port(port: int) -> list[int]:
+    """Clear a stale Sangam listener on *port*.
+
+    Returns the PIDs of foreign (non-Sangam) listeners that were left
+    alone; the caller reports them plainly instead of killing another
+    app or opening the browser onto it.
+    """
+    foreign: list[int] = []
+    cleared = False
+    for pid in _listener_pids(port):
+        if not _is_sangam_process(pid):
+            foreign.append(pid)
+            continue
         try:
             os.kill(pid, signal.SIGTERM)
+            cleared = True
         except Exception:
-            continue
-    if pids:
+            foreign.append(pid)
+    if cleared:
         time.sleep(1)
+    return foreign
 
 
 def ensure_virtualenv() -> str:
-    if not VENV_DIR.exists():
-        subprocess.run([sys.executable, "-m", "venv", str(VENV_DIR)], check=True, cwd=ROOT)
+    # A venv folder can exist without a working interpreter (first
+    # setup interrupted, folder copied from another PC, Python
+    # upgraded/removed). Re-running venv creation over it repairs the
+    # launcher scripts instead of dying later with a bare
+    # FileNotFoundError for venv/Scripts/python.exe.
+    if not Path(get_python_executable()).exists():
+        print("Setting up Sangam's Python environment (first start only)...")
+        try:
+            subprocess.run([sys.executable, "-m", "venv", str(VENV_DIR)],
+                           check=True, cwd=ROOT)
+        except Exception as exc:
+            _print_error(
+                "Could not create Sangam's Python environment.",
+                f"{exc}\nCheck that Python 3.11+ is installed from python.org "
+                "(not the Microsoft Store stub), then run start again.")
+            raise SystemExit(1) from exc
     return get_python_executable()
 
 
@@ -131,8 +211,16 @@ def install_requirements(python_exe: str) -> None:
     fingerprint = hashlib.sha256(REQ_FILE.read_bytes()).hexdigest()
     if REQUIREMENTS_MARKER.exists() and REQUIREMENTS_MARKER.read_text(encoding="utf-8") == fingerprint:
         return
-    subprocess.run([python_exe, "-m", "pip", "install", "--upgrade", "pip"], check=True, cwd=ROOT)
-    subprocess.run([python_exe, "-m", "pip", "install", "-r", str(REQ_FILE)], check=True, cwd=ROOT)
+    print("Installing Sangam's packages (first start, or after an update)...")
+    try:
+        subprocess.run([python_exe, "-m", "pip", "install", "--upgrade", "pip"], check=True, cwd=ROOT)
+        subprocess.run([python_exe, "-m", "pip", "install", "-r", str(REQ_FILE)], check=True, cwd=ROOT)
+    except Exception as exc:
+        _print_error(
+            "Installing Sangam's packages failed.",
+            f"{exc}\nThis step needs an internet connection the first time. "
+            "Check the connection, then run start again — nothing is lost.")
+        raise SystemExit(1) from exc
     REQUIREMENTS_MARKER.write_text(fingerprint, encoding="utf-8")
 
 
@@ -150,20 +238,27 @@ def ensure_env_file() -> None:
     if "MASTER_KEY" in os.environ and os.environ["MASTER_KEY"].strip():
         return
 
-    lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
+    # utf-8-sig: a .env saved by Windows Notepad can carry a BOM,
+    # which otherwise glues itself to the first variable name and the
+    # key is silently ignored (WB-STARTUP).
+    lines = ENV_FILE.read_text(encoding="utf-8-sig").splitlines()
     has_real_value = any(
         line.strip().startswith("MASTER_KEY=")
         and not line.strip().startswith("#")
-        and line.split("=", 1)[1].strip()
+        and line.split("=", 1)[1].strip().strip("\"'")
         for line in lines
     )
     if has_real_value:
         return
 
     # Generate a fresh Fernet key and write it into .env automatically so a
-    # first-time run works without any manual setup step.
-    from cryptography.fernet import Fernet
-    new_key = Fernet.generate_key().decode()
+    # first-time run works without any manual setup step. A Fernet key
+    # is 32 random bytes, urlsafe-base64-encoded — generated with the
+    # stdlib on purpose: this launcher runs under the SYSTEM Python
+    # (start.bat: `python start.py`), where `cryptography` is not
+    # installed on a fresh machine (it lives in the venv), so importing
+    # it here crashed the very first open (WB-STARTUP, reproduced).
+    new_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
 
     if any(line.strip().startswith("MASTER_KEY=") for line in lines):
         lines = [
@@ -207,6 +302,48 @@ def tls_requested(argv=None, lan: bool = False) -> bool:
     return bool(lan and CERT_FILE.exists() and KEY_FILE.exists())
 
 
+def tls_usable(cert_file: Path = CERT_FILE, key_file: Path = KEY_FILE) -> bool:
+    """True when the LAN certificate actually loads and is in date.
+
+    WB-STARTUP: an expired, truncated or mismatched cert/key pair used
+    to make uvicorn die at startup, so Sangam simply never opened.
+    The launcher checks with the stdlib ssl module and falls back to
+    plain HTTP with a clear message instead.
+    """
+    import ssl
+    from datetime import datetime, timezone
+
+    try:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(str(cert_file), str(key_file))
+        info = ssl._ssl._test_decode_cert(str(cert_file))  # noqa: SLF001
+        not_after = info.get("notAfter")
+        if not_after:
+            expiry = datetime.strptime(
+                not_after, "%b %d %H:%M:%S %Y %Z").replace(
+                    tzinfo=timezone.utc)
+            if expiry < datetime.now(timezone.utc):
+                return False
+    except Exception:
+        return False
+    return True
+
+
+def open_url(tls: bool = False) -> str:
+    """The address the user opens on this computer.
+
+    With TLS the backend itself is the entry point: the 5500 page
+    would call http://127.0.0.1:8001/api against an HTTPS backend and
+    report "Could not reach Sangam" on the laptop itself, even though
+    the phone path worked (WB-STARTUP). Same-origin on 8001 avoids
+    that; the browser shows a one-time warning for the self-signed
+    certificate.
+    """
+    if tls:
+        return f"https://127.0.0.1:{BACKEND_PORT}"
+    return f"http://127.0.0.1:{FRONTEND_PORT}"
+
+
 def build_commands(python_exe: str, lan: bool = False, tls: bool = False):
     host = "0.0.0.0" if lan else "127.0.0.1"
     backend_cmd = [python_exe, "-m", "uvicorn", "backend.main:app", "--host", host, "--port", str(BACKEND_PORT)]
@@ -229,8 +366,81 @@ def backend_env(lan: bool = False, tls: bool = False) -> dict:
     current = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = extra + (os.pathsep + current if current else "")
     env["SANGAM_BOUND_HOST"] = "0.0.0.0" if lan else "127.0.0.1"
+    env["SANGAM_BOUND_PORT"] = str(BACKEND_PORT)
     env["SANGAM_TLS"] = "1" if tls else "0"
+    # The address the user actually opens (the page this launcher
+    # auto-opens) — the backend's startup banner prints exactly this,
+    # so there is one clear address, not two ports.
+    env["SANGAM_OPEN_URL"] = open_url(tls=tls)
+    # WB-STARTUP (Windows): child Pythons must speak UTF-8 regardless
+    # of the console code page, or log lines with — / → / ✓ turn into
+    # mojibake or kill the output tee thread on a cp1252 console.
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     return env
+
+
+def _backend_ready(tls: bool, timeout: float = 2.0) -> bool:
+    import urllib.request
+
+    try:
+        if tls:
+            import ssl as _ssl
+
+            ctx = _ssl._create_unverified_context()
+            response = urllib.request.urlopen(
+                f"https://127.0.0.1:{BACKEND_PORT}/api/auth/status",
+                timeout=timeout, context=ctx)
+        else:
+            response = urllib.request.urlopen(
+                f"http://127.0.0.1:{BACKEND_PORT}/api/auth/status",
+                timeout=timeout)
+        return response.status == 200
+    except Exception:
+        return False
+
+
+# Cold start is import-bound: measured 13-22 s to first
+# /api/auth/status 200 on the verification VM (fresh and existing
+# DB), and a Windows laptop with antivirus scanning a fresh pull can
+# be slower. The old ~8 s budget printed "Backend failed to start or
+# crashed" and never opened the browser even though Sangam came up
+# seconds later — the owner's "unable to open perfectly"
+# (WB-STARTUP). Wait patiently while the process is alive.
+READY_TIMEOUT_SECONDS = 180.0
+
+
+def wait_for_ready(backend_proc, frontend_proc, tls: bool = False,
+                   timeout_s: float = READY_TIMEOUT_SECONDS,
+                   ready_fn=None, sleep_fn=time.sleep,
+                   clock=time.monotonic, progress_fn=print) -> str:
+    """Wait until the backend answers; returns a status word.
+
+    "ready" | "backend_exited" | "frontend_exited" | "timeout".
+    Progress is reported in plain words every ~10 s so a slow first
+    start never looks like a hang.
+    """
+    ready = ready_fn or (lambda: _backend_ready(tls))
+    started = clock()
+    last_progress = started
+    while True:
+        if ready():
+            return "ready"
+        if backend_proc.poll() is not None:
+            return "backend_exited"
+        if not tls and frontend_proc is not None \
+                and frontend_proc.poll() is not None:
+            return "frontend_exited"
+        elapsed = clock() - started
+        if elapsed >= timeout_s:
+            return "timeout"
+        if clock() - last_progress >= 10:
+            last_progress = clock()
+            progress_fn(
+                f"Still starting... ({int(elapsed)}s) Sangam can take "
+                "a minute on the first start after an update. "
+                "Keep this window open.")
+        sleep_fn(0.25)
 
 
 def main() -> None:
@@ -238,17 +448,33 @@ def main() -> None:
     install_requirements(python_exe)
     ensure_env_file()
 
-    # Clear any stale listeners from previous/crashed runs before binding.
-    free_port(BACKEND_PORT)
-    free_port(FRONTEND_PORT)
+    # Clear stale Sangam listeners from previous/crashed runs before
+    # binding. A foreign app on either port is never killed and never
+    # silently opened in the browser: say so plainly and stop.
+    for port in (BACKEND_PORT, FRONTEND_PORT):
+        foreign = free_port(port)
+        if foreign:
+            _print_error(
+                f"Port {port} is already used by another application "
+                f"(process {', '.join(str(pid) for pid in foreign)}).",
+                "Sangam will not close another app for you. Close that "
+                "application (or the old Sangam window, if that is what "
+                "it is), then run start again.")
+            raise SystemExit(1)
 
     lan = lan_requested()
     tls = tls_requested(lan=lan)
+    if tls and not tls_usable():
+        print("-> The LAN certificate could not be used (expired or "
+              "damaged), so Sangam is starting without encryption "
+              "instead of not starting at all. Generate a fresh "
+              "certificate in Settings -> Devices, then restart.")
+        tls = False
     backend_cmd, frontend_cmd = build_commands(python_exe, lan=lan, tls=tls)
 
-    print("=== sangam — starting ===")
-    print(f"-> Backend: http://127.0.0.1:{BACKEND_PORT}/docs")
-    print(f"-> Frontend: http://127.0.0.1:{FRONTEND_PORT}")
+    print("Starting Sangam...")
+    print("Your browser will open by itself when Sangam is ready. "
+          "Keep this window open while you use Sangam.")
     if lan:
         scheme = "https" if tls else "http"
         print(f"-> LAN mode: backend bound to 0.0.0.0:{BACKEND_PORT} ({scheme}). "
@@ -262,20 +488,27 @@ def main() -> None:
         print("-> Phone linking is off (this laptop only). To link a phone: turn on "
               "Settings -> Devices -> LAN mode, then restart Sangam the usual way "
               "and scan the QR (phone and laptop on the same Wi-Fi).")
+    if tls:
+        print(f"-> On this laptop Sangam opens at {open_url(tls=True)} — "
+              "your browser will warn once about the self-signed "
+              "certificate; choose Advanced -> Proceed. That warning "
+              "is expected for your own Sangam.")
     print("-> Provider keys can be added from Settings -> Provider API Keys")
 
     # Start frontend FIRST to avoid inheriting backend's stdout pipe handle on Windows.
     # If backend starts first with stdout=PIPE, the frontend inherits the pipe and
     # http.server closes connections prematurely.
-    frontend_proc = subprocess.Popen(frontend_cmd, cwd=FRONTEND_DIR)
+    child_env = backend_env(lan=lan, tls=tls)
+    frontend_proc = subprocess.Popen(frontend_cmd, cwd=FRONTEND_DIR,
+                                     env=child_env)
     # Small delay to ensure frontend process is fully initialized before
     # backend creates its stdout pipe (which would be inherited otherwise).
     time.sleep(0.5)
     backend_proc = subprocess.Popen(
         backend_cmd, cwd=ROOT,
-        env=backend_env(lan=lan, tls=tls),
+        env=child_env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, bufsize=1,
+        text=True, encoding="utf-8", errors="replace", bufsize=1,
     )
 
     # Thread to tee backend output to console in real time
@@ -289,69 +522,35 @@ def main() -> None:
     tee_thread = threading.Thread(target=_tee_backend_output, daemon=True)
     tee_thread.start()
 
-    # Wait for BOTH servers to be listening before auto-opening the browser.
+    # Wait for the backend to actually answer before auto-opening
+    # the browser — patiently (WB-STARTUP: the old ~8 s budget
+    # declared failure and never opened the browser on a normal
+    # cold start). A process that exits is reported at once.
     try:
-        import socket, urllib.request
-
-        def _port_open(port: int, timeout: float = 1.0) -> bool:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                s.settimeout(timeout)
-                return s.connect_ex(("127.0.0.1", port)) == 0
-
-        def _backend_ready(timeout: float = 2.0) -> bool:
-            try:
-                if tls:
-                    import ssl as _ssl
-                    ctx = _ssl._create_unverified_context()
-                    r = urllib.request.urlopen(
-                        f"https://127.0.0.1:{BACKEND_PORT}/api/auth/status",
-                        timeout=timeout, context=ctx,
-                    )
-                else:
-                    r = urllib.request.urlopen(
-                        f"http://127.0.0.1:{BACKEND_PORT}/api/auth/status",
-                        timeout=timeout,
-                    )
-                return r.status == 200
-            except Exception:
-                return False
-
-        # Phase 1 — wait for TCP sockets to accept (up to ~3 s)
-        for _ in range(30):
-            frontend_up = _port_open(FRONTEND_PORT)
-            backend_up = _port_open(BACKEND_PORT)
-            if frontend_up and backend_up:
-                break
-            time.sleep(0.1)
-
-        # Phase 2 — wait for backend HTTP to be healthy (up to ~5 s more)
-        # so the browser never sees a loading spinner on first paint.
-        backend_healthy = False
-        for _ in range(25):
-            if _backend_ready():
-                backend_healthy = True
-                break
-            # If the backend process has already exited, don't keep waiting
-            if backend_proc.poll() is not None:
-                break
-            time.sleep(0.2)
-
-        if not backend_healthy:
+        status = wait_for_ready(backend_proc, frontend_proc, tls=tls)
+        if status == "ready":
+            webbrowser.open(open_url(tls=tls))
+        elif status == "frontend_exited":
             _print_error(
-                "Backend failed to start or crashed.",
-                (
-                    "Check the output above for the exact error.\n"
-                    "Common causes:\n"
-                    "  • Port 8001 is already in use — close the other application\n"
-                    "  • Missing dependencies — run: pip install -r requirements.txt\n"
-                    "  • Invalid .env file — check MASTER_KEY and other settings\n"
-                    "\n"
-                    "After fixing, run this script again."
-                ),
-            )
-
-        if _port_open(FRONTEND_PORT) and backend_healthy:
-            webbrowser.open(f"http://127.0.0.1:{FRONTEND_PORT}")
+                "Sangam's page server stopped while starting.",
+                "Port 5500 may have been taken by another application "
+                "just now. Close it, then run start again. The "
+                "backend output above may say more.")
+        elif status == "timeout":
+            _print_error(
+                "Sangam is taking unusually long to start.",
+                "It may still come up — watch for the line "
+                "\"Sangam is running\" above, then open "
+                f"{open_url(tls=tls)} yourself. If it never appears, "
+                "the output above shows where it stopped.")
+        else:  # backend_exited
+            _print_error(
+                "Sangam stopped while starting.",
+                "Check the output above for the exact error.\n"
+                "Common causes:\n"
+                "  - Port 8001 is already in use - close the other application\n"
+                "  - A damaged .env file - check MASTER_KEY and other settings\n"
+                "\nAfter fixing, run start again.")
     except BaseException as exc:
         _print_error(f"Startup interrupted or failed: {exc}")
         for proc in (backend_proc, frontend_proc):

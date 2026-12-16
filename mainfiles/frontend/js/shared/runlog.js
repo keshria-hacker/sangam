@@ -5,9 +5,9 @@
  * Renders thought / tool_call / tool_result / done / error steps.
  * One implementation, no copy-paste.
  */
-import { escapeHtml } from './utils.js';
+import { escapeHtml, plainToolName, plainToolSubject } from './utils.js';
+import { onLiveEvent } from './live_events.js';
 
-console.log('[Module] runlog.js loaded');
 
 /**
  * Append a step to a log container. Returns the created element.
@@ -19,15 +19,57 @@ export function appendStep(logEl, step, { signal } = {}) {
   const text = step.content || '';
   if (step.kind === 'thought') {
     if (!text || text === 'Agent starting…' || text === 'Starting code agent…') return div;
-    div.innerHTML = `<div class="rl-thought">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+    // Q1-CALM: the per-turn tool-selection record (tool names +
+    // relevance scores) is developer depth. The main flow gets one
+    // plain line; the exact record stays one click deeper. The
+    // recorded step itself is unchanged.
+    if (text.startsWith('Tools selected for this turn')) {
+      div.innerHTML = `<details class="rl-result rl-detail">`
+        + `<summary>Chose the tools for this step</summary>`
+        + `<pre>${escapeHtml(text)}</pre></details>`;
+    } else {
+      div.innerHTML = `<div class="rl-thought">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+    }
   } else if (step.kind === 'tool_call') {
-    div.innerHTML = `<div class="rl-tool"><i class="fa-solid fa-wrench" aria-hidden="true"></i> <code>${escapeHtml(step.tool || '')}</code>`
-      + `<span class="rl-args">${escapeHtml(text.slice(0, 160))}</span></div>`;
+    // Q1-CALM: plain activity first ("create a note — Shopping");
+    // raw arguments one click deeper, never JSON in the main flow.
+    const subject = plainToolSubject(step.tool_args) || plainToolSubject(text);
+    div.innerHTML = `<div class="rl-tool"><i class="fa-solid fa-wrench" aria-hidden="true"></i> <span title="${escapeHtml(step.tool || '')}">${escapeHtml(plainToolName(step.tool))}${subject ? ` — ${escapeHtml(subject)}` : ''}</span></div>`
+      + (text ? `<details class="rl-detail"><summary>See details</summary><pre>${escapeHtml(text.slice(0, 3000))}</pre></details>` : '');
   } else if (step.kind === 'tool_result') {
     const ok = !text.includes('"error"');
     div.innerHTML = `<details class="rl-result ${ok ? '' : 'rl-error'}">`
-      + `<summary>${ok ? 'Result' : 'Error'} <span class="rl-tool-name">${escapeHtml(step.tool || '')}</span></summary>`
+      + `<summary>${ok ? 'Done' : 'Something went wrong'} — ${escapeHtml(plainToolName(step.tool))}</summary>`
       + `<pre>${escapeHtml(text.slice(0, 3000))}</pre></details>`;
+    // Owner law: agent actions are visible AND undoable. Chat tool
+    // calls render an Undo card; the agent run log buried the server
+    // undo descriptor in raw JSON with no button. Offer the same
+    // one-click Undo here when the descriptor says delete is safe.
+    let undoPath = null;
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed?.undo?.kind === 'delete' && typeof parsed.undo.path === 'string'
+          && parsed.undo.path.startsWith('/')) undoPath = parsed.undo.path;
+    } catch { /* not JSON — no undo descriptor */ }
+    if (undoPath) {
+      const undoBtn = document.createElement('button');
+      undoBtn.type = 'button';
+      undoBtn.className = 'btn-secondary btn-sm rl-undo';
+      undoBtn.textContent = 'Undo';
+      undoBtn.addEventListener('click', async () => {
+        if (undoBtn.disabled) return;
+        undoBtn.disabled = true;
+        try {
+          const { apiDelete } = await import('./http.js');
+          await apiDelete(undoPath);
+          undoBtn.textContent = 'Undone';
+        } catch {
+          undoBtn.disabled = false;
+          undoBtn.textContent = 'Undo failed — try again';
+        }
+      });
+      div.appendChild(undoBtn);
+    }
   } else if (step.kind === 'usage') {
     // T9: final usage event from the agent SSE stream. Tokens are
     // shown always; cost only when the run's model is priced, never
@@ -166,11 +208,15 @@ export function appendStep(logEl, step, { signal } = {}) {
     // by the 160-char args slice.
     const decisionIdx = text.indexOf(' — Typed decision ');
     const decisionText = decisionIdx >= 0 ? text.slice(decisionIdx + 3) : '';
-    const argsText = decisionIdx >= 0 ? text.slice(0, decisionIdx) : text;
+    let argsText = decisionIdx >= 0 ? text.slice(0, decisionIdx) : text;
+    argsText = argsText.replace(/^Approval needed:\s*\S+\(/, '(');
+    // Q1-CALM: the ask is plain ("create a note — Shopping"); the
+    // raw argument JSON is one click deeper, still there to judge.
+    const subject = plainToolSubject(step.tool_args) || plainToolSubject(argsText);
     div.innerHTML = `<div class="rl-approval">
       <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
-      <span><strong>Approval needed:</strong> <code>${escapeHtml(step.tool || '')}</code>
-      <span class="rl-args">${escapeHtml(argsText.slice(0, 160))}</span></span>
+      <span class="rl-approval-main"><strong>Allow Sangam to ${escapeHtml(plainToolName(step.tool))}${subject ? ` — ${escapeHtml(subject)}` : ''}?</strong>
+      ${argsText ? `<details class="rl-detail"><summary>See details</summary><pre>${escapeHtml(argsText.slice(0, 1000))}</pre></details>` : ''}</span>
       ${decisionText ? `<div class="rl-decision-line"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i> ${escapeHtml(decisionText)}</div>` : ''}
       <span class="rl-approval-btns">
         <button type="button" class="btn-primary btn-sm" data-approve="1">Approve</button>
@@ -183,8 +229,19 @@ export function appendStep(logEl, step, { signal } = {}) {
     let submittedFrom;
     let closed = false;
     const setDisabled = (disabled) => buttons.forEach((button) => { button.disabled = disabled; });
+    // Q1-CALM: the same approval can be decided in the strip while
+    // this card is showing. When that happens, close this card as
+    // decided instead of leaving live Approve/Deny buttons for a
+    // second decision (the double-approval path).
+    const unsubscribe = step.approval_id ? onLiveEvent((event) => {
+      if (event?.type !== 'approvals_changed'
+          || event.approval_id !== step.approval_id || submitted) return;
+      finish(event.decision === 'denied' ? 'Denied' : 'Approved');
+      group.remove();
+    }) : null;
     function finish(message) {
       if (closed) return;
+      unsubscribe?.();
       const focused = group.contains(document.activeElement) || (submittedFrom && document.activeElement === document.body);
       closed = true;
       setDisabled(true);

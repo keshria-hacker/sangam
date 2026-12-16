@@ -12,6 +12,16 @@ import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/http.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
+// P30-UI23: validation marks and focuses the blamed field.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+}
+
 async function asJson(value) {
   if (value && typeof value.json === 'function') return value.json();
   return value;
@@ -40,7 +50,7 @@ function sourceCard(source) {
     ${source.stale ? `<p class="settings-hint" data-wf-stale role="status">Stale: ${source.stale_count} file(s) added, changed or vanished since the last sync. Re-sync to update Knowledge.</p>` : ''}
     <button type="button" class="btn-secondary btn-sm" data-wf-sync="${escapeHtml(source.id)}" data-wf-action aria-label="${source.stale ? 'Re-sync' : 'Sync'} ${escapeHtml(source.name || source.path)}" ${source.enabled ? '' : 'disabled'}>${source.stale ? 'Re-sync' : 'Sync now'}</button>
     <button type="button" class="btn-secondary btn-sm" data-wf-check="${escapeHtml(source.id)}" data-wf-action aria-label="Check ${escapeHtml(source.name || source.path)} for changes">Check for changes</button>
-    <button type="button" class="btn-secondary btn-sm" data-wf-toggle="${escapeHtml(source.id)}" data-wf-action aria-label="${source.enabled ? 'Disable' : 'Enable'} watched folder ${escapeHtml(source.name || source.path)}">${source.enabled ? 'Disable' : 'Enable'}</button>
+    <button type="button" class="btn-secondary btn-sm" data-wf-toggle="${escapeHtml(source.id)}" data-wf-enabled="${source.enabled ? '1' : '0'}" data-wf-action aria-label="${source.enabled ? 'Disable' : 'Enable'} watched folder ${escapeHtml(source.name || source.path)}">${source.enabled ? 'Disable' : 'Enable'}</button>
     <button type="button" class="btn-secondary btn-sm" data-wf-delete="${escapeHtml(source.id)}" data-wf-action aria-label="Delete watched folder ${escapeHtml(source.name || source.path)}">Delete</button>
   </article>`;
 }
@@ -58,7 +68,7 @@ export async function renderWatchedFoldersWorkspace(body) {
       background, or use Check for changes to mark a source stale without
       syncing. Bucket sources are not available — no live bucket source is
       configured.</p>
-      <form data-wf-form class="field-stack">
+      <form data-wf-form class="field-stack" novalidate>
         <label><span data-wf-path-label>Folder path (inside the workspace)</span>
           <input class="provider-key-input" name="path" data-wf-path maxlength="1024" required
             placeholder="e.g. notes/research"></label>
@@ -101,7 +111,7 @@ export async function renderWatchedFoldersWorkspace(body) {
   const pathEl = body.querySelector('[data-wf-path]');
   const pathLabel = body.querySelector('[data-wf-path-label]');
   const githubEl = body.querySelector('[data-wf-github]');
-  kindEl?.addEventListener('change', () => {
+  const syncKindFields = () => {
     const labels = {
       web: ['Web page address', 'https://example.com/page'],
       feed: ['Feed address', 'https://example.com/feed.xml'],
@@ -112,19 +122,37 @@ export async function renderWatchedFoldersWorkspace(body) {
     if (pathLabel) pathLabel.textContent = label;
     if (pathEl) pathEl.placeholder = placeholder;
     if (githubEl) githubEl.hidden = kindEl.value !== 'github';
-  });
+  };
+  kindEl?.addEventListener('change', syncKindFields);
 
-  async function refresh() {
+  let refreshSeq = 0;
+  let busy = false;
+  const setBusy = (on) => {
+    busy = on;
+    // Every write control disables together, so nothing looks
+    // live while its click would be ignored.
+    body.querySelectorAll('[data-wf-action], [data-wf-form] [type="submit"]')
+      .forEach((b) => { b.disabled = on || (b.hasAttribute('data-wf-sync') && b.closest('[data-wf-id]')?.querySelector('[data-wf-enabled="0"]')); });
+  };
+  async function refresh(restoreFocus = null) {
+    const seq = ++refreshSeq;
     try {
       const { sources } = await asJson(await apiGet('/knowledge/watched-folders'));
+      if (seq !== refreshSeq) return;
       listEl.innerHTML = sources.length
         ? sources.map(sourceCard).join('')
         : '<p class="settings-hint">No watched folders yet. Add one above.</p>';
       syncRovingTabStops(listEl, '[data-wf-action]');
     } catch (err) {
-      listEl.innerHTML = `<p class="team-error" role="alert">Watched folders could not be loaded just now.
+      if (seq !== refreshSeq) return;
+      listEl.innerHTML = `<p class="team-error" role="alert">Watched folders could not be loaded just now. This does not mean none are watched.
         <button type="button" class="btn-secondary btn-sm" data-wf-retry>Try again</button></p>`;
-      listEl.querySelector('[data-wf-retry]')?.addEventListener('click', () => refresh());
+      listEl.querySelector('[data-wf-retry]')?.addEventListener('click', () => refresh('[data-wf-retry]'));
+    }
+    if (busy) setBusy(true);
+    // Re-rendering the list dropped keyboard focus to <body>.
+    if (restoreFocus && document.activeElement === document.body) {
+      listEl.querySelector(restoreFocus)?.focus();
     }
   }
 
@@ -137,6 +165,11 @@ export async function renderWatchedFoldersWorkspace(body) {
     const checkBtn = event.target.closest('[data-wf-check]');
     const toggleBtn = event.target.closest('[data-wf-toggle]');
     const deleteBtn = event.target.closest('[data-wf-delete]');
+    const clicked = checkBtn || syncBtn || toggleBtn || deleteBtn;
+    if (!clicked || busy) return;
+    setBusy(true);
+    const focusSel = `[data-wf-id="${CSS.escape(clicked.dataset.wfCheck || clicked.dataset.wfSync || clicked.dataset.wfToggle || clicked.dataset.wfDelete)}"] [data-wf-action]`;
+    try {
     if (checkBtn) {
       const id = checkBtn.dataset.wfCheck;
       statusEl.textContent = 'Checking for changes…';
@@ -148,7 +181,7 @@ export async function renderWatchedFoldersWorkspace(body) {
       } catch (err) {
         statusEl.textContent = `Check failed: ${err?.message || String(err)}`;
       }
-      await refresh();
+      await refresh(focusSel);
       return;
     }
     if (syncBtn) {
@@ -160,20 +193,21 @@ export async function renderWatchedFoldersWorkspace(body) {
       } catch (err) {
         statusEl.textContent = `Sync failed: ${err?.message || String(err)}`;
       }
-      await refresh();
+      await refresh(focusSel);
       return;
     }
     if (toggleBtn) {
       const id = toggleBtn.dataset.wfToggle;
-      const card = listEl.querySelector(`[data-wf-id="${CSS.escape(id)}"]`);
-      const enabling = card && card.textContent.includes('Disabled');
+      // State comes from the data attribute, never rendered text:
+      // a folder named "Disabled notes" used to read as disabled.
+      const enabling = toggleBtn.dataset.wfEnabled !== '1';
       try {
         await apiPatch(`/knowledge/watched-folders/${id}`, { enabled: enabling });
         statusEl.textContent = enabling ? 'Watched folder enabled.' : 'Watched folder disabled.';
       } catch (err) {
         statusEl.textContent = `Could not change watched folder: ${err?.message || String(err)}`;
       }
-      await refresh();
+      await refresh(focusSel);
       return;
     }
     if (deleteBtn) {
@@ -192,18 +226,33 @@ export async function renderWatchedFoldersWorkspace(body) {
       } catch (err) {
         statusEl.textContent = `Could not delete watched folder: ${err?.message || String(err)}`;
       }
-      await refresh();
+      await refresh('[data-wf-action]');
+    }
+    } finally {
+      setBusy(false);
     }
   });
 
   formEl.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     const path = String(form.get('path') || '').trim();
     const name = String(form.get('name') || '').trim();
     const kind = String(form.get('kind') || 'folder');
     const poll = Number(form.get('poll_interval_minutes') || 0);
-    if (!path) return;
+    if (!path) {
+      statusEl.textContent = 'Type the folder path or address first.';
+      markInvalid(pathEl);
+      return;
+    }
+    const pollEl = body.querySelector('[data-wf-poll]');
+    if (!Number.isInteger(poll) || (poll !== 0 && (poll < 5 || poll > 1440))) {
+      statusEl.textContent = 'Auto-poll must be 0 for off, or 5 to 1440 minutes.';
+      markInvalid(pollEl);
+      return;
+    }
+    setBusy(true);
     statusEl.textContent = 'Watching folder and running the first sync…';
     try {
       const payload = { path, name, kind, poll_interval_minutes: poll };
@@ -216,8 +265,11 @@ export async function renderWatchedFoldersWorkspace(body) {
       const { source, sync } = await asJson(await apiPost('/knowledge/watched-folders', payload));
       statusEl.textContent = `Watching ${source.name}: added ${sync.added}, changed ${sync.changed}, removed ${sync.removed}, unchanged ${sync.unchanged}, skipped ${sync.skipped}.`;
       formEl.reset();
+      syncKindFields();
     } catch (err) {
       statusEl.textContent = `Could not watch folder: ${err?.message || String(err)}`;
+    } finally {
+      setBusy(false);
     }
     await refresh();
   });

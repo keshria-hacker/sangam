@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..agent_mcp import PARSE_ERROR, handle_mcp_message
 from ..auth import get_current_user
 from ..database import get_db
-from .agents_routes import _get_owned
+from ..agent_access import _get_owned  # Q3-PERF: light helper, agents routes are lazy
 
 mcp_router = APIRouter()
 

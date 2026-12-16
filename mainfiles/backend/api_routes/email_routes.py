@@ -39,7 +39,7 @@ from ..email_inbox import (
     test_account,
     triage_message,
 )
-from .common import email_text_matches, router
+from .common import email_text_matches, json_body, router
 
 
 def _bad(exc: EmailError):
@@ -81,7 +81,7 @@ async def list_email_accounts(db: AsyncSession = Depends(get_db),
 async def create_email_account(request: Request,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
-    payload = await request.json() or {}
+    payload = await json_body(request)
     count = await db.scalar(select(func.count(EmailAccount.id)).where(
         EmailAccount.user_id == user.id))
     if (count or 0) >= MAX_ACCOUNTS:
@@ -115,7 +115,7 @@ async def update_email_account(account_id: str, request: Request,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
     acct = await _own_account(db, user, account_id)
-    payload = await request.json() or {}
+    payload = await json_body(request)
     try:
         values = normalise_account_payload(payload, existing=acct)
     except EmailError as exc:
@@ -159,7 +159,7 @@ async def sync_email_account(account_id: str, request: Request,
         raise HTTPException(status_code=422, detail="Account is disabled")
     payload = {}
     try:
-        payload = await request.json() or {}
+        payload = await json_body(request)
     except Exception:  # noqa: BLE001 — empty body is fine
         payload = {}
     try:
@@ -190,7 +190,7 @@ async def search_email_account(account_id: str, request: Request,
     if not acct.enabled:
         raise HTTPException(status_code=422, detail="Account is disabled")
     try:
-        payload = await request.json() or {}
+        payload = await json_body(request)
     except Exception:  # noqa: BLE001
         payload = {}
     try:
@@ -331,7 +331,7 @@ async def set_email_message_flags(message_id: str, request: Request,
                                   user=Depends(get_current_user)):
     """Local seen/flagged state (not pushed back to IMAP in this batch)."""
     msg = await _own_message(db, user, message_id)
-    payload = await request.json() or {}
+    payload = await json_body(request)
     if "seen" in payload:
         msg.seen = bool(payload["seen"])
     if "flagged" in payload:
@@ -368,7 +368,7 @@ async def triage_email_message(message_id: str, request: Request,
     msg = await _own_message(db, user, message_id)
     payload = {}
     try:
-        payload = await request.json() or {}
+        payload = await json_body(request)
     except Exception:  # noqa: BLE001
         payload = {}
     return {"id": msg.id, "triage": await triage_message(
@@ -383,15 +383,20 @@ async def triage_email_bulk(request: Request,
     use the per-message endpoint with use_model)."""
     payload = {}
     try:
-        payload = await request.json() or {}
+        payload = await json_body(request)
     except Exception:  # noqa: BLE001
         payload = {}
     stmt = select(EmailMessageRow).where(
         EmailMessageRow.user_id == user.id)
-    if payload.get("account_id"):
+    for _key in ("account_id", "folder"):
+        if payload.get(_key) is not None \
+                and not isinstance(payload[_key], str):
+            raise HTTPException(status_code=422,
+                                detail=f"{_key} must be text")
+    if isinstance(payload.get("account_id"), str) and payload["account_id"]:
         stmt = stmt.where(
             EmailMessageRow.account_id == payload["account_id"])
-    if payload.get("folder"):
+    if isinstance(payload.get("folder"), str) and payload["folder"]:
         stmt = stmt.where(EmailMessageRow.folder == payload["folder"])
     if not payload.get("all"):
         stmt = stmt.where(EmailMessageRow.triage_source == "")
@@ -460,8 +465,11 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
 async def create_email_draft(request: Request,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
-    payload = await request.json() or {}
+    payload = await json_body(request)
     account_id = payload.get("account_id")
+    if account_id is not None and not isinstance(account_id, str):
+        raise HTTPException(status_code=422,
+                            detail="account_id must be text")
     if account_id:
         await _own_account(db, user, account_id)
     try:
@@ -480,7 +488,7 @@ async def update_email_draft(draft_id: str, request: Request,
     if draft.status == "sent":
         raise HTTPException(status_code=422,
                             detail="A sent draft cannot be edited")
-    payload = await request.json() or {}
+    payload = await json_body(request)
     if payload.get("account_id"):
         await _own_account(db, user, payload["account_id"])
         draft.account_id = payload["account_id"]
@@ -543,7 +551,7 @@ async def create_reply_draft(message_id: str, request: Request,
     msg = await _own_message(db, user, message_id)
     payload = {}
     try:
-        payload = await request.json() or {}
+        payload = await json_body(request)
     except Exception:  # noqa: BLE001
         payload = {}
     note = None
@@ -572,7 +580,7 @@ async def send_email_draft(draft_id: str, request: Request,
     draft = await _own_draft(db, user, draft_id)
     payload = {}
     try:
-        payload = await request.json() or {}
+        payload = await json_body(request)
     except Exception:  # noqa: BLE001
         payload = {}
     if payload.get("confirm") is not True:

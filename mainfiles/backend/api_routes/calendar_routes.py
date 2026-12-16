@@ -35,7 +35,7 @@ from ..calendar_events import (
     upsert_imported_events,
 )
 from ..database import get_db
-from .common import router
+from .common import json_body, router
 
 MAX_WINDOW_DAYS = 400
 
@@ -158,7 +158,7 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
 async def create_calendar_event(request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
-    payload = await request.json()
+    payload = await json_body(request)
     try:
         values = normalise_event_payload(payload or {})
     except CalendarError as exc:
@@ -181,7 +181,7 @@ async def update_calendar_event(event_id: str, request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
     ev = await _own_event(db, user, event_id)
-    payload = await request.json()
+    payload = await json_body(request)
     try:
         values = normalise_event_payload(payload or {}, existing=ev)
     except CalendarError as exc:
@@ -209,7 +209,7 @@ async def add_event_exception(event_id: str, request: Request,
                               user=Depends(get_current_user)):
     """Skip one occurrence of a recurring event (adds an exdate)."""
     ev = await _own_event(db, user, event_id)
-    payload = await request.json() or {}
+    payload = await json_body(request)
     if not ev.recurrence_json:
         raise HTTPException(status_code=422,
                             detail="Only recurring events have exceptions")
@@ -322,7 +322,7 @@ async def list_subscriptions(db: AsyncSession = Depends(get_db),
 async def create_subscription(request: Request,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
-    payload = await request.json() or {}
+    payload = await json_body(request)
     url = str(payload.get("url") or "").strip()
     if url.lower().startswith("webcal://"):
         url = "https://" + url[len("webcal://"):]

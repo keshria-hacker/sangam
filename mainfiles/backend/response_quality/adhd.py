@@ -327,7 +327,7 @@ def adhd_style_enabled(settings_json: str | None) -> bool:
         import json as _json
 
         settings = _json.loads(settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return False
     return bool(settings.get("adhdFriendly", False)) if isinstance(settings, dict) else False
 

@@ -3,15 +3,45 @@
 Cold start is breadth-bound: importing ``backend.main`` registers
 1,346 routes, and route registration + pydantic model construction
 inside those modules is the largest single slice. The only real
-lever recorded since Phase 21 is lazy-route architecture. This
-module lands a bounded, measured slice of it: 30 route modules
-(271 routes) whose paths live under prefixes nothing at first
-paint needs, which re-export no names through ``backend.api``, own
-no public (unauthenticated) routes, and run no top-level side
-effects beyond route registration, are imported on first request
-to their prefix instead of at startup.
+lever recorded since Phase 21 is lazy-route architecture. P27-PERF
+landed a bounded, measured slice of it (30 route modules, 271
+routes); P28-PERF extends the same mechanism to 53 modules (584
+routes); P29-PERF extends it to 72 modules (789 routes), adding
+modules whose handler names ``backend.api`` re-exports — those
+names now resolve through a module-level ``__getattr__`` in
+``backend.api`` that loads the owning module on first attribute
+access, so the facade surface is unchanged while import stays
+lazy. P30-PERF extends it to 77 modules (855 routes; the P29
+late design-guide batch had already taken the lazy total to
+791 before this slice). Q3-PERF extends it to 79 modules (916
+routes; notebooks + agents, whose eager reasons were single
+helpers now in light modules). P31-PERF extends it to 84 modules
+(1,037 routes; the five public-route modules distribution,
+polish, deferred, run-guardrails and workflows — Q3's agents
+precedent showed a public route is served identically when its
+prefix is covered, because the middleware loads the module before
+routing regardless of auth; each public path here is
+prefix-covered and pinned). P32-PERF extends it to 90 modules
+(1,132 routes; chat-share, gotify, knowledge, devices, artifacts
+and skills_v2 — their recorded eager reasons were re-checked:
+chat_share's literal ``/chats/shared`` is on the public router,
+which main mounts BEFORE the shared router, so eager
+``GET /chats/{chat_id}`` never sees it in either registration
+order; artifacts' eager helper importers now use the light
+``backend.artifact_staging`` module; devices/knowledge/gotify
+tables live in domain modules backend.api now eager-imports;
+skills_v2 registers on the skills router, which the same
+middleware + OpenAPI hook cover). All lazy modules' paths live under
+prefixes nothing at first paint needs and run no top-level side
+effects beyond route registration; agents owns one public
+(link-shared card) route, served identically because the
+middleware loads the module before routing regardless of auth. They are imported on first
+request to their prefix instead of at startup. Prefixes may carry
+a ``*`` segment matching exactly one path segment, for routes
+under a parameterised parent (``/projects/{id}/specs``).
 
-Safety properties, each pinned by ``tests/test_p27_perf_stress.py``:
+Safety properties, each pinned by ``tests/test_p27_perf_stress.py``
+and ``tests/test_p28_perf_stress.py``:
 
 - First-hit equivalence: the middleware imports the module before
   routing, so the request is served by the real handler (auth
@@ -25,13 +55,13 @@ Safety properties, each pinned by ``tests/test_p27_perf_stress.py``:
   schema. Canonical (sorted-key) JSON is byte-identical to the
   eager document; raw key order differs only in that lazy paths
   sort after eager ones.
-- Tables: eight lazy route modules pull in domain modules
+- Tables: some lazy route modules pull in domain modules
   defining tables nothing else imports at startup. Table
   registration is not route registration, so ``backend.api``
-  eager-imports those eight domain modules (~0.08 s CPU) and
-  ``Base.metadata`` holds all 182 tables at import; any
-  ``create_all`` (init_db, reset_db, test fixtures) is safe
-  before a lazy route loads. Pinned in tests.
+  eager-imports those domain modules and ``Base.metadata``
+  holds all 182 tables at import; any ``create_all`` (init_db,
+  reset_db, test fixtures) is safe before a lazy route loads.
+  Pinned in tests.
 - First-click cost: loading a module after FastAPI's included
   routers have materialised makes the next request re-materialise
   them (~0.2-0.45 s CPU measured per first hit), so lifespan
@@ -56,6 +86,7 @@ from __future__ import annotations
 import importlib
 import logging
 import os
+import re
 import threading
 from typing import Any
 
@@ -67,7 +98,11 @@ logger = logging.getLogger(__name__)
 # the segment itself or anything under it. Two-segment prefixes are
 # used where the first segment is shared with eager core routes
 # (/agent, /memory, /writing, /library) so ordinary traffic to
-# those areas never pays for a module it does not use.
+# those areas never pays for a module it does not use. A ``*``
+# segment (P28-PERF) matches exactly one path segment, for routes
+# under a parameterised parent (``/projects/{id}/specs``) where a
+# literal prefix would either miss the route or load the module on
+# core traffic to the parent collection.
 LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("diagrams_routes", ("diagrams",)),
     ("posters_routes", ("posters",)),
@@ -100,6 +135,248 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("budget_routes", ("budgets",)),
     ("declarative_ext_routes", ("ext",)),
     ("context_efficiency_routes", ("context-efficiency",)),
+    # P28-PERF: 23 more modules (313 routes). Same selection rules
+    # as P27 (unique prefixes, no names re-exported through
+    # backend.api, no public routes, no top-level side effects
+    # beyond registration); public-route modules (distribution,
+    # polish, deferred, chat-share, run-guardrails, devices),
+    # gateway_v1 (imported by main for its own routers) and
+    # startup-polled notifications stay eager.
+    ("failure_modes_routes", ("projects/*/diagnose",
+                              "projects/*/glossary",
+                              "projects/*/grill",
+                              "projects/*/handoff")),
+    ("writing_routes", ("writing/citation", "writing/polish",
+                        "writing/purge-invisible", "writing/rewrite",
+                        "writing/rewrite-comments")),
+    ("account_security_routes", ("security/api-tokens",
+                                 "security/totp")),
+    ("calendar_routes", ("calendar",)),
+    ("email_routes", ("email",)),
+    ("prompts_routes", ("prompts",)),
+    ("artifact_kv_routes", ("artifacts/*/kv",)),
+    ("conn2_routes", ("artifacts/*/mcp",
+                      "knowledge/entities/classify", "knowledge/seed",
+                      "media-history", "research/prediction-report",
+                      "writing/dictionary", "writing/tag",
+                      "writing/wordlist")),
+    ("tools_routes", ("tools",)),
+    ("life_routes", ("life",)),
+    ("everyday_routes", ("everyday",)),
+    ("prompt_ide_routes", ("prompt-ide", "prompts/*/versions")),
+    ("project_plan_routes", ("projects/*/plan",)),
+    ("team_pipeline_routes", ("teams/pipeline",)),
+    ("team_mailbox_routes", ("teams/*/board", "teams/*/mailbox",
+                             "teams/*/monitor",
+                             "crew/runs/*/monitor")),
+    ("agent_templates_routes", ("agent-templates", "team-templates",
+                                "teams/export", "teams/import")),
+    ("spec_workflow_routes", ("engineering/*/chain",
+                              "projects/*/specs")),
+    ("code_graph_routes", ("code-graph", "knowledge/graph/check")),
+    ("deep_routes", ("lessons", "skills/creator", "skills/import",
+                     "skills/personas", "teams/council",
+                     "teams/debate", "teams/hive", "teams/hooks",
+                     "teams/worktrees")),
+    ("goals_routes", ("goals", "tasks")),
+    ("memory_research_routes", ("research", "memory/notes",
+                                "memory/observations",
+                                "memory/observations-context",
+                                "memory/ops", "knowledge/catalogue",
+                                "knowledge/code-map", "knowledge/packs",
+                                "notebooks/*/deep-research",
+                                "notebooks/*/timeline")),
+    ("ambient_routes", ("approvals/questions", "approvals/strip",
+                        "approvals/*/always", "approvals/*/answer",
+                        "insights", "plan-usage",
+                        "repo-agent-templates", "routine-templates",
+                        "teams/pipeline/*/lead-report",
+                        "voice/dictation-stats")),
+    ("media_pipeline_routes", ("design-systems", "diagrams/validate",
+                               "diagrams/verify", "diagrams/export",
+                               "media/graph", "media/overlay",
+                               "media/storyboard", "voice/audiobook",
+                               "voice/dub", "voice/tts")),
+    # P29-PERF: 19 more modules (205 routes). Same selection
+    # rules as P27/P28 except the re-export rule: handler names
+    # backend.api re-exports from these modules resolve lazily
+    # through backend.api.__getattr__ (PEP 562), loading the
+    # owning module on first attribute access. Kept eager:
+    # public-route modules, first-paint/core-adjacent modules
+    # (chat, chats, models, providers, projects, preferences,
+    # settings, features, notifications/gotify bell), modules
+    # other eager code imports helpers from at startup
+    # (agents via agent_mcp, notebooks via chat_stream,
+    # media_jobs via tools.builtin), ordering-sensitive modules
+    # whose literals must beat an eager parameterised route
+    # (fit before models, run_memory before runs,
+    # chat_perfection before chats), compare (prompt_ide imports
+    # it, so its registration order would be dependency-driven),
+    # and skills_v2 (registers on the skills router, not the
+    # shared router). Shared first segments use two-segment or
+    # wildcard prefixes where core traffic shares the segment
+    # (/agent, /chats, /memory, /notifications, /tools).
+    ("analytics_routes", ("analytics", "telemetry")),
+    ("automations_routes", ("automations", "briefing")),
+    ("connectors_routes", ("connectors",)),
+    ("crew_routes", ("crew",)),
+    ("data_analysis_routes", ("data-analysis",)),
+    ("document_capability_routes", ("documents",)),
+    ("extensions_routes", ("extensions",)),
+    ("learn_routes", ("learn",)),
+    ("quality_routes", ("quality",)),
+    ("routing_routes", ("routing",)),
+    ("spec_routes", ("spec",)),
+    ("teams_routes", ("teams",)),
+    ("voice_routes", ("voice",)),
+    ("image_overlays_routes", ("images",)),
+    ("memory_v2_routes", ("memory/*",)),
+    ("security_routes", ("security",)),
+    ("code_agent_routes", ("code-agent", "agent/run",
+                           "agent/approve", "agent/plan",
+                           "designs")),
+    ("ops_routes", ("notifications/channels", "backups", "ops")),
+    ("chat_depth_routes", ("background-turns",
+                           "chats/*/background-turns",
+                           "chats/*/tree", "chats/*/context",
+                           "chats/*/compact",
+                           "chats/*/follow-up-suggestions",
+                           "tools/search")),
+    # P30-PERF: 5 more modules (64 routes). Same selection rules
+    # as P29 (no public routes, no top-level side effects beyond
+    # registration, nothing first paint needs, re-exported names
+    # resolve through backend.api.__getattr__). Kept eager, with
+    # the P29 reasons still standing: public-route modules
+    # (artifacts, workflows, runs, distribution, polish,
+    # deferred, chat-share, devices, run-guardrails, providers);
+    # first-paint/core (chat-stream, chats, settings, features,
+    # models, providers, projects, preferences, notifications,
+    # gotify, files); modules other eager code imports helpers
+    # from at startup (agents via agent_mcp + distribution,
+    # notebooks via chat_stream, media_jobs via tools.builtin,
+    # artifacts via chats/projects, knowledge via
+    # tools.feature_tools, media via chat_stream/chats);
+    # ordering-sensitive literals (fit before models,
+    # run_memory before runs); skills_v2 (skills router) and
+    # gateway_v1/agent_mcp (own routers mounted by main).
+    # chat_perfection was recorded ordering-sensitive in P29
+    # (before chats_routes); re-checked path by path in P30:
+    # its /chats/{id}/... sub-paths share no method+shape with
+    # an eager chats route, and the no-shadow proof in both
+    # lazy orders pins that. compare is imported by the lazy
+    # prompt_ide module, so loading prompt-ide also registers
+    # compare (dependency-driven, harmless, pinned); the
+    # reverse never happens. Shared segments use specific
+    # prefixes: image owns media/*/rerun|vary only (bare
+    # /media stays eager), gateway owns status|config|sync
+    # only (/gateway/info|aliases stay eager in gateway_v1),
+    # chat_perfection owns named chats/*/ sub-paths only
+    # (bare /chats and /chats/{id} stay eager). memory owns
+    # the whole memory segment: /memory/entities and friends
+    # load memory_routes alongside memory_v2 (deliberate
+    # sharer, pinned), and bare /memory is its own route.
+    ("image_routes", ("image", "media/*/rerun",
+                      "media/*/vary")),
+    ("memory_routes", ("memory",)),
+    ("gateway_routes", ("gateway/status", "gateway/config",
+                        "gateway/sync")),
+    ("compare_routes", ("compare", "arena")),
+    # Q3-PERF: notebooks + agents. Their recorded eager reasons
+    # (notebooks via chat_stream, agents via agent_mcp) were single
+    # helpers; those now live in light modules
+    # (backend.notebook_sources / backend.agent_access), so nothing
+    # eager imports either route module. agents owns one public
+    # route (/agents/shared/{token}, link-shared card, no auth by
+    # design) — the lazy middleware loads the module before routing
+    # regardless of auth, so the public card is served identically;
+    # pinned in tests/test_q3_quality.py. notebooks also owns the
+    # bare /notes list route.
+    ("notebooks_routes", ("notebooks", "notes")),
+    ("agents_routes", ("agents", "delegated-runs")),
+    # P31-PERF: 5 public-route modules (121 routes). Their recorded
+    # eager reason was "public routes", but Q3's agents slice proved
+    # the mechanism serves public routes identically: the middleware
+    # loads the owning module before routing, auth or not, and the
+    # lifespan preload makes even that a background cost. Every
+    # public path is prefix-covered below (distribution
+    # /public/page + /public/embed*, polish /opensearch*, deferred
+    # /notes/shared/{token}, run-guardrails trigger webhook,
+    # workflows webhook) and pinned by prefix-coverage tests on both
+    # mounts, including a public-router no-shadow proof. Kept eager
+    # still: chat_share (its literal /chats/shared would be shadowed
+    # by eager GET /chats/{chat_id} if appended late — verified),
+    # devices (pairing is the phone first-run journey and its table
+    # lives in the module), artifacts (eager helper importers in
+    # chats/projects), plus the P30 first-paint/helper/ordering set.
+    # Shared segments stay specific: deferred owns
+    # telemetry/config|export only (telemetry/contract stays
+    # analytics), run-guardrails owns approvals/pending +
+    # approvals/*/decide only (approvals/strip etc. stay ambient),
+    # polish owns the whole search segment (no other module serves
+    # /search*).
+    ("distribution_routes", ("distribution", "public/page",
+                             "public/embed.js", "public/embed")),
+    ("polish_routes", ("notify", "opensearch.xml",
+                       "opensearch-suggest", "search",
+                       "group-chats", "podcasts")),
+    ("deferred_routes", ("quick-notes", "notes/shared",
+                         "activity", "caldav",
+                         "telemetry/config", "telemetry/export")),
+    ("run_guardrails_routes", ("run-budgets", "run-triggers",
+                               "approvals/pending",
+                               "approvals/*/decide",
+                               "runs/*/tool-journal")),
+    ("workflows_routes", ("workflows", "workflow-runs")),
+    ("chat_perfection_routes", ("chats/*/messages",
+                                "chats/*/side-ask",
+                                "chats/*/multi-ask",
+                                "chats/*/append-exchange",
+                                "chat/code-execution",
+                                "chat/code-run",
+                                "chat/export-folder",
+                                "user/profile/avatar",
+                                "chats/*/overview",
+                                "chats/*/lock",
+                                "chats/*/message-pair",
+                                "chats/*/background-command")),
+    # P32-PERF: 6 more modules (95 routes). Recorded eager reasons
+    # re-checked, not assumed (see module docstring): chat_share's
+    # literal public /chats/shared wins by mount order (public
+    # router before shared), not registration order, so late
+    # registration cannot shadow it — pinned cross-router in
+    # tests/test_p32_perf_stress.py. artifacts' helpers moved to
+    # backend.artifact_staging (Q3 precedent) so eager chats/
+    # projects no longer import the route module. devices pairing
+    # is a first-run journey, but the middleware loads the module
+    # before routing (public claim included) and the lifespan
+    # preload makes it a background cost; its tables live in
+    # backend.lan_pairing, eager-imported by backend.api.
+    # knowledge prefixes stay specific so the eager preferences
+    # retrieval-tuning routes never load it; skills_v2 uses
+    # skills/* so the bare GET /skills list (composer triggers)
+    # loads nothing, while its DELETE /skills/{name} is covered.
+    # Kept eager still: fit/run_memory (literals that eager
+    # /models/{provider} and /runs/{run_id} would shadow),
+    # runs/media_jobs (helper importers / live polling),
+    # notifications (bell poll), preferences (profile at
+    # startup), gateway_v1/agent_mcp (own routers in main), and
+    # the first-paint core.
+    ("chat_share_routes", ("chats/shared", "chats/*/share",
+                           "privacy/chat-shares")),
+    ("gotify_routes", ("notifications/gotify",)),
+    ("knowledge_routes", ("knowledge/graph", "knowledge/retrieve",
+                          "knowledge/documents",
+                          "knowledge/ingest-url",
+                          "knowledge/extract",
+                          "knowledge/watched-folders",
+                          "knowledge/crawl", "knowledge/crawls",
+                          "knowledge/search", "knowledge/memory",
+                          "knowledge/kb-status",
+                          "knowledge/reindex",
+                          "knowledge/grounded-answer")),
+    ("devices_routes", ("devices",)),
+    ("artifacts_routes", ("artifacts",)),
+    ("skills_v2_routes", ("skills/*",)),
 )
 
 _lock = threading.Lock()
@@ -132,15 +409,33 @@ def ensure_all() -> None:
 
 
 def _candidate_tails(path: str) -> list[str]:
-    """Path tails after the /api and /api/<version> mounts."""
+    """Path tails after the /api and /api/<version> mounts.
+
+    P31-PERF: the version segment is stripped only when it really
+    looks like one (``v1``). The old code stripped any second
+    segment, so ``/api/tools/search`` matched polish's ``search``
+    prefix and ``/api/<anything>/workflows`` would load workflows —
+    spurious one-time imports on unrelated traffic (harmless to
+    routing, wasteful, and confusing to reason about)."""
     clean = (path or "").strip("/")
     tails = [clean]
     parts = clean.split("/") if clean else []
     if parts and parts[0] == "api":
         tails.append("/".join(parts[1:]))
-        if len(parts) > 2:
+        if len(parts) > 2 and re.fullmatch(r"v\d+", parts[1]):
             tails.append("/".join(parts[2:]))
     return tails
+
+
+def _prefix_matches(prefix: str, tail: str) -> bool:
+    if "*" not in prefix:
+        return tail == prefix or tail.startswith(prefix + "/")
+    prefix_parts = prefix.split("/")
+    tail_parts = tail.split("/") if tail else []
+    return (len(tail_parts) >= len(prefix_parts)
+            and all(part in ("*", segment)
+                    for part, segment in zip(prefix_parts, tail_parts,
+                                             strict=False)))
 
 
 def modules_for_path(path: str) -> list[str]:
@@ -150,7 +445,7 @@ def modules_for_path(path: str) -> list[str]:
         if name in _loaded:
             continue
         for tail in tails:
-            if any(tail == prefix or tail.startswith(prefix + "/")
+            if any(_prefix_matches(prefix, tail)
                    for prefix in prefixes):
                 out.append(name)
                 break

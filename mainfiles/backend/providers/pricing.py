@@ -16,21 +16,45 @@ knows, offline, with no network call and no fabricated fallback:
 """
 from __future__ import annotations
 
+import importlib.util
+import json
 import sys
+from pathlib import Path
 from typing import Any
 
-# P9-PERF: resolve LiteLLM's cost table once per process. The import
-# itself is cached by sys.modules when it succeeds, but a FAILED
-# import (LiteLLM absent, or its import raising — e.g. a proxy env
-# httpx cannot parse) is retried in full on every call, and pricing
-# is consulted twice per gateway/chat turn: measured ~120-170 ms CPU
-# per retry on the Phase 9 VM, i.e. a third of a second of pure
-# overhead before the first token. The cache is keyed by the module
-# object in sys.modules, so a stub installed later (tests) or a real
-# module replacing a stub re-resolves; a cached failure is only
-# reused while no litellm module has appeared.
+# P9-PERF: resolve LiteLLM's cost table once per process; a FAILED
+# resolution is cached too (pricing is consulted twice per
+# gateway/chat turn). The cache is keyed by the module object in
+# sys.modules, so a stub installed later (tests) or a real module
+# replacing a stub re-resolves.
+#
+# WB-STARTUP: never IMPORT litellm just to price a turn. Importing it
+# measured 11 s wall on the verification VM (it also fetches its
+# remote price map at import), and pricing runs on the first chat
+# turn even for Ollama/mock/native providers — the first message
+# after opening Sangam stalled for seconds before the first token
+# (first mock reply 6-11 s; 0.56 s once warm). Instead read the
+# price table JSON bundled in the installed litellm package
+# directly, the same no-import trick context_manager uses for its
+# tokenizer files. If litellm is already loaded (a litellm-backed
+# provider turn imported it), its fuller in-memory table wins; the
+# bundled file covers the common models and anything absent stays
+# honestly unknown.
 _MISSING = object()
 _table_cache: tuple[Any, dict | None] | None = None
+
+
+def _bundled_table() -> dict | None:
+    try:
+        spec = importlib.util.find_spec("litellm")
+        if spec is None or not spec.origin:
+            return None
+        path = (Path(spec.origin).parent
+                / "model_prices_and_context_window_backup.json")
+        table = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — pricing is best-effort, never fatal
+        return None
+    return table if isinstance(table, dict) else None
 
 
 def _cost_table() -> dict | None:
@@ -38,15 +62,12 @@ def _cost_table() -> dict | None:
     module = sys.modules.get("litellm", _MISSING)
     if _table_cache is not None and _table_cache[0] is module:
         return _table_cache[1]
-    try:
-        import litellm
-
-        table = litellm.model_cost
-    except Exception:  # noqa: BLE001 — pricing is best-effort, never fatal
-        _table_cache = (sys.modules.get("litellm", _MISSING), None)
-        return None
-    resolved = table if isinstance(table, dict) else None
-    _table_cache = (litellm, resolved)
+    if module is _MISSING:
+        resolved = _bundled_table()
+    else:
+        table = getattr(module, "model_cost", None)
+        resolved = table if isinstance(table, dict) else None
+    _table_cache = (module, resolved)
     return resolved
 
 
@@ -69,7 +90,15 @@ def model_prices(litellm_model_id: str | None) -> tuple[float, float] | None:
             output_price = float(entry["output_cost_per_token"])
         except (KeyError, TypeError, ValueError):
             continue
-        if input_price < 0 or output_price < 0:
+        # P32-AUTO-AGENT: NaN/infinity prices are not prices.
+        # NaN compared false against every budget cap and the
+        # estimate reserved as zero cost — a broken price must
+        # read as honestly unknown, never as a number.
+        import math
+
+        if not (math.isfinite(input_price)
+                and math.isfinite(output_price)) \
+                or input_price < 0 or output_price < 0:
             continue
         return (input_price, output_price)
     return None

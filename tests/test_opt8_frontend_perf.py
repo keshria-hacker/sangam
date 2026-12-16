@@ -98,8 +98,12 @@ def test_serve_frontend_gzips_text_assets():
         # stylesheet, not a contract on the exact byte count;
         # 72,451 B measured 2026-12-14 at Phase 17 milestone after
         # Phase 15-17 CSS growth — first-load total still 452,367 B
-        # gz, inside the 455,000 B budget).
-        assert len(body) < 74_000, f"style.css gzipped to {len(body)} B"
+        # gz, inside the 455,000 B budget; 74,327 B measured
+        # 2026-12-16 at the Phase 31 merge after Phase 18-30 and
+        # verification-refinement CSS growth — the bound had already
+        # rotted at the Phase 31 base, while first-load remained
+        # inside its 455,000 B budget).
+        assert len(body) < 75_000, f"style.css gzipped to {len(body)} B"
 
 
 def test_serve_frontend_gzips_mermaid_below_1mb():

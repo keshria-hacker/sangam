@@ -11,7 +11,6 @@
 import { getApiBaseUrl } from './http.js';
 import { STORAGE_KEYS } from './constants.js';
 
-console.log('[Module] shared/live_events.js loaded');
 
 const listeners = new Set();
 let socket = null;

@@ -83,11 +83,19 @@ def _iso(dt: datetime | None) -> str | None:
 
 def _token_out(row: PersonalApiToken) -> dict:
     # Never the token, never its hash — prefix only (D-P72-2).
+    # P29-PERF: a corrupt/deep-nested stored blob degrades to the
+    # read-only default instead of 500ing the token list.
+    try:
+        scopes = json.loads(row.scopes_json or '["read"]')
+    except (ValueError, TypeError, RecursionError):
+        scopes = ["read"]
+    if not isinstance(scopes, list):
+        scopes = ["read"]
     return {
         "id": row.id,
         "name": row.name,
         "prefix": row.prefix,
-        "scopes": json.loads(row.scopes_json or '["read"]'),
+        "scopes": scopes,
         "created_at": _iso(row.created_at),
         "expires_at": _iso(row.expires_at),
         "last_used_at": _iso(row.last_used_at),

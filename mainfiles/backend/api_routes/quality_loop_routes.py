@@ -41,6 +41,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 from .common import router
 
 _MAX_DATASET_ENTRIES = 500
@@ -102,7 +103,7 @@ class MeasurementIn(BaseModel):
 def _run_trace(row: AgentRun) -> dict:
     try:
         steps = json.loads(row.steps_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         steps = []
     if not isinstance(steps, list):
         steps = []
@@ -124,13 +125,13 @@ def _criteria_out(row: QualityCriteria) -> dict:
         "id": row.id,
         "capability": row.capability,
         "version": row.version,
-        "criteria": json.loads(row.criteria_json or "[]"),
+        "criteria": loads_or(row.criteria_json, []),
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
 
 
 def _dataset_out(row: QualityDataset) -> dict:
-    entries = json.loads(row.entries_json or "[]")
+    entries = loads_or(row.entries_json, [])
     return {
         "id": row.id,
         "name": row.name,
@@ -148,8 +149,8 @@ def _measurement_out(row: QualityMeasurement) -> dict:
         "dataset_name": row.dataset_name,
         "dataset_version": row.dataset_version,
         "label": row.label,
-        "before": json.loads(row.before_json or "{}"),
-        "after": json.loads(row.after_json or "{}"),
+        "before": loads_or(row.before_json, {}),
+        "after": loads_or(row.after_json, {}),
         "delta": row.delta,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
@@ -307,7 +308,7 @@ async def score_run(
             "capability": row.kind,
             "reason": f"No eval criteria defined for capability {row.kind!r}",
         }
-    criteria = json.loads(criteria_row.criteria_json or "[]")
+    criteria = loads_or(criteria_row.criteria_json, [])
     scored = score_trace(trace, criteria, row.kind, criteria_row.version)
     scored["scored"] = True
     scored["run_id"] = run_id
@@ -383,7 +384,7 @@ async def collect_into_dataset(
     latest = await _latest_dataset(db, user.id, name)
     if latest is None:
         raise HTTPException(status_code=404, detail="Dataset not found")
-    entries = json.loads(latest.entries_json or "[]")
+    entries = loads_or(latest.entries_json, [])
     seen = {e.get("trace_ref") for e in entries}
     query = (
         select(AgentRun)
@@ -402,7 +403,7 @@ async def collect_into_dataset(
         criteria_row = await _latest_criteria(db, user.id, row.kind)
         if criteria_row is None:
             continue
-        criteria = json.loads(criteria_row.criteria_json or "[]")
+        criteria = loads_or(criteria_row.criteria_json, [])
         scored = score_trace(trace, criteria, row.kind, criteria_row.version)
         # A trace qualifies when it is low-scoring (any check failed
         # or the run itself failed); max_score only narrows further
@@ -456,7 +457,7 @@ async def score_dataset_version(
     """Re-score a pinned dataset version against supplied criteria —
     the measurement primitive. No live run, no provider call."""
     row = await _pinned_dataset(db, user.id, name, version)
-    entries = json.loads(row.entries_json or "[]")
+    entries = loads_or(row.entries_json, [])
     aggregate = score_dataset_entries(entries, payload.criteria, name, 1)
     return {
         "dataset_name": name,
@@ -483,7 +484,7 @@ async def compare_models_view(
     with no recorded label are counted under ``unlabelled`` and
     excluded from the per-model table — never guessed."""
     row = await _pinned_dataset(db, user.id, dataset, version)
-    entries = json.loads(row.entries_json or "[]")
+    entries = loads_or(row.entries_json, [])
     result = compare_models(entries)
     result["dataset_name"] = dataset
     result["dataset_version"] = version
@@ -508,7 +509,7 @@ async def record_measurement(
     automatic prompt rewriting — measurement only, the human decides.
     """
     row = await _pinned_dataset(db, user.id, payload.dataset_name, payload.dataset_version)
-    entries = json.loads(row.entries_json or "[]")
+    entries = loads_or(row.entries_json, [])
     if not entries:
         raise HTTPException(
             status_code=409, detail="Cannot measure against an empty dataset version"

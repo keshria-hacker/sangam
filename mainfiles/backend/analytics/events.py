@@ -68,7 +68,7 @@ def is_telemetry_opted_in(settings_json: str | None) -> bool:
         return False
     try:
         preferences = json.loads(settings_json)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return False
     return isinstance(preferences, dict) and preferences.get("analyticsOptIn") is True
 

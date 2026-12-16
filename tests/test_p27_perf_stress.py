@@ -47,16 +47,28 @@ def test_lazy_prefixes_cover_every_lazy_route(monkeypatch):
             r'\(\s*"([^"]+)"', source)
         assert paths, module
         for path in paths:
-            concrete = re.sub(r"\{[^}]+\}", "sample", path)
+            # P32-PERF: skills_v2 registers on the /skills-prefixed
+            # skills router, so its decorator paths are relative.
+            full_path = f"/skills{path}" if module == "skills_v2_routes" else path
+            concrete = re.sub(r"\{[^}]+\}", "sample", full_path)
             owners = lazy_routes.modules_for_path(f"/api{concrete}")
             assert module in owners, (module, path, owners)
             owners_v1 = lazy_routes.modules_for_path(f"/api/v1{concrete}")
             assert module in owners_v1, (module, path, owners_v1)
     # Core traffic must not trigger lazy loads it does not use.
     assert lazy_routes.modules_for_path("/api/chats") == []
-    assert lazy_routes.modules_for_path("/api/memory/entities") == []
-    assert lazy_routes.modules_for_path("/api/agent/run") == []
-    assert lazy_routes.modules_for_path("/api/writing/rewrite") == []
+    # P29-PERF: memory_v2/code_agent are lazy now; their traffic
+    # loads only themselves.
+    # P30-PERF: memory_routes owns the whole memory segment, so
+    # it loads alongside memory_v2 (deliberate sharer).
+    assert lazy_routes.modules_for_path("/api/memory/entities") == [
+        "memory_v2_routes", "memory_routes"]
+    assert lazy_routes.modules_for_path("/api/agent/run") == [
+        "code_agent_routes"]
+    # P28-PERF: writing_routes is lazy now; its traffic loads only
+    # itself, never review/conn2 which share the /writing segment.
+    assert lazy_routes.modules_for_path("/api/writing/rewrite") == [
+        "writing_routes"]
 
 
 def test_no_route_shadowed_in_served_order():
@@ -70,7 +82,7 @@ def test_no_route_shadowed_in_served_order():
     from backend.lazy_routes import ensure_all
 
     ensure_all()
-    assert len(router.routes) == 1258
+    assert len(router.routes) == 1260  # +2 P29 design-guide routes
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     for route in routes:
         concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
@@ -90,7 +102,7 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2330
+    assert len(spec["paths"]) == 2334  # +4 P29 design-guide paths
     for path in ("/api/devqa/node-catalogue", "/api/eval-suites",
                  "/api/ledgers/egress/summary", "/api/presets",
                  "/api/agent/runtime/drivers",
@@ -101,9 +113,11 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
     # route loads on a fresh database.
     database_source = (ROOT / "mainfiles" / "backend"
                        / "database.py").read_text(encoding="utf-8")
-    assert database_source.count(
-        "automation_integrations, durable_tasks, hunt_campaign") == 2
-    assert len(Base.metadata.tables) == 182
+    # WB-CODE unified init/reset registration into _register_models.
+    for _mod in ("automation_integrations", "durable_tasks",
+                 "hunt_campaign"):
+        assert database_source.count(f"        {_mod},\n") == 1
+    assert len(Base.metadata.tables) == 184  # P32: +run_idempotency_claims
     for table in ("automation_integrations", "durable_tasks",
                   "hunt_campaigns"):
         assert table in Base.metadata.tables
@@ -309,9 +323,20 @@ def test_lazy_modules_have_no_public_routes():
     from backend.lazy_routes import LAZY_ROUTE_MODULES
 
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
+    # P31-PERF exception: five public-route modules are lazy with
+    # every public path prefix-covered (pinned in
+    # test_p31_perf_stress.py); the guard still holds for the rest.
+    # P32-PERF exception: chat_share/devices/artifacts likewise,
+    # public paths prefix-covered (pinned in
+    # test_p32_perf_stress.py).
+    public_ok = {"distribution_routes", "polish_routes",
+                 "deferred_routes", "run_guardrails_routes",
+                 "workflows_routes", "chat_share_routes",
+                 "devices_routes", "artifacts_routes"}
     for module, _prefixes in LAZY_ROUTE_MODULES:
         source = (routes_dir / f"{module}.py").read_text(encoding="utf-8")
-        assert "@public_router" not in source, module
+        if module not in public_ok:
+            assert "@public_router" not in source, module
         tree = ast.parse(source)
         for node in tree.body:
             if isinstance(node, ast.ClassDef):

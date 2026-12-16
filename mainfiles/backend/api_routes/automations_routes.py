@@ -11,8 +11,14 @@ import json
 import uuid
 from datetime import UTC, datetime
 
+from backend.run_guardrails import (
+    claim_run_idempotency,
+    clean_client_idempotency_key,
+    complete_run_idempotency,
+    release_run_idempotency,
+)
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -71,13 +77,13 @@ def _validate(payload: AutomationIn) -> datetime | None:
 def _serialize(a: Automation) -> dict:
     try:
         config = json.loads(a.config_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         config = {}
     if not isinstance(config, dict):
         config = {}
     try:
         check_state = json.loads(a.check_state_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         check_state = {}
     if not isinstance(check_state, dict):
         check_state = {}
@@ -194,16 +200,103 @@ async def list_briefings(automation_id: str, limit: int = 50,
     ]}
 
 
+class RunNowIn(BaseModel):
+    # P32-AUTO-AGENT: one key per user intent (see
+    # run_guardrails.RunIdempotencyClaim). Optional so old
+    # no-body callers keep working exactly as before.
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value):
+        return clean_client_idempotency_key(value)
+
+
+def _deduplicated_run_now(claim: dict, row: AutomationRun | None) -> dict:
+    """The original run's answer for a replayed run-now intent."""
+    if row is not None:
+        status, detail = row.status, row.detail or ""
+        changed, invoked = bool(row.changed), bool(row.model_invoked)
+        diff, run_id = row.diff_text or "", row.id
+    else:
+        status = claim.get("outcome") or (
+            "failed" if claim["status"] == "failed"
+            else "already_running")
+        detail = claim.get("detail") or ""
+        changed = invoked = False
+        diff, run_id = "", claim.get("resource_id")
+    if claim["status"] == "running" and row is None:
+        return {"ok": True, "status": "already_running",
+                "changed": False, "model_invoked": False, "diff": "",
+                "detail": ("This run already started, so it was not "
+                           "started again. Its result will be in "
+                           "the automation history."),
+                "run_id": run_id, "deduplicated": True}
+    ok = status not in ("failed", "check_failed", "budget_blocked",
+                        "already_running") and not (
+        status == "capped" and "not a valid" in detail)
+    out = {"ok": ok, "status": status, "changed": changed,
+           "model_invoked": invoked, "diff": diff, "detail": detail,
+           "run_id": run_id, "deduplicated": True}
+    if not ok:
+        out["error"] = detail
+    return out
+
+
 @router.post("/automations/{automation_id}/run")
-async def run_automation_now(automation_id: str, db: AsyncSession = Depends(get_db),
+async def run_automation_now(automation_id: str,
+                             payload: RunNowIn | None = None,
+                             db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
-    """Trigger an automation immediately."""
+    """Trigger an automation immediately.
+
+    P32-AUTO-AGENT: with an idempotency key the intent is claimed
+    before execution, so a double-click, a lost response retried
+    by hand, or a concurrent replay returns the original run
+    (``deduplicated: true``) instead of delivering/spending twice.
+    """
+    claim = None
+    if payload and payload.idempotency_key:
+        try:
+            claim, is_new = await claim_run_idempotency(
+                user.id, f"automation-run:{automation_id}",
+                payload.idempotency_key)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503,
+                                detail=str(exc)) from exc
+        if not is_new:
+            row = await db.get(AutomationRun, claim["resource_id"]) \
+                if claim.get("resource_id") else None
+            if row is not None and row.user_id != user.id:
+                row = None
+            return _deduplicated_run_now(claim, row)
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
+        await release_run_idempotency(claim["id"] if claim else None)
         raise HTTPException(status_code=404, detail="Automation not found")
     from ..automations import execute_automation
-    result = await execute_automation(auto, db)
-    return result
+    try:
+        result = await execute_automation(auto, db)
+    except Exception as exc:
+        # The failure is recorded in history (run id rides the
+        # exception); complete the claim so a replay returns that
+        # recorded failure instead of executing a second time.
+        await complete_run_idempotency(
+            claim["id"] if claim else None, "failed",
+            resource_id=getattr(exc, "run_id", None),
+            outcome="failed", detail=str(exc))
+        raise
+    if result.get("status") == "already_running":
+        # The scheduler/another run holds the lease — this intent
+        # never ran, so it must not burn the key.
+        await release_run_idempotency(claim["id"] if claim else None)
+    else:
+        await complete_run_idempotency(
+            claim["id"] if claim else None, "done",
+            resource_id=result.get("run_id"),
+            outcome=result.get("status") or "",
+            detail=result.get("detail") or "")
+    return {**result, "deduplicated": False}
 
 
 @router.get("/automations/{automation_id}/runs")

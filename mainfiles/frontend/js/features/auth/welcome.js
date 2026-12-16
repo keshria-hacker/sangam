@@ -31,7 +31,6 @@
 import { t, setLang, getLang } from '../../shared/i18n.js';
 import { artworkSrcset, artworkUrl } from '../../shared/artwork.js';
 
-console.log('[Module] welcome.js loaded');
 
 /** Artwork choices (Appearance → Welcome artwork). '' = motif. */
 export const WELCOME_ART = {

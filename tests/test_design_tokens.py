@@ -407,7 +407,7 @@ def test_font_shorthand_sizes_are_tokens():
     )
 
 
-def test_spacing_outside_token_blocks_is_token():
+def test_spacing_outside_token_blocks_is_token():  # noqa: PLR0912 — one branch per token form
     lines = _read_lines()
     token_lines = _token_blocks(lines)
     violations = []
@@ -455,6 +455,10 @@ def test_spacing_outside_token_blocks_is_token():
             # still comes entirely from the token scale.
             if re.search(r"calc\(var\(--space-[\w-]+\)\s*/\s*var\(--[\w-]+\)\)", value):
                 rest2 = rest2.replace("/", " ")
+            # P31 seam: calc(var(--space-*) + var(--space-*)) is
+            # likewise entirely token-derived (approval strip offset).
+            if len(re.findall(r"var\(--space-[\w-]+\)", value)) >= 2:
+                rest2 = rest2.replace("+", " ")
             for token in rest2.replace(",", " ").split():
                 if token in {"0", "auto", "-1"}:
                     continue

@@ -214,17 +214,22 @@ def test_cjk_text_scores_in_bm25():
 def test_cjk_prefilter_clause_matches_substring():
     clause = keyword_where_document("机器学习")
     assert clause is not None
-    variants = [c["$contains"] for c in clause.get("$or", [clause])]
+    # P28: spelling terms also carry a $regex clause.
+    variants = [c["$contains"] for c in clause.get("$or", [clause])
+                if "$contains" in c]
     assert any(v in "机器学习是人工智能的分支" for v in variants)
 
 
 def test_non_decomposing_latin_letters_fold():
-    assert tokenize("Søren") == ["soren"]
+    # P30: the digraph spelling (Soeren) rides beside the fold.
+    assert tokenize("Søren") == ["soren", "soeren"]
     assert tokenize("æther") == ["aether"]
     assert tokenize("Łódź") == ["lodz"]
     assert bm25_scores("soren", ["Søren wrote books"])[0] > 0
     clause = keyword_where_document("soren")
-    variants = [c["$contains"] for c in clause.get("$or", [clause])]
+    # P28: spelling terms also carry a $regex clause.
+    variants = [c["$contains"] for c in clause.get("$or", [clause])
+                if "$contains" in c]
     assert any(v in "Søren wrote" for v in variants)
 
 

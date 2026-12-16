@@ -134,7 +134,10 @@ def test_list_options_reads_cells_not_empty_grid():
         "B2": {"v": "second"}, "A1": {"v": "first"},
         "A3": {"v": "=1+1"}, "C1": {"v": ""}, "A2": {"v": "middle"}})
     rule["values"] = ["A1:C3"]
-    assert _list_options(sheet, rule) == ["first", "middle", "second"]
+    # P28-OFFICE: a formula choice cell contributes its result,
+    # as Excel's dropdown shows it.
+    assert _list_options(sheet, rule) == [
+        "first", "middle", "second", "2"]
 
 
 def test_secret_scrub_template_restore_is_not_quadratic():

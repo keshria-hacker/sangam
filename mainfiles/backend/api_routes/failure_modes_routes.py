@@ -304,7 +304,7 @@ async def create_handoff(project_id: str, payload: HandoffIn,
             steps: list = []
             try:
                 steps = json.loads(run.steps_json or "[]")
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 steps = []
             done = [f"Run {run.title} ({run.status})"]
             for step in steps:

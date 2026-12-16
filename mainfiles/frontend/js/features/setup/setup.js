@@ -52,7 +52,15 @@ import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { WELCOME_LANGUAGES, applyWelcomeLang, storedWelcomeLang,
          firstPromptFor, greetingFor } from '../auth/welcome.js';
 
-console.log('[Module] setup.js loaded');
+
+// P29-UI22: validation marks and focuses the blamed field, clearing
+// as the person types (the pattern from rounds 17-21).
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  field.addEventListener('input', () => field.removeAttribute('aria-invalid'), { once: true });
+  field.focus();
+}
 
 const DONE_KEY = 'sangam:setup-done';
 const DISMISSED_KEY = 'sangam:setup-dismissed';
@@ -105,6 +113,9 @@ async function providerReady() {
 function removeSetup() {
   document.getElementById('firstRunSetup')?.remove();
   document.getElementById('setupBanner')?.remove();
+  // Q1-CALM: setup stopped being the one "no model" message — let
+  // the welcome card take over if still no model is connected.
+  window.dispatchEvent(new Event('sangam:setup-settled'));
 }
 
 function markDone() {
@@ -123,10 +134,11 @@ function showBanner() {
   const banner = document.createElement('div');
   banner.id = 'setupBanner';
   banner.className = 'setup-banner';
-  banner.innerHTML = `<span>No model connected yet — chat can't answer until a provider is linked.</span>
+  banner.innerHTML = `<span>No model connected yet — chat can't answer until a provider is linked. Notes, documents and automations already work without AI, and you can type a draft below.</span>
     <button type="button" class="btn-primary btn-sm" id="setupBannerBtn">Connect a provider</button>
     <button type="button" class="icon-btn" id="setupBannerDismiss" aria-label="Dismiss setup banner"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
   chatColumn.prepend(banner);
+  window.dispatchEvent(new Event('sangam:setup-settled'));
   banner.querySelector('#setupBannerBtn').addEventListener('click', () => {
     showToolSection('settings', 'models');
   });
@@ -214,7 +226,7 @@ export async function maybeShowFirstRunSetup() {
     <h2 id="setupGreeting">Let's get your first answer</h2>
     <p class="settings-hint">Sangam is your private AI workspace. This takes under two minutes — every part is skippable.</p>
     <div class="setup-personal" id="setupPersonal">
-      <label>Your name <input type="text" id="setupName" class="provider-key-input" autocomplete="name" placeholder="What should Sangam call you?"></label>
+      <label>Your name <input type="text" id="setupName" class="provider-key-input" maxlength="80" autocomplete="name" placeholder="What should Sangam call you?"></label>
       <label>Language <select id="setupLang" class="provider-key-input" aria-label="Language"></select></label>
       <label>Theme <select id="setupTheme" class="provider-key-input" aria-label="Theme">
         <option value="light">Paper (light)</option><option value="dark">Ink (dark)</option><option value="system">System</option>
@@ -224,6 +236,7 @@ export async function maybeShowFirstRunSetup() {
     <div id="setupStepBody"></div>
     <button type="button" class="btn-secondary setup-skip" id="setupSkipLink">I'll configure later</button>`;
   chatColumn.prepend(panel);
+  window.dispatchEvent(new Event('sangam:setup-settled'));
 
   const body = panel.querySelector('#setupStepBody');
   const label = panel.querySelector('#setupStepLabel');
@@ -271,6 +284,14 @@ export async function maybeShowFirstRunSetup() {
     const input = document.querySelector('[data-chat-field="messageInput"]')
       || document.getElementById('messageInput');
     if (!input) return;
+    // Never overwrite words the person already typed (standing rule:
+    // the typed prompt is never lost).
+    if (input.value.trim() && input.value.trim() !== firstPromptFor(langSelect.value)) {
+      showToast({ type: 'info', title: 'Your typed message is still there',
+        message: 'Clear it first if you want the suggested first prompt instead.' });
+      input.focus();
+      return;
+    }
     input.value = firstPromptFor(langSelect.value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.focus();
@@ -280,6 +301,17 @@ export async function maybeShowFirstRunSetup() {
     label.textContent = labelText;
     bar.style.width = step === 1 ? '50%' : '100%';
     panel.querySelector('.setup-progress').setAttribute('aria-valuenow', String(step));
+  }
+
+  // Step changes replace the body, so the clicked button vanishes
+  // and keyboard focus would drop to <body>. Land on the step's
+  // first control instead.
+  function focusStepStart() {
+    // Only move focus when it was inside the panel (a step change),
+    // never steal it on first render.
+    if (!panel.contains(document.activeElement) && document.activeElement !== document.body) return;
+    if (!panel.dataset.stepped) { panel.dataset.stepped = '1'; return; }
+    body.querySelector('input, select, .setup-path, button')?.focus();
   }
 
   function backButton() {
@@ -295,10 +327,11 @@ export async function maybeShowFirstRunSetup() {
         <button type="button" class="btn-secondary setup-path" data-path="ollama">Use a free local model</button>
         <button type="button" class="btn-secondary setup-path" data-path="tour">Look around first</button>
       </div>
-      <p class="settings-hint">Cloud needs one API key. Local needs Ollama running with a downloaded model. Looking around needs nothing — but chat won't answer until a provider is connected.</p>`;
+      <p class="settings-hint">Cloud needs one API key. Local needs Ollama running with a downloaded model. Looking around needs nothing — chat won't answer until a provider is connected, but notes, documents and automations already work without AI, and you can type a draft below.</p>`;
     body.querySelectorAll('[data-path]').forEach((btn) => {
       btn.addEventListener('click', () => renderStep2(btn.dataset.path));
     });
+    focusStepStart();
   }
 
   // --- Step 2: only the chosen path's single action.
@@ -328,11 +361,18 @@ export async function maybeShowFirstRunSetup() {
       providerSelect.addEventListener('change', refreshLink);
       refreshLink();
       body.querySelector('#setupBack').addEventListener('click', renderStep1);
-      body.querySelector('#setupSaveKey').addEventListener('click', async () => {
+      const saveBtn = body.querySelector('#setupSaveKey');
+      const keyInput = body.querySelector('#setupKey');
+      saveBtn.addEventListener('click', async () => {
+        if (saveBtn.disabled) return;
         const pid = providerSelect.value;
-        const key = body.querySelector('#setupKey').value.trim();
+        const key = keyInput.value.trim();
         const status = body.querySelector('#setupKeyStatus');
-        if (!key) { status.textContent = 'Paste a key first.'; return; }
+        if (!key) { status.textContent = 'Paste a key first.'; markInvalid(keyInput); return; }
+        // One test + save at a time; Back is disabled too, so a
+        // late reply cannot finish setup after the person left.
+        saveBtn.disabled = true;
+        body.querySelector('#setupBack').disabled = true;
         status.textContent = 'Testing the key…';
         try {
           // REF-3: test BEFORE persisting. A rejected key is never saved.
@@ -345,6 +385,7 @@ export async function maybeShowFirstRunSetup() {
           if (!test.ok) throw new Error(result.detail || `Key test failed (${test.status})`);
           if (result.key_invalid) {
             status.innerHTML = `That key was rejected by ${escapeHtml(labelFor(pid))}. It was <strong>not saved</strong> — check for a missing character, or get a new key.${keyLinkFor(pid, labelFor(pid))}`;
+            markInvalid(keyInput);
             return;
           }
           if (!result.success) {
@@ -363,6 +404,10 @@ export async function maybeShowFirstRunSetup() {
           markDone();
         } catch (err) {
           status.textContent = err?.message || String(err);
+        } finally {
+          saveBtn.disabled = false;
+          const back = body.querySelector('#setupBack');
+          if (back) back.disabled = false;
         }
       });
     } else if (path === 'ollama') {
@@ -385,7 +430,11 @@ export async function maybeShowFirstRunSetup() {
       body.querySelector('#setupOllamaDoctor').addEventListener('click', () => {
         showToolSection('settings', 'doctor');
       });
-      body.querySelector('#setupOllama').addEventListener('click', async () => {
+      const ollamaBtn = body.querySelector('#setupOllama');
+      ollamaBtn.addEventListener('click', async () => {
+        if (ollamaBtn.disabled) return;
+        ollamaBtn.disabled = true;
+        body.querySelector('#setupBack').disabled = true;
         const status = body.querySelector('#setupOllamaStatus');
         status.textContent = 'Checking…';
         try {
@@ -402,6 +451,10 @@ export async function maybeShowFirstRunSetup() {
           }
         } catch {
           status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Model Fit, check the connection in Doctor, or start it with `ollama serve` and download a model — or use a cloud key instead.';
+        } finally {
+          ollamaBtn.disabled = false;
+          const back = body.querySelector('#setupBack');
+          if (back) back.disabled = false;
         }
       });
     } else {
@@ -420,6 +473,7 @@ export async function maybeShowFirstRunSetup() {
         import('../tabs/tabs.js').then((m) => m.showTool('home'));
       });
     }
+    focusStepStart();
   }
 
   renderStep1();

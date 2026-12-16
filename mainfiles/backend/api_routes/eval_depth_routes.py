@@ -92,7 +92,7 @@ def _summary_pass_rate(summary_json: str | None) -> float | None:
     (P9-STRESS), never AttributeError."""
     try:
         summary = json.loads(summary_json or "{}")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(summary, dict):
         return None
