@@ -212,20 +212,33 @@ async def render_page_tiles(
         profile_dir: str | Path | None = None) -> dict[str, Any]:
     """Render ``url`` to screenshot tiles via the headless browser.
 
-    The URL is validated with ``ingest_url.validate_url`` first
+    The URL is resolved ONCE with ``ingest_url.resolve_url``
     (public-only: loopback/private hosts are rejected — research URLs
-    come from search results, i.e. untrusted input). The driver runs
-    navigate + full-page screenshot in a throwaway temp profile dir
-    (deleted afterwards), scoped to exactly this URL's host, so a
-    redirect off-host stops the run (SG-0659).
+    come from search results, i.e. untrusted input) and the browser
+    is pinned to a validated address (Q3 SSRF: Chromium never
+    re-resolves the main host, so DNS rebinding cannot move it;
+    the driver's fetch-time guard aborts private-address requests
+    from redirects/subresources). The driver runs navigate +
+    full-page screenshot in a throwaway temp profile dir (deleted
+    afterwards), scoped to exactly this URL's host, so a redirect
+    off-host stops the run (SG-0659). Residual: a non-pinned
+    subresource host is DNS-checked by the driver and resolved
+    again by Chromium — a narrow rebinding window remains there,
+    stated in browser_driver.mjs, not hidden.
 
     Returns the ``slice_tiles`` dict. Raises PixelRenderError on any
     render failure and IngestUrlError (a ValueError) on a rejected URL.
     """
     from .browser_agent import BrowserActionError, BrowserDriverUnavailable, run_browser_actions  # noqa: PLC0415 — lazy: browser import is heavy
-    from .ingest_url import validate_url  # noqa: PLC0415 — same
+    from .ingest_url import resolve_url  # noqa: PLC0415 — same
 
-    host = validate_url(url)
+    target = resolve_url(url)
+    host = target.host
+    # Pin to a validated address, preferring IPv4 (Chromium's
+    # host-resolver-rules MAP is happiest with it).
+    pinned_ip = next(
+        (a for a in target.addresses if ":" not in a),
+        target.addresses[0])
     pattern = _scope_pattern(url, host)
     own_dir = profile_dir is None
     profile = Path(profile_dir or tempfile.mkdtemp(prefix="sangam-pixel-"))
@@ -238,6 +251,8 @@ async def render_page_tiles(
             profile,
             driver_runner=driver_runner,
             patterns=[pattern],
+            pinned_hosts={host: pinned_ip},
+            block_private_requests=True,
         )
         # Everything below reads the screenshot file, so it must run
         # BEFORE the finally deletes the throwaway profile dir.

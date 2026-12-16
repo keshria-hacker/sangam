@@ -8759,3 +8759,28 @@ Q2+P8+P23+BB-tabs+palette 26 passed; models/agents/poster 69 passed;
 155 JS modules parse + link. Counts unchanged 729/4/0; no push, no
 packaging; flagged/language held. Remaining: live legs unexercised;
 real phone/laptop retest pending.
+## Q3-QUALITY — slow paths, SSRF pinning, lazy slice 6, coverage (branch q3-quality)
+
+Base 742763a9, code commit b6457b5e + docs commit. Full record:
+docs/planning/Q3-QUALITY.md. Counts unchanged 729/4/0; no
+push/packaging; language/flagged held.
+
+- /code-graph/tour strict input (422 fast on wrong-typed/unknown),
+  notes 45s deadline partial-stated, build off event loop.
+  /knowledge/reindex unknown-param 422 + 20s per-request budget
+  with resumable partial batch (single huge file can exceed
+  inside index_document — honest bound).
+- SSRF TOCTOU: pixel-RAG Chromium pinned to validated IP
+  (--host-resolver-rules + --no-proxy-server) + driver fetch-time
+  private-address guard (redirects/subresources); yt-dlp behind
+  local validating proxy (--ignore-config, every-address-public,
+  connect to validated IP). Residuals stated in Q3 doc;
+  yt-dlp live leg unexercised (not installed here).
+- Lazy slice 6: notebooks+agents (79 modules/916 routes; eager
+  405→344), OpenAPI byte-identical, import CPU median
+  2.50s→2.41s interleaved. Rotted P27-P29 database pins fixed.
+- Coverage (10 sections, sysmon/py3.12, temp config reverted):
+  union 86.39% (100,319/116,118); 7,617 passed / 39 failed /
+  7 errors / 112 skipped, none Q3-caused (25 LAN-adapter env,
+  frontend pin rot, browser-launch load errors; classified in
+  Q3 doc). fail_under=66 not raised — follow-up decision.

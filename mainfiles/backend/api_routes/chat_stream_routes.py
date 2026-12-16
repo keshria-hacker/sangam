@@ -68,7 +68,7 @@ from ..response_intelligence.refusal import (
 from ..response_postprocessor import post_process_response
 from ..schemas import ChatMessageIn, ChatStreamRequest
 from ..stage_timing import StageTimer
-from .notebooks_routes import notebook_chat_file_filter
+from ..notebook_sources import notebook_chat_file_filter  # Q3-PERF: light helper, notebooks routes are lazy
 from ..summarizer import should_summarize, summarize_chat_for_account
 from ..providers.ollama import (
     OLLAMA_SAMPLING_PARAMETERS,

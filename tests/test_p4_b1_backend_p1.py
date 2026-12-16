@@ -131,7 +131,11 @@ def test_notebook_models_live_in_models_module():
     assert "__tablename__" not in routes_src
     # ...and the chat-stream lazy import is gone with the cycle risk.
     stream_src = (_ROOT / "mainfiles/backend/api_routes/chat_stream_routes.py").read_text(encoding="utf-8")
-    assert "from .notebooks_routes import notebook_chat_file_filter" in stream_src
+    # Q3-PERF: the helper moved to a light module so notebooks
+    # routes register lazily; chat-stream must not import the
+    # route module at startup.
+    assert "from ..notebook_sources import notebook_chat_file_filter" in stream_src
+    assert "from .notebooks_routes import" not in stream_src
     assert "avoids a route-module cycle" not in stream_src
 
 

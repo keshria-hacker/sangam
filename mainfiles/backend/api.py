@@ -71,6 +71,7 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     ledgers,
     life_data,
     mcp_catalogue,
+    note_graph,  # Q3-PERF: note_link_index table (was via notebooks_routes)
     phone_approval,
     quality_loop,
     spec_chain,
@@ -221,24 +222,28 @@ if not _lazy_routes_enabled():
         reflect_memories,
         update_memory_endpoint,
     )
-from .api_routes.notebooks_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    add_notebook_source,
-    create_notebook,
-    create_notebook_note,
-    delete_notebook,
-    get_note_backlinks,
-    get_notebook,
-    get_notebook_note,
-    list_notebook_notes,
-    list_notebook_sources,
-    list_notebook_transforms,
-    list_notebooks,
-    note_from_chat,
-    retrieve_notebook,
-    run_notebook_transform,
-    set_source_context,
-    update_notebook,
-)
+# Q3-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.notebooks_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        add_notebook_source,
+        create_notebook,
+        create_notebook_note,
+        delete_notebook,
+        get_note_backlinks,
+        get_notebook,
+        get_notebook_note,
+        list_notebook_notes,
+        list_notebook_sources,
+        list_notebook_transforms,
+        list_notebooks,
+        note_from_chat,
+        retrieve_notebook,
+        run_notebook_transform,
+        set_source_context,
+        update_notebook,
+    )
 from .api_routes.workflows_routes import (  # noqa: F401, I001 — registration order is load-bearing
     cancel_run,
     create_workflow,
@@ -575,14 +580,18 @@ if not _lazy_routes_enabled():
         gateway_status,
         gateway_sync,
     )
-from .api_routes.agents_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    create_agent,
-    delete_agent,
-    get_agent,
-    list_agents,
-    run_custom_agent,
-    update_agent,
-)
+# Q3-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.agents_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        create_agent,
+        delete_agent,
+        get_agent,
+        list_agents,
+        run_custom_agent,
+        update_agent,
+    )
 # P3-13: importing this module registers the agent-template + team-roster
 # routes on the shared router.
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
@@ -708,6 +717,28 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "add_allowlist": ("security_routes", "add_allowlist"),
     "add_finding": ("security_routes", "add_finding"),
     "add_review_notes": ("crew_routes", "add_review_notes"),
+    "add_notebook_source": ("notebooks_routes", "add_notebook_source"),
+    "create_agent": ("agents_routes", "create_agent"),
+    "create_notebook": ("notebooks_routes", "create_notebook"),
+    "create_notebook_note": ("notebooks_routes", "create_notebook_note"),
+    "delete_agent": ("agents_routes", "delete_agent"),
+    "delete_notebook": ("notebooks_routes", "delete_notebook"),
+    "get_agent": ("agents_routes", "get_agent"),
+    "get_note_backlinks": ("notebooks_routes", "get_note_backlinks"),
+    "get_notebook": ("notebooks_routes", "get_notebook"),
+    "get_notebook_note": ("notebooks_routes", "get_notebook_note"),
+    "list_agents": ("agents_routes", "list_agents"),
+    "list_notebook_notes": ("notebooks_routes", "list_notebook_notes"),
+    "list_notebook_sources": ("notebooks_routes", "list_notebook_sources"),
+    "list_notebook_transforms": ("notebooks_routes", "list_notebook_transforms"),
+    "list_notebooks": ("notebooks_routes", "list_notebooks"),
+    "note_from_chat": ("notebooks_routes", "note_from_chat"),
+    "retrieve_notebook": ("notebooks_routes", "retrieve_notebook"),
+    "run_custom_agent": ("agents_routes", "run_custom_agent"),
+    "run_notebook_transform": ("notebooks_routes", "run_notebook_transform"),
+    "set_source_context": ("notebooks_routes", "set_source_context"),
+    "update_agent": ("agents_routes", "update_agent"),
+    "update_notebook": ("notebooks_routes", "update_notebook"),
     "advance_phase": ("security_routes", "advance_phase"),
     "analytics_stats": ("analytics_routes", "analytics_stats"),
     "answer_feedback": ("learn_routes", "answer_feedback"),

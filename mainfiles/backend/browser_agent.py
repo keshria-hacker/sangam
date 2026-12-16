@@ -28,6 +28,7 @@ plus an ``a11y_snapshot`` action.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import shutil
@@ -1089,6 +1090,8 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
                         driver: Path | None = None,
                         timeout: float = DRIVER_TIMEOUT_SECONDS,
                         patterns: list[str] | None = None,
+                        pinned_hosts: dict[str, str] | None = None,
+                        block_private_requests: bool = False,
                         execution_mode: str = "selector",
                         cancel_file: str | Path | None = None,
                         pause_file: str | Path | None = None) -> BrowserResult:
@@ -1131,7 +1134,25 @@ def run_browser_actions(mode: str, actions: list[dict], profile_dir: str | Path,
     # SG-0659: the driver receives the allowlist so it can re-check the
     # live URL after every navigate/click (continuous scope enforcement —
     # the pre-run check alone cannot see redirects or onward navigation).
+    # Q3 SSRF: pinned_hosts (host -> already-validated public IP)
+    # is forwarded so Chromium connects to that exact address
+    # instead of re-resolving; block_private_requests turns on the
+    # driver's fetch-time private-address guard for untrusted-URL
+    # renders. Validate the pin shape here — a malformed pin must
+    # fail loudly, never silently unpin.
+    clean_pins: dict[str, str] = {}
+    for pin_host, pin_ip in (pinned_hosts or {}).items():
+        try:
+            ipaddress.ip_address(str(pin_ip))
+        except ValueError:
+            raise BrowserActionError(
+                f"pinned address for {pin_host!r} is not an IP") from None
+        if not pin_host or any(c.isspace() for c in str(pin_host)):
+            raise BrowserActionError(f"pinned host {pin_host!r} is invalid")
+        clean_pins[str(pin_host).lower()] = str(pin_ip)
     payload = {"actions": clean, "profileDir": str(profile),
+               "pinnedHosts": clean_pins,
+               "blockPrivateRequests": bool(block_private_requests),
                "cancelFile": str(cancel_file or cancel_marker_path(profile)),
                "pauseFile": str(pause_file or pause_marker_path(profile)),
                "allowedPatterns": list(patterns or []),

@@ -43,6 +43,32 @@
   unlabelled icon buttons/inputs and verified dialog focus
   trap/return; h2 -> h4 heading skips fixed on Work/Create/Voice/
   Poster/Library surfaces with no visual change.
+### Q3-QUALITY — slow paths bounded, SSRF fetches pinned, lazy slice 6 (2026-12-15)
+
+- `/code-graph/tour`: strict input (wrong-typed/unknown fields are a
+  plain 422 fast, not coerced/ignored while the full tour runs),
+  notes deadline-budgeted with partial results stated, tour build
+  off the event loop. `/knowledge/reindex`: unknown parameters are
+  a plain 422; each request is time-budgeted (20 s) and returns a
+  resumable partial batch instead of running unbounded.
+- SSRF TOCTOU residual closed as far as honestly possible:
+  pixel-RAG browser render pins Chromium to the validated address
+  (`--host-resolver-rules` + `--no-proxy-server`) and the driver
+  aborts private-address requests at fetch time (redirects and
+  subresources); yt-dlp runs behind a local validating proxy that
+  resolves, refuses non-public targets, and connects to the
+  validated IP (`--ignore-config`). Narrow residuals stated in
+  `docs/planning/Q3-QUALITY.md`.
+- Cold start: notebooks + agents route modules register lazily
+  (79 modules / 916 routes; eager at import 405 → 344 routes),
+  helpers moved to light modules, OpenAPI canonical JSON
+  byte-identical, interleaved import CPU median 2.50 s → 2.41 s
+  on the throttled VM. Counts 729/4/0 unchanged.
+- Coverage: full suite in 10 sections (sysmon core, Python
+  3.12) — union **86.39%** (100,319/116,118 statements);
+  7,617 passed / 39 failed / 7 errors / 112 skipped, failures
+  classified in `docs/planning/Q3-QUALITY.md` (none Q3-caused;
+  one Q3 test-file encoding pin fixed).
 
 ### WB-STARTUP — white-box + black-box cold-open verification (2026-12-15)
 
