@@ -16,8 +16,7 @@ import uuid
 from datetime import datetime, UTC
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -29,10 +28,11 @@ from ..automation_integrations import (
 )
 from ..database import get_db
 from ..run_guardrails import RunTrigger
+from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from .common import router
 
 
-class IntegrationIn(BaseModel):
+class IntegrationIn(KeyedIn):
     type: str  # slack | github | webhook_out
     name: str = ""
     target: str = ""
@@ -82,23 +82,38 @@ async def _check_trigger(db: AsyncSession, user_id: str,
 async def create_integration(payload: IntegrationIn,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    """P41-AUTO-AGENT: one integration per intent — a retry used
+    to create a second enabled integration posting every run
+    result twice. Validation/trigger refusals are pre-claim; the
+    secret is never in any answer or stored replay."""
     err = validate_integration(payload.type, payload.target,
                                payload.secret, payload.trigger_id)
     if err:
         raise HTTPException(status_code=422, detail=err)
-    await _check_trigger(db, user.id, payload.trigger_id)
-    row = AutomationIntegration(
-        id=f"intg-{uuid.uuid4().hex[:12]}", user_id=user.id,
-        type=payload.type, name=(payload.name or "").strip()[:200]
-        or payload.type,
-        target=(payload.target or "").strip()[:500],
-        trigger_id=payload.trigger_id,
-        enabled=bool(payload.enabled),
-        created_at=datetime.now(UTC))
-    row.set_secret(payload.secret)
-    db.add(row)
-    await db.commit()
-    return _integration_out(row)
+    async def _produce():
+        # Inside the claim (P41): replay survives trigger deletion;
+        # first-run refusal releases the intent.
+        try:
+            await _check_trigger(db, user.id, payload.trigger_id)
+        except HTTPException as exc:
+            raise PreEffectRefusal(exc.status_code, str(exc.detail)) from exc
+        row = AutomationIntegration(
+            id=f"intg-{uuid.uuid4().hex[:12]}", user_id=user.id,
+            type=payload.type, name=(payload.name or "").strip()[:200]
+            or payload.type,
+            target=(payload.target or "").strip()[:500],
+            trigger_id=payload.trigger_id,
+            enabled=bool(payload.enabled),
+            created_at=datetime.now(UTC))
+        row.set_secret(payload.secret)
+        db.add(row)
+        await db.commit()
+        return _integration_out(row)
+
+    return await run_create_once(
+        user.id, scope="automation-integration-create",
+        label="integration", kind="automation",
+        key=payload.idempotency_key, produce=_produce)
 
 
 @router.get("/automation-integrations")
@@ -133,6 +148,9 @@ async def update_integration(integration_id: str, payload: IntegrationIn,
         raise HTTPException(
             status_code=422,
             detail="An integration's type cannot change; delete and recreate it.")
+    snapshot = {f: getattr(row, f) for f in (
+        "type", "name", "target", "secret_encrypted", "trigger_id",
+        "enabled")}
     # On update, an omitted/empty secret keeps the stored one — so
     # validate without requiring a secret when none is supplied.
     supplied = (payload.secret or "").strip()
@@ -143,13 +161,34 @@ async def update_integration(integration_id: str, payload: IntegrationIn,
     if err:
         raise HTTPException(status_code=422, detail=err)
     await _check_trigger(db, user.id, payload.trigger_id)
-    row.name = (payload.name or "").strip()[:200] or row.type
-    row.target = (payload.target or "").strip()[:500]
-    row.trigger_id = payload.trigger_id
-    row.enabled = bool(payload.enabled)
+    values = {
+        "name": (payload.name or "").strip()[:200] or row.type,
+        "target": (payload.target or "").strip()[:500],
+        "trigger_id": payload.trigger_id,
+        "enabled": bool(payload.enabled),
+    }
     if supplied:
-        row.set_secret(supplied)
+        from backend.security import encrypt_field  # noqa: PLC0415
+
+        values["secret_encrypted"] = encrypt_field(supplied)
+    clauses = []
+    for field, value in snapshot.items():
+        column = getattr(AutomationIntegration, field)
+        clauses.append(column.is_(None) if value is None
+                       else column == value)
+    result = await db.execute(
+        update(AutomationIntegration)
+        .where(AutomationIntegration.id == integration_id,
+               AutomationIntegration.user_id == user.id, *clauses)
+        .values(**values))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This integration changed while you were editing "
+                   "it; reload and try again.")
     await db.commit()
+    await db.refresh(row)
     return _integration_out(row)
 
 
@@ -187,6 +226,7 @@ async def list_attempts(integration_id: str,
 
 @router.post("/automation-integrations/{integration_id}/test")
 async def test_integration(integration_id: str,
+                           payload: KeyedIn | None = None,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     """Post a ``test`` event through the integration's own sender.
@@ -195,21 +235,37 @@ async def test_integration(integration_id: str,
     post — only the payload event differs, so a green Test proves
     the integration can actually deliver. ``run_id`` is None: this
     is not a run result.
+
+    P41-AUTO-AGENT: one external post per intent — a double-click
+    or lost response used to post the test event again. Disabled
+    refuses pre-claim; error text in the answer/replay is
+    secret-scrubbed by the shared helper.
     """
     row = await db.get(AutomationIntegration, integration_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Integration not found")
-    if not row.enabled:
-        raise HTTPException(status_code=409,
-                            detail="Integration is disabled.")
     # Post to THIS integration only (post_run_result would fan out to
     # every matching integration for the account — wrong for a Test).
     from ..automation_integrations import _post_once
 
-    payload = build_result_payload(
-        run_id=None, trigger_id=row.trigger_id, status="ok", event="test")
-    result = await _post_once(
-        db, row, payload, run_id=None, trigger_id=row.trigger_id,
-        status="ok")
-    return {"integration_id": integration_id, **result,
-            "payload": payload}
+    async def _produce():
+        # Inside the claim (P41): disabling after a test post does
+        # not turn its replay into a 409; a first run while
+        # disabled is a pre-effect refusal, intent released.
+        await db.refresh(row)
+        if not row.enabled:
+            raise PreEffectRefusal(409, "Integration is disabled.")
+        event = build_result_payload(
+            run_id=None, trigger_id=row.trigger_id, status="ok",
+            event="test")
+        result = await _post_once(
+            db, row, event, run_id=None, trigger_id=row.trigger_id,
+            status="ok")
+        return {"integration_id": integration_id, **result,
+                "payload": event}
+
+    return await run_create_once(
+        user.id, scope=f"automation-integration-test-{integration_id}",
+        label="integration test", kind="automation",
+        key=payload.idempotency_key if payload else None,
+        produce=_produce, status_code=200)

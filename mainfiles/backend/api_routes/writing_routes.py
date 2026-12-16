@@ -32,6 +32,7 @@ from __future__ import annotations
 from backend.auth import get_current_user
 from backend.database import get_db
 from backend.memory import extract_llm
+from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from backend.writing_polish import (
     ENGINE,
     LANGUAGE,
@@ -74,12 +75,12 @@ class CitationIn(BaseModel):
     type: str = "article"
 
 
-class RewriteIn(BaseModel):
+class RewriteIn(KeyedIn):
     text: str = Field(default="", max_length=_MAX_TEXT)
     tone: str = "concise"
 
 
-class RewriteCommentsIn(BaseModel):
+class RewriteCommentsIn(KeyedIn):
     code: str = Field(default="", max_length=_MAX_CODE)
     persona: str = "concise"
     language: str = "python"
@@ -136,15 +137,25 @@ async def _complete_or_503(
     messages: list[dict[str, str]],
     user_id: str,
 ) -> str:
-    """One completion via the configured provider; 503 when none exists."""
+    """One completion via the configured provider; 503 when none exists.
+
+    No model is a pre-effect refusal (P41): no spend happened, so
+    the intent is released and linking a model then retrying the
+    same intent runs for real."""
     text = await extract_llm.complete_text(db, messages, max_tokens=4000, user_id=user_id)
     if text is None:
-        raise HTTPException(
-            status_code=503,
-            detail="No model is configured. Link a provider model first, "
+        raise PreEffectRefusal(
+            503,
+            "No model is configured. Link a provider model first, "
             "then try the rewrite again.",
         )
     return text
+
+
+async def _resolved_model(db, user_id):
+    from backend.llm import default_model_id  # noqa: PLC0415
+
+    return await default_model_id(db, user_id=user_id)
 
 
 @router.post("/writing/rewrite")
@@ -153,6 +164,10 @@ async def rewrite_text(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    """P41-AUTO-AGENT: model spend with no key/budget — a retry
+    spent again and a hard-stopped account could spend through
+    it. Reserve-then-claim; exact rewritten text rides shown-once
+    to the winner, the stored replay is secret-scrubbed."""
     if payload.tone not in REWRITE_TONES:
         raise HTTPException(
             status_code=400,
@@ -160,10 +175,21 @@ async def rewrite_text(
         )
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="text is required")
-    rewritten = await _complete_or_503(
-        db, build_rewrite_messages(payload.text, payload.tone), user.id
-    )
-    return {"rewritten_text": rewritten, "tone": payload.tone}
+    shown_once: dict = {}
+
+    async def _produce():
+        rewritten = await _complete_or_503(
+            db, build_rewrite_messages(payload.text, payload.tone), user.id
+        )
+        shown_once["rewritten_text"] = rewritten
+        return {"rewritten_text": rewritten, "tone": payload.tone}
+
+    return await run_create_once(
+        user.id, scope="writing-rewrite", label="rewrite",
+        kind="writing", key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200, text=payload.text,
+        model_id=await _resolved_model(db, user.id),
+        output_tokens=4000)
 
 
 @router.post("/writing/rewrite-comments")
@@ -172,6 +198,7 @@ async def rewrite_comments(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    """P41-AUTO-AGENT: same spend shape as /writing/rewrite."""
     if payload.persona not in COMMENT_PERSONAS:
         raise HTTPException(
             status_code=400,
@@ -179,32 +206,45 @@ async def rewrite_comments(
         )
     if not payload.code.strip():
         raise HTTPException(status_code=400, detail="code is required")
-    rewritten = await _complete_or_503(
-        db,
-        build_comment_rewrite_messages(payload.code, payload.persona, payload.language),
-        user.id,
-    )
-    if not rewritten.strip():
-        raise HTTPException(
-            status_code=422,
-            detail="The rewrite came back empty; nothing was returned.",
+    shown_once: dict = {}
+
+    async def _produce():
+        rewritten = await _complete_or_503(
+            db,
+            build_comment_rewrite_messages(
+                payload.code, payload.persona, payload.language),
+            user.id,
         )
-    # D-P36-5: the rewrite must touch comments only. A model that
-    # changed code is refused outright — returning it would hand the
-    # user a corrupted file.
-    if not code_unchanged(payload.code, rewritten, payload.language):
-        raise HTTPException(
-            status_code=422,
-            detail="The rewrite changed code outside the comments, so it "
-            "was refused rather than returned. Try again or pick a "
-            "different persona.",
-        )
-    return {
-        "code": rewritten,
-        "persona": payload.persona,
-        "language": payload.language,
-        "code_verified_unchanged": True,
-    }
+        if not rewritten.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="The rewrite came back empty; nothing was returned.",
+            )
+        # D-P36-5: the rewrite must touch comments only. A model that
+        # changed code is refused outright — returning it would hand
+        # the user a corrupted file.
+        if not code_unchanged(payload.code, rewritten, payload.language):
+            raise HTTPException(
+                status_code=422,
+                detail="The rewrite changed code outside the comments, so it "
+                "was refused rather than returned. Try again or pick a "
+                "different persona.",
+            )
+        shown_once["code"] = rewritten
+        return {
+            "code": rewritten,
+            "persona": payload.persona,
+            "language": payload.language,
+            "code_verified_unchanged": True,
+        }
+
+    return await run_create_once(
+        user.id, scope="writing-rewrite-comments",
+        label="comment rewrite", kind="writing",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200, text=payload.code,
+        model_id=await _resolved_model(db, user.id),
+        output_tokens=4000)
 
 
 @router.post("/writing/polish")

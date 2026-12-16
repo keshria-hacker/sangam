@@ -273,7 +273,11 @@ async def run_create_once(  # noqa: PLR0913 — all inputs named, helper precede
                           kind: str, key: str | None, produce,
                           shown_once: dict | None = None,
                           headers: dict | None = None,
-                          status_code: int = 201):
+                          status_code: int = 201,
+                          text: str = "",
+                          model_id: str | None = None,
+                          calls: int = 1,
+                          output_tokens: int = 1500):
     """Exactly-once create (P40): duplicate-row sibling of the spend
     paths. ``produce`` returns the stored-safe result; secrets that
     are shown once (page/embed/webhook tokens) ride ``shown_once``,
@@ -282,8 +286,44 @@ async def run_create_once(  # noqa: PLR0913 — all inputs named, helper precede
     (the plain deduplicated detail says it already ran). Unkeyed
     callers keep the legacy behaviour exactly. A replay answers 200
     with ``deduplicated: true``; the winner keeps ``status_code``.
+
+    P41: ``model_id`` turns this into a spend path too — the worst
+    case is reserved against the global budget BEFORE the claim (a
+    refusal, incl. a corrupt cap, burns no intent), and unkeyed
+    callers are budget-gated as well (only the claim is keyed), so
+    a hard-stopped account cannot spend by omitting the key. Exact
+    user text may ride ``shown_once``: the winner sees it verbatim,
+    the stored replay stays secret-scrubbed.
     """
     if not key:
+        reservation_ids: tuple = ()
+        if model_id is not None:
+            from .run_guardrails import (  # noqa: PLC0415 — deferred
+                reserve_budget,
+                settle_budget_reservations,
+                worst_case_estimate,
+            )
+
+            estimate = worst_case_estimate(
+                text, steps=max(1, calls), model_id=model_id,
+                output_tokens_per_step=max(1, output_tokens))
+            verdict = await reserve_budget(
+                user_id, "global", None,
+                estimated_tokens=estimate["estimated_tokens"],
+                estimated_cost_usd=estimate["estimated_cost_usd"])
+            if not verdict.allowed:
+                raise HTTPException(status_code=429,
+                                    detail=verdict.reason)
+            reservation_ids = tuple(verdict.reservation_ids)
+            try:
+                out = await produce()
+            except PreEffectRefusal as exc:
+                raise HTTPException(status_code=exc.status_code,
+                                    detail=exc.detail) from exc
+            finally:
+                await settle_budget_reservations(reservation_ids, 0, 0.0)
+            return JSONResponse({**out, **(shown_once or {})},
+                                status_code=status_code, headers=headers)
         try:
             out = await produce()
         except PreEffectRefusal as exc:
@@ -293,7 +333,8 @@ async def run_create_once(  # noqa: PLR0913 — all inputs named, helper precede
                             status_code=status_code, headers=headers)
     result = await run_single_call_once(
         user_id, scope=scope, label=label, kind=kind, key=key,
-        produce=produce)
+        produce=produce, text=text, model_id=model_id, calls=calls,
+        output_tokens=output_tokens)
     if isinstance(result, JSONResponse):
         return result
     if not result.get("deduplicated"):

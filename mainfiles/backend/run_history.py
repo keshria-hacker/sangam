@@ -386,6 +386,10 @@ def scrub_replay_value(value: Any, key: str = "") -> Any:
     from .response_events import redact_secrets  # noqa: PLC0415
 
     lowered = key.lower()
+    # P41: a boolean carries no secret material — secret_set /
+    # webhook_token_set must stay booleans in winner/replay answers.
+    if isinstance(value, bool):
+        return value
     if any(hint in lowered for hint in _SECRET_KEY_HINTS) \
             and lowered not in ("tokens", "total_tokens", "token_cap",
                                 # P38: benchmark provenance labels,

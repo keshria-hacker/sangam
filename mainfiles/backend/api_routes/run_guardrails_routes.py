@@ -25,7 +25,7 @@ from backend.run_board import EDITED_PREFIX
 from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -43,6 +43,7 @@ from ..run_guardrails import (
     next_cron_fire,
     validate_trigger,
 )
+from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from ..token_hash import hash_token
 from .common import public_router, router
 from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
@@ -50,7 +51,7 @@ from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 
 # ---------------------------------------------------------------- budgets
 
-class BudgetIn(BaseModel):
+class BudgetIn(KeyedIn):
     scope: str  # agent | project | global
     scope_id: str = ""
     # P30-AUTO-AGENT: bounded — an infinite cap (JSON 1e999)
@@ -72,6 +73,19 @@ def _budget_out(row: RunBudget) -> dict:
     }
 
 
+def _cas_where(model, snapshot: dict):
+    """Conditional-transition predicates on the exact row read
+    (P41): a change landing between read and write makes the
+    UPDATE match nothing, so the loser answers 409 instead of
+    silently overwriting the winner."""
+    clauses = []
+    for field, value in snapshot.items():
+        column = getattr(model, field)
+        clauses.append(column.is_(None) if value is None
+                       else column == value)
+    return clauses
+
+
 @router.post("/run-budgets", status_code=201)
 async def create_budget(payload: BudgetIn, db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
@@ -79,25 +93,35 @@ async def create_budget(payload: BudgetIn, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=422,
                             detail=f"scope must be one of {BUDGET_SCOPES}")
     scope_id = "" if payload.scope == "global" else payload.scope_id.strip()
-    existing = (await db.execute(
-        select(RunBudget).where(
-            RunBudget.user_id == user.id,
-            RunBudget.scope == payload.scope,
-            RunBudget.scope_id == scope_id,
-        )
-    )).scalars().first()
-    if existing is not None:
-        raise HTTPException(status_code=409,
-                            detail="A budget already exists for this scope.")
-    row = RunBudget(
-        id=f"bud-{uuid.uuid4().hex[:12]}", user_id=user.id,
-        scope=payload.scope, scope_id=scope_id,
-        token_cap=payload.token_cap, cost_cap_usd=payload.cost_cap_usd,
-        warn_fraction=payload.warn_fraction, hard_stop=payload.hard_stop,
-        created_at=datetime.now(UTC))
-    db.add(row)
-    await db.commit()
-    return _budget_out(row)
+
+    async def _produce():
+        # Inside the claim: a same-intent replay never re-checks,
+        # a genuinely duplicate scope is a pre-effect 409 that
+        # releases the intent (P41).
+        existing = (await db.execute(
+            select(RunBudget).where(
+                RunBudget.user_id == user.id,
+                RunBudget.scope == payload.scope,
+                RunBudget.scope_id == scope_id,
+            )
+        )).scalars().first()
+        if existing is not None:
+            raise PreEffectRefusal(
+                409, "A budget already exists for this scope.")
+        row = RunBudget(
+            id=f"bud-{uuid.uuid4().hex[:12]}", user_id=user.id,
+            scope=payload.scope, scope_id=scope_id,
+            token_cap=payload.token_cap, cost_cap_usd=payload.cost_cap_usd,
+            warn_fraction=payload.warn_fraction, hard_stop=payload.hard_stop,
+            created_at=datetime.now(UTC))
+        db.add(row)
+        await db.commit()
+        return _budget_out(row)
+
+    return await run_create_once(
+        user.id, scope=f"run-budget-create-{payload.scope}-{scope_id}",
+        label="budget", kind="budget", key=payload.idempotency_key,
+        produce=_produce)
 
 
 @router.get("/run-budgets")
@@ -144,11 +168,26 @@ async def update_budget(budget_id: str, payload: BudgetIn,
             and payload.scope_id.strip() != row.scope_id):
         raise HTTPException(status_code=422,
                             detail="A budget's scope cannot change; delete and recreate it.")
-    row.token_cap = payload.token_cap
-    row.cost_cap_usd = payload.cost_cap_usd
-    row.warn_fraction = payload.warn_fraction
-    row.hard_stop = payload.hard_stop
+    snapshot = {f: getattr(row, f) for f in (
+        "scope", "scope_id", "token_cap", "cost_cap_usd",
+        "warn_fraction", "hard_stop", "spent_tokens", "spent_cost_usd")}
+    result = await db.execute(
+        update(RunBudget)
+        .where(RunBudget.id == budget_id,
+               RunBudget.user_id == user.id,
+               *_cas_where(RunBudget, snapshot))
+        .values(token_cap=payload.token_cap,
+                cost_cap_usd=payload.cost_cap_usd,
+                warn_fraction=payload.warn_fraction,
+                hard_stop=payload.hard_stop))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This budget changed while you were editing it; "
+                   "reload and try again.")
     await db.commit()
+    await db.refresh(row)
     return _budget_out(row)
 
 
@@ -166,19 +205,35 @@ async def delete_budget(budget_id: str, db: AsyncSession = Depends(get_db),
 @router.post("/run-budgets/{budget_id}/reset")
 async def reset_budget(budget_id: str, db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
-    """Zero a budget's spend ledger (caps and policy are untouched)."""
+    """Zero a budget's spend ledger (caps and policy are untouched).
+
+    P41: conditional on the exact spend read — spend landing
+    between read and reset is never wiped by a stale reset; the
+    loser answers 409 and the new spend survives."""
     row = await db.get(RunBudget, budget_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Budget not found")
-    row.spent_tokens = 0
-    row.spent_cost_usd = 0.0
+    result = await db.execute(
+        update(RunBudget)
+        .where(RunBudget.id == budget_id,
+               RunBudget.user_id == user.id,
+               RunBudget.spent_tokens == row.spent_tokens,
+               RunBudget.spent_cost_usd == row.spent_cost_usd)
+        .values(spent_tokens=0, spent_cost_usd=0.0))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="New spend landed while resetting; reload and "
+                   "try again so it is not wiped unseen.")
     await db.commit()
+    await db.refresh(row)
     return _budget_out(row)
 
 
 # ---------------------------------------------------------------- triggers
 
-class TriggerIn(BaseModel):
+class TriggerIn(KeyedIn):
     name: str
     kind: str  # cron | webhook | api
     target_kind: str = "automation"  # automation | agent_task
@@ -208,43 +263,59 @@ def _trigger_out(row: RunTrigger) -> dict:
 @router.post("/run-triggers", status_code=201)
 async def create_trigger(payload: TriggerIn, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
+    """P41-AUTO-AGENT: one trigger per intent — a double-click or
+    lost response used to create a second (possibly enabled)
+    trigger firing the same schedule, and the shown-once webhook
+    token of the first was lost. Validation/target refusals are
+    pre-claim; the raw token rides the shown-once channel to the
+    winner only and is never stored for replay."""
     err = validate_trigger(payload.kind, payload.cron_expr,
                            payload.target_kind, payload.concurrency_policy,
                            payload.catchup_policy)
     if err:
         raise HTTPException(status_code=422, detail=err)
-    if payload.target_kind == "automation" and payload.target_id:
-        from ..models import Automation
+    shown_once: dict = {}
 
-        auto = await db.get(Automation, payload.target_id)
-        if not auto or auto.user_id != user.id:
-            raise HTTPException(status_code=422,
-                                detail="Target automation not found.")
-    now = datetime.now(UTC)
-    row = RunTrigger(
-        id=f"trg-{uuid.uuid4().hex[:12]}", user_id=user.id,
-        name=payload.name[:200], kind=payload.kind,
-        target_kind=payload.target_kind, target_id=payload.target_id,
-        config_json=json.dumps(payload.config or {}),
-        cron_expr=payload.cron_expr,
-        enabled=bool(payload.enabled),
-        concurrency_policy=payload.concurrency_policy,
-        catchup_policy=payload.catchup_policy,
-        next_fire_at=(next_cron_fire(payload.cron_expr, now)
-                      if payload.kind == "cron" else None),
-        created_at=now)
-    raw_token = None
-    if payload.kind == "webhook":
-        raw_token, token_hash = new_webhook_token()
-        row.webhook_token_hash = token_hash
-    db.add(row)
-    await db.commit()
-    out = _trigger_out(row)
-    if raw_token is not None:
-        # Returned once, at creation — the raw token is never stored.
-        out["webhook_token"] = raw_token
-        out["webhook_url"] = f"/api/run-triggers/{row.id}/webhook?token={raw_token}"
-    return out
+    async def _produce():
+        # Inside the claim (P41): a replay answers even if the
+        # target was later deleted; a first run with a missing
+        # target is a pre-effect refusal, intent released.
+        if payload.target_kind == "automation" and payload.target_id:
+            from ..models import Automation
+
+            auto = await db.get(Automation, payload.target_id)
+            if not auto or auto.user_id != user.id:
+                raise PreEffectRefusal(
+                    422, "Target automation not found.")
+        now = datetime.now(UTC)
+        row = RunTrigger(
+            id=f"trg-{uuid.uuid4().hex[:12]}", user_id=user.id,
+            name=payload.name[:200], kind=payload.kind,
+            target_kind=payload.target_kind, target_id=payload.target_id,
+            config_json=json.dumps(payload.config or {}),
+            cron_expr=payload.cron_expr,
+            enabled=bool(payload.enabled),
+            concurrency_policy=payload.concurrency_policy,
+            catchup_policy=payload.catchup_policy,
+            next_fire_at=(next_cron_fire(payload.cron_expr, now)
+                          if payload.kind == "cron" else None),
+            created_at=now)
+        if payload.kind == "webhook":
+            raw_token, token_hash = new_webhook_token()
+            row.webhook_token_hash = token_hash
+            # Returned once, at creation — the raw token is never
+            # stored, and a replay cannot re-show it.
+            shown_once["webhook_token"] = raw_token
+            shown_once["webhook_url"] = (
+                f"/api/run-triggers/{row.id}/webhook?token={raw_token}")
+        db.add(row)
+        await db.commit()
+        return _trigger_out(row)
+
+    return await run_create_once(
+        user.id, scope="run-trigger-create", label="trigger",
+        kind="automation", key=payload.idempotency_key,
+        produce=_produce, shown_once=shown_once)
 
 
 @router.get("/run-triggers")
@@ -273,26 +344,39 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
     row = await db.get(RunTrigger, trigger_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Trigger not found")
+    snapshot = {f: getattr(row, f) for f in (
+        "name", "kind", "target_kind", "target_id", "config_json",
+        "cron_expr", "enabled", "concurrency_policy", "catchup_policy",
+        "webhook_token_hash", "last_fired_at", "next_fire_at")}
     err = validate_trigger(payload.kind, payload.cron_expr,
                            payload.target_kind, payload.concurrency_policy,
                            payload.catchup_policy)
     if err:
         raise HTTPException(status_code=422, detail=err)
-    row.name = payload.name[:200]
-    row.kind = payload.kind
-    row.target_kind = payload.target_kind
-    row.target_id = payload.target_id
-    row.config_json = json.dumps(payload.config or {})
-    row.cron_expr = payload.cron_expr
-    row.enabled = bool(payload.enabled)
-    row.concurrency_policy = payload.concurrency_policy
-    row.catchup_policy = payload.catchup_policy
-    if payload.kind == "cron":
-        row.next_fire_at = next_cron_fire(
-            payload.cron_expr, datetime.now(UTC))
-    else:
-        row.next_fire_at = None
+    next_fire = (next_cron_fire(payload.cron_expr, datetime.now(UTC))
+                 if payload.kind == "cron" else None)
+    result = await db.execute(
+        update(RunTrigger)
+        .where(RunTrigger.id == trigger_id,
+               RunTrigger.user_id == user.id,
+               *_cas_where(RunTrigger, snapshot))
+        .values(name=payload.name[:200], kind=payload.kind,
+                target_kind=payload.target_kind,
+                target_id=payload.target_id,
+                config_json=json.dumps(payload.config or {}),
+                cron_expr=payload.cron_expr,
+                enabled=bool(payload.enabled),
+                concurrency_policy=payload.concurrency_policy,
+                catchup_policy=payload.catchup_policy,
+                next_fire_at=next_fire))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This trigger changed while you were editing it; "
+                   "reload and try again.")
     await db.commit()
+    await db.refresh(row)
     return _trigger_out(row)
 
 

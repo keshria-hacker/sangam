@@ -88,6 +88,7 @@ from ..note_graph import (
     structural_expand_labelled,
 )
 from ..rag_visibility import rag_visible_to
+from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from .common import router, visible_chat_scope
 
 __all__ = [
@@ -932,7 +933,7 @@ NOTE_REWRITE_STYLES = {
 }
 
 
-class NoteRewriteIn(BaseModel):
+class NoteRewriteIn(KeyedIn):
     style: str = Field(default="clearer", max_length=32)
     instruction: str = Field(default="", max_length=500)
     # Exact substring of the note to rewrite; empty = whole note.
@@ -945,7 +946,7 @@ class NoteRewriteIn(BaseModel):
 
 
 @router.post("/notebooks/{nb_id}/notes/{note_id}/rewrite")
-async def rewrite_notebook_note(
+async def rewrite_notebook_note(  # noqa: PLR0915 — claim + apply + preview in one handler
     nb_id: str, note_id: str, payload: NoteRewriteIn,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
@@ -956,6 +957,14 @@ async def rewrite_notebook_note(
     replaced in place, first occurrence) only after a non-empty
     model result; no configured model is an honest 503, never
     fabricated text. A selection that is not in the note is a 422.
+
+    P41-AUTO-AGENT: the model preview/apply spent per retry with
+    no key/budget, and applying the previewed text could splice
+    twice. Both claim one intent (apply-previewed is local, no
+    reservation); the splice itself is conditional on the exact
+    note content read, so a racing edit answers 409 instead of
+    being overwritten. Exact text rides shown-once to the winner;
+    the stored replay is secret-scrubbed.
     """
     await _get_notebook(db, user.id, nb_id)
     row = await _get_note(db, user.id, nb_id, note_id)
@@ -963,59 +972,106 @@ async def rewrite_notebook_note(
         raise HTTPException(
             status_code=422,
             detail="style must be one of " + ", ".join(NOTE_REWRITE_STYLES))
-    original = payload.selection or (row.content or "")
-    if payload.selection and payload.selection not in (row.content or ""):
-        raise HTTPException(
-            status_code=422,
-            detail="The selected text is no longer in this note; "
-                   "reload the note and select again.")
+    snapshot = row.content or ""
+    original = payload.selection or snapshot
+    # Selection presence is checked inside produce (P41): after a
+    # successful apply the selection is gone by design, and a
+    # same-intent replay must answer from the record, not 422.
     if not original.strip():
         raise HTTPException(status_code=422, detail="The note is empty; nothing to rewrite.")
     if len(original) > 50_000:
         raise HTTPException(
             status_code=422,
             detail="That text is over 50,000 characters; select a smaller part to rewrite.")
-    if payload.apply and payload.rewritten.strip():
-        rewritten = payload.rewritten.strip()
-        row.content = ((row.content or "").replace(payload.selection, rewritten, 1)
+    shown_once: dict = {}
+
+    async def _apply(rewritten: str, *, spent: bool) -> dict:
+        from sqlalchemy import update as _update  # noqa: PLC0415
+
+        new_content = (snapshot.replace(payload.selection, rewritten, 1)
                        if payload.selection else rewritten)
+        result = await db.execute(
+            _update(NotebookNote)
+            .where(NotebookNote.id == row.id,
+                   NotebookNote.content == snapshot)
+            .values(content=new_content))
+        if result.rowcount != 1:
+            await db.rollback()
+            detail = ("This note changed while rewriting it; reload "
+                      "and try again so the edit is not overwritten.")
+            if spent:
+                raise HTTPException(status_code=409, detail=detail)
+            raise PreEffectRefusal(409, detail)
         await db.commit()
         await db.refresh(row)
         await _rebuild_note_index(db, nb_id)
-        return {"note_id": row.id, "style": payload.style,
-                "original": original, "rewritten": rewritten,
-                "applied": True, "note": _note_out(row, with_links=True)}
+        return _note_out(row, with_links=True)
+
+    if payload.apply and payload.rewritten.strip():
+        async def _produce_apply():
+            if payload.selection and payload.selection not in snapshot:
+                raise PreEffectRefusal(
+                    422, "The selected text is no longer in this note; "
+                         "reload the note and select again.")
+            rewritten = payload.rewritten.strip()
+            note = await _apply(rewritten, spent=False)
+            shown_once.update({"original": original,
+                               "rewritten": rewritten, "note": note})
+            return {"note_id": row.id, "style": payload.style,
+                    "original": original, "rewritten": rewritten,
+                    "applied": True, "note": note}
+
+        return await run_create_once(
+            user.id, scope=f"notebook-note-rewrite-apply-{note_id}",
+            label="note rewrite", kind="notebook",
+            key=payload.idempotency_key, produce=_produce_apply,
+            shown_once=shown_once, status_code=200)
+
     instruction = NOTE_REWRITE_STYLES[payload.style]
     if payload.instruction.strip():
         instruction += f" Extra instruction from the user: {payload.instruction.strip()}"
-    rewritten = await extract_llm.complete_text(
-        db,
-        [{"role": "system",
-          "content": "You rewrite the user's note text. Return only the "
-                     "rewritten text, with no preamble or explanation. "
-                     "Preserve facts, names, numbers and [[wiki links]]."},
-         {"role": "user", "content": f"{instruction}\n\n--- TEXT ---\n{original}"}],
-        max_tokens=4000, user_id=user.id)
-    if rewritten is None:
-        raise HTTPException(
-            status_code=503,
-            detail="No model is configured. Link a provider model first, "
-                   "then try the rewrite again.")
-    rewritten = rewritten.strip()
-    if not rewritten:
-        raise HTTPException(
-            status_code=422, detail="The rewrite came back empty; the note was not changed.")
-    applied = False
-    if payload.apply:
-        row.content = ((row.content or "").replace(payload.selection, rewritten, 1)
-                       if payload.selection else rewritten)
-        await db.commit()
-        await db.refresh(row)
-        await _rebuild_note_index(db, nb_id)
-        applied = True
-    return {"note_id": row.id, "style": payload.style,
-            "original": original, "rewritten": rewritten,
-            "applied": applied, "note": _note_out(row, with_links=True)}
+
+    async def _produce():
+        if payload.selection and payload.selection not in snapshot:
+            raise PreEffectRefusal(
+                422, "The selected text is no longer in this note; "
+                     "reload the note and select again.")
+        rewritten = await extract_llm.complete_text(
+            db,
+            [{"role": "system",
+              "content": "You rewrite the user's note text. Return only the "
+                         "rewritten text, with no preamble or explanation. "
+                         "Preserve facts, names, numbers and [[wiki links]]."},
+             {"role": "user", "content": f"{instruction}\n\n--- TEXT ---\n{original}"}],
+            max_tokens=4000, user_id=user.id)
+        if rewritten is None:
+            raise PreEffectRefusal(
+                503, "No model is configured. Link a provider model "
+                     "first, then try the rewrite again.")
+        rewritten = rewritten.strip()
+        if not rewritten:
+            raise HTTPException(
+                status_code=422, detail="The rewrite came back empty; the note was not changed.")
+        applied = False
+        note = _note_out(row, with_links=True)
+        if payload.apply:
+            note = await _apply(rewritten, spent=True)
+            applied = True
+        shown_once.update({"original": original,
+                           "rewritten": rewritten, "note": note})
+        return {"note_id": row.id, "style": payload.style,
+                "original": original, "rewritten": rewritten,
+                "applied": applied, "note": note}
+
+    from backend.llm import default_model_id  # noqa: PLC0415
+
+    return await run_create_once(
+        user.id, scope=f"notebook-note-rewrite-{note_id}",
+        label="note rewrite", kind="notebook",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200, text=original,
+        model_id=await default_model_id(db, user_id=user.id),
+        output_tokens=4000)
 
 
 class FromChatIn(BaseModel):
@@ -1298,7 +1354,7 @@ async def expand_note_graph(
 
 # --------------------------------------------------------------- transforms
 
-class TransformIn(BaseModel):
+class TransformIn(KeyedIn):
     name: str = Field(min_length=1, max_length=200)
     prompt: str = Field(min_length=1)
     source_ids: list[str] | None = None
@@ -1331,12 +1387,22 @@ async def _execute_transform(  # noqa: PLR0913 — shared transform runner: db +
             user_id=user_id,
         )
     except Exception as exc:  # noqa: BLE001 — provider failure is a 503
-        raise HTTPException(
-            status_code=503, detail=f"No transform available: model call failed ({exc})") from exc
-    if output is None or not output.strip():
+        from backend.contracts import redact_error_message  # noqa: PLC0415
+        from backend.run_history import scrub_replay_value  # noqa: PLC0415
+
         raise HTTPException(
             status_code=503,
-            detail="No model is configured, so transforms are unavailable.")
+            detail="No transform available: model call failed ("
+                   + scrub_replay_value(redact_error_message(str(exc)))
+                   + ")") from exc
+    if output is None:
+        # Pre-effect (P41): no spend, intent released.
+        raise PreEffectRefusal(
+            503, "No model is configured, so transforms are unavailable.")
+    if not output.strip():
+        raise HTTPException(
+            status_code=503,
+            detail="The transform came back empty; nothing was saved.")
     transform = NotebookTransform(
         id=_new_id("nbt"), notebook_id=notebook.id, user_id=user_id,
         name=name, prompt=prompt, output=output,
@@ -1370,17 +1436,36 @@ async def run_notebook_transform(
 ):
     """Render prompt + selected source texts through the default model.
     Stores the output as a transform AND as a note (never ephemeral).
-    No model -> 503, never fake output."""
+    No model -> 503, never fake output.
+
+    P41-AUTO-AGENT: one spend + one transform/note/insight set per
+    intent, budget-reserved before the claim (corrupt caps fail
+    closed); exact output rides shown-once to the winner."""
     notebook = await _get_notebook(db, user.id, nb_id)
-    transform, note = await _execute_transform(
-        db, user.id, notebook, payload.name, payload.prompt,
-        source_ids=payload.source_ids)
-    await db.commit()
-    await db.refresh(transform)
-    await db.refresh(note)
-    await _rebuild_note_index(db, notebook.id)
-    return {"transform": _transform_out(transform),
-            "note": _note_out(note, with_links=True)}
+    shown_once: dict = {}
+
+    async def _produce():
+        transform, note = await _execute_transform(
+            db, user.id, notebook, payload.name, payload.prompt,
+            source_ids=payload.source_ids)
+        await db.commit()
+        await db.refresh(transform)
+        await db.refresh(note)
+        await _rebuild_note_index(db, notebook.id)
+        out = {"transform": _transform_out(transform),
+               "note": _note_out(note, with_links=True)}
+        shown_once.update(out)
+        return out
+
+    from backend.llm import default_model_id  # noqa: PLC0415
+
+    return await run_create_once(
+        user.id, scope=f"notebook-transform-{nb_id}",
+        label="transform", kind="notebook",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, text=payload.prompt,
+        model_id=await default_model_id(db, user_id=user.id),
+        output_tokens=4000)
 
 
 @router.get("/notebooks/{nb_id}/transforms")
@@ -1516,7 +1601,7 @@ async def seed_transform_library(
             "created": [_saved_transform_out(r) for r in created]}
 
 
-class RunSavedTransformIn(BaseModel):
+class RunSavedTransformIn(KeyedIn):
     source_ids: list[str] | None = None
 
 
@@ -1527,17 +1612,34 @@ async def run_saved_transform(
 ):
     """One-click run of a saved transform over ``source_ids`` (or all
     non-excluded sources when omitted). Same storage and 503 contract
-    as the ad-hoc transform run: transform + note + insight rows."""
+    as the ad-hoc transform run: transform + note + insight rows.
+    P41-AUTO-AGENT: exactly-once + budget, scope carries the
+    transform id; missing transform refuses pre-claim."""
     notebook = await _get_notebook(db, user.id, nb_id)
     saved = await db.get(NotebookSavedTransform, transform_id)
     if saved is None or saved.notebook_id != notebook.id:
         raise HTTPException(status_code=404, detail="Saved transform not found")
-    transform, note = await _execute_transform(
-        db, user.id, notebook, saved.name, saved.prompt,
-        source_ids=payload.source_ids)
-    await db.commit()
-    await db.refresh(transform)
-    await db.refresh(note)
-    await _rebuild_note_index(db, notebook.id)
-    return {"transform": _transform_out(transform),
-            "note": _note_out(note, with_links=True)}
+    shown_once: dict = {}
+
+    async def _produce():
+        transform, note = await _execute_transform(
+            db, user.id, notebook, saved.name, saved.prompt,
+            source_ids=payload.source_ids)
+        await db.commit()
+        await db.refresh(transform)
+        await db.refresh(note)
+        await _rebuild_note_index(db, notebook.id)
+        out = {"transform": _transform_out(transform),
+               "note": _note_out(note, with_links=True)}
+        shown_once.update(out)
+        return out
+
+    from backend.llm import default_model_id  # noqa: PLC0415
+
+    return await run_create_once(
+        user.id, scope=f"notebook-saved-transform-{transform_id}",
+        label="transform", kind="notebook",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, text=saved.prompt,
+        model_id=await default_model_id(db, user_id=user.id),
+        output_tokens=4000)
