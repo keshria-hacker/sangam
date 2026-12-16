@@ -687,7 +687,8 @@ async function loadWorkflows(bodyEl) {
       row.querySelector('.wf-bundle-btn').addEventListener('click', async (event) => {
         if (bundleBusy) return;
         bundleBusy = true;
-        event.currentTarget.disabled = true;
+        const bundleBtn = event.currentTarget;
+        bundleBtn.disabled = true;
         try {
           const bundle = await (await apiFetch(`/workflows/${encodeURIComponent(id)}/bundle`)).json();
           const url = URL.createObjectURL(new Blob(
@@ -697,13 +698,14 @@ async function loadWorkflows(bodyEl) {
           URL.revokeObjectURL(url);
           setRunStatus(state, id, 'Bundle downloaded (no keys inside).');
         } catch (err) { setRunStatus(state, id, `Bundle failed: ${err?.message || err}`); }
-        finally { bundleBusy = false; event.currentTarget.disabled = false; }
+        finally { bundleBusy = false; bundleBtn.disabled = false; }
       });
       let historyBusy = false;
       row.querySelector('.wf-history-btn').addEventListener('click', async (event) => {
         if (historyBusy) return;
         historyBusy = true;
-        event.currentTarget.disabled = true;
+        const historyBtn = event.currentTarget;
+        historyBtn.disabled = true;
         try {
           const data = await (await apiFetch(`/workflows/${encodeURIComponent(id)}/versions`)).json();
           if (!data.versions.length) {
@@ -722,7 +724,7 @@ async function loadWorkflows(bodyEl) {
             void loadWorkflows(bodyEl);
           }
         } catch (err) { setRunStatus(state, id, `History failed: ${err?.message || err}`); }
-        finally { historyBusy = false; if (event.currentTarget.isConnected) event.currentTarget.disabled = false; }
+        finally { historyBusy = false; if (historyBtn.isConnected) historyBtn.disabled = false; }
       });
       row.querySelector('.wf-bulk-btn').addEventListener('click', async () => {
         let inputs;
@@ -760,13 +762,14 @@ async function loadWorkflows(bodyEl) {
       row.querySelector('.wf-del-btn').addEventListener('click', async (event) => {
         if (state.pending.has(id) || deleteBusy) return;
         deleteBusy = true;
-        event.currentTarget.disabled = true;
+        const deleteBtn = event.currentTarget;
+        deleteBtn.disabled = true;
         const approvedDelete = await showConfirmDialog({
           title: 'Delete this workflow?',
           message: 'This workflow and its runs will be permanently removed.',
           confirmLabel: 'Delete',
         });
-        if (!approvedDelete) { deleteBusy = false; event.currentTarget.disabled = false; return; }
+        if (!approvedDelete) { deleteBusy = false; deleteBtn.disabled = false; return; }
         try {
           await apiFetch(`/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' });
           state.drafts.delete(id);
@@ -779,7 +782,7 @@ async function loadWorkflows(bodyEl) {
           if (box.isConnected) void loadWorkflows(bodyEl);
         } catch (error) {
           deleteBusy = false;
-          if (event.currentTarget.isConnected) event.currentTarget.disabled = false;
+          if (deleteBtn.isConnected) deleteBtn.disabled = false;
           setRunStatus(state, id, `Could not delete workflow: ${error.message}`);
         }
       });

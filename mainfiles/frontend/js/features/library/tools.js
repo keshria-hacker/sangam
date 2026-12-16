@@ -345,7 +345,8 @@ function wire(host, body) {
     row.querySelector('[data-server-test]')?.addEventListener('click', async (event) => {
       if (testBusy) return;
       testBusy = true;
-      event.currentTarget.disabled = true;
+      const testBtn = event.currentTarget;
+      testBtn.disabled = true;
       const out = row.querySelector('[data-server-output]');
       out.textContent = 'Testing…';
       try {
@@ -355,7 +356,7 @@ function wire(host, body) {
         out.textContent = `Error: ${err?.message || err}`;
       } finally {
         testBusy = false;
-        if (event.currentTarget.isConnected) event.currentTarget.disabled = false;
+        if (testBtn.isConnected) testBtn.disabled = false;
       }
     });
     let deleteBusy = false;
