@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 
-from .config import http_fetch_timeout, settings
+from .config import settings
 from .http_client import async_client  # P9-PERF: shared SSL context
 
 
@@ -128,6 +128,17 @@ def resolve_provider(choice: str | None) -> tuple[WebSearchProvider, str]:
                       f"so {fallback} answered instead.")
 
 
+# P42-PERF singleflight: concurrent identical searches (a chat turn
+# and a research job, a double submit, parallel sub-questions that
+# converge on one query) share one upstream request instead of
+# stampeding the provider — with no key that also means one
+# bot-check exposure, not N. In-flight only: nothing is cached
+# after completion, so freshness and failure retry are unchanged.
+# Waiters are shielded, so one caller cancelling does not cancel
+# the shared search for the others.
+_INFLIGHT: dict[tuple, asyncio.Task] = {}
+
+
 async def web_search(
     query: str, max_results: int | None = None, *, provider: WebSearchProvider | None = None,
     category: str = "general",
@@ -136,7 +147,25 @@ async def web_search(
     network/parse failure so the caller can surface a helpful message."""
     max_results = max_results or settings.WEB_SEARCH_MAX_RESULTS
     provider = provider or configured_search_provider()
+    key = (provider, query, max_results, category)
+    task = _INFLIGHT.get(key)
+    if task is None or task.done():
+        task = asyncio.ensure_future(
+            _web_search_once(query, max_results, provider, category))
+        _INFLIGHT[key] = task
 
+        def _forget(done: asyncio.Task, _key: tuple = key) -> None:
+            if _INFLIGHT.get(_key) is done:
+                del _INFLIGHT[_key]
+
+        task.add_done_callback(_forget)
+    return list(await asyncio.shield(task))
+
+
+async def _web_search_once(
+    query: str, max_results: int, provider: WebSearchProvider,
+    category: str,
+) -> list[SearchResult]:
     if provider == "searxng":
         return await _search_searxng(query, max_results, category=category)
     if category != "general":
@@ -237,9 +266,29 @@ def _request_failure(service: str, error: httpx.HTTPError) -> RuntimeError:
 _DDG_LITE_URL = "https://lite.duckduckgo.com/lite/"
 _DDG_HTML_URL = "https://html.duckduckgo.com/html/"
 # The Lite attempt is capped below the shared 15 s fetch timeout: Lite
-# answers in <1 s on a working network, so an 8 s cap bounds the
-# dead-wait when the endpoint hangs instead of failing fast.
-_DDG_LITE_TIMEOUT = httpx.Timeout(8.0, connect=5.0)
+# answers in <1 s on a working network, so a 6 s cap bounds the
+# dead-wait when the endpoint hangs instead of failing fast
+# (P42-PERF: was 8 s; the whole search is deadline-bound below).
+_DDG_LITE_TIMEOUT = httpx.Timeout(6.0, connect=4.0)
+# P42-PERF: the HTML fallback gets its own cap instead of the shared
+# 15 s fetch timeout (connect 8 s) — sequential worst case used to be
+# 8 + 15 = 23 s to a 502 (Phase 40 measured p50 10.4 s to fail with
+# no provider key). Both endpoints answer in <1-2 s on a working
+# network; the caps plus the deadline below bound the dead-wait.
+_DDG_HTML_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+# P42-PERF: one plain bound for a whole DuckDuckGo search, both
+# endpoints and bot-check retries included. httpx read timeouts are
+# per-read, so a trickling response could outlive its cap; the
+# deadline is enforced with asyncio.wait_for per attempt. After a
+# slow diagnosable failure (>= threshold) further searches fail
+# fast for a short cooldown instead of each paying the dead-wait
+# (a research job makes ~8 searches); fast failures (instant DNS /
+# HTTP status) never arm the cooldown, so a quick fix is retried
+# immediately. Success clears it.
+_DDG_DEADLINE_SECONDS = 10.0
+_DDG_SLOW_FAIL_THRESHOLD_SECONDS = 4.0
+_DDG_SLOW_FAIL_COOLDOWN_SECONDS = 60.0
+_DDG_STATE: dict[str, float] = {"cooldown_until": 0.0}
 # After a Lite failure, skip Lite for 10 minutes: a research job makes
 # ~8 searches, and paying the dead-wait once per process instead of per
 # query is the difference between a ~10 s job and a ~70 s one. The
@@ -258,8 +307,17 @@ def _note_lite_failure() -> None:
     _DDG_LITE_STATE["cooldown_until"] = time.monotonic() + _DDG_LITE_COOLDOWN_SECONDS
 
 
-async def _fetch_ddg_lite(query: str) -> str:
-    async with _search_client(timeout=_DDG_LITE_TIMEOUT) as client:
+def _bounded_timeout(cap: httpx.Timeout, budget: float | None) -> httpx.Timeout:
+    """Endpoint cap shrunk to the search's remaining deadline budget."""
+    if budget is None:
+        return cap
+    return httpx.Timeout(min(cap.read or budget, budget),
+                         connect=min(cap.connect or budget, budget))
+
+
+async def _fetch_ddg_lite(query: str, timeout: float | None = None) -> str:
+    async with _search_client(
+            timeout=_bounded_timeout(_DDG_LITE_TIMEOUT, timeout)) as client:
         response = await client.post(
             _DDG_LITE_URL,
             data={"q": query, "kl": ""},
@@ -269,8 +327,9 @@ async def _fetch_ddg_lite(query: str) -> str:
         return response.text
 
 
-async def _fetch_ddg_html(query: str) -> str:
-    async with _search_client(timeout=http_fetch_timeout()) as client:
+async def _fetch_ddg_html(query: str, timeout: float | None = None) -> str:
+    async with _search_client(
+            timeout=_bounded_timeout(_DDG_HTML_TIMEOUT, timeout)) as client:
         response = await client.get(
             _DDG_HTML_URL,
             params={"q": query},
@@ -280,7 +339,12 @@ async def _fetch_ddg_html(query: str) -> str:
         return response.text
 
 
-async def _fetch_ddg_with_anomaly_retries(fetch_fn, query: str) -> str:
+class _DDGDeadlineError(RuntimeError):
+    """The whole-search deadline ran out mid-endpoint (P42-PERF)."""
+
+
+async def _fetch_ddg_with_anomaly_retries(
+        fetch_fn, query: str, deadline: float | None = None) -> str:
     """Fetch one DDG endpoint, retrying bot-check pages (D-OPT6-1,
     amended in verification).
 
@@ -296,11 +360,25 @@ async def _fetch_ddg_with_anomaly_retries(fetch_fn, query: str) -> str:
     it instead of claiming "no results".
     """
     for attempt in range(_DDG_MAX_ATTEMPTS):
-        html = await fetch_fn(query)  # raises httpx.HTTPError on transport failure
+        remaining = None if deadline is None else deadline - time.monotonic()
+        if remaining is not None and remaining <= 0:
+            raise _DDGDeadlineError
+        try:
+            # wait_for is the hard bound: httpx read timeouts reset
+            # per chunk, so a trickling body could outlive its cap.
+            html = await asyncio.wait_for(
+                fetch_fn(query, timeout=remaining), timeout=remaining)
+        except TimeoutError as exc:
+            raise _DDGDeadlineError from exc
         if not _is_ddg_anomaly_page(html):
             return html
         if attempt + 1 < _DDG_MAX_ATTEMPTS:
-            await asyncio.sleep(_DDG_RETRY_DELAYS[min(attempt, len(_DDG_RETRY_DELAYS) - 1)])
+            delay = _DDG_RETRY_DELAYS[min(attempt, len(_DDG_RETRY_DELAYS) - 1)]
+            # Never sleep past the deadline into another attempt
+            # that cannot finish; report the bot-check instead.
+            if deadline is not None and deadline - time.monotonic() <= delay:
+                raise _DDGAnomalyError
+            await asyncio.sleep(delay)
     raise _DDGAnomalyError
 
 
@@ -322,20 +400,57 @@ _DDG_MAX_ATTEMPTS = 3
 _DDG_RETRY_DELAYS = (1.0, 2.0)
 
 
-async def _search_duckduckgo(query: str, max_results: int) -> list[SearchResult]:
+async def _search_duckduckgo(  # noqa: PLR0912,PLR0915 — two endpoints x three failure kinds, each named plainly
+        query: str, max_results: int) -> list[SearchResult]:
+    # P42-PERF: a recent slow failure means the network/provider is
+    # not answering; fail plainly and fast instead of re-paying the
+    # dead-wait on every search (research jobs search ~8 times).
+    if time.monotonic() < _DDG_STATE["cooldown_until"]:
+        raise RuntimeError(
+            "Web search is unavailable right now: DuckDuckGo did not "
+            "answer the last search, so Sangam is waiting a short "
+            "while before trying again. Try again in about a minute, "
+            "or add a search provider key in Settings.")
+    started = time.monotonic()
+    deadline = started + _DDG_DEADLINE_SECONDS
     attempts: list[str] = []
     last_exc: httpx.HTTPError | None = None
     diagnosable = False  # a transport error or a bot-check exhaustion:
     # only a clean "no parseable results" on every endpoint keeps the
     # old "no results" message (a genuine zero-result query).
+
+    def _fail() -> RuntimeError:
+        # Arm the slow-fail cooldown only when this failure actually
+        # burned time; instant failures retry immediately next time.
+        if diagnosable and (
+                time.monotonic() - started
+                >= _DDG_SLOW_FAIL_THRESHOLD_SECONDS):
+            _DDG_STATE["cooldown_until"] = (
+                time.monotonic() + _DDG_SLOW_FAIL_COOLDOWN_SECONDS)
+        if not diagnosable:
+            # Every endpoint answered but none had parseable results:
+            # the query genuinely has no results (same message).
+            return RuntimeError(
+                "Web search returned no results for this query.")
+        return RuntimeError(
+            "Web search request failed (" + "; ".join(attempts) + ").")
+
     if not _lite_in_cooldown():
         try:
-            html = await _fetch_ddg_with_anomaly_retries(_fetch_ddg_lite, query)
+            html = await _fetch_ddg_with_anomaly_retries(
+                _fetch_ddg_lite, query, deadline)
         except _DDGAnomalyError:
             attempts.append(
                 f"lite.duckduckgo.com: bot-check page ({_DDG_MAX_ATTEMPTS} attempts)")
             diagnosable = True
             _note_lite_failure()
+        except _DDGDeadlineError:
+            attempts.append(
+                f"lite.duckduckgo.com: no answer within "
+                f"{_DDG_DEADLINE_SECONDS:g} s")
+            diagnosable = True
+            _note_lite_failure()
+            raise _fail() from None
         except httpx.HTTPError as exc:
             attempts.append(f"lite.duckduckgo.com: {_failure_cause(exc)}")
             last_exc = exc
@@ -343,17 +458,28 @@ async def _search_duckduckgo(query: str, max_results: int) -> list[SearchResult]
             _note_lite_failure()
         else:
             try:
-                return _parse_duckduckgo(html, max_results)
+                results = _parse_duckduckgo(html, max_results)
             except RuntimeError:
                 # A 200 page with no parseable results (empty page):
                 # fall through to the HTML endpoint rather than
                 # failing outright.
                 attempts.append("lite.duckduckgo.com: no parseable results")
+            else:
+                _DDG_STATE["cooldown_until"] = 0.0
+                return results
+    if time.monotonic() >= deadline:
+        raise _fail() from last_exc
     try:
-        html = await _fetch_ddg_with_anomaly_retries(_fetch_ddg_html, query)
+        html = await _fetch_ddg_with_anomaly_retries(
+            _fetch_ddg_html, query, deadline)
     except _DDGAnomalyError:
         attempts.append(
             f"html.duckduckgo.com: bot-check page ({_DDG_MAX_ATTEMPTS} attempts)")
+        diagnosable = True
+    except _DDGDeadlineError:
+        attempts.append(
+            f"html.duckduckgo.com: no answer within "
+            f"{_DDG_DEADLINE_SECONDS:g} s")
         diagnosable = True
     except httpx.HTTPError as exc:
         attempts.append(f"html.duckduckgo.com: {_failure_cause(exc)}")
@@ -361,16 +487,13 @@ async def _search_duckduckgo(query: str, max_results: int) -> list[SearchResult]
         diagnosable = True
     else:
         try:
-            return _parse_duckduckgo_html(html, max_results)
+            results = _parse_duckduckgo_html(html, max_results)
         except RuntimeError:
             attempts.append("html.duckduckgo.com: no parseable results")
-    if not diagnosable:
-        # Every endpoint answered but none had parseable results: the
-        # query genuinely has no results (same message as before).
-        raise RuntimeError("Web search returned no results for this query.")
-    raise RuntimeError(
-        "Web search request failed (" + "; ".join(attempts) + ")."
-    ) from last_exc
+        else:
+            _DDG_STATE["cooldown_until"] = 0.0
+            return results
+    raise _fail() from last_exc
 
 
 def _unwrap_ddg_redirect(href: str) -> str:
@@ -479,7 +602,7 @@ def _strip_tags(text: str) -> str:
 
 async def _search_tavily(query: str, max_results: int) -> list[SearchResult]:
     try:
-        async with _search_client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+        async with _search_client(timeout=httpx.Timeout(12.0, connect=5.0)) as client:
             response = await client.post(
                 "https://api.tavily.com/search",
                 json={
@@ -512,7 +635,7 @@ async def _search_tavily(query: str, max_results: int) -> list[SearchResult]:
 
 async def _search_brave(query: str, max_results: int) -> list[SearchResult]:
     try:
-        async with _search_client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+        async with _search_client(timeout=httpx.Timeout(12.0, connect=5.0)) as client:
             response = await client.get(
                 "https://api.search.brave.com/res/v1/web/search",
                 params={"q": query, "count": max_results},
@@ -551,7 +674,7 @@ async def _search_exa(query: str, max_results: int) -> list[SearchResult]:
     highlights as snippets. Same key field as Tavily/Brave — the
     operator sets WEB_SEARCH_PROVIDER=exa with their Exa key."""
     try:
-        async with _search_client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+        async with _search_client(timeout=httpx.Timeout(12.0, connect=5.0)) as client:
             response = await client.post(
                 "https://api.exa.ai/search",
                 json={"query": query, "numResults": max_results,
@@ -586,7 +709,7 @@ async def _search_serper(query: str, max_results: int) -> list[SearchResult]:
     WEB_SEARCH_PROVIDER=serper with the Serper key in the shared
     WEB_SEARCH_API_KEY field."""
     try:
-        async with _search_client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+        async with _search_client(timeout=httpx.Timeout(12.0, connect=5.0)) as client:
             response = await client.post(
                 "https://google.serper.dev/search",
                 json={"q": query, "num": max_results},
@@ -633,7 +756,7 @@ async def _search_searxng(query: str, max_results: int, *,
         raise RuntimeError(f"Unknown SearxNG category: {category}")
     kind = {"general": "web", "images": "image", "videos": "video"}[category]
     try:
-        async with _search_client(timeout=httpx.Timeout(15)) as client:
+        async with _search_client(timeout=httpx.Timeout(12.0, connect=5.0)) as client:
             resp = await client.get(
                 f"{base}/search",
                 params={"q": query, "format": "json", "categories": category},
