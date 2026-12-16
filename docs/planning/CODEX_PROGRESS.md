@@ -1,6 +1,6 @@
 # Sangam persistent implementation checkpoint
 
-Updated 2026-12-15 (Asia/Calcutta; Phase 27 COMPLETE — 7,409 passed-equivalent / 0 genuine / 112 skipped of 7,521 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 519 test files (513 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,695 B gz. Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 27 section at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
+Updated 2026-12-15 (Asia/Calcutta; Phase 29 COMPLETE — 7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected, reconciled in 24 sections + integration + late-batch delta, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,329 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 534 test files (528 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,790 B gz (<455,000). Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 29 section at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
 
 ## Working history
 
@@ -7486,3 +7486,155 @@ RESUME Phase 27 section (live legs unexercised; Windows/link-device
 await Abhishek's retest, pairing not claimed; extraction no JS
 rendering; Instagram teams UNVERIFIED; 4 Partials). Phase 28 next,
 non-stop; gates stand.
+
+## Phase 28 COMPLETE (2026-12-15)
+
+Seven batches merged on base `0243ff00` (P28-DOCS `18ad63d2`,
+P28-OFFICE `8906ed25`, P28-EXTRACT-RAG `16290899`, P28-AUTO-AGENT
+`97e8964f`, P28-UI21 `dc90103a`, P28-CREATIVE-EVERYDAY `9c127e27`,
+P28-PERF-STRESS `1dc07e9e`; merge head `757924bd`, only CHANGELOG
+union conflicts; seam fix `9a3d7c21` tabs pin plain-words theme
+error). Cross-sheet choices/expression bounds/newer icon sets
+authorable + LibreOffice round-trip; ligature/soft-hyphen search
+forms; atomic daily-cap claim every entry path; UI21 unseen-state
+honesty; recipe/paint/travel/pay/tip/subtitle-convert/passport
+no-AI; lazy routes 53 modules/584 routes, import CPU median
+4.21→3.63 s, OpenAPI byte-identical. Milestone: 24 sections
+round-robin (519 top-level) + integration 42/42 — **7,481 passed /
+0 failed / 112 skipped = 7,593 collected exact**; no single green
+full run claimed; tabs 406 + smoke 155 PASS; gates green; shape
+1,327 routes / 111 modules / 182 tables / Alembic 66 / 155 JS /
+525 test files (519 top-level) / 29 tabs / 65 tools / 46 steps /
+135 settings / 20 artwork (68 variants) / 179 icons / 46 skills /
+first-load 444,695 B gz. Counts 729/4/0. Honest leftovers in
+RESUME Phase 28 section (live legs unexercised; Windows/link-device
+await Abhishek's retest, pairing not claimed; extraction no JS
+rendering; Instagram teams UNVERIFIED; 4 Partials). Phase 29 next,
+non-stop; gates stand.
+
+
+## Phase 29 COMPLETE (2026-12-15)
+
+Ten batches merged on base `c4fb1830` (DOCS `aa271dc1`, OFFICE
+`1ef1d726`, EXTRACT-RAG `4e6dd16a`, AUTO-AGENT `8622d25d`, UI22
+`6b63298b`, CREATIVE-EVERYDAY `3be17217`, PERF-STRESS `3a8b3757`,
+REF `dde049d1` credit A130, QUALITY `f426733f`, LINK-DEVICE
+`d0147eca`; seam fixes `7fc43bcd`, `866dad35`). Milestone: raw
+7,522/5 failed/26 errors/112 skipped in 24 sections + integration,
+4 genuine pins fixed, 27 artifacts standalone, late delta clean —
+**7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected**; tabs 406 + smoke 155 PASS;
+gates green; shape 1,329 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 534 test files (528 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,790 B gz (<455,000). Counts 729/4/0. Leftovers/gates as in
+RESUME Phase 29 section (Windows/link-device retest pending,
+pairing not claimed; live legs unexercised; 4 Partials). Phase 30
+next, non-stop.
+
+## Phase 30 COMPLETE (2026-12-15)
+
+Seven batches merged on base `7ae922bd`: P30-DOCS `1c227c37`
+(16 stale claims), P30-CREATIVE-EVERYDAY `c0c3e9b0` (unit
+price/margin/cash/inverter/download/bricks/wallpaper/halftone),
+P30-OFFICE `116de365` (formula parity both engines, LibreOffice
+verified), P30-UI23 `2fd22e9b` (unseen-state honesty, probe
+66/66), P30-EXTRACT-RAG `f5cb1850` (folds/charsets/shells,
+real-Chroma verified), P30-AUTO-AGENT `a4692026` (atomic budget
+reservations, 183 tables/Alembic 67), P30-PERF-STRESS
+`6c529104`/`dcb57668`/`b37fd723` (lazy 77/855, 405 eager, CPU
+3.575→3.380 s, OpenAPI byte-identical, 98-reader sweep); merge
+head `5f2fe49b`, seam `79ca2d39`, milestone seam fixes
+`50a11f92` + `dd31a460`. Milestone: raw 7,651/3/112 of 7,766
+in 24 sections, 3 genuine pins fixed, 0 artifacts —
+**7,654 passed-equivalent / 0 genuine / 112 skipped**; tabs 406
++ smoke 155 PASS; gates green; shape 1,329 routes, 111 modules,
+183 tables, Alembic 67, 155 JS, 540 test files (534 top-level),
+29 tabs, 65 tools, 46 step types, 135 settings, 20 artwork/68
+variants, 179 icons, 46 skills, first-load 444,790 B gz. Counts
+729/4/0. Owner approved white-box/black-box verification
+2026-12-15 22:57 IST sequenced after Phase 30 with written
+report; next phases after report, non-stop. Leftovers/gates as
+in RESUME Phase 30 section.
+
+## Q3-QUALITY (branch q3-quality, base 742763a9)
+
+Slow paths bounded (tour strict 422 + 45s notes deadline;
+reindex unknown-param 422 + 20s resumable budget), SSRF TOCTOU
+pinned (pixel Chromium host-resolver pin + fetch-time private
+guard; yt-dlp local validating proxy), lazy slice 6
+notebooks+agents (79/916, eager 405→344, OpenAPI
+byte-identical, import CPU 2.50→2.41s median), full-suite
+coverage union 86.39% (100,319/116,118; 7,617/39/7/112,
+failures classified, none Q3-caused). Record:
+docs/planning/Q3-QUALITY.md. Counts 729/4/0; no push.
+
+## White-box/black-box verification + Q1-Q3 refinement (2026-12-16)
+
+Full report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`.
+Launcher cold-open root cause fixed (browser now opens by itself),
+68 malformed-input 500s → 0, log secret-leak fixed, 164 black-box
+opens clean, requirements sample 179/733 0 FAILs, laws 9/9 after
+fix, Q1 calm/plain transcript, Q2 console/discovery/mobile/a11y,
+Q3 bounded slow paths + SSRF pin + lazy 79/916 (eager 344) +
+coverage 86.39%. Final tabs 406/smoke 155, first-load 448,144 B
+gz. Counts 729/4/0, local only; Windows/phone retest pending,
+pairing not claimed.
+
+## Phase 31 COMPLETE (2026-12-16)
+
+Seven batches merged on base `eff22c31`: OFFICE `0e88681a`
+(OFFSET/INDIRECT/TEXT/IFS/financial/dynamic-array parity both engines,
+LibreOffice verified), EXTRACT-RAG `9653d8ec` (hyphenation/inflection
+search, metadata honesty, RDFa/@id, chunk context, citation ranges),
+AUTO-AGENT `d0601545` (idempotency every remaining workflow run path +
+intent keys, reservation release), UI24 `628c9851` (unseen-state
+honesty, Chromium 60/60), CREATIVE-EVERYDAY `6a579492` (concrete/
+solar/appliance/field/list/numbers/music + drawing grid, no AI),
+PERF-STRESS `6a566860` (lazy 84/1,037, eager shared 233, CPU
+2.517→2.450 s, devices/voice bounds), DOCS `df7c791b` (20 stale-claim
+groups). Merge head `edff828a`, seams `d6770d9a`/`fbe04715`/
+`1de03c92`/`0013b226`/`07c25376`. Milestone: raw 7,754/33/112 of
+7,899 in 24 sections + integration 42/42; 8 genuine seam fixes delta
+115 passed, 25 known virtual-adapter LAN env failures —
+**7,762 passed-equivalent / 0 genuine / 112 skipped**; tabs 406 +
+smoke 155 PASS; gates green; shape 1,329 routes / 111 modules / 183
+tables / Alembic 67 / 155 JS / 554 test files (548 top-level) / 29
+tabs / 65 tools / 46 steps / 135 settings / 20 artwork (68 variants) /
+179 icons / 46 skills / lazy 84/1,037 / first-load 448,144 B gz.
+Counts 729/4/0. Leftovers/gates as in RESUME Phase 31 section
+(Windows/phone retest pending, pairing not claimed; live legs
+unexercised; 4 Partials). Phase 32 next, non-stop.
+
+## Phase 32 COMPLETE (2026-12-16)
+
+Seven batches merged on base `d7a7f4d4`: OFFICE `b6bd52ec`
+(defined names workbook/sheet-local + LET + visual spill both
+engines, XLSX/ODS round-trip, LibreOffice verified; LAMBDA still
+`#NAME?`), EXTRACT-RAG `026ba465` (British/American + number-word +
+abbreviation + irregular search forms, metadata URL honesty,
+embeds/frontmatter, list/heading chunks, citation folding,
+reindex-to-empty deletes stale chunks), AUTO-AGENT `0fa51a2d`
+(idempotency claims on automation run-now / agent delegate / crew
+start — 184 tables, Alembic 68 `p32auto1a2b3`; corrupt caps fail
+closed; secret-scrub siblings; email still no send tool, drafts
+never auto-activate), UI25 `104c5ced` (runs crew/team/needs-you/
+approaches, learnings, memory editor, catalogue, work loader
+unseen-state honesty, Chromium 68/68), CREATIVE-EVERYDAY
+`7e41fc02` (rainwater/LPG/stairs/power-bank/video-size/typing/
+rent-rise + contact sheet, no AI, exact Decimal), PERF-STRESS
+`4dcdb2a1` (lazy slice 8: 90 modules/1,132 routes, eager shared
+233→170, import CPU median 2.522→2.176 s interleaved, OpenAPI
+byte-identical for the slice; settings-migration/preset races
+fixed), DOCS `35aca573` (12 stale-claim groups vs Phase 31-close
+tree). Merge head `d50bbe36`; seams `193f77fb` (ruff pin),
+`0651e4f3` (egress recorded before run shows done; fin4/stab4/
+duplication pin re-bases), tabs harness memory-clear confirm pin.
+Milestone: raw 7,826/31/112 of 7,969 in 24 sections + integration
+42/42; 6 genuine seam failures fixed, delta 49 passed, 25 known
+virtual-adapter LAN env failures — **7,832 passed-equivalent / 0
+genuine / 112 skipped**; tabs 406 + smoke 155 PASS (one timing
+flake each, proven standalone); gates green; shape 1,329 routes /
+111 modules / 184 tables / Alembic 68 / 155 JS / 560 test files
+(554 top-level) / 29 tabs / 65 tools / 46 steps / 135 settings /
+20 artwork (68 variants) / 179 icons / 46 skills / lazy 90/1,132
+(170 eager shared) / first-load 448,154 B gz. Counts 729/4/0.
+Leftovers/gates as in RESUME Phase 32 section (Windows/phone
+retest pending, pairing not claimed; live legs unexercised;
+4 Partials). Phase 33 next, non-stop.
