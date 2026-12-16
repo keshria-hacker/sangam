@@ -6664,6 +6664,439 @@ class _Evaluator:
                              df / 2, 0.5)
         return _guard(right if tails == 1 else 2 * right)
 
+    def _p42_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P42-OFFICE: the bond-coupon family recorded in
+        # P41 (PRICE/YIELD/ACCRINT/COUP*/DURATION/
+        # MDURATION/ODD* plus PRICEDISC/YIELDDISC/
+        # PRICEMAT/YIELDMAT/ACCRINTM), mirroring the JS
+        # p42Call exactly. Coupon dates anchor at
+        # maturity (clamped to month end, verified
+        # against LibreOffice 24.2.7.2); basis day
+        # counts follow the P37/P39 rules (30/360 via
+        # _yearfrac, actual for bases 1-3, coupon-period
+        # length 360/freq, 365/freq on basis 3, actual
+        # on basis 1). Domain errors are #NUM! (Excel;
+        # LibreOffice spells them Err:502). ODDFPRICE/
+        # ODDFYIELD read #VALUE! in LibreOffice 24.2 for
+        # every valid shape probed, so those two follow
+        # the documented Excel cash-flow structure and
+        # reduce exactly to PRICE on a regular first
+        # period; the rest are verified against
+        # LibreOffice values both file directions.
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: float(_to_number(scalar(i)))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def num_error():
+            raise _CellError("#NUM!")
+
+        def freq_basis(freq_i, basis_i):
+            freq = int(num(freq_i))
+            basis = int(num(basis_i)) \
+                if basis_i is not None and len(args) > basis_i \
+                else 0
+            if freq not in (1, 2, 4) \
+                    or basis not in (0, 1, 2, 3, 4):
+                num_error()
+            return freq, basis
+
+        def basis_only(basis_i):
+            basis = int(num(basis_i)) \
+                if len(args) > basis_i else 0
+            if basis not in (0, 1, 2, 3, 4):
+                num_error()
+            return basis
+
+        def count_days(start, end, basis):
+            if end < start:
+                return -count_days(end, start, basis)
+            if basis in (1, 2, 3):
+                return float((end - start).days)
+            return float(round(
+                _yearfrac(start, end, basis) * 360))
+
+        def fraction(start, end, basis):
+            if end < start:
+                return -fraction(end, start, basis)
+            if basis == 2:
+                return (end - start).days / 360
+            if basis == 3:
+                return (end - start).days / 365
+            return _yearfrac(start, end, basis)
+
+        def period_days(pcd, ncd, freq, basis):
+            if basis == 1:
+                return float((ncd - pcd).days)
+            return (365 if basis == 3 else 360) / freq
+
+        def schedule(settle, maturity, freq):
+            # (ncd, pcd, coupons remaining) on the
+            # maturity-anchored schedule; settlement on a
+            # coupon date makes it the previous date.
+            if settle >= maturity:
+                num_error()
+            months = 12 // freq
+            span = (maturity.year - settle.year) * 12 \
+                + maturity.month - settle.month
+            k = max(0, span // months - 1)
+            while _add_months(maturity, -k * months) <= settle:
+                k -= 1
+                if k < 0:
+                    num_error()
+            while _add_months(
+                    maturity, -(k + 1) * months) > settle:
+                k += 1
+            return (_add_months(maturity, -k * months),
+                    _add_months(maturity, -(k + 1) * months),
+                    k + 1)
+
+        def regular(settle, maturity, freq, basis):
+            ncd, pcd, count = schedule(settle, maturity, freq)
+            return {
+                "ncd": ncd, "pcd": pcd, "count": count,
+                "a": count_days(pcd, settle, basis),
+                "dsc": count_days(settle, ncd, basis),
+                "e": period_days(pcd, ncd, freq, basis)}
+
+        def price_regular(rate, yld, redemption, reg, freq):
+            coupon = 100 * rate / freq
+            exponent = reg["dsc"] / reg["e"]
+            base = 1 + yld / freq
+            if yld == 0:
+                dirty = redemption + coupon * reg["count"]
+            else:
+                v = 1 / base
+                dirty = redemption * v ** (
+                    reg["count"] - 1 + exponent) \
+                    + coupon * v ** exponent \
+                    * (1 - v ** reg["count"]) / (1 - v)
+            return dirty - coupon * reg["a"] / reg["e"]
+
+        def solve_yield(price_of, target, freq):
+            # Price falls as yield rises; bracket from
+            # just above -freq (price unbounded) upward.
+            def value(yld):
+                try:
+                    return price_of(yld)
+                except OverflowError:
+                    return math.inf
+            delta = freq / 2
+            low = -freq + delta
+            while value(low) < target:
+                delta /= 4
+                if delta < 1e-15:
+                    num_error()
+                low = -freq + delta
+            high = 1.0
+            while value(high) > target:
+                high *= 2
+                if high > 1e15:
+                    num_error()
+            for _ in range(200):
+                middle = (low + high) / 2
+                if value(middle) > target:
+                    low = middle
+                else:
+                    high = middle
+            return (low + high) / 2
+
+        def quasi_units(start, end, anchor, freq, basis):
+            # Whole-and-part quasi-coupon periods from
+            # start to end on the anchor schedule: each
+            # overlap counted over its period length.
+            months = 12 // freq
+            span = (anchor.year - start.year) * 12 \
+                + anchor.month - start.month
+            k = span // months + 1
+            while _add_months(anchor, -k * months) > start:
+                k += 1
+            while _add_months(
+                    anchor, -(k - 1) * months) <= start:
+                k -= 1
+            total = 0.0
+            guard = 0
+            while True:
+                q_start = _add_months(anchor, -k * months)
+                q_end = _add_months(
+                    anchor, -(k - 1) * months)
+                overlap_start = max(start, q_start)
+                overlap_end = min(end, q_end)
+                if overlap_end > overlap_start:
+                    total += count_days(
+                        overlap_start, overlap_end, basis) \
+                        / period_days(
+                            q_start, q_end, freq, basis)
+                if q_end >= end:
+                    return total
+                k -= 1
+                guard += 1
+                if guard > 100_000:
+                    num_error()
+
+        try:
+            if name.startswith("COUP"):
+                arity(3, 4)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                freq, basis = freq_basis(2, 3)
+                reg = regular(settle, maturity, freq, basis)
+                if name == "COUPNCD":
+                    return reg["ncd"]
+                if name == "COUPPCD":
+                    return reg["pcd"]
+                if name == "COUPNUM":
+                    return reg["count"]
+                if name == "COUPDAYS":
+                    return _guard(reg["e"])
+                if name == "COUPDAYBS":
+                    return _guard(reg["a"])
+                return _guard(reg["dsc"])
+            if name in ("PRICE", "YIELD", "DURATION",
+                        "MDURATION"):
+                if name in ("PRICE", "YIELD"):
+                    arity(6, 7)
+                    freq, basis = freq_basis(5, 6)
+                else:
+                    arity(5, 6)
+                    freq, basis = freq_basis(4, 5)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                rate = num(2)
+                if rate < 0:
+                    num_error()
+                reg = regular(settle, maturity, freq, basis)
+                if name == "YIELD":
+                    price, redemption = num(3), num(4)
+                    if price <= 0 or redemption <= 0:
+                        num_error()
+                    return _guard(solve_yield(
+                        lambda y: price_regular(
+                            rate, y, redemption, reg, freq),
+                        price, freq))
+                yld = num(3)
+                if yld < 0:
+                    num_error()
+                if name == "PRICE":
+                    redemption = num(4)
+                    if redemption <= 0:
+                        num_error()
+                    return _guard(price_regular(
+                        rate, yld, redemption, reg, freq))
+                coupon = 100 * rate / freq
+                exponent = reg["dsc"] / reg["e"]
+                base = 1 + yld / freq
+                dirty = 0.0
+                weighted = 0.0
+                for i in range(reg["count"]):
+                    when = (i + exponent) / freq
+                    cash = coupon + (
+                        100 if i == reg["count"] - 1 else 0)
+                    present = cash / base ** (i + exponent)
+                    dirty += present
+                    weighted += when * present
+                if dirty <= 0:
+                    num_error()
+                duration = weighted / dirty
+                return _guard(duration if name == "DURATION"
+                              else duration / base)
+            if name in ("ACCRINT", "ACCRINTM"):
+                if name == "ACCRINT":
+                    arity(6, 8)
+                    issue = _as_date(scalar(0))
+                    first = _as_date(scalar(1))
+                    settle = _as_date(scalar(2))
+                    rate, par = num(3), num(4)
+                    freq, basis = freq_basis(5, 6)
+                    start = issue
+                    if len(args) == 8 and settle > first \
+                            and not _to_bool(scalar(7)):
+                        # Excel's calc_method FALSE (the
+                        # eighth argument LibreOffice 24.2
+                        # refuses, Err:504): accrue from
+                        # the first interest date instead
+                        # of issue once settlement is past
+                        # it. TRUE keeps issue, the default.
+                        start = first
+                    if issue >= settle or rate <= 0 or par <= 0:
+                        num_error()
+                    # Basis 1 accrues actual/365 here
+                    # (verified, leap spans included),
+                    # unlike ACCRINTM's issue-year rule.
+                    span = (settle - start).days / 365 \
+                        if basis == 1 else fraction(
+                            start, settle, basis)
+                    return _guard(par * rate * span)
+                arity(3, 5)
+                issue = _as_date(scalar(0))
+                settle = _as_date(scalar(1))
+                rate = num(2)
+                par = num(3) if len(args) > 3 else 1000.0
+                basis = basis_only(4)
+                if issue >= settle or rate <= 0 or par <= 0:
+                    num_error()
+                if basis == 1:
+                    leap = issue.year % 4 == 0 and (
+                        issue.year % 100 != 0
+                        or issue.year % 400 == 0)
+                    span = (settle - issue).days \
+                        / (366 if leap else 365)
+                else:
+                    span = fraction(issue, settle, basis)
+                return _guard(par * rate * span)
+            if name in ("PRICEDISC", "YIELDDISC"):
+                arity(4, 5)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                basis = basis_only(4)
+                if settle >= maturity:
+                    num_error()
+                if basis == 1:
+                    leap = settle.year % 4 == 0 and (
+                        settle.year % 100 != 0
+                        or settle.year % 400 == 0)
+                    span = (maturity - settle).days \
+                        / (366 if leap else 365)
+                else:
+                    span = fraction(settle, maturity, basis)
+                if name == "PRICEDISC":
+                    discount, redemption = num(2), num(3)
+                    if discount <= 0 or redemption <= 0:
+                        num_error()
+                    return _guard(
+                        redemption * (1 - discount * span))
+                price, redemption = num(2), num(3)
+                if price <= 0 or redemption <= 0 or span <= 0:
+                    num_error()
+                return _guard(
+                    (redemption - price) / price / span)
+            if name in ("PRICEMAT", "YIELDMAT"):
+                arity(5, 6)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                issue = _as_date(scalar(2))
+                rate = num(3)
+                basis = basis_only(5)
+                if settle >= maturity or issue >= settle \
+                        or rate < 0:
+                    num_error()
+                # Each span carries its own basis
+                # fraction (basis 1 is YEARFRAC's
+                # actual/actual per span, verified).
+                to_maturity = fraction(issue, maturity, basis)
+                settle_span = fraction(settle, maturity, basis)
+                accrued_span = fraction(issue, settle, basis)
+                if name == "PRICEMAT":
+                    yld = num(4)
+                    if yld < 0:
+                        num_error()
+                    return _guard(
+                        (100 + 100 * rate * to_maturity)
+                        / (1 + yld * settle_span)
+                        - 100 * rate * accrued_span)
+                price = num(4)
+                if price <= 0 or settle_span <= 0:
+                    num_error()
+                return _guard(
+                    ((100 + 100 * rate * to_maturity)
+                     / (price + 100 * rate * accrued_span)
+                     - 1) / settle_span)
+            if name in ("ODDFPRICE", "ODDFYIELD"):
+                arity(8, 9)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                issue = _as_date(scalar(2))
+                first = _as_date(scalar(3))
+                rate = num(4)
+                redemption = num(6)
+                freq, basis = freq_basis(7, 8)
+                if not issue < settle < first <= maturity \
+                        or rate < 0 or redemption <= 0:
+                    num_error()
+                months = 12 // freq
+                coupon = 100 * rate / freq
+                # A long first period (issue before the
+                # quasi period that ends at the first
+                # coupon) pays the accrued quasi units;
+                # a short one pays the regular coupon.
+                long_first = issue < _add_months(
+                    first, -months)
+                first_cash = coupon * quasi_units(
+                    issue, first, first, freq, basis) \
+                    if long_first else coupon
+                accrued = coupon * quasi_units(
+                    issue, settle, first, freq, basis)
+                exponent = quasi_units(
+                    settle, first, first, freq, basis)
+                dates = []
+                when = first
+                while when < maturity:
+                    dates.append(when)
+                    when = _add_months(when, months)
+                    if len(dates) > 100_000:
+                        num_error()
+                dates.append(maturity)
+
+                def oddf_price(yld):
+                    base = 1 + yld / freq
+                    dirty = 0.0
+                    for i in range(len(dates)):
+                        cash = first_cash if i == 0 else coupon
+                        if i == len(dates) - 1:
+                            cash += redemption
+                        dirty += cash / base ** (exponent + i)
+                    return dirty - accrued
+
+                if name == "ODDFPRICE":
+                    yld = num(5)
+                    if yld < 0:
+                        num_error()
+                    return _guard(oddf_price(yld))
+                price = num(5)
+                if price <= 0:
+                    num_error()
+                return _guard(solve_yield(
+                    oddf_price, price, freq))
+            if name in ("ODDLPRICE", "ODDLYIELD"):
+                arity(7, 8)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                last = _as_date(scalar(2))
+                rate = num(3)
+                redemption = num(5)
+                freq, basis = freq_basis(6, 7)
+                if not last < settle < maturity \
+                        or rate < 0 or redemption <= 0:
+                    num_error()
+                # The final payment carries interest
+                # from the last coupon to maturity and
+                # discounts at simple yield over the
+                # settlement span (verified against
+                # LibreOffice, basis 1 included).
+                final_span = fraction(last, maturity, basis)
+                settle_span = fraction(settle, maturity, basis)
+                accrued_span = fraction(last, settle, basis)
+                if name == "ODDLPRICE":
+                    yld = num(4)
+                    if yld < 0:
+                        num_error()
+                    return _guard(
+                        (redemption + 100 * rate * final_span)
+                        / (1 + yld * settle_span)
+                        - 100 * rate * accrued_span)
+                price = num(4)
+                if price <= 0 or settle_span <= 0:
+                    num_error()
+                return _guard(
+                    ((redemption + 100 * rate * final_span)
+                     / (price + 100 * rate * accrued_span)
+                     - 1) / settle_span)
+        except OverflowError:
+            raise _CellError("#NUM!") from None
+        raise _CellError("#VALUE!")
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -6924,6 +7357,17 @@ class _Evaluator:
                 "ERF", "ERFC", "ERF.PRECISE", "ERFC.PRECISE",
                 "DOLLAR", "FIXED"):
             return self._p41_call(name, args, sheet_idx)
+        if name in (
+                # P42-OFFICE: the bond-coupon family
+                # recorded in P41 — see _p42_call.
+                "ACCRINT", "ACCRINTM", "COUPDAYBS",
+                "COUPDAYS", "COUPDAYSNC", "COUPNCD",
+                "COUPNUM", "COUPPCD", "DURATION",
+                "MDURATION", "ODDFPRICE", "ODDFYIELD",
+                "ODDLPRICE", "ODDLYIELD", "PRICE",
+                "PRICEDISC", "PRICEMAT", "YIELD",
+                "YIELDDISC", "YIELDMAT"):
+            return self._p42_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -9444,6 +9888,16 @@ KNOWN_FUNCTIONS = frozenset({
     "CONFIDENCE", "ZTEST", "TTEST", "CHITEST", "FTEST",
     "PROB", "ERF", "ERFC", "ERF.PRECISE", "ERFC.PRECISE",
     "DOLLAR", "FIXED",
+    # P42-OFFICE: the bond-coupon family recorded in
+    # P41 — coupon schedule, price/yield/duration,
+    # accrued interest, odd first/last periods and the
+    # discount/maturity securities. All pre-2007
+    # spellings, bare in XLSX and ODS (verified).
+    "ACCRINT", "ACCRINTM", "COUPDAYBS", "COUPDAYS",
+    "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD",
+    "DURATION", "MDURATION", "ODDFPRICE", "ODDFYIELD",
+    "ODDLPRICE", "ODDLYIELD", "PRICE", "PRICEDISC",
+    "PRICEMAT", "YIELD", "YIELDDISC", "YIELDMAT",
 })
 
 
@@ -9530,6 +9984,16 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "CONFIDENCE", "ZTEST", "TTEST", "CHITEST", "FTEST",
     "PROB", "ERF", "ERFC", "ERF.PRECISE", "ERFC.PRECISE",
     "DOLLAR", "FIXED",
+    # P42-OFFICE: the bond-coupon family recorded in
+    # P41 — coupon schedule, price/yield/duration,
+    # accrued interest, odd first/last periods and the
+    # discount/maturity securities. All pre-2007
+    # spellings, bare in XLSX and ODS (verified).
+    "ACCRINT", "ACCRINTM", "COUPDAYBS", "COUPDAYS",
+    "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD",
+    "DURATION", "MDURATION", "ODDFPRICE", "ODDFYIELD",
+    "ODDLPRICE", "ODDLYIELD", "PRICE", "PRICEDISC",
+    "PRICEMAT", "YIELD", "YIELDDISC", "YIELDMAT",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:

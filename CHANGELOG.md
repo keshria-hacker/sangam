@@ -1,5 +1,15 @@
 # Sangam changelog
 
+## Phase 42 (in progress, 2026-12-17)
+
+- Spreadsheet: bond-coupon family (PRICE/YIELD,
+  COUP*, DURATION/MDURATION, ACCRINT/ACCRINTM,
+  ODDF*/ODDL*, PRICEDISC/YIELDDISC/PRICEMAT/
+  YIELDMAT — 20 functions, KNOWN_FUNCTIONS
+  371→391) — both engines, LibreOffice-verified
+  both directions (ODDF* preserved there but not
+  calculable; documented Excel structure used).
+
 ## Phase 41 (2026-12-17)
 
 - Spreadsheet: distribution family + DOLLAR/FIXED (75
