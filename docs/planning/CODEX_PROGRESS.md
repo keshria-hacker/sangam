@@ -7838,3 +7838,13 @@ steps / 135 settings / 179 icons / 46 skills / lazy
 100/1,267 (51 eager). Counts 729/4/0; Partials SG-0095,
 SG-0184, SG-0189, SG-0676. Local only, no push/packaging,
 flagged untouched, language held. Phase 36 next non-stop.
+
+P36-UI29 (2026-12-16, `p36-ui` on `684d0db5`): UI round 29,
+Create tools (design/writing/data) unseen-state honesty —
+confirm-before-overwrite, stale export/result labelling,
+fire-once submits, polish stale-offset clearing, data
+run-blocks-until-reload, confirmation tied to exact ops,
+poll retry, no duplicate insert. 161 related tests passed,
+probe 54/54 desktop+mobile, first-load unchanged lazy
+(448,422 walk / 448,751 recorded, <455,000), counts 729/4/0.
+Record `docs/planning/phase36/P36-UI29.md`.

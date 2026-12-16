@@ -158,8 +158,22 @@ export function renderDesignTab(bodyEl) {
     </div>`;
 
   const briefEl = bodyEl.querySelector('#dsBrief');
-  bodyEl.querySelectorAll('[data-ds-example]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+  const exampleBtns = [...bodyEl.querySelectorAll('[data-ds-example]')];
+  exampleBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const typed = briefEl.value;
+      if (typed.trim() && typed !== btn.dataset.dsExample) {
+        const ok = await showConfirmDialog({
+          title: 'Replace the brief you typed?',
+          message: 'The example will replace your brief. Your typed words will be removed.',
+          confirmLabel: 'Replace brief',
+        });
+        if (!ok) return;
+        if (briefEl.value !== typed) {
+          showToast({ type: 'info', message: 'Your brief changed while you were deciding, so the example was not used. Your newer words are kept.' });
+          return;
+        }
+      }
       briefEl.value = btn.dataset.dsExample;
       briefEl.dispatchEvent(new Event('input', { bubbles: true }));
       briefEl.focus();
@@ -189,7 +203,11 @@ export function renderDesignTab(bodyEl) {
   const guideFindings = bodyEl.querySelector('#dsGuideFindings');
   const guideExport = bodyEl.querySelector('#dsGuideExport');
   let savedGuideId = null;
+  let savedGuideText = '';
   let guideBusy = false;
+  const guideBtns = [bodyEl.querySelector('#dsGuideCheck'), bodyEl.querySelector('#dsGuideSave'),
+    ...guideExport.querySelectorAll('[data-ds-export]')];
+  function syncGuideBusy() { guideBtns.forEach((b) => { b.disabled = guideBusy; }); }
   function showGuideStatus(message) {
     guideStatus.hidden = !message;
     guideStatus.textContent = message;
@@ -203,6 +221,7 @@ export function renderDesignTab(bodyEl) {
     const markdown = guideEl.value.trim();
     if (!markdown) { showGuideStatus('Paste your design guide first, or pick its file.'); markInvalid(guideEl); return; }
     guideBusy = true;
+    syncGuideBusy();
     showGuideStatus(save ? 'Saving your design guide…' : 'Checking your design guide…');
     try {
       const res = await apiFetch('/design-systems/import-markdown', {
@@ -212,34 +231,62 @@ export function renderDesignTab(bodyEl) {
       const body = await res.json();
       renderGuideFindings(body.findings);
       const stats = body.stats || {};
+      const changedDuring = guideEl.value.trim() !== markdown;
       if (save) {
         savedGuideId = body.contract?.id || null;
+        savedGuideText = markdown;
         guideExport.classList.toggle('hidden', !savedGuideId);
-        showGuideStatus(`Saved “${body.contract?.name || 'design system'}” with ${stats.token_count ?? 0} tokens. Download its tokens below, or keep editing — your words stay here.`);
+        showGuideStatus(`Saved “${body.contract?.name || 'design system'}” with ${stats.token_count ?? 0} tokens.`
+          + (changedDuring ? ' That is the earlier words — your newer edits are not saved yet.' : ' Download its tokens below, or keep editing — your words stay here.'));
       } else {
-        showGuideStatus(`Found ${stats.token_count ?? 0} tokens (${stats.color_count ?? 0} colours) in ${stats.section_count ?? 0} sections. Nothing is saved yet.`);
+        showGuideStatus(`Found ${stats.token_count ?? 0} tokens (${stats.color_count ?? 0} colours) in ${stats.section_count ?? 0} sections. Nothing is saved yet.`
+          + (changedDuring ? ' That check was for the earlier words, not your newer edits.' : ''));
       }
     } catch (err) {
       if (lifetime.signal.aborted) return;
       renderGuideFindings([]);
       showGuideStatus(String(err?.message || err));
-    } finally { guideBusy = false; }
+    } finally { guideBusy = false; syncGuideBusy(); }
   }
   bodyEl.querySelector('#dsGuideCheck').addEventListener('click', () => runGuide(false));
   bodyEl.querySelector('#dsGuideSave').addEventListener('click', () => runGuide(true));
   bodyEl.querySelector('#dsGuideFile').addEventListener('change', async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || guideBusy) return;
     if (file.size > 262144) { showGuideStatus('That file is larger than 256 KB. A design guide should be one small Markdown file.'); return; }
-    guideEl.value = await file.text();
+    const typed = guideEl.value;
+    let text;
+    try { text = await file.text(); } catch {
+      showGuideStatus('That file could not be read. Your typed guide is unchanged — try picking it again.');
+      return;
+    }
+    if (typed.trim() && typed !== text) {
+      const ok = await showConfirmDialog({
+        title: 'Replace the design guide you typed?',
+        message: `“${file.name}” will replace your typed guide. Your typed words will be removed.`,
+        confirmLabel: 'Replace guide',
+      });
+      if (!ok) { showGuideStatus('Kept your typed guide. The file was not loaded.'); return; }
+    }
+    if (guideEl.value !== typed) {
+      showGuideStatus('Your guide changed while you were deciding, so the file was not loaded. Your newer words are kept.');
+      return;
+    }
+    guideEl.value = text;
     guideEl.dispatchEvent(new Event('input', { bubbles: true }));
     showGuideStatus(`Loaded ${file.name}. Press Check guide to see what Sangam found.`);
   });
   guideExport.querySelectorAll('[data-ds-export]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (!savedGuideId || guideBusy) return;
+      if (guideEl.value.trim() !== savedGuideText) {
+        showGuideStatus('Your guide has changed since it was saved, so the download would be the earlier version. Save the guide again before downloading.');
+        markInvalid(guideEl);
+        return;
+      }
       guideBusy = true;
+      syncGuideBusy();
       try {
         const format = btn.dataset.dsExport;
         const res = await apiFetch(`/design-systems/${savedGuideId}/export?format=${format}`, { signal: lifetime.signal });
@@ -247,7 +294,7 @@ export function renderDesignTab(bodyEl) {
         showGuideStatus('Tokens downloaded.');
       } catch (err) {
         if (!lifetime.signal.aborted) showGuideStatus(String(err?.message || err));
-      } finally { guideBusy = false; }
+      } finally { guideBusy = false; syncGuideBusy(); }
     });
   });
   const refreshBtn = bodyEl.querySelector('#dsRefresh');
@@ -371,8 +418,10 @@ export function renderDesignTab(bodyEl) {
         || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
     }
     if (!refining) clearLog(logEl);
+    const focusWasAction = [genBtn, refineBtn, stopBtn].includes(document.activeElement);
     genBtn.classList.add('hidden');
     refineBtn.disabled = newBtn.disabled = true;
+    exampleBtns.forEach((b) => { b.disabled = true; });
     stopBtn.classList.remove('hidden');
     const controller = new AbortController();
     abort = controller;
@@ -422,6 +471,9 @@ export function renderDesignTab(bodyEl) {
       if (err?.status && err.status !== 0) runAgent.intent = null;
       if (controller.signal.aborted) { runAgent.intent = null; finishJob(jobId, 'stopped'); }
       else if (bodyEl.isConnected) {
+        if (frame.hasAttribute('srcdoc') || (frame.src && !frame.src.endsWith('about:blank'))) {
+          showPreviewStatus('This run did not finish, so the preview still shows the previous design.');
+        }
         const message = String(err?.message || err);
         appendStep(logEl, { kind: 'error', content: message });
         announceRunOutcome(`Design failed: ${message}`);
@@ -431,22 +483,39 @@ export function renderDesignTab(bodyEl) {
       clearTimeout(refreshTimer);
       genBtn.classList.remove('hidden');
       refineBtn.disabled = newBtn.disabled = false;
+      exampleBtns.forEach((b) => { b.disabled = false; });
       stopBtn.classList.add('hidden');
       abort = null;
+      if (focusWasAction && bodyEl.isConnected
+        && [document.body, stopBtn].includes(document.activeElement)) genBtn.focus();
     }
   }
 
   genBtn.addEventListener('click', () => runAgent(briefEl));
   refineBtn.addEventListener('click', () => runAgent(refineEl, true));
   stopBtn.addEventListener('click', () => abort?.abort());
+  let newBusy = false;
   newBtn.addEventListener('click', async () => {
-    if (bodyEl.dataset.workspaceDraft === 'true') {
-      const approvedDiscard = await showConfirmDialog({
-        title: 'Discard unsaved design changes?',
-        message: 'Your unsaved design changes will be permanently removed.',
-        confirmLabel: 'Discard changes',
-      });
+    if (newBusy || abort) return;
+    const unsaved = (briefEl.value.trim() && briefEl.value.trim() !== completedBrief)
+      || refineEl.value.trim();
+    if (unsaved) {
+      const snapshot = [briefEl.value, refineEl.value];
+      newBusy = true;
+      newBtn.disabled = true;
+      let approvedDiscard;
+      try {
+        approvedDiscard = await showConfirmDialog({
+          title: 'Discard unsaved design changes?',
+          message: 'Your brief and refinement words will be permanently removed. Your design guide stays as it is.',
+          confirmLabel: 'Discard changes',
+        });
+      } finally { newBusy = false; newBtn.disabled = false; }
       if (!approvedDiscard) return;
+      if (briefEl.value !== snapshot[0] || refineEl.value !== snapshot[1]) {
+        showToast({ type: 'info', message: 'Your words changed while you were deciding, so nothing was discarded. Press New again if you still want a fresh design.' });
+        return;
+      }
     }
     previewRequest?.abort();
     previewRequest = null;
@@ -466,6 +535,7 @@ export function renderDesignTab(bodyEl) {
     downloadStatus.hidden = true;
     refineRow.classList.add('hidden');
     showToast({ type: 'info', message: 'New design project started.' });
+    briefEl.focus();
   });
   refreshBtn.addEventListener('click', refreshPreview);
   openBtn.addEventListener('click', () => {

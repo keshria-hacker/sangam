@@ -3835,3 +3835,17 @@ or counts change (729/4/0); all three modules lazy, first-load
 unchanged (measured 448,751 B gz < 455,000; recorded 448,154 B
 seam for the coordinator). Record:
 `docs/planning/phase35/P35-UI28.md`.
+
+P36-UI29 (2026-12-16, UI round 29, Create tools): Design studio,
+Writing studio and Data analysis unseen-state honesty —
+confirm-before-overwrite with dialog-edit recheck, stale guide
+export blocked and earlier-words labelling, fire-once submits
+with focus restore, polish suggestions cleared when the draft
+changes and accept keeping newer words, data Run blocked until
+reload after a CSV edit, Run/Load disabled for the whole run,
+large-run confirmation tied to the exact operations, bounded
+poll retry in place, per-run insert state across poll
+re-renders. No routes, tables or counts change (729/4/0); all
+three modules lazy, first-load unchanged (walk 448,422 B gz at
+base and branch; recorded 448,751 B seam, < 455,000). Record:
+`docs/planning/phase36/P36-UI29.md`.
