@@ -14,7 +14,6 @@ import { SETTINGS_SCHEMA } from '../../shared/settings_schema.js';
 import { applyI18n, resolveInitialLang, setLang, setLabelOverrides } from '../../shared/i18n.js';
 import { artworkById, backgroundVariant } from '../../shared/artwork.js';
 
-console.log('[Module] settings/appearance.js loaded');
 
 let wired = false;
 

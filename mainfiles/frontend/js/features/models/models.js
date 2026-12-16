@@ -12,7 +12,6 @@ import {
 } from '../../core/state.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
 
-console.log('[Module] models.js loaded');
 
 let elements = {};
 let catalogRequest;
@@ -221,9 +220,21 @@ function handleLoadError(err) {
   showToast({ type: 'error', title: 'Could not load models', message: err.message });
 }
 
+/**
+ * Q2: the model name is the plain label of this button — visible on
+ * phones too (truncated by CSS, never hidden) and named for assistive
+ * tech, so the button never reads as bare dots.
+ */
+function setModelButtonName(name) {
+  const button = elements.modelSelectorBtn;
+  if (!button) return;
+  button.querySelector('.model-name').textContent = name;
+  button.setAttribute('aria-label', `Model: ${name}. Click to switch models or providers.`);
+}
+
 function clearSelectedModel(name, description) {
   setSelectedModel(null);
-  elements.modelSelectorBtn.querySelector('.model-name').textContent = name;
+  setModelButtonName(name);
   elements.modelSelectorBtn.querySelector('.model-provider').textContent = description;
   updateSelectedProvider();
   // Q1-CALM: send stays clickable with no model — clicking explains
@@ -610,7 +621,7 @@ export function selectModel(model, opts = {}) {
   setSelectedModel(model);
   // Notify listeners (e.g. Think mode gating on reasoning capability)
   window.dispatchEvent(new CustomEvent('sangam:model-changed', { detail: { model } }));
-  elements.modelSelectorBtn.querySelector('.model-name').textContent = model.name;
+  setModelButtonName(model.name);
   updateSelectedProvider();
 
   const sendBtn = document.getElementById('sendBtn');

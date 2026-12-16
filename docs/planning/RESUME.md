@@ -8725,3 +8725,37 @@ pre-existing in this environment, identical on base `742763a9`:
 `test_chat_behaviour_cluster.py` 1 failed + 9 setup errors.
 Counts 729/4/0 unchanged. Local only, no push, no packaging,
 flagged/language held.
+## Q2 quality/access/usability refinement (2026-12-16, branch q2-access from 742763a9)
+
+Owner sequence fix + refine before next phase. Four verification items,
+measured in Chromium (desktop 1280x900, mobile 390x844 touch, mock
+provider, fresh DB) before/after: (1) Console noise: 87 console.log
+module-load/app/auth lines + 1 console.debug removed (80 files);
+desktop load console log 34 -> 0, genuine warn/error kept (remaining
+401 auth-probe resource + Playwright SW warning are harness/auth, not
+app noise); gate pinned in tests/test_q2_access_refinement.py (no
+console.log/debug/info in non-vendor frontend JS). (2) Beginner
+discovery: "+" picker gains a "Start here" group naming Documents,
+Automations, Email, Calendar, Image, Files in plain words (visible
+immediately; 3 clicks -> 2: "+", then the name), and Pages rows list
+the plain feature names inside them (was tooltip-only). Sidebar law
+and grouped IA/All-features unchanged; search hides the shortcuts so
+each name appears once. (3) Mobile composer: model name was
+display:none (bare dots) — now readable, truncated at 34vw, with a
+plain aria-label ("Model: X. Click to switch…"); decorative pill
+icons/chevrons step aside <=640px, labels and 44px targets stay, no
+control hidden, wrap decision D-P4-A1-4 stands. Mobile composer
+292px/4 control rows -> 244px/3 rows in this probe (245px recorded
+baseline state likewise loses a row); desktop unchanged 131px.
+(4) Accessibility sweep beyond sample: 6 destination pages + all 29
+feature tabs — 0 unlabelled icon-only buttons, 0 unlabelled inputs,
+0 overflow, 0 page errors; picker/palette/model-dropdown focus trap
+and Escape focus-return verified. Found and fixed h2 -> h4 heading
+skips (Work agents panels, Create documents, Voice studio, Poster,
+Library sections; nested Library h5 -> h4), class-styled so no visual
+change. Also updated the stale Phase 23 tab-padding pin to the
+recorded BB-TABS space-1 decision (was failing at base). Tests:
+Q2+P8+P23+BB-tabs+palette 26 passed; models/agents/poster 69 passed;
+155 JS modules parse + link. Counts unchanged 729/4/0; no push, no
+packaging; flagged/language held. Remaining: live legs unexercised;
+real phone/laptop retest pending.

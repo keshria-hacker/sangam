@@ -3626,11 +3626,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (streamError?.code === 'missing_response_event') return;
           streamError = err || { category: 'unknown', message: 'Provider request failed' };
         },
-        unknown: (event) => {
-          if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-            console.debug('Ignoring unsupported response_event:', event.type, event);
-          }
-        },
+        // Unsupported response events are ignored quietly (Q2: no
+        // console noise; genuine warnings still go through `warning`).
+        unknown: () => {},
         warning: (message) => {
           if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') console.warn(message);
         },

@@ -12,7 +12,6 @@ import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../s
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { showToast } from '../../shared/toast.js';
 
-console.log('[Module] notebooks.js loaded');
 
 // P24-UI17: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking a file clears it.

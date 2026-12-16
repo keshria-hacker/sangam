@@ -10,7 +10,6 @@ import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { getLang, renderLanguagePicker, setLang, t } from '../../shared/i18n.js';
 import { showToast } from '../../shared/toast.js';
 
-console.log('[Module] settings/language_section.js loaded');
 
 export function renderLanguageSection(container) {
   container.textContent = '';

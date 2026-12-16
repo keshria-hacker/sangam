@@ -12,7 +12,6 @@
  */
 import { showToast } from './toast.js';
 
-console.log('[Module] terminal.js loaded');
 
 export const TERMINAL_MAX_LINES = 2000;
 

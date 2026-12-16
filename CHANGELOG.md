@@ -25,6 +25,24 @@
   approve claims the record and notifies the strip, and the
   inline card closes when the strip decides (one decision, either
   surface). Counts 729/4/0 unchanged; local only.
+### Q2 — quality/access/usability refinement (2026-12-16)
+
+- Console noise gone: 87 `console.log` module-load lines (+1 debug)
+  removed; genuine warnings/errors kept; a test gate keeps it clean.
+  Desktop load console logs 34 -> 0 in Chromium.
+- Beginner discovery: the "+" menu now opens with a plain-words
+  "Start here" group (Documents, Automations, Email, Calendar, Image,
+  Files — two clicks, no search or group-guessing), and Pages rows
+  name the features inside them. Sidebar and grouped IA unchanged.
+- Mobile composer calmer: the model name is readable on phones
+  (truncated, never bare dots, plain aria-label); decorative pill
+  icons step aside on narrow screens so controls wrap in 3 rows
+  instead of 4 (292px -> 244px measured; desktop unchanged 131px).
+  No control hidden.
+- Accessibility: full sweep (6 pages + 29 feature tabs) found no
+  unlabelled icon buttons/inputs and verified dialog focus
+  trap/return; h2 -> h4 heading skips fixed on Work/Create/Voice/
+  Poster/Library surfaces with no visual change.
 
 ### WB-STARTUP — white-box + black-box cold-open verification (2026-12-15)
 

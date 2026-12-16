@@ -22,7 +22,6 @@ import {
 import { getModelReasoningEfforts, modelReasoningIsOff, modelSupportsChatTools, REASONING_EFFORT_LABELS } from '../models/models.js';
 import { wireModelToolSelection } from './model_tool_selection.js';
 
-console.log('[Module] popovers.js loaded');
 
 export const MODES = [
   { id: 'chat',     label: 'Chat',     icon: 'fa-comment',            desc: 'Normal conversation' },

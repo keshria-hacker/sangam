@@ -19,7 +19,6 @@
  * not a LAN exposure. It says nothing about TLS validity.
  */
 
-console.log('[Module] settings/http-banner.js loaded');
 
 const BANNER_ID = 'sangam-lan-http-banner';
 export const HTTP_BANNER_TEXT =

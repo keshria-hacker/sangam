@@ -10,7 +10,6 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { appendStep } from '../../shared/runlog.js';
 
-console.log('[Module] agent_mode.js loaded');
 
 /**
  * Run agent mode for a user message. Appends an assistant node with

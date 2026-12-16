@@ -20,7 +20,6 @@ import {
 } from '../../shared/shortcuts.js';
 import { escapeHtml } from '../../shared/utils.js';
 
-console.log('[Module] settings/shortcuts.js loaded');
 
 function readStoredMap() {
   const parsed = parseStoredShortcuts(getSetting('customShortcuts'));

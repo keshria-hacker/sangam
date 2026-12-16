@@ -16,7 +16,6 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
-console.log('[Module] workflows.js loaded');
 
 const canvasLoads = new WeakMap();
 const workflowViews = new WeakMap();

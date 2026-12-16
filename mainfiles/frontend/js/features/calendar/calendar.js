@@ -13,7 +13,6 @@ import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderLifeSection } from './life.js';
 
-console.log('[Module] calendar/calendar.js loaded');
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
 function markInvalid(field) {

@@ -31,7 +31,6 @@ function markInvalid(field) {
   field.focus();
 }
 
-console.log('[Module] create/data_analysis.js loaded');
 
 const STEP_LABELS = {
   preview: 'Preview',

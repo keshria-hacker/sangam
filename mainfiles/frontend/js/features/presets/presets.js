@@ -6,7 +6,6 @@ import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
 import { updateFeaturesCache } from '../../shared/features.js';
 
-console.log('[Module] presets.js loaded');
 
 export const PRESETS = {
   minimal: {

@@ -25,7 +25,6 @@ import {
   valueToText,
 } from './spreadsheet_core.js';
 
-console.log('[Module] create/spreadsheet.js loaded');
 
 const RENDER_ROW_CAP = 300;
 const FORMAT_OPTIONS = [

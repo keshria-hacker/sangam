@@ -8,7 +8,6 @@
 import { escapeHtml, plainToolName, plainToolSubject } from './utils.js';
 import { onLiveEvent } from './live_events.js';
 
-console.log('[Module] runlog.js loaded');
 
 /**
  * Append a step to a log container. Returns the created element.

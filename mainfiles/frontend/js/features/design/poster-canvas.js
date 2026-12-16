@@ -26,7 +26,6 @@ import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../s
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 
-console.log('[Module] design/poster-canvas.js loaded');
 
 const PRESETS = [
   { id: 'instagram-square', label: 'Instagram post (square) — 1080 × 1080', width: 1080, height: 1080 },
@@ -275,7 +274,7 @@ export async function renderPosterSection(bodyEl) {
       </div>
       <div class="poster-layout">
         <div class="poster-tools">
-          <h4 class="poster-tools-title">Add to your poster</h4>
+          <h3 class="poster-tools-title">Add to your poster</h3>
           <div class="poster-add-row" role="toolbar" aria-label="Add a layer" data-poster-toolbar>
             <button type="button" class="btn-secondary btn-sm" data-poster-add-text><i class="fa-solid fa-font" aria-hidden="true"></i> Add text</button>
             <button type="button" class="btn-secondary btn-sm" data-poster-add-shape="rect"><i class="fa-solid fa-square" aria-hidden="true"></i> Add shape</button>
@@ -318,7 +317,7 @@ export async function renderPosterSection(bodyEl) {
               <input type="checkbox" data-poster-bg-transparent> No background (transparent)
             </label>
           </div>
-          <h4 class="poster-tools-title">Layers</h4>
+          <h3 class="poster-tools-title">Layers</h3>
           <p class="settings-hint">Top layer is in front. Use the arrows to move a layer forward or back.</p>
           <ol class="poster-layers" data-poster-layers aria-label="Layers, front first"></ol>
         </div>
@@ -597,13 +596,13 @@ export async function renderPosterSection(bodyEl) {
     const layer = selected();
     if (!layer) {
       box.innerHTML = `
-        <h4 class="poster-tools-title">Selected layer</h4>
+        <h3 class="poster-tools-title">Selected layer</h3>
         <p class="settings-hint">Tap a layer on the page or in the Layers list to change its words, colour, size or turn.</p>`;
       return;
     }
     const colourField = layer.type === 'text' ? 'color' : 'fill';
     box.innerHTML = `
-      <h4 class="poster-tools-title">${escapeHtml(layer.name)}</h4>
+      <h3 class="poster-tools-title">${escapeHtml(layer.name)}</h3>
       <label class="poster-field">Layer name
         <input type="text" class="provider-key-input" data-prop="name" value="${escapeHtml(layer.name)}" maxlength="80">
       </label>

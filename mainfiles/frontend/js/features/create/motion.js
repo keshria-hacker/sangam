@@ -27,7 +27,6 @@ function markInvalid(field) {
   field.focus();
 }
 
-console.log('[Module] create/motion.js loaded');
 
 let templates = [];
 let engines = null;

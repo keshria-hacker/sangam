@@ -11,7 +11,6 @@ import { apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
-console.log('[Module] engineering.js loaded');
 
 function markInvalid(field) {
   if (!field) return;
