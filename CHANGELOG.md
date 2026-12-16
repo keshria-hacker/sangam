@@ -1,5 +1,33 @@
 # Sangam changelog
 
+## Unreleased
+
+### Phase 38 P38-EXTRACT-RAG — date canonicals, renamed cities, form phrases, cancelled events (2026-12-16)
+
+- Search now meets calendar dates in every spelling
+  (`16/12/2026` = `16 December 2026` = `2026-12-16`,
+  day-first; an impossible date matches nothing), renamed
+  cities and festivals (`Bangalore`/`Bengaluru`,
+  `Deepavali`/`Diwali`), unit-plural shortenings
+  (`500 gms`), glued `60w`/`220v`, `kmph`/`mbps` spelled
+  out, finance acronyms (`ITR`, `TDS`, `PF`, `SIP`,
+  `2 BHK`), form phrases (`ph no`, `email id`, `std 10`,
+  hall ticket/admit card) and compounds (`online`/
+  `on line`, `upto`, `payslip`), with prefilter parity
+  verified on real Chroma.
+- Extraction states optgroup groupings (`Maharashtra:
+  Pune, Mumbai`), `<output>` totals and del/ins edit
+  dates; markdown image titles are kept as captions. A
+  cancelled event now says so (status/attendance were
+  dropped), offer validity/shipping, product colour/
+  material/weight, job experience/education/skills,
+  recipe nutrition panel, course workload/level,
+  apartment bedrooms/amenities/pets, video author/views,
+  software download/size and restaurant menu/reservations
+  are stated as published. Headed blockquote/table and
+  setext continuation chunks keep their heading.
+- Counts stay 729/4/0; local only.
+
 ## Phase 37 (2026-12-16)
 
 - Spreadsheet: dotted spellings (STDEV.S/P, RANK.EQ,

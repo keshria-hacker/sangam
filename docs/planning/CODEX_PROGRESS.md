@@ -8100,3 +8100,36 @@ eager shared) / first-load 448,751 B gz. Counts 729/4/0,
 local only, no push/packaging, flagged untouched,
 language held. Detail: RESUME.md Phase 37 COMPLETE
 section, `docs/planning/phase37/`.
+
+## Phase 38 P38-EXTRACT-RAG batch (2026-12-16, branch p38-extract)
+On base `b960da7f` (Phase 37 complete): date canonicals in
+search (16/12/2026 = 16 December 2026 = 2026-12-16,
+day-first, impossible dates emit nothing; citation knew
+dates since P34, BM25 did not), renamed-city/festival/
+title aliases (Bangalore/Bengaluru, Deepavali/Diwali),
+unit-plural shortenings (gms/cms/mtrs), glued watt/volt
+(60w/220v, prefilter regex-spelled), kmph/mbps phrases,
+finance acronyms (ITR/TDS/PF/EPF/NPS/SIP/BHK; fd/rd/ca
+stay out), form phrases (ph/mob/tel no, email id, pin +
+code, std + class, pan card, hall ticket/admit card) and
+space compounds (online/on line, upto, payslip) with
+prefilter parity (real Chroma verified; two-digit years
+and general synonyms stay unfolded); optgroup labels and
+<output> totals stated, del/ins edit dates stated,
+markdown image titles kept as captions; cancelled-event
+status/attendance, offer validity/shipping, product
+colour/material/weight + review scale, job experience/
+education/skills, recipe nutrition panel + author/date/
+rating/keywords, course workload/level/teaches, apartment
+bedrooms/amenities/pets, video author/views, software
+download/size, restaurant menu/reservations stated;
+headed blockquote/table and setext chunk context;
+citation folding for the new families (normalized, never
+exact). 14 new tests (14 failing-first), P17-P38
+extract-RAG 362 passed, neighbours 349 passed (first run
+337 + 9 ENOSPC /dev/shm failures + 3 errors, rerun of
+affected files 134 passed). Counts 729/4/0, language
+held, flagged untouched, local only, no push/packaging;
+coordinator merges. Detail:
+`docs/planning/phase38/P38-EXTRACT-RAG.md`. Phase 38
+continues non-stop.
