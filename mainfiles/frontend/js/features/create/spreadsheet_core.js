@@ -540,7 +540,7 @@ class CellError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
-const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}|[A-Za-z_][A-Za-z0-9_.]*|<=|>=|<>|[-+*/^&%(),:<>=#])/y;
+const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}|[A-Za-z_][A-Za-z0-9_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]])/y;
 
 function tokenize(formula) {
   const tokens = [];
@@ -553,7 +553,7 @@ function tokenize(formula) {
     const text = m[0].trim();
     let kind = 'op';
     if (text.startsWith('"')) kind = 'string';
-    else if (text.endsWith('!')) kind = 'sheet';
+    else if (text.length > 1 && text.endsWith('!')) kind = 'sheet';
     else if (/^[\d.]/.test(text)) kind = 'number';
     else if (REF_RE.test(text)) kind = 'ref';
     else if (/^[A-Za-z_]/.test(text)) kind = 'ident';
@@ -628,6 +628,21 @@ class Parser {
       return node;
     }
     if (kind === 'op' && text === '#') throw new CellError('#REF!');
+    if (kind === 'op' && text === '[') {
+      // External-workbook reference (P31-OFFICE): never opened.
+      while (this.peek().text !== ']' && this.peek().kind !== 'end') this.next();
+      if (this.peek().text === ']') this.next();
+      if (this.peek().kind === 'sheet') this.next();
+      if (this.peek().kind === 'ref') {
+        this.next();
+        if (this.isOp(':')) {
+          this.next();
+          if (['sheet', 'ref'].includes(this.peek().kind)) this.next();
+          if (this.peek().kind === 'ref') this.next();
+        }
+      }
+      throw new CellError('#REF!');
+    }
     let sheet = null;
     if (kind === 'sheet') {
       sheet = text.slice(0, -1);
@@ -642,6 +657,10 @@ class Parser {
         if (t2.kind === 'sheet') t2 = this.next();
         if (t2.kind !== 'ref') throw new CellError('#REF!');
         return { k: 'range', sheet, a: text, b: t2.text };
+      }
+      if (this.isOp('#')) { // spill reference AA1# (P31-OFFICE)
+        this.next();
+        return { k: 'spill', sheet, ref: text };
       }
       return { k: 'ref', sheet, ref: text };
     }
@@ -822,6 +841,305 @@ function asDate(value) {
     if (!Number.isNaN(d.getTime())) return d;
   }
   throw new CellError('#VALUE!');
+}
+
+// P31-OFFICE: an array value is a flat JS array remembering
+// its shape (rows/cols properties), mirroring Python _Array.
+function makeArray(values, rows, cols) {
+  const out = [...values];
+  out.rows = rows;
+  out.cols = cols;
+  return out;
+}
+function arrayFromGrid(grid) {
+  const rows = grid.length;
+  const cols = rows ? grid[0].length : 0;
+  if (rows * cols > MAX_RANGE_CELLS) throw new CellError('#VALUE!');
+  return makeArray(grid.flat(), rows, cols);
+}
+function gridOf(value) {
+  if (Array.isArray(value) && value.rows !== undefined) {
+    const out = [];
+    for (let r = 0; r < value.rows; r += 1) {
+      out.push(value.slice(r * value.cols, (r + 1) * value.cols));
+    }
+    return out;
+  }
+  return Array.isArray(value) ? [[...value]] : [[value]];
+}
+const MONTHS = ['January', 'February', 'March', 'April', 'May',
+  'June', 'July', 'August', 'September', 'October', 'November',
+  'December'];
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday',
+  'Friday', 'Saturday', 'Sunday'];
+const SERIAL_EPOCH = Date.UTC(1899, 11, 30);
+function formatSections(fmt) {
+  const sections = [];
+  let current = '';
+  let quoted = false;
+  for (const char of fmt) {
+    if (char === '"') { quoted = !quoted; current += char; } else if (char === ';' && !quoted) {
+      sections.push(current); current = '';
+    } else current += char;
+  }
+  sections.push(current);
+  return sections;
+}
+function isDateFormat(fmt) {
+  const text = fmt.replace(/"[^"]*"/g, '')
+    .replace(/\[[^\]]*\]/g, '').toLowerCase();
+  if (/am\/pm|a\/p/.test(text)) return true;
+  if (/[yd]/.test(text) || text.includes('mmm')) return true;
+  return /[hs]\s*:|:\s*[ms]/.test(text);
+}
+function serialMoment(value) {
+  if (value instanceof Date) return value;
+  const number = toNumber(value);
+  if (number < 0) throw new CellError('#VALUE!');
+  return new Date(SERIAL_EPOCH + number * 86400000);
+}
+function textDateFormat(value, fmt) {
+  const moment = serialMoment(value);
+  const serial = (moment.getTime() - SERIAL_EPOCH) / 86400000;
+  const lower = fmt.toLowerCase();
+  const minuteAt = new Set();
+  for (const match of lower.matchAll(/h+\]?\s*:\s*(m+)|(?<![a-z])(m+)\s*:\s*s+/g)) {
+    const group = match[1] ? 1 : 2;
+    const start = match.index + match[0].indexOf(match[group]);
+    for (let k = start; k < start + match[group].length; k += 1) minuteAt.add(k);
+  }
+  const ampm = lower.includes('am/pm') || lower.includes('a/p');
+  let out = '';
+  let i = 0;
+  while (i < fmt.length) {
+    const char = fmt[i];
+    if (char === '"') {
+      const end = fmt.indexOf('"', i + 1);
+      if (end < 0) { out += fmt.slice(i + 1); break; }
+      out += fmt.slice(i + 1, end); i = end + 1; continue;
+    }
+    if (char === '\\' && i + 1 < fmt.length) {
+      out += fmt[i + 1]; i += 2; continue;
+    }
+    if (char === '[') {
+      const end = fmt.indexOf(']', i);
+      const inside = end > i ? fmt.slice(i + 1, end).toLowerCase() : '';
+      if (['h', 'm', 's'].includes(inside)) {
+        const total = { h: serial * 24, m: serial * 1440, s: serial * 86400 }[inside];
+        out += String(Math.trunc(total));
+      }
+      i = end > i ? end + 1 : i + 1; continue;
+    }
+    if (lower.startsWith('am/pm', i)) {
+      out += moment.getUTCHours() < 12 ? 'AM' : 'PM'; i += 5; continue;
+    }
+    if (lower.startsWith('a/p', i)) {
+      out += moment.getUTCHours() < 12 ? 'A' : 'P'; i += 3; continue;
+    }
+    const run = /^([a-z])\1*/.exec(lower.slice(i));
+    if (run && /[a-z]/i.test(char)) {
+      const code = run[1];
+      const count = run[0].length;
+      const hour = ampm ? (moment.getUTCHours() % 12 || 12)
+        : moment.getUTCHours();
+      const monday0 = (moment.getUTCDay() + 6) % 7;
+      if (code === 'y') {
+        out += count >= 4 ? String(moment.getUTCFullYear()).padStart(4, '0')
+          : String(moment.getUTCFullYear() % 100).padStart(2, '0');
+      } else if (code === 'd') {
+        if (count >= 4) out += WEEKDAYS[monday0];
+        else if (count === 3) out += WEEKDAYS[monday0].slice(0, 3);
+        else if (count === 2) out += String(moment.getUTCDate()).padStart(2, '0');
+        else out += String(moment.getUTCDate());
+      } else if (code === 'm' && !minuteAt.has(i)) {
+        if (count >= 4) out += MONTHS[moment.getUTCMonth()];
+        else if (count === 3) out += MONTHS[moment.getUTCMonth()].slice(0, 3);
+        else if (count === 2) out += String(moment.getUTCMonth() + 1).padStart(2, '0');
+        else out += String(moment.getUTCMonth() + 1);
+      } else if (code === 'm') {
+        out += count >= 2 ? String(moment.getUTCMinutes()).padStart(2, '0')
+          : String(moment.getUTCMinutes());
+      } else if (code === 'h') {
+        out += count >= 2 ? String(hour).padStart(2, '0') : String(hour);
+      } else if (code === 's') {
+        out += count >= 2 ? String(moment.getUTCSeconds()).padStart(2, '0')
+          : String(moment.getUTCSeconds());
+      } else out += fmt.slice(i, i + count);
+      i += count; continue;
+    }
+    out += char; i += 1;
+  }
+  return out;
+}
+function groupDigits(intPart, indian) {
+  if (indian) return indianGroup(intPart);
+  const parts = [];
+  let rest = intPart;
+  while (rest.length > 3) {
+    parts.unshift(rest.slice(-3)); rest = rest.slice(0, -3);
+  }
+  parts.unshift(rest);
+  return parts.join(',');
+}
+function textNumberFormat(value, fmt) {
+  const literals = new Map();
+  const cleaned = [];
+  let i = 0;
+  while (i < fmt.length) {
+    const char = fmt[i];
+    if (char === '"') {
+      const end = fmt.indexOf('"', i + 1);
+      literals.set(cleaned.length, end > i ? fmt.slice(i + 1, end) : fmt.slice(i + 1));
+      cleaned.push('\x00'); i = end > i ? end + 1 : fmt.length;
+    } else if (char === '\\' && i + 1 < fmt.length) {
+      literals.set(cleaned.length, fmt[i + 1]);
+      cleaned.push('\x00'); i += 2;
+    } else if ((char === '_' || char === '*') && i + 1 < fmt.length) {
+      literals.set(cleaned.length, char === '_' ? ' ' : '');
+      cleaned.push('\x00'); i += 2;
+    } else if (char === '[') {
+      const end = fmt.indexOf(']', i);
+      const inside = end > i ? fmt.slice(i + 1, end) : '';
+      const symbol = /^\$([^-]+)-/.exec(inside);
+      literals.set(cleaned.length, symbol ? symbol[1] : '');
+      cleaned.push('\x00'); i = end > i ? end + 1 : fmt.length;
+    } else { cleaned.push(char); i += 1; }
+  }
+  const pattern = cleaned.join('');
+  let number = Math.abs(value);
+  if (pattern.includes('%')) number *= 100;
+  if (pattern.includes('‰')) number *= 1000;
+  const fraction = /([#0?]*)\s*(\?+)\/(\?+)/.exec(pattern);
+  const scientific = /([#0][#0,]*)(?:\.([#0?]+))?[eE]([+-])(0+)/.exec(pattern);
+  let body; let start; let end;
+  if (fraction) {
+    let whole = Math.trunc(number);
+    const rest = number - whole;
+    const maxDen = 10 ** fraction[3].length - 1;
+    let best = [Infinity, 0, 1];
+    for (let d = 1; d <= maxDen; d += 1) {
+      const n = Math.round(rest * d);
+      const err = Math.abs(rest - n / d);
+      if (err < best[0]) best = [err, n, d];
+    }
+    let [, num, den] = best;
+    if (num === den) { whole += 1; num = 0; }
+    if (fraction[1]) {
+      if (num && whole === 0 && !fraction[1].includes('0')) {
+        body = ` ${num}/${den}`;
+      } else body = num ? `${whole} ${num}/${den}` : `${whole}`;
+      body = body.padStart(fraction[1].length
+        + fraction[2].length * 2 + 1);
+    } else body = `${whole * den + num}/${den}`;
+    start = fraction.index; end = start + fraction[0].length;
+  } else if (scientific) {
+    const decimals = (scientific[2] || '').length;
+    let mantissa = number;
+    let exponent = 0;
+    if (mantissa) {
+      exponent = Math.floor(Math.log10(mantissa));
+      mantissa /= 10 ** exponent;
+    }
+    let rounded = roundHalfAway(mantissa, decimals);
+    if (rounded >= 10) { rounded /= 10; exponent += 1; }
+    let sign = exponent >= 0 ? '+' : '-';
+    if (scientific[3] === '-' && exponent >= 0) sign = '';
+    body = `${rounded.toFixed(decimals)}E${sign}`
+      + String(Math.abs(exponent)).padStart(scientific[4].length, '0');
+    start = scientific.index; end = start + scientific[0].length;
+  } else {
+    const core = /[#0?][#0?,]*(?:\.[#0?]*)?/.exec(pattern);
+    if (!core) { body = ''; start = 0; end = 0; } else {
+      const [intPart, fracPart = ''] = core[0].split('.');
+      let scaling = intPart.length - intPart.replace(/,+$/, '').length;
+      const tail = pattern.slice(core.index + core[0].length);
+      scaling += tail.length - tail.replace(/^,+/, '').length;
+      number /= 1000 ** scaling;
+      const grouping = intPart.replace(/,+$/, '').includes(',');
+      const indian = /#,##,##0|##,##0/.test(intPart);
+      const minDigits = (intPart.match(/0/g) || []).length;
+      const decimals = fracPart.length;
+      const rounded = roundHalfAway(number, decimals);
+      const digits = rounded.toFixed(decimals);
+      let [whole, frac = ''] = digits.split('.');
+      whole = whole.padStart(minDigits, '0');
+      if (grouping && whole.length > 3) whole = groupDigits(whole, indian);
+      while (frac && frac.endsWith('0')
+          && fracPart[frac.length - 1] === '#') frac = frac.slice(0, -1);
+      frac = [...frac].map((char, pos) => (char === '0'
+        && fracPart[pos] === '?' ? ' ' : char)).join('');
+      body = whole + (frac ? `.${frac}` : '');
+      start = core.index;
+      end = start + core[0].length + scaling
+        - (intPart.length - intPart.replace(/,+$/, '').length);
+    }
+  }
+  const render = (text, offset) => [...text].map((char, pos) => (char === '\x00'
+    ? (literals.get(offset + pos) ?? char) : char)).join('');
+  let suffix = render(pattern.slice(end), end);
+  if (!fraction && !scientific) suffix = suffix.replace(/^,+/, '');
+  return guard(render(pattern.slice(0, start), 0) + body + suffix);
+}
+function textFormat(value, fmt) {
+  const sections = formatSections(fmt);
+  if (sections.length > 4) throw new CellError('#VALUE!');
+  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+  if (typeof value === 'string' || value === null || value === undefined) {
+    const text = value ?? '';
+    if (sections.length === 4) {
+      return guard(sections[3].replaceAll('@', text).replaceAll('"', ''));
+    }
+    return text;
+  }
+  let number;
+  if (value instanceof Date) {
+    if (isDateFormat(sections[0])) return guard(textDateFormat(value, sections[0]));
+    number = (value.getTime() - SERIAL_EPOCH) / 86400000;
+  } else number = toNumber(value);
+  if (sections[0].trim().toLowerCase() === 'general') {
+    return valueToText(Number.isInteger(number) ? number : number);
+  }
+  let chosen = null;
+  let negative = number < 0;
+  for (const section of sections) {
+    const condition = /^\s*\[(>=|<=|<>|>|<|=)(-?[\d.]+)\]/.exec(section);
+    if (condition) {
+      const operand = Number(condition[2]);
+      const matched = { '=': number === operand, '<>': number !== operand,
+        '>': number > operand, '<': number < operand,
+        '>=': number >= operand, '<=': number <= operand }[condition[1]];
+      if (matched) {
+        chosen = section.slice(condition[0].length);
+        negative = false;
+        break;
+      }
+    }
+  }
+  if (chosen === null) {
+    if (sections.length === 1) [chosen] = sections;
+    else if (number > 0 || (number === 0 && sections.length === 2)) {
+      [chosen] = sections; negative = false;
+    } else if (number < 0) { chosen = sections[1]; negative = false; } else {
+      chosen = sections[2]; negative = false;
+    }
+  }
+  if (isDateFormat(chosen)) return guard(textDateFormat(number, chosen));
+  const rendered = textNumberFormat(number, chosen);
+  return negative ? `-${rendered}` : rendered;
+}
+function sortKey(value) {
+  if (value === null || value === undefined || value === '') return [3, 0, ''];
+  if (typeof value === 'boolean') return [2, value ? 1 : 0, ''];
+  if (typeof value === 'number') return [0, value, ''];
+  if (value instanceof Date) {
+    return [0, Math.floor((value.getTime() - SERIAL_EPOCH) / 86400000), ''];
+  }
+  return [1, 0, String(value).toLowerCase()];
+}
+function compareSortKeys(a, b) {
+  if (a[0] !== b[0]) return a[0] - b[0];
+  if (a[1] !== b[1]) return a[1] - b[1];
+  return a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0;
 }
 
 class Evaluator {
@@ -1007,12 +1325,47 @@ class Evaluator {
         for (let r = r1; r <= r2; r += 1) {
           for (let c = c1; c <= c2; c += 1) out.push(this.cellValue(idx, makeRef(r, c)));
         }
-        this.rangeCache.set(key, out);
-        return out;
+        const shaped = makeArray(out, r2 - r1 + 1, c2 - c1 + 1);
+        this.rangeCache.set(key, shaped);
+        return shaped;
+      }
+      case 'spill': {
+        const idx = this.sheetIndex(node.sheet, sheetIdx);
+        const { row, col } = parseRef(node.ref);
+        if (row < 1 || row > MAX_ROWS || col > MAX_COLS) {
+          throw new CellError('#REF!');
+        }
+        const key = `${idx}:${makeRef(row, col)}`;
+        if (this.visiting.has(key)) throw new CellError('#CIRC!');
+        const cell = this.wb.sheets[idx].cells[makeRef(row, col)];
+        const raw = cell ? (cell.v || '') : '';
+        if (!raw.startsWith('=')) throw new CellError('#REF!');
+        this.visiting.add(key);
+        const outer = this.current;
+        this.current = { row, col };
+        try {
+          const value = this.node(
+            new Parser(tokenize(raw.slice(1))).parse(), idx);
+          if (Array.isArray(value) && value.rows !== undefined) return value;
+          if (Array.isArray(value)) return makeArray(value, value.length, 1);
+          return makeArray([value], 1, 1);
+        } finally {
+          this.visiting.delete(key);
+          this.current = outer;
+        }
       }
       case 'unary': {
-        const v = toNumber(this.scalar(node.v, sheetIdx));
-        return node.op === '-' ? -v : node.op === '%' ? v / 100 : v;
+        const raw = this.node(node.v, sheetIdx);
+        const apply = (v) => {
+          const n = toNumber(v);
+          return guard(node.op === '-' ? -n : node.op === '%' ? n / 100 : n);
+        };
+        if (Array.isArray(raw)) {
+          const values = raw.map(apply);
+          return raw.rows !== undefined
+            ? makeArray(values, raw.rows, raw.cols) : values;
+        }
+        return apply(raw);
       }
       case 'bin': return this.binary(node, sheetIdx);
       case 'call': return this.call(node, sheetIdx);
@@ -1020,9 +1373,43 @@ class Evaluator {
     }
   }
   binary(node, sheetIdx) {
-    const left = this.scalar(node.l, sheetIdx);
-    const right = this.scalar(node.r, sheetIdx);
+    const left = this.node(node.l, sheetIdx);
+    const right = this.node(node.r, sheetIdx);
     const { op } = node;
+    if (Array.isArray(left) || Array.isArray(right)) {
+      // Array arithmetic with broadcasting (P31-OFFICE).
+      const shape = (value) => {
+        if (Array.isArray(value) && value.rows !== undefined) {
+          return [value.rows, value.cols, gridOf(value)];
+        }
+        if (Array.isArray(value)) return [1, value.length, [[...value]]];
+        return [1, 1, [[value]]];
+      };
+      const [lRows, lCols, lGrid] = shape(left);
+      const [rRows, rCols, rGrid] = shape(right);
+      if (lRows === 1 && lCols === 1 && rRows === 1 && rCols === 1) {
+        return this.binaryValues(op, lGrid[0][0], rGrid[0][0]);
+      }
+      const rows = Math.max(lRows, rRows);
+      const cols = Math.max(lCols, rCols);
+      if (![1, rows].includes(lRows) || ![1, rows].includes(rRows)
+          || ![1, cols].includes(lCols) || ![1, cols].includes(rCols)
+          || rows * cols > MAX_RANGE_CELLS) {
+        throw new CellError('#VALUE!');
+      }
+      const out = [];
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          out.push(this.binaryValues(op,
+            lGrid[Math.min(r, lRows - 1)][Math.min(c, lCols - 1)],
+            rGrid[Math.min(r, rRows - 1)][Math.min(c, rCols - 1)]));
+        }
+      }
+      return makeArray(out, rows, cols);
+    }
+    return this.binaryValues(op, left, right);
+  }
+  binaryValues(op, left, right) {
     if (op === '&') return guard(valueToText(left) + valueToText(right));
     if (['=', '<>', '<', '<=', '>', '>='].includes(op)) {
       return compareValues(op, left, right);
@@ -1064,8 +1451,7 @@ class Evaluator {
       return out;
     }
     if (node.k === 'ref') return [[this.node(node, sheetIdx)]];
-    const value = this.node(node, sheetIdx);
-    return Array.isArray(value) ? [value] : [[value]];
+    return gridOf(this.node(node, sheetIdx));
   }
   gridSized(node, sheetIdx, rows, cols) {
     if (node.k === 'range' || node.k === 'ref') {
@@ -1127,6 +1513,539 @@ class Evaluator {
       else break;
     }
     return best;
+  }
+  // P31-OFFICE reference family, mirroring the Python twin:
+  // dynamic references only point inside this workbook.
+  refBounds(node, sheetIdx) {
+    if (node.k === 'ref') {
+      const idx = this.sheetIndex(node.sheet, sheetIdx);
+      const { row, col } = parseRef(node.ref);
+      if (row < 1 || row > MAX_ROWS || col < 1 || col > MAX_COLS) {
+        throw new CellError('#REF!');
+      }
+      return { idx, r1: row, c1: col, r2: row, c2: col };
+    }
+    if (node.k === 'range') return this.rangeBounds(node, sheetIdx);
+    if (node.k === 'call' && node.name === 'OFFSET') {
+      return this.offsetBounds(node.args, sheetIdx);
+    }
+    if (node.k === 'call' && node.name === 'INDIRECT') {
+      return this.indirectBounds(node.args, sheetIdx);
+    }
+    if (node.k === 'call' && node.name === 'INDEX'
+        && node.args.length >= 2 && node.args.length <= 3) {
+      const base = this.refBounds(node.args[0], sheetIdx);
+      const rows = base.r2 - base.r1 + 1;
+      const cols = base.c2 - base.c1 + 1;
+      let row = Math.trunc(toNumber(this.scalar(node.args[1], sheetIdx)));
+      let col = node.args.length === 3
+        ? Math.trunc(toNumber(this.scalar(node.args[2], sheetIdx))) : null;
+      if (col === null) {
+        if (rows === 1 && cols > 1) { col = row; row = 1; } else if (cols === 1) col = 1;
+        else col = 0;
+      }
+      if (row < 0 || col < 0 || row > rows || col > cols) {
+        throw new CellError('#REF!');
+      }
+      return {
+        idx: base.idx,
+        r1: row === 0 ? base.r1 : base.r1 + row - 1,
+        c1: col === 0 ? base.c1 : base.c1 + col - 1,
+        r2: row === 0 ? base.r2 : base.r1 + row - 1,
+        c2: col === 0 ? base.c2 : base.c1 + col - 1,
+      };
+    }
+    throw new CellError('#VALUE!');
+  }
+  offsetBounds(args, sheetIdx) {
+    if (args.length < 3 || args.length > 5) throw new CellError('#VALUE!');
+    const base = this.refBounds(args[0], sheetIdx);
+    const num = (i) => Math.trunc(toNumber(this.scalar(args[i], sheetIdx)));
+    const top = base.r1 + num(1);
+    const left = base.c1 + num(2);
+    const height = args.length >= 4 ? num(3) : base.r2 - base.r1 + 1;
+    const width = args.length === 5 ? num(4) : base.c2 - base.c1 + 1;
+    if (height < 1 || width < 1) throw new CellError('#REF!');
+    if (height * width > MAX_RANGE_CELLS) throw new CellError('#VALUE!');
+    if (top < 1 || top + height - 1 > MAX_ROWS
+        || left < 1 || left + width - 1 > MAX_COLS) {
+      throw new CellError('#REF!');
+    }
+    return { idx: base.idx, r1: top, c1: left,
+      r2: top + height - 1, c2: left + width - 1 };
+  }
+  indirectBounds(args, sheetIdx) {
+    if (args.length < 1 || args.length > 2) throw new CellError('#VALUE!');
+    const text = valueToText(this.scalar(args[0], sheetIdx)).trim();
+    const a1 = args.length === 2
+      ? toBool(this.scalar(args[1], sheetIdx)) : true;
+    if (!text || ['[', ']', '://', '\\'].some((m) => text.includes(m))) {
+      throw new CellError('#REF!');
+    }
+    let sheet = null;
+    let rest = text;
+    const quoted = /^'((?:[^']|'')+)'!(.+)$/s.exec(text);
+    if (quoted) {
+      sheet = quoted[1].replaceAll("''", "'");
+      rest = quoted[2];
+    } else if (text.includes('!')) {
+      const at = text.indexOf('!');
+      sheet = text.slice(0, at).trim();
+      rest = text.slice(at + 1);
+      if (!sheet || sheet.includes('/') || sheet.includes(':')) {
+        throw new CellError('#REF!');
+      }
+    }
+    const idx = this.sheetIndex(sheet, sheetIdx);
+    rest = rest.replace(/:(?:'[^']+'|[A-Za-z_][\w.]*)!/, ':');
+    let r1; let c1; let r2; let c2;
+    if (a1) {
+      const match = /^\$?([A-Za-z]{1,3})\$?(\d{1,7})(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?$/
+        .exec(rest);
+      if (!match) throw new CellError('#REF!');
+      r1 = Number(match[2]); c1 = lettersToCol(match[1]);
+      r2 = match[4] ? Number(match[4]) : r1;
+      c2 = match[3] ? lettersToCol(match[3]) : c1;
+    } else {
+      const corner = (part) => {
+        const found = /^R(\d+|\[(-?\d+)\])?C(\d+|\[(-?\d+)\])?$/i.exec(part);
+        if (!found || (!this.current && (found[2] !== undefined
+            || found[4] !== undefined || !found[1] || !found[3]))) {
+          throw new CellError('#REF!');
+        }
+        const row = found[1] && found[2] === undefined
+          ? Number(found[1]) : this.current.row + Number(found[2] || 0);
+        const col = found[3] && found[4] === undefined
+          ? Number(found[3]) : this.current.col + Number(found[4] || 0);
+        return [row, col];
+      };
+      const parts = rest.split(':');
+      if (parts.length > 2) throw new CellError('#REF!');
+      [r1, c1] = corner(parts[0]);
+      [r2, c2] = parts.length === 2 ? corner(parts[1]) : [r1, c1];
+    }
+    [r1, r2] = [Math.min(r1, r2), Math.max(r1, r2)];
+    [c1, c2] = [Math.min(c1, c2), Math.max(c1, c2)];
+    if (r1 < 1 || r2 > MAX_ROWS || c1 < 1 || c2 > MAX_COLS) {
+      throw new CellError('#REF!');
+    }
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) {
+      throw new CellError('#VALUE!');
+    }
+    return { idx, r1, c1, r2, c2 };
+  }
+  refValue(bounds) {
+    const { idx, r1, c1, r2, c2 } = bounds;
+    if (r1 === r2 && c1 === c2) {
+      const value = this.cellValue(idx, makeRef(r1, c1));
+      return value === null || value === undefined ? 0 : value;
+    }
+    const out = [];
+    for (let r = r1; r <= r2; r += 1) {
+      for (let c = c1; c <= c2; c += 1) out.push(this.cellValue(idx, makeRef(r, c)));
+    }
+    return makeArray(out, r2 - r1 + 1, c2 - c1 + 1);
+  }
+  referenceCall(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    if (name === 'OFFSET') return this.refValue(this.offsetBounds(args, sheetIdx));
+    if (name === 'INDIRECT') {
+      return this.refValue(this.indirectBounds(args, sheetIdx));
+    }
+    if (name === 'ISREF') {
+      if (args.length !== 1) throw new CellError('#VALUE!');
+      try { this.refBounds(args[0], sheetIdx); return true; } catch (err) {
+        if (err instanceof CellError) return false;
+        throw err;
+      }
+    }
+    if (name === 'ROWS' || name === 'COLUMNS') {
+      if (args.length !== 1) throw new CellError('#VALUE!');
+      try {
+        const b = this.refBounds(args[0], sheetIdx);
+        return name === 'ROWS' ? b.r2 - b.r1 + 1 : b.c2 - b.c1 + 1;
+      } catch (err) {
+        if (!(err instanceof CellError) || err.code !== '#VALUE!') throw err;
+      }
+      const grid = this.grid(args[0], sheetIdx);
+      return name === 'ROWS' ? grid.length
+        : (grid.length ? grid[0].length : 0);
+    }
+    if (args.length < 2 || args.length > 5) throw new CellError('#VALUE!');
+    const row = Math.trunc(num(0));
+    const col = Math.trunc(num(1));
+    if (row < 1 || row > MAX_ROWS || col < 1 || col > MAX_COLS) {
+      throw new CellError('#REF!');
+    }
+    const absolute = args.length >= 3 ? Math.trunc(num(2)) : 1;
+    const a1 = args.length >= 4 ? toBool(scalar(3)) : true;
+    if (![1, 2, 3, 4].includes(absolute)) throw new CellError('#VALUE!');
+    let text;
+    if (a1) {
+      text = `${[1, 3].includes(absolute) ? '$' : ''}${colToLetters(col)}`
+        + `${[1, 2].includes(absolute) ? '$' : ''}${row}`;
+    } else {
+      text = `${[1, 2].includes(absolute) ? `R${row}` : `R[${row}]`}`
+        + `${[1, 3].includes(absolute) ? `C${col}` : `C[${col}]`}`;
+    }
+    if (args.length === 5) {
+      const sheet = valueToText(scalar(4));
+      if (sheet) {
+        const prefix = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(sheet)
+          ? sheet : `'${sheet.replaceAll("'", "''")}'`;
+        text = `${prefix}!${text}`;
+      }
+    }
+    return text;
+  }
+  datedCashflows(args, sheetIdx) {
+    const values = this.flat(args.slice(0, 1), sheetIdx);
+    const dates = this.flat(args.slice(1, 2), sheetIdx);
+    if (values.length !== dates.length || !values.length) {
+      throw new CellError('#VALUE!');
+    }
+    const numbers = values.map((value) => {
+      const number = aggNumber(value);
+      if (number === null) throw new CellError('#VALUE!');
+      return number;
+    });
+    const days = dates.map((day) => asDate(day).getTime());
+    const spans = days.map((day) => (day - days[0]) / 86400000 / 365);
+    if (spans.some((span) => span < 0)) throw new CellError('#NUM!');
+    return [numbers, spans];
+  }
+  solveRate(values, spans, guess) {
+    const npv = (rate) => values.reduce(
+      (sum, v, i) => sum + v / (1 + rate) ** spans[i], 0);
+    let rate = guess > -1 ? guess : 0.1;
+    for (let i = 0; i < 100; i += 1) {
+      const value = npv(rate);
+      if (Math.abs(value) < 1e-10) return rate;
+      const slope = values.reduce((sum, v, j) => sum
+        - spans[j] * v / (1 + rate) ** (spans[j] + 1), 0);
+      if (slope === 0) break;
+      rate -= value / slope;
+      if (rate <= -1 || !Number.isFinite(rate)) break;
+    }
+    let low = -0.9999;
+    let high = 100;
+    let lowValue = npv(low);
+    if (lowValue * npv(high) > 0) throw new CellError('#NUM!');
+    for (let i = 0; i < 200; i += 1) {
+      const middle = (low + high) / 2;
+      const value = npv(middle);
+      if (Math.abs(value) < 1e-12) return middle;
+      if (lowValue * value <= 0) high = middle;
+      else { low = middle; lowValue = value; }
+    }
+    return (low + high) / 2;
+  }
+  financialCall(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const opt = (i, dflt = 0) => (args.length > i ? num(i) : dflt);
+    const annuity = (rate, nper, pmt, pv, fv, kind) => {
+      if (rate === 0) return pv + pmt * nper + fv;
+      const factor = (1 + rate) ** nper;
+      return pv * factor + pmt * (1 + rate * kind) * (factor - 1) / rate + fv;
+    };
+    if (['PMT', 'PV', 'FV', 'NPER'].includes(name)) {
+      if (args.length < 3 || args.length > 5) throw new CellError('#VALUE!');
+      const rate = num(0);
+      if (name === 'PMT') {
+        const nper = num(1); const pv = num(2);
+        const fv = opt(3); const kind = opt(4);
+        if (nper === 0) throw new CellError('#DIV/0!');
+        if (rate === 0) return guard(-(pv + fv) / nper);
+        const factor = (1 + rate) ** nper;
+        return guard(-(pv * factor + fv) * rate / (factor - 1)
+          / (1 + rate * kind));
+      }
+      if (name === 'PV') {
+        const nper = num(1); const pmt = num(2);
+        const fv = opt(3); const kind = opt(4);
+        if (rate === 0) return guard(-(fv + pmt * nper));
+        const factor = (1 + rate) ** nper;
+        return guard(-(fv + pmt * (1 + rate * kind)
+          * (factor - 1) / rate) / factor);
+      }
+      if (name === 'FV') {
+        const nper = num(1); const pmt = num(2);
+        const pv = args.length > 3 ? num(3) : 0; const kind = opt(4);
+        if (rate === 0) return guard(-(pv + pmt * nper));
+        const factor = (1 + rate) ** nper;
+        return guard(-(pv * factor
+          + pmt * (1 + rate * kind) * (factor - 1) / rate));
+      }
+      const pmt = num(1); const pv = num(2);
+      const fv = opt(3); const kind = opt(4);
+      if (rate === 0) {
+        if (pmt === 0) throw new CellError('#DIV/0!');
+        return guard(-(pv + fv) / pmt);
+      }
+      const top = pmt * (1 + rate * kind) / rate - fv;
+      const bottom = pv + pmt * (1 + rate * kind) / rate;
+      if (bottom === 0 || top / bottom <= 0) throw new CellError('#NUM!');
+      return guard(Math.log(top / bottom) / Math.log(1 + rate));
+    }
+    if (name === 'IPMT' || name === 'PPMT') {
+      if (args.length < 4 || args.length > 6) throw new CellError('#VALUE!');
+      const rate = num(0); const per = num(1);
+      const nper = num(2); const pv = num(3);
+      const fv = opt(4); const kind = opt(5);
+      if (per < 1 || per > nper) throw new CellError('#NUM!');
+      const pmt = this.financialCall('PMT',
+        [args[0], args[2], args[3], ...args.slice(4)], sheetIdx);
+      let interest = 0;
+      if (rate !== 0) {
+        const factor = (1 + rate) ** (per - 1);
+        interest = -(pv * factor
+          + pmt * (1 + rate * kind) * (factor - 1) / rate)
+          * rate / (1 + rate * kind);
+      }
+      return guard(name === 'IPMT' ? interest : pmt - interest);
+    }
+    if (name === 'RATE') {
+      if (args.length < 3 || args.length > 6) throw new CellError('#VALUE!');
+      const nper = num(0); const pmt = num(1); const pv = num(2);
+      const fv = opt(3); const kind = opt(4);
+      let rate = opt(5, 0.1);
+      for (let i = 0; i < 100; i += 1) {
+        const value = annuity(rate, nper, pmt, pv, fv, kind);
+        if (Math.abs(value) < 1e-10) return guard(rate);
+        const step = 1e-7;
+        const slope = (annuity(rate + step, nper, pmt, pv, fv, kind)
+          - value) / step;
+        if (slope === 0) break;
+        rate -= value / slope;
+        if (rate <= -1 || !Number.isFinite(rate)) break;
+      }
+      if (Math.abs(annuity(rate, nper, pmt, pv, fv, kind)) < 1e-6) {
+        return guard(rate);
+      }
+      throw new CellError('#NUM!');
+    }
+    if (name === 'NPV') {
+      if (args.length < 2) throw new CellError('#VALUE!');
+      const rate = num(0);
+      const values = this.flat(args.slice(1), sheetIdx)
+        .map(aggNumber).filter((v) => v !== null);
+      return guard(values.reduce(
+        (sum, v, i) => sum + v / (1 + rate) ** (i + 1), 0));
+    }
+    if (name === 'IRR' || name === 'XIRR') {
+      let values; let spans; let guess;
+      if (name === 'IRR') {
+        if (args.length < 1 || args.length > 2) throw new CellError('#VALUE!');
+        values = this.flat(args.slice(0, 1), sheetIdx)
+          .map(aggNumber).filter((v) => v !== null);
+        spans = values.map((_, i) => i);
+        guess = args.length === 2 ? num(1) : 0.1;
+      } else {
+        if (args.length < 2 || args.length > 3) throw new CellError('#VALUE!');
+        [values, spans] = this.datedCashflows(args, sheetIdx);
+        guess = args.length === 3 ? num(2) : 0.1;
+      }
+      if (!values.some((v) => v > 0) || !values.some((v) => v < 0)) {
+        throw new CellError('#NUM!');
+      }
+      return guard(this.solveRate(values, spans, guess));
+    }
+    if (name === 'XNPV') {
+      if (args.length !== 3) throw new CellError('#VALUE!');
+      const [values, spans] = this.datedCashflows(args.slice(1), sheetIdx);
+      const rate = num(0);
+      return guard(values.reduce(
+        (sum, v, i) => sum + v / (1 + rate) ** spans[i], 0));
+    }
+    const cost = num(0); const salvage = num(1); const life = num(2);
+    if (life === 0) throw new CellError('#DIV/0!');
+    if (name === 'SLN') {
+      if (args.length !== 3) throw new CellError('#VALUE!');
+      return guard((cost - salvage) / life);
+    }
+    if (args.length < 4 || args.length > 5) throw new CellError('#VALUE!');
+    const per = num(3);
+    if (per < 1 || per > life) throw new CellError('#NUM!');
+    if (name === 'SYD') {
+      return guard((cost - salvage) * (life - per + 1)
+        / (life * (life + 1) / 2));
+    }
+    const rate = opt(4, 2) / life;
+    if (rate >= 1) throw new CellError('#NUM!');
+    const book = cost * (1 - rate) ** (per - 1);
+    return guard(Math.max(Math.min(book * rate, book - salvage), 0));
+  }
+  arrayCall(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    if (name === 'SEQUENCE') {
+      if (args.length < 1 || args.length > 4) throw new CellError('#VALUE!');
+      const rows = Math.trunc(num(0));
+      const cols = args.length >= 2 ? Math.trunc(num(1)) : 1;
+      const start = args.length >= 3 ? num(2) : 1;
+      const step = args.length === 4 ? num(3) : 1;
+      if (rows < 1 || cols < 1 || rows * cols > MAX_RANGE_CELLS) {
+        throw new CellError('#VALUE!');
+      }
+      return makeArray(Array.from({ length: rows * cols },
+        (_, i) => guard(start + i * step)), rows, cols);
+    }
+    if (name === 'HSTACK' || name === 'VSTACK') {
+      if (!args.length) throw new CellError('#VALUE!');
+      const grids = args.map((arg) => this.grid(arg, sheetIdx));
+      if (name === 'HSTACK') {
+        const rows = Math.max(...grids.map((g) => g.length));
+        return arrayFromGrid(Array.from({ length: rows }, (_, r) => grids
+          .flatMap((g) => (r < g.length ? g[r]
+            : Array(g[0].length).fill(null)))));
+      }
+      const cols = Math.max(...grids.map((g) => g[0].length));
+      return arrayFromGrid(grids.flatMap((g) => g.map(
+        (row) => [...row, ...Array(cols - row.length).fill(null)])));
+    }
+    if (!args.length) throw new CellError('#VALUE!');
+    const grid = this.grid(args[0], sheetIdx);
+    const rows = grid.length;
+    const cols = rows ? grid[0].length : 0;
+    if (name === 'TRANSPOSE') {
+      if (args.length !== 1) throw new CellError('#VALUE!');
+      return arrayFromGrid(Array.from({ length: cols }, (_, c) => grid
+        .map((row) => row[c])));
+    }
+    if (name === 'TOCOL' || name === 'TOROW') {
+      if (args.length > 3) throw new CellError('#VALUE!');
+      const ignore = args.length >= 2 ? Math.trunc(num(1)) : 0;
+      const byCol = args.length === 3 ? toBool(scalar(2)) : false;
+      if (![0, 1, 2, 3].includes(ignore)) throw new CellError('#VALUE!');
+      let flat = byCol
+        ? Array.from({ length: cols }, (_, c) => grid.map((r) => r[c])).flat()
+        : grid.flat();
+      if (ignore === 1 || ignore === 3) {
+        flat = flat.filter((v) => v !== null && v !== undefined && v !== '');
+      }
+      if (!flat.length) throw new CellError('#CALC!');
+      return name === 'TOCOL' ? makeArray(flat, flat.length, 1)
+        : makeArray(flat, 1, flat.length);
+    }
+    if (name === 'TAKE' || name === 'DROP') {
+      if (args.length < 2 || args.length > 3) throw new CellError('#VALUE!');
+      const sliceLines = (lines, count) => {
+        if (count === 0) throw new CellError('#CALC!');
+        if (name === 'TAKE') {
+          return count > 0 ? lines.slice(0, count) : lines.slice(count);
+        }
+        const kept = count > 0 ? lines.slice(count) : lines.slice(0, count);
+        if (!kept.length) throw new CellError('#CALC!');
+        return kept;
+      };
+      let keptRows = sliceLines(grid, Math.trunc(num(1)));
+      if (args.length === 3) {
+        const picks = sliceLines(
+          Array.from({ length: cols }, (_, c) => c), Math.trunc(num(2)));
+        keptRows = keptRows.map((row) => picks.map((c) => row[c]));
+      }
+      return arrayFromGrid(keptRows);
+    }
+    if (name === 'SORT') {
+      if (args.length > 4) throw new CellError('#VALUE!');
+      const index = args.length >= 2 ? Math.trunc(num(1)) : 1;
+      const order = args.length >= 3 ? Math.trunc(num(2)) : 1;
+      const byCol = args.length === 4 ? toBool(scalar(3)) : false;
+      if (![1, -1].includes(order)) throw new CellError('#VALUE!');
+      const lines = byCol
+        ? Array.from({ length: cols }, (_, c) => grid.map((r) => r[c]))
+        : grid.map((row) => [...row]);
+      if (index < 1 || index > (byCol ? rows : cols)) {
+        throw new CellError('#VALUE!');
+      }
+      const filled = lines.filter((l) => sortKey(l[index - 1])[0] !== 3);
+      const blanks = lines.filter((l) => sortKey(l[index - 1])[0] === 3);
+      filled.sort((a, b) => compareSortKeys(
+        sortKey(a[index - 1]), sortKey(b[index - 1]))
+        * (order === -1 ? -1 : 1));
+      let keyed = [...filled, ...blanks];
+      if (byCol) {
+        keyed = Array.from({ length: rows }, (_, r) => keyed
+          .map((line) => line[r]));
+      }
+      return arrayFromGrid(keyed);
+    }
+    if (name === 'SORTBY') {
+      if (args.length < 2) throw new CellError('#VALUE!');
+      const keys = [];
+      let i = 1;
+      while (i < args.length) {
+        const keyGrid = this.grid(args[i], sheetIdx);
+        if (keyGrid.length !== rows || keyGrid[0].length !== 1) {
+          throw new CellError('#VALUE!');
+        }
+        let order = 1;
+        if (i + 1 < args.length
+            && ['num', 'unary', 'str', 'bool'].includes(args[i + 1].k)) {
+          order = Math.trunc(num(i + 1)); i += 1;
+        }
+        if (![1, -1].includes(order)) throw new CellError('#VALUE!');
+        keys.push([keyGrid.map((row) => row[0]), order]);
+        i += 1;
+      }
+      let orderRows = Array.from({ length: rows }, (_, r) => r);
+      for (const [values, direction] of [...keys].reverse()) {
+        const filled = orderRows.filter((r) => sortKey(values[r])[0] !== 3);
+        const blanks = orderRows.filter((r) => sortKey(values[r])[0] === 3);
+        filled.sort((a, b) => compareSortKeys(sortKey(values[a]),
+          sortKey(values[b])) * (direction === -1 ? -1 : 1));
+        orderRows = [...filled, ...blanks];
+      }
+      return arrayFromGrid(orderRows.map((r) => grid[r]));
+    }
+    if (name === 'UNIQUE') {
+      if (args.length > 3) throw new CellError('#VALUE!');
+      const byCol = args.length >= 2 ? toBool(scalar(1)) : false;
+      const once = args.length === 3 ? toBool(scalar(2)) : false;
+      const lines = byCol
+        ? Array.from({ length: cols }, (_, c) => grid.map((r) => r[c]))
+        : grid;
+      const lineKey = (line) => JSON.stringify(line.map(sortKey));
+      const counts = new Map();
+      for (const line of lines) {
+        counts.set(lineKey(line), (counts.get(lineKey(line)) || 0) + 1);
+      }
+      const seen = new Set();
+      let kept = [];
+      for (const line of lines) {
+        const key = lineKey(line);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (once && counts.get(key) !== 1) continue;
+        kept.push(line);
+      }
+      if (!kept.length) throw new CellError('#CALC!');
+      if (byCol) {
+        kept = Array.from({ length: rows }, (_, r) => kept
+          .map((line) => line[r]));
+      }
+      return arrayFromGrid(kept);
+    }
+    if (args.length < 2 || args.length > 3) throw new CellError('#VALUE!');
+    const include = this.grid(args[1], sheetIdx);
+    let kept;
+    if (include.length === rows && include[0].length === 1) {
+      kept = grid.filter((_, r) => include[r][0] !== null
+        && include[r][0] !== undefined && toBool(include[r][0]));
+    } else if (include.length === 1 && include[0].length === cols) {
+      const picks = [];
+      include[0].forEach((value, c) => {
+        if (value !== null && value !== undefined && toBool(value)) picks.push(c);
+      });
+      kept = picks.length ? grid.map((row) => picks.map((c) => row[c])) : [];
+    } else throw new CellError('#VALUE!');
+    if (!kept.length) {
+      if (args.length === 3) return this.node(args[2], sheetIdx);
+      throw new CellError('#CALC!');
+    }
+    return arrayFromGrid(kept);
   }
   criteriaCall(name, args, sheetIdx) {
     let rows; let cols; let mask; let flat;
@@ -1206,8 +2125,8 @@ class Evaluator {
         throw new CellError('#REF!');
       }
       if (row === 0 && col === 0) throw new CellError('#VALUE!');
-      if (row === 0) return grid.map((r) => r[col - 1]);
-      if (col === 0) return [...grid[row - 1]];
+      if (row === 0) return makeArray(grid.map((r) => r[col - 1]), rows, 1);
+      if (col === 0) return makeArray(grid[row - 1], 1, cols);
       const value = grid[row - 1][col - 1];
       return value === null || value === undefined ? 0 : value;
     }
@@ -1265,11 +2184,12 @@ class Evaluator {
     if (vertical) {
       if (pos >= returnGrid.length) throw new CellError('#VALUE!');
       const row = returnGrid[pos];
-      return row.length === 1 ? row[0] : [...row];
+      return row.length === 1 ? row[0] : makeArray(row, 1, row.length);
     }
     if (pos >= returnGrid[0].length) throw new CellError('#VALUE!');
     const column = returnGrid.map((r) => r[pos]);
-    return column.length === 1 ? column[0] : column;
+    return column.length === 1 ? column[0]
+      : makeArray(column, column.length, 1);
   }
   statsCall(name, args, sheetIdx) {
     if (name === 'SUMPRODUCT') {
@@ -1316,6 +2236,10 @@ class Evaluator {
   }
   textCall(name, args, sheetIdx) {
     const scalar = (i) => this.scalar(args[i], sheetIdx);
+    if (name === 'TEXT') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      return textFormat(scalar(0), valueToText(scalar(1)));
+    }
     if (name === 'TEXTJOIN') {
       if (args.length < 3) throw new CellError('#VALUE!');
       const delimiter = valueToText(scalar(0));
@@ -1461,15 +2385,44 @@ class Evaluator {
         throw err;
       }
     }
+    if (name === 'NA') {
+      if (args.length) throw new CellError('#VALUE!');
+      throw new CellError('#N/A');
+    }
+    if (name === 'IFS') {
+      if (args.length < 2 || args.length % 2) throw new CellError('#VALUE!');
+      for (let i = 0; i < args.length; i += 2) {
+        if (toBool(scalar(i))) return this.node(args[i + 1], sheetIdx);
+      }
+      throw new CellError('#N/A');
+    }
+    if (name === 'SWITCH') {
+      if (args.length < 3) throw new CellError('#VALUE!');
+      const wanted = scalar(0);
+      const rest = args.slice(1);
+      const pairs = Math.floor(rest.length / 2);
+      for (let i = 0; i < pairs; i += 1) {
+        if (compareValues('=', wanted, this.scalar(rest[2 * i], sheetIdx))) {
+          return this.node(rest[2 * i + 1], sheetIdx);
+        }
+      }
+      if (rest.length % 2) return this.node(rest[rest.length - 1], sheetIdx);
+      throw new CellError('#N/A');
+    }
+    if (name === 'CHOOSE') {
+      if (args.length < 2) throw new CellError('#VALUE!');
+      const pick = Math.trunc(toNumber(scalar(0)));
+      if (pick < 1 || pick > args.length - 1) throw new CellError('#VALUE!');
+      return this.node(args[pick], sheetIdx);
+    }
     if (name === 'ROW' || name === 'COLUMN') {
       if (!args.length) {
         if (!this.current) throw new CellError('#VALUE!');
         return name === 'ROW' ? this.current.row : this.current.col;
       }
-      if (args.length === 1
-        && (args[0].k === 'ref' || args[0].k === 'range')) {
-        const at = parseRef(args[0].ref || args[0].a);
-        return name === 'ROW' ? at.row : at.col;
+      if (args.length === 1) {
+        const bounds = this.refBounds(args[0], sheetIdx);
+        return name === 'ROW' ? bounds.r1 : bounds.c1;
       }
       throw new CellError('#VALUE!');
     }
@@ -1602,11 +2555,25 @@ class Evaluator {
       return this.statsCall(name, args, sheetIdx);
     }
     if (['TEXTJOIN', 'SUBSTITUTE', 'REPT', 'EXACT', 'PROPER',
-      'VALUE'].includes(name)) {
+      'VALUE', 'TEXT'].includes(name)) {
       return this.textCall(name, args, sheetIdx);
     }
     if (['EDATE', 'EOMONTH', 'WEEKDAY', 'DATEVALUE'].includes(name)) {
       return this.dateCall(name, args, sheetIdx);
+    }
+    if (['OFFSET', 'INDIRECT', 'ADDRESS', 'ROWS', 'COLUMNS',
+      'ISREF'].includes(name)) {
+      return this.referenceCall(name, args, sheetIdx);
+    }
+    if (['PMT', 'PV', 'FV', 'NPER', 'RATE', 'IPMT', 'PPMT',
+      'NPV', 'IRR', 'XNPV', 'XIRR', 'SLN', 'SYD', 'DDB']
+      .includes(name)) {
+      return this.financialCall(name, args, sheetIdx);
+    }
+    if (['SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE',
+      'TRANSPOSE', 'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL',
+      'TOROW'].includes(name)) {
+      return this.arrayCall(name, args, sheetIdx);
     }
     throw new CellError('#NAME?');
   }
@@ -2575,7 +3542,12 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'VLOOKUP', 'HLOOKUP', 'INDEX', 'MATCH', 'XLOOKUP', 'MEDIAN',
   'LARGE', 'SMALL', 'COUNTBLANK', 'SUMPRODUCT', 'TEXTJOIN',
   'SUBSTITUTE', 'REPT', 'EXACT', 'PROPER', 'VALUE', 'EDATE',
-  'EOMONTH', 'WEEKDAY', 'DATEVALUE']);
+  'EOMONTH', 'WEEKDAY', 'DATEVALUE', 'IFS', 'SWITCH', 'CHOOSE',
+  'NA', 'OFFSET', 'INDIRECT', 'ADDRESS', 'ROWS', 'COLUMNS',
+  'ISREF', 'TEXT', 'PMT', 'PV', 'FV', 'NPER', 'RATE', 'IPMT',
+  'PPMT', 'NPV', 'IRR', 'XNPV', 'XIRR', 'SLN', 'SYD', 'DDB',
+  'SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE', 'TRANSPOSE',
+  'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL', 'TOROW']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
@@ -2602,6 +3574,13 @@ function authoredFormula(raw) {
   while (stack.length) {
     const item = stack.pop();
     if (!item || typeof item !== 'object') continue;
+    if (item.k === 'call' && item.name === 'INDIRECT'
+        && item.args.length && item.args[0].k === 'str'
+        && ['[', '://', '\\'].some((m) => item.args[0].v.includes(m))) {
+      return [null, 'That formula points to another file, '
+        + 'which Sangam does not open — point it at a cell in '
+        + 'this workbook instead.'];
+    }
     if (item.k === 'call' && !KNOWN_FUNCTIONS.has(item.name)) {
       return [null, `Sangam does not know the ${item.name} `
         + 'function yet, so that rule would never match — use '
