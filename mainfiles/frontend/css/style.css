@@ -5993,3 +5993,52 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 /* Send quiet while empty, still clickable (focuses the box). */
 .send-btn[data-empty="true"]{background:var(--bg-elevated-2);color:var(--text-secondary);box-shadow:none;cursor:text}
 .send-btn[data-empty="true"]:hover{background:var(--bg-hover);box-shadow:none}
+
+/* P39-CHATFIX: calm composer + model box. Primary controls only in
+   the row (model, mode, tools, tune, More); everything else is one
+   click deeper in .composer-more. P38 show-* rules above still win:
+   a control hidden by setting stays hidden inside More. */
+.composer-more{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);flex-basis:100%;padding-top:var(--space-2)}
+.composer-more[hidden]{display:none}
+.composer-more .token-counter{margin-left:auto}
+.composer-more-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 auto}
+.composer-more-dot[hidden]{display:none}
+.model-option-check{color:var(--accent);margin-left:auto;flex:0 0 auto}
+.model-option .model-option-meta small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-failed-turn{display:inline-flex;align-items:center;gap:var(--space-3);background:transparent;border:none;color:var(--text-secondary);font-size:var(--text-meta);padding:var(--space-2) var(--space-3);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.chat-failed-turn:hover{color:var(--text-primary)}
+@media(max-width:640px){
+  /* One calm row on phones: model + More keep their words, the
+     mode/tools/tune pills go icon-only (title + aria-label remain). */
+  .composer-controls{flex-wrap:wrap}
+  .composer-controls .pill-control:not(.composer-more-btn)>span{display:none}
+  .composer-controls .model-provider{display:none}
+}
+
+/* P39-CHATFIX: background artwork EVERYWHERE (Abhishek 2026-12-16:
+   "must show everywhere — all tabs/panels/sidebar, not just chat").
+   One fixed layer under the whole app with a calm paper/ink scrim so
+   text stays readable in light, dark and OLED; strength + blur are
+   the existing Background settings, scope is Background shows.
+   Chat-only keeps the old .chat-view layer exactly. Dialogs stay
+   solid (reading surfaces); the transparent tab bar is untouched. */
+body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"])::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  opacity:var(--chat-bg-opacity);filter:blur(var(--chat-bg-blur));
+}
+body[data-pref-background-scope="everywhere"][data-pref-chat-background="gradient"]::before{background:radial-gradient(60% 50% at 50% 0%,var(--accent-soft),transparent 70%);}
+body[data-pref-background-scope="everywhere"][data-pref-chat-background="dots"]::before{background-image:radial-gradient(var(--border-strong) 1px,transparent 1px);background-size:22px 22px;}
+body[data-pref-background-scope="everywhere"][data-pref-chat-background="grid"]::before{background-image:linear-gradient(var(--border-soft) 1px,transparent 1px),linear-gradient(90deg,var(--border-soft) 1px,transparent 1px);background-size:28px 28px;}
+body[data-pref-background-scope="everywhere"]:is([data-pref-chat-background="image"],[data-pref-chat-background^="scene-"],[data-pref-chat-background^="god-"])::before{
+  background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 58%,transparent),color-mix(in srgb,var(--bg-base) 58%,transparent)),var(--chat-bg-image,none);
+  background-size:cover;background-position:var(--chat-bg-position,center);
+  opacity:calc(var(--chat-bg-opacity) * .8);
+}
+body[data-pref-background-scope="everywhere"] .app-shell{position:relative;z-index:1;}
+body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .chat-view::before{content:none;}
+body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .sidebar{
+  background:color-mix(in srgb,var(--surface-panel) 84%,transparent);}
+body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .tool-view{
+  background:color-mix(in srgb,var(--surface-raised) 78%,transparent);}
+body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .inspector-panel{
+  background:color-mix(in srgb,var(--surface-raised) 90%,transparent);}

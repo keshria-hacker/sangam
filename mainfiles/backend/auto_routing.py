@@ -789,6 +789,18 @@ async def _resolve_auto(requested, variant, db, *, user_id, needs, prefer, via):
     if ranked["refused"] or not ranked["ordered"]:
         raise VirtualModelError(ranked["reason"])
     best = ranked["scores"][0]
+    # P39-CHATFIX: the fallback list is capped at the attempt budget,
+    # and a capability tier can rank the only local model below four
+    # online ones — then every online failure is terminal even though
+    # a working local model is connected. Guarantee the best local
+    # model a slot inside the cap (last, so ranked online runners-up
+    # still go first); scores/reason stay the honest ranking.
+    fallbacks = ranked["ordered"][1:5]
+    local_best = next(
+        (row["model"] for row in ranked["scores"]
+         if row["local"] and row["model"] != best["model"]), None)
+    if local_best and local_best not in fallbacks:
+        fallbacks = [*fallbacks[:3], local_best]
     reason = ranked["reason"]
     if via:
         reason = f"Alias '{requested}' → {variant}. " + reason
@@ -802,7 +814,7 @@ async def _resolve_auto(requested, variant, db, *, user_id, needs, prefer, via):
         "provider": best["provider"],
         "kind": "auto",
         "reason": reason,
-        "fallback_models": ranked["ordered"][1:5],
+        "fallback_models": fallbacks,
         "decision": {
             "kind": "auto", "variant": variant, "via": via,
             "needs": ranked["needs"], "prefer": ranked["prefer"],

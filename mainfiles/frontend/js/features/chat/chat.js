@@ -292,6 +292,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       stopBtn: find('stopBtn'),
       composer: find('composer'),
       tokenCounter: find('tokenCounter'),
+      composerMoreBtn: find('composerMoreBtn'),
+      composerMore: find('composerMore'),
       providerNotice: find('chatProviderNotice'),
       offlineBoundaryLine: find('offlineBoundaryLine'),
       replyMediaControl: find('chatReplyMediaControl'),
@@ -4000,9 +4002,21 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           clearInterruptedReply(genChatId, tabId);
         }
         elements.errorState?.classList.remove('hidden');
-        const providerLabel = info.label || model.provider || 'Provider';
-        const modelName = model.name || 'Unknown model';
-        elements.errorState.querySelector('strong').textContent = `${providerLabel} — ${modelName} returned an error`;
+        // P39-CHATFIX: name the provider/model that actually failed
+        // (streamError carries it), not the Auto selection — "Auto
+        // routing — Auto · Fast returned an error" told him nothing.
+        const failedProvider = streamError.provider || null;
+        const virtualFailure = !failedProvider
+          || ['auto', 'combo', 'alias'].includes(failedProvider);
+        const providerLabel = virtualFailure
+          ? (model.name || 'Auto')
+          : getProviderDisplayInfo(failedProvider).label;
+        const modelName = streamError.model
+          ? String(streamError.model).split('::').pop()
+          : (model.name || 'Unknown model');
+        elements.errorState.querySelector('strong').textContent = virtualFailure
+          ? `No reply — ${providerLabel} could not get an answer`
+          : `No reply — ${providerLabel} (${modelName}) could not answer`;
 
         const streamErrorMessage = streamError.message || String(streamError);
         let guidance = streamErrorMessage;
@@ -4027,6 +4041,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           guidance = `Your API key for ${providerLabel} appears to be invalid or missing. Open Settings → add or update your ${providerLabel} key.`;
         } else if (errLow.includes('rate limit') || errLow.includes('429') || errLow.includes('quota')) {
           guidance = `${providerLabel} rate limit or quota exceeded. Wait a moment and retry, or check your ${providerLabel} plan for usage limits.`;
+        } else if (category === 'network_error' || errLow.includes('connection') || errLow.includes('network')) {
+          guidance = virtualFailure
+            ? 'Sangam could not reach a model. Check your internet connection, or pick a model on this computer in the model box — it needs no connection. Your message is kept below.'
+            : `Sangam could not reach ${providerLabel}. Check your internet connection, or pick a model on this computer in the model box — it needs no connection. Your message is kept below.`;
         } else if (category === 'timeout' || errLow.includes('timeout') || errLow.includes('timed out')) {
           guidance = `${providerLabel} took too long to respond. Try a smaller model or reduce the max tokens setting.`;
         } else if (streamError.status !== 422 && (category === 'context_length' || errLow.includes('context') || errLow.includes('length') || errLow.includes('token'))) {
@@ -4340,14 +4358,21 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!body || body.querySelector('.chat-provider-fallback')) return;
     const row = document.createElement('div');
     row.className = 'chat-provider-fallback';
-    const from = fallback.from_model || fallback.from_provider || 'the requested model';
-    const to = fallback.to_model || fallback.to_provider || 'another provider';
-    const why = fallback.error_category === 'quota_exceeded'
-      ? 'its quota was exhausted'
-      : fallback.error_category === 'rate_limit'
-        ? 'it hit its rate limit'
-        : 'it could not answer';
-    row.textContent = `Switched to ${to} — ${from} ${why}.`;
+    const plain = (id) => String(id || '').split('::').pop();
+    const from = plain(fallback.from_model) || fallback.from_provider || 'the first model';
+    const to = plain(fallback.to_model) || fallback.to_provider || 'another model';
+    const local = String(fallback.to_model || '').startsWith('ollama::');
+    const why = {
+      quota_exceeded: 'its quota was exhausted',
+      rate_limit: 'it hit its rate limit',
+      authentication_error: 'its API key was not accepted — check it in Settings',
+      model_not_found: 'that model is not available there',
+      budget_cap: 'it would have crossed your budget cap',
+      network_error: 'Sangam could not reach it',
+      timeout: 'it took too long',
+      provider_unavailable: 'it is unavailable right now',
+    }[fallback.error_category] || 'it could not answer';
+    row.textContent = `${to}${local ? ' (on this computer)' : ''} answered instead — ${from}: ${why}.`;
     const before = body.querySelector(':scope > .msg-actions');
     body.insertBefore(row, before);
   }
@@ -4698,6 +4723,31 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     chatListeners?.abort();
     chatListeners = new AbortController();
     const { signal } = chatListeners;
+    // P39-CHATFIX: calm composer — secondary controls behind one
+    // More pill, collapsed by default on every load (expanded state
+    // never persists into clutter). A dot on More says an option
+    // inside is on, so nothing active is ever hidden silently.
+    if (elements.composerMoreBtn && elements.composerMore) {
+      const moreBtn = elements.composerMoreBtn;
+      const more = elements.composerMore;
+      const syncMoreDot = () => {
+        const active = more.querySelector(
+          'input[type="checkbox"]:checked, [aria-pressed="true"], .toggle-pill.active');
+        const dot = moreBtn.querySelector('.composer-more-dot');
+        if (dot) dot.hidden = !active;
+        moreBtn.setAttribute('aria-label', active
+          ? 'More message options (some are on)' : 'More message options');
+      };
+      moreBtn.addEventListener('click', () => {
+        const open = more.hidden;
+        more.hidden = !open;
+        moreBtn.setAttribute('aria-expanded', String(open));
+        syncMoreDot();
+      }, { signal });
+      more.addEventListener('click', syncMoreDot, { signal });
+      more.addEventListener('change', syncMoreDot, { signal });
+      syncMoreDot();
+    }
     if (elements.toolSelection) {
       syncWorkspaceToolSelection = wireModelToolSelection(elements.toolSelection, {
         read: toolNamesForDraft,

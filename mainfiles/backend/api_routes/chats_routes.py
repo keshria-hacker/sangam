@@ -306,6 +306,31 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
     )
 
 
+
+def _legacy_datetime(value) -> datetime:
+    """P39-CHATFIX: one legacy timestamp, never a 500.
+
+    Upgraded databases can hold NULL, epoch-integer, or oddly-spelled
+    timestamps in chats.created_at/updated_at; the ORM DateTime
+    processor raised on them and the whole history list failed
+    ("Could not load chat history") while everything else worked.
+    History selects these columns cast to text and parses here:
+    ISO spellings, epoch seconds, anything else -> epoch zero (the
+    chat still lists; its date is honestly unknown)."""
+    if isinstance(value, datetime):
+        return value
+    if value is None:
+        return datetime(1970, 1, 1)
+    text_value = str(value).strip()
+    try:
+        return datetime.fromisoformat(text_value.replace("Z", "+00:00")).replace(tzinfo=None)
+    except ValueError:
+        pass
+    try:
+        return datetime.fromtimestamp(float(text_value), UTC).replace(tzinfo=None)
+    except (ValueError, OverflowError, OSError):
+        return datetime(1970, 1, 1)
+
 @router.get("/chats", response_model=list[ChatOut])
 async def list_chats(
     response: Response,
@@ -322,7 +347,15 @@ async def list_chats(
     before: str | None = Query(default=None, max_length=192),
 ):
     """List or search saved conversations in pages of 100."""
-    query = select(Chat, cast(Chat.updated_at, String).label("history_sort_stamp")).where(
+    # Explicit cast columns, not the entity: legacy NULL/epoch values
+    # must not raise in the ORM type processors (see _legacy_datetime).
+    query = select(
+        Chat.id, cast(Chat.title, String), cast(Chat.model, String),
+        Chat.summary, cast(Chat.archived_at, String), Chat.group_name,
+        Chat.project_id, Chat.locked,
+        cast(Chat.created_at, String), cast(Chat.updated_at, String),
+        cast(Chat.updated_at, String).label("history_sort_stamp"),
+    ).where(
         visible_chat_scope(current_user.id), Chat.archived_at.is_not(None) if archived else Chat.archived_at.is_(None),
     )
     if group_name:
@@ -363,23 +396,24 @@ async def list_chats(
     limit = 100
     rows = (await db.execute(query.order_by(Chat.updated_at.desc(), Chat.id).limit(limit + 1))).all()
     if len(rows) > limit:
-        boundary, stamp = rows[limit - 1]
-        response.headers["X-Sangam-History-Cursor"] = f"{stamp}~{quote(boundary.id, safe='')}"
+        boundary_id, stamp = rows[limit - 1][0], rows[limit - 1][-1]
+        if stamp:
+            response.headers["X-Sangam-History-Cursor"] = f"{stamp}~{quote(boundary_id, safe='')}"
 
     return [
         ChatOut(
-            id=chat.id,
-            title=chat.title,
-            model=chat.model,
-            summary=chat.summary,
-            archived_at=chat.archived_at,
-            group_name=chat.group_name,
-            project_id=chat.project_id,
-            locked=bool(getattr(chat, "locked", False)),
-            created_at=chat.created_at,
-            updated_at=chat.updated_at,
+            id=row[0],
+            title=row[1] or "Untitled chat",
+            model=row[2] or "",
+            summary=row[3],
+            archived_at=_legacy_datetime(row[4]) if row[4] else None,
+            group_name=row[5],
+            project_id=row[6],
+            locked=bool(row[7]),
+            created_at=_legacy_datetime(row[8]),
+            updated_at=_legacy_datetime(row[9]),
         )
-        for chat, _ in rows[:limit]
+        for row in rows[:limit]
     ]
 
 

@@ -227,6 +227,7 @@ function initSidebarLayout() {
   });
 }
 
+let historyRetried = false;
 export async function loadChatList() {
   historyListRequest?.abort();
   const controller = new AbortController();
@@ -254,12 +255,20 @@ export async function loadChatList() {
     if (!Array.isArray(chats)) throw new Error('Invalid chat list response');
     if (signal.aborted) return;
     historyListStatus = 'ready';
+    historyRetried = false;
     historyListCursor = res.headers.get('X-Sangam-History-Cursor');
     setChats(chats);
     renderChatHistory(elements.searchChats?.value || '');
     if (elements.searchChats?.value.trim() || archivedView || Object.keys(historyFilters).length) searchHistory();
   } catch {
     if (signal.aborted) return;
+    // P39-CHATFIX: one quiet retry — a cold backend or a just-upgraded
+    // database can refuse the first history read and answer the next.
+    if (!historyRetried) {
+      historyRetried = true;
+      setTimeout(() => { if (!signal.aborted) void loadChatList(); }, 1500);
+      return;
+    }
     historyListStatus = 'error';
     renderChatHistory(elements.searchChats?.value || '');
   }
@@ -562,7 +571,7 @@ export function renderChatHistory(filter) {
   const status = useSearchResults ? (matchingSearch ? historySearch.status : 'loading') : historyListStatus;
   const allChats = useSearchResults ? (matchingSearch ? historySearch.chats : []) : getChats();
   if (status === 'error') {
-    appendHistoryStatus(container, 'Could not load chat history.', useSearchResults ? searchHistory : loadChatList);
+    appendHistoryStatus(container, 'Your chat history could not load. Your chats are safe on this computer.', useSearchResults ? searchHistory : loadChatList);
   } else if (status === 'loading') {
     appendHistoryStatus(container, useSearchResults ? 'Searching chat history…' : 'Loading chat history…');
   }
