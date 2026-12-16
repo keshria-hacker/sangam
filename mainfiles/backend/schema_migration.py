@@ -65,6 +65,9 @@ SETTINGS_TABLE: dict[str, dict] = {
     "tabBarStyle": {"type": "select", "default": "transparent",
                     "options": ["transparent", "solid", "tint"]},
     "tabBarOpacity": {"type": "number", "default": 1, "min": 0, "max": 1},
+    # P38-SIDEBAR-BORDER: sidebar/main-panel edge line strength.
+    "sidebarBorder": {"type": "select", "default": "soft",
+                      "options": ["soft", "hidden", "clear"]},
     "accentColor": {"type": "select", "default": "amber",
                     "options": ["amber", "blue", "teal"]},
     "fontFamily": {"type": "select", "default": "default",
