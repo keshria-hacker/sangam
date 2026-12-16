@@ -192,7 +192,11 @@ buttons re-enable after a run; Email/Calendar UI32 — editor
 words are asked about before discard, words typed while saving
 stay named unsaved, a stale saved draft is never sent over
 newer unsaved edits, failed loads keep the shown list labelled
-possibly out of date); one calm
+possibly out of date; Voice/Media/Teams UI33 — clean/tidy keep
+newer words, over-limit speech is held before sending, a new
+transcript never replaces words in the box, silence is named,
+failed voice/job loads keep and label what is shown, one media
+job per submit, hidden tabs do not poll); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -203,7 +207,8 @@ choice in Appearance (P38-TABBAR) and captured by saved themes
 features are the user's choice in Personalization › Your + menu —
 hiding never removes a destination (Pages and Ctrl+P still reach
 it); letter spacing and exact chat width are plain Appearance/Chat
-settings; verify in a
+settings, and the details/inspector panel width is the user's
+(240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,

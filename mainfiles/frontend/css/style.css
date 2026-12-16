@@ -4032,7 +4032,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .tune-presets input,.tune-presets select{min-width:0; flex:1;}
 
 /* ---------- Inspector ---------- */
-.inspector-panel{position:relative; width:300px; flex:none; border-left:1px solid var(--border);
+.inspector-panel{position:relative; width:var(--inspector-width,300px); flex:none; border-left:1px solid var(--border);
   background:var(--surface-raised); display:flex; flex-direction:column; min-height:0;}
 .inspector-panel.hidden{display:none;}
 .inspector-header{display:flex; align-items:center; justify-content:space-between;
@@ -6055,7 +6055,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .tab .tab-close{width:32px;height:32px;}
   .tab .tab-close::after{inset:-6px;}
   .sp-cat,.btn-sm,.pill-control{min-height:44px;}
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea{font-size:16px;}
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea{font-size:var(--text-input-mobile);}
   .sidebar-search input{min-height:44px;}
 }
 @media (max-width:760px){
@@ -6082,4 +6082,31 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .sp-setting-right{flex-wrap:wrap;}
   .sp-setting-right input[type="text"],.sp-setting-right select{min-width:0;width:100%;}
   img,video,canvas,table{max-width:100%;}
+}
+
+/* P40-UI33-MOBILE: the P39 phone floors missed chat-owned targets
+   (recorded leftover: send 40px — a later base rule beat the 44px
+   phone rule — scroll-to-latest 36px, sidebar hint link 36px, toast
+   close 32px wide, chat menu 40px) and primary buttons stayed 40px
+   on coarse pointers. One floor, coarse pointers only; desktop and
+   the compact composer are unchanged. */
+@media (pointer:coarse){
+  .send-btn,.composer-attach,#stopBtn,.chat-stop-btn{width:44px;height:44px;min-width:44px;min-height:44px;}
+  .scroll-bottom-btn{width:44px;height:44px;}
+  .sidebar-empty-hint-link{min-height:44px;display:inline-flex;align-items:center;}
+  .toast-close{width:44px;height:44px;min-width:44px;min-height:44px;}
+  .chat-item-menu-btn{width:44px;height:44px;}
+  .btn-primary,.btn-secondary,.btn-danger{min-height:44px;}
+  .msg-actions button{min-width:44px;min-height:44px;}
+  /* The P39 16px form floor lost on specificity to class rules like
+     .vs-section textarea (measured 14px on the voice box, so phone
+     browsers still zoomed). The floor is functional, like the
+     waived literal 16px itself, so it wins outright. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea{font-size:var(--text-input-mobile) !important;}
+}
+@media (max-width:900px){
+  /* P40-UI33: the drawer sits under the mobile topbar, which already
+     carries the brand — the sidebar brand row duplicated it. */
+  .sidebar-header .brand{display:none;}
+  .sidebar-header{justify-content:flex-end;padding-bottom:var(--space-2);}
 }

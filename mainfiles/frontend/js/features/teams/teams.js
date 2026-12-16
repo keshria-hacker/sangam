@@ -437,7 +437,11 @@ async function wireTeamMailboxBoard(bodyEl) {
         body: JSON.stringify({ task }),
       })).json();
       monitorStatus.textContent = data.error ? `Restart failed: ${data.error}` : `Restarted ${aid} — new run ${data.run_id}.`;
-      section.querySelector('#tmRestartTask').value = '';
+      // P40-UI33: only the words that were sent are cleared; a newer
+      // task typed while restarting stays.
+      if (!data.error && section.querySelector('#tmRestartTask').value === task) {
+        section.querySelector('#tmRestartTask').value = '';
+      }
       await loadMonitor();
     } catch (err) {
       monitorStatus.textContent = `Could not restart: ${err?.message || err}`;
@@ -446,12 +450,17 @@ async function wireTeamMailboxBoard(bodyEl) {
     }
   });
   await refreshAll();
+  // P40-UI33: hidden tabs do not poll (phone locked / app switched);
+  // slow monitor loads never overlap.
+  let monitorInFlight = false;
   pollTimer = setInterval(() => {
     if (!bodyEl.isConnected) {
       clearInterval(pollTimer);
       return;
     }
-    loadMonitor().catch(() => {});
+    if (document.hidden || monitorInFlight) return;
+    monitorInFlight = true;
+    loadMonitor().catch(() => {}).finally(() => { monitorInFlight = false; });
   }, 5000);
 }
 

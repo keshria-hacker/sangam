@@ -38,6 +38,7 @@ export function renderVoiceStudio(bodyEl) {
           <button class="btn-secondary" id="vsClean" type="button">Clean for reading</button>
         </div>
         <p class="settings-hint" id="vsCount" role="status"></p>
+        <p class="settings-hint hidden" id="vsVoiceNote" role="status"></p>
         <p class="settings-hint">Clean for reading removes markdown and links so they are not read aloud. One reading holds up to 8,000 characters.</p>
         <p id="vsTtsStatus" role="status"></p>
         <audio id="vsAudio" controls class="hidden"></audio>
@@ -90,7 +91,17 @@ export function renderVoiceStudio(bodyEl) {
   let transcription;
   let disposed = false;
   let completed = '';
-  const fingerprint = () => JSON.stringify([textEl.value.trim(), voiceSel.value]);
+  const speedSel = bodyEl.querySelector('#vsSpeed');
+  const fingerprint = () => JSON.stringify([textEl.value.trim(), voiceSel.value, speedSel.value]);
+  // P40-UI33: audio made from earlier words/voice/speed says so when
+  // the inputs move on — it is never presented as the current text.
+  const syncStaleAudio = () => {
+    if (completed && fingerprint() === completed && ttsStatus.textContent.startsWith('The audio is for')) {
+      ttsStatus.textContent = 'Audio ready.';
+    } else if (completed && fingerprint() !== completed && (audioUrl || ttsStatus.textContent.startsWith('Audio ready') || ttsStatus.textContent.startsWith('No voice engine'))) {
+      ttsStatus.textContent = 'The audio is for your earlier words. Press Speak again for the words now shown.';
+    }
+  };
   const syncDraft = () => setWorkspaceDraftStatus(textEl, Boolean(textEl.value.trim()) && fingerprint() !== completed);
   const syncRequests = () => bodyEl.toggleAttribute('data-workspace-pending-action', Boolean(synthesis || transcription));
   const countEl = bodyEl.querySelector('#vsCount');
@@ -100,7 +111,7 @@ export function renderVoiceStudio(bodyEl) {
       ? `${n.toLocaleString()} characters — over the 8,000 limit for one reading. Shorten it or read it in parts.`
       : `${n.toLocaleString()} of 8,000 characters.`;
   };
-  textEl.addEventListener('input', () => { syncDraft(); syncCount(); });
+  textEl.addEventListener('input', () => { syncDraft(); syncCount(); syncStaleAudio(); });
   syncCount();
   bodyEl.querySelector('#vsClean').addEventListener('click', async (event) => {
     const btn = event.currentTarget;
@@ -111,13 +122,19 @@ export function renderVoiceStudio(bodyEl) {
     }
     if (btn.disabled) return;
     btn.disabled = true;
+    const submittedText = textEl.value;
     try {
       const res = await apiFetch('/everyday/text', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'speakable', text: textEl.value }),
+        body: JSON.stringify({ action: 'speakable', text: submittedText }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (textEl.value !== submittedText) {
+        // P40-UI33: words typed while cleaning are never wiped.
+        ttsStatus.textContent = 'That clean was for your earlier words, so your newer words are kept as typed. Press Clean again to clean them.';
+        return;
+      }
       textEl.value = data.output;
       syncDraft(); syncCount();
       ttsStatus.textContent = `Cleaned for reading: ${data.words} words, about ${data.speaking_minutes} minutes`
@@ -128,14 +145,31 @@ export function renderVoiceStudio(bodyEl) {
       btn.disabled = false;
     }
   });
-  voiceSel.addEventListener('change', syncDraft);
+  voiceSel.addEventListener('change', () => { syncDraft(); syncStaleAudio(); });
+  speedSel.addEventListener('change', () => { syncDraft(); syncStaleAudio(); });
 
-  void apiFetch('/voice/voices').then((response) => response.json()).then(({ voices }) => {
-    if (disposed || !Array.isArray(voices)) return;
-    const selected = voiceSel.value;
-    voiceSel.replaceChildren(new Option('Default', ''), ...voices.map((voice) => new Option(voice.name || voice.id, voice.id)));
-    voiceSel.value = selected;
-  }).catch(() => { /* The default voice is already available. */ });
+  // P40-UI33: a failed voice list is named, not a silent fake-empty
+  // (Default only, as if no voices exist), with a retry in place.
+  const voiceNote = bodyEl.querySelector('#vsVoiceNote');
+  const loadVoices = () => {
+    voiceNote.classList.add('hidden');
+    return apiFetch('/voice/voices').then((response) => response.json()).then(({ voices }) => {
+      if (disposed || !Array.isArray(voices)) return;
+      const selected = voiceSel.value;
+      voiceSel.replaceChildren(new Option('Default', ''), ...voices.map((voice) => new Option(voice.name || voice.id, voice.id)));
+      voiceSel.value = selected;
+    }).catch(() => {
+      if (disposed) return;
+      voiceNote.textContent = 'Could not load the voice list, so only Default is shown. ';
+      const retry = document.createElement('button');
+      retry.type = 'button'; retry.className = 'btn-secondary btn-sm';
+      retry.textContent = 'Try again';
+      retry.addEventListener('click', loadVoices);
+      voiceNote.appendChild(retry);
+      voiceNote.classList.remove('hidden');
+    });
+  };
+  void loadVoices();
 
   const downloadAudio = bodyEl.querySelector('#vsDownloadAudio');
   function releaseAudio() {
@@ -153,6 +187,13 @@ export function renderVoiceStudio(bodyEl) {
     if (synthesis) return;
     if (!text) {
       showToast({ type: 'info', title: 'Enter text first' });
+      markInvalid(textEl);
+      return;
+    }
+    if (text.length > 8000) {
+      // P40-UI33: hold plainly instead of sending a doomed request
+      // (the server limit is 8,000) or falling back to reading it all.
+      ttsStatus.textContent = `That is ${text.length.toLocaleString()} characters — over the 8,000 limit for one reading. Shorten it or read it in parts. Nothing was sent.`;
       markInvalid(textEl);
       return;
     }
@@ -311,11 +352,24 @@ export function renderVoiceStudio(bodyEl) {
             { method: 'POST', body: form, signal: request.signal });
           const data = await res.json();
           if (!disposed && !request.signal.aborted) {
-            output.value = data.text || data.transcript || '';
-            recStatus.textContent = saveNote
-              ? (data.transcript ? 'Voice note saved with its transcript.'
-                 : `Voice note saved. ${data.note || ''}`)
-              : 'Transcription ready.';
+            const heard = (data.text || data.transcript || '').trim();
+            if (!heard && !saveNote) {
+              // P40-UI33: silence is named; existing words stay.
+              recStatus.textContent = 'No words were heard in that recording. Your words above are unchanged — try again closer to the microphone.';
+            } else if (heard && output.value.trim() && output.value.trim() !== heard) {
+              // P40-UI33: never wipe words already in the box (typed or
+              // an earlier transcript being fixed) for a new recording.
+              output.value = `${output.value.replace(/\s+$/, '')}\n\n${heard}`;
+              recStatus.textContent = saveNote
+                ? 'Voice note saved. Its transcript was added below your words.'
+                : 'Transcription ready — added below your words so nothing was replaced.';
+            } else {
+              if (heard) output.value = heard;
+              recStatus.textContent = saveNote
+                ? (data.transcript ? 'Voice note saved with its transcript.'
+                   : `Voice note saved. ${data.note || ''}`)
+                : 'Transcription ready.';
+            }
           }
         } catch {
           if (!disposed && !request.signal.aborted) recStatus.textContent = 'Transcription failed.';
@@ -350,13 +404,18 @@ export function renderVoiceStudio(bodyEl) {
     }
     if (btn.disabled) return;
     btn.disabled = true;
+    const submittedTranscript = output.value;
     try {
       const res = await apiFetch('/everyday/text', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'transcript', text: output.value }),
+        body: JSON.stringify({ action: 'transcript', text: submittedTranscript }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (output.value !== submittedTranscript) {
+        recStatus.textContent = 'That tidy was for your earlier words, so your newer words are kept as typed. Press Tidy again to tidy them.';
+        return;
+      }
       output.value = data.output;
       recStatus.textContent = `Transcript tidied: ${data.fillers_removed} filler sound(s) and ${data.repeats_removed} repeat(s) removed. Check names and numbers.`;
     } catch (err) {
