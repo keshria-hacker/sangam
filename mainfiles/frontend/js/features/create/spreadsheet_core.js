@@ -5154,6 +5154,391 @@ class Evaluator {
     return guard(tails === 1 ? right : 2 * right);
   }
 
+  p42Call(name, args, sheetIdx) {
+    // P42-OFFICE: the bond-coupon family recorded in
+    // P41, mirroring Python _p42_call exactly — coupon
+    // dates anchor at maturity, basis day counts
+    // follow the P37/P39 rules, domain errors are
+    // #NUM!. ODDFPRICE/ODDFYIELD read #VALUE! in
+    // LibreOffice 24.2 for every valid shape probed,
+    // so those follow the documented Excel cash-flow
+    // structure; the rest are verified against
+    // LibreOffice values both file directions.
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => Number(toNumber(scalar(i)));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const numError = () => { throw new CellError('#NUM!'); };
+    const dayMs = (d) => Date.UTC(d.getUTCFullYear(),
+      d.getUTCMonth(), d.getUTCDate());
+    const daysBetween = (a, b) => Math.round(
+      (dayMs(b) - dayMs(a)) / 86400000);
+    const freqBasis = (freqI, basisI) => {
+      const freq = Math.trunc(num(freqI));
+      const basis = basisI !== null && args.length > basisI
+        ? Math.trunc(num(basisI)) : 0;
+      if (![1, 2, 4].includes(freq)
+          || ![0, 1, 2, 3, 4].includes(basis)) numError();
+      return [freq, basis];
+    };
+    const basisOnly = (basisI) => {
+      const basis = args.length > basisI
+        ? Math.trunc(num(basisI)) : 0;
+      if (![0, 1, 2, 3, 4].includes(basis)) numError();
+      return basis;
+    };
+    const countDays = (start, end, basis) => {
+      if (dayMs(end) < dayMs(start)) {
+        return -countDays(end, start, basis);
+      }
+      if ([1, 2, 3].includes(basis)) {
+        return daysBetween(start, end);
+      }
+      return Math.round(yearfrac(start, end, basis) * 360);
+    };
+    const fraction = (start, end, basis) => {
+      if (dayMs(end) < dayMs(start)) {
+        return -fraction(end, start, basis);
+      }
+      if (basis === 2) return daysBetween(start, end) / 360;
+      if (basis === 3) return daysBetween(start, end) / 365;
+      return yearfrac(start, end, basis);
+    };
+    const periodDays = (pcd, ncd, freq, basis) => (basis === 1
+      ? daysBetween(pcd, ncd)
+      : (basis === 3 ? 365 : 360) / freq);
+    const schedule = (settle, maturity, freq) => {
+      if (dayMs(settle) >= dayMs(maturity)) numError();
+      const months = 12 / freq;
+      const span = (maturity.getUTCFullYear()
+        - settle.getUTCFullYear()) * 12
+        + maturity.getUTCMonth() - settle.getUTCMonth();
+      let k = Math.max(0, Math.floor(span / months) - 1);
+      while (dayMs(addMonths(maturity, -k * months))
+          <= dayMs(settle)) {
+        k -= 1;
+        if (k < 0) numError();
+      }
+      while (dayMs(addMonths(maturity, -(k + 1) * months))
+          > dayMs(settle)) k += 1;
+      return [addMonths(maturity, -k * months),
+        addMonths(maturity, -(k + 1) * months), k + 1];
+    };
+    const regular = (settle, maturity, freq, basis) => {
+      const [ncd, pcd, count] = schedule(
+        settle, maturity, freq);
+      return { ncd, pcd, count,
+        a: countDays(pcd, settle, basis),
+        dsc: countDays(settle, ncd, basis),
+        e: periodDays(pcd, ncd, freq, basis) };
+    };
+    const priceRegular = (rate, yld, redemption, reg, freq) => {
+      const coupon = 100 * rate / freq;
+      const exponent = reg.dsc / reg.e;
+      let dirty;
+      if (yld === 0) {
+        dirty = redemption + coupon * reg.count;
+      } else {
+        const v = 1 / (1 + yld / freq);
+        dirty = redemption * v ** (reg.count - 1 + exponent)
+          + coupon * v ** exponent
+          * (1 - v ** reg.count) / (1 - v);
+      }
+      return dirty - coupon * reg.a / reg.e;
+    };
+    const solveYield = (priceOf, target, freq) => {
+      let delta = freq / 2;
+      let low = -freq + delta;
+      while (priceOf(low) < target) {
+        delta /= 4;
+        if (delta < 1e-15) numError();
+        low = -freq + delta;
+      }
+      let high = 1;
+      while (priceOf(high) > target) {
+        high *= 2;
+        if (high > 1e15) numError();
+      }
+      for (let i = 0; i < 200; i += 1) {
+        const middle = (low + high) / 2;
+        if (priceOf(middle) > target) low = middle;
+        else high = middle;
+      }
+      return (low + high) / 2;
+    };
+    const quasiUnits = (start, end, anchor, freq, basis) => {
+      const months = 12 / freq;
+      const span = (anchor.getUTCFullYear()
+        - start.getUTCFullYear()) * 12
+        + anchor.getUTCMonth() - start.getUTCMonth();
+      let k = Math.floor(span / months) + 1;
+      while (dayMs(addMonths(anchor, -k * months))
+          > dayMs(start)) k += 1;
+      while (dayMs(addMonths(anchor, -(k - 1) * months))
+          <= dayMs(start)) k -= 1;
+      let total = 0;
+      let guardCount = 0;
+      for (;;) {
+        const qStart = addMonths(anchor, -k * months);
+        const qEnd = addMonths(anchor, -(k - 1) * months);
+        const overlapStart = dayMs(start) > dayMs(qStart)
+          ? start : qStart;
+        const overlapEnd = dayMs(end) < dayMs(qEnd)
+          ? end : qEnd;
+        if (dayMs(overlapEnd) > dayMs(overlapStart)) {
+          total += countDays(overlapStart, overlapEnd, basis)
+            / periodDays(qStart, qEnd, freq, basis);
+        }
+        if (dayMs(qEnd) >= dayMs(end)) return total;
+        k -= 1;
+        guardCount += 1;
+        if (guardCount > 100000) numError();
+      }
+    };
+    if (name.startsWith('COUP')) {
+      arity(3, 4);
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const [freq, basis] = freqBasis(2, 3);
+      const reg = regular(settle, maturity, freq, basis);
+      if (name === 'COUPNCD') return reg.ncd;
+      if (name === 'COUPPCD') return reg.pcd;
+      if (name === 'COUPNUM') return reg.count;
+      if (name === 'COUPDAYS') return guard(reg.e);
+      if (name === 'COUPDAYBS') return guard(reg.a);
+      return guard(reg.dsc);
+    }
+    if (['PRICE', 'YIELD', 'DURATION', 'MDURATION']
+        .includes(name)) {
+      let freq;
+      let basis;
+      if (name === 'PRICE' || name === 'YIELD') {
+        arity(6, 7);
+        [freq, basis] = freqBasis(5, 6);
+      } else {
+        arity(5, 6);
+        [freq, basis] = freqBasis(4, 5);
+      }
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const rate = num(2);
+      if (rate < 0) numError();
+      const reg = regular(settle, maturity, freq, basis);
+      if (name === 'YIELD') {
+        const price = num(3);
+        const redemption = num(4);
+        if (price <= 0 || redemption <= 0) numError();
+        return guard(solveYield(
+          (y) => priceRegular(rate, y, redemption, reg, freq),
+          price, freq));
+      }
+      const yld = num(3);
+      if (yld < 0) numError();
+      if (name === 'PRICE') {
+        const redemption = num(4);
+        if (redemption <= 0) numError();
+        return guard(priceRegular(
+          rate, yld, redemption, reg, freq));
+      }
+      const coupon = 100 * rate / freq;
+      const exponent = reg.dsc / reg.e;
+      const base = 1 + yld / freq;
+      let dirty = 0;
+      let weighted = 0;
+      for (let i = 0; i < reg.count; i += 1) {
+        const when = (i + exponent) / freq;
+        const cash = coupon
+          + (i === reg.count - 1 ? 100 : 0);
+        const present = cash / base ** (i + exponent);
+        dirty += present;
+        weighted += when * present;
+      }
+      if (dirty <= 0) numError();
+      const duration = weighted / dirty;
+      return guard(name === 'DURATION'
+        ? duration : duration / base);
+    }
+    if (name === 'ACCRINT' || name === 'ACCRINTM') {
+      if (name === 'ACCRINT') {
+        arity(6, 8);
+        const issue = asDate(scalar(0));
+        const first = asDate(scalar(1));
+        const settle = asDate(scalar(2));
+        const rate = num(3);
+        const par = num(4);
+        const [, basis] = freqBasis(5, 6);
+        let start = issue;
+        if (args.length === 8
+            && dayMs(settle) > dayMs(first)
+            && !toBool(scalar(7))) {
+          start = first;
+        }
+        if (dayMs(issue) >= dayMs(settle)
+            || rate <= 0 || par <= 0) numError();
+        const span = basis === 1
+          ? daysBetween(start, settle) / 365
+          : fraction(start, settle, basis);
+        return guard(par * rate * span);
+      }
+      arity(3, 5);
+      const issue = asDate(scalar(0));
+      const settle = asDate(scalar(1));
+      const rate = num(2);
+      const par = args.length > 3 ? num(3) : 1000;
+      const basis = basisOnly(4);
+      if (dayMs(issue) >= dayMs(settle)
+          || rate <= 0 || par <= 0) numError();
+      let span;
+      if (basis === 1) {
+        const year = issue.getUTCFullYear();
+        const leap = year % 4 === 0
+          && (year % 100 !== 0 || year % 400 === 0);
+        span = daysBetween(issue, settle) / (leap ? 366 : 365);
+      } else {
+        span = fraction(issue, settle, basis);
+      }
+      return guard(par * rate * span);
+    }
+    if (name === 'PRICEDISC' || name === 'YIELDDISC') {
+      arity(4, 5);
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const basis = basisOnly(4);
+      if (dayMs(settle) >= dayMs(maturity)) numError();
+      let span;
+      if (basis === 1) {
+        const year = settle.getUTCFullYear();
+        const leap = year % 4 === 0
+          && (year % 100 !== 0 || year % 400 === 0);
+        span = daysBetween(settle, maturity)
+          / (leap ? 366 : 365);
+      } else {
+        span = fraction(settle, maturity, basis);
+      }
+      if (name === 'PRICEDISC') {
+        const discount = num(2);
+        const redemption = num(3);
+        if (discount <= 0 || redemption <= 0) numError();
+        return guard(redemption * (1 - discount * span));
+      }
+      const price = num(2);
+      const redemption = num(3);
+      if (price <= 0 || redemption <= 0 || span <= 0) {
+        numError();
+      }
+      return guard((redemption - price) / price / span);
+    }
+    if (name === 'PRICEMAT' || name === 'YIELDMAT') {
+      arity(5, 6);
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const issue = asDate(scalar(2));
+      const rate = num(3);
+      const basis = basisOnly(5);
+      if (dayMs(settle) >= dayMs(maturity)
+          || dayMs(issue) >= dayMs(settle)
+          || rate < 0) numError();
+      const toMaturity = fraction(issue, maturity, basis);
+      const settleSpan = fraction(settle, maturity, basis);
+      const accruedSpan = fraction(issue, settle, basis);
+      if (name === 'PRICEMAT') {
+        const yld = num(4);
+        if (yld < 0) numError();
+        return guard((100 + 100 * rate * toMaturity)
+          / (1 + yld * settleSpan)
+          - 100 * rate * accruedSpan);
+      }
+      const price = num(4);
+      if (price <= 0 || settleSpan <= 0) numError();
+      return guard(((100 + 100 * rate * toMaturity)
+        / (price + 100 * rate * accruedSpan) - 1)
+        / settleSpan);
+    }
+    if (name === 'ODDFPRICE' || name === 'ODDFYIELD') {
+      arity(8, 9);
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const issue = asDate(scalar(2));
+      const first = asDate(scalar(3));
+      const rate = num(4);
+      const redemption = num(6);
+      const [freq, basis] = freqBasis(7, 8);
+      if (!(dayMs(issue) < dayMs(settle)
+          && dayMs(settle) < dayMs(first)
+          && dayMs(first) <= dayMs(maturity))
+          || rate < 0 || redemption <= 0) numError();
+      const months = 12 / freq;
+      const coupon = 100 * rate / freq;
+      const longFirst = dayMs(issue)
+        < dayMs(addMonths(first, -months));
+      const firstCash = longFirst
+        ? coupon * quasiUnits(issue, first, first, freq, basis)
+        : coupon;
+      const accrued = coupon
+        * quasiUnits(issue, settle, first, freq, basis);
+      const exponent = quasiUnits(
+        settle, first, first, freq, basis);
+      const dates = [];
+      let when = first;
+      while (dayMs(when) < dayMs(maturity)) {
+        dates.push(when);
+        when = addMonths(when, months);
+        if (dates.length > 100000) numError();
+      }
+      dates.push(maturity);
+      const oddfPrice = (yld) => {
+        const base = 1 + yld / freq;
+        let dirty = 0;
+        for (let i = 0; i < dates.length; i += 1) {
+          let cash = i === 0 ? firstCash : coupon;
+          if (i === dates.length - 1) cash += redemption;
+          dirty += cash / base ** (exponent + i);
+        }
+        return dirty - accrued;
+      };
+      if (name === 'ODDFPRICE') {
+        const yld = num(5);
+        if (yld < 0) numError();
+        return guard(oddfPrice(yld));
+      }
+      const price = num(5);
+      if (price <= 0) numError();
+      return guard(solveYield(oddfPrice, price, freq));
+    }
+    if (name === 'ODDLPRICE' || name === 'ODDLYIELD') {
+      arity(7, 8);
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const last = asDate(scalar(2));
+      const rate = num(3);
+      const redemption = num(5);
+      const [freq, basis] = freqBasis(6, 7);
+      void freq;
+      if (!(dayMs(last) < dayMs(settle)
+          && dayMs(settle) < dayMs(maturity))
+          || rate < 0 || redemption <= 0) numError();
+      const finalSpan = fraction(last, maturity, basis);
+      const settleSpan = fraction(settle, maturity, basis);
+      const accruedSpan = fraction(last, settle, basis);
+      if (name === 'ODDLPRICE') {
+        const yld = num(4);
+        if (yld < 0) numError();
+        return guard((redemption + 100 * rate * finalSpan)
+          / (1 + yld * settleSpan)
+          - 100 * rate * accruedSpan);
+      }
+      const price = num(4);
+      if (price <= 0 || settleSpan <= 0) numError();
+      return guard(((redemption + 100 * rate * finalSpan)
+        / (price + 100 * rate * accruedSpan) - 1)
+        / settleSpan);
+    }
+    throw new CellError('#VALUE!');
+  }
+
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -5407,6 +5792,14 @@ class Evaluator {
       'ERFC', 'ERF.PRECISE', 'ERFC.PRECISE', 'DOLLAR',
       'FIXED'].includes(name)) {
       return this.p41Call(name, args, sheetIdx);
+    }
+    if (['ACCRINT', 'ACCRINTM', 'COUPDAYBS', 'COUPDAYS',
+      'COUPDAYSNC', 'COUPNCD', 'COUPNUM', 'COUPPCD',
+      'DURATION', 'MDURATION', 'ODDFPRICE', 'ODDFYIELD',
+      'ODDLPRICE', 'ODDLYIELD', 'PRICE', 'PRICEDISC',
+      'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT']
+        .includes(name)) {
+      return this.p42Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -7808,7 +8201,15 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'BETAINV', 'WEIBULL', 'HYPGEOMDIST', 'NEGBINOMDIST',
   'CONFIDENCE', 'ZTEST', 'TTEST', 'CHITEST', 'FTEST',
   'PROB', 'ERF', 'ERFC', 'ERF.PRECISE', 'ERFC.PRECISE',
-  'DOLLAR', 'FIXED']);
+  'DOLLAR', 'FIXED',
+  // P42-OFFICE: the bond-coupon family recorded in
+  // P41 (see p42Call). All pre-2007 spellings, bare
+  // in XLSX and ODS (verified).
+  'ACCRINT', 'ACCRINTM', 'COUPDAYBS', 'COUPDAYS',
+  'COUPDAYSNC', 'COUPNCD', 'COUPNUM', 'COUPPCD',
+  'DURATION', 'MDURATION', 'ODDFPRICE', 'ODDFYIELD',
+  'ODDLPRICE', 'ODDLYIELD', 'PRICE', 'PRICEDISC',
+  'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -7898,7 +8299,15 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'BETAINV', 'WEIBULL', 'HYPGEOMDIST', 'NEGBINOMDIST',
   'CONFIDENCE', 'ZTEST', 'TTEST', 'CHITEST', 'FTEST',
   'PROB', 'ERF', 'ERFC', 'ERF.PRECISE', 'ERFC.PRECISE',
-  'DOLLAR', 'FIXED']);
+  'DOLLAR', 'FIXED',
+  // P42-OFFICE: the bond-coupon family recorded in
+  // P41 (see p42Call). All pre-2007 spellings, bare
+  // in XLSX and ODS (verified).
+  'ACCRINT', 'ACCRINTM', 'COUPDAYBS', 'COUPDAYS',
+  'COUPDAYSNC', 'COUPNCD', 'COUPNUM', 'COUPPCD',
+  'DURATION', 'MDURATION', 'ODDFPRICE', 'ODDFYIELD',
+  'ODDLPRICE', 'ODDLYIELD', 'PRICE', 'PRICEDISC',
+  'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
