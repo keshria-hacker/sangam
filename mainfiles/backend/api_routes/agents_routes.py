@@ -1303,6 +1303,11 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
     except Exception as exc:  # noqa: BLE001 — terminal record must still land
         status, error = "error", str(exc)
     finally:
+        # P32 seam: egress first — once close_run shows the run
+        # done in Runs, its egress record must already exist.
+        await record_agent_run_egress(
+            user_id=user_id, run_id=run_id or "", model_id=model_id,
+            task_chars=len(task), tool_names=tool_names)
         await close_run(run_id, user_id,
                         RunOutcome(status=status, error=error, steps=steps),
                         latest_usage)
@@ -1318,9 +1323,6 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
             claim_id, "done" if status == "done" else "failed",
             resource_id=run_id, outcome=status,
             detail=error or "")
-        await record_agent_run_egress(
-            user_id=user_id, run_id=run_id or "", model_id=model_id,
-            task_chars=len(task), tool_names=tool_names)
         try:
             from ..database import AsyncSessionLocal as _ASL
             from ..notifications import record_notification

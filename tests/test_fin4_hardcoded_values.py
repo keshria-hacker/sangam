@@ -139,7 +139,7 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # still 138, rgba total still 95, same 11 waived / 9 scrims.
 # P29 milestone re-base: P29-REF design-guide CSS (+7 token-only lines
 # at 571) shifted every later range/literal/scrim by +7; values identical.
-TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (388, 393), (465, 472), (1723, 1731), (1913, 1924), (5237, 5237)]  # P31 seam re-base
+TOKEN_RANGES = [(18, 138), (141, 208), (211, 282), (388, 393), (465, 472), (1723, 1731), (1913, 1924), (5238, 5238)]  # P32 seam re-base: OLED +1 (.sheet-spill line)
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -214,7 +214,7 @@ def _contrast(a, b):
 # P8-FIX-3: same 11 literals, same content, Phase 8 line shifts only
 # (verified by scan; preview/QR lines also -1 for a duplicate-rule
 # deletion in the same fix).
-WAIVED_HEX = [  # P31 seam re-base: same 11 literals, shifted lines
+WAIVED_HEX = [  # P32 seam re-base: same 11 literals, QR +1 (.sheet-spill line)
     (748, "#fff"),    # D-FIN-4-4 gallery overlay glyph
     (1766, "#fff"),   # D-FIN-4-1 diagram canvas
     (1766, "#222"),   # D-FIN-4-1 diagram text
@@ -225,7 +225,7 @@ WAIVED_HEX = [  # P31 seam re-base: same 11 literals, shifted lines
     (1777, "#556781"),  # D-FIN-4-1 diagram marker fill
     (4312, "#fff"),   # D-FIN-4-2 HTML preview frame
     (4313, "#fff"),   # D-FIN-4-2 React preview frame
-    (4810, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (4811, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 

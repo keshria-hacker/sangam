@@ -77,7 +77,7 @@ def test_prefilter_clause_caps_terms():
 
 
 def test_tokenize_still_lowercases_for_bm25():
-    assert tokenize("The Cat sat ON the mat") == ["cat", "sat", "mat"]
+    assert tokenize("The Cat sat ON the mat") == ["cat", "sat", "sit", "mat"]  # P32: sat->sit irregular fold
 
 
 # ---------------------------------------------------------------------------
