@@ -196,7 +196,8 @@ with a model, a key, or a strong laptop.
 
 ## Known gaps
 
-Line-height choice is not implemented. Some editor toolbars keep many
+Line spacing is a user setting since P38-CUSTOMIZE (Compact–Extra
+roomy; Comfortable is the shipped 1.55/1.7). Some editor toolbars keep many
 distinct Tab stops by decision. Live legs (real phone, real provider,
 physical screen reader) remain unproven until exercised on real
 devices — say so rather than claiming perfection from local probes.

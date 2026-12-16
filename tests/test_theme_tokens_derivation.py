@@ -37,9 +37,9 @@ class ThemeTokensDerivationTests(unittest.TestCase):
         )
         return json.loads(result.stdout)
 
-    def test_token_count_is_41(self):
+    def test_token_count_is_49(self):
         count = self._run("console.log(JSON.stringify(THEME_TOKENS.length));")
-        self.assertEqual(count, 41)
+        self.assertEqual(count, 49)
 
     def test_house_accents_derive_calibrated_values(self):
         """D-FIN-1-2 calibration: light #96501A / dark #D99A62."""

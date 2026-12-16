@@ -16,7 +16,7 @@ import { closeProfilePopup } from '../auth/auth.js';
 import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from '../tabs/tabs.js';
 import { trapFocus } from '../../shared/focus_trap.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { getSettingsAccount } from '../../shared/settings_store.js';
+import { getSetting, getSettingsAccount, setSetting } from '../../shared/settings_store.js';
 
 // Dynamic imports to break circular dependency with chat.js
 let _chatModule = null;
@@ -129,10 +129,13 @@ export function closeMobileSidebar() {
   applySidebarState();
 }
 
+// P38-CUSTOMIZE: sidebar width/open are per-user settings (server
+// persisted, plain controls in Settings → Appearance), not device-only
+// localStorage. Writes are change-guarded so the settings-changed
+// listener below never loops.
 function saveSidebarLayout() {
-  try {
-    localStorage.setItem(sidebarPreference, JSON.stringify({ width: sidebarWidth, open: sidebarOpen }));
-  } catch { /* Layout still works when browser storage is unavailable. */ }
+  if (getSetting('sidebarWidth') !== sidebarWidth) setSetting('sidebarWidth', sidebarWidth);
+  if (getSetting('sidebarStartsOpen') !== sidebarOpen) setSetting('sidebarStartsOpen', sidebarOpen);
 }
 
 function updateSidebarWidth(width) {
@@ -142,12 +145,39 @@ function updateSidebarWidth(width) {
 }
 
 function initSidebarLayout() {
+  // Per-user settings win. The old device-only value is adopted once,
+  // only while the settings are still at their defaults, then removed
+  // so a later reset to defaults is never undone by the stale copy.
+  const width = getSetting('sidebarWidth');
+  const startsOpen = getSetting('sidebarStartsOpen');
+  if (Number.isFinite(width)) updateSidebarWidth(width);
+  if (typeof startsOpen === 'boolean') sidebarOpen = startsOpen;
   try {
     const preference = JSON.parse(localStorage.getItem(sidebarPreference));
-    if (Number.isFinite(preference?.width)) updateSidebarWidth(preference.width);
-    if (typeof preference?.open === 'boolean') sidebarOpen = preference.open;
-  } catch { /* Use the default layout when the stored value cannot be read. */ }
+    if (preference && width === 280 && startsOpen === true) {
+      if (Number.isFinite(preference.width)) updateSidebarWidth(preference.width);
+      if (typeof preference.open === 'boolean') sidebarOpen = preference.open;
+      saveSidebarLayout();
+    }
+    if (preference) localStorage.removeItem(sidebarPreference);
+  } catch { /* Use the settings/default layout when the old value cannot be read. */ }
   applySidebarState();
+  // Settings-page edits apply live (drag/keyboard writes echo back with
+  // the same value and no-op here).
+  document.addEventListener('sangam:settings-changed', (e) => {
+    const key = e.detail?.key;
+    if (key === 'sidebarWidth' || key === '*') {
+      const next = getSetting('sidebarWidth');
+      if (Number.isFinite(next) && next !== sidebarWidth) updateSidebarWidth(next);
+    }
+    if ((key === 'sidebarStartsOpen' || key === '*') && !mobileSidebarLayout.matches) {
+      const next = getSetting('sidebarStartsOpen');
+      if (typeof next === 'boolean' && next !== sidebarOpen) {
+        sidebarOpen = next;
+        applySidebarState();
+      }
+    }
+  });
   mobileSidebarLayout.addEventListener('change', () => {
     const focusInside = elements.sidebar?.contains(document.activeElement);
     closeMobileSidebar();

@@ -1,5 +1,19 @@
 # Sangam changelog
 
+## Phase 38 P38-CUSTOMIZE (2026-12-16)
+
+- "Everything customizable" audit + gaps closed: line spacing
+  (Compact–Extra roomy), corner style (Sharp/Soft/Round, hand-set
+  Theme Studio corners still win), heading font, sidebar width and
+  starts-open as per-user settings (was device-only), message
+  times/pictures switches, separate daily-shloka switch.
+- Theme Studio 41 → 49 colours (typing box, your messages, message
+  box, floating panels, focus outline, scrollbar, delete button
+  pair) with extended live AA contrast warnings. Settings
+  135 → 143. Honest remaining-fixed list in
+  `docs/planning/phase38/P38-CUSTOMIZE.md` — literal 100% not
+  claimed.
+
 ## Phase 37 (2026-12-16)
 
 - Spreadsheet: dotted spellings (STDEV.S/P, RANK.EQ,

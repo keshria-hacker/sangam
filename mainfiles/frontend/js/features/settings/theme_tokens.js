@@ -3,7 +3,7 @@
  *
  * Replaces the old text-input-only token section (SG-0175, D-EXT-7):
  * a visual editor with real colour pickers (swatch + hex field) for
- * every overridable token (41, grouped per FIN-1's THEME_TOKEN_GROUPS),
+ * every overridable token (49, grouped per FIN-1's THEME_TOKEN_GROUPS),
  * plain-language labels (raw CSS variable names are hidden), a preview
  * strip showing the live theme on representative components, named saved
  * themes (create / rename / delete / apply / duplicate), import/export
@@ -231,6 +231,12 @@ export function renderThemeTokensSection(container) {
       onAccent: effectiveValue('--on-accent'),
       textPrimary: effectiveValue('--text-primary'),
       bgBase: effectiveValue('--bg-base'),
+      inputBg: effectiveValue('--input-bg'),
+      userBubble: effectiveValue('--user-bubble'),
+      composerBg: effectiveValue('--composer-bg'),
+      dangerStrong: effectiveValue('--danger-strong'),
+      onDanger: effectiveValue('--on-danger'),
+      focusRing: effectiveValue('--focus-ring'),
     });
     const failing = pairs.filter((p) => !p.passes);
     if (!failing.length) {
@@ -244,7 +250,9 @@ export function renderThemeTokensSection(container) {
         ? `Contrast warning: text on the accent colour is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
         : p.pair === 'accent-text'
           ? `Contrast warning: the accent colour as text (links, selected states) on the page background is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
-          : `Contrast warning: main text on the page background is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
+          : p.pair === 'focus-ring'
+            ? `Contrast warning: the keyboard focus outline on the page background is ${p.ratio.toFixed(2)}:1, below the 3:1 minimum for outlines.`
+            : `Contrast warning: ${{ text: 'main text on the page background', 'input-text': 'text in typing boxes', 'bubble-text': 'text in your messages', 'composer-text': 'text in the message box', 'danger-text': 'text on the delete button' }[p.pair] || 'main text'} is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
     )).join(' ');
   }
 
