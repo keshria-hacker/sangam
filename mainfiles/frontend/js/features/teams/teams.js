@@ -318,11 +318,17 @@ async function wireTeamMailboxBoard(bodyEl) {
     return models;
   };
 
+  let monitorEtag = null; // P41-PERF: conditional 5 s monitor poll
   const loadMonitor = async () => {
     const id = teamId();
     if (!id) return;
     try {
-      const data = await (await apiFetch(`/teams/${encodeURIComponent(id)}/monitor`)).json();
+      const res = await apiFetch(`/teams/${encodeURIComponent(id)}/monitor`, {
+        headers: monitorEtag ? { 'X-Sangam-If-None-Match': monitorEtag } : {},
+      });
+      if (res.status === 304) return; // unchanged rows; keep the table
+      monitorEtag = res.headers.get('etag') || monitorEtag;
+      const data = await res.json();
       const rows = data.agents || [];
       const modelList = await loadModels();
       monitorEl.innerHTML = rows.length ? `<table class="tm-monitor-table">

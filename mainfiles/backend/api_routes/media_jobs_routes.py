@@ -32,12 +32,13 @@ import math
 import uuid
 from datetime import datetime, UTC
 
-from fastapi import BackgroundTasks, Depends, HTTPException
+from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
+from ..conditional_json import conditional_json
 from ..contracts import RunState, run_store
 from ..database import AsyncSessionLocal, get_db
 from ..jsonutil import loads_or
@@ -82,17 +83,44 @@ def _clear_media_job_cancel(job_id: str) -> None:
     _CANCELLED_MEDIA_JOBS.discard(job_id)
 
 
+async def _settle_media_job(db: AsyncSession, job: MediaJob, status: str,
+                            result: dict, error: str | None) -> bool:
+    """P41-STRESS: conditional terminal/pause write, exactly once.
+
+    Terminal writes used to be unconditional ORM commits: a cancel
+    (or a second executor) that settled the job first was clobbered
+    by whichever writer committed last, and a cancel flag landing
+    after the executor's last check still ended ``succeeded``.
+    Now one conditional UPDATE matches only a still-``running``
+    job, and the cancel flag is re-checked at settle time — a
+    flagged job settles ``cancelled`` whatever the executor
+    concluded (completed work stays in ``result``, D-R4). Returns
+    True when this writer won; the loser leaves the winner's
+    state untouched.
+    """
+    if status != "cancelled" and is_media_job_cancelled(job.id):
+        status, error = "cancelled", None
+    settled = await db.execute(
+        update(MediaJob)
+        .where(MediaJob.id == job.id, MediaJob.status == "running")
+        .values(status=status, result_json=json.dumps(result),
+                error=error, updated_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False))
+    await db.commit()
+    _clear_media_job_cancel(job.id)
+    if not settled.rowcount:
+        return False
+    job.status, job.result_json, job.error = status, json.dumps(result), error
+    job.updated_at = datetime.now(UTC)
+    return True
+
+
 async def _finish_cancelled(db: AsyncSession, job: MediaJob, record, result: dict) -> None:
     """Write the cancelled terminal state (SG-0429, D-R4): stop after
     the current unit of work, keep completed work in ``result``, mirror
     ``CANCELLED`` onto the RunStore."""
-    job.result_json = json.dumps(result)
-    job.status = "cancelled"
-    job.error = None
-    job.updated_at = datetime.now(UTC)
-    await db.commit()
-    _clear_media_job_cancel(job.id)
-    if record:
+    won = await _settle_media_job(db, job, "cancelled", result, None)
+    if won and record:
         try:
             record.transition(RunState.CANCELLED)
         except Exception:  # noqa: BLE001 — mirror is best-effort
@@ -432,9 +460,16 @@ async def _run_generation_job(db, job, inp, user_id, *, api_key, result):
                 f"(provider job {provider_job.provider_id}, last status "
                 f"{provider_job.status}). It may still finish at the provider.")
         # Mirror progress for UI polling, then wait one interval in
-        # small slices so cancel stays responsive.
+        # small slices so cancel stays responsive. P41-STRESS: the
+        # mirror is conditional on still-running, so it can never
+        # rewrite a job another writer already settled.
         job.result_json = json.dumps(result)
-        job.updated_at = datetime.now(UTC)
+        await db.execute(
+            update(MediaJob)
+            .where(MediaJob.id == job.id, MediaJob.status == "running")
+            .values(result_json=job.result_json,
+                    updated_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False))
         await db.commit()
         waited = 0.0
         while waited < media_gen.POLL_INTERVAL_SECONDS:
@@ -540,11 +575,25 @@ async def _execute_media_job(job_id: str, user_id: str,
         try:
             if inp.get("pipeline"):
                 from ..media_pipeline.stages import CostRecord
-                stages = inp["pipeline"]["stages"]
-                stage_results = dict(result.get("stage_results") or {})
-                stage_states = list(state.get("stages") or
-                                    [{"name": s.get("name"), "status": "pending"}
-                                     for s in stages])
+                stages = inp["pipeline"].get("stages")                     if isinstance(inp["pipeline"], dict) else None
+                if not isinstance(stages, list) or not all(
+                        isinstance(s, dict) for s in stages):
+                    raise RuntimeError(
+                        "Stored pipeline is damaged (stages is not a "
+                        "list of stage objects); create the job again.")
+                stage_results = dict(result.get("stage_results") or {}) \
+                    if isinstance(result.get("stage_results"), dict) else {}
+                # P41-STRESS corrupt sweep: a stage_states list that
+                # does not line up with the stages (torn/foreign
+                # result_json) used to IndexError mid-run; rebuild it.
+                saved_states = state.get("stages")
+                if isinstance(saved_states, list) \
+                        and len(saved_states) == len(stages) \
+                        and all(isinstance(s, dict) for s in saved_states):
+                    stage_states = list(saved_states)
+                else:
+                    stage_states = [{"name": s.get("name"),
+                                     "status": "pending"} for s in stages]
                 cost = CostRecord()
                 paused = False
 
@@ -579,17 +628,14 @@ async def _execute_media_job(job_id: str, user_id: str,
                             await _finish_cancelled(
                                 db, job, record, _pipeline_partial(idx + 1))
                             return
-                        job.result_json = json.dumps({
+                        await _settle_media_job(db, job, "awaiting_approval", {
                             **result, "stage_results": stage_results,
                             **({"recipients": list(stage_recipients)} if stage_recipients else {}),
                             "pipeline_state": {
                                 "next_stage": idx + 1, "stages": stage_states,
                                 "revisions": state.get("revisions", {}),
                                 "cost": cost.as_dict(),
-                                "paused_at_stage": stage.get("name")}})
-                        job.status = "awaiting_approval"
-                        job.updated_at = datetime.now(UTC)
-                        await db.commit()
+                                "paused_at_stage": stage.get("name")}}, None)
                         return
                 result = {**result, "stage_results": stage_results,
                           "pipeline_state": {"next_stage": len(stages),
@@ -726,14 +772,15 @@ async def _execute_media_job(job_id: str, user_id: str,
             if is_media_job_cancelled(job_id):
                 await _finish_cancelled(db, job, record, result)
                 return
-            job.result_json = json.dumps(result)
-            job.status = "succeeded"
-            job.error = None
-            if record:
+            won = await _settle_media_job(db, job, "succeeded", result, None)
+            if won and record:
                 try:
-                    record.transition(RunState.SUCCEEDED)
+                    record.transition(
+                        RunState.CANCELLED if job.status == "cancelled"
+                        else RunState.SUCCEEDED)
                 except Exception:
                     pass
+            return
         except Exception as exc:  # noqa: BLE001 — job failure is data, not a crash
             if is_media_job_cancelled(job_id):
                 # A cancel that landed as the work failed: cancelled
@@ -748,8 +795,7 @@ async def _execute_media_job(job_id: str, user_id: str,
                     partial["recipients"] = list(stage_recipients)
                 await _finish_cancelled(db, job, record, partial)
                 return
-            job.status = "failed"
-            job.error = str(exc)[:500]
+            failure_error = str(exc)[:500]
             # SG-0139 (D-SN-14): a failed job still records its
             # recipient — ``result`` still carries the pre-work merge
             # (the branches reassign only on success), plus any stage
@@ -767,14 +813,17 @@ async def _execute_media_job(job_id: str, user_id: str,
                         failed_result[key] = mirrored[key]
             if stage_recipients:
                 failed_result["recipients"] = list(stage_recipients)
-            job.result_json = json.dumps(failed_result)
-            if record:
+            won = await _settle_media_job(
+                db, job, "failed", failed_result, failure_error)
+            if won and record:
                 try:
-                    record.transition(RunState.FAILED, error=job.error)
+                    record.transition(
+                        RunState.CANCELLED if job.status == "cancelled"
+                        else RunState.FAILED,
+                        error=None if job.status == "cancelled"
+                        else failure_error)
                 except Exception:
                     pass
-        job.updated_at = datetime.now(UTC)
-        await db.commit()
 
 
 def _load_edit_inputs(media_ids: list[str], operation: str, user_id: str):
@@ -923,6 +972,25 @@ def _validate_job_bounds(payload: MediaJobIn) -> None:
         raise HTTPException(
             status_code=422,
             detail=f"at most {_MAX_STEPS} steps per job")
+    if payload.pipeline is not None:
+        # P41-STRESS: the 200k-char cap still allowed ~2,000 tiny
+        # stages, each an engine call; bound the fan-out itself.
+        stages = payload.pipeline.get("stages")
+        if stages is not None:
+            if not isinstance(stages, list) or len(stages) > 50 or not all(
+                    isinstance(s, dict) for s in stages):
+                raise HTTPException(
+                    status_code=422,
+                    detail="pipeline needs at most 50 stages, each an object")
+            for stage in stages:
+                for key in ("name", "action"):
+                    value = stage.get(key)
+                    if value is not None and (
+                            not isinstance(value, str) or len(value) > 100):
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"pipeline stage {key} must be text "
+                                   f"of at most 100 characters")
     for field in ("pipeline", "edit_options", "scenes"):
         value = getattr(payload, field)
         if value is not None \
@@ -1103,12 +1171,15 @@ async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/media-jobs/{job_id}")
-async def get_media_job(job_id: str, db: AsyncSession = Depends(get_db),
+async def get_media_job(job_id: str, request: Request = None,
+                        db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
     job = await db.get(MediaJob, job_id)
     if not job or job.user_id != user.id:
         raise HTTPException(status_code=404, detail="Media job not found")
-    return _job_out(job)
+    # P41-PERF: the studio watcher polls this every 2 s; unchanged
+    # job state revalidates to 304/0 B (result_json can be large).
+    return conditional_json(request, _job_out(job))
 
 
 @router.post("/media-jobs/{job_id}/approve")

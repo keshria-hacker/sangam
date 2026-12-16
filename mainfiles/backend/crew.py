@@ -141,9 +141,100 @@ async def load_crew_for_user(crew_id: str, user_id: str) -> CrewRun | None:
     return row
 
 
+_WORKER_TERMINAL = ("done", "error", "skipped", "cancelled", "interrupted")
+
+
+def _union_entries(current: Any, incoming: Any) -> list:
+    """Append-only list union (review notes / reruns / previous
+    results), deduped by canonical JSON, order preserved."""
+    out: list = []
+    seen: set[str] = set()
+    for entry in [*(current if isinstance(current, list) else []),
+                  *(incoming if isinstance(incoming, list) else [])]:
+        key = json.dumps(entry, sort_keys=True, default=str)
+        if key not in seen:
+            seen.add(key)
+            out.append(entry)
+    return out
+
+
+def _merge_workers(current: list[dict], incoming: list[dict]) -> list[dict]:
+    """P41-STRESS merge rule for concurrent worker-list writers.
+
+    Two writers race on ``workers_json``: the executor (progress:
+    status/result/tokens/diff) and review notes (append-only
+    notes/rerun markers). Last-writer-wins lost whichever landed
+    first. The merge, per worker id: append-only lists union;
+    a terminal status never regresses to pending/running (the
+    executor's result/error/tokens/diff ride with it); tokens and
+    cost take the max; every other field takes the incoming
+    writer's value. Workers only in ``current`` are kept.
+    """
+    current_by_id = {w.get("id"): w for w in current if isinstance(w, dict)}
+    merged: list[dict] = []
+    seen_ids: set = set()
+    for inc in incoming:
+        if not isinstance(inc, dict):
+            continue
+        cur = current_by_id.get(inc.get("id")) or {}
+        seen_ids.add(inc.get("id"))
+        worker = {**cur, **inc}
+        for field in ("review_notes", "review_reruns", "previous_results"):
+            if field in cur or field in inc:
+                worker[field] = _union_entries(cur.get(field), inc.get(field))
+        if cur.get("status") in _WORKER_TERMINAL \
+                and inc.get("status") not in _WORKER_TERMINAL:
+            for field in ("status", "result", "error", "diff", "run_id"):
+                if field in cur:
+                    worker[field] = cur[field]
+        for field in ("tokens", "cost_usd"):
+            try:
+                worker[field] = max(float(cur.get(field) or 0),
+                                    float(inc.get(field) or 0))
+            except (TypeError, ValueError):
+                pass
+            if field == "tokens":
+                worker[field] = int(worker[field])
+        merged.append(worker)
+    for cur in current:
+        if isinstance(cur, dict) and cur.get("id") not in seen_ids:
+            merged.append(cur)
+    return merged
+
+
 async def save_workers(crew_id: str, workers: list[dict]) -> None:
-    """Persist a mutated worker list (review notes, rerun bookkeeping)."""
-    await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+    """Persist a mutated worker list (review notes, rerun bookkeeping,
+    executor progress) without losing a concurrent writer.
+
+    P41-STRESS: read-merge-write with a conditional UPDATE on the
+    exact ``workers_json`` read; a loser re-reads and re-merges
+    (bounded retries, then a plain write of the last merge so
+    progress is never dropped entirely). Best-effort, like every
+    crew recording write.
+    """
+    try:
+        for _attempt in range(5):
+            async with AsyncSessionLocal() as db:
+                row = await db.get(CrewRun, crew_id)
+                if row is None:
+                    return
+                read_json = row.workers_json
+                merged = _merge_workers(row.workers(), workers)
+                result = await db.execute(
+                    update(CrewRun)
+                    .where(CrewRun.id == crew_id,
+                           CrewRun.workers_json == read_json)
+                    .values(workers_json=json.dumps(merged),
+                            updated_at=datetime.now(UTC))
+                    .execution_options(synchronize_session=False))
+                await db.commit()
+                if result.rowcount == 1:
+                    return
+        logger.warning("crew %s workers merge kept losing races; "
+                       "writing last merge", crew_id)
+        await _save_crew_fields(crew_id, workers_json=json.dumps(merged))
+    except Exception:  # noqa: BLE001 — recording never breaks the run
+        logger.warning("could not update crew %s", crew_id, exc_info=True)
 
 
 async def _save_crew_fields(crew_id: str, **fields: Any) -> None:
@@ -547,7 +638,7 @@ async def _run_single_worker(*, worker: dict, workers: list[dict],  # noqa: PLR0
         model=model_id)
     worker["run_id"] = run_id
     worker["status"] = "running"
-    await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+    await save_workers(crew_id, workers)  # P41-STRESS: merge, not LWW
     outcome = await worker_runner(
         subtask=subtask, worktree_path=wt["path"], worktree_rel=wt["rel"],
         branch=wt["branch"], model_id=model_id, db=db, user_id=user_id,
@@ -577,7 +668,7 @@ async def _run_single_worker(*, worker: dict, workers: list[dict],  # noqa: PLR0
             tokens=worker["tokens"], cost_usd=worker["cost_usd"]),
             usage={"total_tokens": worker["tokens"],
                    "cost_usd": worker["cost_usd"]})
-    await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+    await save_workers(crew_id, workers)  # P41-STRESS: merge, not LWW
     return worker
 
 
@@ -752,7 +843,7 @@ async def _create_crew_worktrees(*, repo: str, crew_short: str,
             "diff": {"files": [], "diff": "", "truncated": False},
             "review_notes": [], "reruns": 0, "previous_results": [],
         })
-        await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+        await save_workers(crew_id, workers)  # P41-STRESS: merge, not LWW
     return workers
 
 
@@ -1058,8 +1149,9 @@ async def rerun_worker_with_notes(*, crew_id: str, worker_id: str,  # noqa: PLR0
     append_step(new_steps, {"kind": "done", "content": synthesis})
     await _append_coordinator_steps(row.coordinator_run_id, user_id,
                                     new_steps)
+    await save_workers(crew_id, workers)  # P41-STRESS: merge, not LWW
     await _save_crew_fields(
-        crew_id, workers_json=json.dumps(workers),
+        crew_id,
         synthesis=synthesis, synthesis_source=synthesis_source,
         tokens=int(row.tokens or 0) + int(worker.get("tokens") or 0),
         cost_usd=float(row.cost_usd or 0.0) + float(worker.get("cost_usd") or 0.0))

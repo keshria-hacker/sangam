@@ -19,7 +19,7 @@ from backend.run_board import derive_run_board, pending_approvals_for_run
 from backend.run_events import hub as run_event_hub
 from backend.run_file_snapshots import list_snapshots
 from backend.run_file_snapshots import restore_run as _restore_run
-from fastapi import Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import desc, select, update
@@ -33,6 +33,7 @@ from ..browser_agent import (
     is_browser_cancel_requested,
     read_browser_progress,
 )
+from ..conditional_json import conditional_json
 from ..contracts import PaginationParams, RunState, paginate, run_store
 from ..database import get_db
 from ..enforced_loop import latest_review_verdict
@@ -142,7 +143,7 @@ async def list_runs(db: AsyncSession = Depends(get_db),
 
 
 @router.get("/runs/live")
-async def list_live_runs(user=Depends(get_current_user),
+async def list_live_runs(request: Request = None, user=Depends(get_current_user),
                          limit: int = 50, active_only: bool = False):
     """Phase 1 Runs centre: live run plane for the caller.
 
@@ -212,7 +213,9 @@ async def list_live_runs(user=Depends(get_current_user),
                 is_browser_cancel_requested(record.run_id)
                 or cancel_marker_exists(_browser_profile_dir(record.run_id)))
         items.append(item)
-    return {"runs": items, "pagination": paginate(items, len(records), params)["pagination"]}
+    # P41-PERF: 5 s Runs-tab poll revalidates by ETag (P40 pattern);
+    # an unchanged live list answers 304/0 B on the phone.
+    return conditional_json(request, {"runs": items, "pagination": paginate(items, len(records), params)["pagination"]})
 
 
 async def _team_pipeline_enrichment(db, run_id: str, user_id: str) -> dict:

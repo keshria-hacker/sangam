@@ -9,11 +9,12 @@ its own inbox). Delivery is synchronous — no background worker.
 """
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
+from ..conditional_json import conditional_json
 from ..database import get_db
 from ..feature_flags import is_enabled
 from ..team_mailbox import (
@@ -200,6 +201,7 @@ async def move_board_task(team_id: str, task_id: str, payload: MoveIn,
 
 @router.get("/teams/{team_id}/monitor")
 async def get_team_monitor(team_id: str, run_id: str | None = None,
+                           request: Request = None,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     """One live row per agent in a team: state, tokens, context %, model.
@@ -209,8 +211,9 @@ async def get_team_monitor(team_id: str, run_id: str | None = None,
     """
     _require_teams()
     try:
-        return await monitor_rows_for_team(
-            db, user_id=user.id, team_id=team_id, run_id=run_id)
+        # P41-PERF: 5 s monitor poll revalidates by ETag (P40 pattern).
+        return conditional_json(request, await monitor_rows_for_team(
+            db, user_id=user.id, team_id=team_id, run_id=run_id))
     except TeamMailboxError as exc:
         raise _as_http(exc) from exc
 

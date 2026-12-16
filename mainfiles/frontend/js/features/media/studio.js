@@ -130,11 +130,17 @@ export async function renderStudioSection(container) {
     // One watcher per job: the create/approve submit already adds the
     // id to watchedJobs before this starts polling.
     let approvalReloaded = false;
+    let jobEtag = null; // P41-PERF: conditional 2 s watcher poll
     const timer = setInterval(async () => {
       if (!container.isConnected) { clearInterval(timer); return; }
       if (document.hidden) return; // P40-PERF
       try {
-        const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
+        const res = await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`, {
+          headers: jobEtag ? { 'X-Sangam-If-None-Match': jobEtag } : {},
+        });
+        if (res.status === 304) return; // unchanged job state
+        jobEtag = res.headers.get('etag') || jobEtag;
+        const data = await res.json();
         if (!data || typeof data.status !== 'string') {
           // Cannot see a job status at all (e.g. a fixture list
           // response): treat as terminal so the marker cannot stick
