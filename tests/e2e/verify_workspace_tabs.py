@@ -10111,9 +10111,12 @@ def verify_knowledge_state(page, url):
     text.fill('Fixture research text')
     extract.get_by_role('button', name='Extract facts').click()
     expect(extract).to_have_attribute('data-workspace-pending-action', '')
-    assert page.evaluate('knowledgeWrites.map(x => x.payload)') == [
-        {'url': 'https://example.com/first'}, {'text': 'Fixture research text'},
-    ]
+    # P41-AUTO-AGENT: fact extraction carries an idempotency key.
+    knowledge_payloads = page.evaluate('knowledgeWrites.map(x => x.payload)')
+    assert knowledge_payloads[0] == {'url': 'https://example.com/first'}
+    assert knowledge_payloads[1]['text'] == 'Fixture research text'
+    assert isinstance(knowledge_payloads[1].get('idempotency_key'), str)
+    assert knowledge_payloads[1]['idempotency_key']
     page.evaluate("knowledgeWrites[0].resolve(new Response(JSON.stringify({filename:'First page',chunks_indexed:2})))")
     expect(a.locator('#knIngestStatus')).to_have_text('Added First page to your knowledge.')
     # REF-6: to_have_value needs the input visible — back to the Files tab.
