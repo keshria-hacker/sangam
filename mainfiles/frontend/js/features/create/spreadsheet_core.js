@@ -4298,6 +4298,862 @@ class Evaluator {
     }
     throw new CellError('#NAME?');
   }
+  p41Call(name0, args, sheetIdx) {
+    // P41-OFFICE: the distribution family recorded in
+    // P40 (modern and legacy spellings), CONFIDENCE /
+    // Z.TEST / T.TEST / CHISQ.TEST / F.TEST / PROB,
+    // ERF/ERFC and DOLLAR/FIXED, mirroring Python
+    // _p41_call exactly — same Lanczos / incomplete-
+    // gamma / incomplete-beta arithmetic both engines.
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const numError = () => { throw new CellError('#NUM!'); };
+    const lgamma = (x0) => {
+      const coeff = [0.99999999999980993, 676.5203681218851,
+        -1259.1392167224028, 771.32342877765313,
+        -176.61502916214059, 12.507343278686905,
+        -0.13857109526572012, 9.9843695780195716e-6,
+        1.5056327351493116e-7];
+      if (x0 < 0.5) {
+        return Math.log(Math.PI)
+          - Math.log(Math.abs(Math.sin(Math.PI * x0)))
+          - lgamma(1 - x0);
+      }
+      const x = x0 - 1;
+      let total = coeff[0];
+      for (let i = 1; i < 9; i += 1) {
+        total += coeff[i] / (x + i);
+      }
+      const t = x + 7.5;
+      return 0.5 * Math.log(2 * Math.PI)
+        + (x + 0.5) * Math.log(t) - t + Math.log(total);
+    };
+    const gammaFn = (x) => {
+      if (x === Math.trunc(x) && x <= 0) numError();
+      let result;
+      if (x < 0) {
+        result = Math.PI / (Math.sin(Math.PI * x)
+          * Math.exp(lgamma(1 - x)));
+      } else {
+        result = Math.exp(lgamma(x));
+      }
+      if (!Number.isFinite(result)) numError();
+      return result;
+    };
+    const gammaP = (a, x) => {
+      if (x <= 0) return 0;
+      if (x < a + 1) {
+        let term = 1 / a;
+        let total = term;
+        for (let n = 1; n < 10000; n += 1) {
+          term *= x / (a + n);
+          total += term;
+          if (Math.abs(term) < Math.abs(total) * 1e-16) break;
+        }
+        return total * Math.exp(-x + a * Math.log(x)
+          - lgamma(a));
+      }
+      return 1 - gammaQ(a, x);
+    };
+    const gammaQ = (a, x) => {
+      if (x <= 0) return 1;
+      if (x < a + 1) return 1 - gammaP(a, x);
+      const tiny = 1e-300;
+      let b = x + 1 - a;
+      let c = 1 / tiny;
+      let d = b ? 1 / b : 1 / tiny;
+      let h = d;
+      for (let i = 1; i < 10000; i += 1) {
+        const an = -i * (i - a);
+        b += 2;
+        d = an * d + b;
+        if (Math.abs(d) < tiny) d = tiny;
+        c = b + an / c;
+        if (Math.abs(c) < tiny) c = tiny;
+        d = 1 / d;
+        const delta = d * c;
+        h *= delta;
+        if (Math.abs(delta - 1) < 1e-16) break;
+      }
+      return Math.exp(-x + a * Math.log(x) - lgamma(a)) * h;
+    };
+    const betaI = (x, a, b) => {
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      const front = Math.exp(lgamma(a + b) - lgamma(a)
+        - lgamma(b) + a * Math.log(x)
+        + b * Math.log(1 - x));
+      const fraction = (aa, bb, xx) => {
+        const tiny = 1e-300;
+        const qab = aa + bb; const qap = aa + 1;
+        const qam = aa - 1;
+        let c = 1;
+        let d = 1 - qab * xx / qap;
+        if (Math.abs(d) < tiny) d = tiny;
+        d = 1 / d;
+        let h = d;
+        for (let m = 1; m < 10000; m += 1) {
+          const m2 = 2 * m;
+          let step = (m * (bb - m) * xx)
+            / ((qam + m2) * (aa + m2));
+          d = 1 + step * d;
+          if (Math.abs(d) < tiny) d = tiny;
+          c = 1 + step / c;
+          if (Math.abs(c) < tiny) c = tiny;
+          d = 1 / d;
+          h *= d * c;
+          step = (-(aa + m) * (qab + m) * xx)
+            / ((aa + m2) * (qap + m2));
+          d = 1 + step * d;
+          if (Math.abs(d) < tiny) d = tiny;
+          c = 1 + step / c;
+          if (Math.abs(c) < tiny) c = tiny;
+          d = 1 / d;
+          const delta = d * c;
+          h *= delta;
+          if (Math.abs(delta - 1) < 3e-16) break;
+        }
+        return h;
+      };
+      if (x < (a + 1) / (a + b + 2)) {
+        return front * fraction(a, b, x) / a;
+      }
+      return 1 - front * fraction(b, a, 1 - x) / b;
+    };
+    const erfFn = (x) => (x === 0 ? 0
+      : Math.sign(x) * gammaP(0.5, x * x));
+    const erfcFn = (x) => (x >= 0 ? gammaQ(0.5, x * x)
+      : 2 - gammaQ(0.5, x * x));
+    const normCdf = (z) => 0.5 * erfcFn(-z / Math.sqrt(2));
+    const normPdf = (z) => Math.exp(-z * z / 2)
+      / Math.sqrt(2 * Math.PI);
+    const normInv = (p) => {
+      const a = [-3.969683028665376e+01, 2.209460984245205e+02,
+        -2.759285984469534e+02, 1.383577518672690e+02,
+        -3.066479806614716e+01, 2.506628277459239e+00];
+      const b = [-5.447609879822406e+01, 1.615858368580409e+02,
+        -1.556989798598866e+02, 6.680131188771972e+01,
+        -1.328068155288572e+01];
+      const c = [-7.784894002430293e-03, -3.223964580411365e-01,
+        -2.400758277161838e+00, -2.549732539343734e+00,
+        4.374664141464968e+00, 2.938163982698783e+00];
+      const d = [7.784695709041462e-03, 3.224671290700398e-01,
+        2.445134137142996e+00, 3.754408661907416e+00];
+      let x;
+      if (p < 0.02425) {
+        const q = Math.sqrt(-2 * Math.log(p));
+        x = (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q
+          + c[4]) * q + c[5])
+          / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q
+            + 1);
+      } else if (p <= 1 - 0.02425) {
+        const q = p - 0.5;
+        const r = q * q;
+        x = (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r
+          + a[4]) * r + a[5]) * q
+          / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r
+            + b[4]) * r + 1);
+      } else {
+        const q = Math.sqrt(-2 * Math.log(1 - p));
+        x = -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q
+          + c[4]) * q + c[5])
+          / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q
+            + 1);
+      }
+      for (let i = 0; i < 2; i += 1) {
+        const err = normCdf(x) - p;
+        const u = err * Math.sqrt(2 * Math.PI)
+          * Math.exp(x * x / 2);
+        x -= u / (1 + x * u / 2);
+      }
+      return x;
+    };
+    const invert = (cdf, p, lo0, hi0) => {
+      let lo = lo0; let hi = hi0;
+      while (cdf(lo) > p) {
+        hi = lo;
+        lo -= Math.max(1, Math.abs(lo));
+        if (lo < -1e18) break;
+      }
+      while (cdf(hi) < p) {
+        lo = hi;
+        hi += Math.max(1, Math.abs(hi));
+        if (hi > 1e18) break;
+      }
+      for (let i = 0; i < 200; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (cdf(mid) < p) lo = mid; else hi = mid;
+      }
+      return (lo + hi) / 2;
+    };
+    const tCdf = (t, df) => {
+      const tail = 0.5 * betaI(df / (df + t * t), df / 2, 0.5);
+      return t >= 0 ? 1 - tail : tail;
+    };
+    const tPdf = (t, df) => Math.exp(lgamma((df + 1) / 2)
+      - lgamma(df / 2) - 0.5 * Math.log(df * Math.PI)
+      - (df + 1) / 2 * Math.log(1 + t * t / df));
+    const chisqCdf = (x, df) => gammaP(df / 2, x / 2);
+    const fCdf = (x, d1, d2) => (x <= 0 ? 0
+      : betaI(d1 * x / (d1 * x + d2), d1 / 2, d2 / 2));
+    const logComb = (n, k) => lgamma(n + 1) - lgamma(k + 1)
+      - lgamma(n - k + 1);
+    const binomPmf = (k, n, p) => {
+      if (k < 0 || k > n) return 0;
+      if (p === 0) return k === 0 ? 1 : 0;
+      if (p === 1) return k === n ? 1 : 0;
+      return Math.exp(logComb(n, k) + k * Math.log(p)
+        + (n - k) * Math.log(1 - p));
+    };
+    const binomCdf = (k, n, p) => {
+      if (k < 0) return 0;
+      if (k >= n) return 1;
+      if (p === 0) return 1;
+      if (p === 1) return 0;
+      let term = binomPmf(k, n, p);
+      let total = term;
+      for (let i = k; i > 0; i -= 1) {
+        term *= (i / (n - i + 1)) * ((1 - p) / p);
+        total += term;
+      }
+      return Math.min(total, 1);
+    };
+    const poissonPmf = (k, mean) => {
+      if (mean === 0) return k === 0 ? 1 : 0;
+      return Math.exp(-mean + k * Math.log(mean)
+        - lgamma(k + 1));
+    };
+    const poissonCdf = (k, mean) => {
+      if (k < 0) return 0;
+      if (mean === 0) return 1;
+      let term = poissonPmf(k, mean);
+      let total = term;
+      for (let i = k; i > 0; i -= 1) {
+        term *= i / mean;
+        total += term;
+      }
+      return Math.min(total, 1);
+    };
+    const negbinomPmf = (x, r, p) => Math.exp(
+      logComb(x + r - 1, x) + r * Math.log(p)
+      + x * Math.log(1 - p));
+    const negbinomCdf = (x, r, p) => {
+      let term = negbinomPmf(x, r, p);
+      let total = term;
+      for (let i = x; i > 0; i -= 1) {
+        term *= (i / (i + r - 1)) / (1 - p);
+        total += term;
+      }
+      return Math.min(total, 1);
+    };
+    const hypgeomPmf = (x, sample, successes, population) =>
+      Math.exp(logComb(successes, x)
+        + logComb(population - successes, sample - x)
+        - logComb(population, sample));
+    const hypgeomCdf = (x, sample, successes, population) => {
+      const low = Math.max(0,
+        sample - (population - successes));
+      if (x < low) return 0;
+      let term = hypgeomPmf(x, sample, successes, population);
+      let total = term;
+      for (let i = x; i > low; i -= 1) {
+        term *= (i / (successes - i + 1))
+          * ((population - successes - sample + i)
+            / (sample - i + 1));
+        total += term;
+      }
+      return Math.min(total, 1);
+    };
+    const dfArg = (i) => {
+      const df = Math.trunc(num(i));
+      if (df < 1) numError();
+      return df;
+    };
+    const probOpen = (p) => {
+      if (!(p > 0 && p < 1)) numError();
+      return p;
+    };
+    const name = ({
+      NORMDIST: 'NORM.DIST', NORMINV: 'NORM.INV',
+      NORMSDIST: 'NORM.S.DIST1', NORMSINV: 'NORM.S.INV',
+      LOGINV: 'LOGNORM.INV', BINOMDIST: 'BINOM.DIST',
+      CRITBINOM: 'BINOM.INV', POISSON: 'POISSON.DIST',
+      EXPONDIST: 'EXPON.DIST', GAMMADIST: 'GAMMA.DIST',
+      GAMMAINV: 'GAMMA.INV', WEIBULL: 'WEIBULL.DIST',
+      CONFIDENCE: 'CONFIDENCE.NORM', ZTEST: 'Z.TEST',
+      TTEST: 'T.TEST', CHITEST: 'CHISQ.TEST',
+      FTEST: 'F.TEST',
+    })[name0] || name0;
+    if (['NORM.DIST', 'NORM.S.DIST', 'NORM.S.DIST1']
+      .includes(name)) {
+      if (name === 'NORM.S.DIST1') {
+        arity(1);
+        return guard(normCdf(num(0)));
+      }
+      if (name === 'NORM.S.DIST') {
+        arity(2);
+        const z = num(0);
+        return guard(toBool(scalar(1)) ? normCdf(z)
+          : normPdf(z));
+      }
+      arity(4);
+      const sd = num(2);
+      if (sd <= 0) numError();
+      const z = (num(0) - num(1)) / sd;
+      return guard(toBool(scalar(3)) ? normCdf(z)
+        : normPdf(z) / sd);
+    }
+    if (['NORM.INV', 'NORM.S.INV', 'LOGNORM.INV']
+      .includes(name)) {
+      if (name === 'NORM.S.INV') {
+        arity(1);
+        return guard(normInv(probOpen(num(0))));
+      }
+      arity(3);
+      const p = probOpen(num(0));
+      const mean = num(1); const sd = num(2);
+      if (sd <= 0) numError();
+      const z = normInv(p);
+      return guard(name === 'LOGNORM.INV'
+        ? Math.exp(mean + sd * z) : mean + sd * z);
+    }
+    if (name === 'LOGNORM.DIST' || name === 'LOGNORMDIST') {
+      let cumulative = true;
+      if (name === 'LOGNORMDIST') arity(3);
+      else { arity(4); cumulative = toBool(scalar(3)); }
+      const x = num(0); const mean = num(1); const sd = num(2);
+      if (x <= 0 || sd <= 0) numError();
+      const z = (Math.log(x) - mean) / sd;
+      return guard(cumulative ? normCdf(z)
+        : normPdf(z) / (x * sd));
+    }
+    if (['T.DIST', 'T.DIST.RT', 'T.DIST.2T', 'TDIST']
+      .includes(name)) {
+      if (name === 'TDIST') {
+        arity(3);
+        const x = num(0); const df = dfArg(1);
+        const tails = Math.trunc(num(2));
+        if (x < 0 || (tails !== 1 && tails !== 2)) numError();
+        const right = 0.5 * betaI(df / (df + x * x),
+          df / 2, 0.5);
+        return guard(tails === 1 ? right : 2 * right);
+      }
+      if (name === 'T.DIST') {
+        arity(3);
+        const x = num(0); const df = dfArg(1);
+        return guard(toBool(scalar(2)) ? tCdf(x, df)
+          : tPdf(x, df));
+      }
+      arity(2);
+      const x = num(0); const df = dfArg(1);
+      if (name === 'T.DIST.2T' && x < 0) numError();
+      // Right tail direct from the incomplete beta,
+      // never 1 - cdf (that cancels to 0 far out).
+      const tail = 0.5 * betaI(df / (df + x * x),
+        df / 2, 0.5);
+      const right = x >= 0 ? tail : 1 - tail;
+      return guard(name === 'T.DIST.RT' ? right
+        : 2 * tail);
+    }
+    if (['T.INV', 'T.INV.2T', 'TINV'].includes(name)) {
+      arity(2);
+      const p = num(0); const df = dfArg(1);
+      if (name === 'T.INV') {
+        probOpen(p);
+        return guard(invert((t) => tCdf(t, df), p, -1, 1));
+      }
+      if (!(p > 0 && p <= 1)) numError();
+      if (p === 1) return 0;
+      return guard(invert((t) => tCdf(t, df), 1 - p / 2,
+        0, 1));
+    }
+    if (['CHISQ.DIST', 'CHISQ.DIST.RT', 'CHIDIST']
+      .includes(name)) {
+      if (name === 'CHISQ.DIST') {
+        arity(3);
+        const x = num(0); const df = dfArg(1);
+        const cumulative = toBool(scalar(2));
+        if (x < 0) numError();
+        if (cumulative) return guard(chisqCdf(x, df));
+        if (x === 0) {
+          if (df < 2) numError();
+          return df === 2 ? 0.5 : 0;
+        }
+        return guard(Math.exp((df / 2 - 1) * Math.log(x)
+          - x / 2 - (df / 2) * Math.log(2)
+          - lgamma(df / 2)));
+      }
+      arity(2);
+      const x = num(0); const df = dfArg(1);
+      if (x < 0) numError();
+      return guard(gammaQ(df / 2, x / 2));
+    }
+    if (['CHISQ.INV', 'CHISQ.INV.RT', 'CHIINV']
+      .includes(name)) {
+      arity(2);
+      let p = num(0); const df = dfArg(1);
+      if (name === 'CHISQ.INV') {
+        if (!(p >= 0 && p < 1)) numError();
+        if (p === 0) return 0;
+      } else {
+        if (!(p > 0 && p <= 1)) numError();
+        if (p === 1) return 0;
+        p = 1 - p;
+      }
+      return guard(invert((x) => chisqCdf(x, df), p, 0,
+        Math.max(1, df)));
+    }
+    if (['F.DIST', 'F.DIST.RT', 'FDIST'].includes(name)) {
+      if (name === 'F.DIST'
+        || (name === 'FDIST' && args.length === 4)) {
+        arity(4);
+        const x = num(0); const d1 = dfArg(1);
+        const d2 = dfArg(2);
+        const cumulative = toBool(scalar(3));
+        if (x < 0) numError();
+        if (cumulative) return guard(fCdf(x, d1, d2));
+        if (x === 0) {
+          if (d1 < 2) numError();
+          return d1 === 2 ? 1 : 0;
+        }
+        return guard(Math.exp(lgamma((d1 + d2) / 2)
+          - lgamma(d1 / 2) - lgamma(d2 / 2)
+          + (d1 / 2) * Math.log(d1 / d2)
+          + (d1 / 2 - 1) * Math.log(x)
+          - (d1 + d2) / 2 * Math.log(1 + d1 * x / d2)));
+      }
+      arity(3);
+      const x = num(0); const d1 = dfArg(1); const d2 = dfArg(2);
+      if (x < 0) numError();
+      if (x === 0) return 1;
+      return guard(betaI(d2 / (d2 + d1 * x), d2 / 2,
+        d1 / 2));
+    }
+    if (['F.INV', 'F.INV.RT', 'FINV'].includes(name)) {
+      arity(3);
+      let p = num(0); const d1 = dfArg(1); const d2 = dfArg(2);
+      if (name === 'F.INV') {
+        if (!(p >= 0 && p < 1)) numError();
+        if (p === 0) return 0;
+      } else {
+        if (!(p > 0 && p <= 1)) numError();
+        if (p === 1) return 0;
+        p = 1 - p;
+      }
+      return guard(invert((x) => fCdf(x, d1, d2), p, 0, 1));
+    }
+    if (name === 'BINOM.DIST') {
+      arity(4);
+      const k = Math.trunc(num(0));
+      const n = Math.trunc(num(1)); const p = num(2);
+      const cumulative = toBool(scalar(3));
+      if (k < 0 || n < 0 || k > n || p < 0 || p > 1) {
+        numError();
+      }
+      return guard(cumulative ? binomCdf(k, n, p)
+        : binomPmf(k, n, p));
+    }
+    if (name === 'BINOM.DIST.RANGE') {
+      arity(3, 4);
+      const n = Math.trunc(num(0)); const p = num(1);
+      const low = Math.trunc(num(2));
+      const high = args.length === 4
+        ? Math.trunc(num(3)) : n;
+      if (n < 0 || p < 0 || p > 1 || low < 0 || high > n
+        || high < low) numError();
+      let total = 0;
+      let term = binomPmf(low, n, p);
+      for (let i = low; i <= high; i += 1) {
+        if (i > low) {
+          term *= p > 0 && p < 1
+            ? ((n - i + 1) / i) * (p / (1 - p)) : 0;
+          if (p === 1) term = i === n ? 1 : 0;
+        }
+        total += term;
+      }
+      return guard(Math.min(total, 1));
+    }
+    if (name === 'BINOM.INV') {
+      arity(3);
+      const n = Math.trunc(num(0)); const p = num(1);
+      const alpha = num(2);
+      if (n < 0 || p < 0 || p > 1 || alpha < 0
+        || alpha > 1) numError();
+      if (alpha === 0 || p === 0) return 0;
+      if (p === 1) return n;
+      let lo = 0; let hi = n;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (binomCdf(mid, n, p) >= alpha) hi = mid;
+        else lo = mid + 1;
+      }
+      return lo;
+    }
+    if (name === 'POISSON.DIST') {
+      arity(3);
+      const k = Math.trunc(num(0)); const mean = num(1);
+      const cumulative = toBool(scalar(2));
+      if (k < 0 || mean < 0) numError();
+      return guard(cumulative ? poissonCdf(k, mean)
+        : poissonPmf(k, mean));
+    }
+    if (name === 'EXPON.DIST') {
+      arity(3);
+      const x = num(0); const rate = num(1);
+      const cumulative = toBool(scalar(2));
+      if (x < 0 || rate <= 0) numError();
+      return guard(cumulative ? 1 - Math.exp(-rate * x)
+        : rate * Math.exp(-rate * x));
+    }
+    if (name === 'GAMMA.DIST') {
+      arity(4);
+      const x = num(0); const alpha = num(1);
+      const beta = num(2);
+      const cumulative = toBool(scalar(3));
+      if (x < 0 || alpha <= 0 || beta <= 0) numError();
+      if (cumulative) return guard(gammaP(alpha, x / beta));
+      if (x === 0) {
+        if (alpha < 1) numError();
+        return alpha === 1 ? 1 / beta : 0;
+      }
+      return guard(Math.exp((alpha - 1) * Math.log(x)
+        - x / beta - lgamma(alpha)
+        - alpha * Math.log(beta)));
+    }
+    if (name === 'GAMMA.INV') {
+      arity(3);
+      const p = num(0); const alpha = num(1);
+      const beta = num(2);
+      if (!(p >= 0 && p < 1) || alpha <= 0 || beta <= 0) {
+        numError();
+      }
+      if (p === 0) return 0;
+      return guard(beta * invert((x) => gammaP(alpha, x),
+        p, 0, Math.max(1, alpha)));
+    }
+    if (name === 'GAMMALN' || name === 'GAMMALN.PRECISE') {
+      arity(1);
+      const x = num(0);
+      if (x <= 0) numError();
+      return guard(lgamma(x));
+    }
+    if (name === 'GAMMA') {
+      arity(1);
+      return guard(gammaFn(num(0)));
+    }
+    if (name === 'BETA.DIST' || name === 'BETADIST') {
+      let x; let a; let b; let cumulative; let low; let high;
+      if (name === 'BETADIST') {
+        arity(3, 5);
+        cumulative = true;
+        x = num(0); a = num(1); b = num(2);
+        low = args.length >= 4 ? num(3) : 0;
+        high = args.length === 5 ? num(4) : 1;
+      } else {
+        arity(4, 6);
+        x = num(0); a = num(1); b = num(2);
+        cumulative = toBool(scalar(3));
+        low = args.length >= 5 ? num(4) : 0;
+        high = args.length === 6 ? num(5) : 1;
+      }
+      if (a <= 0 || b <= 0 || low >= high || x < low
+        || x > high) numError();
+      const scaled = (x - low) / (high - low);
+      if (cumulative) return guard(betaI(scaled, a, b));
+      if (scaled === 0 || scaled === 1) {
+        const edge = scaled === 0 ? a : b;
+        if (edge < 1) numError();
+        if (edge > 1) return 0;
+        const other = scaled === 0 ? b : a;
+        return guard(other / (high - low));
+      }
+      return guard(Math.exp((a - 1) * Math.log(scaled)
+        + (b - 1) * Math.log(1 - scaled)
+        - (lgamma(a) + lgamma(b) - lgamma(a + b)))
+        / (high - low));
+    }
+    if (name === 'BETA.INV' || name === 'BETAINV') {
+      arity(3, 5);
+      const p = num(0); const a = num(1); const b = num(2);
+      const low = args.length >= 4 ? num(3) : 0;
+      const high = args.length === 5 ? num(4) : 1;
+      if (p < 0 || p > 1 || a <= 0 || b <= 0
+        || low >= high) numError();
+      if (p === 0) return guard(low);
+      if (p === 1) return guard(high);
+      const scaled = invert((x) => betaI(x, a, b), p, 0, 1);
+      return guard(low + scaled * (high - low));
+    }
+    if (name === 'WEIBULL.DIST') {
+      arity(4);
+      const x = num(0); const alpha = num(1);
+      const beta = num(2);
+      const cumulative = toBool(scalar(3));
+      if (x < 0 || alpha <= 0 || beta <= 0) numError();
+      if (cumulative) {
+        return guard(1 - Math.exp(-((x / beta) ** alpha)));
+      }
+      if (x === 0) {
+        if (alpha < 1) numError();
+        return alpha === 1 ? 1 / beta : 0;
+      }
+      return guard((alpha / beta)
+        * (x / beta) ** (alpha - 1)
+        * Math.exp(-((x / beta) ** alpha)));
+    }
+    if (name === 'HYPGEOM.DIST' || name === 'HYPGEOMDIST') {
+      let cumulative = false;
+      if (name === 'HYPGEOMDIST') arity(4);
+      else { arity(5); cumulative = toBool(scalar(4)); }
+      const x = Math.trunc(num(0));
+      const sample = Math.trunc(num(1));
+      const successes = Math.trunc(num(2));
+      const population = Math.trunc(num(3));
+      if (x < 0 || sample < 0 || successes < 0
+        || population < 0 || sample > population
+        || successes > population || x > sample
+        || x > successes
+        || sample - x > population - successes) numError();
+      return guard(cumulative
+        ? hypgeomCdf(x, sample, successes, population)
+        : hypgeomPmf(x, sample, successes, population));
+    }
+    if (name === 'NEGBINOM.DIST' || name === 'NEGBINOMDIST') {
+      let cumulative = false;
+      if (name === 'NEGBINOMDIST') arity(3);
+      else { arity(4); cumulative = toBool(scalar(3)); }
+      const x = Math.trunc(num(0));
+      const r = Math.trunc(num(1)); const p = num(2);
+      if (x < 0 || r < 1 || !(p > 0 && p < 1)) numError();
+      return guard(cumulative ? negbinomCdf(x, r, p)
+        : negbinomPmf(x, r, p));
+    }
+    if (name === 'CONFIDENCE.NORM'
+      || name === 'CONFIDENCE.T') {
+      arity(3);
+      const alpha = num(0); const sd = num(1);
+      const size = Math.trunc(num(2));
+      if (!(alpha > 0 && alpha < 1) || sd <= 0 || size < 1) {
+        numError();
+      }
+      if (name === 'CONFIDENCE.NORM') {
+        return guard(normInv(1 - alpha / 2) * sd
+          / Math.sqrt(size));
+      }
+      if (size < 2) numError();
+      const crit = invert((t) => tCdf(t, size - 1),
+        1 - alpha / 2, 0, 1);
+      return guard(crit * sd / Math.sqrt(size));
+    }
+    if (name === 'ERF' || name === 'ERF.PRECISE') {
+      if (name === 'ERF') arity(1, 2); else arity(1);
+      if (args.length === 2) {
+        return guard(erfFn(num(1)) - erfFn(num(0)));
+      }
+      return guard(erfFn(num(0)));
+    }
+    if (name === 'ERFC' || name === 'ERFC.PRECISE') {
+      arity(1);
+      return guard(erfcFn(num(0)));
+    }
+    if (name === 'DOLLAR' || name === 'FIXED') {
+      let decimals; let noCommas = false;
+      if (name === 'DOLLAR') {
+        arity(1, 2);
+        decimals = args.length === 2
+          ? Math.trunc(num(1)) : 2;
+      } else {
+        arity(1, 3);
+        decimals = args.length >= 2
+          ? Math.trunc(num(1)) : 2;
+        noCommas = args.length === 3 && toBool(scalar(2));
+      }
+      if (decimals < -100 || decimals > 100) {
+        throw new CellError('#VALUE!');
+      }
+      const rounded = roundHalfAway(num(0), decimals);
+      const negative = rounded < 0;
+      const text = Math.abs(rounded)
+        .toFixed(Math.max(decimals, 0));
+      let [whole, frac] = text.split('.');
+      if (!noCommas) {
+        whole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      }
+      let shown = whole + (frac ? `.${frac}` : '');
+      if (name === 'DOLLAR') shown = `$${shown}`;
+      return guard((negative ? '-' : '') + shown);
+    }
+    if (name === 'PROB') {
+      arity(3, 4);
+      const xs = this.flat(args.slice(0, 1), sheetIdx);
+      const probs = this.flat(args.slice(1, 2), sheetIdx);
+      if (xs.length !== probs.length) {
+        throw new CellError('#N/A');
+      }
+      let lower = num(2);
+      let upper = args.length === 4 ? num(3) : lower;
+      if (upper < lower) [lower, upper] = [upper, lower];
+      let total = 0; let picked = 0;
+      xs.forEach((xVal, i) => {
+        const xNum = aggNumber(xVal);
+        const pNum = aggNumber(probs[i]);
+        if (xNum === null || pNum === null) return;
+        if (!(pNum > 0 && pNum <= 1)) numError();
+        total += pNum;
+        if (xNum >= lower && xNum <= upper) picked += pNum;
+      });
+      if (Math.abs(total - 1) > 1e-9) numError();
+      return guard(picked);
+    }
+    if (['Z.TEST', 'T.TEST', 'CHISQ.TEST', 'F.TEST']
+      .includes(name)) {
+      return this.p41TestCall(name, args, sheetIdx,
+        erfcFn, betaI, gammaQ, fCdf);
+    }
+    throw new CellError('#NAME?');
+  }
+
+  p41TestCall(name, args, sheetIdx, erfcFn, betaI,
+    gammaQ, fCdf) {
+    // P41-OFFICE test family, mirroring Python
+    // _p41_test_call exactly.
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const nums = (i) => this.flat(args.slice(i, i + 1),
+      sheetIdx).map(aggNumber).filter((v) => v !== null);
+    const meanVar = (values) => {
+      const count = values.length;
+      const mean = values.reduce((a, b) => a + b, 0) / count;
+      const variance = count > 1
+        ? values.reduce((a, v) => a + (v - mean) ** 2, 0)
+          / (count - 1) : 0;
+      return [count, mean, variance];
+    };
+    if (name === 'Z.TEST') {
+      arity(2, 3);
+      const values = nums(0);
+      if (!values.length) throw new CellError('#N/A');
+      const [count, mean, variance] = meanVar(values);
+      const sd = args.length === 3 ? num(2)
+        : Math.sqrt(variance);
+      if (sd <= 0) {
+        throw new CellError(args.length === 3
+          ? '#NUM!' : '#DIV/0!');
+      }
+      const z = (mean - num(1)) / (sd / Math.sqrt(count));
+      return guard(0.5 * erfcFn(z / Math.sqrt(2)));
+    }
+    if (name === 'F.TEST') {
+      arity(2);
+      const first = nums(0); const second = nums(1);
+      if (first.length < 2 || second.length < 2) {
+        throw new CellError('#DIV/0!');
+      }
+      const var1 = meanVar(first)[2];
+      const var2 = meanVar(second)[2];
+      if (var1 === 0 || var2 === 0) {
+        throw new CellError('#DIV/0!');
+      }
+      const ratio = var1 / var2;
+      const d1 = first.length - 1;
+      const d2 = second.length - 1;
+      const left = fCdf(ratio, d1, d2);
+      const right = betaI(d2 / (d2 + d1 * ratio),
+        d2 / 2, d1 / 2);
+      return guard(2 * Math.min(left, right));
+    }
+    if (name === 'CHISQ.TEST') {
+      arity(2);
+      const actual = this.flat(args.slice(0, 1), sheetIdx);
+      const expected = this.flat(args.slice(1, 2), sheetIdx);
+      if (actual.length !== expected.length) {
+        throw new CellError('#N/A');
+      }
+      const pairs = [];
+      actual.forEach((aVal, i) => {
+        const aNum = aggNumber(aVal);
+        const eNum = aggNumber(expected[i]);
+        if (aNum !== null && eNum !== null) {
+          pairs.push([aNum, eNum]);
+        }
+      });
+      if (pairs.length < 2
+        || pairs.some(([, e]) => e === 0)) {
+        throw new CellError('#DIV/0!');
+      }
+      const stat = pairs.reduce(
+        (a, [x, e]) => a + (x - e) ** 2 / e, 0);
+      return guard(gammaQ((pairs.length - 1) / 2,
+        stat / 2));
+    }
+    arity(4);
+    const first = nums(0); const second = nums(1);
+    const tails = Math.trunc(num(2));
+    const kind = Math.trunc(num(3));
+    if (![1, 2].includes(tails) || ![1, 2, 3].includes(kind)) {
+      throw new CellError('#NUM!');
+    }
+    let stat; let df;
+    if (kind === 1) {
+      const raw1 = this.flat(args.slice(0, 1), sheetIdx);
+      const raw2 = this.flat(args.slice(1, 2), sheetIdx);
+      if (raw1.length !== raw2.length) {
+        throw new CellError('#N/A');
+      }
+      const diffs = [];
+      raw1.forEach((aVal, i) => {
+        const aNum = aggNumber(aVal);
+        const bNum = aggNumber(raw2[i]);
+        if (aNum !== null && bNum !== null) {
+          diffs.push(aNum - bNum);
+        }
+      });
+      if (diffs.length < 2) throw new CellError('#DIV/0!');
+      const [count, mean, variance] = meanVar(diffs);
+      if (variance === 0) throw new CellError('#DIV/0!');
+      stat = mean / Math.sqrt(variance / count);
+      df = count - 1;
+    } else {
+      if (first.length < 2 || second.length < 2) {
+        throw new CellError('#DIV/0!');
+      }
+      const [n1, mean1, var1] = meanVar(first);
+      const [n2, mean2, var2] = meanVar(second);
+      if (kind === 2) {
+        const pooled = ((n1 - 1) * var1 + (n2 - 1) * var2)
+          / (n1 + n2 - 2);
+        if (pooled === 0) throw new CellError('#DIV/0!');
+        stat = (mean1 - mean2)
+          / Math.sqrt(pooled * (1 / n1 + 1 / n2));
+        df = n1 + n2 - 2;
+      } else {
+        if (var1 === 0 && var2 === 0) {
+          throw new CellError('#DIV/0!');
+        }
+        const se2 = var1 / n1 + var2 / n2;
+        stat = (mean1 - mean2) / Math.sqrt(se2);
+        // Welch df stays fractional (verified).
+        df = se2 ** 2
+          / ((var1 / n1) ** 2 / (n1 - 1)
+            + (var2 / n2) ** 2 / (n2 - 1));
+        if (df < 1) throw new CellError('#DIV/0!');
+      }
+    }
+    const right = 0.5 * betaI(df / (df + stat * stat),
+      df / 2, 0.5);
+    return guard(tails === 1 ? right : 2 * right);
+  }
+
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -4528,6 +5384,29 @@ class Evaluator {
       'BITXOR', 'BITLSHIFT', 'BITRSHIFT', 'UNICHAR',
       'UNICODE'].includes(name)) {
       return this.p40Call(name, args, sheetIdx);
+    }
+    if (['NORM.DIST', 'NORM.S.DIST', 'NORM.INV',
+      'NORM.S.INV', 'LOGNORM.DIST', 'LOGNORM.INV',
+      'T.DIST', 'T.DIST.RT', 'T.DIST.2T', 'T.INV',
+      'T.INV.2T', 'CHISQ.DIST', 'CHISQ.DIST.RT',
+      'CHISQ.INV', 'CHISQ.INV.RT', 'F.DIST', 'F.DIST.RT',
+      'F.INV', 'F.INV.RT', 'BINOM.DIST',
+      'BINOM.DIST.RANGE', 'BINOM.INV', 'POISSON.DIST',
+      'EXPON.DIST', 'GAMMA.DIST', 'GAMMA.INV',
+      'GAMMALN.PRECISE', 'GAMMA', 'BETA.DIST', 'BETA.INV',
+      'WEIBULL.DIST', 'HYPGEOM.DIST', 'NEGBINOM.DIST',
+      'CONFIDENCE.NORM', 'CONFIDENCE.T', 'Z.TEST',
+      'T.TEST', 'CHISQ.TEST', 'F.TEST', 'NORMDIST',
+      'NORMSDIST', 'NORMINV', 'NORMSINV', 'LOGNORMDIST',
+      'LOGINV', 'TDIST', 'TINV', 'CHIDIST', 'CHIINV',
+      'FDIST', 'FINV', 'BINOMDIST', 'CRITBINOM',
+      'POISSON', 'EXPONDIST', 'GAMMADIST', 'GAMMAINV',
+      'GAMMALN', 'BETADIST', 'BETAINV', 'WEIBULL',
+      'HYPGEOMDIST', 'NEGBINOMDIST', 'CONFIDENCE',
+      'ZTEST', 'TTEST', 'CHITEST', 'FTEST', 'PROB', 'ERF',
+      'ERFC', 'ERF.PRECISE', 'ERFC.PRECISE', 'DOLLAR',
+      'FIXED'].includes(name)) {
+      return this.p41Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -6907,7 +7786,29 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'SERIESSUM', 'COMBINA', 'PERMUTATIONA', 'ROMAN',
   'ARABIC', 'BASE', 'DECIMAL', 'BITAND', 'BITOR',
   'BITXOR', 'BITLSHIFT', 'BITRSHIFT', 'UNICHAR',
-  'UNICODE']);
+  'UNICODE',
+  // P41-OFFICE: the distribution family recorded in
+  // P40 (modern and legacy spellings), the test
+  // family, ERF/ERFC and DOLLAR/FIXED (see p41Call).
+  'NORM.DIST', 'NORM.S.DIST', 'NORM.INV', 'NORM.S.INV',
+  'LOGNORM.DIST', 'LOGNORM.INV', 'T.DIST', 'T.DIST.RT',
+  'T.DIST.2T', 'T.INV', 'T.INV.2T', 'CHISQ.DIST',
+  'CHISQ.DIST.RT', 'CHISQ.INV', 'CHISQ.INV.RT', 'F.DIST',
+  'F.DIST.RT', 'F.INV', 'F.INV.RT', 'BINOM.DIST',
+  'BINOM.DIST.RANGE', 'BINOM.INV', 'POISSON.DIST',
+  'EXPON.DIST', 'GAMMA.DIST', 'GAMMA.INV',
+  'GAMMALN.PRECISE', 'GAMMA', 'BETA.DIST', 'BETA.INV',
+  'WEIBULL.DIST', 'HYPGEOM.DIST', 'NEGBINOM.DIST',
+  'CONFIDENCE.NORM', 'CONFIDENCE.T', 'Z.TEST', 'T.TEST',
+  'CHISQ.TEST', 'F.TEST', 'NORMDIST', 'NORMSDIST',
+  'NORMINV', 'NORMSINV', 'LOGNORMDIST', 'LOGINV',
+  'TDIST', 'TINV', 'CHIDIST', 'CHIINV', 'FDIST', 'FINV',
+  'BINOMDIST', 'CRITBINOM', 'POISSON', 'EXPONDIST',
+  'GAMMADIST', 'GAMMAINV', 'GAMMALN', 'BETADIST',
+  'BETAINV', 'WEIBULL', 'HYPGEOMDIST', 'NEGBINOMDIST',
+  'CONFIDENCE', 'ZTEST', 'TTEST', 'CHITEST', 'FTEST',
+  'PROB', 'ERF', 'ERFC', 'ERF.PRECISE', 'ERFC.PRECISE',
+  'DOLLAR', 'FIXED']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -6975,7 +7876,29 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'SERIESSUM', 'COMBINA', 'PERMUTATIONA', 'ROMAN',
   'ARABIC', 'BASE', 'DECIMAL', 'BITAND', 'BITOR',
   'BITXOR', 'BITLSHIFT', 'BITRSHIFT', 'UNICHAR',
-  'UNICODE']);
+  'UNICODE',
+  // P41-OFFICE: the distribution family recorded in
+  // P40 (modern and legacy spellings), the test
+  // family, ERF/ERFC and DOLLAR/FIXED (see p41Call).
+  'NORM.DIST', 'NORM.S.DIST', 'NORM.INV', 'NORM.S.INV',
+  'LOGNORM.DIST', 'LOGNORM.INV', 'T.DIST', 'T.DIST.RT',
+  'T.DIST.2T', 'T.INV', 'T.INV.2T', 'CHISQ.DIST',
+  'CHISQ.DIST.RT', 'CHISQ.INV', 'CHISQ.INV.RT', 'F.DIST',
+  'F.DIST.RT', 'F.INV', 'F.INV.RT', 'BINOM.DIST',
+  'BINOM.DIST.RANGE', 'BINOM.INV', 'POISSON.DIST',
+  'EXPON.DIST', 'GAMMA.DIST', 'GAMMA.INV',
+  'GAMMALN.PRECISE', 'GAMMA', 'BETA.DIST', 'BETA.INV',
+  'WEIBULL.DIST', 'HYPGEOM.DIST', 'NEGBINOM.DIST',
+  'CONFIDENCE.NORM', 'CONFIDENCE.T', 'Z.TEST', 'T.TEST',
+  'CHISQ.TEST', 'F.TEST', 'NORMDIST', 'NORMSDIST',
+  'NORMINV', 'NORMSINV', 'LOGNORMDIST', 'LOGINV',
+  'TDIST', 'TINV', 'CHIDIST', 'CHIINV', 'FDIST', 'FINV',
+  'BINOMDIST', 'CRITBINOM', 'POISSON', 'EXPONDIST',
+  'GAMMADIST', 'GAMMAINV', 'GAMMALN', 'BETADIST',
+  'BETAINV', 'WEIBULL', 'HYPGEOMDIST', 'NEGBINOMDIST',
+  'CONFIDENCE', 'ZTEST', 'TTEST', 'CHITEST', 'FTEST',
+  'PROB', 'ERF', 'ERFC', 'ERF.PRECISE', 'ERFC.PRECISE',
+  'DOLLAR', 'FIXED']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

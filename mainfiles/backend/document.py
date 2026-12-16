@@ -968,7 +968,20 @@ def odf_formula_to_excel(formula: str) -> str:
             "", converted)
         # P39-OFFICE: LibreOffice writes SKEW.P in ODS
         # under its native SKEWP spelling (verified).
-        parts[i] = re.sub(r"(?i)\bSKEWP\s*\(", "SKEW.P(",
+        converted = re.sub(r"(?i)\bSKEWP\s*\(", "SKEW.P(",
+                           converted)
+        # P41-OFFICE: LibreOffice writes the legacy
+        # distribution spellings under LEGACY.* in ODS,
+        # and its native FDIST/FINV there are the modern
+        # F.DIST/F.INV (left tail), not the legacy
+        # right-tail pair (verified by conversion).
+        converted = re.sub(
+            r"(?i)(?<!legacy\.)\bFDIST\s*\(", "F.DIST(",
+            converted)
+        converted = re.sub(
+            r"(?i)(?<!legacy\.)\bFINV\s*\(", "F.INV(",
+            converted)
+        parts[i] = re.sub(r"(?i)\bLEGACY\.", "",
                           converted)
     text = "".join(parts)
     # Argument separator ';' -> ',', outside string literals.
