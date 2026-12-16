@@ -405,7 +405,7 @@ def test_council_same_key_runs_once_and_replays_stored_verdict(
     assert len(calls) == first_calls  # no second spend, no 2nd ledger
 
     ledger = json.loads(
-        (tmp_path / "hive" / "outcomes.json").read_text())
+        (tmp_path / "hive" / "outcomes.json").read_text(encoding="utf-8"))
     assert len(ledger) == 1
     bad = client.post("/api/teams/council/deliberate", headers=headers,
                       json=_council_body("sched:x"))
@@ -441,7 +441,7 @@ def test_concurrent_council_same_key_runs_once(tmp_path, monkeypatch):
     assert len(running) == 3, results
     assert all(r.status_code == 409 for r in running)
     ledger = json.loads(
-        (tmp_path / "hive" / "outcomes.json").read_text())
+        (tmp_path / "hive" / "outcomes.json").read_text(encoding="utf-8"))
     assert len(ledger) == 1
     # Exactly one deliberation's worth of calls.
     replay_calls = len(calls)
