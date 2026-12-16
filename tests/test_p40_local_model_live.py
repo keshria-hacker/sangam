@@ -138,3 +138,15 @@ async def test_automation_run_failure_is_recorded_not_500(
     assert body["status"] == "failed"
     assert "local model is not running" in body["detail"]
     assert body["run_id"] == "run-p40test0001"
+
+
+def test_local_model_price_is_known_zero_not_unknown():
+    from backend.budgets import prices_for_model, worst_case_estimate
+
+    assert prices_for_model("ollama::ollama/qwen2.5:0.5b") == (0.0, 0.0)
+    assert prices_for_model("ollama/qwen2.5:0.5b") == (0.0, 0.0)
+    estimate = worst_case_estimate(
+        prompt_chars=100, max_tokens=64,
+        prices=prices_for_model("ollama::ollama/qwen2.5:0.5b"))
+    assert estimate["estimated_cost_usd"] == 0
+    assert estimate["cost_known"] is True

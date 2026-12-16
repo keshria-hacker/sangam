@@ -305,6 +305,16 @@ def prices_for_model(model_id: str | None,
         return catalog_prices
     if not model_id:
         return None
+    # P40-LOCAL-MODEL (live defect): a local model bills nobody, so
+    # its price is known-zero — not "unknown". Returning None made
+    # preflight warn "price is unknown, cap cannot be checked" for a
+    # free local model and, worse, defeated the P38 rule that a
+    # known-free local call is never refused by a crossed cap
+    # (est_cost was None, never 0).
+    provider = model_id.split("::", 1)[0] if "::" in model_id else \
+        model_id.split("/", 1)[0]
+    if provider in _LOCAL_PROVIDERS:
+        return (0.0, 0.0)
     litellm_id = model_id.split("::", 1)[1] if "::" in model_id else model_id
     try:
         from .providers.pricing import model_prices
