@@ -60,12 +60,15 @@ from .lazy_routes import lazy_enabled as _lazy_routes_enabled
 # polish group-chat/podcast, deferred quick-notes/CalDAV/telemetry,
 # workflow versions — plus calendar + account-security tables that
 # only these eager route modules used to pull in transitively).
+# P32-PERF adds crawl_job + kb_sync (knowledge), gotify and
+# lan_pairing (devices) for the same reason.
 from . import (  # noqa: F401, I001 — registration order is load-bearing
     account_security,
     automation_integrations,
     backup_jobs,
     caldav_sync,
     calendar_events,
+    crawl_job,
     crew,
     diagrams,
     distribution,
@@ -75,8 +78,11 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     eval_depth,
     eval_suites,
     everyday,
+    gotify,
     hook_monitor,
     hunt_campaign,
+    kb_sync,
+    lan_pairing,
     ledgers,
     life_data,
     mcp_catalogue,
@@ -108,10 +114,14 @@ from .api_routes.settings_routes import (  # noqa: F401, I001 — registration o
     get_user_settings,
     put_user_settings,
 )
-from .api_routes.knowledge_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    get_knowledge_graph,
-    search_knowledge,
-)
+# P32-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.knowledge_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        get_knowledge_graph,
+        search_knowledge,
+    )
 # Phase 3 P3-64: run-memory routes register on the shared router, and
 # BEFORE runs_routes: GET /runs/approaches is a literal path that
 # GET /runs/{run_id} would otherwise swallow (fit_routes precedent).
@@ -135,14 +145,19 @@ if not _lazy_routes_enabled():
         list_crew_runs,
         start_crew_run,
     )
-from .api_routes.artifacts_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    create_artifact,
-    delete_artifact,
-    get_artifact,
-    list_artifacts,
-    list_versions,
-    update_artifact,
-)
+# P32-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Helpers eager chats/projects need live in
+# backend.artifact_staging; re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.artifacts_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        create_artifact,
+        delete_artifact,
+        get_artifact,
+        list_artifacts,
+        list_versions,
+        update_artifact,
+    )
 # P29-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
 # __getattr__ below, loading the module on first access.
@@ -349,7 +364,9 @@ if not _lazy_routes_enabled():
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import output_validation_routes  # noqa: F401 — SG-0475 output validation
-from .api_routes import gotify_routes  # noqa: F401 — P3-66 Gotify push channel
+# P32-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
+if not _lazy_routes_enabled():
+    from .api_routes import gotify_routes  # noqa: F401 — P3-66 Gotify push channel
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import account_security_routes  # noqa: F401 — P7-2 PATs + TOTP 2FA
@@ -429,7 +446,12 @@ if not _lazy_routes_enabled():
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import selfbuild_routes  # noqa: F401 — P3-43 self-build rule
-from .api_routes import chat_share_routes  # noqa: F401
+# P32-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Its literal /chats/shared is on the public
+# router, mounted before the shared router, so it cannot be
+# shadowed by eager GET /chats/{chat_id} in either order.
+if not _lazy_routes_enabled():
+    from .api_routes import chat_share_routes  # noqa: F401
 # P30-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
 # __getattr__ below, loading the module on first access.
@@ -649,11 +671,20 @@ if not _lazy_routes_enabled():
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import spec_workflow_routes  # noqa: F401
-from .api_routes import skills_v2_routes  # noqa: F401
+# P32-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Registers on the skills router, not the
+# shared one; the middleware loads it before routing and the
+# OpenAPI hook force-loads it before schema generation.
+if not _lazy_routes_enabled():
+    from .api_routes import skills_v2_routes  # noqa: F401
 # Batch 6: importing this module registers the LAN device routes on the
 # shared router (host) and the claim route on the public router, plus the
 # paired_devices table on Base.metadata.
-from .api_routes import devices_routes  # noqa: F401
+# P32-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Tables live in backend.lan_pairing
+# (eager-imported above), so metadata is complete at startup.
+if not _lazy_routes_enabled():
+    from .api_routes import devices_routes  # noqa: F401
 # Deep-read Wave-2: importing these modules registers their routes on
 # the shared router (code-graph, goals, and the deep-routes wrappers
 # for council/debate/hive/hooks/worktrees/skills-creator/personas/lessons).
@@ -736,7 +767,7 @@ from .schemas import (  # noqa: F401, I001 — registration order is load-bearin
 )
 
 
-# P29-PERF/P30-PERF/P31-PERF: lazy re-exports. Names backend.api historically imported
+# P29-PERF/P30-PERF/P31-PERF/P32-PERF: lazy re-exports. Names backend.api historically imported
 # from route modules that now register lazily; __getattr__ loads the
 # owning module (registering its routes) on first access and caches
 # the resolved name in globals, so later access is a plain lookup.
@@ -881,6 +912,14 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "resume_run": ("workflows_routes", "resume_run"),
     "run_workflow": ("workflows_routes", "run_workflow"),
     "webhook_run": ("workflows_routes", "webhook_run"),
+    "create_artifact": ("artifacts_routes", "create_artifact"),
+    "delete_artifact": ("artifacts_routes", "delete_artifact"),
+    "get_artifact": ("artifacts_routes", "get_artifact"),
+    "get_knowledge_graph": ("knowledge_routes", "get_knowledge_graph"),
+    "list_artifacts": ("artifacts_routes", "list_artifacts"),
+    "list_versions": ("artifacts_routes", "list_versions"),
+    "search_knowledge": ("knowledge_routes", "search_knowledge"),
+    "update_artifact": ("artifacts_routes", "update_artifact"),
 }
 
 

@@ -42,7 +42,7 @@ from ..schemas import (
 from ..tools import ToolCall, executor
 from ..tools.charts import CHART_MIME, LINE_CHART_MIME, create_bar_chart, create_line_chart
 from ..tools.registry import is_tool_retryable
-from .artifacts_routes import (
+from backend.artifact_staging import (
     ArtifactIn, locked_reply, saved_family_version, stage_artifact, stage_reply_artifact,
     stage_reply_document, visible_reply_family,
 )
