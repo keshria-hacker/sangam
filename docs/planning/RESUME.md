@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-16, Asia/Calcutta (Phase 32 COMPLETE: 7,832 passed-equivalent / 0 genuine / 112 skipped of 7,969 collected — full milestone reconciliation in 24 sequential sections round-robin (554 top-level files + 4 integration), raw 7,826 passed / 31 failed / 112 skipped: 6 genuine seam failures fixed and delta-verified (49 passed), 25 known virtual-adapter LAN environment failures (Q3-classified, pairing not claimed); browser release tabs 406 PASS + smoke 155 PASS (561 total), desktop+mobile, fresh-DB; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 155 frontend JS, 560 test files (554 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 90 modules / 1,132 routes (170 eager shared), first-load 448,154 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, local only, no push (Phase 27 pushed to integration/full-program-2026-12-14 remote `9eddccbe`, his pull unconfirmed; laptop at Phase 23 + binaries until pulled). White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 32 COMPLETE section at the end of this file.)
+Updated 2026-12-16, Asia/Calcutta (Phase 33 COMPLETE: 7,907 passed-equivalent / 0 genuine / 112 skipped of 8,044 collected — full milestone reconciliation in 24 sequential sections round-robin (560 top-level files + 4 integration), raw 7,900 passed / 32 failed / 112 skipped: 7 genuine seam failures fixed and delta-verified, 25 known virtual-adapter LAN environment failures (Q3-classified, pairing not claimed); browser release tabs 406 PASS + smoke 155 PASS (561 total), desktop+mobile, fresh-DB; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 155 frontend JS, 566 test files (560 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 94 modules / 1,169 routes (147 eager shared), first-load 448,154 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, local only, no push (Phase 27 pushed to integration/full-program-2026-12-14 remote `9eddccbe`, his pull unconfirmed; laptop at Phase 23 + binaries until pulled). White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 33 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 32 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 155 JS / 560 test files (554 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 90/1,132 (170 eager shared) / first-load 448,154 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 33 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 155 JS / 566 test files (560 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 94/1,169 (147 eager shared) / first-load 448,154 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -8931,3 +8931,65 @@ teams UNVERIFIED; 4 Partials stay Partial (SG-0095, SG-0184,
 SG-0189, SG-0676). Gates stand: no push without fresh explicit
 instruction, no packaging, flagged untouched, language held.
 Phase 33 next, non-stop.
+
+## Phase 33 COMPLETE (2026-12-16)
+
+Seven batches merged on base `97e3c65b` (Phase 32 close):
+P33-OFFICE `68842b8b` (Named ranges manager UI; defined name as
+validation-list + chart source, live; bounded LAMBDA both engines
+with recursion/optional args; LibreOffice round-trip, Chromium
+34/34), P33-EXTRACT-RAG `09cf4f47` (lakh/crore amounts, compound
+ordinals, clock times, mislabelled-type dispatch incl. SVG stated
+text, date honesty, nested-table/area extraction, nested-list
+chunks, citation currency folding; real Chroma verified; no JS
+rendering faked), P33-AUTO-AGENT `f6627dc0` (exactly-once client
+idempotency on streaming agent/code-agent/team runs + crew
+review-notes rerun, stored-result replay; team budget gate added;
+email still no send tool, drafts never auto-activate; no new
+table/route), P33-UI26 `203c1f0a` (workflows describe/templates/
+graph-server/app-form/runs, library developer tools, privacy
+overview unseen-state honesty; Chromium 37/37; first-load
+unchanged), P33-CREATIVE-EVERYDAY `9c750925` (slab bill, CGPA,
+steel rod, plaster, EV charging, recharge, grain sale, dilution;
+no AI, exact Decimal/paise, honest refusals), P33-PERF-STRESS
+`53bbfd93` (lazy slice 9: 94 modules/1,169 routes, eager shared
+170→147, import CPU median 2.244→2.215 s interleaved, RSS
+−1.5 MB, OpenAPI byte-identical; bounded persisted JSON fixing
+silent truncation), P33-DOCS `5df17639` (9 stale-claim groups vs
+Phase 32-close tree). Merge head `7945fdf2` (CHANGELOG union
+conflicts only); seams `6afcee55` (json import for replay loader
+lost in perf/auto merge; ruff clean), `36e4446b` (button captured
+before await — currentTarget null after dispatch; tabs harness
+idempotency pin + pageerror stack).
+
+**Milestone verification:** 24 sections round-robin (560
+top-level) + integration 42/42 — raw **7,900 passed / 32 failed /
+112 skipped = 8,044 collected exactly**; 7 genuine seam failures
+fixed + delta-verified (auto+lint 19 passed, docs-drift 3 passed);
+25 remaining failures are the known virtual-adapter LAN
+environment family (batch6 17 + p7-qr 6 + p23-link 2,
+Q3-classified; only virtual adapters on this VM, pairing NOT
+claimed) — **7,907 passed-equivalent / 0 genuine / 112
+skipped**; no single green full run claimed. Browser release
+**tabs 406 PASS + smoke 155 PASS (561 total)**, desktop+mobile,
+fresh-DB, 0 page errors. Slop 0 FAIL/1 deliberate WARN, arch exit
+0, modules 155/155, icons/skills (46)/reference (95) clean, ruff
+`tests/` clean. Shape: **1,329 `/api` routes, 111 route modules,
+184 tables, Alembic 68, 155 frontend JS, 566 test files (560
+top-level), 29 tabs, 65 agent tools, 46 step types / 47
+catalogue, 135 settings, 20 artwork / 68 variants, 179 icons,
+46 skills, lazy 94/1,169 (147 eager shared, 2 eager public),
+first-load 448,154 B gz (<455,000)**. Counts 729/4/0.
+
+**Honest leftovers:** real Windows laptop + real phone/firewall
+retest pending (pairing not claimed; pull + Ctrl+Shift+R once,
+browser should open by itself); live legs unexercised (providers,
+mailbox, engines, OAuth, yt-dlp live, physical screen reader);
+extraction no JS rendering; LAMBDA MAP/REDUCE/BYROW still
+`#NAME?`, chart name itself doesn't round-trip XLSX/ODS series;
+debate runs still no idempotency/budget gate; cold start
+breadth-bound on 147 eager; coverage gate not raised (86.39%
+measured Q3); Instagram teams UNVERIFIED; 4 Partials stay Partial
+(SG-0095, SG-0184, SG-0189, SG-0676). Gates stand: no push
+without fresh explicit instruction, no packaging, flagged
+untouched, language held. Phase 34 next, non-stop.

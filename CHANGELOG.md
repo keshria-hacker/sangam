@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Phase 33 COMPLETE — milestone verification (2026-12-16)
+
+- Seven batches merged (office named ranges/LAMBDA, extract-RAG
+  amounts/times/dispatch/date honesty, auto-agent streaming
+  idempotency, UI round 26, everyday slab-bill/CGPA/steel/
+  plaster/EV/recharge/grain/dilution, lazy slice 9 + bounded
+  JSON, docs accuracy); merge head `7945fdf2`, seams `6afcee55`
+  + `36e4446b`.
+- Verified: **7,907 passed-equivalent / 0 genuine / 112 skipped
+  of 8,044 collected** reconciled in 24 sections + integration
+  (raw 7,900 passed / 32 failed / 112 skipped: 7 genuine seam
+  failures fixed and delta-verified, 25 known virtual-adapter
+  LAN environment failures, pairing not claimed); tabs 406 PASS
+  + smoke 155 PASS; shape 1,329 routes / 111 modules / 184
+  tables / Alembic 68 / 155 JS / 566 test files (560 top-level)
+  / lazy 94 modules / 1,169 routes (147 eager shared) /
+  first-load 448,154 B gz. Counts stay 729/4/0; local only.
+
 ### Phase 33 P33-OFFICE — named ranges you can manage (2026-12-16)
 
 - The sheet gains a **Named ranges** panel: create, edit and

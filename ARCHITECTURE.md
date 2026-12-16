@@ -1363,14 +1363,14 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (560 `test_*.py` files: 554 top-level,
+The test suite is a single unified tree at `tests/` (566 `test_*.py` files: 560 top-level,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`).
-Latest milestone (Phase 32 close,
-2026-12-16): **7,832 passed-equivalent / 0 genuine / 112 skipped of 7,969 collected** (full reconciliation
-in 24 sequential sections round-robin (554 top-level files + 4 integration); raw 7,826 passed / 31 failed / 112 skipped — 6 genuine seam failures fixed and delta-verified (49 passed), 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed; no single green full run
+Latest milestone (Phase 33 close,
+2026-12-16): **7,907 passed-equivalent / 0 genuine / 112 skipped of 8,044 collected** (full reconciliation
+in 24 sequential sections round-robin (560 top-level files + 4 integration); raw 7,900 passed / 32 failed / 112 skipped — 7 genuine seam failures fixed and delta-verified, 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed; no single green full run
 claimed); smoke 155 PASS,
-tabs 406 PASS. The Phase 31 milestone was 7,762 passed-equivalent of 7,899. The white-box/black-box verification + Q1–Q3 refinement that
+tabs 406 PASS. The Phase 32 milestone was 7,832 passed-equivalent of 7,969. The white-box/black-box verification + Q1–Q3 refinement that
 followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
 is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
@@ -3451,14 +3451,14 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P29-REF +2: design-guide import-markdown + token export), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **184 tables**, **68 Alembic revisions** (single head
-`p32auto1a2b3`), **561 test files** (555 top-level), **155 frontend JS
+`p32auto1a2b3`), **566 test files** (560 top-level), **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, lazy routes 90 modules / 1,132 routes (170 eager shared),
-first-load text wire 448,154 B gzipped at Phase 32 close
+46 indexed skills, lazy routes 94 modules / 1,169 routes (147 eager shared),
+first-load text wire 448,154 B gzipped at Phase 33 close
 (budget <455,000 B, 6,846 B headroom; pinned by `tests/test_p12_perf.py`,
 `tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`). (Historical
 P7-19 part B
