@@ -21,7 +21,17 @@ polish, deferred, run-guardrails and workflows — Q3's agents
 precedent showed a public route is served identically when its
 prefix is covered, because the middleware loads the module before
 routing regardless of auth; each public path here is
-prefix-covered and pinned). All lazy modules' paths live under
+prefix-covered and pinned). P32-PERF extends it to 90 modules
+(1,132 routes; chat-share, gotify, knowledge, devices, artifacts
+and skills_v2 — their recorded eager reasons were re-checked:
+chat_share's literal ``/chats/shared`` is on the public router,
+which main mounts BEFORE the shared router, so eager
+``GET /chats/{chat_id}`` never sees it in either registration
+order; artifacts' eager helper importers now use the light
+``backend.artifact_staging`` module; devices/knowledge/gotify
+tables live in domain modules backend.api now eager-imports;
+skills_v2 registers on the skills router, which the same
+middleware + OpenAPI hook cover). All lazy modules' paths live under
 prefixes nothing at first paint needs and run no top-level side
 effects beyond route registration; agents owns one public
 (link-shared card) route, served identically because the
@@ -329,6 +339,44 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
                                 "chats/*/lock",
                                 "chats/*/message-pair",
                                 "chats/*/background-command")),
+    # P32-PERF: 6 more modules (95 routes). Recorded eager reasons
+    # re-checked, not assumed (see module docstring): chat_share's
+    # literal public /chats/shared wins by mount order (public
+    # router before shared), not registration order, so late
+    # registration cannot shadow it — pinned cross-router in
+    # tests/test_p32_perf_stress.py. artifacts' helpers moved to
+    # backend.artifact_staging (Q3 precedent) so eager chats/
+    # projects no longer import the route module. devices pairing
+    # is a first-run journey, but the middleware loads the module
+    # before routing (public claim included) and the lifespan
+    # preload makes it a background cost; its tables live in
+    # backend.lan_pairing, eager-imported by backend.api.
+    # knowledge prefixes stay specific so the eager preferences
+    # retrieval-tuning routes never load it; skills_v2 uses
+    # skills/* so the bare GET /skills list (composer triggers)
+    # loads nothing, while its DELETE /skills/{name} is covered.
+    # Kept eager still: fit/run_memory (literals that eager
+    # /models/{provider} and /runs/{run_id} would shadow),
+    # runs/media_jobs (helper importers / live polling),
+    # notifications (bell poll), preferences (profile at
+    # startup), gateway_v1/agent_mcp (own routers in main), and
+    # the first-paint core.
+    ("chat_share_routes", ("chats/shared", "chats/*/share",
+                           "privacy/chat-shares")),
+    ("gotify_routes", ("notifications/gotify",)),
+    ("knowledge_routes", ("knowledge/graph", "knowledge/retrieve",
+                          "knowledge/documents",
+                          "knowledge/ingest-url",
+                          "knowledge/extract",
+                          "knowledge/watched-folders",
+                          "knowledge/crawl", "knowledge/crawls",
+                          "knowledge/search", "knowledge/memory",
+                          "knowledge/kb-status",
+                          "knowledge/reindex",
+                          "knowledge/grounded-answer")),
+    ("devices_routes", ("devices",)),
+    ("artifacts_routes", ("artifacts",)),
+    ("skills_v2_routes", ("skills/*",)),
 )
 
 _lock = threading.Lock()

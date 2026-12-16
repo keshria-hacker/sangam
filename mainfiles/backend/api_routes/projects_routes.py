@@ -65,7 +65,7 @@ from ..schemas import (
     ProjectSourceSettingsIn,
 )
 from ..transcript import serialise_transcript_message
-from .artifacts_routes import current_artifact_text, locked_reply, stage_reply_document
+from backend.artifact_staging import current_artifact_text, locked_reply, stage_reply_document
 from .common import (
     chat_text_matches,
     file_text_matches,

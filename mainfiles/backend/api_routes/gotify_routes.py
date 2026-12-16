@@ -33,7 +33,7 @@ from backend.gotify import (
     validate_server_url,
 )
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,10 +41,13 @@ from .common import router
 
 
 class GotifySettingsIn(BaseModel):
-    server_url: str = ""
+    # P32-PERF/STRESS: bounded like the P31 pairing inputs — a real
+    # server URL / application token is tiny; an unbounded one was
+    # encrypted and persisted whole.
+    server_url: str = Field(default="", max_length=2048)
     # The application token. Create: required, non-empty. Update: omit
     # (None) or send an empty string to keep the stored token.
-    token: str | None = None
+    token: str | None = Field(default=None, max_length=512)
     # Typed Any (not bool) on purpose: pydantic would coerce "yes" / 1
     # to True before the route sees it, and this endpoint rejects
     # non-boolean toggles with a 422 instead of silently coercing.

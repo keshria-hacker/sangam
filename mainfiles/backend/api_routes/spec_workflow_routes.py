@@ -21,6 +21,7 @@ are owner-or-legacy scoped through ``_get_pipe`` (P5-C, same as
 from __future__ import annotations
 
 from backend import pipeline_agents
+from backend.artifact_staging import ArtifactIn, stage_artifact
 from backend.auth import get_current_user, tool_owner_id
 from backend.database import get_db
 from backend.engineering_pipeline import (
@@ -65,7 +66,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .artifacts_routes import ArtifactIn, stage_artifact
 from .common import router
 from .projects_routes import _owned_project, lock_owned_project
 

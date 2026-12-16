@@ -55,7 +55,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 84
+    assert len(names) == 90  # P32-PERF +6 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -83,12 +83,10 @@ def test_core_traffic_triggers_no_new_lazy_loads(monkeypatch):
 
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     for core in ("/api/chats", "/api/chats/sample",
-                 "/api/chats/shared",  # chat_share stays eager
-                 "/api/projects", "/api/artifacts",
-                 "/api/devices", "/api/devices/pairing/start",
-                 "/api/approvals", "/api/notifications",
+                 "/api/projects", "/api/approvals",
+                 "/api/notifications",
                  "/api/user/settings", "/api/models",
-                 "/api/knowledge/graph", "/api/health"):
+                 "/api/health"):  # P32: chat_share/artifacts/devices/knowledge lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # New areas load only their owner (plus deliberate sharers).
     assert lazy_routes.modules_for_path("/api/workflows") == [
@@ -147,7 +145,7 @@ def test_no_route_shadowed_in_any_lazy_order():
 
     for source_router, lazy_total, eager_total in (
             # Public: 7 routes at import, one without methods.
-            (router, 1027, 232), (public_router, 10, 6)):
+            (router, 1090, 169), (public_router, 15, 1)):  # P32-PERF
         routes = [r for r in source_router.routes
                   if getattr(r, "methods", None)]
         eager = [r for r in routes if module_of(r) not in lazy_names]
@@ -225,9 +223,9 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import public_router, router
 from backend.database import Base
-assert len(router.routes) == 233, len(router.routes)
-assert len(public_router.routes) == 7, len(public_router.routes)
-assert len(Base.metadata.tables) == 184  # P32: +run_idempotency_claims
+assert len(router.routes) == 170, len(router.routes)  # P32-PERF
+assert len(public_router.routes) == 2, len(public_router.routes)  # P32-PERF
+assert len(Base.metadata.tables) == 184
 for mod in ("distribution_routes", "polish_routes",
             "deferred_routes", "run_guardrails_routes",
             "workflows_routes"):

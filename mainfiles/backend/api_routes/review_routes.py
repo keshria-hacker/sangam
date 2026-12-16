@@ -191,7 +191,7 @@ async def post_dashboard(payload: AnyIn,
     except Exception as exc:  # noqa: BLE001 — invalid spec is a 422
         raise HTTPException(422, str(exc)) from exc
     html_body = render_dashboard_html(spec)
-    from backend.api_routes.artifacts_routes import ArtifactIn, stage_artifact  # noqa: PLC0415 — lazy: keeps module light / avoids cycle
+    from backend.artifact_staging import ArtifactIn, stage_artifact  # noqa: PLC0415 — lazy: keeps module light / avoids cycle
     from backend.database import get_db  # noqa: PLC0415 — lazy: keeps module light / avoids cycle
 
     async for db in get_db():

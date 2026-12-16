@@ -47,6 +47,10 @@ def test_lazy_prefixes_cover_every_lazy_route(monkeypatch):
             r'\(\s*"([^"]+)"', source)
         assert paths, module
         for path in paths:
+            # P32-PERF: skills_v2 registers on the /skills-prefixed
+            # skills router, so its decorator paths are relative.
+            if module == "skills_v2_routes":
+                path = f"/skills{path}"
             concrete = re.sub(r"\{[^}]+\}", "sample", path)
             owners = lazy_routes.modules_for_path(f"/api{concrete}")
             assert module in owners, (module, path, owners)
@@ -323,9 +327,13 @@ def test_lazy_modules_have_no_public_routes():
     # P31-PERF exception: five public-route modules are lazy with
     # every public path prefix-covered (pinned in
     # test_p31_perf_stress.py); the guard still holds for the rest.
+    # P32-PERF exception: chat_share/devices/artifacts likewise,
+    # public paths prefix-covered (pinned in
+    # test_p32_perf_stress.py).
     public_ok = {"distribution_routes", "polish_routes",
                  "deferred_routes", "run_guardrails_routes",
-                 "workflows_routes"}
+                 "workflows_routes", "chat_share_routes",
+                 "devices_routes", "artifacts_routes"}
     for module, _prefixes in LAZY_ROUTE_MODULES:
         source = (routes_dir / f"{module}.py").read_text(encoding="utf-8")
         if module not in public_ok:
