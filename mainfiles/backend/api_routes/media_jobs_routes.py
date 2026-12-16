@@ -38,7 +38,7 @@ from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from ..conditional_json import conditional_json
+from backend.conditional_json import conditional_json
 from ..contracts import RunState, run_store
 from ..database import AsyncSessionLocal, get_db
 from ..jsonutil import loads_or

@@ -60,11 +60,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Text, case, select, update
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import case, select, update
 
 from .code_agent import run_code_agent
-from .database import AsyncSessionLocal, Base
+from .database import AsyncSessionLocal
 from .jsonutil import dumps_bounded_list
 from .llm import stream_completion
 from .models import AgentRun
@@ -187,14 +186,17 @@ def _merge_workers(current: list[dict], incoming: list[dict]) -> list[dict]:
             for field in ("status", "result", "error", "diff", "run_id"):
                 if field in cur:
                     worker[field] = cur[field]
-        for field in ("tokens", "cost_usd"):
-            try:
-                worker[field] = max(float(cur.get(field) or 0),
-                                    float(inc.get(field) or 0))
-            except (TypeError, ValueError):
-                pass
-            if field == "tokens":
-                worker[field] = int(worker[field])
+        # Tokens/cost take the max within one run; a rerun (new
+        # run_id) legitimately resets them to the new run's spend.
+        if cur.get("run_id") == inc.get("run_id"):
+            for field in ("tokens", "cost_usd"):
+                try:
+                    worker[field] = max(float(cur.get(field) or 0),
+                                        float(inc.get(field) or 0))
+                except (TypeError, ValueError):
+                    pass
+                if field == "tokens":
+                    worker[field] = int(worker[field])
         merged.append(worker)
     for cur in current:
         if isinstance(cur, dict) and cur.get("id") not in seen_ids:

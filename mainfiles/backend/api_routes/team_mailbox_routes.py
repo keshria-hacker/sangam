@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from ..conditional_json import conditional_json
+from backend.conditional_json import conditional_json
 from ..database import get_db
 from ..feature_flags import is_enabled
 from ..team_mailbox import (

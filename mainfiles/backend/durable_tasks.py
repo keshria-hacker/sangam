@@ -43,10 +43,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Text, desc, or_, select, update
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import desc, or_, select, update
 
-from .database import AsyncSessionLocal, Base
+from .database import AsyncSessionLocal
 from .jsonutil import dumps_bounded_value
 
 logger = logging.getLogger("sangam.durable_tasks")

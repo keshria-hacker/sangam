@@ -11,7 +11,6 @@ background task / on first use instead of before first paint.
 """
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, Text

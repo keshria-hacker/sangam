@@ -46,12 +46,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy import select as _select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import Base
 from .document import PLAIN_TEXT_EXTENSIONS, extract_text
 from .http_client import async_client  # P9-PERF: shared SSL context
 

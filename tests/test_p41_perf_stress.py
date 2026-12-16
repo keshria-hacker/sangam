@@ -519,6 +519,11 @@ async def _crew_merge(tmp_path, monkeypatch):
     assert merged[0]["result"] == "R"
     assert merged[0]["tokens"] == 50
     assert [n["comment"] for n in merged[0]["review_notes"]] == ["a", "b"]
+    # A rerun (new run_id) resets tokens to the new run's spend.
+    rerun = _merge_workers(
+        [{"id": "w1", "status": "done", "run_id": "r1", "tokens": 60}],
+        [{"id": "w1", "status": "done", "run_id": "r2", "tokens": 45}])
+    assert rerun[0]["tokens"] == 45 and rerun[0]["run_id"] == "r2"
     # Corrupt workers_json degrades to dicts only.
     row = CrewRun(id="c0", workers_json='[{"id": "w1"}, "junk", 7, null]')
     assert row.workers() == [{"id": "w1"}]
