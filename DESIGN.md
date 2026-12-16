@@ -185,7 +185,10 @@ tools UI29 — typed words are never silently overwritten, stale
 results are labelled, Run blocks on an edited dataset); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
-bar under the tab strip — the tab names the page (Phase 23); verify in a
+bar under the tab strip — the tab names the page (Phase 23); the tab
+bar is see-through by default, blending with the page ground (active
+tab a clear chip), with Solid / Soft tint + strength as the user's
+choice in Appearance (P38-TABBAR); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,

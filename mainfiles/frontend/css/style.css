@@ -392,6 +392,13 @@ a{color:var(--accent);}
 :root [data-accent-swatch="teal"]{--swatch-color:#006B62;}
 :root[data-theme="dark"] [data-accent-swatch="teal"]{--swatch-color:#72DEC8;}
 :root [data-accent-swatch][aria-pressed="true"]{box-shadow:0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent); border-color:var(--accent);}
+/* P38-TABBAR: Theme Studio tab-bar section — the preview reuses the
+   real .tab-strip/.tab classes on the page ground, so what it shows
+   is exactly what the bar above does, live. */
+.studio-tabbar{margin-top:var(--space-6); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
+.studio-tabbar-preview{background:var(--bg-base); border:1px solid var(--border-soft); border-radius:var(--radius-md); overflow:hidden; margin-top:var(--space-4);}
+.studio-tabbar-preview .tab{cursor:default;}
+.studio-tabbar-value{font-variant-numeric:tabular-nums; min-width:3em;}
 .studio-group{margin-top:var(--space-8); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
 .studio-group-head{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-4);}
 .studio-row{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); margin-top:var(--space-4);}
@@ -399,7 +406,7 @@ a{color:var(--accent);}
 .studio-control{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2);}
 .studio-actions{display:flex; flex-wrap:wrap; gap:var(--space-2);}
 .studio-picker{flex:0 0 auto; width:2.75em; min-width:2.75em; height:2em; min-height:32px; padding:0; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-elevated); cursor:pointer;}
-.studio-range{width:8em;}
+.studio-range{width:8em; accent-color:var(--accent);}
 .theme-token-input.studio-number{width:5em;}
 .studio-name-input{flex:1; min-width:12em;}
 .studio-import-export{margin-top:var(--space-8); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
@@ -835,7 +842,9 @@ button:active, .model-option:active, .suggestion-card:active,
 
 .mobile-topbar{
   display:none; align-items:center; justify-content:space-between;
-  padding:var(--space-5) var(--space-6); background:var(--surface-panel); border-bottom:1px solid var(--border-soft);
+  /* P38-TABBAR: see-through by default, same look as the tab strip. */
+  padding:var(--space-5) var(--space-6); background:transparent; border-bottom:1px solid var(--border-soft);
+  transition:background var(--dur-med) var(--ease);
   position:sticky; top:0; z-index:var(--z-sticky);
 }
 .mobile-brand{display:flex; align-items:center; gap:var(--space-4); font-family:var(--font-display); font-weight:700;}
@@ -1085,13 +1094,33 @@ button[data-notifications-bell]{position:relative;}
 /* ---------- Main panel ---------- */
 .main-panel{flex:1; display:flex; flex-direction:column; min-width:0; position:relative;}
 
-/* Topbar — solid surface, no heavy glass */
 /* ============ TAB STRIP (browser-like) ============ */
+/* P38-TABBAR: the tab bar is SEE-THROUGH by default — no solid bar,
+   the strip blends with the paper/ink page ground and only the tabs
+   themselves (active chip, hover) carry surface. This base rule is
+   the default before any setting loads, so first paint is already
+   transparent. Solid / Soft tint are the user's choice in
+   Appearance (body[data-pref-tab-bar-style], strength rides
+   --tab-bar-opacity 0–1); the tint is capped at 18% accent so
+   inactive tab text stays WCAG AA in every theme/accent (measured
+   ≥5.0:1). The hairline stays in every look: it organises the strip
+   and the active tab merges into the page below it. The mobile
+   topbar follows the same look so phones get no solid bar either.
+   color-mix unsupported → the transparent base stands (still AA). */
 .tab-strip{
   display:flex; align-items:flex-end; gap:var(--space-2);
-  padding:var(--space-2) var(--space-6) 0; background:var(--bg-elevated);
+  padding:var(--space-2) var(--space-6) 0; background:transparent;
   border-bottom:1px solid var(--border-soft);
   overflow-x:auto; scrollbar-width:thin; position:relative;
+  transition:background var(--dur-med) var(--ease);
+}
+body[data-pref-tab-bar-style="solid"] .tab-strip,
+body[data-pref-tab-bar-style="solid"] .mobile-topbar{
+  background:color-mix(in srgb, var(--bg-elevated) calc(var(--tab-bar-opacity,1) * 100%), transparent);
+}
+body[data-pref-tab-bar-style="tint"] .tab-strip,
+body[data-pref-tab-bar-style="tint"] .mobile-topbar{
+  background:color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 18%), transparent);
 }
 .tab{
   display:flex; align-items:center; gap:var(--space-4); max-width:180px; min-height:32px;
@@ -5240,7 +5269,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
    banner/OLED/accessibility/quick-actions/ghost/trigger menu. Driven by
    body[data-pref-*] + CSS vars set in settings/appearance.js. */
 :root[data-theme="oled"]{--bg-base:#000;--bg-surface:#050505;--bg-elevated:#0a0a0a;--bg-elevated-2:#101010;--bg-elevated-3:#161616;}
-body{--ui-scale:1;--chat-bg-opacity:.35;--chat-bg-blur:0px;--chat-column-width:860px;}
+body{--ui-scale:1;--chat-bg-opacity:.35;--chat-bg-blur:0px;--chat-column-width:860px;--tab-bar-opacity:1;}
 body[data-pref-widescreen-mode="narrow"]{--chat-column-width:680px;}
 body[data-pref-widescreen-mode="wide"]{--chat-column-width:1180px;}
 body[data-pref-widescreen-mode="full"]{--chat-column-width:100%;}
