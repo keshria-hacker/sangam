@@ -8100,3 +8100,20 @@ eager shared) / first-load 448,751 B gz. Counts 729/4/0,
 local only, no push/packaging, flagged untouched,
 language held. Detail: RESUME.md Phase 37 COMPLETE
 section, `docs/planning/phase37/`.
+Phase 38 P38-AUTO-AGENT (branch p38-auto, base b960da7f):
+fit benchmark/batch + subscription-ask, distribution eval-loop
+run + public embed chat (daily cap in claim guard), code-graph
+tour notes/domain labels (explain-change deterministic, bounded,
+never claimed), image-prompt/describe/caption, knowledge
+grounded-answer/LLM-grade/extract-save reserve worst case vs
+global budget then claim intent via shared
+backend/single_call_once.py (P32 claims, no new
+table/routes/tools/settings, no Alembic); replays return
+original stored result scrubbed (gzip-packed to fit 50k record),
+budget/corrupt/pre-effect refusals burn no intent, claim
+failure 503. Secret-scrub siblings (benchmark prompt, batch
+JSONL, eval replies, tour notes, image recipe). Frontend
+intent keys fit/distribution/knowledge/image + embed script.
+Failing-first 11/1 -> test_p38_auto_agent.py 12 passed;
+neighbours 166 passed with new file. Counts 729/4/0, local
+only, no push. Detail: docs/planning/phase38/P38-AUTO-AGENT.md.

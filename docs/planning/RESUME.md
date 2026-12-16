@@ -9822,3 +9822,42 @@ measured Q3); Instagram teams UNVERIFIED; 4 Partials stay
 Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 38 next, non-stop.
+
+## Phase 38 P38-AUTO-AGENT (2026-12-16, branch p38-auto, base b960da7f)
+
+Fit/distribution/code-graph/image-prompt/knowledge single-call
+siblings exactly-once + budget gate (the P37 leftover), via one
+shared helper `backend/single_call_once.py` (reserve worst case
+vs global budget, then claim intent reusing P32
+run_idempotency_claims — no new table/routes/tools/settings, no
+Alembic; stored results secret-scrubbed, gzip-packed to fit the
+50k run record, summary replay stated when too large). Fit
+benchmark/batch reserve all legs, subscription-ask claims
+without reservation (quota, not API budget); distribution
+eval-loop run reserves cases×models, public embed chat reserves
+owner budget + claims with the atomic daily cap in the claim
+guard (replay counts no cap); code-graph explain-change is
+deterministic (bounded, never claimed — stale truth), tour
+notes (≤10 calls + document) and domain labels reserve+claim;
+image-prompt engine pre-check + token-axis reserve + claim,
+describe/caption reserve+claim (no-model caption unclaimed);
+knowledge grounded-answer reserves+claims (weak abstention
+burns no intent), LLM grade degrades to deterministic on
+budget refusal, extract-save concurrent saves store one file.
+Secret-scrub siblings: stored benchmark prompt, batch JSONL,
+eval replies/checks, tour notes, image recipe prompt;
+`token_source` allowlisted in the scrubber. Frontend intent
+keys on fit/distribution/knowledge/image actions + embed
+widget script. Failing-first 11 failed / 1 passed ->
+tests/test_p38_auto_agent.py 12 passed; neighbours fit/
+advisor/distribution/graph-teaching/media/images/pixel-RAG/
+misc-depth/P37-auto 166 passed with the new file; ruff new
+clean, backend delta TID252 only, JS parse ok. Counts
+729/4/0, local only, no push. Leftovers: usage unreported so
+reservations settle at zero; gateway/chat-stream, fit
+pull/copy/create/download, image vary/inpaint/outpaint ops,
+knowledge ingest/crawl/reindex and distribution publish/
+import duplicate paths are the next siblings; crash-mid-run
+replay 409 carried. Detail:
+docs/planning/phase38/P38-AUTO-AGENT.md. Phase 38 continues
+non-stop.

@@ -9,6 +9,14 @@ snapshot fetch (token in fragment, POST body), the embed widget script
 and its chat endpoint (allowlisted Origin + embed key + scoped-PAT
 binding + daily caps + rate limit). See backend/distribution.py for
 the decisions (D-P714-1…7).
+
+P38-AUTO-AGENT: the eval-loop run and the public embed chat were
+single-call spend paths with no idempotency key and no global
+budget reservation (the embed daily caps were already atomic).
+Both now reserve the worst case before claiming the intent; the
+embed daily-cap reservation rides the claim guard so a capped or
+replayed message burns neither intent nor cap. Stored eval replies
+are secret-scrubbed (scored raw, stored scrubbed).
 """
 from __future__ import annotations
 
@@ -60,6 +68,12 @@ from ..models import (
     RunAnnotation,
     SavedPrompt,
     WorkbenchRun,
+)
+from ..run_history import scrub_replay_value
+from ..single_call_once import (
+    KeyedIn,
+    PreEffectRefusal,
+    run_single_call_once,
 )
 from ..token_hash import hash_token
 from .common import public_router, router
@@ -519,7 +533,7 @@ async def embed_script():
                                       "X-Content-Type-Options": "nosniff"})
 
 
-class EmbedChatIn(BaseModel):
+class EmbedChatIn(KeyedIn):
     key: str = Field(min_length=1, max_length=128)
     message: str = Field(min_length=1, max_length=4000)
     history: list[dict] = Field(default_factory=list, max_length=20)
@@ -654,28 +668,56 @@ async def embed_chat(widget_id: str, payload: EmbedChatIn, request: Request,  # 
             {"detail": "This widget's budget cannot be checked for that model."},
             status_code=429, headers={**_PRIVATE_HEADERS, **cors})
     today = _now().date().isoformat()
-    if not await _reserve_embed_usage(db, widget, today, est_cost):
-        return JSONResponse({"detail": "This chat has reached its daily limit."},
-                            status_code=429, headers={**_PRIVATE_HEADERS, **cors})
 
-    from .. import llm
-    parts: list[str] = []
+    async def _guard():
+        # Daily caps reserve inside the claim guard: a capped
+        # message burns no intent, a replay counts no cap.
+        if not await _reserve_embed_usage(db, widget, today, est_cost):
+            raise PreEffectRefusal(
+                429, "This chat has reached its daily limit.")
+
+    async def _produce():
+        from .. import llm
+
+        parts: list[str] = []
+        try:
+            async for chunk in llm.stream_completion(
+                    model_id, messages, db, max_tokens=widget.max_tokens,
+                    user_id=widget.user_id, usage_modality="embed"):
+                text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
+                if text:
+                    parts.append(text)
+        except Exception as exc:  # noqa: BLE001 — public: no provider detail
+            raise HTTPException(
+                status_code=502,
+                detail="The assistant could not reply right now."
+            ) from exc
+        reply = "".join(parts).strip()[:16000]
+        if not reply:
+            raise HTTPException(
+                status_code=502,
+                detail="The assistant could not reply right now.")
+        return {"reply": reply, "widget": widget.name}
+
     try:
-        async for chunk in llm.stream_completion(
-                model_id, messages, db, max_tokens=widget.max_tokens,
-                user_id=widget.user_id, usage_modality="embed"):
-            text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
-            if text:
-                parts.append(text)
-    except Exception:  # noqa: BLE001 — public surface: no provider detail leaks
-        return JSONResponse({"detail": "The assistant could not reply right now."},
-                            status_code=502, headers={**_PRIVATE_HEADERS, **cors})
-    reply = "".join(parts).strip()[:16000]
-    if not reply:
-        return JSONResponse({"detail": "The assistant could not reply right now."},
-                            status_code=502, headers={**_PRIVATE_HEADERS, **cors})
-    return JSONResponse({"reply": reply, "widget": widget.name},
-                        headers={**_PRIVATE_HEADERS, **cors})
+        result = await run_single_call_once(
+            widget.user_id, scope=f"distribution-embed-{widget.id}",
+            label="chat message", kind="distribution",
+            key=payload.idempotency_key,
+            text="\n".join(m["content"] for m in messages),
+            model_id=model_id, calls=1,
+            output_tokens=widget.max_tokens or 500,
+            guard=_guard, produce=_produce)
+    except HTTPException as exc:
+        # Public surface: plain detail + CORS, whatever refused.
+        return JSONResponse({"detail": str(exc.detail)},
+                            status_code=exc.status_code,
+                            headers={**_PRIVATE_HEADERS, **cors})
+    if isinstance(result, JSONResponse):
+        for name, value in {**_PRIVATE_HEADERS, **cors}.items():
+            result.headers[name] = value
+        return result
+    return JSONResponse(result, headers={**_PRIVATE_HEADERS, **cors})
 
 
 _EMBED_JS = r"""
@@ -715,16 +757,28 @@ _EMBED_JS = r"""
     var p = document.createElement('p'); p.className = role; p.textContent = text;
     log.appendChild(p); log.scrollTop = log.scrollHeight;
   }
+  // P38: one idempotency intent key per message, kept while the
+  // outcome is unknown so a retry after a lost response replays
+  // the original reply instead of spending the owner's budget and
+  // daily cap again; rotated after a definitive answer.
+  var intent = null;
   root.querySelector('form').addEventListener('submit', function (event) {
     event.preventDefault();
     var message = input.value.trim(); if (!message) return;
+    if (!intent || intent.message !== message) {
+      intent = { message: message, key: (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : 'k-' + Date.now() + '-' + Math.random().toString(36).slice(2) };
+    }
     input.value = ''; add('user', message);
     fetch(apiBase + '/public/embed/' + encodeURIComponent(widgetId) + '/chat', {
       method: 'POST', credentials: 'omit',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key: key, message: message, history: history })
-    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      body: JSON.stringify({ key: key, message: message, history: history,
+                             idempotency_key: intent.key })
+    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, d: d }; }); })
       .then(function (res) {
+        if (res.status !== 409) intent = null;
         var reply = res.ok ? res.d.reply : (res.d.detail || 'Something went wrong.');
         add('assistant', reply);
         if (res.ok) { history.push({ role: 'user', content: message },
@@ -1048,7 +1102,7 @@ class CasePatchIn(BaseModel):
     correction: str | None = Field(default=None, max_length=4000)
 
 
-class DatasetRunIn(BaseModel):
+class DatasetRunIn(KeyedIn):
     models: list[str] = Field(min_length=1, max_length=4)
     max_tokens: int = Field(default=500, gt=0, le=8192)
 
@@ -1316,7 +1370,25 @@ async def run_dataset(dataset_id: str, payload: DatasetRunIn,
             status_code=422,
             detail=f"{len(cases)} cases x {len(models)} models exceeds the "
                    "50-run cap. Split the dataset or drop a model.")
+    async def _produce():
+        return await _run_dataset_cases(
+            dataset, cases, models, payload, db, user)
+
+    return await run_single_call_once(
+        user.id, scope=f"distribution-eval-run-{dataset.id}",
+        label="eval run", kind="distribution",
+        key=payload.idempotency_key,
+        text=max((c.prompt for c in cases), key=len, default=""),
+        model_id=models[0], calls=max(1, len(cases) * len(models)),
+        output_tokens=payload.max_tokens, produce=_produce,
+        summary=lambda out: {"dataset_id": out.get("dataset_id"),
+                             "summary": out.get("summary")})
+
+
+async def _run_dataset_cases(  # noqa: PLR0913, PLR0917 — route context
+        dataset, cases, models, payload, db, user):
     from .. import llm
+
     results = []
     for model_id in models:
         for case in cases:
@@ -1332,7 +1404,9 @@ async def run_dataset(dataset_id: str, payload: DatasetRunIn,
                         if text:
                             parts.append(text)
             except Exception as exc:  # noqa: BLE001 — failed leg stores an error row
-                error = str(exc)[:300]
+                from ..contracts import redact_error_message  # noqa: PLC0415
+
+                error = redact_error_message(str(exc))[:300]
             reply = "".join(parts)[:8000]
             if error is None and not reply.strip():
                 error = "The model returned no reply."
@@ -1342,14 +1416,19 @@ async def run_dataset(dataset_id: str, payload: DatasetRunIn,
                 expected_contains=case.expected_contains) if error is None else {
                 "score": 0.0, "passed": False,
                 "checks": [{"check": "model_reply", "passed": False, "note": error}]}
+            # P38: scored raw, stored secret-scrubbed — a model
+            # echoing a labelled credential persists nowhere.
+            clean_reply = scrub_replay_value(reply)
+            clean_checks = scrub_replay_value(scored["checks"])
             db.add(EvalCaseResult(
                 case_id=case.id, dataset_id=dataset.id, user_id=user.id,
                 model=model_id, score=scored["score"], passed=bool(scored["passed"]),
-                reply=reply, checks_json=json.dumps(scored["checks"])))
+                reply=clean_reply, checks_json=json.dumps(clean_checks)))
             results.append({"case_id": case.id, "model": model_id,
                             "score": scored["score"], "passed": bool(scored["passed"]),
-                            "checks": scored["checks"],
-                            "reply_excerpt": reply[:1000], "error": error})
+                            "checks": clean_checks,
+                            "reply_excerpt": clean_reply[:1000],
+                            "error": error})
     await db.commit()
     return {"dataset_id": dataset.id, "results": results,
             "summary": _summarize(results)}

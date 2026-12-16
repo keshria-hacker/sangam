@@ -11,6 +11,14 @@ retries; only when still weak AND ``web_fallback`` is set does the
 endpoint fall back to web search. The response always shows
 ``grade`` + ``fallback_used`` and each citation carries its grade,
 so a weak answer is visible, not silent.
+
+P38-AUTO-AGENT: grounded-answer and the LLM grade were single-call
+spend paths with no idempotency key and no global budget
+reservation; both now reserve worst case before claiming (a weak-
+evidence abstention and a budget refusal burn no intent; the grade
+degrades to the deterministic grade instead of breaking retrieval).
+Extract-save claims the intent so concurrent saves of one page
+store one file. Answers are secret-scrubbed before return/storage.
 """
 import asyncio
 import time
@@ -20,7 +28,7 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -83,6 +91,12 @@ from .common import (
     file_text_matches,
     router,
     visible_chat_scope,
+)
+from ..run_guardrails import clean_client_idempotency_key
+from ..single_call_once import (
+    KeyedIn,
+    PreEffectRefusal,
+    run_single_call_once,
 )
 from .memory_access import require_visible_memory, visible_memory_filters
 
@@ -166,12 +180,17 @@ def rewrite_query(query: str) -> str:
 
 async def llm_grade_evidence(
     db: AsyncSession, query: str, results: list[dict],
-    user_id: str | None = None,
+    user_id: str | None = None, idempotency_key: str | None = None,
 ) -> float | None:
     """LLM grade behind a flag: asks the model for one number in
     [0, 1] rating the evidence for the query. Returns None when no
     model is configured or the output is unparseable — the caller
-    then keeps the deterministic grade, never a fabricated one."""
+    then keeps the deterministic grade, never a fabricated one.
+
+    P38: the one call reserves worst case against the global
+    budget before claiming the intent; a budget/corrupt-cap
+    refusal degrades to None (deterministic grade stands) and
+    burns no intent, a replay returns the original score."""
     from ..memory import extract_llm
 
     if not results:
@@ -179,30 +198,48 @@ async def llm_grade_evidence(
     excerpts = "\n".join(
         f"- {(r.get('citation', {}) or {}).get('excerpt', '') or r.get('text', '')[:200]}"
         for r in results[:5])
-    try:
-        raw = await extract_llm.complete_text(
-            db,
-            [{"role": "user",
-              "content": (f"Rate how well these excerpts answer the query "
-                          f"'{query}' with a single number from 0 to 1 "
-                          f"and nothing else.\n\n{excerpts}")}],
-            user_id=user_id,
-            max_tokens=50,
-        )
-    except Exception:  # noqa: BLE001 — grade failure keeps deterministic grade
-        return None
-    if raw is None:
-        return None
-    import re as _re
+    prompt = (f"Rate how well these excerpts answer the query "
+              f"'{query}' with a single number from 0 to 1 "
+              f"and nothing else.\n\n{excerpts}")
 
-    match = _re.search(r"0?\.\d+|1(?:\.0+)?", raw.strip())
-    if not match:
+    async def _produce():
+        try:
+            raw = await extract_llm.complete_text(
+                db, [{"role": "user", "content": prompt}],
+                user_id=user_id, max_tokens=50)
+        except Exception:  # noqa: BLE001 — grade failure keeps deterministic
+            return {"score": None}
+        if raw is None:
+            return {"score": None}
+        import re as _re
+
+        match = _re.search(r"0?\.\d+|1(?:\.0+)?", raw.strip())
+        if not match:
+            return {"score": None}
+        try:
+            value = float(match.group(0))
+        except ValueError:
+            return {"score": None}
+        return {"score": value if 0.0 <= value <= 1.0 else None}
+
+    if not user_id:
+        return (await _produce())["score"]
+    from ..llm import default_model_id  # noqa: PLC0415
+
+    model_id = await default_model_id(db, user_id=user_id)
+    if not model_id:
         return None
     try:
-        value = float(match.group(0))
-    except ValueError:
-        return None
-    return value if 0.0 <= value <= 1.0 else None
+        result = await run_single_call_once(
+            user_id, scope="knowledge-llm-grade", label="evidence grade",
+            kind="knowledge", key=idempotency_key, text=prompt,
+            model_id=model_id, calls=1, output_tokens=50,
+            produce=_produce)
+    except HTTPException:
+        return None  # budget/claim refusal: deterministic grade stands
+    if isinstance(result, JSONResponse):
+        return None  # still running / recorded failure: same degrade
+    return result.get("score")
 
 
 async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_knowledge_graph (pre-existing); keyword-only options
@@ -429,6 +466,7 @@ async def retrieve_knowledge(
     grade_threshold: float = Query(default=0.35, ge=0.0, le=1.0),
     web_fallback: bool = Query(default=False),
     llm_grade: bool = Query(default=False),
+    idempotency_key: str | None = Query(default=None, max_length=128),
     mode: Literal["hybrid", "vector", "keyword"] = Query(default="hybrid"),
     exclude_file_ids: str = Query(default=""),
     db: AsyncSession = Depends(get_db),
@@ -491,7 +529,12 @@ async def retrieve_knowledge(
         results = retrieve_multimodal_chunks(q, ids, top_k=top_k)
     grade, top_score = grade_results(results, threshold=grade_threshold, query=q)
     if llm_grade and results:
-        llm_score = await llm_grade_evidence(db, q, results, user_id=user.id)
+        try:
+            grade_key = clean_client_idempotency_key(idempotency_key)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        llm_score = await llm_grade_evidence(
+            db, q, results, user_id=user.id, idempotency_key=grade_key)
         if llm_score is not None:
             top_score = llm_score
             grade = "strong" if llm_score >= grade_threshold else "weak"
@@ -684,18 +727,45 @@ async def extract_web_page(
     and indexes it. Paywalled / JavaScript-only / blocked pages
     fail plainly; nothing is invented for a page that could not be
     read."""
-    from ..ingest_url import slug_from_url
     from ..web_extract import ExtractError, extract_url
 
     url = str((payload or {}).get("url") or "").strip()
     save = bool((payload or {}).get("save"))
     try:
+        key = clean_client_idempotency_key(
+            (payload or {}).get("idempotency_key"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if save and key:
+        # P38: concurrent saves of one intent fetch+store once;
+        # the check-then-insert dedupe below races without it.
+        return await run_single_call_once(
+            user.id, scope="knowledge-extract-save",
+            label="page save", kind="knowledge", key=key,
+            produce=lambda: _extract_and_save(
+                url, save, db, user, extract_url, ExtractError),
+            summary=lambda out: {"url": out.get("url"),
+                                 "title": out.get("title"),
+                                 "saved": out.get("saved")})
+    try:
+        return await _extract_and_save(
+            url, save, db, user, extract_url, ExtractError)
+    except PreEffectRefusal as exc:
+        raise HTTPException(status_code=exc.status_code,
+                            detail=exc.detail) from exc
+
+
+async def _extract_and_save(  # noqa: PLR0913, PLR0917 — route context, all named
+        url, save, db, user, extract_url, ExtractError):
+    try:
         result = await extract_url(url)
     except ExtractError as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        # Pre-effect: a blocked/paywalled page burns no intent.
+        raise PreEffectRefusal(exc.status, str(exc)) from exc
     result = {**result, "saved": None}
     if not save:
         return result
+    from ..ingest_url import slug_from_url
     from ..rag import index_document
 
     filename = slug_from_url(result["url"]).removesuffix(".txt") + ".md"
@@ -1625,7 +1695,7 @@ async def reindex_knowledge(  # noqa: PLR0913, PLR0917 — FastAPI query params,
 
 
 # ------------------------------------------- P8-MISC-1 source-grounded only
-class GroundedAnswerIn(BaseModel):
+class GroundedAnswerIn(KeyedIn):
     question: str = Field(min_length=1, max_length=4000)
     file_ids: list[str] = Field(default_factory=list, max_length=50)
     top_k: int = Field(default=5, ge=1, le=20)
@@ -1663,7 +1733,9 @@ async def grounded_answer(payload: GroundedAnswerIn,
             "section_title": citation.get("section_title"),
         })
     if not results or retrieved.get("grade") == "weak":
-        return {"answer": None, "abstained": True,
+        # Pre-spend abstention: burns no intent, so adding sources
+        # and retrying the same intent runs for real.
+        return {"answer": None, "abstained": True, "deduplicated": False,
                 "reason": ("Your sources do not contain a strong enough "
                            "passage to answer this — grounded mode "
                            "abstains instead of guessing."),
@@ -1679,41 +1751,55 @@ async def grounded_answer(payload: GroundedAnswerIn,
             "No model is configured to compose the grounded answer."))
     sources = "\n\n".join(
         f"[{c['n']}] {c['filename']}: {c['quote']}" for c in citations)
-    parts = []
-    try:
-        async for chunk in _llm.stream_completion(
-                model_id,
-                [{"role": "system", "content": (
-                    "Answer ONLY from the numbered sources. Every claim "
-                    "must carry a citation like [1]. If the sources do "
-                    "not answer the question, say exactly: "
-                    "NOT IN SOURCES")},
-                 {"role": "user", "content": (
-                     f"Sources:\n{sources}\n\nQuestion: {payload.question}")}],
-                db, temperature=0.0, max_tokens=1024, user_id=user.id,
-                routing_rules=False):
-            parts.append(chunk if isinstance(chunk, str)
-                         else str(getattr(chunk, "text", "") or ""))
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(
-            status_code=503,
-            detail=f"Model did not answer: {str(exc)[:200]}") from exc
-    answer = "".join(parts).strip()
-    if not answer or answer.upper().startswith("NOT IN SOURCES"):
-        return {"answer": None, "abstained": True,
-                "reason": "The model found no answer in your sources.",
-                "grade": retrieved.get("grade"), "citations": citations}
-    cited = {int(n) for n in _re.findall(r"\[(\d+)\]", answer)}
-    valid = {c["n"] for c in citations}
-    if not cited or not cited <= valid:
-        return {"answer": None, "abstained": True,
-                "reason": ("The draft answer cited sources that were "
-                           "not retrieved (or none at all), so it was "
-                           "rejected instead of shown."),
-                "grade": retrieved.get("grade"), "citations": citations}
-    return {"answer": answer, "abstained": False,
-            "grade": retrieved.get("grade"),
-            "citations": [c for c in citations if c["n"] in cited],
-            "model": model_id}
+
+    async def _produce():
+        parts = []
+        try:
+            async for chunk in _llm.stream_completion(
+                    model_id,
+                    [{"role": "system", "content": (
+                        "Answer ONLY from the numbered sources. Every claim "
+                        "must carry a citation like [1]. If the sources do "
+                        "not answer the question, say exactly: "
+                        "NOT IN SOURCES")},
+                     {"role": "user", "content": (
+                         f"Sources:\n{sources}\n\nQuestion: {payload.question}")}],
+                    db, temperature=0.0, max_tokens=1024, user_id=user.id,
+                    routing_rules=False):
+                parts.append(chunk if isinstance(chunk, str)
+                             else str(getattr(chunk, "text", "") or ""))
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            from ..contracts import redact_error_message  # noqa: PLC0415
+
+            raise HTTPException(
+                status_code=503,
+                detail="Model did not answer: "
+                       + redact_error_message(str(exc))[:200]) from exc
+        answer = "".join(parts).strip()
+        if not answer or answer.upper().startswith("NOT IN SOURCES"):
+            return {"answer": None, "abstained": True,
+                    "reason": "The model found no answer in your sources.",
+                    "grade": retrieved.get("grade"),
+                    "citations": citations}
+        cited = {int(n) for n in _re.findall(r"\[(\d+)\]", answer)}
+        valid = {c["n"] for c in citations}
+        if not cited or not cited <= valid:
+            return {"answer": None, "abstained": True,
+                    "reason": ("The draft answer cited sources that were "
+                               "not retrieved (or none at all), so it was "
+                               "rejected instead of shown."),
+                    "grade": retrieved.get("grade"),
+                    "citations": citations}
+        return {"answer": answer, "abstained": False,
+                "grade": retrieved.get("grade"),
+                "citations": [c for c in citations if c["n"] in cited],
+                "model": model_id}
+
+    return await run_single_call_once(
+        user.id, scope="knowledge-grounded-answer",
+        label="grounded answer", kind="knowledge",
+        key=payload.idempotency_key,
+        text=sources + payload.question, model_id=model_id, calls=1,
+        output_tokens=1024, produce=_produce)
