@@ -919,7 +919,8 @@ edit_photo_tool = ToolDefinition(
         "(left or right half mirrored onto the other), "
         "halftone (newspaper dots, black on white), "
         "drawing grid [4x3] (copy-by-squares lines over "
-        "the photo), "
+        "the photo), contact sheet [3x2] (copies of the "
+        "photo on one sheet with a cutting gap), "
         "add white/black border, rounded corners, "
         "fit square or 16:9 (no crop), "
         "add text \"your words\" (watermark, bottom-right). "
@@ -1822,7 +1823,24 @@ everyday_tool_tool = ToolDefinition(
         "₹60, dal ₹120'), a plain number summary with "
         "average and middle (numbers, like '4, 8, 15, 16'), "
         "music scale and chord notes with sargam (music, "
-        "like 'C major scale' or 'G major chord'); "
+        "like 'C major scale' or 'G major chord'), roof "
+        "rainwater litres from entered rainfall (rainwater, "
+        "like 'rain 50 mm on roof 10 ft x 12 ft, collect "
+        "80%'; no weather feed), LPG cylinder days and "
+        "daily cost from entered use (lpg, like 'lpg 14.2 "
+        "kg, use 300 g a day, refill ₹950'), stair steps "
+        "with equal risers (stairs, like 'stairs rise 3 m, "
+        "step height 17 cm, tread 25 cm'; not a building "
+        "approval), power bank phone charges from both "
+        "labels' mAh and volts (powerbank, like 'power "
+        "bank 20000 mAh, 3.7 V, phone 5000 mAh, 3.85 V, "
+        "efficiency 85%'), video file size from entered "
+        "bitrate (video_size, like 'video 8 Mbps, 10 "
+        "minutes'), typing speed and accuracy (typing, "
+        "like 'typed 1500 characters in 5 minutes, 15 "
+        "errors'), rent rise year by year at the entered "
+        "rise (rent_rise, like 'rent ₹15000 a month, rise "
+        "5% a year, 3 years'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1872,7 +1890,10 @@ everyday_tool_tool = ToolDefinition(
                                  "concrete", "solar",
                                  "appliance", "field",
                                  "list_total", "numbers",
-                                 "music"]},
+                                 "music", "rainwater", "lpg",
+                                 "stairs", "powerbank",
+                                 "video_size", "typing",
+                                 "rent_rise"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

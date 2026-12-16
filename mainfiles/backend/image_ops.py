@@ -725,6 +725,61 @@ def grid_local(image_bytes: bytes, cols: int = 3,
         "photo, size unchanged)")
 
 
+def contact_sheet_local(image_bytes: bytes, cols: int = 2,
+                        rows: int = 2) -> tuple[list[GeneratedImage], str]:
+    """Copies of one photo on one sheet, locally (P32).
+
+    The print-shop job: the same photo repeated in a grid with
+    a white cutting gap, so several copies print on one page
+    and cut apart cleanly. Copies keep their full size unless
+    the sheet would pass the weak-laptop pixel bound, in which
+    case each copy shrinks evenly and the method says so.
+    Transparency flattens on white (a printed sheet).
+    """
+    import math  # noqa: PLC0415 — small stdlib
+
+    from PIL import Image  # noqa: PLC0415 — lazy Pillow
+
+    if not 1 <= cols <= 6 or not 1 <= rows <= 6 \
+            or (cols == 1 and rows == 1):
+        raise UnsupportedOp(
+            "Contact sheet must be 1 to 6 copies each way "
+            "and more than one copy, like contact sheet 3x2.")
+    img = _open_rgb(image_bytes)
+    gap = 8
+    tile_w, tile_h = img.width, img.height
+    shrunk = ""
+    sheet_w = cols * tile_w + (cols - 1) * gap
+    sheet_h = rows * tile_h + (rows - 1) * gap
+    if sheet_w * sheet_h > MAX_LOCAL_PIXELS:
+        scale = math.sqrt(MAX_LOCAL_PIXELS / (sheet_w * sheet_h))
+        tile_w = max(1, int(tile_w * scale))
+        tile_h = max(1, int(tile_h * scale))
+        # The fixed gap does not scale, so trim a pixel at a
+        # time until the whole sheet is inside the bound.
+        while (cols * tile_w + (cols - 1) * gap) * \
+                (rows * tile_h + (rows - 1) * gap) \
+                > MAX_LOCAL_PIXELS:
+            if tile_w >= tile_h and tile_w > 1:
+                tile_w -= 1
+            elif tile_h > 1:
+                tile_h -= 1
+            else:
+                break
+        img = img.resize((tile_w, tile_h), Image.LANCZOS)
+        sheet_w = cols * tile_w + (cols - 1) * gap
+        sheet_h = rows * tile_h + (rows - 1) * gap
+        shrunk = ", each copy shrunk to fit this device"
+    out = Image.new("RGB", (sheet_w, sheet_h), (255, 255, 255))
+    for row in range(rows):
+        for col in range(cols):
+            out.paste(img, (col * (tile_w + gap),
+                            row * (tile_h + gap)))
+    return _encode_png(out), (
+        f"local contact sheet ({cols}x{rows} copies, white "
+        f"cutting gap, each copy {tile_w}x{tile_h}{shrunk})")
+
+
 def trim_edges_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     """Trim plain margins off a picture locally (P25).
 
@@ -1014,6 +1069,10 @@ _HALFTONE_RE = _re.compile(
 _GRID_RE = _re.compile(
     r"^\s*(?:add\s+(?:a\s+)?)?(?:drawing\s+)?grid"
     r"(?:\s+(?P<cols>\d+)\s*x\s*(?P<rows>\d+))?\s*$")
+# P32-CREATIVE-EVERYDAY: contact sheet of photo copies.
+_CONTACT_RE = _re.compile(
+    r"^\s*(?:make\s+(?:a\s+)?)?contact\s+sheet"
+    r"(?:\s+(?P<cols>\d+)\s*x\s*(?P<rows>\d+))?\s*$")
 # P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
 _WARM_COOL_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+|the\s+(?:photo|picture|image)\s+)?)?"
@@ -1152,6 +1211,16 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
                 "Drawing grid must be 2 to 12 squares each "
                 "way, like grid 4x3.")
         return "grid", {"cols": cols, "rows": rows}
+    match = _CONTACT_RE.match(text)
+    if match:
+        cols = int(match.group("cols") or 2)
+        rows = int(match.group("rows") or 2)
+        if not 1 <= cols <= 6 or not 1 <= rows <= 6 \
+                or (cols == 1 and rows == 1):
+            raise UnsupportedOp(
+                "Contact sheet must be 1 to 6 copies each way "
+                "and more than one copy, like contact sheet 3x2.")
+        return "contact_sheet", {"cols": cols, "rows": rows}
     match = _MIRROR_RE.match(text)
     if match:
         return "mirror_half", {"side": match.group("side") or "left"}
@@ -1195,6 +1264,8 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "unchanged), mirror art (one half mirrored onto the "
         "other), halftone (newspaper dots), drawing grid "
         "[4x3] (copy-by-squares lines over the photo), "
+        "contact sheet [3x2] (copies of the photo on one "
+        "sheet with a cutting gap), "
         'add text "your words" (watermark).')
 
 
@@ -1223,6 +1294,7 @@ _LOCAL_EDIT_OPS = {
     "mirror_half": mirror_half_local,
     "halftone": halftone_local,
     "grid": grid_local,
+    "contact_sheet": contact_sheet_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,

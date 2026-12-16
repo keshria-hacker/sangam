@@ -576,6 +576,13 @@ export function renderEverydaySection(container) {
           <option value="list_total">Shopping list total (rice 2 x ₹60, dal ₹120)</option>
           <option value="numbers">Number summary (4, 8, 15, 16, 23, 42)</option>
           <option value="music">Music scale &amp; chord (C major scale)</option>
+          <option value="rainwater">Rainwater from roof (rain 50 mm on roof 10 ft x 12 ft)</option>
+          <option value="lpg">LPG cylinder days (lpg 14.2 kg, use 300 g a day)</option>
+          <option value="stairs">Stair steps (stairs rise 3 m, step height 17 cm)</option>
+          <option value="powerbank">Power bank charges (power bank 20000 mAh, 3.7 V)</option>
+          <option value="video_size">Video file size (video 8 Mbps, 10 minutes)</option>
+          <option value="typing">Typing speed (typed 1500 characters in 5 minutes)</option>
+          <option value="rent_rise">Rent rise (rent ₹15000 a month, rise 5% a year, 3 years)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
