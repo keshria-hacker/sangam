@@ -107,6 +107,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from .contracts import RunState, run_store
 from .database import AsyncSessionLocal, Base
+from .jsonutil import dumps_bounded_list
 from .models import AgentRun
 from .response_events import redact_secrets
 from .run_guardrails import classify_shell_command
@@ -805,7 +806,7 @@ async def close_team_run_needs_human(
             if row is not None and row.user_id == user_id:
                 row.status = "needs-human"
                 row.error = error or None
-                row.steps_json = json.dumps(steps or [])[:50000]
+                row.steps_json = dumps_bounded_list(steps or [], 50000)
                 await session.commit()
     except Exception:  # noqa: BLE001 — closing never breaks the run
         logger.warning("Could not close team run %s as needs-human", run_id, exc_info=True)

@@ -55,9 +55,12 @@ async def create_durable_task(payload: TaskIn,
     if payload.kind not in TASK_KINDS:
         raise HTTPException(
             status_code=422, detail=f"kind must be one of {TASK_KINDS}")
-    row = await enqueue_task(
-        db, user_id=user.id, kind=payload.kind, title=payload.title,
-        payload=payload.payload, max_attempts=payload.max_attempts)
+    try:
+        row = await enqueue_task(
+            db, user_id=user.id, kind=payload.kind, title=payload.title,
+            payload=payload.payload, max_attempts=payload.max_attempts)
+    except ValueError as exc:  # P33-STRESS: oversized payload
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     return task_out(row)
 
 

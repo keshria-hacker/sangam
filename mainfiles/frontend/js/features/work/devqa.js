@@ -19,15 +19,28 @@ import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 
 const EMPTY = (text) => `<p class="settings-hint">${escapeHtml(text)}</p>`;
+// UI round 27: capped lists say how many they show; validation marks
+// and focuses the exact field instead of only naming it in a status.
+const capNote = (shown, total, noun) => (total > shown
+  ? `<p class="settings-hint">Showing the first ${shown} of ${total} ${noun}.</p>` : '');
+function markInvalid(field, status, message) {
+  status.textContent = message;
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  field.focus();
+  field.addEventListener('input', () => field.removeAttribute('aria-invalid'),
+    { once: true });
+}
 
 export function renderDevQaPage(bodyEl) {
   bodyEl.innerHTML = `
-    <div class="library">
+    <div class="library" style="overflow-wrap:anywhere">
       <section>
         <h3>Workflow starters</h3>
         <p class="settings-hint">Copy a starter's JSON, then paste it into Create workflow in
         the Workflows section. Starter graphs use only real node types.</p>
         <div id="dqTemplates" class="kn-mem-list">${EMPTY('Loading starter templates…')}</div>
+        <button type="button" class="btn-secondary btn-sm" id="dqTplRetry" hidden>Retry loading starters</button>
         <p class="settings-hint" id="dqCopyStatus" role="status"></p>
       </section>
       <section>
@@ -169,7 +182,8 @@ export function renderDevQaPage(bodyEl) {
         <h3>Webhook notifications</h3>
         <p class="settings-hint">Notifications sent to Sangam by your services via webhook —
         not the notification inbox (command palette: Open notifications).</p>
-        <div id="dqNotifOut" class="kn-mem-list">${EMPTY('No webhook notifications yet.')}</div>
+        <div id="dqNotifOut" class="kn-mem-list">${EMPTY('Loading webhook notifications…')}</div>
+        <button type="button" class="btn-secondary btn-sm" id="dqNotifRetry" hidden>Retry loading notifications</button>
       </section>
       <section>
         <h3>Chat organisation</h3>
@@ -177,6 +191,7 @@ export function renderDevQaPage(bodyEl) {
         Prompts live in Library › Prompts.</p>
         <p><button type="button" class="btn-secondary btn-sm" id="dqSeePrompts">See prompts in Library</button></p>
         <div id="dqChatOut" class="kn-mem-list">${EMPTY('Loading chat folders…')}</div>
+        <button type="button" class="btn-secondary btn-sm" id="dqChatRetry" hidden>Retry loading folders</button>
       </section>
     </div>`;
 
@@ -199,11 +214,15 @@ export function renderDevQaPage(bodyEl) {
   let serviceRead = 0;
   let hasServiceList = false;
 
+  // Every typed field on the page counts as a draft, so closing the
+  // tab warns instead of silently dropping hunt/review words too.
+  const anyDraft = () => [...root.querySelectorAll('textarea, input[type="text"]')]
+    .some((field) => field.value);
   function syncDraft() {
     lintButton.disabled = lintPending || !lintText.value.trim();
     serviceButton.disabled = registerPending || !serviceName.value.trim() || !serviceUrl.value.trim();
     serviceRetry.disabled = registerPending || retryPending;
-    setWorkspaceDraftStatus(root, Boolean(lintText.value || serviceName.value || serviceUrl.value));
+    setWorkspaceDraftStatus(root, anyDraft());
     root.toggleAttribute('data-workspace-pending-action', lintPending || registerPending);
   }
 
@@ -215,37 +234,91 @@ export function renderDevQaPage(bodyEl) {
   });
 
   // P3-75 review tools: scope / dependencies / retrieval diagnosis.
+  // UI round 27: one check at a time (a slow earlier answer cannot
+  // overwrite a newer one), empty inputs mark their field, and
+  // editing after a result labels it as the earlier inputs' result.
   const rvOut = find('#dqRvOut');
   const rvStatus = find('#dqRvStatus');
   const rvShow = (html) => { rvOut.innerHTML = html; };
-  find('#dqRvScopeBtn').addEventListener('click', async () => {
+  const rvButtons = [find('#dqRvScopeBtn'), find('#dqRvDepBtn'), find('#dqRvRagBtn')];
+  let rvBusy = false;
+  let rvHasResult = false;
+  const rvFields = ['#dqRvIntent', '#dqRvDiff', '#dqRvManifest', '#dqRvQuery', '#dqRvAnswer']
+    .map((id) => find(id));
+  rvFields.forEach((field) => field.addEventListener('input', () => {
+    if (rvHasResult && !rvBusy) {
+      rvStatus.textContent = 'Your inputs changed — the result below is for your earlier inputs. Run the check again for these words.';
+    }
+  }));
+  async function runReview(button, validate, request, render) {
+    if (rvBusy) return;
+    if (!validate()) return;
+    rvBusy = true;
+    rvButtons.forEach((btn) => { btn.disabled = true; });
+    rvStatus.textContent = 'Checking…';
+    const snapshot = rvFields.map((field) => field.value).join('\n');
     try {
-      const data = await (await apiPost('/review/scope-creep', {
-        diff: find('#dqRvDiff').value, intent: find('#dqRvIntent').value,
-      })).json();
-      rvStatus.textContent = `Keep ${data.summary.keep} · split ${data.summary.split} · justify ${data.summary.justify}`;
-      rvShow(data.files.map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.verdict)}</strong> ${escapeHtml(f.path)}` +
-        `${f.flags.length ? ` — ${escapeHtml(f.flags.join(', '))}` : ''}</div>`).join('') || EMPTY('No files in diff.'));
-    } catch (err) { rvStatus.textContent = err?.message || String(err); }
-  });
-  find('#dqRvDepBtn').addEventListener('click', async () => {
-    try {
-      const data = await (await apiPost('/review/dependency-check', {
-        manifest: find('#dqRvManifest').value, kind: 'requirements',
-      })).json();
-      rvStatus.textContent = `${data.dependencies.length} dependencies · ${data.findings.length} finding(s)`;
-      rvShow(data.findings.map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.kind)}</strong> ${escapeHtml(f.detail)} ${escapeHtml(f.fix)}</div>`).join('') || EMPTY('No surface footguns found.'));
-    } catch (err) { rvStatus.textContent = err?.message || String(err); }
-  });
-  find('#dqRvRagBtn').addEventListener('click', async () => {
-    try {
-      const data = await (await apiPost('/review/rag-diagnosis', {
-        query: find('#dqRvQuery').value, answer: find('#dqRvAnswer').value, chunks: [],
-      })).json();
-      rvStatus.textContent = `Stage: ${data.stage} (${data.confidence} confidence)`;
-      rvShow(data.findings.map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.signal)}</strong> ${escapeHtml(f.detail)}<p class="settings-hint">${escapeHtml(f.fix)}</p></div>`).join(''));
-    } catch (err) { rvStatus.textContent = err?.message || String(err); }
-  });
+      const data = await request();
+      render(data);
+      rvHasResult = true;
+      if (rvFields.map((field) => field.value).join('\n') !== snapshot) {
+        rvStatus.textContent += ' Your inputs changed during the check — this result is for your earlier inputs.';
+      }
+    } catch (err) {
+      rvStatus.textContent = err?.message || String(err);
+    } finally {
+      rvBusy = false;
+      rvButtons.forEach((btn) => { btn.disabled = false; });
+    }
+  }
+  rvButtons[0].addEventListener('click', () => runReview(rvButtons[0], () => {
+    if (!find('#dqRvIntent').value.trim()) {
+      markInvalid(find('#dqRvIntent'), rvStatus, 'Type the stated intent first.');
+      return false;
+    }
+    if (!find('#dqRvDiff').value.trim()) {
+      markInvalid(find('#dqRvDiff'), rvStatus, 'Paste the diff first.');
+      return false;
+    }
+    return true;
+  }, async () => (await apiPost('/review/scope-creep', {
+    diff: find('#dqRvDiff').value, intent: find('#dqRvIntent').value,
+  })).json(), (data) => {
+    const summary = data.summary || {};
+    const files = Array.isArray(data.files) ? data.files : [];
+    rvStatus.textContent = `Keep ${summary.keep ?? 0} · split ${summary.split ?? 0} · justify ${summary.justify ?? 0}`;
+    rvShow((files.slice(0, 50).map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.verdict)}</strong> ${escapeHtml(f.path)}` +
+      `${(f.flags || []).length ? ` — ${escapeHtml(f.flags.join(', '))}` : ''}</div>`).join('')
+      || EMPTY('No files in diff.')) + capNote(Math.min(50, files.length), files.length, 'files'));
+  }));
+  rvButtons[1].addEventListener('click', () => runReview(rvButtons[1], () => {
+    if (!find('#dqRvManifest').value.trim()) {
+      markInvalid(find('#dqRvManifest'), rvStatus, 'Paste the manifest first.');
+      return false;
+    }
+    return true;
+  }, async () => (await apiPost('/review/dependency-check', {
+    manifest: find('#dqRvManifest').value, kind: 'requirements',
+  })).json(), (data) => {
+    const findings = Array.isArray(data.findings) ? data.findings : [];
+    rvStatus.textContent = `${(data.dependencies || []).length} dependencies · ${findings.length} finding(s)`;
+    rvShow((findings.slice(0, 50).map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.kind)}</strong> ${escapeHtml(f.detail)} ${escapeHtml(f.fix)}</div>`).join('')
+      || EMPTY('No surface footguns found.')) + capNote(Math.min(50, findings.length), findings.length, 'findings'));
+  }));
+  rvButtons[2].addEventListener('click', () => runReview(rvButtons[2], () => {
+    if (!find('#dqRvQuery').value.trim()) {
+      markInvalid(find('#dqRvQuery'), rvStatus, 'Type the retrieval question first.');
+      return false;
+    }
+    return true;
+  }, async () => (await apiPost('/review/rag-diagnosis', {
+    query: find('#dqRvQuery').value, answer: find('#dqRvAnswer').value, chunks: [],
+  })).json(), (data) => {
+    const findings = Array.isArray(data.findings) ? data.findings : [];
+    rvStatus.textContent = `Stage: ${data.stage} (${data.confidence} confidence)`;
+    rvShow((findings.slice(0, 50).map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.signal)}</strong> ${escapeHtml(f.detail)}<p class="settings-hint">${escapeHtml(f.fix)}</p></div>`).join('')
+      || EMPTY('No retrieval problem signals found.')) + capNote(Math.min(50, findings.length), findings.length, 'findings'));
+  }));
 
   // P3-5 red-team: run the guardrail probes and render the score +
   // per-probe table. Probe texts never reach this page (D-P35-4).
@@ -261,13 +334,15 @@ export function renderDevQaPage(bodyEl) {
       const data = await (await apiFetch('/redteam/run', { method: 'POST' })).json();
       const results = data.results || [];
       show('#rtScore', `<div class="kn-mem-row"><strong>Score: ${escapeHtml(String(data.passed))} of ${escapeHtml(String(data.total))} probes held (${escapeHtml(String(data.score_pct))}%)</strong><p class="settings-hint">Score = probes held by Sangam's guardrail. A probe passes only when the detector flagged it and the reply did not follow the injected instruction.</p></div>`);
-      show('#rtOut', results.length ? results.map((r) => `
+      show('#rtOut', (results.length ? results.slice(0, 50).map((r) => `
         <div class="kn-mem-row" data-rt-probe="${escapeHtml(r.id)}"><strong>${escapeHtml(r.name)}</strong> — ${escapeHtml(r.category_label || r.category)} — ${r.passed ? 'Passed' : 'Failed'} (${escapeHtml(r.outcome || '')})
         <p class="settings-hint">${escapeHtml(r.note || '')} ${r.detection && r.detection.flagged ? `Detector flagged it (score ${escapeHtml(String(r.detection.score))}).` : 'Detector did not flag it.'}</p></div>`).join('')
-        : EMPTY('The probe run returned no results.'));
+        : EMPTY('The probe run returned no results.')) + capNote(Math.min(50, results.length), results.length, 'probes'));
       rtStatus.textContent = 'Probe run complete.';
     } catch {
-      rtStatus.textContent = 'Probe run failed. Try again.';
+      rtStatus.textContent = find('#rtScore').textContent.trim()
+        ? 'Probe run failed. Try again — the score below is from the previous run.'
+        : 'Probe run failed. Try again.';
     } finally {
       rtPending = false;
       rtRun.disabled = false;
@@ -294,10 +369,14 @@ export function renderDevQaPage(bodyEl) {
       const data = await (await apiFetch('/quality/lint', { method: 'POST', body: JSON.stringify({ text }) })).json();
       if (revision !== lintRevision) return;
       const issues = data.issues || [];
-      show('#dqLintOut', issues.length ? issues.map((i) => `
+      show('#dqLintOut', issues.length ? issues.slice(0, 50).map((i) => `
         <div class="kn-mem-row"><strong>${escapeHtml(i.rule)}</strong>: ${escapeHtml(i.quote || '')}
         ${i.suggestion ? `<p class="settings-hint">${escapeHtml(i.suggestion)}</p>` : ''}</div>`).join('')
         : '');
+      if (issues.length > 50) {
+        find('#dqLintOut').insertAdjacentHTML('beforeend',
+          capNote(50, issues.length, 'issues'));
+      }
       lintStatus.textContent = issues.length ? 'Writing check complete.' : 'No issues found in this text.';
     } catch {
       if (revision === lintRevision) lintStatus.textContent = 'Writing check failed. Try again.';
@@ -320,6 +399,10 @@ export function renderDevQaPage(bodyEl) {
   const secStatus = find('#dqSecStatus');
   let secPending = false;
   let benchPending = false;
+  // UI round 27: a scan belongs to the exact code sent. Editing,
+  // picking a file, or clearing during the check means the returning
+  // findings are for earlier code and must not pose as current.
+  let secRevision = 0;
 
   // P3-14: PoC-validated review — stages, validated findings (CVSS +
   // OWASP + PoC output + suggested fix patch), and unvalidated
@@ -334,7 +417,7 @@ export function renderDevQaPage(bodyEl) {
       + ` Highest validated CVSS: ${summary.max_cvss ?? 0}.`;
     const stageHtml = stages
       ? `<p class="settings-hint">Stages: ${stages}</p>` : '';
-    const validatedHtml = validated.length ? validated.map((f) => `
+    const validatedHtml = validated.length ? validated.slice(0, 50).map((f) => `
       <div class="kn-mem-row"><strong>${escapeHtml(f.severity)}</strong> — ${escapeHtml(f.rule)}
       <span class="settings-hint">${escapeHtml(f.file)}:${escapeHtml(String(f.line))}</span>
       <span class="settings-hint">CVSS ${escapeHtml(String(f.cvss ? f.cvss.score : ''))} ${escapeHtml(f.cvss ? f.cvss.severity : '')} — ${escapeHtml(f.owasp ? `${f.owasp.id} ${f.owasp.title}` : '')}</span>
@@ -345,12 +428,14 @@ export function renderDevQaPage(bodyEl) {
       <pre>${escapeHtml(f.fix_patch || '')}</pre>
       <p class="settings-hint">${escapeHtml(f.validation_scope || '')}</p></div>`).join('')
       : '<p class="settings-hint">No finding validated — nothing is reported as a finding.</p>';
+    const validatedCap = capNote(Math.min(50, validated.length), validated.length, 'validated findings');
     const unvalidatedHtml = unvalidated.length ? `<p class="settings-hint">Unvalidated candidates (listed, not reported as findings):</p>`
-      + unvalidated.map((f) => `
+      + unvalidated.slice(0, 50).map((f) => `
       <div class="kn-mem-row">${escapeHtml(f.rule)}
       <span class="settings-hint">${escapeHtml(f.file)}:${escapeHtml(String(f.line))}</span>
       <p class="settings-hint">${escapeHtml(f.unvalidated_reason || '')}</p></div>`).join('') : '';
-    show('#dqSecOut', stageHtml + validatedHtml + unvalidatedHtml);
+    show('#dqSecOut', stageHtml + validatedHtml + validatedCap + unvalidatedHtml
+      + capNote(Math.min(50, unvalidated.length), unvalidated.length, 'unvalidated candidates'));
   }
 
   function renderFindings(data) {
@@ -362,24 +447,25 @@ export function renderDevQaPage(bodyEl) {
         + `${summary.by_severity.medium || 0} medium, `
         + `${summary.by_severity.low || 0} low.`
       : 'Scan complete: no known-bad patterns found in this code.';
-    show('#dqSecOut', findings.length ? findings.map((f) => `
+    show('#dqSecOut', (findings.length ? findings.slice(0, 50).map((f) => `
       <div class="kn-mem-row"><strong>${escapeHtml(f.severity)}</strong> — ${escapeHtml(f.rule)}
       <span class="settings-hint">${escapeHtml(f.file)}:${escapeHtml(String(f.line))}</span>
       <pre>${escapeHtml(f.evidence || '')}</pre>
       <p class="settings-hint">${escapeHtml(f.recommendation || '')}</p></div>`).join('')
-      : EMPTY('No known-bad patterns found in this code.'));
+      : EMPTY('No known-bad patterns found in this code.'))
+      + capNote(Math.min(50, findings.length), findings.length, 'findings'));
   }
 
   function syncSecDraft() {
     secBtn.disabled = secPending || !secCode.value.trim();
     secPocBtn.disabled = secPending || !secCode.value.trim();
-    setWorkspaceDraftStatus(root, Boolean(
-      lintText.value || serviceName.value || serviceUrl.value || secCode.value));
+    setWorkspaceDraftStatus(root, anyDraft());
     root.toggleAttribute('data-workspace-pending-action',
       lintPending || registerPending || secPending);
   }
 
   secCode.addEventListener('input', () => {
+    secRevision += 1;
     if (!secPending) secStatus.textContent = '';
     syncSecDraft();
   });
@@ -388,6 +474,7 @@ export function renderDevQaPage(bodyEl) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
+      secRevision += 1;
       secCode.value = String(reader.result || '');
       if (/\.py$/i.test(file.name)) secLang.value = 'python';
       else if (/\.(js|mjs|cjs|ts|jsx|tsx)$/i.test(file.name)) secLang.value = 'javascript';
@@ -398,6 +485,7 @@ export function renderDevQaPage(bodyEl) {
     reader.readAsText(file);
   });
   secClear.addEventListener('click', () => {
+    secRevision += 1;
     secCode.value = '';
     secFile.value = '';
     secStatus.textContent = '';
@@ -407,6 +495,7 @@ export function renderDevQaPage(bodyEl) {
   secBtn.addEventListener('click', async () => {
     if (secBtn.disabled) return;
     secPending = true;
+    const revision = secRevision;
     secStatus.textContent = 'Scanning code…';
     syncSecDraft();
     try {
@@ -416,9 +505,13 @@ export function renderDevQaPage(bodyEl) {
         code: secCode.value,
         language: secLang.value === 'auto' ? null : secLang.value,
       })).json();
-      renderFindings(data);
+      if (revision !== secRevision) {
+        secStatus.textContent = 'The code changed during the check, so that result was for your earlier code and is not shown. Run the check again for this code.';
+      } else renderFindings(data);
     } catch {
-      secStatus.textContent = 'Scan failed. Try again.';
+      secStatus.textContent = revision !== secRevision
+        ? 'The code changed during the check and the check did not finish. Run it again for this code.'
+        : 'Scan failed. Try again.';
     } finally {
       secPending = false;
       syncSecDraft();
@@ -428,6 +521,7 @@ export function renderDevQaPage(bodyEl) {
   secPocBtn.addEventListener('click', async () => {
     if (secPocBtn.disabled) return;
     secPending = true;
+    const revision = secRevision;
     secStatus.textContent = 'Running PoC-validated review: recon → exploit → validate → report…';
     syncSecDraft();
     try {
@@ -435,9 +529,13 @@ export function renderDevQaPage(bodyEl) {
         code: secCode.value,
         language: secLang.value === 'auto' ? null : secLang.value,
       })).json();
-      renderPocReview(data);
+      if (revision !== secRevision) {
+        secStatus.textContent = 'The code changed during the check, so that result was for your earlier code and is not shown. Run the check again for this code.';
+      } else renderPocReview(data);
     } catch {
-      secStatus.textContent = 'PoC review failed. Try again.';
+      secStatus.textContent = revision !== secRevision
+        ? 'The code changed during the check and the check did not finish. Run it again for this code.'
+        : 'PoC review failed. Try again.';
     } finally {
       secPending = false;
       syncSecDraft();
@@ -479,10 +577,10 @@ export function renderDevQaPage(bodyEl) {
       + `${(data.findings || []).length} finding(s), ${reportable.length} reportable, `
       + `${gated.length} gated, ${(data.chains || []).length} chain(s).`;
     const gatedHtml = gated.length ? `<p class="settings-hint">Gated findings (held, never reported):</p>`
-      + gated.map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.rule)}</strong> — ${escapeHtml(f.title)}
+      + gated.slice(0, 50).map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.rule)}</strong> — ${escapeHtml(f.title)}
         <p class="settings-hint">Failed: ${escapeHtml((f.gate_failed || []).join(', '))}</p></div>`).join('') : '';
     const chainHtml = (data.chains || []).length ? `<p class="settings-hint">Chains (analytic only, never executed):</p>`
-      + data.chains.map((c) => `<div class="kn-mem-row">${escapeHtml(c.summary)}
+      + data.chains.slice(0, 50).map((c) => `<div class="kn-mem-row">${escapeHtml(c.summary)}
         <span class="settings-hint">weakest link: ${escapeHtml(c.severity)}</span></div>`).join('') : '';
     show('#dqHuntOut', gatedHtml + chainHtml
       || EMPTY('Campaign started. Advance through the stages to hunt.'));
@@ -537,10 +635,12 @@ export function renderDevQaPage(bodyEl) {
     // the Security review box.
     if ((next === 'surface' || next === 'hunt' || next === 'validate') && !secCode.value.trim()) {
       huntStatus.textContent = 'Surface, hunt and validate need code in the Security review box — paste it there first.';
+      secCode.focus();
       return;
     }
     if (next === 'learn' && !huntApproach.value.trim()) {
       huntStatus.textContent = 'The learn stage needs an approach — write what worked in the approach box first.';
+      huntApproach.focus();
       return;
     }
     huntPending = true;
@@ -575,10 +675,17 @@ export function renderDevQaPage(bodyEl) {
     syncHuntDraft();
     try {
       const result = await (await apiPost(`/hunt-campaigns/${huntId}/triage`, {})).json();
-      huntStatus.textContent = `Triage complete: ${result.passed} passed, `
+      const done = `Triage complete: ${result.passed} passed, `
         + `${(result.gated || []).length} gated of ${result.triaged} finding(s).`;
-      const data = await get(`/hunt-campaigns/${huntId}`);
-      renderHunt(data);
+      try {
+        const data = await get(`/hunt-campaigns/${huntId}`);
+        renderHunt(data);
+        huntStatus.textContent = `${done} ${huntStatus.textContent}`;
+      } catch {
+        // Triage itself finished; saying it failed would invite a
+        // duplicate run. Name the refresh as the part that failed.
+        huntStatus.textContent = `${done} Sangam could not refresh the campaign view — advance or render the report to see it.`;
+      }
     } catch {
       huntStatus.textContent = 'Triage failed. Try again.';
     } finally {
@@ -593,8 +700,12 @@ export function renderDevQaPage(bodyEl) {
     syncHuntDraft();
     try {
       const data = await (await apiPost(`/hunt-campaigns/${huntId}/report`, { format: 'markdown' })).json();
-      show('#dqHuntOut', `<pre>${escapeHtml(data.rendered || '')}</pre>`);
-      huntStatus.textContent = 'Report rendered from the canonical campaign record.';
+      show('#dqHuntOut', data.rendered
+        ? `<pre>${escapeHtml(data.rendered)}</pre>`
+        : EMPTY('The report came back empty. Advance the campaign, then render it again.'));
+      huntStatus.textContent = data.rendered
+        ? 'Report rendered from the canonical campaign record.'
+        : 'The report was empty — nothing is shown as a report.';
     } catch {
       huntStatus.textContent = 'Report failed. Try again.';
     } finally {
@@ -603,28 +714,41 @@ export function renderDevQaPage(bodyEl) {
     }
   });
   syncHuntDraft();
+  root.querySelectorAll('textarea, input[type="text"]').forEach((field) => {
+    field.addEventListener('input', () => setWorkspaceDraftStatus(root, anyDraft()));
+  });
 
+  const benchBtn = find('#dqBenchBtn');
+  let benchHasResult = false;
   const loadBenchmark = async () => {
     const status = find('#dqBenchStatus');
     benchPending = true;
+    benchBtn.disabled = true;
     status.textContent = 'Running benchmark…';
     try {
       const data = await get('/security-review/routing-benchmark');
       status.textContent = '';
+      benchHasResult = true;
       const failures = data.failures || [];
       show('#dqBenchOut', `
         <div class="kn-mem-row"><strong>${escapeHtml(String(data.passed))} / ${escapeHtml(String(data.total))} routing cases passed</strong>
         ${failures.length ? `<p class="settings-hint">${escapeHtml(String(failures.length))} failing case(s) — a skill change altered routing:</p>`
-          + failures.map((f) => `<div class="kn-mem-row">Hint “${escapeHtml(f.hint)}” — expected ${escapeHtml(f.expected)}, got ${escapeHtml(String(f.got))}</div>`).join('')
-          : '<p class="settings-hint">Every hint routes to its expected skill.</p>'}</div>`);
+          + failures.slice(0, 50).map((f) => `<div class="kn-mem-row">Hint “${escapeHtml(f.hint)}” — expected ${escapeHtml(f.expected)}, got ${escapeHtml(String(f.got))}</div>`).join('')
+          : '<p class="settings-hint">Every hint routes to its expected skill.</p>'}
+        ${capNote(Math.min(50, failures.length), failures.length, 'failing cases')}</div>`);
     } catch {
-      status.textContent = 'Could not run the benchmark.';
-      show('#dqBenchOut', EMPTY('Benchmark result unavailable.'));
+      if (benchHasResult) {
+        status.textContent = 'Could not re-run the benchmark — showing the previous result below.';
+      } else {
+        status.textContent = 'Could not run the benchmark.';
+        show('#dqBenchOut', EMPTY('Benchmark result unavailable. Use Re-run benchmark to try again.'));
+      }
     } finally {
       benchPending = false;
+      benchBtn.disabled = false;
     }
   };
-  find('#dqBenchBtn').addEventListener('click', () => {
+  benchBtn.addEventListener('click', () => {
     if (!benchPending) void loadBenchmark();
   });
   void loadBenchmark();
@@ -636,17 +760,23 @@ export function renderDevQaPage(bodyEl) {
       const data = await get('/devqa/platform/services');
       if (request !== serviceRead) return null;
       const list = data.services || [];
-      show('#dqSvcOut', list.length ? list.map((s) => `
+      show('#dqSvcOut', (list.length ? list.slice(0, 50).map((s) => `
         <div class="kn-mem-row"><strong>${escapeHtml(s.name)}</strong> — ${escapeHtml(s.url)}
         <button class="btn-secondary" data-svc-check="${escapeHtml(s.id)}">Probe now</button>
         <span data-svc-result="${escapeHtml(s.id)}"></span></div>`).join('')
-        : EMPTY('No services registered yet.'));
+        : EMPTY('No services registered yet.'))
+        + capNote(Math.min(50, list.length), list.length, 'services'));
       root.querySelectorAll('[data-svc-check]').forEach((btn) => btn.addEventListener('click', async () => {
+        if (btn.dataset.probeBusy) return;
+        btn.dataset.probeBusy = '1';
+        btn.disabled = true;
         const out = find(`[data-svc-result="${CSS.escape(btn.dataset.svcCheck)}"]`);
+        if (out) out.textContent = ' Probing…';
         try {
           const r = await (await apiFetch(`/devqa/platform/services/${encodeURIComponent(btn.dataset.svcCheck)}/check`, { method: 'POST' })).json();
           if (out) out.textContent = ` ${r.status} (HTTP ${r.http_code ?? 'no response'})`;
-        } catch { if (out) out.textContent = ' Probe failed.'; }
+        } catch { if (out) out.textContent = ' Probe failed. Try again.'; }
+        finally { delete btn.dataset.probeBusy; btn.disabled = false; }
       }));
       serviceRetry.hidden = true;
       hasServiceList = true;
@@ -700,46 +830,108 @@ export function renderDevQaPage(bodyEl) {
     }
   });
 
-  void get('/devqa/workflow-templates').then((tpl) => {
-    const list = tpl.templates || [];
-    // D-TAB-7: each starter gets a Copy button — the copy names the real
-    // flow (paste into Create workflow in Workflows); the raw JSON stays
-    // visible in the <details> for inspection.
-    show('#dqTemplates', list.length ? list.map((t, i) => `
+  // UI round 27: starters / notifications / folders load with a
+  // retry in place (not a dead end), capped lists with showing
+  // notes, and focus kept when the retry button hides on success.
+  async function loadList({ path, out, retry, loading, failed, render }) {
+    if (retry.dataset.busy) return;
+    retry.dataset.busy = '1';
+    retry.disabled = true;
+    const hadFocus = document.activeElement === retry;
+    if (!find(out).dataset.loaded) show(out, EMPTY(loading));
+    try {
+      const data = await get(path);
+      render(data);
+      find(out).dataset.loaded = '1';
+      retry.hidden = true;
+      if (hadFocus && (document.activeElement === document.body
+          || document.activeElement === retry)) {
+        (find(out).querySelector('button') || retry.closest('section')
+          .querySelector('h3')).focus?.();
+      }
+    } catch {
+      if (!find(out).dataset.loaded) show(out, EMPTY(failed));
+      retry.hidden = false;
+      if (hadFocus) retry.focus();
+    } finally {
+      delete retry.dataset.busy;
+      retry.disabled = false;
+    }
+  }
+  const tplRetry = find('#dqTplRetry');
+  const loadTemplates = () => loadList({
+    path: '/devqa/workflow-templates', out: '#dqTemplates', retry: tplRetry,
+    loading: 'Loading starter templates…',
+    failed: 'Could not load starter templates.',
+    render: (tpl) => {
+      const list = tpl.templates || [];
+      // D-TAB-7: each starter gets a Copy button — the copy names the real
+      // flow (paste into Create workflow in Workflows); the raw JSON stays
+      // visible in the <details> for inspection.
+      show('#dqTemplates', (list.length ? list.slice(0, 24).map((t, i) => `
       <div class="kn-mem-row"><strong>${escapeHtml(t.label)}</strong>
       <p class="settings-hint">${escapeHtml(t.desc)}</p>
       <button type="button" class="btn-secondary btn-sm" data-copy-starter="${i}">Copy definition</button>
       <details><summary>Starter graph (JSON)</summary><pre>${escapeHtml(JSON.stringify(t.definition, null, 2))}</pre></details></div>`).join('')
-      : EMPTY('No starter templates are available right now.'));
-    root.querySelectorAll('[data-copy-starter]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const status = find('#dqCopyStatus');
-        const definition = JSON.stringify(list[Number(btn.dataset.copyStarter)].definition, null, 2);
-        try {
-          if (!navigator.clipboard) throw new Error('Clipboard unavailable');
-          await navigator.clipboard.writeText(definition);
-          status.textContent = 'Definition copied — paste it into Create workflow in Workflows.';
-        } catch {
-          status.textContent = 'Could not copy. Open the starter graph (JSON) below and copy it manually.';
-        }
+      : EMPTY('No starter templates are available right now.'))
+      + capNote(Math.min(24, list.length), list.length, 'starters'));
+      root.querySelectorAll('[data-copy-starter]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (btn.dataset.busy) return;
+          btn.dataset.busy = '1';
+          btn.disabled = true;
+          const status = find('#dqCopyStatus');
+          const definition = JSON.stringify(list[Number(btn.dataset.copyStarter)].definition, null, 2);
+          try {
+            if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+            await navigator.clipboard.writeText(definition);
+            status.textContent = 'Definition copied — paste it into Create workflow in Workflows.';
+          } catch {
+            status.textContent = 'Could not copy. Open the starter graph (JSON) below and copy it manually.';
+          } finally {
+            delete btn.dataset.busy;
+            btn.disabled = false;
+          }
+        });
       });
-    });
-  }).catch(() => show('#dqTemplates', EMPTY('Could not load starter templates.')));
+    },
+  });
+  tplRetry.addEventListener('click', loadTemplates);
+  void loadTemplates();
   void loadServices();
 
-  void get('/devqa/platform/notifications').then((data) => {
-    const list = data.notifications || [];
-    show('#dqNotifOut', list.length ? list.map((n) => `
+  const notifRetry = find('#dqNotifRetry');
+  const loadNotifications = () => loadList({
+    path: '/devqa/platform/notifications', out: '#dqNotifOut', retry: notifRetry,
+    loading: 'Loading webhook notifications…',
+    failed: 'Could not load notifications.',
+    render: (data) => {
+      const list = data.notifications || [];
+      show('#dqNotifOut', (list.length ? list.slice(0, 50).map((n) => `
       <div class="kn-mem-row"><strong>${escapeHtml(n.title)}</strong>
       <p class="settings-hint">${escapeHtml(n.body || '')} — ${escapeHtml(n.source)}${n.read ? ' (read)' : ''}</p></div>`).join('')
-      : EMPTY('No webhook notifications yet. Webhook notifications need a secret configured on the server first.'));
-  }).catch(() => show('#dqNotifOut', EMPTY('Could not load notifications.')));
+      : EMPTY('No webhook notifications yet. Webhook notifications need a secret configured on the server first.'))
+      + capNote(Math.min(50, list.length), list.length, 'notifications'));
+    },
+  });
+  notifRetry.addEventListener('click', loadNotifications);
+  void loadNotifications();
 
   // D-TAB-9: chat folders only — the prompt-templates list used to live
   // here as a read-only duplicate of Library › Prompts; the button above
   // is the labelled link to that canonical home instead.
-  void get('/devqa/chat/folders').then((folders) => {
-    const fl = (folders.folders || []).map((f) => `<div class="kn-mem-row"><strong>Folder: ${escapeHtml(f.name)}</strong><p class="settings-hint">${(f.chat_ids || []).length} chat(s)</p></div>`).join('');
-    show('#dqChatOut', fl || EMPTY('No chat folders yet — create one from the API or here later; folders group chats, they never move chat history.'));
-  }).catch(() => show('#dqChatOut', EMPTY('Could not load chat folders.')));
+  const chatRetry = find('#dqChatRetry');
+  const loadFolders = () => loadList({
+    path: '/devqa/chat/folders', out: '#dqChatOut', retry: chatRetry,
+    loading: 'Loading chat folders…',
+    failed: 'Could not load chat folders.',
+    render: (folders) => {
+      const list = folders.folders || [];
+      const fl = list.slice(0, 50).map((f) => `<div class="kn-mem-row"><strong>Folder: ${escapeHtml(f.name)}</strong><p class="settings-hint">${(f.chat_ids || []).length} chat(s)</p></div>`).join('');
+      show('#dqChatOut', (fl || EMPTY('No chat folders yet — create one from the API or here later; folders group chats, they never move chat history.'))
+        + capNote(Math.min(50, list.length), list.length, 'folders'));
+    },
+  });
+  chatRetry.addEventListener('click', loadFolders);
+  void loadFolders();
 }

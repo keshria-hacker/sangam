@@ -67,7 +67,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .common import router
-from .projects_routes import _owned_project, lock_owned_project
+from ..project_access import _owned_project, lock_owned_project
 
 
 class SpecTaskIn(BaseModel):

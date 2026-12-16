@@ -34,6 +34,7 @@ from ..artifact_kv import (
     MAX_KEYS_PER_ARTIFACT,
     MAX_TOTAL_BYTES,
     KVValidationError,
+    artifact_kv_write_lock,
     decode_value,
     encode_value,
     validate_key,
@@ -179,11 +180,15 @@ async def set_artifact_kv_entry(
     current_user=Depends(get_current_user),
 ):
     artifact = await _owned_artifact(artifact_id, current_user.id, db)
-    entry = await _apply_set(artifact, current_user.id, key, payload.value, db)
-    await db.commit()
-    await db.refresh(entry)
-    count, total = await _totals(artifact.id, db)
-    return {**_entry_out(entry), "count": count, "total_bytes": total}
+    # P34-STRESS: serialise check-then-write per artifact.
+    async with artifact_kv_write_lock(artifact.id):
+        entry = await _apply_set(
+            artifact, current_user.id, key, payload.value, db)
+        await db.commit()
+        await db.refresh(entry)
+        count, total = await _totals(artifact.id, db)
+        return {**_entry_out(entry), "count": count,
+                "total_bytes": total}
 
 
 @router.delete("/artifacts/{artifact_id}/kv/entry")
@@ -198,11 +203,12 @@ async def delete_artifact_kv_entry(
         validate_key(key)
     except KVValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    result = await db.execute(sa_delete(ArtifactKVEntry).where(
-        ArtifactKVEntry.artifact_id == artifact.id,
-        ArtifactKVEntry.key == key))
-    await db.commit()
-    return {"ok": True, "deleted": bool(result.rowcount)}
+    async with artifact_kv_write_lock(artifact.id):
+        result = await db.execute(sa_delete(ArtifactKVEntry).where(
+            ArtifactKVEntry.artifact_id == artifact.id,
+            ArtifactKVEntry.key == key))
+        await db.commit()
+        return {"ok": True, "deleted": bool(result.rowcount)}
 
 
 @router.delete("/artifacts/{artifact_id}/kv")
@@ -212,10 +218,11 @@ async def clear_artifact_kv(
     current_user=Depends(get_current_user),
 ):
     artifact = await _owned_artifact(artifact_id, current_user.id, db)
-    result = await db.execute(sa_delete(ArtifactKVEntry).where(
-        ArtifactKVEntry.artifact_id == artifact.id))
-    await db.commit()
-    return {"ok": True, "deleted": int(result.rowcount or 0)}
+    async with artifact_kv_write_lock(artifact.id):
+        result = await db.execute(sa_delete(ArtifactKVEntry).where(
+            ArtifactKVEntry.artifact_id == artifact.id))
+        await db.commit()
+        return {"ok": True, "deleted": int(result.rowcount or 0)}
 
 
 @router.post("/artifacts/{artifact_id}/kv/batch")
@@ -227,36 +234,37 @@ async def batch_artifact_kv(
 ):
     """Atomic batch: every op applies or none does (one transaction)."""
     artifact = await _owned_artifact(artifact_id, current_user.id, db)
-    results: list[dict] = []
-    try:
-        for op in payload.operations:
-            try:
-                validate_key(op.key)
-            except KVValidationError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-            if op.op == "get":
-                entry = (await db.execute(select(ArtifactKVEntry).where(
-                    ArtifactKVEntry.artifact_id == artifact.id,
-                    ArtifactKVEntry.key == op.key))).scalar_one_or_none()
-                results.append({
-                    "op": "get", "key": op.key, "found": entry is not None,
-                    "value": decode_value(entry.value_json) if entry else None,
-                })
-            elif op.op == "set":
-                entry = await _apply_set(
-                    artifact, current_user.id, op.key, op.value, db)
-                results.append({"op": "set", "key": op.key,
-                                "bytes": entry.value_bytes})
-            else:  # delete
-                result = await db.execute(sa_delete(ArtifactKVEntry).where(
-                    ArtifactKVEntry.artifact_id == artifact.id,
-                    ArtifactKVEntry.key == op.key))
-                await db.flush()
-                results.append({"op": "delete", "key": op.key,
-                                "deleted": bool(result.rowcount)})
-    except HTTPException:
-        await db.rollback()
-        raise
-    await db.commit()
-    count, total = await _totals(artifact.id, db)
-    return {"results": results, "count": count, "total_bytes": total}
+    async with artifact_kv_write_lock(artifact.id):
+        results: list[dict] = []
+        try:
+            for op in payload.operations:
+                try:
+                    validate_key(op.key)
+                except KVValidationError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+                if op.op == "get":
+                    entry = (await db.execute(select(ArtifactKVEntry).where(
+                        ArtifactKVEntry.artifact_id == artifact.id,
+                        ArtifactKVEntry.key == op.key))).scalar_one_or_none()
+                    results.append({
+                        "op": "get", "key": op.key, "found": entry is not None,
+                        "value": decode_value(entry.value_json) if entry else None,
+                    })
+                elif op.op == "set":
+                    entry = await _apply_set(
+                        artifact, current_user.id, op.key, op.value, db)
+                    results.append({"op": "set", "key": op.key,
+                                    "bytes": entry.value_bytes})
+                else:  # delete
+                    result = await db.execute(sa_delete(ArtifactKVEntry).where(
+                        ArtifactKVEntry.artifact_id == artifact.id,
+                        ArtifactKVEntry.key == op.key))
+                    await db.flush()
+                    results.append({"op": "delete", "key": op.key,
+                                    "deleted": bool(result.rowcount)})
+        except HTTPException:
+            await db.rollback()
+            raise
+        await db.commit()
+        count, total = await _totals(artifact.id, db)
+        return {"results": results, "count": count, "total_bytes": total}

@@ -604,7 +604,7 @@ def _split_fence_unit(unit: str, target_chars: int) -> list[str] | None:
     return pieces or None
 
 
-def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa: PLR0912 — one branch per list shape
+def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa: PLR0911, PLR0912, PLR0915 — one branch per list shape
     """Split an oversized list/blockquote by items/lines
     (P32-EXTRACT-RAG), like the table/fence splitters: the
     generic splitter's overlap carry opened continuation
@@ -612,15 +612,53 @@ def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa:
     losing the marker that says what the lines are. None
     when the unit is not a clean list or blockquote."""
     lines = [line for line in unit.splitlines() if line.strip()]
-    if len(lines) < 2:
-        return None
     item_re = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
+    # P35-EXTRACT-RAG: a short list intro ("Shopping list:")
+    # rides on every piece like a heading, instead of
+    # chunking alone or defeating the list splitter.
+    first_item = next(
+        (i for i, line in enumerate(lines) if item_re.match(line)),
+        None)
+    if first_item and first_item <= 2:
+        prefix = "\n".join(lines[:first_item])
+        if len(prefix) < target_chars // 2:
+            pieces = _split_list_unit(
+                "\n".join(lines[first_item:]),
+                target_chars - len(prefix) - 2)
+            if pieces:
+                return [f"{prefix}\n\n{piece}" for piece in pieces]
+    if len(lines) < 2:
+        # P35-EXTRACT-RAG: one long blockquote line split
+        # generically lost the ">" marker on continuations.
+        if lines and lines[0].lstrip().startswith(">"):
+            body = re.sub(r"^\s*>\s?", "", lines[0])
+            return ["\n".join(
+                        f"> {line}" if line else ">"
+                        for line in piece.splitlines())
+                    for piece in _split_oversized(
+                        body, max(40, target_chars - 4), 0)]
+        return None
     if all(line.lstrip().startswith(">") for line in lines):
+        if any(len(line) > target_chars for line in lines):
+            body = "\n".join(
+                re.sub(r"^\s*>\s?", "", line) for line in lines)
+            return ["\n".join(
+                        f"> {line}" if line else ">"
+                        for line in piece.splitlines())
+                    for piece in _split_oversized(
+                        body, max(40, target_chars - 4), 0)]
         items = [[line] for line in lines]
     elif item_re.match(lines[0]):
+        # P33-EXTRACT-RAG: only a marker at the list's own
+        # indent starts an item — a deeper-indented sub-item
+        # belongs to its parent, and splitting between them
+        # orphaned the sub-item at a chunk head with no parent
+        # stating what it details.
+        base_indent = len(lines[0]) - len(lines[0].lstrip())
         items = []
         for line in lines:
-            if item_re.match(line):
+            indent = len(line) - len(line.lstrip())
+            if item_re.match(line) and indent <= base_indent:
                 items.append([line])
             elif line[:1] in (" ", "\t") and items:
                 items[-1].append(line)  # nested/wrapped item line
@@ -636,7 +674,28 @@ def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa:
     for item in items:
         item_len = sum(len(line) + 1 for line in item)
         if item_len > target_chars:
-            return None  # a giant item needs the generic splitter
+            # A parent with many sub-items: split by sub-lines,
+            # repeating the parent line on every piece (like a
+            # table header) instead of orphaning sub-items.
+            if len(item) < 2 or any(
+                    len(line) > target_chars for line in item):
+                return None  # a giant item needs the generic splitter
+            if current:
+                pieces.append("\n".join(current))
+                current, current_len = [], 0
+            parent, rest = item[0], item[1:]
+            piece = [parent]
+            piece_len = len(parent) + 1
+            for line in rest:
+                if len(piece) > 1 and \
+                        piece_len + len(line) + 1 > target_chars:
+                    pieces.append("\n".join(piece))
+                    piece, piece_len = [parent], len(parent) + 1
+                piece.append(line)
+                piece_len += len(line) + 1
+            if len(piece) > 1:
+                current, current_len = piece, piece_len
+            continue
         if current and current_len + item_len > target_chars:
             pieces.append("\n".join(current))
             current, current_len = [], 0
@@ -669,7 +728,7 @@ def _split_headed_unit(unit: str, target_chars: int,
             _split_oversized(body, room, overlap_chars)]
 
 
-def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
+def _accrue_units(  # noqa: PLR0912, PLR0915 — accrual + carry branches
         units: list[str], chunk_size: int, overlap: int,
         *, tail_carry: bool = False) -> list[str]:
     """Accrue units into ~chunk_size-token chunks with overlap carry."""
@@ -678,19 +737,60 @@ def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
     chunks: list[str] = []
     current: list[str] = []
     current_len = 0
+    # P36-EXTRACT-RAG: nested-heading parent context — a long
+    # subsection's pieces repeated only their own heading, so
+    # "### Windows" chunks never said Guide > Install. Track
+    # the heading stack across units; oversized headed pieces
+    # carry their parents above their own heading.
+    heading_stack: list[tuple[int, str]] = []
     for unit in units:
+        unit_headings = [
+            (len(m.group(1)), m.group(0).strip())
+            for m in re.finditer(
+                r"(?m)^(#{1,6})\s+\S.*$", unit)]
+        parents: list[str] = []
+        if unit_headings:
+            first_level = unit_headings[0][0]
+            parents = [line for level, line in heading_stack
+                       if level < first_level]
+            for level, line in unit_headings:
+                heading_stack = [
+                    entry for entry in heading_stack
+                    if entry[0] < level]
+                heading_stack.append((level, line))
         if len(unit) > target_chars:
             # Oversized unit: flush, then boundary-split it whole —
             # never stuff it into one giant chunk, never drop its
             # tail (P21-EXTRACT; the paragraph path did both).
+            # P35-EXTRACT-RAG: a tiny unit before it (a claim, an
+            # intro) rides on the first piece instead of
+            # chunking alone as bare evidence.
+            tiny = ""
             if current:
-                chunks.append("\n\n".join(current))
+                joined = "\n\n".join(current)
+                if len(joined) <= max(80, target_chars // 4):
+                    tiny = joined
+                else:
+                    chunks.append(joined)
                 current, current_len = [], 0
             pieces = (_split_table_unit(unit, target_chars)
                       or _split_fence_unit(unit, target_chars)
                       or _split_list_unit(unit, target_chars)
                       or _split_headed_unit(unit, target_chars,
                                             overlap_chars))
+            if parents and unit_headings:
+                chain = "\n\n".join(parents)
+                pieces = [
+                    piece if piece.startswith(chain)
+                    else f"{chain}\n\n{piece}"
+                    for piece in pieces]
+            if tiny and pieces:
+                first = pieces[0]
+                for parent in parents:
+                    if parent in tiny:
+                        first = first.replace(
+                            parent + "\n\n", "", 1)
+                pieces = [f"{tiny}\n\n{first}", *pieces[1:]]
             chunks.extend(pieces[:-1])
             if pieces:
                 current, current_len = [pieces[-1]], len(pieces[-1])
@@ -791,10 +891,32 @@ def chunk_text(
     # returns a bare title as evidence and the body chunk keeps
     # its stated topic.
     merged: list[str] = []
+    caption_re = re.compile(
+        r"(?i)^(table|figure|fig\.?|chart|image|photo)\s*"
+        r"\d*\s*[:.\-–—]\s*\S")
     for para in paragraphs:
         if merged and all(
                 re.match(r"#{1,6}\s+\S", line)
                 for line in merged[-1].splitlines()):
+            merged[-1] = merged[-1] + "\n\n" + para
+        elif merged and caption_re.match(merged[-1]) and \
+                "\n" not in merged[-1] and (
+                    para.lstrip().startswith(("|", "!["))):
+            # P34-EXTRACT-RAG: a table/figure caption alone is
+            # not a chunk either — it accrues with the table
+            # or image it captions (the table splitter keeps
+            # it as the prefix of the first piece).
+            merged[-1] = merged[-1] + "\n\n" + para
+        elif merged and merged[-1].lstrip().startswith("![") \
+                and caption_re.match(para) and "\n" not in para:
+            merged[-1] = merged[-1] + "\n\n" + para
+        elif merged and "\n" not in merged[-1] \
+                and merged[-1].rstrip().endswith(":") \
+                and len(merged[-1]) <= 120 \
+                and re.match(r"\s*(?:[-*+]|\d+[.)])\s+\S", para):
+            # P35-EXTRACT-RAG: a list intro ending in a colon
+            # accrues with its list (the caption defect, one
+            # shape over).
             merged[-1] = merged[-1] + "\n\n" + para
         else:
             merged.append(para)
@@ -1424,7 +1546,7 @@ def retrieve_corrective_chunks(
                   round(best, 3), False)
 
 
-def _normalize_quote(text: str) -> str:
+def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presentation family
     """Quote/evidence folding for citation matching: smart
     quotes, dash styles, whitespace (incl. NBSP), case and
     line-break hyphenation are presentation, not wording
@@ -1435,9 +1557,38 @@ def _normalize_quote(text: str) -> str:
     between digits stays (3.14 is not 314)."""
     import unicodedata  # noqa: PLC0415
 
-    from .hybrid_retrieval import _fold_token  # noqa: PLC0415
+    from .hybrid_retrieval import (  # noqa: PLC0415
+        _AMOUNT_DIGIT_RE,
+        _AMOUNT_PHRASE_RE,
+        _AMOUNT_SCALES,
+        _CARDINALS,
+        _DURATION_RE,
+        _FREQUENCY_RE,
+        _GLUED_UNIT_RE,
+        _HALF_AMOUNT_RE,
+        _K_AMOUNT_RE,
+        _LANDLINE_RE,
+        _MILITARY_TIME_RE,
+        _NIGHT_TIME_RE,
+        _ORDINALS,
+        _PHONE_RE,
+        _SPOKEN_TIME_RE,
+        _SPOKEN_YEAR_RE,
+        _TIME_RE,
+        _fold_token,
+        _parse_amount_phrase,
+        _phrase_canonicals,
+    )
 
-    folded = unicodedata.normalize("NFKC", text or "")
+    # P34-EXTRACT-RAG: fraction glyphs are the spelled
+    # fraction (½/half); NFKC alone turns ½ into 1⁄2, which
+    # matched neither.
+    folded = (text or "").translate(str.maketrans({
+        "½": " half ", "¼": " quarter ",
+        "¾": " three quarters ", "⅓": " one third ",
+        "⅔": " two thirds ", "⅛": " one eighth ",
+    }))
+    folded = unicodedata.normalize("NFKC", folded)
     folded = re.sub(r"([^\W_])[-­][ \t]*\n[ \t]*(?=[^\W_])",
                     r"\1", folded)
     folded = folded.translate(str.maketrans({
@@ -1448,6 +1599,202 @@ def _normalize_quote(text: str) -> str:
     })).casefold()
     folded = re.sub(r"(?<=\d)\s*%", " percent", folded)
     folded = re.sub(r"\bper\s+cent\b", "percent", folded)
+    # P33-EXTRACT-RAG: currency symbols/abbreviations, grouped
+    # digits, month names, number words, amount phrases and
+    # clock times are presentation too (₹500/Rs 500/500 rupees,
+    # 1,00,000/100000, December/Dec, fifty percent/50%,
+    # five lakh/500000, 3 pm/15:00). A different currency or
+    # amount still mismatches — dollars is not rupees.
+    folded = folded.replace("₹", " rupees ").replace(
+        "€", " euros ").replace("£", " pounds ")
+    folded = re.sub(r"\$(?=\d)|(?<=\d)\$", " dollars ", folded)
+    folded = re.sub(r"\brs\.?(?=\s*\d)", "rupees", folded)
+    folded = re.sub(r"\brupees?\b", "rupees", folded)
+    # P34-EXTRACT-RAG: k-amounts fold before the currency
+    # reorder below (5k rupees -> rupees 5000, like 5000
+    # rupees); folding after it left the word order apart.
+    folded = _K_AMOUNT_RE.sub(
+        lambda m: str(int(float(m.group(1)) * 1_000))
+        if float(m.group(1)) * 1_000
+        == int(float(m.group(1)) * 1_000) else m.group(0),
+        folded)
+    # P36-EXTRACT-RAG: spoken half-amounts fold before the
+    # currency reorder, like k-amounts above.
+    folded = _HALF_AMOUNT_RE.sub(
+        lambda m: next(
+            (c for c, _s in _phrase_canonicals(m.group(0))
+             if c.isdigit()), m.group(0)), folded)
+    folded = re.sub(
+        r"(\d+(?:\.\d+)?)\s+(rupees|euros|pounds|dollars)\b",
+        r"\2 \1", folded)
+    while re.search(r"(?<=\d),(?=\d)", folded):
+        folded = re.sub(r"(?<=\d),(?=\d)", "", folded)
+    folded = re.sub(r"(?<!\d)\.(\d)", r"0.\1", folded)
+    def _amount_sub(match):
+        words = re.split(r"[ -]+", match.group(0).casefold())
+        value = _parse_amount_phrase(words)
+        return str(value) if value is not None else match.group(0)
+
+    folded = _AMOUNT_PHRASE_RE.sub(_amount_sub, folded)
+    folded = _AMOUNT_DIGIT_RE.sub(
+        lambda m: str(int(float(m.group(1)) * _AMOUNT_SCALES[
+            m.group(2).casefold().rstrip("s")]))
+        if float(m.group(1)) * _AMOUNT_SCALES[
+            m.group(2).casefold().rstrip("s")] == int(
+                float(m.group(1)) * _AMOUNT_SCALES[
+                    m.group(2).casefold().rstrip("s")])
+        else m.group(0), folded)
+    def _time_sub(match):
+        canonicals = [canonical for canonical, _s
+                      in _phrase_canonicals(match.group(0))
+                      if canonical.startswith("time")]
+        return canonicals[0] if canonicals else match.group(0)
+
+    folded = _TIME_RE.sub(_time_sub, folded)
+    # P34-EXTRACT-RAG: spoken times with a stated meridiem
+    # (half past three pm/15:30 — a spoken time without one
+    # does not prove a half-day, so it stays words), and
+    # date spellings (16/12/2026, 16 Dec 2026, December 16
+    # 2026, 2026-12-16 are one date; slash dates read
+    # day-first, the Indian format, unless only month-first
+    # names a real date).
+    def _spoken_sub(match):
+        # P35-EXTRACT-RAG: noon/midnight state the half-day
+        # themselves, like a meridiem.
+        if not match.group(4) and match.group(3).casefold() \
+                not in ("noon", "midnight"):
+            return match.group(0)
+        canonicals = [canonical for canonical, _s
+                      in _phrase_canonicals(match.group(0))
+                      if canonical.startswith("time")]
+        return canonicals[0] if canonicals else match.group(0)
+
+    folded = _SPOKEN_TIME_RE.sub(_spoken_sub, folded)
+    # P35-EXTRACT-RAG: spoken years, STD landlines, frequency
+    # phrases and night times fold as presentation; a
+    # different year/number/count still proves nothing.
+    def _canonical_sub(match, prefix=""):
+        canonicals = [canonical for canonical, _s
+                      in _phrase_canonicals(match.group(0))
+                      if canonical.startswith(prefix)]
+        return canonicals[0] if canonicals else match.group(0)
+
+    folded = _SPOKEN_YEAR_RE.sub(_canonical_sub, folded)
+    folded = _LANDLINE_RE.sub(
+        lambda m: min(
+            (c for c, _s in _phrase_canonicals(m.group(0))
+             if c.isdigit()), key=len, default=m.group(0)),
+        folded)
+    folded = _NIGHT_TIME_RE.sub(
+        lambda m: _canonical_sub(m, "time"), folded)
+
+    def _frequency_sub(match):
+        canonicals = [c for c, _s
+                      in _phrase_canonicals(match.group(0))
+                      if c.startswith("freq")]
+        # Unit + bare count both ride, so "thrice" (bare)
+        # matches "three times daily" while a stated unit
+        # must still agree.
+        return " ".join(canonicals) if canonicals \
+            else match.group(0)
+
+    folded = _FREQUENCY_RE.sub(_frequency_sub, folded)
+    # P36-EXTRACT-RAG: durations, military times, spoken
+    # half-amounts, glued trunk-0 mobiles, glued units and
+    # form shortenings fold as presentation — still
+    # normalized, never claimed exact; a different
+    # duration/number still proves nothing.
+    folded = _MILITARY_TIME_RE.sub(
+        lambda m: _canonical_sub(m, "time"), folded)
+    folded = _DURATION_RE.sub(
+        lambda m: _canonical_sub(m, "dur"), folded)
+    folded = _PHONE_RE.sub(
+        lambda m: min(
+            (c for c, _s in _phrase_canonicals(m.group(0))
+             if c.isdigit() and len(c) == 10),
+            key=len, default=m.group(0)), folded)
+    folded = _GLUED_UNIT_RE.sub(r"\1 \2", folded)
+    for short, words in (
+            ("ml", "millilitres"), ("kg", "kilograms"),
+            ("kgs", "kilograms"), ("km", "kilometres"),
+            ("cm", "centimetres"), ("mm", "millimetres"),
+            ("mg", "milligrams"), ("hrs", "hours"),
+            ("mins", "minutes"), ("secs", "seconds"),
+            ("yrs", "years"), ("ft", "feet"),
+            ("oz", "ounces"), ("lbs", "pounds"),
+            ("lb", "pounds")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for short, words in (("c/o", "care of"), ("s/o", "son of"),
+                         ("d/o", "daughter of")):
+        folded = re.sub(
+            rf"(?<!\w){short}(?!\w)", words, folded)
+    folded = re.sub(r"\ba\.m\.?(?!\w)", "am", folded)
+    folded = re.sub(r"\bp\.m\.?(?!\w)", "pm", folded)
+    folded = re.sub(r"\bok\b", "okay", folded)
+    folded = re.sub(r"\bsq\.?\s*m\.?\b", "square metres", folded)
+    folded = re.sub(r"\bbldg\b", "building", folded)
+    folded = re.sub(r"\bhwy\b", "highway", folded)
+    from datetime import date as _date  # noqa: PLC0415
+
+    def _date_canonical(year, month, day, original):
+        try:
+            _date(year, month, day)
+        except ValueError:
+            return original
+        return f"date{year:04d}{month:02d}{day:02d}"
+
+    folded = re.sub(
+        r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)",
+        lambda m: _date_canonical(
+            int(m.group(1)), int(m.group(2)), int(m.group(3)),
+            m.group(0)), folded)
+
+    def _slash_date(match):
+        first, second, year = (int(match.group(i))
+                               for i in (1, 2, 3))
+        if second > 12 and first <= 12:
+            month, day = first, second
+        else:
+            day, month = first, second
+        return _date_canonical(year, month, day, match.group(0))
+
+    folded = re.sub(
+        r"(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?!\d)",
+        _slash_date, folded)
+    _months = {name: index for index, name in enumerate(
+        ("january", "february", "march", "april", "may", "june",
+         "july", "august", "september", "october", "november",
+         "december"), start=1)}
+    _months.update({name[:3]: index
+                    for name, index in list(_months.items())})
+    _months["sept"] = 9
+    _month_alt = "|".join(sorted(_months, key=len, reverse=True))
+    folded = re.sub(
+        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_month_alt})\.?\s+"
+        r"(\d{4})\b",
+        lambda m: _date_canonical(
+            int(m.group(3)), _months[m.group(2)], int(m.group(1)),
+            m.group(0)), folded)
+    folded = re.sub(
+        rf"\b({_month_alt})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+"
+        r"(\d{4})\b",
+        lambda m: _date_canonical(
+            int(m.group(3)), _months[m.group(1)], int(m.group(2)),
+            m.group(0)), folded)
+    for month, abbrev in (
+            ("january", "jan"), ("february", "feb"),
+            ("march", "mar"), ("april", "apr"), ("june", "jun"),
+            ("july", "jul"), ("august", "aug"),
+            ("september", "sep"), ("sept", "sep"),
+            ("october", "oct"), ("november", "nov"),
+            ("december", "dec")):
+        folded = re.sub(rf"\b{month}\b", abbrev, folded)
+    folded = re.sub(
+        r"\b(" + "|".join(_CARDINALS) + r")\b",
+        lambda m: _CARDINALS[m.group(1)], folded)
+    folded = re.sub(
+        r"\b(" + "|".join(_ORDINALS) + r")\b",
+        lambda m: _ORDINALS[m.group(1)], folded)
     for contraction, expansion in (
             ("can't", "cannot"), ("won't", "will not"),
             ("it's", "it is"), ("that's", "that is"),

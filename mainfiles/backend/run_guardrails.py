@@ -41,6 +41,7 @@ from sqlalchemy import Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .jsonutil import dumps_bounded_value
 from .permission_policy import DESTRUCTIVE_BASH_PATTERNS
 from .token_hash import hash_token
 
@@ -606,6 +607,21 @@ async def release_run_idempotency(claim_id: str | None) -> None:
     except Exception:  # noqa: BLE001 — stale takeover is the exit
         logger.warning("idempotency claim release failed",
                        exc_info=True)
+
+
+async def settle_and_release_claim(reservation_ids: Any,
+                                   claim_id: str | None) -> None:
+    """Response-background cleanup for a claimed stream (P33).
+
+    Covers a stream that is never iterated (client gone before
+    the body): the budget hold settles at zero and the still-
+    running claim releases, so the same intent may retry for
+    real. After a normal/cancelled stream the claim is already
+    completed, so the release is a no-op — it only ever deletes
+    a still-running claim.
+    """
+    await settle_budget_reservations(reservation_ids, 0, 0.0)
+    await release_run_idempotency(claim_id)
 
 
 def _budget_key(scope: str, scope_id: str | None) -> tuple[str, str]:
@@ -1361,7 +1377,7 @@ async def journal_complete(db: Any, *, key: str, status: str,
                            result: dict | None = None) -> bool:
     """Mark a claimed call completed/failed with its result preview.
 
-    ``result`` is stored truncated (2 000 chars) — a preview for the
+    ``result`` is stored bounded (2 000 chars, valid JSON) — a preview for the
     recovery path, never a full transcript. Unknown keys and bad
     statuses are a no-op returning False.
     """
@@ -1373,7 +1389,7 @@ async def journal_complete(db: Any, *, key: str, status: str,
             return False
         row.status = status
         if result is not None:
-            row.result_json = json.dumps(result, default=str)[:2000]
+            row.result_json = dumps_bounded_value(result, 2000)  # P33-STRESS: valid JSON preview
         row.completed_at = datetime.now(UTC)
         await db.commit()
         return True

@@ -64,13 +64,12 @@ from backend.gateway import (
 )
 from backend.ratelimit_redis import get_rate_limit_store
 from backend.response_events import normalize_error
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.protocol_routers import GeminiError, gateway_router, gemini_router, ollama_router  # noqa: F401 — re-exported; identity pinned (P33-PERF)
 from .common import router as api_router
-
-gateway_router = APIRouter(prefix="/v1", tags=["gateway"])
 
 
 async def gateway_user(
@@ -897,8 +896,9 @@ from backend.gateway_formats import (  # noqa: E402
     translate_responses,
 )
 
-ollama_router = APIRouter(prefix="/api", tags=["gateway-ollama"])
-gemini_router = APIRouter(prefix="/v1beta", tags=["gateway-gemini"])
+# P33-PERF: ollama/gemini router objects live in
+# backend.protocol_routers (imported above) so main can mount
+# them before this module registers lazily.
 
 #: Idempotency-Key replay store: (user_id, key) -> (expires, body_hash,
 #: status, content). Bounded, in-memory: a restart forgets, which is
@@ -1232,18 +1232,9 @@ async def ollama_generate(request: Request,
 # Gemini inbound (x-goog-api-key or Bearer Sangam key)
 # ---------------------------------------------------------------------------
 
-class GeminiError(Exception):
-    def __init__(self, status: int, message: str):
-        super().__init__(message)
-        self.status = status
-        self.message = message
-
-    def body(self) -> dict:
-        status_name = {400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED",
-                       403: "PERMISSION_DENIED", 404: "NOT_FOUND",
-                       429: "RESOURCE_EXHAUSTED"}.get(self.status, "INTERNAL")
-        return {"error": {"code": self.status, "message": self.message,
-                          "status": status_name}}
+# P33-PERF: GeminiError lives in backend.protocol_routers
+# (imported above, re-exported) so main can register its handler
+# before this module loads lazily.
 
 
 async def gemini_user(request: Request,

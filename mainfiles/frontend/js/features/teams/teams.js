@@ -578,7 +578,12 @@ async function wireTeamRosters(bodyEl) {
 /** SG-0010 (D-UIP2-1): frontend caller for Teams debates. The run
  * is a 202 + poll: the tab keeps its pending marker while the debate
  * runs, so the close dialog warns, and the Activity Tray job carries
- * the poll progress. */
+ * the poll progress. P34-AUTO-AGENT: one idempotency key per debate
+ * intent (scoped to topic+personas+rounds), kept while the outcome
+ * is unknown (network failure, status 0) so a retry re-shows the
+ * original debate instead of spending again; rotated after a
+ * definitive answer. The topic draft is only cleared on success. */
+let debateIntent = null;
 async function wireDebate(bodyEl) {
   const form = bodyEl.querySelector('#teamsDebateForm');
   if (!form) return;
@@ -637,10 +642,18 @@ async function wireDebate(bodyEl) {
       form.removeAttribute('data-workspace-pending-action');
       jobsMod.finishJob(jobId, outcome, error || null);
     };
+    const intentScope = JSON.stringify([topic, personaIds, rounds]);
+    if (!debateIntent || debateIntent.scope !== intentScope) {
+      debateIntent = { scope: intentScope, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     try {
       const data = await (await apiPost('/teams/debate/run', {
         topic, persona_ids: personaIds, rounds,
+        idempotency_key: debateIntent.key,
       })).json();
+      debateIntent = null;
+      if (data.deduplicated && data.detail) status.textContent = data.detail;
       const debateJobId = data.job_id;
       if (!debateJobId) throw new Error('The debate did not return a job id.');
       const poll = async () => {
@@ -672,6 +685,7 @@ async function wireDebate(bodyEl) {
       };
       polling = setTimeout(poll, 2000);
     } catch (err) {
+      if (err?.status && err.status !== 0) debateIntent = null;
       if (form.isConnected) status.textContent = `Debate failed: ${err?.message || String(err)}`;
       showToast({ type: 'error', title: 'Debate failed', message: err?.message || String(err) });
       finish('failed', err?.message || String(err));
@@ -717,6 +731,14 @@ function showSpecialistError(output, message) {
   error.textContent = message;
 }
 
+// P33-AUTO-AGENT: one idempotency key per team-run intent
+// (scoped to team+task), kept while the outcome is unknown
+// (network failure, status 0, dropped stream) so a retry
+// re-shows the original run; rotated after a definitive answer
+// or a stop. Specialist retries get their own per-agent intent.
+let teamIntent = null;
+const retryIntents = new Map();
+
 async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
   const root = bodyEl;
   const resultsEl = root.querySelector('#teamsResults');
@@ -725,6 +747,11 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
     return;
   }
 
+  const intentScope = JSON.stringify([teamId, task]);
+  if (!teamIntent || teamIntent.scope !== intentScope) {
+    teamIntent = { scope: intentScope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+  }
   runBtn.classList.add('hidden');
   stopAllBtn.classList.remove('hidden');
   resultsEl.classList.remove('hidden');
@@ -798,7 +825,13 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
       return submitSpecialistAction(retry, async () => {
         setCardStatus(card, 'retrying…', '');
         try {
-          const r = await (await apiPost('/teams/retry-agent', { team_id: teamId, task, agent_id: agentId })).json();
+          const retryScope = JSON.stringify([teamId, task, agentId]);
+          if (!retryIntents.get(agentId) || retryIntents.get(agentId).scope !== retryScope) {
+            retryIntents.set(agentId, { scope: retryScope, key: globalThis.crypto?.randomUUID?.()
+              || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+          }
+          const r = await (await apiPost('/teams/retry-agent', { team_id: teamId, task, agent_id: agentId, idempotency_key: retryIntents.get(agentId).key })).json();
+          retryIntents.delete(agentId);
           if (!card.isConnected) return;
           if (r.error || !r.output) throw new Error(r.error || 'Empty response');
           setCardStatus(card, `done (${r.elapsed_s}s)`, 'team-done');
@@ -820,12 +853,15 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
     const res = await apiFetch('/teams/run/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ team_id: teamId, task }),
+      body: JSON.stringify({ team_id: teamId, task, idempotency_key: teamIntent.key }),
       signal: abort.signal,
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const handleEvent = (ev) => {
       switch (ev.type) {
+        case 'deduplicated':
+          showToast({ type: 'info', title: 'Already ran — not run twice', message: ev.content || '' });
+          break;
         case 'team_start':
           runId = ev.run_id || runId;
           break;
@@ -916,7 +952,7 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
       if (event === 'error') throw new Error(data);
       if (!data) continue;
       const frame = JSON.parse(data);
-      if (frame.type === 'error') throw new Error(frame.error || 'Unknown team error');
+      if (frame.type === 'error') { teamIntent = null; throw new Error(frame.error || 'Unknown team error'); }
       if (frame.type === 'team_done') {
         completed = true;
         break;
@@ -924,17 +960,21 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
       handleEvent(frame);
     }
     if (abort.signal.aborted) {
+      teamIntent = null;
       jobsMod.finishJob(jobId, 'stopped');
     } else if (!completed) {
       throw new Error('The team stream ended before completion.');
     } else {
+      teamIntent = null;
       jobsMod.finishJob(jobId, 'done');
       return true;
     }
   } catch (err) {
     if (abort.signal.aborted) {
+      teamIntent = null;
       jobsMod.finishJob(jobId, 'stopped');
     } else {
+      if (err?.status && err.status !== 0) teamIntent = null;
       interrupted = true;
       abort.abort();
       resultsEl.insertAdjacentHTML('beforeend',

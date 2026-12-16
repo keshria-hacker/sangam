@@ -12,14 +12,18 @@
  */
 import { escapeHtml } from '../../shared/utils.js';
 import {
-  buildConditionalRule, buildValidationRule, chartData, chartSvg,
+  buildConditionalRule, buildDefinedName, buildValidationRule,
+  chartData, chartSvg,
   colToLetters, conditionalDescription, conditionalRuleSpec,
-  conditionalStyles, deleteCol, deleteConditionalRule, deleteRow,
+  conditionalStyles, definedNameDescription, deleteCol,
+  deleteConditionalRule, deleteDefinedName, deleteRow,
   deleteValidationRule, evaluateWorkbook, fillRange, formatValue,
   insertCol, insertRow, lettersToCol, listOptions, makeRef,
   mergeAt, normalizeWorkbook, parseCsv, parseWorkbook,
-  rangeBounds, replaceInSheet, rewriteFormula, rowHiddenByFilter,
+  rangeBounds, replaceInSheet, resolveDefinedNameRange,
+  rewriteFormula, rowHiddenByFilter,
   serializeWorkbook, sortRange, spillOverlay,
+  upsertDefinedName,
   upsertConditionalRule,
   upsertValidationRule, validationAt, validationCheck,
   validationDescription, validationRuleSpec, validationWarning,
@@ -181,6 +185,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="checking-rules"
           aria-expanded="false"
           title="Add, edit or delete checking rules (data validation) for the selected cells">Checking rules</button>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="named-ranges"
+          aria-expanded="false"
+          title="Name a cell, a range or a formula — like TaxRate — then use the name in formulas, lists and charts">Named ranges</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="remove-conditional"
           title="Remove every highlight rule (colour scales, data bars, icons, top-10) from this sheet; Undo brings them back">Remove highlight rules</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="remove-validations"
@@ -361,9 +368,9 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           <textarea class="provider-key-input sheet-valid-choices" rows="3" cols="16"
             aria-label="Choices, one per line" placeholder="Yes&#10;No"></textarea>
         </label>
-        <label class="settings-hint" data-valid-field="choices">or choices from cells, this sheet or another sheet
+        <label class="settings-hint" data-valid-field="choices">or choices from cells or a named range
           <input class="provider-key-input sheet-valid-source" type="text" size="14"
-            aria-label="Cells the choices come from, like D1:D5 or Lists!A1:A5" placeholder="D1:D5 or Lists!A1:A5">
+            aria-label="Cells or named range the choices come from, like D1:D5, Lists!A1:A5 or Cities" placeholder="D1:D5, Lists!A1:A5 or Cities">
         </label>
         <label class="settings-hint" data-valid-field="operator">When it
           <select class="provider-key-input sheet-valid-operator" aria-label="How the value is compared"></select>
@@ -395,8 +402,30 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm sheet-valid-save" data-sheet-act="valid-save">Add rule</button>
         <button type="button" class="btn-secondary btn-sm sheet-valid-cancel" data-sheet-act="valid-cancel" hidden>Cancel edit</button>
         <span class="settings-hint sheet-valid-message" role="status"></span>
-        <p class="settings-hint" style="flex-basis:100%;margin:0">A value that breaks its checking rule is not saved, and the message says what the cell must be. Untick “Empty cells are allowed” and the cell cannot be left empty. A formula rule is written for the first cell of its range; other cells adjust. A bound can be a formula too, like =$B$1 or =TODAY(). Choices can come from another sheet, like Lists!A1:A5. A new rule goes to the end of the list, so an older rule on the same cells keeps deciding.</p>
+        <p class="settings-hint" style="flex-basis:100%;margin:0">A value that breaks its checking rule is not saved, and the message says what the cell must be. Untick “Empty cells are allowed” and the cell cannot be left empty. A formula rule is written for the first cell of its range; other cells adjust. A bound can be a formula too, like =$B$1 or =TODAY(). Choices can come from another sheet, like Lists!A1:A5, or from a named range, like Cities — editing the named cells changes the list. A new rule goes to the end of the list, so an older rule on the same cells keeps deciding.</p>
         <div class="sheet-valid-list-rules" style="flex-basis:100%"></div>
+      </div>
+      <div class="sheet-toolbar sheet-names-panel" hidden role="region" aria-label="Named ranges">
+        <label class="settings-hint">Name
+          <input class="provider-key-input sheet-name-name" type="text" size="16"
+            aria-label="Name, like TaxRate or Prices" placeholder="TaxRate">
+        </label>
+        <label class="settings-hint">Refers to
+          <input class="provider-key-input sheet-name-ref" type="text" size="24"
+            aria-label="What the name refers to, like Data!$B$1, 0.18 or LAMBDA(x,x*2)"
+            placeholder="Data!$B$1 or LAMBDA(x,x*2)">
+        </label>
+        <button type="button" class="btn-secondary btn-sm" data-sheet-act="name-use-selection"
+          title="Use the cells selected in the grid">Use selected cells</button>
+        <label class="settings-hint">Where it works
+          <select class="provider-key-input sheet-name-scope" aria-label="Where this name works"></select>
+        </label>
+        <label class="settings-hint sheet-check"><input type="checkbox" class="sheet-name-hidden"> Hide it in name lists</label>
+        <button type="button" class="btn-secondary btn-sm sheet-name-save" data-sheet-act="name-save">Add name</button>
+        <button type="button" class="btn-secondary btn-sm sheet-name-cancel" data-sheet-act="name-cancel" hidden>Cancel edit</button>
+        <span class="settings-hint sheet-name-message" role="status"></span>
+        <p class="settings-hint" style="flex-basis:100%;margin:0">A named range gives cells or a formula a plain name: name the tax cell TaxRate, then write =B2*TaxRate anywhere. A name for the whole workbook works on every sheet; a name for one sheet works only there (and shadows a workbook name of the same spelling there). Refers to can be cells, a number like 0.18, a formula, or your own function like LAMBDA(x,x*2) — then call it by name, like DoubleIt(21). A named range can also feed a checking-rule list (type its name as the choices source) and a chart (Chart beside its name below). MAP, REDUCE, SCAN, BYROW, BYCOL and MAKEARRAY run a LAMBDA over cells — like =MAP(B1:B3,LAMBDA(x,x*2)) to double each number.</p>
+        <div class="sheet-name-list" style="flex-basis:100%"></div>
       </div>
       <div class="sheet-scroll">
         <table class="sheet-grid" role="grid" aria-label="Spreadsheet grid"></table>
@@ -427,6 +456,10 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   const validEl = (name) => checkingPanel.querySelector(
     `.sheet-valid-${name}`);
   let editingValid = null;  // index into sheet().validations
+  const namesPanel = container.querySelector('.sheet-names-panel');
+  const nameEl = (name) => namesPanel.querySelector(
+    `.sheet-name-${name}`);
+  let editingName = null;  // index into wb.names, or null
   if (readOnly) {
     container.querySelectorAll('button, select, input').forEach((el) => { el.disabled = true; });
   }
@@ -958,6 +991,154 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     render();
   }
 
+  // P33-OFFICE: named ranges (defined names) authoring, the
+  // same plain-words pattern as the rule panels. Names arrive
+  // by import too; every one lists here with its scope, and a
+  // name pointing at cells can become a chart in one click.
+  function syncNameScope() {
+    const scope = nameEl('scope');
+    const wanted = scope.value;
+    scope.innerHTML = '<option value="">Whole workbook</option>'
+      + wb.sheets.map((sh) => `<option value="${escapeHtml(sh.name)}">`
+        + `Only on ${escapeHtml(sh.name)}</option>`).join('');
+    if ([...scope.options].some((o) => o.value === wanted)) {
+      scope.value = wanted;
+    }
+  }
+
+  function renderNameList() {
+    if (namesPanel.hidden) return;
+    syncNameScope();
+    const names = wb.names || [];
+    const list = nameEl('list');
+    if (!names.length) {
+      list.innerHTML = '<p class="settings-hint" style="margin:0">'
+        + 'No named ranges yet. Select some cells, type a name '
+        + 'like Prices, and Add name — then =SUM(Prices) works '
+        + 'in any formula.</p>';
+      return;
+    }
+    const shown = names.slice(0, 100);
+    list.innerHTML = shown.map((entry, index) => (
+      `<div class="sheet-toolbar" style="margin-top:var(--space-2)">
+        <span class="settings-hint">${index + 1}. `
+        + `${escapeHtml(definedNameDescription(entry))}</span>
+        <button type="button" class="btn-secondary btn-sm" `
+        + `data-name-chart="${index}"${readOnly ? ' disabled' : ''} `
+        + `title="Add a chart of the cells this name points at">Chart</button>
+        <button type="button" class="btn-secondary btn-sm" `
+        + `data-name-edit="${index}"${readOnly ? ' disabled' : ''} `
+        + `title="Edit this name">Edit</button>
+        <button type="button" class="btn-secondary btn-sm" `
+        + `data-name-delete="${index}"${readOnly ? ' disabled' : ''} `
+        + `title="Delete this name; Undo brings it back">Delete</button>
+      </div>`)).join('')
+      + (names.length > shown.length
+        ? `<p class="settings-hint" style="margin:var(--space-2) 0 0">`
+          + `Showing ${shown.length} of ${names.length} named `
+          + 'ranges.</p>' : '');
+  }
+
+  function stopEditingName(message = '') {
+    editingName = null;
+    nameEl('save').textContent = 'Add name';
+    nameEl('cancel').hidden = true;
+    nameEl('message').textContent = message;
+  }
+
+  function editName(index) {
+    const entry = (wb.names || [])[index];
+    if (!entry) return;
+    editingName = index;
+    syncNameScope();
+    nameEl('name').value = entry.name;
+    nameEl('ref').value = entry.ref;
+    nameEl('scope').value = entry.sheet || '';
+    nameEl('hidden').checked = entry.hidden === true;
+    nameEl('save').textContent = 'Save name';
+    nameEl('cancel').hidden = false;
+    nameEl('message').textContent = `Editing `
+      + definedNameDescription(entry);
+    nameEl('name').focus();
+  }
+
+  function saveName() {
+    const spec = {
+      name: nameEl('name').value,
+      ref: nameEl('ref').value,
+      scope: nameEl('scope').value,
+      hidden: nameEl('hidden').checked,
+    };
+    const built = buildDefinedName(spec, wb.names || [],
+      wb.sheets.map((sh) => sh.name), editingName);
+    if (built.error) {
+      nameEl('message').textContent = built.error;
+      return;
+    }
+    const wasEditing = editingName !== null;
+    try {
+      commit(upsertDefinedName(wb, built.entry, editingName));
+    } catch (err) {
+      nameEl('message').textContent = err.message;
+      return;
+    }
+    stopEditingName(wasEditing ? 'Name saved.' : 'Name added.');
+    if (!wasEditing) {
+      nameEl('name').value = '';
+      nameEl('ref').value = '';
+      nameEl('hidden').checked = false;
+    }
+    flashStatus = `${wasEditing ? 'Named range saved'
+      : 'Named range added'}: `
+      + `${definedNameDescription(built.entry)} — Undo undoes it.`;
+    render();
+  }
+
+  function chartFromName(index) {
+    const entry = (wb.names || [])[index];
+    if (!entry) return;
+    const source = entry.sheet
+      ? `${entry.sheet}!${entry.name}` : entry.name;
+    const resolved = resolveDefinedNameRange(wb, sheetIdx, source);
+    if (!resolved) {
+      nameEl('message').textContent = `${entry.name} does not `
+        + 'point at cells, so there is nothing to chart — a '
+        + 'name referring to cells like Data!$A$1:$B$6 can be '
+        + 'charted.';
+      return;
+    }
+    const { r1, r2, c1, c2 } = rangeBounds(resolved.range);
+    if (r2 - r1 < 1) {
+      nameEl('message').textContent = `${entry.name} points at `
+        + 'one row — a chart needs labels and numbers in at '
+        + 'least two rows.';
+      return;
+    }
+    const next = JSON.parse(serializeWorkbook(wb));
+    const charts = next.sheets[sheetIdx].charts || [];
+    if (charts.length >= 12) {
+      nameEl('message').textContent = 'This sheet already has '
+        + '12 charts — remove one first.';
+      return;
+    }
+    const kind = container.querySelector('.sheet-chart-kind').value;
+    const chart = { id: `chart${Date.now().toString(36)}`, kind,
+      title: '', range: resolved.range, name: source };
+    if (resolved.sheetIdx !== sheetIdx) chart.sheet = resolved.sheet;
+    const compareAll = container.querySelector(
+      '.sheet-chart-multi')?.checked;
+    if (compareAll && kind !== 'pie' && c2 - c1 >= 2) {
+      chart.multi = true;
+    }
+    charts.push(chart);
+    next.sheets[sheetIdx].charts = charts;
+    commit(next);
+    flashStatus = `Chart added from the named range `
+      + `${entry.name} (${resolved.sheet}!${resolved.range}) `
+      + '— it follows the name if the name moves. Undo undoes it.';
+    render();
+  }
+
   function render() {
     normalizeSel();
     const current = sheet();
@@ -1185,6 +1366,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         `${current.validations.length} checking rule(s) — `
         + 'the Checking rules button edits them');
     }
+    if (wb.names?.length) {
+      layoutNotes.push(
+        `${wb.names.length} named range(s) — `
+        + 'the Named ranges button edits them');
+    }
     const activeRef = makeRef(sel.row, sel.col);
     if (spillFrom[activeRef] && !current.cells[activeRef]?.v) {
       layoutNotes.push(
@@ -1227,6 +1413,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
 
     renderRuleList();
     renderValidList();
+    renderNameList();
     const chartsEl = container.querySelector('.sheet-charts');
     chartsEl.innerHTML = (current.charts || []).map((chart) => {
       let svg = ''; let seriesNote = '';
@@ -1238,7 +1425,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         }
       } catch { svg = ''; }
       return `<figure class="sheet-chart">${svg}
-        <figcaption><span class="settings-hint">${escapeHtml(chart.kind)} chart · ${escapeHtml(chart.range)}${escapeHtml(seriesNote)}</span>
+        <figcaption><span class="settings-hint">${escapeHtml(chart.kind)} chart · ${escapeHtml(chart.name ? `${chart.name} (${chart.range})` : chart.range)}${escapeHtml(seriesNote)}</span>
         ${readOnly ? '' : `<button type="button" class="btn-secondary btn-sm" data-chart-delete="${escapeHtml(chart.id)}">Remove chart</button>`}
         </figcaption></figure>`;
     }).join('');
@@ -1681,6 +1868,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     if (readOnly || !history.length) return;
     stopEditingRule();
     stopEditingValid();
+    stopEditingName();
     wb = parseWorkbook(history.pop());
     sheetIdx = Math.min(sheetIdx, wb.sheets.length - 1);
     onChange(serializeWorkbook(wb));
@@ -1997,6 +2185,37 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       render();
       return;
     }
+    const nameEdit = event.target.closest('[data-name-edit]');
+    if (nameEdit && !readOnly) {
+      editName(Number(nameEdit.dataset.nameEdit));
+      return;
+    }
+    const nameChart = event.target.closest('[data-name-chart]');
+    if (nameChart && !readOnly) {
+      chartFromName(Number(nameChart.dataset.nameChart));
+      return;
+    }
+    const nameDelete = event.target.closest('[data-name-delete]');
+    if (nameDelete && !readOnly) {
+      const index = Number(nameDelete.dataset.nameDelete);
+      const gone = (wb.names || [])[index];
+      try {
+        commit(deleteDefinedName(wb, index));
+      } catch (err) {
+        nameEl('message').textContent = err.message;
+        return;
+      }
+      if (editingName === index) stopEditingName();
+      else if (editingName !== null && editingName > index) {
+        editingName -= 1;
+      }
+      flashStatus = `Named range deleted: `
+        + `${gone ? definedNameDescription(gone) : ''} `
+        + '— formulas, lists and charts using it keep their '
+        + 'last cells where they can. Undo brings it back.';
+      render();
+      return;
+    }
     const chartDelete = event.target.closest('[data-chart-delete]');
     if (chartDelete && !readOnly) {
       const next = JSON.parse(serializeWorkbook(wb));
@@ -2009,6 +2228,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     if (tab) {
       stopEditingRule();
       stopEditingValid();
+      stopEditingName();
       sheetIdx = Number(tab.dataset.sheetTab);
       wb.active = sheetIdx;
       sel = { row: 1, col: 1 };
@@ -2129,6 +2349,32 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       validEl('message').textContent = '';
       return;
     } else if (act === 'valid-save') { saveValid(); return; }
+    else if (act === 'named-ranges') {
+      namesPanel.hidden = !namesPanel.hidden;
+      btn.setAttribute('aria-expanded',
+        String(!namesPanel.hidden));
+      if (!namesPanel.hidden) {
+        syncNameScope();
+        render();
+        nameEl('name').focus();
+      }
+      return;
+    } else if (act === 'name-use-selection') {
+      const { r1, r2, c1, c2 } = range();
+      const sheetName = sheet().name;
+      const quoted = /^[A-Za-z][A-Za-z0-9_]*$/.test(sheetName)
+        ? sheetName : `'${sheetName.replace(/'/g, "''")}'`;
+      nameEl('ref').value = `${quoted}!$${colToLetters(c1)}$${r1}`
+        + (r1 === r2 && c1 === c2 ? ''
+          : `:$${colToLetters(c2)}$${r2}`);
+      nameEl('message').textContent = '';
+      nameEl('name').focus();
+      return;
+    } else if (act === 'name-save') { saveName(); return; }
+    else if (act === 'name-cancel') {
+      stopEditingName('Edit cancelled — the name is unchanged.');
+      return;
+    }
     else if (act === 'valid-cancel') {
       stopEditingValid('Edit cancelled — the rule is unchanged.');
       return;

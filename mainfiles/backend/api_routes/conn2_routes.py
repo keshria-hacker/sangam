@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..artifact_kv import artifact_kv_write_lock
 from ..auth import get_current_user
 from ..database import get_db
 from ..jsonutil import loads_or
@@ -267,23 +268,29 @@ async def bind_artifact_mcp(artifact_id: str, payload: BindingIn,
         raise HTTPException(
             status_code=422,
             detail=f"MCP server {payload.server!r} is not connected")
-    bindings = await _bindings(db, artifact_id)
-    binding = {"server": payload.server, "tool": payload.tool}
-    if binding not in bindings:
-        bindings = (bindings + [binding])[:20]
-        entry = (await db.execute(select(ArtifactKVEntry).where(
-            ArtifactKVEntry.artifact_id == artifact_id,
-            ArtifactKVEntry.key == _BINDING_KEY))).scalar_one_or_none()
-        text = json.dumps(bindings)
-        if entry is None:
-            db.add(ArtifactKVEntry(
-                artifact_id=artifact.id, user_id=user.id, key=_BINDING_KEY,
-                value_json=text, value_bytes=len(text.encode())))
-        else:
-            entry.value_json = text
-            entry.value_bytes = len(text.encode())
-        await db.commit()
-    return {"bindings": bindings}
+    # P34-STRESS: bindings are a read-modify-write on one KV row;
+    # serialise with the KV writers so concurrent binds (or a bind
+    # racing a KV clear) cannot lose each other or collide on the
+    # unique index.
+    async with artifact_kv_write_lock(artifact.id):
+        bindings = await _bindings(db, artifact_id)
+        binding = {"server": payload.server, "tool": payload.tool}
+        if binding not in bindings:
+            bindings = (bindings + [binding])[:20]
+            entry = (await db.execute(select(ArtifactKVEntry).where(
+                ArtifactKVEntry.artifact_id == artifact_id,
+                ArtifactKVEntry.key == _BINDING_KEY))).scalar_one_or_none()
+            text = json.dumps(bindings)
+            if entry is None:
+                db.add(ArtifactKVEntry(
+                    artifact_id=artifact.id, user_id=user.id,
+                    key=_BINDING_KEY, value_json=text,
+                    value_bytes=len(text.encode())))
+            else:
+                entry.value_json = text
+                entry.value_bytes = len(text.encode())
+            await db.commit()
+        return {"bindings": bindings}
 
 
 class McpCallIn(BaseModel):

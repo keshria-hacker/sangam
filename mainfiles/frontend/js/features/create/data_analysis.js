@@ -85,6 +85,7 @@ export async function renderDataSection(container) {
         <button type="button" class="btn-primary" id="daLoad">Load dataset</button>
       </div>
       <p class="settings-hint" id="daStatus" role="status"></p>
+      <button type="button" class="btn-secondary" data-da-poll-retry hidden>Check the run again</button>
       <div id="daPreview" class="data-preview"></div>
       <div id="daOps" class="data-ops" hidden>
         <h3>Operations</h3>
@@ -151,6 +152,44 @@ export async function renderDataSection(container) {
   let lastReport = '';
   let loading = false;
   let starting = false;
+  let runActive = false;
+  let loadedCsv = null;
+  let loadedName = null;
+  let pendingRun = null;
+  let pollFailures = 0;
+  let insertedRunId = null;
+  let insertBusy = false;
+  let runDatasetName = '';
+  const retryBtn = container.querySelector('[data-da-poll-retry]');
+
+  function csvStale() {
+    return dataset && ($('#daCsv').value !== loadedCsv
+      || ($('#daName').value.trim() || 'Untitled dataset') !== loadedName);
+  }
+  function syncRunEnabled() {
+    $('#daRun').disabled = starting || runActive || loading || !dataset || csvStale();
+    $('#daLoad').disabled = loading || runActive;
+  }
+  ['#daCsv', '#daName'].forEach((sel) => $(sel).addEventListener('input', () => {
+    if (csvStale() && !runActive) {
+      statusEl.textContent = 'The data on screen has changed since it was loaded. Load the dataset again before running, so the run uses the words you see.';
+    } else if (dataset && !runActive && !loading) {
+      statusEl.textContent = 'Dataset loaded.';
+    }
+    syncRunEnabled();
+  }));
+  // Editing operations after a large-run confirmation prompt cancels
+  // that confirmation: it was for the earlier operations.
+  opsEl.addEventListener('input', () => {
+    if (pendingRun && !$('#daConfirmBox').hidden) {
+      pendingRun = null;
+      $('#daConfirmBox').hidden = true;
+      statusEl.textContent = 'The operations changed since the confirmation was asked, so nothing ran. Press Run analysis again to confirm the current operations.';
+      syncRunEnabled();
+    }
+  });
+  opsEl.addEventListener('change', () => opsEl.dispatchEvent(new Event('input', { bubbles: true })));
+  syncRunEnabled();
 
   function stopPolling() {
     if (pollTimer !== null) {
@@ -212,48 +251,82 @@ export async function renderDataSection(container) {
     if (run.status === 'failed') {
       html += `<p class="team-error" role="alert">Run failed: ${escapeHtml(run.error || 'Unknown error')}</p>`;
     }
+    if (artifactEl.dataset.html === html) return;
+    artifactEl.dataset.html = html;
+    const activeId = artifactEl.contains(document.activeElement) ? document.activeElement.id : null;
     artifactEl.innerHTML = html;
+    if (activeId) document.getElementById(activeId)?.focus();
     const chartEl = $('#daChart');
     if (chartEl && chart?.chart) renderDataChart(chartEl, JSON.stringify(chart.chart));
     const insertBtn = $('#daInsertDoc');
     if (insertBtn) {
+      const thisRun = run.id;
+      if (insertedRunId === thisRun) {
+        insertBtn.disabled = true;
+        $('#daInsertStatus').textContent = 'Already inserted into a document.';
+      }
       insertBtn.addEventListener('click', async () => {
-        if (insertBtn.disabled) return;
+        if (insertBtn.disabled || insertBusy || insertedRunId === thisRun) return;
+        insertBusy = true;
         insertBtn.disabled = true;
         const insertStatus = $('#daInsertStatus');
         try {
           const response = await apiPost('/artifacts', {
-            title: `Analysis of ${dataset?.name || 'dataset'}`,
+            title: `Analysis of ${runDatasetName || 'dataset'}`,
             type: 'doc', content: lastReport,
           });
           const artifact = await response.json();
+          insertedRunId = thisRun;
           insertStatus.textContent = `Inserted into document “${artifact.title || artifact.id}”.`;
           showToast({ type: 'success', title: 'Document created',
                       message: 'Analysis results were inserted into a new document.' });
         } catch (err) {
-          insertStatus.textContent = `Could not insert into a document: ${err.message}`;
+          insertStatus.textContent = `Could not insert into a document: ${err.message} Try again.`;
           insertBtn.disabled = false;
-        }
+        } finally { insertBusy = false; }
       });
     }
   }
 
   async function pollRun() {
     if (!runId) return;
+    const thisRun = runId;
     try {
-      const run = await (await apiFetch(`/data-analysis/runs/${runId}`)).json();
+      const run = await (await apiFetch(`/data-analysis/runs/${thisRun}`)).json();
+      if (thisRun !== runId) return;
+      pollFailures = 0;
+      retryBtn.hidden = true;
       renderSteps(run.steps);
       renderArtifact(run);
       if (run.status === 'done' || run.status === 'failed') {
         stopPolling();
+        runActive = false;
+        syncRunEnabled();
         statusEl.textContent = run.status === 'done'
           ? 'Analysis finished.' : `Analysis failed: ${run.error || 'Unknown error'}`;
       }
     } catch (err) {
-      stopPolling();
-      statusEl.textContent = `Could not poll the run: ${err.message}`;
+      if (thisRun !== runId) return;
+      pollFailures += 1;
+      if (pollFailures >= 5) {
+        stopPolling();
+        statusEl.textContent = 'Sangam could not check on the run. It may still be running — check again in a moment.';
+        retryBtn.hidden = false;
+        retryBtn.focus();
+      } else {
+        statusEl.textContent = 'Sangam could not check on the run just now — trying again…';
+      }
     }
   }
+  retryBtn.addEventListener('click', () => {
+    retryBtn.hidden = true;
+    pollFailures = 0;
+    statusEl.textContent = 'Checking the run again…';
+    stopPolling();
+    pollTimer = setInterval(pollRun, 1000);
+    pollRun();
+    $('#daRun').focus();
+  });
 
   function startPolling(id) {
     runId = id;
@@ -271,6 +344,12 @@ export async function renderDataSection(container) {
     if ($('#daOpNormalize').checked) ops.push({ op: 'normalize_numbers' });
     const fillColumn = $('#daFillColumn').value;
     const fillMethod = $('#daFillMethod').value;
+    if (fillMethod && !fillColumn) {
+      throw Object.assign(new Error('Pick the column to fill, or set the fill method back to none.'), { field: '#daFillColumn' });
+    }
+    if (fillMethod === 'constant' && !$('#daFillValue').value.trim()) {
+      throw Object.assign(new Error('Give the constant value to fill with, or pick another method.'), { field: '#daFillValue' });
+    }
     if (fillColumn && fillMethod) {
       const op = { op: 'fill_missing', column: fillColumn, method: fillMethod };
       if (fillMethod === 'constant') {
@@ -284,33 +363,49 @@ export async function renderDataSection(container) {
     const deriveExpr = $('#daDeriveExpr').value.trim();
     if (deriveColumn || deriveExpr) {
       if (!deriveColumn || !deriveExpr) {
-        throw new Error('A derived column needs both a name and an expression.');
+        throw Object.assign(new Error('A derived column needs both a name and an expression.'),
+          { field: deriveColumn ? '#daDeriveExpr' : '#daDeriveColumn' });
       }
       ops.push({ op: 'derive', column: deriveColumn, expression: deriveExpr });
     }
     let claim = null;
     const claimColumn = $('#daClaimColumn').value;
     const claimValue = $('#daClaimValue').value.trim();
+    if (claimValue !== '' && !claimColumn) {
+      throw Object.assign(new Error('Pick the column to check, or clear the claimed value.'), { field: '#daClaimColumn' });
+    }
     if (claimColumn && claimValue !== '') {
       const numeric = Number(claimValue);
-      if (!Number.isFinite(numeric)) throw new Error('The claimed value must be a number.');
+      if (!Number.isFinite(numeric)) {
+        throw Object.assign(new Error('The claimed value must be a number.'), { field: '#daClaimValue' });
+      }
       claim = { column: claimColumn, operation: $('#daClaimOp').value, value: numeric };
     }
     return { ops, claim };
   }
 
   async function startRun(confirmed) {
-    if (!dataset) return;
     if (starting) return;
-    let spec;
-    try {
-      spec = buildSpec();
-    } catch (err) {
-      statusEl.textContent = err.message;
+    if (!dataset || runActive || loading) return;
+    if (csvStale()) {
+      statusEl.textContent = 'The data on screen has changed since it was loaded. Load the dataset again before running.';
+      markInvalid($('#daCsv'));
       return;
     }
+    let spec;
+    if (confirmed && pendingRun) {
+      spec = pendingRun.spec;
+    } else {
+      try {
+        spec = buildSpec();
+      } catch (err) {
+        statusEl.textContent = err.message;
+        if (err.field) markInvalid($(err.field));
+        return;
+      }
+    }
     starting = true;
-    $('#daRun').disabled = true;
+    syncRunEnabled();
     $('#daConfirm').disabled = true;
     $('#daConfirmBox').hidden = true;
     statusEl.textContent = confirmed ? 'Running confirmed analysis…' : 'Starting analysis…';
@@ -318,27 +413,37 @@ export async function renderDataSection(container) {
       const response = await apiPost('/data-analysis/runs',
         { dataset_id: dataset.id, ops: spec.ops, claim: spec.claim, confirmed });
       const run = await response.json();
+      pendingRun = null;
+      runActive = true;
+      pollFailures = 0;
+      retryBtn.hidden = true;
+      runDatasetName = dataset.name || loadedName || 'dataset';
+      insertedRunId = null;
+      artifactEl.dataset.html = '';
       statusEl.textContent = 'Analysis running — results appear below as each step finishes.';
       startPolling(run.id);
     } catch (err) {
       if (err.status === 409 && err.detail?.confirm_required) {
+        pendingRun = { spec };
         const preview = err.detail.preview || {};
         $('#daConfirmText').textContent = `This dataset has ${preview.row_count ?? '?'} rows `
-          + `(${preview.estimated_cells ?? '?'} estimated cells). Confirm to run the analysis, or cancel.`;
+          + `(${preview.estimated_cells ?? '?'} estimated cells). Confirm to run the analysis with the operations above, or cancel.`;
         $('#daConfirmBox').hidden = false;
         statusEl.textContent = 'Confirmation needed before this large run starts.';
+        $('#daConfirm').focus();
       } else {
-        statusEl.textContent = `Could not start the run: ${err.message}`;
+        statusEl.textContent = `Could not start the run: ${err.message} Your data and operations are unchanged — try again.`;
       }
     } finally {
       starting = false;
-      $('#daRun').disabled = false;
       $('#daConfirm').disabled = false;
+      syncRunEnabled();
     }
   }
 
   $('#daLoad').addEventListener('click', async (ev) => {
     if (loading) return;
+    if (runActive) return;
     const name = $('#daName').value.trim() || 'Untitled dataset';
     const csvText = $('#daCsv').value;
     if (!csvText.trim()) {
@@ -347,16 +452,20 @@ export async function renderDataSection(container) {
       return;
     }
     loading = true;
-    ev.currentTarget.disabled = true;
+    pendingRun = null;
+    $('#daConfirmBox').hidden = true;
+    syncRunEnabled();
     statusEl.textContent = 'Loading dataset…';
     try {
       const response = await apiPost('/data-analysis/datasets', { name, csv_text: csvText });
       dataset = await response.json();
+      loadedCsv = csvText;
+      loadedName = name;
       const preview = dataset.preview || {};
       const columns = preview.columns || [];
       previewEl.innerHTML = `<h3>Preview — ${escapeHtml(dataset.name)}</h3>`
         + `<p class="settings-hint">${preview.row_count} rows · `
-        + `${preview.estimated_cells} estimated cells · first ${PREVIEW_ROWS} rows shown.</p>`
+        + `${preview.estimated_cells} estimated cells · first ${Math.min(PREVIEW_ROWS, preview.row_count ?? PREVIEW_ROWS)} rows shown.</p>`
         + (preview.warnings || []).map((w) => `<p class="team-error">${escapeHtml(w)}</p>`).join('')
         + sampleTable(columns, preview.sample_rows || []);
       const fillSelect = $('#daFillColumn');
@@ -368,23 +477,31 @@ export async function renderDataSection(container) {
           .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
       opsEl.hidden = false;
       artifactEl.innerHTML = '';
+      artifactEl.dataset.html = '';
       stepsEl.innerHTML = '';
-      statusEl.textContent = preview.confirm_required
-        ? 'Dataset loaded. This is a large dataset — running it will ask for confirmation first.'
-        : 'Dataset loaded.';
+      statusEl.textContent = csvStale()
+        ? 'Dataset loaded, but the data on screen changed while loading. Load the dataset again before running, so the run uses the words you see.'
+        : preview.confirm_required
+          ? 'Dataset loaded. This is a large dataset — running it will ask for confirmation first.'
+          : 'Dataset loaded.';
     } catch (err) {
-      statusEl.textContent = `Could not load the dataset: ${err.message}`;
+      statusEl.textContent = `Could not load the dataset: ${err.message}`
+        + (dataset ? ' The earlier dataset is still loaded, but it does not match the data on screen.' : ' Nothing was loaded — check the CSV and try again.');
     } finally {
       loading = false;
-      $('#daLoad').disabled = false;
+      syncRunEnabled();
+      if (document.activeElement === document.body) $('#daLoad').focus();
     }
   });
 
   $('#daRun').addEventListener('click', () => startRun(false));
   $('#daConfirm').addEventListener('click', () => startRun(true));
   $('#daCancel').addEventListener('click', () => {
+    pendingRun = null;
     $('#daConfirmBox').hidden = true;
-    statusEl.textContent = 'Run cancelled before starting.';
+    statusEl.textContent = 'Run cancelled before starting. Nothing ran.';
+    syncRunEnabled();
+    $('#daRun').focus();
   });
 
   return () => { stopPolling(); };

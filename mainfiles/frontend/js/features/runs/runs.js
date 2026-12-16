@@ -956,6 +956,15 @@ async function submitCrewReview(bodyEl, crewId, workerId) {
     form.elements[!file ? 'file' : (!Number.isFinite(line) || line < 1) ? 'line' : 'comment'].focus();
     return;
   }
+  // P33-AUTO-AGENT: one idempotency key per review intent
+  // (scoped to the exact note), kept while the outcome is
+  // unknown (network failure, status 0) so a retry returns the
+  // original outcome instead of appending/rerunning twice.
+  const reviewScope = JSON.stringify([crewId, workerId, file, line, comment, form.elements.rerun.checked]);
+  if (!view.reviewIntent || view.reviewIntent.scope !== reviewScope) {
+    view.reviewIntent = { scope: reviewScope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+  }
   view.reviewBusy = true;
   const button = form.querySelector('[data-crew-review]');
   if (button) button.disabled = true;
@@ -965,10 +974,14 @@ async function submitCrewReview(bodyEl, crewId, workerId) {
       worker_id: workerId,
       notes: [{ file, line, comment }],
       rerun: form.elements.rerun.checked,
+      idempotency_key: view.reviewIntent.key,
     })).json();
+    view.reviewIntent = null;
     const kept = (data.kept || []).length;
     const rejected = (data.rejected || []).length;
-    crewStatusText(bodyEl, `Review note: ${kept} kept, ${rejected} rejected${data.reran ? ' — worker re-ran in its worktree.' : '.'}`);
+    crewStatusText(bodyEl, data.deduplicated
+      ? 'Review note already landed — not added or run again.'
+      : `Review note: ${kept} kept, ${rejected} rejected${data.reran ? ' — worker re-ran in its worktree.' : '.'}`);
     if (rejected) {
       showToast({ type: 'info', title: 'Review note rejected', message: 'The line is not a changed line in the worker diff.' });
     }
@@ -976,6 +989,7 @@ async function submitCrewReview(bodyEl, crewId, workerId) {
     detail?.querySelector(
       `[data-crew-worker="${CSS.escape(workerId)}"] [data-crew-review]`)?.focus();
   } catch (err) {
+    if (err?.status && err.status !== 0) view.reviewIntent = null;
     crewStatusText(bodyEl, `Review note failed: ${err?.message || err}`);
     showToast({ type: 'error', title: 'Review note failed', message: err?.message || String(err) });
     if (button) { button.disabled = false; button.focus(); }
@@ -1089,6 +1103,11 @@ async function loadNeedsYou(bodyEl) {
 // status — resume never mutates it back to live, and never claims to
 // continue mid-loop). The client holds the SSE stream open while the
 // new run executes; progress shows in Live runs above.
+// P33-AUTO-AGENT: one idempotency key per resume intent, kept
+// while the outcome is unknown so a lost stream retried by hand
+// re-shows the resumed run instead of starting another.
+const resumeIntents = new Map();
+
 async function resumeRun(bodyEl, runId, button) {
   button.disabled = true;
   const label = button.textContent;
@@ -1113,6 +1132,12 @@ async function resumeRun(bodyEl, runId, button) {
       showToast({ type: 'info', title: 'This run cannot be resumed here', message: payload.note || 'Start a fresh run instead.' });
       return;
     }
+    const resumeScope = JSON.stringify([runId, task]);
+    if (!resumeIntents.get(runId) || resumeIntents.get(runId).scope !== resumeScope) {
+      resumeIntents.set(runId, { scope: resumeScope, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+    }
+    body.idempotency_key = resumeIntents.get(runId).key;
     const stream = await apiFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1124,7 +1149,7 @@ async function resumeRun(bodyEl, runId, button) {
     for await (const { data } of parseSSE(stream.body)) {
       if (!data) continue;
       const step = JSON.parse(data);
-      if (step.kind === 'end') break;
+      if (step.kind === 'end') { resumeIntents.delete(runId); break; }
       if (step.kind === 'answer' || step.kind === 'done') completed = true;
       if (step.kind === 'error') failure = step.content || 'The resumed run failed.';
     }
@@ -1132,6 +1157,7 @@ async function resumeRun(bodyEl, runId, button) {
     else showToast({ type: 'error', title: 'Resumed run did not finish', message: failure || 'The stream ended early.' });
     await loadHistory(bodyEl);
   } catch (err) {
+    if (err?.status && err.status !== 0) resumeIntents.delete(runId);
     showToast({ type: 'error', title: 'Could not resume run', message: err?.message || String(err) });
   } finally {
     button.disabled = false;

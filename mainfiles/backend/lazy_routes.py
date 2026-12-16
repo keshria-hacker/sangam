@@ -31,7 +31,44 @@ order; artifacts' eager helper importers now use the light
 ``backend.artifact_staging`` module; devices/knowledge/gotify
 tables live in domain modules backend.api now eager-imports;
 skills_v2 registers on the skills router, which the same
-middleware + OpenAPI hook cover). All lazy modules' paths live under
+middleware + OpenAPI hook cover). P33-PERF extends it to 94 modules
+(1,169 routes; preferences, files, gateway_v1 and agent_mcp — the
+recorded eager reasons were re-checked: preferences serves no
+startup profile fetch (settings sections, ghost completion and
+auto-title only), files' one eager helper now lives in the light
+``backend.file_preview``, and gateway_v1/agent_mcp mount on router
+objects that now live in the light ``backend.protocol_routers``,
+so main mounts them at startup while the handlers register on
+first protocol request; budgets tables are eager-imported by
+backend.api). P34-PERF extends it to 98 modules (1,220 routes;
+fit + models and run_memory + runs — the recorded eager reasons
+were re-checked: fit/run_memory literals were shadow-bound only
+while their parameterised siblings stayed eager, so each pair
+now moves together and the sibling imports the literal module
+first, making registration order dependency-driven on every
+load path — lazy prefix, backend.api.__getattr__, or direct
+import; their table domains are eager-imported by backend.api).
+P35-PERF extends it to 100 modules (1,267 routes; projects and
+providers — projects' eager reason was the helper web eager
+chats/chat_stream import, now in the light
+``backend.project_access`` (Q3/P32/P33 precedent), and no startup
+caller fetches /projects (sidebar filter dialog, hub and settings
+sections fetch on demand); providers had no eager helper importer
+at all — its public /health is not the launcher readiness probe
+(that is the app-level /health in backend.main, registered before
+the included routers), and /settings/providers, /providers,
+/version and /about are settings/setup/on-demand fetches the
+background preload covers). P36-PERF extends it to 102 modules
+(1,281 routes; media and media_jobs — media's eager reason was the
+helper web eager chats/chat_stream/transcript/chat_media/
+motion_explainer import, now in the light ``backend.media_store``
+(Q3/P32/P33/P35 precedent), and media_jobs' was the single
+``_execute_media_job`` import in eager ``tools.builtin``, now a
+call-time import in the motion tool handler; no startup caller
+fetches /media-jobs, /media-gen or /media-edit (Create/media tabs
+on demand), and /media/{id} is fetched when a chat with stored
+images opens, which the background preload covers).
+All lazy modules' paths live under
 prefixes nothing at first paint needs and run no top-level side
 effects beyond route registration; agents owns one public
 (link-shared card) route, served identically because the
@@ -377,7 +414,138 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("devices_routes", ("devices",)),
     ("artifacts_routes", ("artifacts",)),
     ("skills_v2_routes", ("skills/*",)),
+    # P33-PERF: 4 more modules (37 routes). Recorded eager reasons
+    # re-checked, not assumed: preferences was "profile at
+    # startup" — no startup caller fetches /user/profile (settings
+    # section only; ghost completion, auto-title, retrieval tuning
+    # and data export/import are likewise on-demand), and its
+    # prefixes stay specific so /user/settings and the avatar image
+    # (chat_perfection) never load it (exact ``$`` prefix below).
+    # files' eager helper (read_file_preview, used by chats) moved
+    # to backend.file_preview (Q3/P32 precedent). gateway_v1 and
+    # agent_mcp were "own routers in main" — the router objects
+    # (and GeminiError, whose handler main registers) now live in
+    # backend.protocol_routers, so main mounts empty routers at
+    # startup and the handlers register on first protocol request;
+    # exact prefixes keep /api/chat/stream (chat core) from loading
+    # the Ollama gateway. Kept eager still: fit/run_memory
+    # (literals eager /models/{provider} and /runs/{run_id} would
+    # shadow — moving the shadowers too would still shadow when
+    # the bare collection loads first), runs/media_jobs (live
+    # polling / eager helper importer in tools.builtin),
+    # notifications (badge fetch on load), models/providers/
+    # features/settings/chats/projects/chat-stream/media
+    # (first-paint core or eager helper importers).
+    ("preferences_routes", ("chats/*/auto-title-tags",
+                            "composer/complete", "user/profile$",
+                            "knowledge/retrieval-tuning",
+                            "knowledge/retrieval-preview",
+                            "user/personalization",
+                            "user/data-export", "user/data-import")),
+    ("files_routes", ("files",)),
+    # Leading ``/`` = app-root only (see modules_for_path): a bare
+    # "v1" prefix would also match the /api/v1/* alias tail and
+    # load the gateway on ordinary versioned API traffic.
+    ("gateway_v1_routes", ("/v1", "/v1beta", "api/tags$", "api/chat$",
+                           "api/generate$", "gateway/info",
+                           "gateway/aliases")),
+    ("agent_mcp_routes", ("/mcp",)),
+    # P34-PERF: 4 more modules (51 routes). Recorded eager reasons
+    # re-checked, not assumed: fit/run_memory were kept eager
+    # because eager GET /models/{provider} / GET /runs/{run_id}
+    # would shadow their literals if they appended late — moving
+    # the shadowers too only works if load order is guaranteed,
+    # so models_routes imports fit_routes and runs_routes imports
+    # run_memory_routes at top level: whichever path loads the
+    # pair (this prefix list, in this order; backend.api
+    # __getattr__; a direct import), the literals register first.
+    # The shared "models"/"runs" prefixes co-load each pair on
+    # first hit. projects was checked too — no startup caller
+    # fetches /projects, but eager chats/chat_stream import six
+    # helpers from it (project context/excerpt/memory, owned/
+    # lock), whose excerpt reader pulls a helper web too deep to
+    # move safely this slice, so it stays eager honestly. Kept
+    # eager still: chats/chat-stream/media/projects (first-paint
+    # core / eager helper importers), settings/features/
+    # providers/notifications (startup fetches / badge poll),
+    # media_jobs (eager helper importer in tools.builtin).
+    ("fit_routes", ("models", "system/subscription-clis")),
+    ("models_routes", ("models",)),
+    ("run_memory_routes", ("runs", "memory/embedding-consistency",
+                           "memory/embedding-reembed")),
+    ("runs_routes", ("runs",)),
+    # P35-PERF: 2 more modules (47 routes). Recorded eager reasons
+    # re-checked, not assumed: projects stayed eager for the helper
+    # web eager chats/chat_stream import (project context/excerpt/
+    # memory, owned/lock) — those helpers now live in the light
+    # backend.project_access and projects_routes re-exports the
+    # identical objects; no startup caller fetches /projects (the
+    # sidebar fetches it only inside the history-filter dialog).
+    # providers had no eager helper importer; its public /health
+    # is not the readiness probe (app-level /health in main), and
+    # its settings/setup fetches are on-demand. Prefixes stay
+    # specific: settings/providers never loads on /user/settings,
+    # models/inaccessible co-loads fit/models via "models", and bare
+    # /providers|/version|/about|/health|/websearch are its own.
+    # Kept eager still: chats/chat-stream/media (first-paint core
+    # / eager helper importers), settings/features/notifications
+    # (startup fetches / badge poll), media_jobs (eager helper
+    # importer in tools.builtin).
+    ("projects_routes", ("projects",)),
+    ("providers_routes", ("settings/providers", "websearch",
+                          "models/inaccessible", "health",
+                          "version", "about", "providers")),
+    # P36-PERF: 2 more modules (14 routes). Recorded eager reasons
+    # re-checked, not assumed: media stayed eager for the helper
+    # web eager chats/chat_stream/transcript/chat_media/
+    # motion_explainer import — those helpers now live in the light
+    # backend.media_store and media_routes re-exports the identical
+    # objects, so call-time importers/patch points are unchanged;
+    # /media/{id} is fetched when a chat with stored images opens
+    # (preload covers it), upload/import are composer/Create
+    # actions. media_jobs stayed eager for the single
+    # _execute_media_job import in eager tools.builtin — now a
+    # call-time import in the motion tool handler; its fetches are
+    # Create/media/studio tabs on demand, no startup poll.
+    # Prefixes stay specific: media owns upload/import, the bare
+    # media/*$ item and its claim/export sub-paths only (the
+    # wildcard-exact ``*$`` form below) — media/graph/* and
+    # media/*/rerun|vary (media_pipeline/image) never load it;
+    # POST media/overlay|storyboard co-load it via media/*$
+    # (recorded sharer, no method+shape clash: media has no
+    # POST /media/{id}). media-jobs/media-gen/media-edit are
+    # their own segments. Kept eager still:
+    # chats/chat-stream (first-paint core), settings/features/
+    # notifications (startup fetches / badge poll).
+    ("media_routes", ("media/upload$", "media/import$",
+                      "media/*$", "media/*/claim",
+                      "media/*/export")),
+    ("media_jobs_routes", ("media-jobs", "media-gen/status",
+                           "media-edit/capabilities")),
 )
+
+# P34-PERF: pairs whose registration order is load-bearing. The
+# dependent module imports its dependency at top level
+# (models_routes -> fit_routes, runs_routes -> run_memory_routes),
+# so the dependency's literal routes always register first,
+# whichever path loads the pair. dependency_order() models that
+# guarantee for the no-shadow proofs: list and reversed lazy
+# order, each made dependency-respecting.
+LAZY_DEPENDENCIES: dict[str, str] = {
+    "models_routes": "fit_routes",
+    "runs_routes": "run_memory_routes",
+}
+
+
+def dependency_order(names: list[str]) -> list[str]:
+    """``names`` with each dependency moved before its dependent."""
+    out = list(names)
+    for dependent, dependency in LAZY_DEPENDENCIES.items():
+        if dependent in out and dependency in out:
+            out.remove(dependency)
+            out.insert(out.index(dependent), dependency)
+    return out
+
 
 _lock = threading.Lock()
 _loaded: set[str] = set()
@@ -428,6 +596,25 @@ def _candidate_tails(path: str) -> list[str]:
 
 
 def _prefix_matches(prefix: str, tail: str) -> bool:
+    # P33-PERF: a trailing ``$`` makes the prefix exact-only, for
+    # routes whose segment is shared with a deeper core route
+    # (/user/profile vs /user/profile/avatar, /api/chat vs
+    # /api/chat/stream) where segment-or-under would load the
+    # module on core traffic. P36-PERF: ``*$`` is wildcard-exact
+    # (same segment count, ``*`` = one segment), for a bare
+    # parameterised item (/media/{id}) whose deeper literals
+    # (/media/graph, /media/{id}/rerun) belong to other modules.
+    if prefix.endswith("$"):
+        exact = prefix[:-1]
+        if "*" not in exact:
+            return tail == exact
+        exact_parts = exact.split("/")
+        tail_parts = tail.split("/") if tail else []
+        return (len(tail_parts) == len(exact_parts)
+                and all(part in ("*", segment)
+                        for part, segment in zip(exact_parts,
+                                                 tail_parts,
+                                                 strict=True)))
     if "*" not in prefix:
         return tail == prefix or tail.startswith(prefix + "/")
     prefix_parts = prefix.split("/")
@@ -444,9 +631,15 @@ def modules_for_path(path: str) -> list[str]:
     for name, prefixes in LAZY_ROUTE_MODULES:
         if name in _loaded:
             continue
-        for tail in tails:
-            if any(_prefix_matches(prefix, tail)
-                   for prefix in prefixes):
+        for prefix in prefixes:
+            # P33-PERF: a leading ``/`` pins the prefix to the
+            # app root (the first tail, unstripped), for protocol
+            # routers mounted outside /api — otherwise "v1" would
+            # match the /api/v1/* alias tail of ordinary traffic.
+            candidates = tails[:1] if prefix.startswith("/") else tails
+            pattern = prefix[1:] if prefix.startswith("/") else prefix
+            if any(_prefix_matches(pattern, tail)
+                   for tail in candidates):
                 out.append(name)
                 break
     return out

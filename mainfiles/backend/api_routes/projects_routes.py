@@ -60,12 +60,27 @@ from ..schemas import (
     MAX_PROJECT_PLAN_ITEMS,
     ProjectPlanId,
     ProjectPlanIn,
-    ProjectSourceIn,
     ProjectSourceKind,
     ProjectSourceSettingsIn,
 )
 from ..transcript import serialise_transcript_message
 from backend.artifact_staging import current_artifact_text, locked_reply, stage_reply_document
+from backend.project_access import (  # noqa: F401 — P35-PERF re-exports (light helpers)
+    MAX_PROJECT_SNAPSHOT_BYTES,
+    _member_role,
+    _owned_note_summaries,
+    _owned_project,
+    _owned_webpages,
+    _project_documents,
+    _project_notes,
+    _project_webpages,
+    _readable_project,
+    lock_owned_project,
+    lock_project_row,
+    project_context_revision,
+    read_project_excerpt,
+    read_project_memory,
+)
 from .common import (
     chat_text_matches,
     file_text_matches,
@@ -130,7 +145,6 @@ class ProjectDeletionIn(BaseModel):
 MAX_PROJECT_CONVERSATIONS = 100
 MAX_PROJECT_MESSAGES = 2_000
 MAX_PROJECT_TRANSCRIPT_CHARS = 4_000_000
-MAX_PROJECT_SNAPSHOT_BYTES = 32 * 1024 * 1024
 MAX_SOURCE_TEXT_BYTES = 4 * 1024 * 1024
 MAX_LINKED_SOURCES = 1_000
 _SOURCE_LINKS = {
@@ -366,97 +380,6 @@ async def _restore_project_sources(db: AsyncSession, project: Project, snapshot:
     return len(links), dropped
 
 
-async def _owned_project(db: AsyncSession, project_id: str, user_id: str) -> Project:
-    project = await db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user_id))
-    if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
-    return project
-
-
-async def _member_role(db: AsyncSession, project_id: str, user_id: str) -> str | None:
-    """The caller's membership role on a project, or None (SG-0732)."""
-    row = await db.scalar(select(ProjectMember.role).where(
-        ProjectMember.project_id == project_id, ProjectMember.user_id == user_id))
-    return row
-
-
-async def _readable_project(db: AsyncSession, project_id: str, user_id: str) -> tuple[Project, str]:
-    """Return (project, role) for the owner ("owner") or a member.
-
-    Membership grants access, never ownership (D-WF2-10): the owner
-    stays the single owner and revocation is checked per request.
-    Anyone else gets the same 404 as a missing project.
-    """
-    project = await db.scalar(select(Project).where(Project.id == project_id))
-    if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
-    if project.user_id == user_id:
-        return project, "owner"
-    role = await _member_role(db, project_id, user_id)
-    if role is None:
-        raise HTTPException(status_code=404, detail="Project not found")
-    return project, role
-
-
-async def lock_owned_project(db: AsyncSession, project_id: str, user_id: str) -> None:
-    """Acquire a project write lock before inspecting or changing its scoped data."""
-    owned = await db.execute(update(Project).where(
-        Project.id == project_id, Project.user_id == user_id,
-    ).values(name=Project.name))
-    if owned.rowcount != 1:
-        raise HTTPException(status_code=404, detail="Project not found")
-
-
-async def read_project_excerpt(db: AsyncSession, source: ProjectSourceIn, user_id: str) -> dict[str, str]:
-    """Read one explicitly selected source from its owning project's current links."""
-    project_id = source.project_id
-    await _owned_project(db, project_id, user_id)
-    if source.kind == "files":
-        query = (select(UploadedFile.filename.label("title"), UploadedFile.extracted_text.label("text"))
-                 .join(ProjectFile, ProjectFile.file_id == UploadedFile.id)
-                 .where(ProjectFile.project_id == project_id, UploadedFile.id == source.id, UploadedFile.visible_to(user_id)))
-    elif source.kind == "documents":
-        query = (_project_documents(project_id, user_id).where(Artifact.id == source.id)
-                 .add_columns(current_artifact_text().label("text")))
-    elif source.kind == "notes":
-        query = (_project_notes(project_id, user_id).where(NotebookNote.id == source.id)
-                 .add_columns(NotebookNote.content.label("text")))
-    else:
-        query = (_project_webpages(project_id, user_id).where(NotebookSource.id == source.id)
-                 .add_columns(NotebookSource.ref.label("title"), UploadedFile.extracted_text.label("text")))
-    row = (await db.execute(query)).mappings().one_or_none()
-    if row is None:
-        raise HTTPException(status_code=404, detail={
-            "code": "project_source_unavailable", "message": "This source is no longer linked to the project. Select another source.",
-        })
-    excerpt = (row["text"] or "").strip()[:2_000]
-    if not excerpt:
-        raise HTTPException(status_code=422, detail={
-            "code": "project_source_unavailable", "message": "This source has no saved text. Select another source.",
-        })
-    return {"title": row["title"], "excerpt": excerpt}
-
-
-async def read_project_memory(db: AsyncSession, project: Project, chat_id: str) -> dict:
-    context = {"saved": project.memory} if project.memory else {}
-    if project.use_conversation_memory:
-        summaries = list(await db.scalars(select(func.substr(Chat.summary, 1, 500)).where(
-            Chat.project_id == project.id, Chat.id != chat_id, Chat.archived_at.is_(None),
-            Chat.use_saved_memory.is_(True),
-            Chat.summary.is_not(None), func.length(func.trim(Chat.summary)) > 0,
-        ).order_by(Chat.updated_at.desc(), Chat.id).limit(2)))
-        if summaries:
-            context["conversation_summaries"] = summaries
-    return context
-
-
-def project_context_revision(project: Project | None) -> str | None:
-    if project is None:
-        return None
-    context = (project.id, project.instructions, project.memory, project.use_conversation_memory, project.allow_model_tools)
-    return sha256(json.dumps(context, ensure_ascii=False).encode("utf-8")).hexdigest()
-
-
 async def _configured_source_settings(db: AsyncSession, project_id: str) -> dict:
     queries = [
         select(literal(kind).label("kind"), source_id.label("id"), link.source_priority, link.source_trusted)
@@ -515,13 +438,6 @@ async def _project_deletion_review(db: AsyncSession, project: Project) -> dict:
     return {"name": project.name, "review_revision": digest.hexdigest(), **counts}
 
 
-def _project_documents(project_id: str, user_id: str):
-    return (select(Artifact.id, Artifact.title)
-            .join(ProjectDocument, ProjectDocument.artifact_id == Artifact.id)
-            .where(ProjectDocument.project_id == project_id, Artifact.user_id == user_id, Artifact.type == "doc")
-            .order_by(Artifact.updated_at.desc(), Artifact.id))
-
-
 async def _portable_sources(db: AsyncSession, queries):
     source_bytes = 0
     for query in queries.values():
@@ -544,33 +460,6 @@ async def _read_source_manifest(db: AsyncSession, queries):
             raise HTTPException(status_code=413, detail=f"Project export supports up to 1000 linked {kind}.")
         groups[kind] = [dict(row) for row in rows]
     return groups
-
-
-def _owned_note_summaries(user_id: str):
-    return (select(NotebookNote.id, NotebookNote.title, NotebookNote.notebook_id, Notebook.name.label("notebook"))
-            .join(Notebook, NotebookNote.notebook_id == Notebook.id)
-            .where(NotebookNote.user_id == user_id, Notebook.user_id == user_id)
-            .order_by(NotebookNote.created_at.desc(), NotebookNote.id))
-
-
-def _project_notes(project_id: str, user_id: str):
-    return (_owned_note_summaries(user_id).join(ProjectNote, ProjectNote.note_id == NotebookNote.id)
-            .where(ProjectNote.project_id == project_id))
-
-
-def _owned_webpages(user_id: str):
-    return (select(NotebookSource.id, NotebookSource.ref.label("url"), Notebook.name.label("notebook"),
-                   UploadedFile.id.label("file_id"), UploadedFile.filename)
-            .join(Notebook, NotebookSource.notebook_id == Notebook.id)
-            .join(UploadedFile, NotebookSource.file_id == UploadedFile.id)
-            .where(NotebookSource.kind == "url", NotebookSource.user_id == user_id, Notebook.user_id == user_id,
-                   UploadedFile.visible_to(user_id))
-            .order_by(NotebookSource.created_at.desc(), NotebookSource.id))
-
-
-def _project_webpages(project_id: str, user_id: str):
-    return (_owned_webpages(user_id).join(ProjectWebpage, ProjectWebpage.source_id == NotebookSource.id)
-            .where(ProjectWebpage.project_id == project_id))
 
 
 def _apply_project_input(project: Project, payload: ProjectIn) -> None:
@@ -898,6 +787,13 @@ async def update_project(project_id: str, payload: ProjectUpdateIn, db: AsyncSes
         if forbidden:
             raise HTTPException(status_code=403, detail=(
                 "Editors can only change the project name, instructions, and default model."))
+        # P35-STRESS: editors write the same row the owner locks;
+        # without the row lock a concurrent owner/editor pair could
+        # both pass the revision check below and silently overwrite
+        # each other. Lock (no ownership check — role already
+        # proven) and re-read, exactly like the owner path.
+        await lock_project_row(db, project_id)
+        await db.refresh(project)
     else:
         raise HTTPException(status_code=403, detail="Viewers cannot edit this project.")
     if (payload.expected_settings_revision is not None
@@ -947,6 +843,11 @@ async def add_project_member(project_id: str, payload: ProjectMemberIn,
     is a 404, adding the owner or oneself is a 409, and a duplicate
     grant is a 409. Membership grants access, never ownership.
     """
+    # P35-STRESS: lock before the duplicate-grant check below —
+    # check-then-insert raced, and two concurrent grants for the
+    # same account collided on the (project_id, user_id) primary
+    # key as a 500 instead of the documented duplicate 409.
+    await lock_owned_project(db, project_id, user.id)
     project = await _owned_project(db, project_id, user.id)
     role = (payload.role or "viewer").strip().lower()
     if role not in PROJECT_MEMBER_ROLES:

@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from anyio import CancelScope
+from backend.file_preview import _load_visible_upload, read_file_preview  # noqa: F401 — re-exported; identity pinned (P33-PERF)
 from fastapi import Depends, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -30,7 +31,7 @@ from .common import (
     router,
     validate_upload_file,
 )
-from .projects_routes import lock_owned_project
+from ..project_access import lock_owned_project
 
 logger = logging.getLogger(__name__)
 
@@ -246,13 +247,9 @@ async def file_passage(  # noqa: PLR0913, PLR0917 — FastAPI handler parameters
     }
 
 
-async def read_file_preview(file_id: str, db: AsyncSession, user_id: str) -> FileUploadOut:
-    record = await _load_visible_upload(db, file_id, user_id)
-    return FileUploadOut(
-        file_id=record.id, filename=record.filename, extension=record.extension,
-        size_bytes=record.size_bytes, preview=truncate_preview(record.extracted_text) if record.extracted_text else None,
-        original_download_available=record.owner_id == user_id and bool(record.stored_path),
-    )
+# P33-PERF: read_file_preview lives in backend.file_preview
+# (imported above, re-exported) so eager chats never imports
+# this lazy route module.
 
 
 # OPT-7 (D-OPT7-1): extensions with a rendered (non-text) view, and the
@@ -268,21 +265,6 @@ _VIEWABLE_MIME_TYPES = {
     "gif": "image/gif",
     "webp": "image/webp",
 }
-
-
-async def _load_visible_upload(db: AsyncSession, file_id: str, user_id: str) -> UploadedFile:
-    """One visible-to lookup for preview + view (REF-11, D-REF-11-A3).
-
-    The ``visible_to`` gate is the decided single-owner rule
-    (SG-0094/SG-0147): legacy files are listable/previewable by every
-    account; a missing or invisible id is 404 "Uploaded file not found".
-    """
-    record = await db.scalar(select(UploadedFile).where(
-        UploadedFile.id == file_id, UploadedFile.visible_to(user_id),
-    ))
-    if record is None:
-        raise HTTPException(status_code=404, detail="Uploaded file not found")
-    return record
 
 
 async def _load_owned_upload(db: AsyncSession, file_id: str, user_id: str) -> UploadedFile:
@@ -506,8 +488,8 @@ async def delete_owned_upload(
     file_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ) -> Response:
     """Remove an owned upload and its search chunks. Incomplete cleanup can be retried."""
-    from ..models import NotebookSource
     from ..crawl_job import CrawlPage
+    from ..models import NotebookSource
 
     ownership = (UploadedFile.id == file_id, UploadedFile.owner_id == user.id)
     record = (await db.execute(update(UploadedFile).where(*ownership).values(deletion_pending=True)

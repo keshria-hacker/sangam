@@ -3,6 +3,13 @@ api_routes/models_routes.py — model catalogue endpoints.
 """
 import asyncio
 
+# P34-PERF: fit registers BEFORE models on every load path (lazy
+# prefix, backend.api.__getattr__, direct import): its literal
+# GET /models/hardware etc. must beat GET /models/{provider} below.
+# Importing fit here makes that order dependency-driven, so the
+# pair can register lazily together (see backend.lazy_routes).
+from . import fit_routes as _fit_routes  # noqa: F401
+
 import httpx
 from ..http_client import async_client
 from fastapi import Depends, Response

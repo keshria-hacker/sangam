@@ -22,6 +22,29 @@ const TIER_LABEL = {
   blocked: 'Never programmatic',
 };
 
+let toolsLoadSeq = 0;
+
+function captureToolsDrafts(host) {
+  const body = host.querySelector('[data-tools-body]');
+  if (!body?.querySelector('[data-program]')) return null;
+  const active = body.contains(document.activeElement) ? document.activeElement : null;
+  const importValues = {};
+  for (const field of body.querySelectorAll('[data-import-form] [name]')) {
+    importValues[field.name] = field.type === 'checkbox' ? field.checked : field.value;
+  }
+  return {
+    program: body.querySelector('[data-program]').value,
+    programEdited: body.querySelector('[data-program]').dataset.edited === '1',
+    approved: [...body.querySelectorAll('[data-approve-tool]:checked')].map((el) => el.dataset.approveTool),
+    confirmElevated: body.querySelector('[data-confirm-elevated]')?.checked,
+    output: body.querySelector('[data-program-output]')?.textContent || '',
+    importValues,
+    importEdited: body.querySelector('[data-import-form]')?.dataset.edited === '1',
+    focusName: active?.name || (active?.hasAttribute('data-program') ? 'program' : null),
+    detailsOpen: host.querySelector('details')?.open,
+  };
+}
+
 export function renderToolsPanel(host) {
   // P14-UI7: developer depth one click deeper. Open by default this
   // panel put 61 approve-tool checkboxes and two primaries on the
@@ -40,26 +63,47 @@ export function renderToolsPanel(host) {
     if (body) {
       body.innerHTML = `<p class="settings-hint" role="alert">Could not load tools: ${escapeHtml(err?.message || String(err))}</p>
         <button type="button" class="btn-secondary btn-sm" data-tools-retry>Try again</button>`;
-      body.querySelector('[data-tools-retry]')?.addEventListener('click', () => renderToolsPanel(host));
+      body.querySelector('[data-tools-retry]')?.addEventListener('click', (event) => {
+        event.currentTarget.disabled = true;
+        const wasOpen = host.querySelector('details')?.open;
+        renderToolsPanel(host);
+        const details = host.querySelector('details');
+        if (details && wasOpen) details.open = true;
+        details?.querySelector('summary')?.focus({ preventScroll: true });
+      });
     }
   });
 }
 
 async function load(host) {
-  const [catalog, servers] = await Promise.all([
-    (await apiGet('/tools/programmatic/catalog')).json(),
-    (await apiGet('/tools/openapi/servers')).json(),
+  const seq = ++toolsLoadSeq;
+  const drafts = captureToolsDrafts(host);
+  // Partial-load honesty: one failed half must not blank the other.
+  const [catalogResult, serversResult] = await Promise.allSettled([
+    (async () => (await apiGet('/tools/programmatic/catalog')).json())(),
+    (async () => (await apiGet('/tools/openapi/servers')).json())(),
   ]);
-  if (!host.isConnected) return;
-  render(host, catalog.tools || [], servers.servers || []);
+  if (!host.isConnected || seq !== toolsLoadSeq) return;
+  if (catalogResult.status === 'rejected' && serversResult.status === 'rejected') {
+    throw catalogResult.reason;
+  }
+  const notes = [];
+  if (catalogResult.status === 'rejected') notes.push('The tool catalogue could not load — showing tool servers only.');
+  if (serversResult.status === 'rejected') notes.push('Tool servers could not load — showing the tool catalogue only.');
+  render(host,
+    catalogResult.status === 'fulfilled' ? catalogResult.value.tools || [] : [],
+    serversResult.status === 'fulfilled' ? serversResult.value.servers || [] : [],
+    drafts, notes);
 }
 
-function render(host, tools, servers) {
+function render(host, tools, servers, drafts = null, notes = []) {
   const body = host.querySelector('[data-tools-body]');
   if (!body) return;
   const byTier = { safe: [], caution: [], confirm: [], blocked: [] };
   for (const t of tools) (byTier[t.tier] || byTier.caution).push(t);
+  const shownServers = servers.slice(0, 20);
   body.innerHTML = `
+    ${notes.map((note) => `<p class="settings-hint" role="alert">${escapeHtml(note)} <button type="button" class="btn-secondary btn-sm" data-tools-retry>Try again</button></p>`).join('')}
     <h4>Programmatic tool calling</h4>
     <p class="settings-hint">Approve tools for this run, then write Python:
       <code>tools.calculate_arithmetic(expression="6*7")</code>, assign the
@@ -68,7 +112,8 @@ function render(host, tools, servers) {
     ${['safe', 'caution', 'confirm'].map((tier) => `
       <fieldset class="lib-tools-tier">
         <legend>${TIER_LABEL[tier]}</legend>
-        ${byTier[tier].map((t) => `
+        ${byTier[tier].length > 50 ? `<p class="settings-hint">Showing the first 50 of ${byTier[tier].length} tools in this group.</p>` : ''}
+        ${byTier[tier].slice(0, 50).map((t) => `
           <label class="lib-tools-check">
             <input type="checkbox" data-approve-tool="${escapeHtml(t.name)}"
               ${tier === 'safe' && t.name === 'calculate_arithmetic' ? 'checked' : ''}
@@ -93,7 +138,8 @@ result = {"product": a["exact_result"], "quotient": b["exact_result"]}</textarea
 
     <h4>OpenAPI tool servers</h4>
     <div data-servers>
-      ${servers.map((s) => serverHtml(s)).join('') || '<p class="settings-hint">No tool servers imported yet.</p>'}
+      ${servers.length > shownServers.length ? `<p class="settings-hint">Showing the first ${shownServers.length} of ${servers.length} tool servers.</p>` : ''}
+      ${shownServers.map((s) => serverHtml(s)).join('') || '<p class="settings-hint">No tool servers imported yet.</p>'}
     </div>
     <form data-import-form>
       <h5>Import a tool server</h5>
@@ -120,18 +166,48 @@ result = {"product": a["exact_result"], "quotient": b["exact_result"]}</textarea
       <button type="submit" class="btn-primary btn-sm">Import tool server</button>
     </form>`;
   syncRovingTabStops(body.querySelector('[data-servers]'), '[data-server-action]');
+  body.querySelectorAll('[data-tools-retry]').forEach((btn) => btn.addEventListener('click', () => {
+    btn.disabled = true;
+    load(host).catch(() => { btn.disabled = false; });
+  }));
+  // Restore typed words a reload (toggle/import) would have wiped.
+  if (drafts) {
+    const program = body.querySelector('[data-program]');
+    if (drafts.programEdited) { program.value = drafts.program; program.dataset.edited = '1'; }
+    for (const box of body.querySelectorAll('[data-approve-tool]')) {
+      if (!box.disabled) box.checked = drafts.approved.includes(box.dataset.approveTool);
+    }
+    const confirmBox = body.querySelector('[data-confirm-elevated]');
+    if (confirmBox) confirmBox.checked = Boolean(drafts.confirmElevated);
+    const out = body.querySelector('[data-program-output]');
+    if (out && drafts.output) out.textContent = drafts.output;
+    if (drafts.importEdited) {
+      const form = body.querySelector('[data-import-form]');
+      form.dataset.edited = '1';
+      for (const field of form.querySelectorAll('[name]')) {
+        if (!(field.name in drafts.importValues)) continue;
+        if (field.type === 'checkbox') field.checked = drafts.importValues[field.name];
+        else field.value = drafts.importValues[field.name];
+      }
+    }
+    if (drafts.focusName === 'program') program.focus({ preventScroll: true });
+    else if (drafts.focusName) {
+      body.querySelector(`[data-import-form] [name="${drafts.focusName}"]`)?.focus({ preventScroll: true });
+    }
+  }
   wire(host, body);
 }
 
 function serverHtml(s) {
   return `
     <div class="lib-row" data-server="${escapeHtml(s.id)}">
-      <div class="lib-row-main">
+      <div class="lib-row-main" style="overflow-wrap:anywhere">
         <strong>${escapeHtml(s.name)}</strong>
         <span class="settings-hint">${escapeHtml(s.base_url)} · auth: ${escapeHtml(s.auth_type)}${s.has_auth ? ' (set)' : ''}${s.allow_private_host ? ' · private host allowed' : ''}</span>
         ${s.last_test ? `<span class="settings-hint">Last test: ${s.last_test.ok ? 'ok' : 'failed'} (${escapeHtml(s.last_test.operation_id)}${s.last_test.status ? `, HTTP ${s.last_test.status}` : ''})</span>` : ''}
         <ul class="lib-tools-ops">
-          ${s.operations.map((op) => `
+          ${s.operations.length > 50 ? `<li class="settings-hint">Showing the first 50 of ${s.operations.length} operations.</li>` : ''}
+          ${s.operations.slice(0, 50).map((op) => `
             <li>
               <label class="lib-tools-check">
                 <input type="checkbox" data-op-enabled="${escapeHtml(op.operation_id)}" ${op.enabled ? 'checked' : ''}>
@@ -153,16 +229,37 @@ function serverHtml(s) {
 }
 
 function wire(host, body) {
+  const programField = body.querySelector('[data-program]');
+  programField?.addEventListener('input', () => {
+    programField.dataset.edited = '1';
+    programField.removeAttribute('aria-invalid');
+  });
+  const importForm = body.querySelector('[data-import-form]');
+  importForm?.addEventListener('input', () => { importForm.dataset.edited = '1'; });
   body.querySelector('[data-run-program]')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     const out = body.querySelector('[data-program-output]');
-    const approved = [...body.querySelectorAll('[data-approve-tool]:checked')]
-      .map((el) => el.dataset.approveTool);
+    if (!programField.value.trim()) {
+      out.textContent = 'Write a program first.';
+      programField.setAttribute('aria-invalid', 'true');
+      programField.focus();
+      return;
+    }
+    const approvedBoxes = [...body.querySelectorAll('[data-approve-tool]:checked')];
+    const approved = approvedBoxes.map((el) => el.dataset.approveTool);
+    const confirmBox = body.querySelector('[data-confirm-elevated]');
+    const needsConfirm = approvedBoxes.some((el) => el.closest('.lib-tools-tier')
+      ?.querySelector('legend')?.textContent.startsWith('Confirm'));
+    if (needsConfirm && !confirmBox.checked) {
+      out.textContent = 'You approved a confirm-tier tool — tick the confirmation box first, or untick that tool.';
+      confirmBox.focus();
+      return;
+    }
     btn.disabled = true;
     out.textContent = 'Running…';
     try {
       const res = await (await apiPost('/tools/programmatic/run', {
-        code: body.querySelector('[data-program]').value,
+        code: programField.value,
         approved_tools: approved,
         confirm_elevated: body.querySelector('[data-confirm-elevated]').checked,
       })).json();
@@ -174,42 +271,82 @@ function wire(host, body) {
     }
   });
 
-  body.querySelector('[data-import-form]')?.addEventListener('submit', async (ev) => {
+  let importBusy = false;
+  importForm?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const form = new FormData(ev.currentTarget);
+    if (importBusy) return;
+    const formEl = ev.currentTarget;
+    const urlField = formEl.elements.spec_url;
+    const textField = formEl.elements.spec_text;
+    if (!urlField.value.trim() && !textField.value.trim()) {
+      showToast({ type: 'error', title: 'Paste a spec or give its URL first' });
+      urlField.setAttribute('aria-invalid', 'true');
+      urlField.focus();
+      return;
+    }
+    urlField.removeAttribute('aria-invalid');
+    const form = new FormData(formEl);
     const payload = Object.fromEntries(form.entries());
     payload.allow_private_host = form.get('allow_private_host') === 'on';
+    importBusy = true;
+    const submitBtn = formEl.querySelector('[type="submit"]');
+    submitBtn.disabled = true;
+    let imported = false;
     try {
       await apiPost('/tools/openapi/servers', payload);
+      imported = true;
+      // The import form's job is done; do not restore its secret.
+      formEl.dataset.edited = '';
+      for (const field of formEl.querySelectorAll('[name]')) {
+        if (field.type === 'checkbox') field.checked = false;
+        else field.value = '';
+      }
       showToast({ type: 'success', title: 'Tool server imported' });
       await load(host);
     } catch (err) {
-      showToast({ type: 'error', title: 'Import failed', message: err?.message || String(err) });
+      showToast(imported
+        ? { type: 'error', title: 'Tool server imported, but the list could not refresh', message: 'Do not import it again — reopen this panel to see it.' }
+        : { type: 'error', title: 'Import failed', message: err?.message || String(err) });
+    } finally {
+      importBusy = false;
+      if (submitBtn.isConnected) submitBtn.disabled = false;
     }
   });
 
   body.querySelectorAll('[data-server]').forEach((row) => {
     const id = row.dataset.server;
     row.querySelector('[data-server-enabled]')?.addEventListener('change', async (ev) => {
+      const cb = ev.target;
+      cb.disabled = true;
       try {
-        await apiPatch(`/tools/openapi/servers/${id}`, { enabled: ev.target.checked });
+        await apiPatch(`/tools/openapi/servers/${id}`, { enabled: cb.checked });
         await load(host);
       } catch (err) {
+        cb.checked = !cb.checked;
+        cb.disabled = false;
         showToast({ type: 'error', title: 'Toggle failed', message: err?.message || String(err) });
       }
     });
     row.querySelectorAll('[data-op-enabled]').forEach((cb) => {
       cb.addEventListener('change', async () => {
+        cb.disabled = true;
         try {
           await apiPatch(`/tools/openapi/servers/${id}/operations/${cb.dataset.opEnabled}`,
             { enabled: cb.checked });
           await load(host);
         } catch (err) {
+          cb.checked = !cb.checked;
+          cb.disabled = false;
           showToast({ type: 'error', title: 'Toggle failed', message: err?.message || String(err) });
         }
       });
     });
-    row.querySelector('[data-server-test]')?.addEventListener('click', async () => {
+    let testBusy = false;
+    row.querySelector('[data-server-test]')?.addEventListener('click', async (event) => {
+      if (testBusy) return;
+      testBusy = true;
+      const testBtn = event.currentTarget;
+      testBtn.disabled = true;
       const out = row.querySelector('[data-server-output]');
       out.textContent = 'Testing…';
       try {
@@ -217,22 +354,37 @@ function wire(host, body) {
         out.textContent = JSON.stringify(res, null, 2);
       } catch (err) {
         out.textContent = `Error: ${err?.message || err}`;
+      } finally {
+        testBusy = false;
+        if (testBtn.isConnected) testBtn.disabled = false;
       }
     });
+    let deleteBusy = false;
     row.querySelector('[data-server-delete]')?.addEventListener('click', async (event) => {
-      const name = event.currentTarget.getAttribute('aria-label').replace('Delete tool server ', '');
+      if (deleteBusy) return;
+      deleteBusy = true;
+      const deleteBtn = event.currentTarget;
+      deleteBtn.disabled = true;
+      const name = deleteBtn.getAttribute('aria-label').replace('Delete tool server ', '');
       const ok = await showConfirmDialog({
         title: 'Delete this tool server?',
         message: `“${name}” and its operations will be permanently removed.`,
         confirmLabel: 'Delete',
       });
-      if (!ok) return;
+      if (!ok) { deleteBusy = false; deleteBtn.disabled = false; deleteBtn.focus(); return; }
+      let deleted = false;
       try {
         await apiDelete(`/tools/openapi/servers/${id}`);
+        deleted = true;
         showToast({ type: 'success', title: 'Tool server deleted' });
         await load(host);
+        host.querySelector('[data-import-form] [type="submit"]')?.focus({ preventScroll: true });
       } catch (err) {
-        showToast({ type: 'error', title: 'Delete failed', message: err?.message || String(err) });
+        deleteBusy = false;
+        if (deleteBtn.isConnected) deleteBtn.disabled = false;
+        showToast(deleted
+          ? { type: 'error', title: 'Tool server deleted, but the list could not refresh' }
+          : { type: 'error', title: 'Delete failed', message: err?.message || String(err) });
       }
     });
   });

@@ -55,7 +55,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 90  # P32-PERF +6 modules  # P31-PERF +5 public-route modules  # Q3-PERF +2 (notebooks, agents)  # P29-PERF +19, P30-PERF +5 modules
+    assert len(names) == 102  # P36-PERF +2 modules  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules  # P31-PERF +5 public-route modules  # Q3-PERF +2 (notebooks, agents)  # P29-PERF +19, P30-PERF +5 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -82,17 +82,17 @@ def test_core_traffic_triggers_no_new_lazy_loads(monkeypatch):
     # P29-PERF: teams/memory-entities/security/voice/crew/agent-run
     # are lazy areas now, so they left this core list (their owners
     # are pinned in test_p29_perf_stress.py).
-    for core in ("/api/chats", "/api/projects", "/api/projects/sample",
-                 "/api/skills",  # P32: bare list loads nothing
+    for core in ("/api/chats",                  "/api/skills",  # P32: bare list loads nothing
                  "/api/media", "/api/approvals",
                  "/api/notifications",
-                 "/api/user/settings", "/api/models"):
+                 "/api/user/settings"):  # P34: models lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # Wildcard prefixes match exactly one segment.
     assert lazy_routes.modules_for_path(
-        "/api/projects/sample/specs") == ["spec_workflow_routes"]
+        "/api/projects/sample/specs") == [
+        "spec_workflow_routes", "projects_routes"]  # P35 sharer
     assert lazy_routes.modules_for_path(
-        "/api/projects/sample") == []
+        "/api/projects/sample") == ["projects_routes"]  # P35
     # P29-PERF: teams_routes (prefix "teams") loads alongside.
     assert lazy_routes.modules_for_path(
         "/api/teams/sample/board") == [
@@ -108,7 +108,11 @@ def test_no_route_shadowed_in_any_lazy_order():
     registration must be order-independent, not just list-ordered.
     """
     from backend.api import router
-    from backend.lazy_routes import LAZY_ROUTE_MODULES, ensure_all
+    from backend.lazy_routes import (
+        LAZY_ROUTE_MODULES,
+        dependency_order,
+        ensure_all,
+    )
 
     ensure_all()
     assert len(router.routes) == 1260  # +2 P29 design-guide routes
@@ -122,8 +126,10 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 1090  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30-PERF (791+64)
-    for order in (lazy_names, list(reversed(lazy_names))):
+    assert sum(len(v) for v in by_module.values()) == 1223  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30-PERF (791+64)
+    for order in (dependency_order(lazy_names),
+                      dependency_order(
+                          list(reversed(lazy_names)))):  # P34-PERF dependency pairs
         served = eager + [r for name in order for r in by_module[name]]
         for route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)

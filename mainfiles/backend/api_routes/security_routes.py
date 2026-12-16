@@ -69,7 +69,7 @@ from backend.browser_replay import (
 from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -117,7 +117,7 @@ from ..browser_agent import (
 )
 from ..browser_judge import judge_browser_run
 from ..database import get_db
-from ..jsonutil import loads_or
+from backend.jsonutil import dumps_bounded_list, dumps_bounded_value, loads_or
 from ..security_catalog import (
     catalog_entry,
     execution_command,
@@ -428,7 +428,7 @@ def _parse_tool_output(tool_name: str, target: str, stdout: str) -> list[dict]:
                 "title": f"{item.get('url') or target} — HTTP {item.get('status_code') or '?'} "
                          f"{item.get('title') or ''}".strip(),
                 "severity": "info", "cvss_score": None, "owasp_category": "",
-                "evidence": json.dumps(item)[:2000],
+                "evidence": dumps_bounded_value(item, 2000),  # P35-STRESS: valid JSON evidence
             })
             if len(out) >= 50:
                 break
@@ -606,32 +606,35 @@ async def approve_run(run_id: str, payload: ApproveIn | None = None,
     ``candidate`` findings awaiting human validation. Passive-only
     tools (sqlmap, ffuf, gobuster) are NEVER executed: the result
     records ``not_executed`` + the explicit reason + an audit row.
+
+    P35-AUTO-AGENT: approval applies exactly once. The old
+    check-then-act (read pending, execute, write executed) let two
+    concurrent approvals both execute the tool and duplicate
+    findings. Pre-effect refusals (scope, unknown/disabled tool)
+    still leave the run pending and retryable; then a conditional
+    pending -> executing update claims the decision atomically and
+    commits BEFORE any execution — the loser gets a plain 409 and
+    executes nothing. Scope is re-checked after the claim; an
+    execution failure reverts executing -> pending so the human can
+    decide again, and the final executing -> executed transition is
+    conditional in the same commit as findings + audit.
     """
     run = await _get_run(db, user.id, run_id)
     if run.status != "pending":
         raise HTTPException(status_code=409, detail=f"Run is already {run.status}")
+    target, scope_text, tool_class = run.target, run.scope, run.tool_class
     patterns = await _patterns(db, user.id)
-    if not check_scope(run.target, patterns):
+    if not check_scope(target, patterns):
         raise HTTPException(status_code=403, detail=(
             "Target is out of scope at approval time: the allowlist no longer "
             "covers this target. Execution refused."))
-    if docker_available():
-        run.isolation = "docker"
-        run.image_used = "sangam/security-runner:latest"
-        run.isolation_warning = ""
-    else:
-        from ..security_guardrails import WORKSPACE_FALLBACK_WARNING
-        run.isolation = "workspace-fallback"
-        run.isolation_warning = WORKSPACE_FALLBACK_WARNING
-        run.image_used = ""
     # Tool execution is named at approval time (ApproveIn.tool_name):
     # the run's creation named target + scope + tool class, and this
     # approval names the tool. No tool named -> v1 behaviour.
     tool_name = (payload.tool_name if payload else "") or ""
     tool_name = tool_name.strip().lower()
-    if run.tool_class == "recon" and not tool_name:
-        result = {"recon": run_passive_recon(run.target)}
-    elif tool_name:
+    entry = None
+    if tool_name and not (tool_class == "recon" and not tool_name):
         entry = catalog_entry(tool_name)
         if entry is None:
             raise HTTPException(status_code=404, detail=f"Unknown catalog tool: {tool_name}")
@@ -645,69 +648,138 @@ async def approve_run(run_id: str, payload: ApproveIn | None = None,
             raise HTTPException(status_code=403, detail=(
                 f"Catalog tool {tool_name} is not enabled for this user. "
                 "Enable it explicitly before approving an execution."))
-        reason = passive_only_reason(tool_name)
-        if reason is not None:
-            # Passive-only: NEVER executed; record the call explicitly.
-            result = {"not_executed": reason, "tool": tool_name,
-                      "execution_tier": "passive-only"}
-            db.add(audit_row(run.id, user.id, "run.tool_passive_only",
-                             f"Tool {tool_name} named at approval but NOT executed "
-                             f"(passive-only): {reason}"))
-        else:
-            command = execution_command(tool_name, run.target)
-            if command is None:
-                result = {"not_executed": f"No safe command for {tool_name}.",
-                          "tool": tool_name, "execution_tier": entry["execution_tier"]}
-                db.add(audit_row(run.id, user.id, "run.tool_not_executed",
-                                 f"Tool {tool_name} named at approval but no safe "
-                                 "command could be built; nothing executed."))
-            else:
-                workspace_root = Path(os.environ.get("SANGAM_SECURITY_WORKSPACE_ROOT", "")) \
-                    or (Path.cwd() / ".sangam-security-runs")
-                exec_result = run_isolated_command(command, workspace_root / run.id)
-                run.isolation = exec_result.isolation
-                run.isolation_warning = exec_result.warning
-                run.image_used = exec_result.image_used or (
-                    entry.get("docker_image", "") if exec_result.isolation == "docker" else "")
-                parsed = _parse_tool_output(tool_name, run.target, exec_result.stdout)
-                created = 0
-                for item in parsed:
-                    db.add(SecurityFinding(
-                        id=f"sec-{uuid.uuid4().hex[:12]}", run_id=run.id, user_id=user.id,
-                        title=item["title"][:512], severity=item["severity"],
-                        cvss_score=item["cvss_score"], owasp_category=item["owasp_category"],
-                        evidence=item["evidence"], status="candidate",
-                        validation_verdict=""))
-                    created += 1
-                result = {"tool": tool_name, "execution_tier": entry["execution_tier"],
-                          "isolation": exec_result.isolation,
-                          "isolation_warning": exec_result.warning,
-                          "image_used": run.image_used,
-                          "stdout": exec_result.stdout, "stderr": exec_result.stderr,
-                          "returncode": exec_result.returncode,
-                          "findings_created": created,
-                          "parsed_findings": parsed}
-                db.add(audit_row(run.id, user.id, "run.tool_executed",
-                                 f"Tool {tool_name} executed under approval: "
-                                 f"target={run.target} scope={run.scope or '(none)'} "
-                                 f"tier={entry['execution_tier']} "
-                                 f"isolation={exec_result.isolation} "
-                                 f"findings_created={created}"))
+    if docker_available():
+        isolation, isolation_warning = "docker", ""
+        image_used = "sangam/security-runner:latest"
     else:
-        # Catalog tools are data-only in v1: nothing is installed or run.
-        result = {"not_executed": (
-            f"tool_class {run.tool_class} is catalogued but not executed in v1; "
-            "only passive recon runs automatically. See /security/catalog.")}
-    run.result_json = json.dumps(result)
-    run.status = "executed"
-    run.updated_at = datetime.now(UTC)
-    db.add(audit_row(run.id, user.id, "run.approved",
-                     f"Run approved and executed: target={run.target} "
-                     f"scope={run.scope or '(none)'} tool_class={run.tool_class} "
-                     f"tool={tool_name or '(none)'} isolation={run.isolation}"))
+        from ..security_guardrails import WORKSPACE_FALLBACK_WARNING
+        isolation = "workspace-fallback"
+        isolation_warning = WORKSPACE_FALLBACK_WARNING
+        image_used = ""
+    # Atomic claim: only a still-pending run transitions.
+    claimed = await db.execute(
+        update(SecurityRun)
+        .where(SecurityRun.id == run_id,
+               SecurityRun.user_id == user.id,
+               SecurityRun.status == "pending")
+        .values(status="executing", isolation=isolation,
+                isolation_warning=isolation_warning,
+                image_used=image_used,
+                updated_at=datetime.now(UTC)))
+    if not claimed.rowcount:
+        await db.rollback()
+        fresh_status = (await db.execute(
+            select(SecurityRun.status).where(
+                SecurityRun.id == run_id))).scalar_one_or_none()
+        raise HTTPException(
+            status_code=409,
+            detail=f"Run is already {fresh_status}; approval "
+                   "decisions apply once")
     await db.commit()
-    await db.refresh(run)
-    mirror_runstore(run.id, user.id, f"Security run: {run.target}", "succeeded")
+
+    async def _revert() -> None:
+        await db.rollback()
+        await db.execute(
+            update(SecurityRun)
+            .where(SecurityRun.id == run_id,
+                   SecurityRun.status == "executing")
+            .values(status="pending",
+                    updated_at=datetime.now(UTC)))
+        await db.commit()
+
+    try:
+        # Scope re-check after the claim (allowlist may have changed
+        # between the pre-check and the claim).
+        if not check_scope(target, await _patterns(db, user.id)):
+            await _revert()
+            raise HTTPException(status_code=403, detail=(  # noqa: TRY301
+                "Target is out of scope at approval time: the allowlist no longer "
+                "covers this target. Execution refused."))
+        if tool_class == "recon" and not tool_name:
+            result = {"recon": run_passive_recon(target)}
+        elif tool_name:
+            reason = passive_only_reason(tool_name)
+            if reason is not None:
+                # Passive-only: NEVER executed; record explicitly.
+                result = {"not_executed": reason, "tool": tool_name,
+                          "execution_tier": "passive-only"}
+                db.add(audit_row(run_id, user.id, "run.tool_passive_only",
+                                 f"Tool {tool_name} named at approval but NOT executed "
+                                 f"(passive-only): {reason}"))
+            else:
+                command = execution_command(tool_name, target)
+                if command is None:
+                    result = {"not_executed": f"No safe command for {tool_name}.",
+                              "tool": tool_name, "execution_tier": entry["execution_tier"]}
+                    db.add(audit_row(run_id, user.id, "run.tool_not_executed",
+                                     f"Tool {tool_name} named at approval but no safe "
+                                     "command could be built; nothing executed."))
+                else:
+                    workspace_root = Path(os.environ.get("SANGAM_SECURITY_WORKSPACE_ROOT", "")) \
+                        or (Path.cwd() / ".sangam-security-runs")
+                    exec_result = run_isolated_command(command, workspace_root / run_id)
+                    isolation = exec_result.isolation
+                    isolation_warning = exec_result.warning
+                    image_used = exec_result.image_used or (
+                        entry.get("docker_image", "") if exec_result.isolation == "docker" else "")
+                    parsed = _parse_tool_output(tool_name, target, exec_result.stdout)
+                    created = 0
+                    for item in parsed:
+                        db.add(SecurityFinding(
+                            id=f"sec-{uuid.uuid4().hex[:12]}", run_id=run_id, user_id=user.id,
+                            title=item["title"][:512], severity=item["severity"],
+                            cvss_score=item["cvss_score"], owasp_category=item["owasp_category"],
+                            evidence=item["evidence"], status="candidate",
+                            validation_verdict=""))
+                        created += 1
+                    result = {"tool": tool_name, "execution_tier": entry["execution_tier"],
+                              "isolation": exec_result.isolation,
+                              "isolation_warning": exec_result.warning,
+                              "image_used": image_used,
+                              "stdout": exec_result.stdout, "stderr": exec_result.stderr,
+                              "returncode": exec_result.returncode,
+                              "findings_created": created,
+                              "parsed_findings": parsed}
+                    db.add(audit_row(run_id, user.id, "run.tool_executed",
+                                     f"Tool {tool_name} executed under approval: "
+                                     f"target={target} scope={scope_text or '(none)'} "
+                                     f"tier={entry['execution_tier']} "
+                                     f"isolation={exec_result.isolation} "
+                                     f"findings_created={created}"))
+        else:
+            # Catalog tools are data-only in v1: nothing is installed or run.
+            result = {"not_executed": (
+                f"tool_class {tool_class} is catalogued but not executed in v1; "
+                "only passive recon runs automatically. See /security/catalog.")}
+    except HTTPException:
+        raise
+    except Exception:
+        # Execution failed: hand the decision back (pending) instead
+        # of stranding the run in "executing" forever.
+        await _revert()
+        raise
+    finished = await db.execute(
+        update(SecurityRun)
+        .where(SecurityRun.id == run_id,
+               SecurityRun.status == "executing")
+        .values(status="executed", result_json=json.dumps(result),
+                isolation=isolation,
+                isolation_warning=isolation_warning,
+                image_used=image_used,
+                updated_at=datetime.now(UTC)))
+    if not finished.rowcount:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Run was already decided; approval decisions "
+                   "apply once")
+    db.add(audit_row(run_id, user.id, "run.approved",
+                     f"Run approved and executed: target={target} "
+                     f"scope={scope_text or '(none)'} tool_class={tool_class} "
+                     f"tool={tool_name or '(none)'} isolation={isolation}"))
+    await db.commit()
+    run = await _get_run(db, user.id, run_id)
+    mirror_runstore(run_id, user.id, f"Security run: {target}", "succeeded")
     return _run_out(run)
 
 
@@ -1343,7 +1415,7 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                      f"screenshots: {', '.join(result.screenshot_paths) or 'none'}"
                      + (f"; downloads: {', '.join(d['filename'] for d in downloads)}"
                         if downloads else ""),
-                     poc_reference=json.dumps(result.results)[:2000]))
+                     poc_reference=dumps_bounded_list(result.results, 2000)))  # P35-STRESS: valid JSON
     # SG-0659: an out-of-scope navigation is audited as its own row and
     # stops the run (the driver already stopped at the first exit; this
     # is the durable record + the response signal).
@@ -1813,7 +1885,7 @@ async def resume_browser(run_id: str, payload: ResumeIn,
                      f"screenshots: {', '.join(result.screenshot_paths) or 'none'}"
                      + (f"; downloads: {', '.join(d['filename'] for d in downloads)}"
                         if downloads else ""),
-                     poc_reference=json.dumps(result.results)[:2000]))
+                     poc_reference=dumps_bounded_list(result.results, 2000)))  # P35-STRESS: valid JSON
     if result.out_of_scope:
         db.add(audit_row(
             run.id, user.id, "browser.out_of_scope",

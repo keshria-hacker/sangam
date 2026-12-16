@@ -1840,7 +1840,83 @@ everyday_tool_tool = ToolDefinition(
         "like 'typed 1500 characters in 5 minutes, 15 "
         "errors'), rent rise year by year at the entered "
         "rise (rent_rise, like 'rent ₹15000 a month, rise "
-        "5% a year, 3 years'); "
+        "5% a year, 3 years'), slab-wise bill from entered "
+        "slabs (slab_bill, like 'bill 250 units, slabs 100 "
+        "at ₹3, rest at ₹7, fixed ₹50'), credit-weighted "
+        "CGPA with no percentage conversion (cgpa, like "
+        "'cgpa 9 for 4 credits, 8 for 3 credits'), steel "
+        "rod weight and cost (steel_rod, like 'steel rod "
+        "12 mm, length 12 m, 10 rods, ₹75 per kg'), plaster "
+        "cement and sand (plaster, like 'plaster wall 10 ft "
+        "x 9 ft, thickness 12 mm, mix 1:4'), EV charging "
+        "energy, time and cost (ev_charge, like 'ev battery "
+        "40 kWh, from 20% to 80%, charger 7 kW'), recharge "
+        "cost a day and per GB (recharge, like 'recharge "
+        "₹299, 28 days, 1.5 GB a day'), grain sale by "
+        "quintal with deduction and transport (grain_sale, "
+        "like 'grain 12 quintal 35 kg, ₹2275 per quintal'), "
+        "parts dilution mix from the label ratio (dilution, "
+        "like 'mix 1 part concentrate with 9 parts water, "
+        "make 5 litres'; dose never decided), gold price "
+        "by karat from the entered 24-karat rate "
+        "(gold_price, like 'gold 10 g, 22 karat, ₹7000 per "
+        "gram, making 12%, tax 3%'; no live rate), daily "
+        "wage pay with overtime and advance (daily_wage, "
+        "like 'wage ₹600 a day, 26 days, overtime 10 hours "
+        "at ₹100 an hour, advance ₹2000'; no minimum wage "
+        "stated), printing cost with copies and binding "
+        "(printing_cost, like 'print 120 pages, 2 copies, "
+        "₹3 a page, binding ₹50 a copy'), monthly milk "
+        "bill with missed days (milk_bill, like 'milk 1.5 "
+        "litres a day, ₹62 per litre, 30 days, missed 2 "
+        "days'), cutting a sheet into pieces (sheet_cut, "
+        "like 'sheet 8 ft x 4 ft, pieces 2 ft x 1.5 ft, "
+        "need 10 pieces, ₹2400 a sheet'), yarn balls "
+        "needed (yarn_balls, like 'yarn need 850 m, 120 m "
+        "a ball, ₹90 a ball'), pump fill time and energy "
+        "(pump_fill, like 'pump 20 litres a minute, tank "
+        "1000 litres, from 25% to 100%, 750 W, ₹7 per "
+        "unit'), bus pass versus tickets (bus_pass, like "
+        "'bus ₹30 a trip, 2 trips a day, 22 days, pass "
+        "₹900'), auto fare from the entered fare chart "
+        "(auto_fare, like 'auto ₹30 first 1.5 km, ₹15 per km, trip "
+        "7 km'; no live fare), parcel charge by weight slab "
+        "(parcel_charge, like 'parcel 2.5 kg, ₹80 first 500 g, ₹40 "
+        "each extra 500 g'), catering plates with extra plates and "
+        "advance (catering_plates, like 'catering 200 plates, ₹350 "
+        "a plate, extra 10%, advance ₹20000'), fees instalments "
+        "summing exactly to the paisa (fees_instalments, like "
+        "'fees ₹48000, 4 instalments, admission ₹5000'), picture "
+        "frame moulding length and cost (frame_moulding, like "
+        "'frame picture 12 inch x 18 inch, border 2 inch, ₹150 per "
+        "foot, waste 10%'), timelapse frames, clip length and "
+        "storage (timelapse, like 'timelapse 2 hours, photo every "
+        "5 seconds, each photo 8 MB, video 24 fps'), voiceover "
+        "speaking time from the entered pace (voiceover_time, like "
+        "'voiceover 900 words, 140 words a minute, 6 pauses of 2 "
+        "seconds'), chmod permissions explained both ways, "
+        "read-only (chmod_calc, like 'chmod 750' or 'chmod "
+        "rwxr-x---'), newspaper bill with Sunday price, "
+        "missed regular days and delivery (newspaper_bill, "
+        "like 'newspaper 26 regular days at ₹6, 4 sundays at "
+        "₹10, delivery ₹50'), parking charge with part-hour "
+        "and daily cap (parking_charge, like 'parking 5 "
+        "hours, ₹40 first 2 hours, ₹20 each extra hour, "
+        "daily cap ₹150'), cricket current and required run "
+        "rate (cricket_run_rate, like 'cricket score 180 for "
+        "3, overs 32.3 of 50, target 287'; 32.3 is overs and "
+        "balls), SMS segment count for plain and unicode "
+        "messages (sms_segments, like 'sms: your message' "
+        "or 'sms ₹0.25 each: your message'), candle wax and "
+        "fragrance batch (candle_batch, like 'candles 12 "
+        "jars, 200 g wax each, fragrance 8%'), baker's "
+        "percentages both ways (baker_hydration, like "
+        "'bread flour 500 g, water 350 g' or 'bread dough "
+        "1000 g, hydration 70%'), slow-motion playback time "
+        "(slow_motion, like 'slow motion 10 seconds at 240 "
+        "fps, play at 24 fps'), IPv4 subnet facts explained "
+        "read-only (subnet_calc, like 'subnet "
+        "192.168.1.10/24'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1893,7 +1969,29 @@ everyday_tool_tool = ToolDefinition(
                                  "music", "rainwater", "lpg",
                                  "stairs", "powerbank",
                                  "video_size", "typing",
-                                 "rent_rise"]},
+                                 "rent_rise", "slab_bill",
+                                 "cgpa", "steel_rod",
+                                 "plaster", "ev_charge",
+                                 "recharge", "grain_sale",
+                                 "dilution", "gold_price",
+                                 "daily_wage",
+                                 "printing_cost", "milk_bill",
+                                 "sheet_cut", "yarn_balls",
+                                 "pump_fill", "bus_pass",
+                                 "auto_fare", "parcel_charge",
+                                 "catering_plates",
+                                 "fees_instalments",
+                                 "frame_moulding", "timelapse",
+                                 "voiceover_time",
+                                 "chmod_calc",
+                                 "newspaper_bill",
+                                 "parking_charge",
+                                 "cricket_run_rate",
+                                 "sms_segments",
+                                 "candle_batch",
+                                 "baker_hydration",
+                                 "slow_motion",
+                                 "subnet_calc"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

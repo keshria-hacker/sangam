@@ -5,12 +5,28 @@ Sangam-native; no external product names in the API.
 import asyncio
 import json
 from dataclasses import replace
+
 from backend.agent_runtime.ponytail import harvest_debt, validate_ponytail_mode
-from backend.run_history import RunOutcome, append_step, begin_run, close_run, step_to_dict
+from backend.code_agent import run_ponytail_audit_agent, run_ponytail_review_agent
+from backend.run_guardrails import (
+    claim_run_idempotency,
+    clean_client_idempotency_key,
+    complete_run_idempotency,
+    release_run_idempotency,
+    settle_and_release_claim,
+)
+from backend.run_history import (
+    RunOutcome,
+    append_step,
+    begin_run,
+    close_run,
+    replay_stream_events,
+    step_to_dict,
+)
 from backend.tools.builtin import _get_workspace_root
 from fastapi import Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -26,7 +42,6 @@ from ..code_agent import (
     run_lifecycle_agent,
     run_review_agent,
 )
-from backend.code_agent import run_ponytail_audit_agent, run_ponytail_review_agent
 from ..database import get_db
 from ..design_preview import prepare_design_preview
 from ..models import UserPreference
@@ -36,8 +51,42 @@ from ..providers.ollama import ollama_chat_capabilities, read_ollama_chat_detail
 from .common import router
 
 
+async def _claim_stream_run(user_id: str, scope: str, key: str | None,
+                            label: str):
+    """Claim one stream intent (P33-AUTO-AGENT).
+
+    Returns ``(minted_run_id, claim_id, replay_response)``: exactly
+    one of a fresh claim to run under, or a replay response that
+    re-streams the original run's stored steps. A claim that
+    cannot be decided fails closed (503, nothing starts).
+    """
+    import uuid as _uuid
+
+    from fastapi import HTTPException
+
+    minted_run_id = f"run-{_uuid.uuid4().hex[:12]}"
+    if not key:
+        return minted_run_id, None, None
+    try:
+        claim, is_new = await claim_run_idempotency(
+            user_id, scope, key, resource_id=minted_run_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if is_new:
+        return minted_run_id, claim["id"], None
+    events = await replay_stream_events(claim, user_id, label)
+
+    async def _replay():
+        for event in events:
+            yield f"data: {json.dumps(event)}\n\n"
+
+    return minted_run_id, None, StreamingResponse(
+        _replay(), media_type="text/event-stream")
+
+
 class CodeAgentIn(BaseModel):
-    task: str
+    # P33-AUTO-AGENT: bounded like delegate (20k task, 200k diff).
+    task: str = Field(min_length=1, max_length=20000)
     model: str | None = None
     max_iterations: int = 12
     tdd_mode: bool = False
@@ -69,7 +118,7 @@ class CodeAgentIn(BaseModel):
     # Phase 3 P3-60: optional unified diff for review runs — the
     # deterministic surgical-changes flag (D-P60-3) runs over it.
     # Review mode only; build/audit runs ignore it.
-    diff: str | None = None
+    diff: str | None = Field(default=None, max_length=200000)
     # Phase 3 P3-37: enforced-loop options, all opt-in (off by
     # default). preflight scans the prompt + tool list + planned
     # writes before the run executes; fresh_review runs a
@@ -83,6 +132,14 @@ class CodeAgentIn(BaseModel):
     planned_writes: list[str] | None = Field(default=None, max_length=64)
     fresh_review: bool = False
     remember: bool = False
+    # P33-AUTO-AGENT: one key per user intent; a replay re-streams
+    # the original run instead of running (and spending) again.
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value):
+        return clean_client_idempotency_key(value)
 
 
 def _validate_ponytail_request(payload: CodeAgentIn) -> str:
@@ -106,7 +163,7 @@ def _validate_ponytail_request(payload: CodeAgentIn) -> str:
 
 
 @router.post("/code-agent/run")
-async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
+async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0912, PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
                          user=Depends(get_current_user)):
     """Run the Code Agent on a task. Streams SSE events: thought, tool_call, tool_result, done, error."""
     from fastapi import HTTPException  # noqa: PLC0415 — one import for this function's raise sites
@@ -195,12 +252,22 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
             requested_approvals.update(name for name in saved_approvals if isinstance(name, str))
     approval_tools = sorted(requested_approvals.intersection(CODE_AGENT_TOOLS))
 
+    # P33-AUTO-AGENT: claim the intent before any reservation; a
+    # replay re-streams the original run instead of running again.
+    minted_run_id, claim_id, _replay = await _claim_stream_run(
+        user.id, "code-agent-run", payload.idempotency_key,
+        "code-agent run")
+    if _replay is not None:
+        return _replay
+
     # P3-3: global-budget hard stop, checked BEFORE the stream starts
     # (a 429 here is a clean refusal). The token cap is closed over
     # for the build runner below.
     from ..run_guardrails import (
-        record_resume_link, reserve_budget,
-        settle_budget_reservations, tightest_token_cap,
+        record_resume_link,
+        reserve_budget,
+        settle_budget_reservations,
+        tightest_token_cap,
         worst_case_estimate,
     )
 
@@ -215,6 +282,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         estimated_tokens=_estimate["estimated_tokens"],
         estimated_cost_usd=_estimate["estimated_cost_usd"])
     if not _verdict.allowed:
+        await release_run_idempotency(claim_id)
         raise HTTPException(status_code=429, detail=_verdict.reason)
     budget_reservation_ids = _verdict.reservation_ids
     try:
@@ -222,6 +290,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     except Exception:
         # P31-AUTO-AGENT: setup after the reserve releases it.
         await settle_budget_reservations(budget_reservation_ids, 0, 0.0)
+        await release_run_idempotency(claim_id)
         raise
 
     # Q1-CALM: capture the id now — during the stream the
@@ -252,7 +321,8 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         elif ponytail_mode != "off":
             run_title = f"Ponytail {ponytail_mode}: {task}"
         run_id = await begin_run(
-            user_id=user_id, kind="code-agent", title=run_title, model=model_id)
+            user_id=user_id, kind="code-agent", title=run_title,
+            model=model_id, run_id=minted_run_id)
         # P3-3: resume link for the new run.
         if payload.resumed_from:
             await record_resume_link(run_id or "", payload.resumed_from,
@@ -262,6 +332,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
         isolation_note = ""
         if payload.isolate:
             import uuid as _uuid
+
             from ..worktrees import WorktreeError, create_worktree
             _name = f"task-{_uuid.uuid4().hex[:8]}"
             try:
@@ -279,6 +350,9 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                 yield "data: {\"kind\": \"end\"}\n\n"
                 await close_run(run_id, user_id, RunOutcome(
                     status="error", error=str(exc), steps=[]), {})
+                await complete_run_idempotency(
+                    claim_id, "failed", resource_id=minted_run_id,
+                    outcome="error", detail=str(exc))
                 return
         steps: list[dict] = []
         status = "done"
@@ -428,6 +502,10 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
                 budget_reservation_ids,
                 int(latest_usage.get("total_tokens") or 0),
                 float(latest_usage.get("cost_usd") or 0.0))
+            await complete_run_idempotency(
+                claim_id, "done" if status == "done" else "failed",
+                resource_id=minted_run_id, outcome=status,
+                detail=error or "")
 
     async def _stream():
         # P31-AUTO-AGENT: settle on every exit — the inner finally
@@ -448,8 +526,8 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     return StreamingResponse(
         _stream(), media_type="text/event-stream",
         background=BackgroundTask(
-            settle_budget_reservations, budget_reservation_ids,
-            0, 0.0))
+            settle_and_release_claim, budget_reservation_ids,
+            claim_id))
 
 
 class PlanAnnotationIn(BaseModel):
@@ -557,10 +635,17 @@ async def code_agent_debt(user=Depends(get_current_user)):
 
 
 class ChatAgentIn(BaseModel):
-    message: str
+    # P33-AUTO-AGENT: bounded like delegate; the tool list too.
+    message: str = Field(min_length=1, max_length=20000)
     model: str | None = None
     max_steps: int = 8
-    tools: list[str] | None = None
+    tools: list[str] | None = Field(default=None, max_length=64)
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value):
+        return clean_client_idempotency_key(value)
     # P19-PLAN: opt-in "Plan first" — the model proposes numbered
     # steps with no tools offered, the user reviews them in chat
     # (edit / note / skip / reject / approve via /agent/plan/decide),
@@ -604,7 +689,7 @@ async def _resolve_agent_model(model_id, db, user_id=None):
 
 
 @router.post("/agent/run")
-async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
+async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0912, PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
                          user=Depends(get_current_user)):
     """Chat Agent mode: tool-using loop. Streams SSE: thought, tool_call, tool_result, answer, done, error."""
     from fastapi import HTTPException
@@ -648,12 +733,25 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
                         "Choose a model that supports tool calling to use Agent mode."),
             )
 
+    # P33-AUTO-AGENT: claim the intent before any reservation.
+    minted_run_id, claim_id, _replay = await _claim_stream_run(
+        user.id, "chat-agent-run", payload.idempotency_key,
+        "agent run")
+    if _replay is not None:
+        return _replay
+
     # P3-3: global-budget hard stop + token cap, checked BEFORE the
     # stream starts (a 429 here is a clean refusal).
     from ..run_guardrails import (
         reserve_budget as _reserve_budget,
+    )
+    from ..run_guardrails import (
         settle_budget_reservations as _settle_budget_reservations,
+    )
+    from ..run_guardrails import (
         tightest_token_cap as _tightest_token_cap,
+    )
+    from ..run_guardrails import (
         worst_case_estimate as _worst_case_estimate,
     )
 
@@ -664,6 +762,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
         estimated_tokens=_estimate["estimated_tokens"],
         estimated_cost_usd=_estimate["estimated_cost_usd"])
     if not _verdict.allowed:
+        await release_run_idempotency(claim_id)
         raise HTTPException(status_code=429, detail=_verdict.reason)
     _budget_reservation_ids = _verdict.reservation_ids
     try:
@@ -671,6 +770,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     except Exception:
         await _settle_budget_reservations(
             _budget_reservation_ids, 0, 0.0)
+        await release_run_idempotency(claim_id)
         raise
 
     # Q1-CALM: capture the id now — during the stream the
@@ -687,7 +787,8 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
         # run, under the same Runs-tab claim. Recording never breaks
         # the stream.
         run_id = await begin_run(
-            user_id=user_id, kind="agent", title=message, model=model_id)
+            user_id=user_id, kind="agent", title=message, model=model_id,
+            run_id=minted_run_id)
         steps: list[dict] = []
         status = "done"
         error: str | None = None
@@ -743,6 +844,10 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
                 _budget_reservation_ids,
                 int(latest_usage.get("total_tokens") or 0),
                 float(latest_usage.get("cost_usd") or 0.0))
+            await complete_run_idempotency(
+                claim_id, "done" if status == "done" else "failed",
+                resource_id=minted_run_id, outcome=status,
+                detail=error or "")
 
     async def _stream():
         # P31-AUTO-AGENT: see the code-agent run stream — settle on
@@ -759,8 +864,8 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
     return StreamingResponse(
         _stream(), media_type="text/event-stream",
         background=BackgroundTask(
-            _settle_budget_reservations, _budget_reservation_ids,
-            0, 0.0))
+            settle_and_release_claim, _budget_reservation_ids,
+            claim_id))
 
 
 @router.post("/designs/{project_id}/claim")

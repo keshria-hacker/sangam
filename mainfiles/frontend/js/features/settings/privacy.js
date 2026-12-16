@@ -29,10 +29,12 @@ function wireArchiveReview(details) {
   const list = details.querySelector('[data-archive-review-list]');
   const status = details.querySelector('[data-archive-review-status]');
   let current;
+  const refresh = details.querySelector('[data-refresh-archive-review]');
   async function load() {
     current?.abort();
     current = new AbortController();
     const { signal } = current;
+    refresh.disabled = true;
     status.textContent = 'Checking archived conversations…';
     list.replaceChildren();
     try {
@@ -46,9 +48,15 @@ function wireArchiveReview(details) {
         button.type = 'button';
         button.className = 'btn-secondary';
         button.textContent = conversation.title || 'Untitled conversation';
+        button.style.overflowWrap = 'anywhere';
         button.addEventListener('click', async () => {
-          const { openChat } = await import('../sidebar/sidebar.js');
-          if (button.isConnected) openChat(conversation.id);
+          try {
+            const { openChat } = await import('../sidebar/sidebar.js');
+            if (button.isConnected) openChat(conversation.id);
+          } catch {
+            status.textContent = 'Could not open that conversation. Try again, or open it from Chat history.';
+            button.focus();
+          }
         });
         const date = new Date(conversation.review_at);
         const labels = [];
@@ -63,7 +71,11 @@ function wireArchiveReview(details) {
         ? data.more ? 'Showing the 50 oldest archives due for review.' : `${data.conversations.length} due for review.`
         : 'No archived conversations are due for review.';
     } catch {
-      if (!signal.aborted && details.isConnected) status.textContent = 'Could not load archive review.';
+      if (!signal.aborted && details.isConnected) {
+        status.textContent = 'Could not load archive review. Use Refresh archive review to try again.';
+      }
+    } finally {
+      if (current?.signal === signal) refresh.disabled = false;
     }
   }
   details.addEventListener('toggle', () => {
@@ -159,9 +171,12 @@ function wireChatShareReview(details) {
           : `Revoke link for ${conversation}`);
         button.addEventListener('click', () => revoke(share, button));
         const title = document.createElement('strong');
+        title.style.overflowWrap = 'anywhere';
         title.textContent = share.message_id ? `${speaker} message in ${conversation}` : conversation;
         const note = document.createElement('small');
-        note.textContent = [share.project_name, messageDate, `Expires ${new Date(share.expires_at).toLocaleString()}`]
+        const expires = new Date(share.expires_at);
+        note.textContent = [share.project_name, messageDate,
+          Number.isFinite(expires.getTime()) ? `Expires ${expires.toLocaleString()}` : 'Expiry not recorded']
           .filter(Boolean).join(' · ');
         row.append(title, note, button);
         list.append(row);
@@ -337,10 +352,12 @@ export function renderPrivacySection(container) {
   });
 
   let current;
+  const refreshButton = wrap.querySelector('[data-privacy-refresh]');
   async function refresh() {
     current?.abort();
     current = new AbortController();
     const { signal } = current;
+    refreshButton.disabled = true;
     syncDrafts();
     syncWorkspaceMemory();
     const read = async (selector, label, get, render) => {
@@ -362,19 +379,27 @@ export function renderPrivacySection(container) {
       },
     );
     const ledgers = (async () => {
-      try {
-        const [catalogue, summary, events, calibration] = await Promise.all([
-          readJson('/ledgers/egress/catalogue', signal),
-          readJson('/ledgers/egress/summary', signal),
-          readJson('/ledgers/egress/events?limit=10', signal),
-          readJson('/ledgers/abstention/calibration', signal),
-        ]);
-        if (signal.aborted || !wrap.isConnected) return;
-        const summaryEl = wrap.querySelector('[data-egress-summary]');
+      // P33-UI26 partial-load honesty: each ledger section stands on
+      // its own — one failure must not blank the others (fake-empty).
+      const [catalogueR, summaryR, eventsR, calibrationR] = await Promise.allSettled([
+        readJson('/ledgers/egress/catalogue', signal),
+        readJson('/ledgers/egress/summary', signal),
+        readJson('/ledgers/egress/events?limit=10', signal),
+        readJson('/ledgers/abstention/calibration', signal),
+      ]);
+      if (signal.aborted || !wrap.isConnected) return;
+      const summaryEl = wrap.querySelector('[data-egress-summary]');
+      if (summaryR.status === 'fulfilled') {
+        const summary = summaryR.value;
         summaryEl.textContent = summary.events
           ? `${summary.leaving_machine_events} of ${summary.events} recorded turns sent data off this machine (~${Number(summary.bytes_approx_total || 0).toLocaleString()} bytes estimated).`
           : 'No egress recorded yet — it is itemised per turn as you chat.';
-        const list = wrap.querySelector('[data-egress-catalogue]');
+      } else {
+        summaryEl.textContent = 'Could not load the egress ledger.';
+      }
+      const list = wrap.querySelector('[data-egress-catalogue]');
+      if (catalogueR.status === 'fulfilled') {
+        const catalogue = catalogueR.value;
         list.replaceChildren(...(catalogue.network_uses || []).map((use) => {
           const item = document.createElement('li');
           const title = document.createElement('strong');
@@ -384,22 +409,38 @@ export function renderPrivacySection(container) {
           item.append(title, document.createElement('br'), note);
           return item;
         }));
-        const eventList = wrap.querySelector('[data-egress-events]');
+      } else {
+        const item = document.createElement('li');
+        item.textContent = 'Could not load the network-use list.';
+        list.replaceChildren(item);
+      }
+      const eventList = wrap.querySelector('[data-egress-events]');
+      if (eventsR.status === 'fulfilled') {
+        const events = eventsR.value;
         eventList.replaceChildren(...(events.events || []).map((event) => {
           const item = document.createElement('li');
           item.textContent = `${new Date(event.created_at).toLocaleString()} · ${event.destination_label} (${event.locality}) · ${Object.keys(event.categories || {}).join(', ')} · ~${Number(event.bytes_approx || 0).toLocaleString()} bytes`;
           return item;
         }));
-        const calEl = wrap.querySelector('[data-calibration]');
+        if (!eventList.childElementCount) {
+          const item = document.createElement('li');
+          item.textContent = 'No recent egress recorded.';
+          eventList.replaceChildren(item);
+        }
+      } else {
+        const item = document.createElement('li');
+        item.textContent = 'Could not load recent egress.';
+        eventList.replaceChildren(item);
+      }
+      const calEl = wrap.querySelector('[data-calibration]');
+      if (calibrationR.status === 'fulfilled') {
+        const calibration = calibrationR.value;
         const overall = calibration.overall || {};
         calEl.textContent = calibration.measured
           ? `${overall.judged} judged decisions · Brier ${overall.brier} · calibration error ${overall.ece} · accuracy when acted ${overall.accuracy_when_acted ?? '—'} · abstention rate ${overall.abstention_rate ?? '—'}.`
           : (calibration.note || 'No verdicts yet.');
-      } catch {
-        const summaryEl = wrap.querySelector('[data-egress-summary]');
-        if (summaryEl && !signal.aborted && wrap.isConnected) {
-          summaryEl.textContent = 'Could not load the egress ledger.';
-        }
+      } else {
+        calEl.textContent = 'Could not load calibration.';
       }
     })();
     await Promise.all([
@@ -424,7 +465,8 @@ export function renderPrivacySection(container) {
         listNames(target, linked);
       }),
     ]);
+    if (current?.signal === signal) refreshButton.disabled = false;
   }
-  wrap.querySelector('[data-privacy-refresh]').addEventListener('click', refresh);
+  refreshButton.addEventListener('click', refresh);
   return refresh();
 }

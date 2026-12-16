@@ -12,6 +12,16 @@ once, with the same exception types and the same fallback shape
 (corrupt → the caller's default), and every newly-guarded site calls
 it. Pre-existing inline guards are left as they are.
 
+P33-STRESS adds the write-side mirror: several persisted ``*_json``
+columns capped size by slicing the serialised string
+(``json.dumps(steps)[:50000]``), which past the cap stores invalid
+JSON — tolerant readers then degrade to ``[]``/``{}`` and a long
+run's whole step history / a document checkpoint silently vanishes
+on the next read, with append writers restarting from empty.
+``dumps_bounded_list``/``dumps_bounded_value`` keep the same caps
+but always store valid JSON (newest items kept, long strings
+shortened before anything structural is dropped).
+
 ``loads_or(raw, default)`` returns ``default`` when ``raw`` is empty,
 when parsing raises ``ValueError``/``TypeError``, or when the parsed
 value is not the shape the caller asked for (a corrupt row could parse
@@ -46,3 +56,71 @@ def loads_or(raw: Any, default: Any) -> Any:
     if default is not None and not isinstance(parsed, type(default)):
         return default
     return parsed
+
+
+def _shrink_strings(value: Any, max_str: int) -> Any:
+    if isinstance(value, str):
+        return value if len(value) <= max_str else value[:max_str]
+    if isinstance(value, dict):
+        return {key: _shrink_strings(item, max_str)
+                for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_shrink_strings(item, max_str) for item in value]
+    return value
+
+
+def dumps_bounded_value(value: Any, cap: int) -> str:
+    """Serialise ``value`` to at most ``cap`` chars of valid JSON.
+
+    Long strings are shortened (binary search on the per-string
+    limit) before anything structural is dropped; if even empty
+    strings cannot fit (a huge key set), the value degrades to
+    ``{}``/``[]`` rather than invalid JSON.
+    """
+    text = json.dumps(value, default=str)
+    if len(text) <= cap:
+        return text
+    lo, hi = 0, max(len(text), 1)
+    best = None
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        candidate = json.dumps(_shrink_strings(value, mid), default=str)
+        if len(candidate) <= cap:
+            best = candidate
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if best is not None:
+        return best
+    return "{}" if isinstance(value, dict) else "[]"
+
+
+def dumps_bounded_list(items: list, cap: int, *,
+                       keep_first: bool = False) -> str:
+    """Serialise a list to at most ``cap`` chars of valid JSON,
+    keeping the newest items that fit (plus the first item when
+    ``keep_first``). Item sizes are measured once, so a very long
+    history costs one serialisation per item, not per retry."""
+    items = list(items or [])
+    text = json.dumps(items, default=str)
+    if len(text) <= cap:
+        return text
+    head = items[:1] if keep_first and items else []
+    tail = items[len(head):]
+    sizes = [len(json.dumps(item, default=str)) + 2 for item in tail]
+    budget = cap - len(json.dumps(head, default=str)) - 2
+    kept: list = []
+    used = 0
+    for item, size in zip(reversed(tail), reversed(sizes), strict=True):
+        if used + size > budget and kept:
+            break
+        kept.append(item)
+        used += size
+    kept.reverse()
+    result = head + kept
+    text = json.dumps(result, default=str)
+    if len(text) <= cap:
+        return text
+    # One oversized item (or head + newest still too big): shorten
+    # strings inside what we kept rather than dropping it whole.
+    return dumps_bounded_value(result, cap)

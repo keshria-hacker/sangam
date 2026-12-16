@@ -19,8 +19,10 @@ from loguru import logger
 
 from .api import public_router
 from .api import router as api_router
-from .api_routes.agent_mcp_routes import mcp_router
-from .api_routes.gateway_v1_routes import GeminiError, gemini_router, gateway_router, ollama_router
+# P33-PERF: protocol router objects live in the light
+# backend.protocol_routers; gateway_v1/agent_mcp handlers register
+# lazily on first protocol request (see backend.lazy_routes).
+from .protocol_routers import GeminiError, gemini_router, gateway_router, mcp_router, ollama_router
 from .anthropic_messages import AnthropicError
 from .gateway import GatewayError
 from .auth import bind_tool_owner, get_current_user, verify_csrf
