@@ -3505,7 +3505,13 @@ class _Evaluator:
             return self._call_defined_name(
                 sheet, name, args, sheet_idx)
         if name in ("AVERAGEA", "MAXA", "MINA", "MIRR",
-                    "EFFECT", "NOMINAL") and (
+                    "EFFECT", "NOMINAL",
+                    # P39-OFFICE financial tail, same rule.
+                    "DOLLARDE", "DOLLARFR", "FVSCHEDULE",
+                    "CUMIPMT", "CUMPRINC", "ISPMT",
+                    "PDURATION", "RRI", "DB", "VDB", "DISC",
+                    "INTRATE", "RECEIVED", "TBILLEQ",
+                    "TBILLPRICE", "TBILLYIELD") and (
                 any(name.lower() in frame
                     for frame in self._let_env)
                 or self._name_entry(
@@ -3790,7 +3796,14 @@ class _Evaluator:
             return self._reference_call(name, args, sheet_idx)
         if name in ("PMT", "PV", "FV", "NPER", "RATE", "IPMT",
                     "PPMT", "NPV", "IRR", "XNPV", "XIRR", "SLN",
-                    "SYD", "DDB", "MIRR", "EFFECT", "NOMINAL"):
+                    "SYD", "DDB", "MIRR", "EFFECT", "NOMINAL",
+                    # P39-OFFICE: the classic financial tail
+                    # recorded in P38 (see _financial_call).
+                    "DOLLARDE", "DOLLARFR", "FVSCHEDULE",
+                    "CUMIPMT", "CUMPRINC", "ISPMT",
+                    "PDURATION", "RRI", "DB", "VDB", "DISC",
+                    "INTRATE", "RECEIVED", "TBILLEQ",
+                    "TBILLPRICE", "TBILLYIELD"):
             return self._financial_call(name, args, sheet_idx)
         if name in ("SORT", "SORTBY", "UNIQUE", "FILTER",
                     "SEQUENCE", "TRANSPOSE", "TAKE", "DROP",
@@ -4122,7 +4135,12 @@ class _Evaluator:
                 pmt = self._financial_call(
                     "PMT", [args[0], args[2], args[3]]
                     + args[4:], sheet_idx)
-                if rate == 0:
+                if rate == 0 or (kind == 1 and per == 1):
+                    # A type-1 first payment falls at the
+                    # start of the first period, so it
+                    # carries no interest (P39-OFFICE fix,
+                    # verified in LibreOffice; the identity
+                    # below charged pv*rate/(1+rate)).
                     interest = 0.0
                 else:
                     factor = (1 + rate) ** (per - 1)
@@ -4239,6 +4257,258 @@ class _Evaluator:
                     for i, v in enumerate(values) if v < 0)
                 return _guard(
                     (future / -present) ** (1 / last) - 1)
+            if name in ("DOLLARDE", "DOLLARFR"):
+                # Fractional-price conversion (P39-OFFICE),
+                # Excel's formula verified in LibreOffice:
+                # the digits are ceil(log10(fraction)), so
+                # 1.02 in sixteenths is 1 + 2/16. A zero
+                # fraction is #DIV/0!, negative #NUM!
+                # (LibreOffice spells both #VALUE!).
+                if len(args) != 2:
+                    raise _CellError("#VALUE!")
+                value, fraction = num(0), num(1)
+                if fraction < 0:
+                    raise _CellError("#NUM!")
+                fraction = int(fraction)
+                if fraction == 0:
+                    raise _CellError("#DIV/0!")
+                digits = math.ceil(math.log10(fraction)) \
+                    if fraction > 1 else 0
+                whole = math.floor(abs(value))
+                part = abs(value) - whole
+                if name == "DOLLARDE":
+                    result = whole + part * 10 ** digits \
+                        / fraction
+                else:
+                    result = whole + part * fraction \
+                        / 10 ** digits
+                return _guard(math.copysign(result, value))
+            if name == "FVSCHEDULE":
+                if len(args) != 2:
+                    raise _CellError("#VALUE!")
+                result = num(0)
+                for rate in [float(n) for v in
+                             self.flat(args[1:], sheet_idx)
+                             if (n := _agg_number(v))
+                             is not None]:
+                    result = _guard(result * (1 + rate))
+                return result
+            if name in ("CUMIPMT", "CUMPRINC"):
+                # Cumulative interest/principal between two
+                # periods (P39-OFFICE), closed form over the
+                # IPMT identity so a huge span never loops.
+                # Bad rate/periods/type is #NUM! (Excel;
+                # LibreOffice #VALUE!, verified).
+                if len(args) != 6:
+                    raise _CellError("#VALUE!")
+                rate = num(0)
+                nper, pv = int(num(1)), num(2)
+                start, end = int(num(3)), int(num(4))
+                kind = int(num(5))
+                if rate <= 0 or nper <= 0 or start < 1 \
+                        or end < start or end > nper \
+                        or kind not in (0, 1):
+                    raise _CellError("#NUM!")
+                q = 1 + rate
+                # The type-0 payment; a type-1 payment is
+                # this divided by (1 + rate), which the
+                # IPMT identity below already carries.
+                pmt = -(pv * q ** nper) * rate \
+                    / (q ** nper - 1) / (1 + rate * kind)
+                # IPMT(per) = -((pv + C) q^(per-1) - C)
+                #             * rate / (1 + rate*kind),
+                # C = pmt (1 + rate*kind) / rate.
+                c_term = pmt * (1 + rate * kind) / rate
+                span = end - start + 1
+                geometric = q ** (start - 1) \
+                    * (q ** span - 1) / rate
+                interest = -((pv + c_term) * geometric
+                             - c_term * span) * rate \
+                    / (1 + rate * kind)
+                if kind == 1 and start == 1:
+                    # The identity charges interest on the
+                    # first type-1 payment; it carries
+                    # none (see IPMT above).
+                    interest += pv * rate / (1 + rate)
+                return _guard(interest if name == "CUMIPMT"
+                              else span * pmt - interest)
+            if name == "ISPMT":
+                if len(args) != 4:
+                    raise _CellError("#VALUE!")
+                rate, per, nper, pv = (num(0), num(1),
+                                       num(2), num(3))
+                if nper == 0:
+                    raise _CellError("#DIV/0!")
+                return _guard(pv * rate * (per / nper - 1))
+            if name in ("PDURATION", "RRI"):
+                # PDURATION/RRI (P39-OFFICE) ride _xlfn. in
+                # XLSX and bare in ODS (verified); a bad
+                # rate/period/value is #NUM! (Excel;
+                # LibreOffice #VALUE! for some, verified).
+                if len(args) != 3:
+                    raise _CellError("#VALUE!")
+                if name == "PDURATION":
+                    rate, pv, fv = num(0), num(1), num(2)
+                    if rate <= 0 or pv <= 0 or fv <= 0:
+                        raise _CellError("#NUM!")
+                    return _guard(
+                        (math.log(fv) - math.log(pv))
+                        / math.log(1 + rate))
+                nper, pv, fv = num(0), num(1), num(2)
+                if nper <= 0 or pv <= 0 or fv < 0:
+                    raise _CellError("#NUM!")
+                return _guard((fv / pv) ** (1 / nper) - 1)
+            if name == "DB":
+                # Fixed-declining-balance (P39-OFFICE): the
+                # rate rounds to three decimals, the first
+                # period prorates by month, and a short
+                # first year leaves a life+1th period.
+                if len(args) not in (4, 5):
+                    raise _CellError("#VALUE!")
+                cost, salvage = num(0), num(1)
+                life, per = int(num(2)), int(num(3))
+                month = int(num(4)) if len(args) == 5 else 12
+                if cost < 0 or salvage < 0 or life <= 0 \
+                        or per < 1 or not 1 <= month <= 12 \
+                        or per > life + (month < 12):
+                    raise _CellError("#NUM!")
+                if cost == 0:
+                    return 0
+                rate = _round_half_away(
+                    1 - (salvage / cost) ** (1 / life), 3)
+                accumulated = 0.0
+                result = 0.0
+                for period in range(1, per + 1):
+                    if period == 1:
+                        result = cost * rate * month / 12
+                    elif period == life + 1:
+                        result = (cost - accumulated) * rate \
+                            * (12 - month) / 12
+                    else:
+                        result = (cost - accumulated) * rate
+                    accumulated += result
+                return _guard(result)
+            if name == "VDB":
+                # Variable declining balance (P39-OFFICE):
+                # declining at factor/life, switching to
+                # straight-line when that is larger (unless
+                # no_switch), never below salvage; start
+                # and end may fall inside a period and
+                # prorate it. Bad shapes are #NUM! (Excel;
+                # LibreOffice #VALUE!, verified).
+                if len(args) not in (5, 6, 7):
+                    raise _CellError("#VALUE!")
+                cost, salvage, life = num(0), num(1), num(2)
+                start, end = num(3), num(4)
+                factor = opt(5, 2.0)
+                no_switch = len(args) == 7 \
+                    and _to_bool(scalar(6))
+                if cost < 0 or salvage < 0 or life <= 0 \
+                        or start < 0 or end < start \
+                        or end > life or factor <= 0 \
+                        or end - start > 1_000_000:
+                    raise _CellError("#NUM!")
+                book = cost
+                total = 0.0
+                period = 0
+                while period < end:
+                    declining = book * factor / life
+                    straight = (book - salvage) \
+                        / (life - period)
+                    depreciation = declining if no_switch \
+                        or declining >= straight \
+                        else straight
+                    depreciation = min(
+                        depreciation, book - salvage)
+                    depreciation = max(depreciation, 0.0)
+                    overlap = min(end, period + 1) \
+                        - max(start, period)
+                    if overlap > 0:
+                        total += depreciation * overlap
+                    book -= depreciation
+                    period += 1
+                return _guard(total)
+            if name in ("DISC", "INTRATE", "RECEIVED",
+                        "TBILLEQ", "TBILLPRICE",
+                        "TBILLYIELD"):
+                # Discount securities (P39-OFFICE). DISC /
+                # INTRATE / RECEIVED divide by the basis
+                # year fraction; basis 1 counts actual
+                # days over the settlement year's length
+                # (verified against LibreOffice across
+                # year ends, where it differs from
+                # YEARFRAC basis 1). TBILL* count actual
+                # days to maturity, Excel's documented
+                # DSM — LibreOffice instead counts
+                # DAYS360+1 there (verified), so values
+                # differ where those counts differ; Excel
+                # wins, as with error codes (#NUM! here,
+                # LibreOffice #VALUE!). LibreOffice's
+                # INTRATE/RECEIVED also count some
+                # February spans a day differently from
+                # its own DISC (verified); Sangam keeps
+                # the one documented B/DSM count.
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                if name.startswith("TBILL"):
+                    if len(args) != 3:
+                        raise _CellError("#VALUE!")
+                    days = (maturity - settle).days
+                    if days <= 0 or maturity > _add_months(
+                            settle, 12):
+                        raise _CellError("#NUM!")
+                    if name == "TBILLYIELD":
+                        price = num(2)
+                        if price <= 0:
+                            raise _CellError("#NUM!")
+                        return _guard((100 - price) / price
+                                      * 360 / days)
+                    discount = num(2)
+                    if discount <= 0:
+                        raise _CellError("#NUM!")
+                    if name == "TBILLPRICE":
+                        return _guard(100 * (
+                            1 - discount * days / 360))
+                    denominator = 360 - discount * days
+                    if denominator <= 0:
+                        raise _CellError("#NUM!")
+                    return _guard(365 * discount
+                                  / denominator)
+                if len(args) not in (4, 5):
+                    raise _CellError("#VALUE!")
+                basis = int(num(4)) if len(args) == 5 else 0
+                if basis not in (0, 1, 2, 3, 4) \
+                        or maturity <= settle:
+                    raise _CellError("#NUM!")
+                if basis == 1:
+                    leap = settle.year % 4 == 0 and (
+                        settle.year % 100 != 0
+                        or settle.year % 400 == 0)
+                    fraction = (maturity - settle).days \
+                        / (366 if leap else 365)
+                else:
+                    fraction = _yearfrac(
+                        settle, maturity, basis)
+                if fraction <= 0:
+                    raise _CellError("#NUM!")
+                if name == "DISC":
+                    price, redemption = num(2), num(3)
+                    if price <= 0 or redemption <= 0:
+                        raise _CellError("#NUM!")
+                    return _guard((redemption - price)
+                                  / redemption / fraction)
+                if name == "INTRATE":
+                    invested, redemption = num(2), num(3)
+                    if invested <= 0 or redemption <= 0:
+                        raise _CellError("#NUM!")
+                    return _guard((redemption - invested)
+                                  / invested / fraction)
+                invested, discount = num(2), num(3)
+                if invested <= 0 or discount <= 0 \
+                        or discount * fraction >= 1:
+                    raise _CellError("#NUM!")
+                return _guard(invested
+                              / (1 - discount * fraction))
             if name in ("SLN", "SYD", "DDB"):
                 cost, salvage = num(0), num(1)
                 life = num(2)
@@ -4995,6 +5265,104 @@ class _Evaluator:
                         and value not in modes:
                     modes.append(value)
             return _array_from_grid([[v] for v in modes])
+        if name in ("SKEW", "SKEW.P", "KURT", "AVEDEV",
+                    "DEVSQ"):
+            # Shape/spread statistics (P39-OFFICE, the
+            # P38-recorded tail), values verified in
+            # LibreOffice. Too few values or no spread is
+            # #DIV/0! (Excel; LibreOffice #VALUE! for a
+            # constant SKEW), AVEDEV of nothing #NUM!.
+            if not args:
+                raise _CellError("#VALUE!")
+            nums = nums_of(args)
+            if name == "AVEDEV" and not nums:
+                raise _CellError("#NUM!")
+            if name == "DEVSQ" and not nums:
+                raise _CellError("#DIV/0!")
+            if name == "SKEW" and len(nums) < 3:
+                raise _CellError("#DIV/0!")
+            if name == "SKEW.P" and len(nums) < 2:
+                raise _CellError("#DIV/0!")
+            if name == "KURT" and len(nums) < 4:
+                raise _CellError("#DIV/0!")
+            count = len(nums)
+            mean = sum(nums) / count
+            if name == "AVEDEV":
+                return _guard(sum(abs(v - mean)
+                                  for v in nums) / count)
+            if name == "DEVSQ":
+                return _guard(sum((v - mean) ** 2
+                                  for v in nums))
+            variance = sum((v - mean) ** 2 for v in nums)
+            if variance == 0:
+                raise _CellError("#DIV/0!")
+            if name == "SKEW.P":
+                return _guard(
+                    (sum((v - mean) ** 3 for v in nums)
+                     / count)
+                    / (variance / count) ** 1.5)
+            sample = math.sqrt(variance / (count - 1))
+            if name == "SKEW":
+                return _guard(
+                    count / ((count - 1) * (count - 2))
+                    * sum(((v - mean) / sample) ** 3
+                          for v in nums))
+            return _guard(
+                count * (count + 1)
+                / ((count - 1) * (count - 2) * (count - 3))
+                * sum(((v - mean) / sample) ** 4
+                      for v in nums)
+                - 3 * (count - 1) ** 2
+                / ((count - 2) * (count - 3)))
+        if name == "TRIMMEAN":
+            # TRIMMEAN(array, percent) (P39-OFFICE): the
+            # excluded count is percent*n rounded down to
+            # an even number, half from each end. A
+            # percent outside [0, 1) is #NUM! (Excel;
+            # LibreOffice #VALUE!, verified).
+            arity(2)
+            nums = sorted(nums_of(args[:1]))
+            percent = num(1)
+            if not nums or not 0 <= percent < 1:
+                raise _CellError("#NUM!")
+            trim = int(percent * len(nums)) // 2
+            kept = nums[trim:len(nums) - trim] \
+                if trim else nums
+            return _guard(sum(kept) / len(kept))
+        if name in ("PERCENTRANK", "PERCENTRANK.INC",
+                    "PERCENTRANK.EXC"):
+            # PERCENTRANK family (P39-OFFICE): the rank of
+            # x in the array, interpolated between values
+            # and rounded to significance digits (3 by
+            # default, verified). .INC spans 0..1 over
+            # n-1, .EXC spans 1/(n+1)..n/(n+1); x outside
+            # the data is #N/A and significance under 1
+            # is #NUM! (Excel; LibreOffice #VALUE!).
+            arity(2, 3)
+            nums = sorted(nums_of(args[:1]))
+            value = num(1)
+            significance = int(num(2)) \
+                if len(args) == 3 else 3
+            if significance < 1:
+                raise _CellError("#NUM!")
+            if not nums or value < nums[0] \
+                    or value > nums[-1]:
+                raise _CellError("#N/A")
+            index = float(nums.index(value)) \
+                if value in nums else None
+            if index is None:
+                below = max(i for i, v in enumerate(nums)
+                            if v < value)
+                index = below + (value - nums[below]) \
+                    / (nums[below + 1] - nums[below])
+            if name == "PERCENTRANK.EXC":
+                rank = (index + 1) / (len(nums) + 1)
+            elif len(nums) == 1:
+                rank = 1.0
+            else:
+                rank = index / (len(nums) - 1)
+            return _guard(_round_half_away(
+                rank, significance))
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -7472,6 +7840,15 @@ KNOWN_FUNCTIONS = frozenset({
     "AVERAGEA", "MAXA", "MINA", "STDEVA", "STDEVPA",
     "VARA", "VARPA", "MIRR", "EFFECT", "NOMINAL",
     "DAYS360",
+    # P39-OFFICE: the classic financial/statistical tail
+    # recorded in P38 — shape statistics and the
+    # discount-security / depreciation family.
+    "SKEW", "SKEW.P", "KURT", "AVEDEV", "DEVSQ",
+    "TRIMMEAN", "PERCENTRANK", "PERCENTRANK.INC",
+    "PERCENTRANK.EXC", "DOLLARDE", "DOLLARFR",
+    "FVSCHEDULE", "CUMIPMT", "CUMPRINC", "ISPMT",
+    "PDURATION", "RRI", "DB", "VDB", "DISC", "INTRATE",
+    "RECEIVED", "TBILLEQ", "TBILLPRICE", "TBILLYIELD",
 })
 
 
@@ -7512,6 +7889,17 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "STDEVA", "STDEVPA", "VARA", "VARPA", "DAYS360",
     "AVERAGEA", "MAXA", "MINA", "MIRR", "EFFECT",
     "NOMINAL",
+    # P39-OFFICE: the statistics dispatch in
+    # _everyday_call; the financial tail dispatches in
+    # _financial_call and rides this set so an existing
+    # defined name with its spelling is kept and wins
+    # at call time, as with the P36-P38 families.
+    "SKEW", "SKEW.P", "KURT", "AVEDEV", "DEVSQ",
+    "TRIMMEAN", "PERCENTRANK", "PERCENTRANK.INC",
+    "PERCENTRANK.EXC", "DOLLARDE", "DOLLARFR",
+    "FVSCHEDULE", "CUMIPMT", "CUMPRINC", "ISPMT",
+    "PDURATION", "RRI", "DB", "VDB", "DISC", "INTRATE",
+    "RECEIVED", "TBILLEQ", "TBILLPRICE", "TBILLYIELD",
 })
 
 
@@ -9504,6 +9892,12 @@ _XLFN_FUNCTIONS = frozenset({
     "FLOOR.PRECISE", "ISO.CEILING", "NETWORKDAYS.INTL",
     "WORKDAY.INTL", "TEXTSPLIT", "REGEXTEST",
     "REGEXEXTRACT", "REGEXREPLACE",
+    # P39-OFFICE: verified against LibreOffice 24.2.7.2
+    # — bare these read #NAME? there, with _xlfn. they
+    # calculate; the rest of the P39 tail is old enough
+    # to ride bare.
+    "SKEW.P", "PERCENTRANK.INC", "PERCENTRANK.EXC",
+    "PDURATION", "RRI",
 })
 
 
@@ -12069,7 +12463,7 @@ _ODS_DATA_STYLE_NAMES = {"percent": "Npct", "currency": "Ncur",
                          "date": "Ndate", "number": "Nnum"}
 
 
-def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one branch per token shape
+def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 — one branch per token shape
     """``=SUM(B2:B3)+Notes!A1`` -> ``of:=SUM([.B2:.B3])+[Notes.A1]``.
 
     The inverse of document.odf_formula_to_excel, token-based so string
@@ -12152,13 +12546,26 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one b
                          # calculates COM.MICROSOFT.* here,
                          # #NAME? bare or _xlfn.).
                          "NETWORKDAYS.INTL",
-                         "WORKDAY.INTL", "ISO.CEILING"):
+                         "WORKDAY.INTL", "ISO.CEILING",
+                         # P39-OFFICE: PERCENTRANK.INC/.EXC
+                         # ride COM.MICROSOFT.* in ODS and
+                         # LibreOffice calculates them
+                         # (verified); SKEW.P rides its
+                         # native SKEWP spelling below and
+                         # PDURATION/RRI ride bare.
+                         "PERCENTRANK.INC",
+                         "PERCENTRANK.EXC"):
                 # CEILING/FLOOR join the COM.MICROSOFT.
                 # spelling (P36-OFFICE, verified): the bare
                 # ODF functions have different negative
                 # semantics, the Microsoft ones are Excel's
                 # legacy pair Sangam evaluates.
                 out.append(f"COM.MICROSOFT.{upper}")
+            elif upper == "SKEW.P":
+                # LibreOffice's native ODS spelling
+                # (P39-OFFICE, verified by conversion);
+                # import maps SKEWP back to SKEW.P.
+                out.append("SKEWP")
             elif upper in ("LET", "LAMBDA", "ISOMITTED", "MAP",
                            "REDUCE", "SCAN", "BYROW", "BYCOL",
                            "MAKEARRAY", "XMATCH",

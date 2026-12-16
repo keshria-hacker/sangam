@@ -2900,7 +2900,9 @@ class Evaluator {
       const pmt = this.financialCall('PMT',
         [args[0], args[2], args[3], ...args.slice(4)], sheetIdx);
       let interest = 0;
-      if (rate !== 0) {
+      // A type-1 first payment carries no interest
+      // (P39-OFFICE fix, mirroring Python).
+      if (rate !== 0 && !(kind === 1 && per === 1)) {
         const factor = (1 + rate) ** (per - 1);
         interest = -(pv * factor
           + pmt * (1 + rate * kind) * (factor - 1) / rate)
@@ -2997,6 +2999,226 @@ class Evaluator {
         if (v < 0) present += v / (1 + finance) ** i;
       });
       return guard((future / -present) ** (1 / last) - 1);
+    }
+    if (name === 'DOLLARDE' || name === 'DOLLARFR') {
+      // Fractional-price conversion (P39-OFFICE),
+      // mirroring Python: digits are
+      // ceil(log10(fraction)); zero fraction #DIV/0!,
+      // negative #NUM!.
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      const value = num(0);
+      if (num(1) < 0) throw new CellError('#NUM!');
+      const fraction = Math.trunc(num(1));
+      if (fraction === 0) throw new CellError('#DIV/0!');
+      const digits = fraction > 1
+        ? Math.ceil(Math.log10(fraction)) : 0;
+      const whole = Math.floor(Math.abs(value));
+      const part = Math.abs(value) - whole;
+      const result = name === 'DOLLARDE'
+        ? whole + part * 10 ** digits / fraction
+        : whole + part * fraction / 10 ** digits;
+      return guard(Math.sign(value) * result);
+    }
+    if (name === 'FVSCHEDULE') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      let result = num(0);
+      for (const rate of this.flat(args.slice(1), sheetIdx)
+        .map(aggNumber).filter((v) => v !== null)) {
+        result = guard(result * (1 + rate));
+      }
+      return result;
+    }
+    if (name === 'CUMIPMT' || name === 'CUMPRINC') {
+      // Cumulative interest/principal (P39-OFFICE),
+      // closed form mirroring Python; bad shapes
+      // #NUM!.
+      if (args.length !== 6) throw new CellError('#VALUE!');
+      const rate = num(0);
+      const nper = Math.trunc(num(1)); const pv = num(2);
+      const start = Math.trunc(num(3));
+      const end = Math.trunc(num(4));
+      const kind = Math.trunc(num(5));
+      if (rate <= 0 || nper <= 0 || start < 1
+        || end < start || end > nper
+        || ![0, 1].includes(kind)) {
+        throw new CellError('#NUM!');
+      }
+      const q = 1 + rate;
+      const pmt = -(pv * q ** nper) * rate
+        / (q ** nper - 1) / (1 + rate * kind);
+      const cTerm = pmt * (1 + rate * kind) / rate;
+      const span = end - start + 1;
+      const geometric = q ** (start - 1)
+        * (q ** span - 1) / rate;
+      let interest = -((pv + cTerm) * geometric
+        - cTerm * span) * rate / (1 + rate * kind);
+      if (kind === 1 && start === 1) {
+        interest += pv * rate / (1 + rate);
+      }
+      return guard(name === 'CUMIPMT'
+        ? interest : span * pmt - interest);
+    }
+    if (name === 'ISPMT') {
+      if (args.length !== 4) throw new CellError('#VALUE!');
+      const nper = num(2);
+      if (nper === 0) throw new CellError('#DIV/0!');
+      return guard(num(3) * num(0) * (num(1) / nper - 1));
+    }
+    if (name === 'PDURATION' || name === 'RRI') {
+      if (args.length !== 3) throw new CellError('#VALUE!');
+      if (name === 'PDURATION') {
+        const rate = num(0); const pv = num(1);
+        const fv = num(2);
+        if (rate <= 0 || pv <= 0 || fv <= 0) {
+          throw new CellError('#NUM!');
+        }
+        return guard((Math.log(fv) - Math.log(pv))
+          / Math.log(1 + rate));
+      }
+      const nper = num(0); const pv = num(1);
+      const fv = num(2);
+      if (nper <= 0 || pv <= 0 || fv < 0) {
+        throw new CellError('#NUM!');
+      }
+      return guard((fv / pv) ** (1 / nper) - 1);
+    }
+    if (name === 'DB') {
+      // Fixed-declining-balance (P39-OFFICE), mirroring
+      // Python: rate rounds to three decimals, first
+      // period prorates by month, short first year
+      // leaves a life+1th period.
+      if (args.length < 4 || args.length > 5) {
+        throw new CellError('#VALUE!');
+      }
+      const cost = num(0); const salvage = num(1);
+      const life = Math.trunc(num(2));
+      const per = Math.trunc(num(3));
+      const month = args.length === 5
+        ? Math.trunc(num(4)) : 12;
+      if (cost < 0 || salvage < 0 || life <= 0 || per < 1
+        || month < 1 || month > 12
+        || per > life + (month < 12 ? 1 : 0)) {
+        throw new CellError('#NUM!');
+      }
+      if (cost === 0) return 0;
+      const rate = roundHalfAway(
+        1 - (salvage / cost) ** (1 / life), 3);
+      let accumulated = 0; let result = 0;
+      for (let period = 1; period <= per; period += 1) {
+        if (period === 1) {
+          result = cost * rate * month / 12;
+        } else if (period === life + 1) {
+          result = (cost - accumulated) * rate
+            * (12 - month) / 12;
+        } else {
+          result = (cost - accumulated) * rate;
+        }
+        accumulated += result;
+      }
+      return guard(result);
+    }
+    if (name === 'VDB') {
+      // Variable declining balance (P39-OFFICE),
+      // mirroring Python.
+      if (args.length < 5 || args.length > 7) {
+        throw new CellError('#VALUE!');
+      }
+      const cost = num(0); const salvage = num(1);
+      const life = num(2); const start = num(3);
+      const end = num(4); const factor = opt(5, 2);
+      const noSwitch = args.length === 7 && toBool(scalar(6));
+      if (cost < 0 || salvage < 0 || life <= 0 || start < 0
+        || end < start || end > life || factor <= 0
+        || end - start > 1000000) {
+        throw new CellError('#NUM!');
+      }
+      let book = cost; let total = 0;
+      for (let period = 0; period < end; period += 1) {
+        const declining = book * factor / life;
+        const straight = (book - salvage) / (life - period);
+        let depreciation = noSwitch || declining >= straight
+          ? declining : straight;
+        depreciation = Math.max(
+          Math.min(depreciation, book - salvage), 0);
+        const overlap = Math.min(end, period + 1)
+          - Math.max(start, period);
+        if (overlap > 0) total += depreciation * overlap;
+        book -= depreciation;
+      }
+      return guard(total);
+    }
+    if (['DISC', 'INTRATE', 'RECEIVED', 'TBILLEQ',
+      'TBILLPRICE', 'TBILLYIELD'].includes(name)) {
+      // Discount securities (P39-OFFICE), mirroring
+      // Python: basis 1 counts actual days over the
+      // settlement year's length; TBILL* count actual
+      // days (Excel), not LibreOffice's DAYS360+1.
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const dayMs = (d) => Date.UTC(d.getUTCFullYear(),
+        d.getUTCMonth(), d.getUTCDate());
+      const days = Math.round(
+        (dayMs(maturity) - dayMs(settle)) / 86400000);
+      if (name.startsWith('TBILL')) {
+        if (args.length !== 3) throw new CellError('#VALUE!');
+        if (days <= 0
+          || dayMs(maturity) > dayMs(addMonths(settle, 12))) {
+          throw new CellError('#NUM!');
+        }
+        if (name === 'TBILLYIELD') {
+          const price = num(2);
+          if (price <= 0) throw new CellError('#NUM!');
+          return guard((100 - price) / price * 360 / days);
+        }
+        const discount = num(2);
+        if (discount <= 0) throw new CellError('#NUM!');
+        if (name === 'TBILLPRICE') {
+          return guard(100 * (1 - discount * days / 360));
+        }
+        const denominator = 360 - discount * days;
+        if (denominator <= 0) throw new CellError('#NUM!');
+        return guard(365 * discount / denominator);
+      }
+      if (args.length < 4 || args.length > 5) {
+        throw new CellError('#VALUE!');
+      }
+      const basis = args.length === 5
+        ? Math.trunc(num(4)) : 0;
+      if (![0, 1, 2, 3, 4].includes(basis) || days <= 0) {
+        throw new CellError('#NUM!');
+      }
+      let fraction;
+      if (basis === 1) {
+        const year = settle.getUTCFullYear();
+        const leap = year % 4 === 0
+          && (year % 100 !== 0 || year % 400 === 0);
+        fraction = days / (leap ? 366 : 365);
+      } else {
+        fraction = yearfrac(settle, maturity, basis);
+      }
+      if (fraction <= 0) throw new CellError('#NUM!');
+      if (name === 'DISC') {
+        const price = num(2); const redemption = num(3);
+        if (price <= 0 || redemption <= 0) {
+          throw new CellError('#NUM!');
+        }
+        return guard((redemption - price)
+          / redemption / fraction);
+      }
+      if (name === 'INTRATE') {
+        const invested = num(2); const redemption = num(3);
+        if (invested <= 0 || redemption <= 0) {
+          throw new CellError('#NUM!');
+        }
+        return guard((redemption - invested)
+          / invested / fraction);
+      }
+      const invested = num(2); const discount = num(3);
+      if (invested <= 0 || discount <= 0
+        || discount * fraction >= 1) {
+        throw new CellError('#NUM!');
+      }
+      return guard(invested / (1 - discount * fraction));
     }
     const cost = num(0); const salvage = num(1); const life = num(2);
     if (life === 0) throw new CellError('#DIV/0!');
@@ -3605,6 +3827,103 @@ class Evaluator {
         }
       }
       return arrayFromGrid(modes.map((v) => [v]));
+    }
+    if (['SKEW', 'SKEW.P', 'KURT', 'AVEDEV', 'DEVSQ']
+      .includes(name)) {
+      // Shape/spread statistics (P39-OFFICE), mirroring
+      // Python.
+      if (!args.length) throw new CellError('#VALUE!');
+      const nums = numsOf(args);
+      if (name === 'AVEDEV' && !nums.length) {
+        throw new CellError('#NUM!');
+      }
+      if (name === 'DEVSQ' && !nums.length) {
+        throw new CellError('#DIV/0!');
+      }
+      if (name === 'SKEW' && nums.length < 3) {
+        throw new CellError('#DIV/0!');
+      }
+      if (name === 'SKEW.P' && nums.length < 2) {
+        throw new CellError('#DIV/0!');
+      }
+      if (name === 'KURT' && nums.length < 4) {
+        throw new CellError('#DIV/0!');
+      }
+      const count = nums.length;
+      const mean = nums.reduce((a, b) => a + b, 0) / count;
+      if (name === 'AVEDEV') {
+        return guard(nums.reduce(
+          (a, v) => a + Math.abs(v - mean), 0) / count);
+      }
+      const variance = nums.reduce(
+        (a, v) => a + (v - mean) ** 2, 0);
+      if (name === 'DEVSQ') return guard(variance);
+      if (variance === 0) throw new CellError('#DIV/0!');
+      if (name === 'SKEW.P') {
+        return guard((nums.reduce(
+          (a, v) => a + (v - mean) ** 3, 0) / count)
+          / (variance / count) ** 1.5);
+      }
+      const sample = Math.sqrt(variance / (count - 1));
+      if (name === 'SKEW') {
+        return guard(count / ((count - 1) * (count - 2))
+          * nums.reduce(
+            (a, v) => a + ((v - mean) / sample) ** 3, 0));
+      }
+      return guard(count * (count + 1)
+        / ((count - 1) * (count - 2) * (count - 3))
+        * nums.reduce(
+          (a, v) => a + ((v - mean) / sample) ** 4, 0)
+        - 3 * (count - 1) ** 2
+        / ((count - 2) * (count - 3)));
+    }
+    if (name === 'TRIMMEAN') {
+      arity(2);
+      const nums = numsOf(args.slice(0, 1))
+        .sort((a, b) => a - b);
+      const percent = num(1);
+      if (!nums.length || percent < 0 || percent >= 1) {
+        throw new CellError('#NUM!');
+      }
+      const trim = Math.floor(
+        Math.trunc(percent * nums.length) / 2);
+      const kept = trim
+        ? nums.slice(trim, nums.length - trim) : nums;
+      return guard(kept.reduce((a, b) => a + b, 0)
+        / kept.length);
+    }
+    if (['PERCENTRANK', 'PERCENTRANK.INC',
+      'PERCENTRANK.EXC'].includes(name)) {
+      // PERCENTRANK family (P39-OFFICE), mirroring
+      // Python: interpolated rank rounded to
+      // significance digits; outside the data #N/A.
+      arity(2, 3);
+      const nums = numsOf(args.slice(0, 1))
+        .sort((a, b) => a - b);
+      const value = num(1);
+      const significance = args.length === 3
+        ? Math.trunc(num(2)) : 3;
+      if (significance < 1) throw new CellError('#NUM!');
+      if (!nums.length || value < nums[0]
+        || value > nums[nums.length - 1]) {
+        throw new CellError('#N/A');
+      }
+      let index = nums.indexOf(value);
+      if (index < 0) {
+        let below = 0;
+        nums.forEach((v, i) => { if (v < value) below = i; });
+        index = below + (value - nums[below])
+          / (nums[below + 1] - nums[below]);
+      }
+      let rank;
+      if (name === 'PERCENTRANK.EXC') {
+        rank = (index + 1) / (nums.length + 1);
+      } else if (nums.length === 1) {
+        rank = 1;
+      } else {
+        rank = index / (nums.length - 1);
+      }
+      return guard(roundHalfAway(rank, significance));
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -4470,7 +4789,12 @@ class Evaluator {
       return this.callDefinedName(node.sheet, name, args, sheetIdx);
     }
     if (['AVERAGEA', 'MAXA', 'MINA', 'MIRR', 'EFFECT',
-      'NOMINAL'].includes(name)
+      'NOMINAL',
+      // P39-OFFICE financial tail, same rule.
+      'DOLLARDE', 'DOLLARFR', 'FVSCHEDULE', 'CUMIPMT',
+      'CUMPRINC', 'ISPMT', 'PDURATION', 'RRI', 'DB',
+      'VDB', 'DISC', 'INTRATE', 'RECEIVED', 'TBILLEQ',
+      'TBILLPRICE', 'TBILLYIELD'].includes(name)
       && (this.letEnv.some(
         (frame) => name.toLowerCase() in frame)
         || this.nameEntry(null, name, sheetIdx)[1])) {
@@ -4729,7 +5053,12 @@ class Evaluator {
     }
     if (['PMT', 'PV', 'FV', 'NPER', 'RATE', 'IPMT', 'PPMT',
       'NPV', 'IRR', 'XNPV', 'XIRR', 'SLN', 'SYD', 'DDB',
-      'MIRR', 'EFFECT', 'NOMINAL'].includes(name)) {
+      'MIRR', 'EFFECT', 'NOMINAL',
+      // P39-OFFICE: the classic financial tail.
+      'DOLLARDE', 'DOLLARFR', 'FVSCHEDULE', 'CUMIPMT',
+      'CUMPRINC', 'ISPMT', 'PDURATION', 'RRI', 'DB',
+      'VDB', 'DISC', 'INTRATE', 'RECEIVED', 'TBILLEQ',
+      'TBILLPRICE', 'TBILLYIELD'].includes(name)) {
       return this.financialCall(name, args, sheetIdx);
     }
     if (['SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE',
@@ -5952,7 +6281,16 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   // this set so existing defined names keep winning).
   'STDEVA', 'STDEVPA', 'VARA', 'VARPA', 'DAYS360',
   'AVERAGEA', 'MAXA', 'MINA', 'MIRR', 'EFFECT',
-  'NOMINAL']);
+  'NOMINAL',
+  // P39-OFFICE: statistics dispatch in everydayCall;
+  // the financial tail dispatches in financialCall and
+  // rides this set so existing defined names win.
+  'SKEW', 'SKEW.P', 'KURT', 'AVEDEV', 'DEVSQ',
+  'TRIMMEAN', 'PERCENTRANK', 'PERCENTRANK.INC',
+  'PERCENTRANK.EXC', 'DOLLARDE', 'DOLLARFR',
+  'FVSCHEDULE', 'CUMIPMT', 'CUMPRINC', 'ISPMT',
+  'PDURATION', 'RRI', 'DB', 'VDB', 'DISC', 'INTRATE',
+  'RECEIVED', 'TBILLEQ', 'TBILLPRICE', 'TBILLYIELD']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -6000,7 +6338,14 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'REGEXEXTRACT', 'REGEXREPLACE', 'RAND', 'RANDBETWEEN',
   // P38-OFFICE: A-variants, MIRR/EFFECT/NOMINAL, DAYS360.
   'AVERAGEA', 'MAXA', 'MINA', 'STDEVA', 'STDEVPA', 'VARA',
-  'VARPA', 'MIRR', 'EFFECT', 'NOMINAL', 'DAYS360']);
+  'VARPA', 'MIRR', 'EFFECT', 'NOMINAL', 'DAYS360',
+  // P39-OFFICE: classic financial/statistical tail.
+  'SKEW', 'SKEW.P', 'KURT', 'AVEDEV', 'DEVSQ',
+  'TRIMMEAN', 'PERCENTRANK', 'PERCENTRANK.INC',
+  'PERCENTRANK.EXC', 'DOLLARDE', 'DOLLARFR',
+  'FVSCHEDULE', 'CUMIPMT', 'CUMPRINC', 'ISPMT',
+  'PDURATION', 'RRI', 'DB', 'VDB', 'DISC', 'INTRATE',
+  'RECEIVED', 'TBILLEQ', 'TBILLPRICE', 'TBILLYIELD']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
