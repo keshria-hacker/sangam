@@ -70,6 +70,8 @@ from .lazy_routes import lazy_enabled as _lazy_routes_enabled
 # and durable_conversations. P35-PERF adds goal_models: its
 # goals/tasks tables were registered only via the now-lazy
 # projects route module (providers' tables live in models).
+# P37-PERF swaps everyday for habit_models: the habits tables were
+# the only reason startup compiled the 348 KB everyday module.
 from . import (  # noqa: F401, I001 — registration order is load-bearing
     account_security,
     automation_integrations,
@@ -88,9 +90,9 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     eval_depth,
     eval_suites,
     embedding_guard,
-    everyday,
     goal_models,  # P35-PERF: goals/tasks tables (was via projects_routes)
     gotify,
+    habit_models,  # P37-PERF: habits tables (was via everyday, 348 KB)
     hook_monitor,
     hunt_campaign,
     kb_sync,
@@ -114,6 +116,14 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
 )
 from .learn import pbl as _learn_pbl_tables  # noqa: F401
 from .learn import progress as _learn_progress_tables  # noqa: F401
+# P37-PERF: memory/__init__ is lazy now; its table-bearing submodules
+# (7 tables) register explicitly here, as they did via the old eager
+# package import. Benchmark/consolidation/pinned stay deferred.
+from .memory import entities as _memory_entities_tables  # noqa: F401
+from .memory import graph as _memory_graph_tables  # noqa: F401
+from .memory import log as _memory_log_tables  # noqa: F401
+from .memory import observations as _memory_observations_tables  # noqa: F401
+from .memory import standing as _memory_standing_tables  # noqa: F401
 from .memory import transcripts as _memory_transcripts_tables  # noqa: F401
 from .research import deep_research as _deep_research_tables  # noqa: F401
 

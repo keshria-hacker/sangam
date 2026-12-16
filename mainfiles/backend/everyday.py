@@ -28,14 +28,10 @@ import secrets
 import string
 import unicodedata
 import urllib.parse
-import uuid
 import xml.etree.ElementTree as ET
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 
-from sqlalchemy import Date, DateTime, Index, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
-
-from .database import Base
+from .habit_models import Habit, HabitCheckin  # noqa: F401 — P37-PERF: tables live in the light module; re-exported identical
 from .line_diff import unified_diff as _fast_unified_diff
 
 MAX_PDF_FILES = 20
@@ -453,38 +449,9 @@ def split_expenses(people: list, expenses: list,
 
 
 # ---------------------------------------------------------------- habits
-def _new_id() -> str:
-    return uuid.uuid4().hex[:12]
-
-
-def _now() -> datetime:
-    return datetime.now(UTC).replace(tzinfo=None)
-
-
-class Habit(Base):
-    __tablename__ = "habits"
-    __table_args__ = (Index("ix_habits_user", "user_id"),)
-
-    id: Mapped[str] = mapped_column(String(12), primary_key=True,
-                                    default=_new_id)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    title: Mapped[str] = mapped_column(String(120), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class HabitCheckin(Base):
-    __tablename__ = "habit_checkins"
-    __table_args__ = (
-        UniqueConstraint("habit_id", "day", name="uq_habit_checkin_day"),
-        Index("ix_habit_checkins_habit", "habit_id"),
-    )
-
-    id: Mapped[str] = mapped_column(String(12), primary_key=True,
-                                    default=_new_id)
-    habit_id: Mapped[str] = mapped_column(String(12), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    day: Mapped[date] = mapped_column(Date)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+# P37-PERF: Habit/HabitCheckin tables live in backend.habit_models
+# (light) so startup table registration does not compile this whole
+# module; they are re-exported at the top, identical objects.
 
 
 def streak_for(days: set[date], today: date) -> int:

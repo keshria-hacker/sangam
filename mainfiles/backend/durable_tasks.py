@@ -43,7 +43,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Text, desc, or_, select
+from sqlalchemy import Text, desc, or_, select, update
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import AsyncSessionLocal, Base
@@ -191,17 +191,52 @@ async def list_tasks(db: Any, *, user_id: str,
     return list((await db.execute(stmt)).scalars().all())
 
 
+async def _conditional_transition(db: Any, row: DurableTask, *,
+                                  where: list, values: dict) -> bool:
+    """P37-STRESS: one conditional UPDATE from the state that was read.
+
+    Every lifecycle transition used to be check-then-write on the ORM
+    object, so concurrent actors clobbered each other: a cancel that
+    read ``claimed`` could overwrite a worker's ``done`` (and the
+    worker's complete could overwrite the user's ``cancelled``), two
+    workers could both claim one queued task and duplicate the spend,
+    and a double fail could count one failure twice. The UPDATE now
+    re-checks the read state in its WHERE clause inside the same
+    transaction that commits it — exactly one racer matches a row,
+    the loser gets False/None and answers for the state that won.
+    The local row object is mirrored only on a win, so callers in
+    this session never see a state the database does not hold.
+    """
+    values = {**values, "updated_at": datetime.now(UTC)}
+    result = await db.execute(
+        update(DurableTask)
+        .where(DurableTask.id == row.id,
+               DurableTask.user_id == row.user_id, *where)
+        .values(**values)
+        .execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        # Commit (not rollback): nothing was written, and rollback
+        # would expire the caller's row object into an async
+        # lazy-load on its 409 path. Sessions here are
+        # expire_on_commit=False, as the old transitions relied on.
+        await db.commit()
+        return False
+    for key, value in values.items():
+        setattr(row, key, value)
+    await db.commit()
+    return True
+
+
 async def claim_task(db: Any, *, user_id: str, worker_id: str,
                      kinds: list[str] | None = None) -> DurableTask | None:
     """Claim the oldest queued-or-due task for a worker.
 
     The claim commits immediately so a crash after the claim still
     leaves the row ``claimed`` — the reconciler, not a second claim,
-    is what returns it. Single-worker assumption documented: two
-    workers racing the same row can both read it queued before
-    either commits (the same caveat as P3-3 trigger firing); the
-    claim is a lease, so a double claim degrades to duplicated work,
-    never to lost work. Returns None when nothing is claimable.
+    is what returns it. P37-STRESS: the claim is a conditional
+    transition (still queued and due at write time), so two workers
+    racing the same row cannot both claim it; the loser gets None.
+    Returns None when nothing is claimable.
     """
     now = datetime.now(UTC)
     stmt = select(DurableTask).where(
@@ -218,12 +253,14 @@ async def claim_task(db: Any, *, user_id: str, worker_id: str,
     row = (await db.execute(stmt)).scalars().first()
     if row is None:
         return None
-    row.status = "claimed"
-    row.claimed_at = now
-    row.claimed_by = worker_id
-    row.next_retry_at = None
-    await db.commit()
-    return row
+    claimed = await _conditional_transition(
+        db, row,
+        where=[DurableTask.status == "queued",
+               or_(DurableTask.next_retry_at.is_(None),
+                   DurableTask.next_retry_at <= now)],
+        values={"status": "claimed", "claimed_at": now,
+                "claimed_by": worker_id, "next_retry_at": None})
+    return row if claimed else None
 
 
 async def claim_specific_task(db: Any, *, task_id: str, user_id: str,
@@ -232,24 +269,26 @@ async def claim_specific_task(db: Any, *, task_id: str, user_id: str,
     durable-task worker claims the task it is about to execute,
     instead of racing the oldest-queued claim). Returns None when
     the row is missing, foreign, not queued, or not yet due for
-    retry. A claim is a lease (same caveat as ``claim_task``): the
-    reconciler, not a second claim, is what returns a dead worker's
-    task."""
+    retry. P37-STRESS: conditional on still-queued-and-due at write
+    time, so a concurrent cancel/claim wins exactly once."""
     row = await get_task(db, task_id=task_id, user_id=user_id)
     if row is None or row.status != "queued":
         return None
+    now = datetime.now(UTC)
     if row.next_retry_at is not None:
         retry_at = row.next_retry_at
         if retry_at.tzinfo is None:
             retry_at = retry_at.replace(tzinfo=UTC)
-        if retry_at > datetime.now(UTC):
+        if retry_at > now:
             return None
-    row.status = "claimed"
-    row.claimed_at = datetime.now(UTC)
-    row.claimed_by = worker_id
-    row.next_retry_at = None
-    await db.commit()
-    return row
+    claimed = await _conditional_transition(
+        db, row,
+        where=[DurableTask.status == "queued",
+               or_(DurableTask.next_retry_at.is_(None),
+                   DurableTask.next_retry_at <= now)],
+        values={"status": "claimed", "claimed_at": now,
+                "claimed_by": worker_id, "next_retry_at": None})
+    return row if claimed else None
 
 
 async def complete_task(db: Any, *, task_id: str, user_id: str,
@@ -257,17 +296,17 @@ async def complete_task(db: Any, *, task_id: str, user_id: str,
     """Mark a claimed task done (optionally linking its AgentRun).
     Returns False when the row is missing, foreign, or not claimed
     (a task is only completable from ``claimed`` — a queued task
-    cannot be completed without a claim)."""
+    cannot be completed without a claim). P37-STRESS: conditional,
+    so a cancel that landed first is never overwritten to done."""
     row = await get_task(db, task_id=task_id, user_id=user_id)
     if row is None or row.status != "claimed":
         return False
-    row.status = "done"
+    values: dict = {"status": "done", "claimed_at": None,
+                    "claimed_by": None}
     if run_id:
-        row.run_id = run_id
-    row.claimed_at = None
-    row.claimed_by = None
-    await db.commit()
-    return True
+        values["run_id"] = run_id
+    return await _conditional_transition(
+        db, row, where=[DurableTask.status == "claimed"], values=values)
 
 
 async def fail_task(db: Any, *, task_id: str, user_id: str,
@@ -279,55 +318,58 @@ async def fail_task(db: Any, *, task_id: str, user_id: str,
     claimable again once due, via the same ``claim_task`` path), or
     ``"failed"`` when attempts are exhausted (terminal; the retry
     endpoint is the only way back). Returns None when the row is
-    missing, foreign, or not claimed.
+    missing, foreign, or not claimed. P37-STRESS: conditional on
+    the exact attempts count read, so one failure cannot be counted
+    twice by concurrent fail calls.
     """
     row = await get_task(db, task_id=task_id, user_id=user_id)
     if row is None or row.status != "claimed":
         return None
-    row.attempts += 1
-    row.last_error = (error or "")[:2000] or None
-    row.claimed_at = None
-    row.claimed_by = None
-    if row.attempts >= row.max_attempts:
-        row.status = "failed"
-        row.next_retry_at = None
+    attempts = row.attempts + 1
+    if attempts >= row.max_attempts:
+        status, next_retry_at = "failed", None
     else:
-        row.status = "queued"
-        row.next_retry_at = datetime.now(UTC) + timedelta(
-            seconds=_retry_delay_s(row.attempts))
-    await db.commit()
-    return row.status
+        status = "queued"
+        next_retry_at = datetime.now(UTC) + timedelta(
+            seconds=_retry_delay_s(attempts))
+    won = await _conditional_transition(
+        db, row,
+        where=[DurableTask.status == "claimed",
+               DurableTask.attempts == row.attempts],
+        values={"status": status, "attempts": attempts,
+                "last_error": (error or "")[:2000] or None,
+                "claimed_at": None, "claimed_by": None,
+                "next_retry_at": next_retry_at})
+    return status if won else None
 
 
 async def cancel_task(db: Any, *, task_id: str, user_id: str) -> bool:
     """Cancel a queued or claimed task. Terminal states are a no-op
     returning False (a done/failed task cannot be cancelled — retry
-    it instead)."""
+    it instead). P37-STRESS: conditional on the exact status read,
+    so a worker completion that landed first stays done."""
     row = await get_task(db, task_id=task_id, user_id=user_id)
     if row is None or row.status not in ("queued", "claimed"):
         return False
-    row.status = "cancelled"
-    row.claimed_at = None
-    row.claimed_by = None
-    row.next_retry_at = None
-    await db.commit()
-    return True
+    return await _conditional_transition(
+        db, row, where=[DurableTask.status == row.status],
+        values={"status": "cancelled", "claimed_at": None,
+                "claimed_by": None, "next_retry_at": None})
 
 
 async def retry_task(db: Any, *, task_id: str, user_id: str) -> bool:
     """Re-queue a failed or cancelled task (attempts reset — a manual
     retry is a fresh start, not a continuation of the old backoff).
     Returns False when the row is missing, foreign, or in any other
-    status."""
+    status. P37-STRESS: conditional on the exact status read, so two
+    concurrent retries re-queue exactly once."""
     row = await get_task(db, task_id=task_id, user_id=user_id)
     if row is None or row.status not in ("failed", "cancelled"):
         return False
-    row.status = "queued"
-    row.attempts = 0
-    row.last_error = None
-    row.next_retry_at = None
-    await db.commit()
-    return True
+    return await _conditional_transition(
+        db, row, where=[DurableTask.status == row.status],
+        values={"status": "queued", "attempts": 0, "last_error": None,
+                "next_retry_at": None})
 
 
 async def reconcile_stale_tasks(*, stale_after_s: int = 3600) -> int:
@@ -350,14 +392,27 @@ async def reconcile_stale_tasks(*, stale_after_s: int = 3600) -> int:
                     DurableTask.claimed_at <= cutoff,
                 )
             )).scalars().all()
+            reconciled = 0
             for row in rows:
-                row.status = "queued"
-                row.last_error = ("Task was interrupted by an application "
-                                  "restart; re-queued from its last checkpoint.")
-                row.claimed_at = None
-                row.claimed_by = None
+                # P37-STRESS: conditional — a claim refreshed (or a
+                # completion) after the read is never clobbered.
+                result = await db.execute(
+                    update(DurableTask)
+                    .where(DurableTask.id == row.id,
+                           DurableTask.status == "claimed",
+                           DurableTask.claimed_at.is_not(None),
+                           DurableTask.claimed_at <= cutoff)
+                    .values(
+                        status="queued",
+                        last_error=("Task was interrupted by an "
+                                    "application restart; re-queued "
+                                    "from its last checkpoint."),
+                        claimed_at=None, claimed_by=None,
+                        updated_at=datetime.now(UTC))
+                    .execution_options(synchronize_session=False))
+                reconciled += 1 if result.rowcount == 1 else 0
             await db.commit()
-            return len(rows)
+            return reconciled
     except Exception:
         return 0
 
@@ -406,9 +461,15 @@ async def save_document_progress(db: Any, *, task_id: str, user_id: str,  # noqa
         state["title"] = str(title)[:200]
     state["updated_at"] = datetime.now(UTC).isoformat()
     payload["document_state"] = state
-    row.payload_json = dumps_bounded_value(payload, _PAYLOAD_JSON_CAP)  # P33-STRESS: valid JSON checkpoint
-    await db.commit()
-    return True
+    # P37-STRESS: conditional on the payload that was read, so a
+    # concurrent checkpoint (or a cancel/complete payload write) is
+    # never silently overwritten; the loser answers False (409).
+    return await _conditional_transition(
+        db, row,
+        where=[DurableTask.kind == "document",
+               DurableTask.payload_json == row.payload_json],
+        values={"payload_json": dumps_bounded_value(
+            payload, _PAYLOAD_JSON_CAP)})  # P33-STRESS: valid JSON
 
 
 async def load_document_progress(db: Any, *, task_id: str,

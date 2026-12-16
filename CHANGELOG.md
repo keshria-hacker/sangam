@@ -1,6 +1,22 @@
 # Sangam changelog
 
 ## Unreleased
+### Phase 37 P37-PERF-STRESS — lighter startup, durable-task races (2026-12-16)
+- Cold start: the everyday tools module (348 KB) no longer
+  loads at startup just to register its two habit tables —
+  they live in a light module now, and the learn/memory
+  packages load their heavier parts on first use instead of
+  at import. Import CPU median 2.254 s → 2.229 s interleaved
+  (−1.1%, noisy at this size), peak memory −1.0 MB (15/15
+  pairs); routes, tables (184) and the API document are
+  byte-identical, and the browser still opens by itself.
+- Stress: background (durable) tasks can no longer be
+  clobbered by racing actions — cancelling cannot overwrite
+  a finished task, finishing cannot overwrite a cancellation,
+  two workers cannot both claim the same task, one failure
+  cannot count twice, and a document checkpoint cannot
+  overwrite a newer one.
+- Counts stay 729/4/0; local only.
 - Phase 36 COMPLETE (2026-12-16): 70 everyday spreadsheet functions in both engines (LibreOffice-verified spelling), search folding/extraction honesty depth, eval exactly-once + budget gate, UI round 29 Create-tools honesty, 8 no-AI everyday tools, lazy slice 12 (102/1,281, eager 37), docs accuracy. Milestone 8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249; tabs 406 + smoke 155. Counts 729/4/0, local only.
 
 ### Phase 36 P36-OFFICE — everyday formulas calculate (2026-12-16)

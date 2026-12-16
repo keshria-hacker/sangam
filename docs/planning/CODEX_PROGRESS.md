@@ -7964,3 +7964,24 @@ variants / 179 icons / 46 skills / lazy 102/1,281 (37
 eager shared) / first-load 448,751 B gz. Counts 729/4/0,
 local only, no push. Detail: RESUME Phase 36 COMPLETE
 section + `docs/planning/phase36/`.
+## Phase 37 batch P37-PERF-STRESS (2026-12-16, branch p37-perf)
+Base `4ca884ad` (Phase 36 COMPLETE). Eager routes at first-paint
+floor (37 shared), so: everyday (348 KB) tables split to light
+`backend.habit_models` (identical re-exports); learn/memory
+package inits lazy (PEP 562 cached identical names), memory
+table submodules (7 tables) explicit in both registration
+lists, 184 tables at import. Deferred: everyday, learn
+classmates/scenario/scoping/slides + multimodal_rag, memory
+benchmark/consolidation/consolidate_observations/extract_llm/
+pinned/visibility. 15 interleaved pairs: import CPU median
+2.254→2.229 s (−1.1%, 8/15, noisy), RSS 108.7→107.7 MB
+(−1.0 MB, 15/15); OpenAPI byte-identical to base, no-shadow
+both orders, kill switch ok. Durable-task transitions
+(claim/complete/fail/cancel/retry/reconcile/checkpoint) all
+conditional from exact state read (cancel↔complete clobber,
+double claim, double fail, checkpoint overwrite closed).
+Evidence: new 12 passed; P27–P36 perf+Q3 132 passed; durable/
+learn/memory/everyday/wb neighbours 160 passed; arch exit 0;
+ruff new clean, touched no worse than base. Counts 729/4/0,
+local only, no push. Detail:
+`docs/planning/phase37/P37-PERF-STRESS.md`.
