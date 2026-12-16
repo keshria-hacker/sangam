@@ -5728,6 +5728,942 @@ class _Evaluator:
         raise _CellError("#NAME?")
 
 
+    def _p41_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        """P41-OFFICE: the distribution family recorded in
+        P40 (NORM/T/CHISQ/F/BINOM/POISSON/EXPON/GAMMA/
+        BETA/WEIBULL/HYPGEOM/NEGBINOM, modern and legacy
+        spellings), CONFIDENCE/Z.TEST/T.TEST/CHISQ.TEST/
+        F.TEST/PROB, ERF/ERFC and DOLLAR/FIXED. Values
+        verified against LibreOffice 24.2.7.2; where Excel
+        and LibreOffice differ, Excel wins (domain errors
+        are #NUM!, not #VALUE!; LOGNORM.DIST x<=0 and
+        EXPON.DIST x<0 are #NUM!, not 0). Both engines run
+        the same Lanczos / incomplete-gamma / incomplete-
+        beta arithmetic, so they agree to the last digits.
+        """
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: float(_to_number(scalar(i)))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def trunc(value):
+            return int(value)
+
+        def bool_arg(i):
+            return _to_bool(scalar(i))
+
+        def num_error():
+            raise _CellError("#NUM!")
+
+        # ---- shared numeric core (mirrored in JS) ----
+        def lgamma(x):
+            # Lanczos, g=7: same coefficients both engines.
+            coeff = (0.99999999999980993, 676.5203681218851,
+                     -1259.1392167224028, 771.32342877765313,
+                     -176.61502916214059, 12.507343278686905,
+                     -0.13857109526572012, 9.9843695780195716e-6,
+                     1.5056327351493116e-7)
+            if x < 0.5:
+                return (math.log(math.pi)
+                        - math.log(abs(math.sin(math.pi * x)))
+                        - lgamma(1 - x))
+            x -= 1
+            total = coeff[0]
+            for i in range(1, 9):
+                total += coeff[i] / (x + i)
+            t = x + 7.5
+            return (0.5 * math.log(2 * math.pi)
+                    + (x + 0.5) * math.log(t) - t
+                    + math.log(total))
+
+        def gamma_fn(x):
+            if x == trunc(x) and x <= 0:
+                num_error()
+            try:
+                if x < 0:
+                    return math.pi / (math.sin(math.pi * x)
+                                      * math.exp(lgamma(1 - x)))
+                return math.exp(lgamma(x))
+            except OverflowError:
+                num_error()
+
+        def gamma_p(a, x):
+            """Regularised lower incomplete gamma P(a, x)."""
+            if x <= 0:
+                return 0.0
+            if x < a + 1:
+                term = 1.0 / a
+                total = term
+                for n in range(1, 10000):
+                    term *= x / (a + n)
+                    total += term
+                    if abs(term) < abs(total) * 1e-16:
+                        break
+                return total * math.exp(
+                    -x + a * math.log(x) - lgamma(a))
+            return 1.0 - gamma_q(a, x)
+
+        def gamma_q(a, x):
+            """Regularised upper incomplete gamma Q(a, x)."""
+            if x <= 0:
+                return 1.0
+            if x < a + 1:
+                return 1.0 - gamma_p(a, x)
+            tiny = 1e-300
+            b = x + 1 - a
+            c = 1.0 / tiny
+            d = 1.0 / b if b else 1.0 / tiny
+            h = d
+            for i in range(1, 10000):
+                an = -i * (i - a)
+                b += 2
+                d = an * d + b
+                if abs(d) < tiny:
+                    d = tiny
+                c = b + an / c
+                if abs(c) < tiny:
+                    c = tiny
+                d = 1.0 / d
+                delta = d * c
+                h *= delta
+                if abs(delta - 1) < 1e-16:
+                    break
+            return math.exp(-x + a * math.log(x)
+                            - lgamma(a)) * h
+
+        def beta_i(x, a, b):
+            """Regularised incomplete beta I_x(a, b)."""
+            if x <= 0:
+                return 0.0
+            if x >= 1:
+                return 1.0
+            front = math.exp(
+                lgamma(a + b) - lgamma(a) - lgamma(b)
+                + a * math.log(x) + b * math.log(1 - x))
+
+            def fraction(aa, bb, xx):
+                tiny = 1e-300
+                qab, qap, qam = aa + bb, aa + 1, aa - 1
+                c = 1.0
+                d = 1 - qab * xx / qap
+                if abs(d) < tiny:
+                    d = tiny
+                d = 1.0 / d
+                h = d
+                for m in range(1, 10000):
+                    m2 = 2 * m
+                    aa_step = (m * (bb - m) * xx
+                               / ((qam + m2) * (aa + m2)))
+                    d = 1 + aa_step * d
+                    if abs(d) < tiny:
+                        d = tiny
+                    c = 1 + aa_step / c
+                    if abs(c) < tiny:
+                        c = tiny
+                    d = 1.0 / d
+                    h *= d * c
+                    aa_step = (-(aa + m) * (qab + m) * xx
+                               / ((aa + m2) * (qap + m2)))
+                    d = 1 + aa_step * d
+                    if abs(d) < tiny:
+                        d = tiny
+                    c = 1 + aa_step / c
+                    if abs(c) < tiny:
+                        c = tiny
+                    d = 1.0 / d
+                    delta = d * c
+                    h *= delta
+                    if abs(delta - 1) < 3e-16:
+                        break
+                return h
+
+            if x < (a + 1) / (a + b + 2):
+                return front * fraction(a, b, x) / a
+            return 1 - front * fraction(b, a, 1 - x) / b
+
+        def erf_fn(x):
+            if x == 0:
+                return 0.0
+            return math.copysign(gamma_p(0.5, x * x), x)
+
+        def erfc_fn(x):
+            if x >= 0:
+                return gamma_q(0.5, x * x)
+            return 2 - gamma_q(0.5, x * x)
+
+        def norm_cdf(z):
+            return 0.5 * erfc_fn(-z / math.sqrt(2))
+
+        def norm_pdf(z):
+            return math.exp(-z * z / 2) / math.sqrt(
+                2 * math.pi)
+
+        def norm_inv(p):
+            # Acklam's rational start, Halley-refined with
+            # the same cdf both engines run.
+            a = (-3.969683028665376e+01, 2.209460984245205e+02,
+                 -2.759285984469534e+02, 1.383577518672690e+02,
+                 -3.066479806614716e+01, 2.506628277459239e+00)
+            b = (-5.447609879822406e+01, 1.615858368580409e+02,
+                 -1.556989798598866e+02, 6.680131188771972e+01,
+                 -1.328068155288572e+01)
+            c = (-7.784894002430293e-03, -3.223964580411365e-01,
+                 -2.400758277161838e+00, -2.549732539343734e+00,
+                 4.374664141464968e+00, 2.938163982698783e+00)
+            d = (7.784695709041462e-03, 3.224671290700398e-01,
+                 2.445134137142996e+00, 3.754408661907416e+00)
+            if p < 0.02425:
+                q = math.sqrt(-2 * math.log(p))
+                x = (((((c[0] * q + c[1]) * q + c[2]) * q
+                       + c[3]) * q + c[4]) * q + c[5]) / \
+                    ((((d[0] * q + d[1]) * q + d[2]) * q
+                      + d[3]) * q + 1)
+            elif p <= 1 - 0.02425:
+                q = p - 0.5
+                r = q * q
+                x = (((((a[0] * r + a[1]) * r + a[2]) * r
+                       + a[3]) * r + a[4]) * r + a[5]) * q / \
+                    (((((b[0] * r + b[1]) * r + b[2]) * r
+                       + b[3]) * r + b[4]) * r + 1)
+            else:
+                q = math.sqrt(-2 * math.log(1 - p))
+                x = -(((((c[0] * q + c[1]) * q + c[2]) * q
+                        + c[3]) * q + c[4]) * q + c[5]) / \
+                    ((((d[0] * q + d[1]) * q + d[2]) * q
+                      + d[3]) * q + 1)
+            for _ in range(2):
+                err = norm_cdf(x) - p
+                u = err * math.sqrt(2 * math.pi) * math.exp(
+                    x * x / 2)
+                x -= u / (1 + x * u / 2)
+            return x
+
+        def invert(cdf, p, lo, hi):
+            """Bisection inverse; brackets expand by
+            doubling. Deterministic in both engines."""
+            while cdf(lo) > p:
+                hi, lo = lo, lo - max(1.0, abs(lo))
+                if lo < -1e18:
+                    break
+            while cdf(hi) < p:
+                lo, hi = hi, hi + max(1.0, abs(hi))
+                if hi > 1e18:
+                    break
+            for _ in range(200):
+                mid = (lo + hi) / 2
+                if cdf(mid) < p:
+                    lo = mid
+                else:
+                    hi = mid
+            return (lo + hi) / 2
+
+        def t_cdf(t, df):
+            x = df / (df + t * t)
+            tail = 0.5 * beta_i(x, df / 2, 0.5)
+            return 1 - tail if t >= 0 else tail
+
+        def t_pdf(t, df):
+            return math.exp(
+                lgamma((df + 1) / 2) - lgamma(df / 2)
+                - 0.5 * math.log(df * math.pi)
+                - (df + 1) / 2 * math.log(1 + t * t / df))
+
+        def chisq_cdf(x, df):
+            return gamma_p(df / 2, x / 2)
+
+        def f_cdf(x, d1, d2):
+            if x <= 0:
+                return 0.0
+            return beta_i(d1 * x / (d1 * x + d2),
+                          d1 / 2, d2 / 2)
+
+        def log_comb(n, k):
+            return (lgamma(n + 1) - lgamma(k + 1)
+                    - lgamma(n - k + 1))
+
+        def binom_pmf(k, n, p):
+            if k < 0 or k > n:
+                return 0.0
+            if p == 0:
+                return 1.0 if k == 0 else 0.0
+            if p == 1:
+                return 1.0 if k == n else 0.0
+            return math.exp(log_comb(n, k) + k * math.log(p)
+                            + (n - k) * math.log(1 - p))
+
+        def binom_cdf(k, n, p):
+            if k < 0:
+                return 0.0
+            if k >= n:
+                return 1.0
+            if p == 0:
+                return 1.0
+            if p == 1:
+                return 0.0
+            # Sum downward from pmf(k): exact for the
+            # everyday sizes, no underflow at pmf(0).
+            term = binom_pmf(k, n, p)
+            total = term
+            for i in range(k, 0, -1):
+                term *= (i / (n - i + 1)) * ((1 - p) / p)
+                total += term
+            return min(total, 1.0)
+
+        def poisson_pmf(k, mean):
+            if mean == 0:
+                return 1.0 if k == 0 else 0.0
+            return math.exp(-mean + k * math.log(mean)
+                            - lgamma(k + 1))
+
+        def poisson_cdf(k, mean):
+            if k < 0:
+                return 0.0
+            if mean == 0:
+                return 1.0
+            term = poisson_pmf(k, mean)
+            total = term
+            for i in range(k, 0, -1):
+                term *= i / mean
+                total += term
+            return min(total, 1.0)
+
+        def negbinom_pmf(x, r, p):
+            return math.exp(
+                log_comb(x + r - 1, x) + r * math.log(p)
+                + x * math.log(1 - p))
+
+        def negbinom_cdf(x, r, p):
+            term = negbinom_pmf(x, r, p)
+            total = term
+            for i in range(x, 0, -1):
+                term *= (i / (i + r - 1)) / (1 - p)
+                total += term
+            return min(total, 1.0)
+
+        def hypgeom_pmf(x, sample, successes, population):
+            return math.exp(
+                log_comb(successes, x)
+                + log_comb(population - successes,
+                           sample - x)
+                - log_comb(population, sample))
+
+        def hypgeom_cdf(x, sample, successes, population):
+            low = max(0, sample - (population - successes))
+            if x < low:
+                return 0.0
+            term = hypgeom_pmf(x, sample, successes,
+                               population)
+            total = term
+            for i in range(x, low, -1):
+                term *= ((i / (successes - i + 1))
+                         * ((population - successes
+                             - sample + i) / (sample - i + 1)))
+                total += term
+            return min(total, 1.0)
+
+        def df_arg(i):
+            df = trunc(num(i))
+            if df < 1:
+                num_error()
+            return df
+
+        def prob_open(p):
+            if not 0 < p < 1:
+                num_error()
+            return p
+
+        # Legacy spellings that are the modern function.
+        name = {"NORMDIST": "NORM.DIST",
+                "NORMINV": "NORM.INV",
+                "NORMSDIST": "NORM.S.DIST1",
+                "NORMSINV": "NORM.S.INV",
+                "LOGINV": "LOGNORM.INV",
+                "BINOMDIST": "BINOM.DIST",
+                "CRITBINOM": "BINOM.INV",
+                "POISSON": "POISSON.DIST",
+                "EXPONDIST": "EXPON.DIST",
+                "GAMMADIST": "GAMMA.DIST",
+                "GAMMAINV": "GAMMA.INV",
+                "WEIBULL": "WEIBULL.DIST",
+                "CONFIDENCE": "CONFIDENCE.NORM",
+                "ZTEST": "Z.TEST", "TTEST": "T.TEST",
+                "CHITEST": "CHISQ.TEST",
+                "FTEST": "F.TEST"}.get(name, name)
+
+        if name in ("NORM.DIST", "NORM.S.DIST",
+                    "NORM.S.DIST1"):
+            if name == "NORM.S.DIST1":
+                arity(1)
+                return _guard(norm_cdf(num(0)))
+            if name == "NORM.S.DIST":
+                arity(2)
+                z, cumulative = num(0), bool_arg(1)
+                return _guard(norm_cdf(z) if cumulative
+                              else norm_pdf(z))
+            arity(4)
+            x, mean, sd = num(0), num(1), num(2)
+            cumulative = bool_arg(3)
+            if sd <= 0:
+                num_error()
+            z = (x - mean) / sd
+            return _guard(norm_cdf(z) if cumulative
+                          else norm_pdf(z) / sd)
+        if name in ("NORM.INV", "NORM.S.INV",
+                    "LOGNORM.INV"):
+            if name == "NORM.S.INV":
+                arity(1)
+                return _guard(norm_inv(prob_open(num(0))))
+            arity(3)
+            p, mean, sd = prob_open(num(0)), num(1), num(2)
+            if sd <= 0:
+                num_error()
+            z = norm_inv(p)
+            if name == "LOGNORM.INV":
+                return _guard(math.exp(mean + sd * z))
+            return _guard(mean + sd * z)
+        if name in ("LOGNORM.DIST", "LOGNORMDIST"):
+            if name == "LOGNORMDIST":
+                arity(3)
+                cumulative = True
+            else:
+                arity(4)
+                cumulative = bool_arg(3)
+            x, mean, sd = num(0), num(1), num(2)
+            if x <= 0 or sd <= 0:
+                num_error()
+            z = (math.log(x) - mean) / sd
+            if cumulative:
+                return _guard(norm_cdf(z))
+            return _guard(norm_pdf(z) / (x * sd))
+        if name in ("T.DIST", "T.DIST.RT", "T.DIST.2T",
+                    "TDIST"):
+            if name == "TDIST":
+                arity(3)
+                x, df, tails = num(0), df_arg(1), trunc(num(2))
+                if x < 0 or tails not in (1, 2):
+                    num_error()
+                right = 0.5 * beta_i(
+                    df / (df + x * x), df / 2, 0.5)
+                return _guard(right if tails == 1
+                              else 2 * right)
+            if name == "T.DIST":
+                arity(3)
+                x, df = num(0), df_arg(1)
+                cumulative = bool_arg(2)
+                return _guard(t_cdf(x, df) if cumulative
+                              else t_pdf(x, df))
+            arity(2)
+            x, df = num(0), df_arg(1)
+            if name == "T.DIST.2T" and x < 0:
+                num_error()
+            # Right tail direct from the incomplete beta,
+            # never 1 - cdf (that cancels to 0 far out).
+            tail = 0.5 * beta_i(df / (df + x * x),
+                                df / 2, 0.5)
+            right = tail if x >= 0 else 1 - tail
+            return _guard(right if name == "T.DIST.RT"
+                          else 2 * tail)
+        if name in ("T.INV", "T.INV.2T", "TINV"):
+            arity(2)
+            p, df = num(0), df_arg(1)
+            if name == "T.INV":
+                prob_open(p)
+                return _guard(invert(
+                    lambda t: t_cdf(t, df), p, -1.0, 1.0))
+            if not 0 < p <= 1:
+                num_error()
+            if p == 1:
+                return 0
+            return _guard(invert(
+                lambda t: t_cdf(t, df), 1 - p / 2, 0.0, 1.0))
+        if name in ("CHISQ.DIST", "CHISQ.DIST.RT",
+                    "CHIDIST"):
+            if name == "CHISQ.DIST":
+                arity(3)
+                x, df = num(0), df_arg(1)
+                cumulative = bool_arg(2)
+                if x < 0:
+                    num_error()
+                if cumulative:
+                    return _guard(chisq_cdf(x, df))
+                if x == 0:
+                    if df < 2:
+                        num_error()
+                    return 0.5 if df == 2 else 0.0
+                return _guard(math.exp(
+                    (df / 2 - 1) * math.log(x) - x / 2
+                    - (df / 2) * math.log(2)
+                    - lgamma(df / 2)))
+            arity(2)
+            x, df = num(0), df_arg(1)
+            if x < 0:
+                num_error()
+            return _guard(gamma_q(df / 2, x / 2))
+        if name in ("CHISQ.INV", "CHISQ.INV.RT", "CHIINV"):
+            arity(2)
+            p, df = num(0), df_arg(1)
+            if name == "CHISQ.INV":
+                if not 0 <= p < 1:
+                    num_error()
+                if p == 0:
+                    return 0
+            else:
+                if not 0 < p <= 1:
+                    num_error()
+                if p == 1:
+                    return 0
+                p = 1 - p
+            return _guard(invert(
+                lambda x: chisq_cdf(x, df), p, 0.0,
+                max(1.0, float(df))))
+        if name in ("F.DIST", "F.DIST.RT", "FDIST"):
+            if name == "F.DIST" or (name == "FDIST"
+                                    and len(args) == 4):
+                arity(4)
+                x, d1, d2 = num(0), df_arg(1), df_arg(2)
+                cumulative = bool_arg(3)
+                if x < 0:
+                    num_error()
+                if cumulative:
+                    return _guard(f_cdf(x, d1, d2))
+                if x == 0:
+                    if d1 < 2:
+                        raise _CellError("#NUM!")
+                    return 1.0 if d1 == 2 else 0.0
+                return _guard(math.exp(
+                    lgamma((d1 + d2) / 2) - lgamma(d1 / 2)
+                    - lgamma(d2 / 2)
+                    + (d1 / 2) * math.log(d1 / d2)
+                    + (d1 / 2 - 1) * math.log(x)
+                    - (d1 + d2) / 2
+                    * math.log(1 + d1 * x / d2)))
+            arity(3)
+            x, d1, d2 = num(0), df_arg(1), df_arg(2)
+            if x < 0:
+                num_error()
+            if x == 0:
+                return 1.0
+            return _guard(beta_i(
+                d2 / (d2 + d1 * x), d2 / 2, d1 / 2))
+        if name in ("F.INV", "F.INV.RT", "FINV"):
+            arity(3)
+            p, d1, d2 = num(0), df_arg(1), df_arg(2)
+            if name == "F.INV":
+                if not 0 <= p < 1:
+                    num_error()
+                if p == 0:
+                    return 0
+            else:
+                if not 0 < p <= 1:
+                    num_error()
+                if p == 1:
+                    return 0
+                p = 1 - p
+            return _guard(invert(
+                lambda x: f_cdf(x, d1, d2), p, 0.0, 1.0))
+        if name == "BINOM.DIST":
+            arity(4)
+            k, n, p = trunc(num(0)), trunc(num(1)), num(2)
+            cumulative = bool_arg(3)
+            if k < 0 or n < 0 or k > n or not 0 <= p <= 1:
+                num_error()
+            return _guard(binom_cdf(k, n, p) if cumulative
+                          else binom_pmf(k, n, p))
+        if name == "BINOM.DIST.RANGE":
+            arity(3, 4)
+            n, p = trunc(num(0)), num(1)
+            low = trunc(num(2))
+            high = trunc(num(3)) if len(args) == 4 else n
+            if n < 0 or not 0 <= p <= 1 or low < 0 \
+                    or high > n or high < low:
+                num_error()
+            total = 0.0
+            term = binom_pmf(low, n, p)
+            for i in range(low, high + 1):
+                if i > low:
+                    term *= ((n - i + 1) / i) * (p / (1 - p)) \
+                        if 0 < p < 1 else 0.0
+                    if p == 1:
+                        term = 1.0 if i == n else 0.0
+                total += term
+            return _guard(min(total, 1.0))
+        if name == "BINOM.INV":
+            arity(3)
+            n, p, alpha = trunc(num(0)), num(1), num(2)
+            if n < 0 or not 0 <= p <= 1 \
+                    or not 0 <= alpha <= 1:
+                num_error()
+            if alpha == 0 or p == 0:
+                return 0
+            if p == 1:
+                return n
+            # Smallest k with cdf(k) >= alpha; cdf is
+            # monotone, so binary-search it.
+            lo, hi = 0, n
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if binom_cdf(mid, n, p) >= alpha:
+                    hi = mid
+                else:
+                    lo = mid + 1
+            return lo
+        if name == "POISSON.DIST":
+            arity(3)
+            k, mean = trunc(num(0)), num(1)
+            cumulative = bool_arg(2)
+            if k < 0 or mean < 0:
+                num_error()
+            return _guard(poisson_cdf(k, mean) if cumulative
+                          else poisson_pmf(k, mean))
+        if name == "EXPON.DIST":
+            arity(3)
+            x, rate = num(0), num(1)
+            cumulative = bool_arg(2)
+            if x < 0 or rate <= 0:
+                num_error()
+            if cumulative:
+                return _guard(1 - math.exp(-rate * x))
+            return _guard(rate * math.exp(-rate * x))
+        if name == "GAMMA.DIST":
+            arity(4)
+            x, alpha, beta = num(0), num(1), num(2)
+            cumulative = bool_arg(3)
+            if x < 0 or alpha <= 0 or beta <= 0:
+                num_error()
+            if cumulative:
+                return _guard(gamma_p(alpha, x / beta))
+            if x == 0:
+                if alpha < 1:
+                    num_error()
+                return 1.0 / beta if alpha == 1 else 0.0
+            return _guard(math.exp(
+                (alpha - 1) * math.log(x) - x / beta
+                - lgamma(alpha) - alpha * math.log(beta)))
+        if name == "GAMMA.INV":
+            arity(3)
+            p, alpha, beta = num(0), num(1), num(2)
+            if not 0 <= p < 1 or alpha <= 0 or beta <= 0:
+                num_error()
+            if p == 0:
+                return 0
+            return _guard(beta * invert(
+                lambda x: gamma_p(alpha, x), p, 0.0,
+                max(1.0, alpha)))
+        if name in ("GAMMALN", "GAMMALN.PRECISE"):
+            arity(1)
+            x = num(0)
+            if x <= 0:
+                num_error()
+            return _guard(lgamma(x))
+        if name == "GAMMA":
+            arity(1)
+            return _guard(gamma_fn(num(0)))
+        if name in ("BETA.DIST", "BETADIST"):
+            if name == "BETADIST":
+                arity(3, 5)
+                cumulative = True
+                x, a, b = num(0), num(1), num(2)
+                low = num(3) if len(args) >= 4 else 0.0
+                high = num(4) if len(args) == 5 else 1.0
+            else:
+                arity(4, 6)
+                x, a, b = num(0), num(1), num(2)
+                cumulative = bool_arg(3)
+                low = num(4) if len(args) >= 5 else 0.0
+                high = num(5) if len(args) == 6 else 1.0
+            if a <= 0 or b <= 0 or low >= high \
+                    or x < low or x > high:
+                num_error()
+            scaled = (x - low) / (high - low)
+            if cumulative:
+                return _guard(beta_i(scaled, a, b))
+            if scaled in (0.0, 1.0):
+                edge = a if scaled == 0 else b
+                if edge < 1:
+                    num_error()
+                if edge > 1:
+                    return 0.0
+                other = b if scaled == 0 else a
+                return _guard(other / (high - low))
+            return _guard(math.exp(
+                (a - 1) * math.log(scaled)
+                + (b - 1) * math.log(1 - scaled)
+                - (lgamma(a) + lgamma(b) - lgamma(a + b)))
+                / (high - low))
+        if name in ("BETA.INV", "BETAINV"):
+            arity(3, 5)
+            p, a, b = num(0), num(1), num(2)
+            low = num(3) if len(args) >= 4 else 0.0
+            high = num(4) if len(args) == 5 else 1.0
+            if not 0 <= p <= 1 or a <= 0 or b <= 0 \
+                    or low >= high:
+                num_error()
+            if p == 0:
+                return _guard(low)
+            if p == 1:
+                return _guard(high)
+            scaled = invert(
+                lambda x: beta_i(x, a, b), p, 0.0, 1.0)
+            return _guard(low + scaled * (high - low))
+        if name == "WEIBULL.DIST":
+            arity(4)
+            x, alpha, beta = num(0), num(1), num(2)
+            cumulative = bool_arg(3)
+            if x < 0 or alpha <= 0 or beta <= 0:
+                num_error()
+            if cumulative:
+                return _guard(
+                    1 - math.exp(-((x / beta) ** alpha)))
+            if x == 0:
+                if alpha < 1:
+                    num_error()
+                return 1.0 / beta if alpha == 1 else 0.0
+            return _guard(
+                (alpha / beta) * (x / beta) ** (alpha - 1)
+                * math.exp(-((x / beta) ** alpha)))
+        if name in ("HYPGEOM.DIST", "HYPGEOMDIST"):
+            if name == "HYPGEOMDIST":
+                arity(4)
+                cumulative = False
+            else:
+                arity(5)
+                cumulative = bool_arg(4)
+            x = trunc(num(0))
+            sample = trunc(num(1))
+            successes = trunc(num(2))
+            population = trunc(num(3))
+            if x < 0 or sample < 0 or successes < 0 \
+                    or population < 0 or sample > population \
+                    or successes > population \
+                    or x > sample or x > successes \
+                    or sample - x > population - successes:
+                num_error()
+            if cumulative:
+                return _guard(hypgeom_cdf(
+                    x, sample, successes, population))
+            return _guard(hypgeom_pmf(
+                x, sample, successes, population))
+        if name in ("NEGBINOM.DIST", "NEGBINOMDIST"):
+            if name == "NEGBINOMDIST":
+                arity(3)
+                cumulative = False
+            else:
+                arity(4)
+                cumulative = bool_arg(3)
+            x, r, p = trunc(num(0)), trunc(num(1)), num(2)
+            if x < 0 or r < 1 or not 0 < p < 1:
+                num_error()
+            return _guard(negbinom_cdf(x, r, p)
+                          if cumulative
+                          else negbinom_pmf(x, r, p))
+        if name in ("CONFIDENCE.NORM", "CONFIDENCE.T"):
+            arity(3)
+            alpha, sd = num(0), num(1)
+            size = trunc(num(2))
+            if not 0 < alpha < 1 or sd <= 0 or size < 1:
+                num_error()
+            if name == "CONFIDENCE.NORM":
+                return _guard(norm_inv(1 - alpha / 2)
+                              * sd / math.sqrt(size))
+            if size < 2:
+                num_error()
+            crit = invert(lambda t: t_cdf(t, size - 1),
+                          1 - alpha / 2, 0.0, 1.0)
+            return _guard(crit * sd / math.sqrt(size))
+        if name in ("ERF", "ERF.PRECISE"):
+            arity(1, 2) if name == "ERF" else arity(1)
+            if len(args) == 2:
+                return _guard(erf_fn(num(1))
+                              - erf_fn(num(0)))
+            return _guard(erf_fn(num(0)))
+        if name in ("ERFC", "ERFC.PRECISE"):
+            arity(1)
+            return _guard(erfc_fn(num(0)))
+        if name in ("DOLLAR", "FIXED"):
+            if name == "DOLLAR":
+                arity(1, 2)
+                decimals = trunc(num(1)) \
+                    if len(args) == 2 else 2
+                no_commas = False
+            else:
+                arity(1, 3)
+                decimals = trunc(num(1)) \
+                    if len(args) >= 2 else 2
+                no_commas = len(args) == 3 and bool_arg(2)
+            if not -100 <= decimals <= 100:
+                raise _CellError("#VALUE!")
+            rounded = _round_half_away(num(0), decimals)
+            negative = rounded < 0
+            text = f"{abs(rounded):.{max(decimals, 0)}f}"
+            whole, _, frac = text.partition(".")
+            if not no_commas:
+                whole = f"{int(whole):,}"
+            shown = whole + ("." + frac if frac else "")
+            if name == "DOLLAR":
+                shown = "$" + shown
+            return _guard(("-" if negative else "") + shown)
+        if name == "PROB":
+            arity(3, 4)
+            xs = self.flat(args[:1], sheet_idx)
+            probs = self.flat(args[1:2], sheet_idx)
+            if len(xs) != len(probs):
+                raise _CellError("#N/A")
+            lower = num(2)
+            upper = num(3) if len(args) == 4 else lower
+            if upper < lower:
+                lower, upper = upper, lower
+            total = 0.0
+            picked = 0.0
+            for x_val, p_val in zip(xs, probs, strict=True):
+                x_num = _agg_number(x_val)
+                p_num = _agg_number(p_val)
+                if x_num is None or p_num is None:
+                    continue
+                if not 0 < p_num <= 1:
+                    num_error()
+                total += p_num
+                if lower <= x_num <= upper:
+                    picked += p_num
+            if abs(total - 1) > 1e-9:
+                num_error()
+            return _guard(picked)
+        if name in ("Z.TEST", "T.TEST", "CHISQ.TEST",
+                    "F.TEST"):
+            return self._p41_test_call(
+                name, args, sheet_idx, erfc_fn, beta_i,
+                gamma_q, f_cdf)
+        raise _CellError("#NAME?")
+
+    def _p41_test_call(self, name, args, sheet_idx,  # noqa: PLR0912,PLR0913,PLR0915,PLR0917 — one branch per test shape
+                       erfc_fn, beta_i, gamma_q, f_cdf):
+        """Z.TEST / T.TEST / CHISQ.TEST / F.TEST
+        (P41-OFFICE): one-tailed p-values as Excel spells
+        them, verified against LibreOffice."""
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: float(_to_number(scalar(i)))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def nums(i):
+            return [float(n) for v in
+                    self.flat(args[i:i + 1], sheet_idx)
+                    if (n := _agg_number(v)) is not None]
+
+        def mean_var(values):
+            count = len(values)
+            mean = sum(values) / count
+            var = (sum((v - mean) ** 2 for v in values)
+                   / (count - 1)) if count > 1 else 0.0
+            return count, mean, var
+
+        if name == "Z.TEST":
+            arity(2, 3)
+            values = nums(0)
+            if not values:
+                raise _CellError("#N/A")
+            count, mean, var = mean_var(values)
+            sd = num(2) if len(args) == 3 else math.sqrt(var)
+            if sd <= 0:
+                raise _CellError(
+                    "#NUM!" if len(args) == 3 else "#DIV/0!")
+            z = (mean - num(1)) / (sd / math.sqrt(count))
+            return _guard(
+                0.5 * erfc_fn(z / math.sqrt(2)))
+        if name == "F.TEST":
+            arity(2)
+            first, second = nums(0), nums(1)
+            if len(first) < 2 or len(second) < 2:
+                raise _CellError("#DIV/0!")
+            _, _, var1 = mean_var(first)
+            _, _, var2 = mean_var(second)
+            if var1 == 0 or var2 == 0:
+                raise _CellError("#DIV/0!")
+            ratio = var1 / var2
+            d1, d2 = len(first) - 1, len(second) - 1
+            left = f_cdf(ratio, d1, d2)
+            right = beta_i(d2 / (d2 + d1 * ratio),
+                           d2 / 2, d1 / 2)
+            return _guard(2 * min(left, right))
+        if name == "CHISQ.TEST":
+            arity(2)
+            actual = self.flat(args[:1], sheet_idx)
+            expected = self.flat(args[1:2], sheet_idx)
+            if len(actual) != len(expected):
+                raise _CellError("#N/A")
+            pairs = []
+            for a_val, e_val in zip(actual, expected,
+                                    strict=True):
+                a_num = _agg_number(a_val)
+                e_num = _agg_number(e_val)
+                if a_num is not None and e_num is not None:
+                    pairs.append((float(a_num),
+                                  float(e_num)))
+            if len(pairs) < 2 or any(
+                    e == 0 for _, e in pairs):
+                raise _CellError("#DIV/0!")
+            stat = sum((a - e) ** 2 / e for a, e in pairs)
+            return _guard(gamma_q((len(pairs) - 1) / 2,
+                                  stat / 2))
+        # T.TEST: tails 1/2, type 1 paired, 2 equal
+        # variance, 3 unequal variance (Welch).
+        arity(4)
+        first, second = nums(0), nums(1)
+        tails, kind = int(num(2)), int(num(3))
+        if tails not in (1, 2) or kind not in (1, 2, 3):
+            raise _CellError("#NUM!")
+        if kind == 1:
+            raw1 = self.flat(args[:1], sheet_idx)
+            raw2 = self.flat(args[1:2], sheet_idx)
+            if len(raw1) != len(raw2):
+                raise _CellError("#N/A")
+            diffs = []
+            for a_val, b_val in zip(raw1, raw2, strict=True):
+                a_num = _agg_number(a_val)
+                b_num = _agg_number(b_val)
+                if a_num is not None and b_num is not None:
+                    diffs.append(float(a_num)
+                                 - float(b_num))
+            if len(diffs) < 2:
+                raise _CellError("#DIV/0!")
+            count, mean, var = mean_var(diffs)
+            if var == 0:
+                raise _CellError("#DIV/0!")
+            stat = mean / math.sqrt(var / count)
+            df = count - 1
+        else:
+            if len(first) < 2 or len(second) < 2:
+                raise _CellError("#DIV/0!")
+            n1, mean1, var1 = mean_var(first)
+            n2, mean2, var2 = mean_var(second)
+            if kind == 2:
+                pooled = ((n1 - 1) * var1 + (n2 - 1) * var2) \
+                    / (n1 + n2 - 2)
+                if pooled == 0:
+                    raise _CellError("#DIV/0!")
+                stat = (mean1 - mean2) / math.sqrt(
+                    pooled * (1 / n1 + 1 / n2))
+                df = n1 + n2 - 2
+            else:
+                if var1 == 0 and var2 == 0:
+                    raise _CellError("#DIV/0!")
+                se2 = var1 / n1 + var2 / n2
+                stat = (mean1 - mean2) / math.sqrt(se2)
+                df = se2 ** 2 / (
+                    (var1 / n1) ** 2 / (n1 - 1)
+                    + (var2 / n2) ** 2 / (n2 - 1))
+                # Welch df stays fractional (verified
+                # against LibreOffice; truncating it
+                # moves the p-value in the 3rd decimal).
+                if df < 1:
+                    raise _CellError("#DIV/0!")
+        right = 0.5 * beta_i(df / (df + stat * stat),
+                             df / 2, 0.5)
+        return _guard(right if tails == 1 else 2 * right)
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -5961,6 +6897,33 @@ class _Evaluator:
                 "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT",
                 "UNICHAR", "UNICODE"):
             return self._p40_call(name, args, sheet_idx)
+        if name in (
+                # P41-OFFICE: distributions, tests, ERF/ERFC
+                # and DOLLAR/FIXED — see _p41_call.
+                "NORM.DIST", "NORM.S.DIST", "NORM.INV",
+                "NORM.S.INV", "LOGNORM.DIST", "LOGNORM.INV",
+                "T.DIST", "T.DIST.RT", "T.DIST.2T", "T.INV",
+                "T.INV.2T", "CHISQ.DIST", "CHISQ.DIST.RT",
+                "CHISQ.INV", "CHISQ.INV.RT", "F.DIST",
+                "F.DIST.RT", "F.INV", "F.INV.RT", "BINOM.DIST",
+                "BINOM.DIST.RANGE", "BINOM.INV",
+                "POISSON.DIST", "EXPON.DIST", "GAMMA.DIST",
+                "GAMMA.INV", "GAMMALN.PRECISE", "GAMMA",
+                "BETA.DIST", "BETA.INV", "WEIBULL.DIST",
+                "HYPGEOM.DIST", "NEGBINOM.DIST",
+                "CONFIDENCE.NORM", "CONFIDENCE.T", "Z.TEST",
+                "T.TEST", "CHISQ.TEST", "F.TEST", "NORMDIST",
+                "NORMSDIST", "NORMINV", "NORMSINV",
+                "LOGNORMDIST", "LOGINV", "TDIST", "TINV",
+                "CHIDIST", "CHIINV", "FDIST", "FINV",
+                "BINOMDIST", "CRITBINOM", "POISSON",
+                "EXPONDIST", "GAMMADIST", "GAMMAINV",
+                "GAMMALN", "BETADIST", "BETAINV", "WEIBULL",
+                "HYPGEOMDIST", "NEGBINOMDIST", "CONFIDENCE",
+                "ZTEST", "TTEST", "CHITEST", "FTEST", "PROB",
+                "ERF", "ERFC", "ERF.PRECISE", "ERFC.PRECISE",
+                "DOLLAR", "FIXED"):
+            return self._p41_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -8459,7 +9422,28 @@ KNOWN_FUNCTIONS = frozenset({
     "SERIESSUM", "COMBINA", "PERMUTATIONA", "ROMAN",
     "ARABIC", "BASE", "DECIMAL", "BITAND", "BITOR",
     "BITXOR", "BITLSHIFT", "BITRSHIFT", "UNICHAR",
-    "UNICODE",
+    "UNICODE",    # P41-OFFICE: the distribution family recorded in
+    # P40 (modern and legacy spellings), the test
+    # family, ERF/ERFC and DOLLAR/FIXED.
+    "NORM.DIST", "NORM.S.DIST", "NORM.INV", "NORM.S.INV",
+    "LOGNORM.DIST", "LOGNORM.INV", "T.DIST", "T.DIST.RT",
+    "T.DIST.2T", "T.INV", "T.INV.2T", "CHISQ.DIST",
+    "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "F.DIST",
+    "F.DIST.RT", "F.INV", "F.INV.RT", "BINOM.DIST",
+    "BINOM.DIST.RANGE", "BINOM.INV", "POISSON.DIST",
+    "EXPON.DIST", "GAMMA.DIST", "GAMMA.INV",
+    "GAMMALN.PRECISE", "GAMMA", "BETA.DIST", "BETA.INV",
+    "WEIBULL.DIST", "HYPGEOM.DIST", "NEGBINOM.DIST",
+    "CONFIDENCE.NORM", "CONFIDENCE.T", "Z.TEST", "T.TEST",
+    "CHISQ.TEST", "F.TEST", "NORMDIST", "NORMSDIST",
+    "NORMINV", "NORMSINV", "LOGNORMDIST", "LOGINV",
+    "TDIST", "TINV", "CHIDIST", "CHIINV", "FDIST", "FINV",
+    "BINOMDIST", "CRITBINOM", "POISSON", "EXPONDIST",
+    "GAMMADIST", "GAMMAINV", "GAMMALN", "BETADIST",
+    "BETAINV", "WEIBULL", "HYPGEOMDIST", "NEGBINOMDIST",
+    "CONFIDENCE", "ZTEST", "TTEST", "CHITEST", "FTEST",
+    "PROB", "ERF", "ERFC", "ERF.PRECISE", "ERFC.PRECISE",
+    "DOLLAR", "FIXED",
 })
 
 
@@ -8524,7 +9508,28 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "SERIESSUM", "COMBINA", "PERMUTATIONA", "ROMAN",
     "ARABIC", "BASE", "DECIMAL", "BITAND", "BITOR",
     "BITXOR", "BITLSHIFT", "BITRSHIFT", "UNICHAR",
-    "UNICODE",
+    "UNICODE",    # P41-OFFICE: dispatch in _everyday_call via
+    # _p41_call; rides this set so an existing defined
+    # name with its spelling keeps winning, as before.
+    "NORM.DIST", "NORM.S.DIST", "NORM.INV", "NORM.S.INV",
+    "LOGNORM.DIST", "LOGNORM.INV", "T.DIST", "T.DIST.RT",
+    "T.DIST.2T", "T.INV", "T.INV.2T", "CHISQ.DIST",
+    "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "F.DIST",
+    "F.DIST.RT", "F.INV", "F.INV.RT", "BINOM.DIST",
+    "BINOM.DIST.RANGE", "BINOM.INV", "POISSON.DIST",
+    "EXPON.DIST", "GAMMA.DIST", "GAMMA.INV",
+    "GAMMALN.PRECISE", "GAMMA", "BETA.DIST", "BETA.INV",
+    "WEIBULL.DIST", "HYPGEOM.DIST", "NEGBINOM.DIST",
+    "CONFIDENCE.NORM", "CONFIDENCE.T", "Z.TEST", "T.TEST",
+    "CHISQ.TEST", "F.TEST", "NORMDIST", "NORMSDIST",
+    "NORMINV", "NORMSINV", "LOGNORMDIST", "LOGINV",
+    "TDIST", "TINV", "CHIDIST", "CHIINV", "FDIST", "FINV",
+    "BINOMDIST", "CRITBINOM", "POISSON", "EXPONDIST",
+    "GAMMADIST", "GAMMAINV", "GAMMALN", "BETADIST",
+    "BETAINV", "WEIBULL", "HYPGEOMDIST", "NEGBINOMDIST",
+    "CONFIDENCE", "ZTEST", "TTEST", "CHITEST", "FTEST",
+    "PROB", "ERF", "ERFC", "ERF.PRECISE", "ERFC.PRECISE",
+    "DOLLAR", "FIXED",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
@@ -10531,6 +11536,23 @@ _XLFN_FUNCTIONS = frozenset({
     "ACOTH", "COMBINA", "PERMUTATIONA", "ARABIC", "BASE",
     "DECIMAL", "BITAND", "BITOR", "BITXOR", "BITLSHIFT",
     "BITRSHIFT", "UNICHAR", "UNICODE",
+    # P41-OFFICE: verified against LibreOffice 24.2.7.2
+    # — bare these read #NAME? there, with _xlfn. they
+    # calculate (BINOM.DIST.RANGE is preserved only;
+    # LibreOffice cannot calculate it yet). The legacy
+    # spellings, ERF/ERFC, DOLLAR/FIXED and GAMMALN are
+    # old enough to ride bare.
+    "NORM.DIST", "NORM.S.DIST", "NORM.INV", "NORM.S.INV",
+    "LOGNORM.DIST", "LOGNORM.INV", "T.DIST", "T.DIST.RT",
+    "T.DIST.2T", "T.INV", "T.INV.2T", "CHISQ.DIST",
+    "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "F.DIST",
+    "F.DIST.RT", "F.INV", "F.INV.RT", "BINOM.DIST",
+    "BINOM.DIST.RANGE", "BINOM.INV", "POISSON.DIST",
+    "EXPON.DIST", "GAMMA.DIST", "GAMMA.INV",
+    "GAMMALN.PRECISE", "GAMMA", "BETA.DIST", "BETA.INV",
+    "WEIBULL.DIST", "HYPGEOM.DIST", "NEGBINOM.DIST",
+    "CONFIDENCE.NORM", "CONFIDENCE.T", "Z.TEST", "T.TEST",
+    "CHISQ.TEST", "F.TEST", "ERF.PRECISE", "ERFC.PRECISE",
 })
 
 
@@ -13196,13 +14218,56 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                          # there and rides bare.
                          "FORECAST.LINEAR",
                          "COVARIANCE.P",
-                         "COVARIANCE.S"):
+                         "COVARIANCE.S",
+                         # P41-OFFICE: the modern
+                         # distribution/test family rides
+                         # COM.MICROSOFT.* in ODS and
+                         # LibreOffice calculates it
+                         # (verified; F.DIST/F.INV too,
+                         # whose native FDIST/FINV ODS
+                         # spellings mean the modern
+                         # left tail, not the legacy
+                         # right tail). BINOM.DIST.RANGE
+                         # and GAMMA are native there and
+                         # ride bare, as do the legacy
+                         # spellings except the LEGACY.*
+                         # set below.
+                         "NORM.DIST", "NORM.S.DIST",
+                         "NORM.INV", "NORM.S.INV",
+                         "LOGNORM.DIST", "LOGNORM.INV",
+                         "T.DIST", "T.DIST.RT", "T.DIST.2T",
+                         "T.INV", "T.INV.2T", "CHISQ.DIST",
+                         "CHISQ.DIST.RT", "CHISQ.INV",
+                         "CHISQ.INV.RT", "F.DIST",
+                         "F.DIST.RT", "F.INV", "F.INV.RT",
+                         "BINOM.DIST", "BINOM.INV",
+                         "POISSON.DIST", "EXPON.DIST",
+                         "GAMMA.DIST", "GAMMA.INV",
+                         "GAMMALN.PRECISE", "BETA.DIST",
+                         "BETA.INV", "WEIBULL.DIST",
+                         "HYPGEOM.DIST", "NEGBINOM.DIST",
+                         "CONFIDENCE.NORM", "CONFIDENCE.T",
+                         "Z.TEST", "T.TEST", "CHISQ.TEST",
+                         "F.TEST", "ERF.PRECISE",
+                         "ERFC.PRECISE"):
                 # CEILING/FLOOR join the COM.MICROSOFT.
                 # spelling (P36-OFFICE, verified): the bare
                 # ODF functions have different negative
                 # semantics, the Microsoft ones are Excel's
                 # legacy pair Sangam evaluates.
                 out.append(f"COM.MICROSOFT.{upper}")
+            elif upper in ("NORMSDIST", "NORMSINV",
+                           "TDIST", "CHIDIST", "CHIINV",
+                           "FDIST", "FINV", "CHITEST"):
+                # P41-OFFICE: these legacy spellings
+                # ride LEGACY.* in ODS (verified:
+                # bare CHIDIST/CHIINV/NORMSDIST/
+                # NORMSINV/CHITEST read #NAME? in
+                # LibreOffice, and bare FDIST/FINV
+                # there mean the modern F.DIST/
+                # F.INV left tail); import maps
+                # LEGACY.* back.
+                out.append(f"LEGACY.{upper}")
             elif upper == "SKEW.P":
                 # LibreOffice's native ODS spelling
                 # (P39-OFFICE, verified by conversion);
