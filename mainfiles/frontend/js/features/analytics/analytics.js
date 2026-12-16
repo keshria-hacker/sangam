@@ -36,11 +36,11 @@ function renderUsage(summary, providers) {
       <caption>Chat usage by provider</caption>
       <thead><tr><th scope="col">Provider</th><th scope="col">Requests</th><th scope="col">Tokens</th>
         <th scope="col">Estimated cost</th><th scope="col">Average first text</th><th scope="col">Average reply time</th></tr></thead>
-      <tbody>${providers.map((provider) => `<tr><th scope="row">${escapeHtml(provider.provider)}</th>
+      <tbody>${providers.slice(0, 20).map((provider) => `<tr><th scope="row">${escapeHtml(provider.provider)}</th>
         <td>${countLabel(provider.messages)}</td><td>${countLabel(provider.tokens)}</td>
         <td>${costLabel(provider.cost_usd)}</td><td>${durationLabel(provider.average_first_text_ms)}</td>
         <td>${durationLabel(provider.average_duration_ms)}</td></tr>`).join('')}</tbody>
-    </table></div>` : '';
+    </table></div>${providers.length > 20 ? `<p class="settings-hint">Showing the first 20 of ${providers.length} providers.</p>` : ''}` : '';
   return `<dl class="analytics-usage">
       <div><dt>Completed Chat requests</dt><dd>${countLabel(summary.messages)}</dd></div>
       <div><dt>Input tokens</dt><dd>${countLabel(summary.input_tokens)}</dd></div>
@@ -67,19 +67,19 @@ function renderProviderLedger(rows, fallbacks) {
       <caption>Chat usage by provider and model</caption>
       <thead><tr><th scope="col">Provider</th><th scope="col">Model</th><th scope="col">Requests</th>
         <th scope="col">Input tokens</th><th scope="col">Output tokens</th><th scope="col">Estimated cost</th></tr></thead>
-      <tbody>${rows.map((row) => `<tr><th scope="row">${escapeHtml(row.provider)}</th>
+      <tbody>${rows.slice(0, 30).map((row) => `<tr><th scope="row">${escapeHtml(row.provider)}</th>
         <td>${escapeHtml(row.model)}</td><td>${countLabel(row.messages)}</td>
         <td>${countLabel(row.input_tokens)}</td><td>${countLabel(row.output_tokens)}</td>
         <td>${costLabel(row.cost_usd)}</td></tr>`).join('')}</tbody>
-    </table></div>`
+    </table></div>${rows.length > 30 ? `<p class="settings-hint">Showing the first 30 of ${rows.length} provider and model rows.</p>` : ''}`
     : '<p class="analytics-empty">No per-model usage recorded in this period.</p>';
-  const recent = (fallbacks?.recent || []).map((entry) => {
+  const recent = (fallbacks?.recent || []).slice(0, 10).map((entry) => {
     const why = entry.reason === 'quota_exceeded' ? 'quota exhausted'
       : entry.reason === 'rate_limit' ? 'rate limit' : (entry.reason || 'provider error');
     return `<li>${escapeHtml(entry.from_model || '?')} → ${escapeHtml(entry.to_model || '?')} (${escapeHtml(why)})</li>`;
   }).join('');
   const fallbackNote = fallbacks?.count
-    ? `<p class="settings-hint">${countLabel(fallbacks.count)} request${fallbacks.count === 1 ? '' : 's'} switched to a fallback provider in this period.</p>${recent ? `<ul>${recent}</ul>` : ''}`
+    ? `<p class="settings-hint">${countLabel(fallbacks.count)} request${fallbacks.count === 1 ? '' : 's'} switched to a fallback provider in this period.</p>${recent ? `<ul>${recent}</ul>` : ''}${(fallbacks.recent || []).length > 10 ? `<p class="settings-hint">Showing the first 10 of ${fallbacks.recent.length} recent switches.</p>` : ''}`
     : '<p class="settings-hint">No provider fallbacks in this period.</p>';
   return `<h4>Usage by provider and model</h4>${table}${fallbackNote}`;
 }
@@ -126,24 +126,39 @@ export function renderAnalyticsTab(bodyEl) {
   const refresh = () => {
     current?.abort();
     current = new AbortController();
-    return loadStats(content, status, range.value, current.signal);
+    return loadStats(content, status, range.value, current.signal, refresh, bodyEl.querySelector('[data-analytics-refresh]'));
   };
   range.addEventListener('change', refresh);
   bodyEl.querySelector('[data-analytics-refresh]').addEventListener('click', refresh);
   return refresh();
 }
 
-async function loadStats(content, status, days, signal) {
+async function loadStats(content, status, days, signal, onRetry, focusTarget) {
   status.textContent = 'Loading usage…';
   content.setAttribute('aria-busy', 'true');
+  const hadContentFocus = content.contains(document.activeElement);
   content.replaceChildren();
+  if (hadContentFocus) focusTarget?.focus();
   try {
     const stats = await (await apiFetch(`/analytics/stats?days=${encodeURIComponent(days)}`, { signal })).json();
     if (signal.aborted || !content.isConnected) return;
     if (!stats.enabled) {
-      status.textContent = 'Analytics is disabled.';
+      // P31-UI24: disabled was a dead end. Name where to turn it on
+      // and take the person there in one click.
+      status.textContent = 'Usage analytics is off, so nothing is being recorded. ';
+      const enable = document.createElement('button');
+      enable.type = 'button';
+      enable.className = 'btn-secondary btn-sm';
+      enable.setAttribute('data-analytics-enable', '');
+      enable.textContent = 'Open Privacy & Data settings';
+      enable.addEventListener('click', () => {
+        import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'privacy-overview'))
+          .catch(() => { status.textContent = 'Could not open settings. Reload Sangam and try again.'; });
+      });
+      status.append(enable);
       return;
     }
+    if (!Array.isArray(stats.per_day)) throw new Error('Usage data came back in an unexpected shape.');
     const maxDay = Math.max(1, ...stats.per_day.map((d) => d.count));
     // D-OPT9-11: the bars are visual divs — no role, no label, 0
     // tabbables. 14 tab stops (one per bar) would be keyboard noise
@@ -164,10 +179,10 @@ async function loadStats(content, status, days, signal) {
         <div class="abar-track"><div class="abar-fill" style="width:${Math.round((d.count / maxDay) * 100)}%"></div></div>
         <span class="abar-count">${countLabel(d.count)}</span>
       </div>`).join('');
-    const types = (stats.by_type || []).map((t) => `
-      <div class="astat-row"><span>${escapeHtml(t.type.replace(/_/g, ' '))}</span><strong>${countLabel(t.count)}</strong></div>`).join('');
-    const models = (stats.top_models || []).map((m) => `
-      <div class="astat-row"><span>${escapeHtml(m.model)}</span><strong>${countLabel(m.count)}</strong></div>`).join('');
+    const types = (stats.by_type || []).slice(0, 20).map((t) => `
+      <div class="astat-row"><span style="overflow-wrap:anywhere;min-width:0">${escapeHtml(t.type.replace(/_/g, ' '))}</span><strong>${countLabel(t.count)}</strong></div>`).join('');
+    const models = (stats.top_models || []).slice(0, 20).map((m) => `
+      <div class="astat-row"><span style="overflow-wrap:anywhere;min-width:0">${escapeHtml(m.model)}</span><strong>${countLabel(m.count)}</strong></div>`).join('');
     const activityText = stats.per_day.length ? `<details class="create-diagram-text"><summary>Read requests</summary>
       <table class="cmp-lb">
         <caption>Requests by day</caption>
@@ -185,14 +200,23 @@ async function loadStats(content, status, days, signal) {
       <div class="abar-chart"${chartAttrs}>${bars || '<p class="analytics-empty">No requests yet.</p>'}</div>
       ${activityText}
       <div class="analytics-cols">
-        <div><h4>By type</h4>${types || '<p class="analytics-empty">—</p>'}</div>
-        <div><h4>Top models</h4>${models || '<p class="analytics-empty">—</p>'}</div>
+        <div><h4>By type</h4>${types || '<p class="analytics-empty">No activity by type yet.</p>'}${(stats.by_type || []).length > 20 ? `<p class="settings-hint">Showing the first 20 of ${stats.by_type.length} types.</p>` : ''}</div>
+        <div><h4>Top models</h4>${models || '<p class="analytics-empty">No models used yet.</p>'}${(stats.top_models || []).length > 20 ? `<p class="settings-hint">Showing the first 20 of ${stats.top_models.length} models.</p>` : ''}</div>
       </div>
       <div id="arenaSection"><h4>Arena leaderboard</h4><div class="loading">Loading…</div></div>`;
     status.textContent = '';
     void loadArena(content.querySelector('#arenaSection'), signal);
   } catch (err) {
-    if (!signal.aborted && content.isConnected) status.textContent = `Could not load usage: ${err?.message || String(err)}`;
+    if (!signal.aborted && content.isConnected) {
+      status.textContent = `Could not load usage: ${err?.message || String(err)} `;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary btn-sm';
+      retry.setAttribute('data-analytics-retry', '');
+      retry.textContent = 'Try again';
+      retry.addEventListener('click', () => onRetry?.());
+      status.append(retry);
+    }
   } finally {
     if (!signal.aborted) content.removeAttribute('aria-busy');
   }
@@ -209,17 +233,22 @@ async function loadArena(section, signal) {
       return;
     }
     section.innerHTML = `<h4>Arena leaderboard</h4>
+      <div class="analytics-table-scroll" role="region" aria-label="Scroll Arena leaderboard" tabindex="0">
       <table class="cmp-lb">
+        <caption>Arena leaderboard</caption>
         <thead><tr><th scope="col">Model</th><th scope="col">Wins</th><th scope="col">Losses</th><th scope="col">Win rate</th></tr></thead>
-        <tbody>${board.map((r) => `
-          <tr><th scope="row">${escapeHtml(r.model)}</th><td>${r.wins}</td><td>${r.losses}</td>
-          <td>${(r.win_rate * 100).toFixed(1)}%</td></tr>`).join('')}
+        <tbody>${board.slice(0, 30).map((r) => `
+          <tr><th scope="row">${escapeHtml(r.model)}</th><td>${countLabel(r.wins)}</td><td>${countLabel(r.losses)}</td>
+          <td>${Number.isFinite(r.win_rate) ? `${(r.win_rate * 100).toFixed(1)}%` : 'Unavailable'}</td></tr>`).join('')}
         </tbody>
-      </table>
-      <p class="cmp-muted">${data.total_votes} votes total</p>`;
+      </table></div>
+      ${board.length > 30 ? `<p class="settings-hint">Showing the first 30 of ${board.length} models.</p>` : ''}
+      <p class="cmp-muted">${countLabel(data.total_votes)} votes total</p>`;
   } catch {
     if (!signal.aborted && section.isConnected) {
-      section.innerHTML = '<h4>Arena leaderboard</h4><p class="analytics-empty">Could not load.</p>';
+      section.innerHTML = '<h4>Arena leaderboard</h4><p class="analytics-empty" role="alert">Could not load the leaderboard. '
+        + '<button type="button" class="btn-secondary btn-sm" data-arena-retry>Try again</button></p>';
+      section.querySelector('[data-arena-retry]')?.addEventListener('click', () => void loadArena(section, signal));
     }
   }
 }

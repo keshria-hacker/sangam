@@ -73,6 +73,35 @@
   260-character limit are refused plainly on every OS.
   Counts 729/4/0 unchanged; record:
   docs/planning/phase31/P31-AUTO-AGENT.md.
+### P31-UI24 — UI round 24: unseen states tell the truth (2026-12-16)
+
+- Home no longer lies offline: failed recent-chats / needs-attention
+  / provider checks say so with an in-place Try again instead of
+  "Nothing yet", a hidden section, or implying a model is connected;
+  the four Home legs load independently instead of blocking each
+  other. Suggestions cap at 10 with a showing-note and dismissing
+  keeps keyboard focus.
+- Doctor: Check again button, honest "Not checked" pills instead of
+  permanent warnings, plain fix words (no other-machine paths, no
+  printed "undefined"), capped lists, and a header that fits phones.
+- Notifications: sequenced loads (no stale list shown as current),
+  failure clears the stale list and retries in place, mark-read
+  keeps focus, cross-link failures toast plainly, long titles wrap.
+- Inspector: no-model state named, live-runs retry + sequencing,
+  proof-ledger failure visible with retry, export fires once,
+  evidence lists capped with showing-notes, cut previews say so.
+- Usage analytics: disabled state routes to Privacy & Data, failed
+  loads and Arena retry in place, lists capped, Arena table scrolls
+  on phones, missing win rate is "Unavailable" not NaN, long model
+  names wrap.
+- Shortcuts: capture cancels on outside click instead of hijacking
+  the next keypress, focus survives save/reset/cancel, Reset all
+  confirms first.
+- Setup presets: load failure retries, empty state honest, busy
+  controls truly disable, preview announced and capped, focus lands
+  on Apply and returns after apply/undo.
+  Counts 729/4/0 unchanged; local only. Record:
+  `docs/planning/phase31/P31-UI24.md`.
 
 ### Q1-CALM — quality/access/usability refinement (2026-12-16)
 

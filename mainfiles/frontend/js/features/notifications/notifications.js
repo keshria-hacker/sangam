@@ -9,9 +9,11 @@
  * index.html, styled on the profile-popup pattern.
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
+import { showToast } from '../../shared/toast.js';
 
 
 let wired = false;
+let loadSeq = 0;
 
 function setBadge(unread) {
   for (const badge of document.querySelectorAll('[data-notifications-badge]')) {
@@ -43,9 +45,14 @@ function renderList(panel, notes) {
     item.className = 'notif-item' + (note.read ? '' : ' notif-unread');
     const title = document.createElement('strong');
     title.textContent = note.title || note.kind || 'Notification';
-    const body = document.createElement('p');
-    body.textContent = note.body || '';
-    item.append(title, body);
+    title.style.overflowWrap = 'anywhere';
+    item.append(title);
+    if (note.body) {
+      const body = document.createElement('p');
+      body.textContent = note.body;
+      body.style.overflowWrap = 'anywhere';
+      item.append(body);
+    }
     if (!note.read) {
       const mark = document.createElement('button');
       mark.type = 'button';
@@ -56,9 +63,14 @@ function renderList(panel, notes) {
         // aria-disabled alone does not stop clicks.
         if (mark.disabled) return;
         mark.disabled = true;
+        const hadFocus = document.activeElement === mark;
         try {
           await apiPost(`/notifications/${encodeURIComponent(note.id)}/read`, {});
           await loadNotifications(panel);
+          if (hadFocus && !panel.hidden && document.activeElement === document.body) {
+            const nextMark = panel.querySelector('[data-notifications-list] button');
+            (nextMark || panel.querySelector('[data-notifications-close]'))?.focus();
+          }
         } catch (error) {
           status.textContent = `Could not mark the notification read. ${error.message}`;
           mark.disabled = false;
@@ -72,12 +84,32 @@ function renderList(panel, notes) {
 
 async function loadNotifications(panel) {
   const status = panel.querySelector('[data-notifications-status]');
+  const list = panel.querySelector('[data-notifications-list]');
+  const seq = ++loadSeq;
+  // P31-UI24: reopening showed the previous list as if current while
+  // the reload ran, and a slow earlier load could overwrite a newer
+  // one. Say it is loading, mark the list busy, sequence the loads.
+  if (status) status.textContent = 'Loading notifications…';
+  list?.setAttribute('aria-busy', 'true');
   try {
     const data = await (await apiFetch('/notifications')).json();
-    if (!panel.isConnected) return;
+    if (!panel.isConnected || seq !== loadSeq) return;
     renderList(panel, Array.isArray(data.notifications) ? data.notifications : []);
   } catch (error) {
-    if (panel.isConnected && status) status.textContent = `Could not load notifications. ${error.message}`;
+    if (!panel.isConnected || seq !== loadSeq || !status) return;
+    // A failed load must not leave the stale list looking current,
+    // and must offer the retry in place.
+    list?.replaceChildren();
+    status.textContent = `Could not load notifications. ${error.message} `;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn-secondary btn-sm';
+    retry.setAttribute('data-notifications-retry', '');
+    retry.textContent = 'Try again';
+    retry.addEventListener('click', () => void loadNotifications(panel));
+    status.append(retry);
+  } finally {
+    if (seq === loadSeq) list?.removeAttribute('aria-busy');
   }
 }
 
@@ -112,14 +144,16 @@ export function initNotifications() {
   panel.querySelector('[data-notifications-briefings]')?.addEventListener('click', () => {
     close();
     import('../tabs/tabs.js').then(({ showToolSub }) =>
-      showToolSub('agents', 'data-agentsub', 'automations'));
+      showToolSub('agents', 'data-agentsub', 'automations'))
+      .catch(() => showToast({ type: 'error', title: 'Could not open briefing deliveries', message: 'Reload Sangam and try again.' }));
   });
   // P3-66: push-channel cross-link — opens Settings (General, where the
   // Push notifications section renders); no deep-link plumbing exists
   // for a settings section, so the section itself is the landing spot.
   panel.querySelector('[data-notifications-push]')?.addEventListener('click', () => {
     close();
-    import('../settings/open.js').then(({ openSettings }) => openSettings());
+    import('../settings/open.js').then(({ openSettings }) => openSettings())
+      .catch(() => showToast({ type: 'error', title: 'Could not open push notification settings', message: 'Reload Sangam and try again.' }));
   });
   panel.querySelector('[data-notifications-reconcile]')?.addEventListener('click', async (event) => {
     const button = event.currentTarget;
@@ -130,7 +164,7 @@ export function initNotifications() {
       await apiPost('/notifications/reconcile', {});
       await loadNotifications(panel);
     } catch (error) {
-      if (status) status.textContent = `Could not reconcile notifications. ${error.message}`;
+      if (status) status.textContent = `Could not check notifications again. ${error.message}`;
     } finally {
       button.disabled = false;
     }
