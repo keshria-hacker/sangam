@@ -8130,6 +8130,443 @@ def _chit_fund(text: str) -> dict:
                     "registered; that check is yours."}
 
 
+
+# P39-CREATIVE-EVERYDAY: laundry, generator fuel, tent hire,
+# crochet blanket, pickle jars, tractor hire, flour mill,
+# borewell. Exact Decimal maths, paise-exact money with parts
+# summing to totals, every rate/price/loss the user's own
+# entered number — no tariff, fare or yield feed.
+def _laundry_bill(text: str) -> dict:
+    """Laundry wash by kg plus ironing by piece (P39).
+
+    "laundry 5 kg at ₹60 per kg, iron 20 clothes at ₹10 each".
+    Ironing optional; both prices are the dhobi's entered ones.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"laundry\s+{num}\s*kg\s+at\s+rs\s*{num}\s+per\s+kg"
+        rf"(?:\s*,\s*iron\s+(\d+)\s+clothes?\s+at\s+rs\s*{num}"
+        rf"\s+each)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: laundry 5 kg at ₹60 per kg, iron "
+            "20 clothes at ₹10 each.")
+    kg = _entered_decimal(match.group(1))
+    if kg <= 0 or kg > 10000:
+        raise EverydayError(
+            "Enter the laundry weight in kg, above zero.")
+    wash_cost = _paise(kg * _money_in(match.group(2)))
+    iron_cost = None
+    clothes = None
+    if match.group(3) is not None:
+        clothes = int(match.group(3))
+        if clothes < 1 or clothes > 100000:
+            raise EverydayError(
+                "Enter how many clothes to iron, above zero.")
+        iron_cost = _paise(clothes * _money_in(match.group(4)))
+    total = wash_cost + (iron_cost or 0)
+    shown = (f"Washing {_plain_number(_shown2(kg))} kg is "
+             f"₹{_plain_number(wash_cost)}")
+    if iron_cost is not None:
+        shown += (f", ironing {clothes} clothes "
+                  f"₹{_plain_number(iron_cost)}")
+    shown += f" — ₹{_plain_number(total)} in all"
+    return {"ok": True, "action": "laundry_bill",
+            "kg": _shown2(kg), "clothes": clothes,
+            "wash_cost": float(wash_cost),
+            "iron_cost": (None if iron_cost is None
+                          else float(iron_cost)),
+            "total": float(total),
+            "output": shown + ".",
+            "note": "From the weight and prices entered. "
+                    "Minimum charges, dry cleaning, starch, "
+                    "delivery and lost-button rules are the "
+                    "laundry's own — match their slip."}
+
+
+def _generator_fuel(text: str) -> dict:
+    """Generator diesel for a run at the entered use (P39).
+
+    "generator 2 litres an hour, run 6 hours, diesel ₹95 per
+    litre, tank 15 litres". Tank optional. The litres-an-hour
+    figure is the user's, from their machine and load.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"generator\s+{num}\s+litres?\s+an\s+hour\s*,\s*run\s+"
+        rf"{num}\s+hours?\s*,\s*diesel\s+rs\s*{num}\s+per\s+litre"
+        rf"(?:\s*,\s*tank\s+{num}\s+litres?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: generator 2 litres an hour, run "
+            "6 hours, diesel ₹95 per litre, tank 15 litres.")
+    per_hour = _entered_decimal(match.group(1))
+    hours = _entered_decimal(match.group(2))
+    if per_hour <= 0 or per_hour > 20:
+        raise EverydayError(
+            "That diesel use looks like a typing slip — "
+            "enter litres an hour from your generator's own "
+            "figures at your load.")
+    if hours <= 0 or hours > 744:
+        raise EverydayError(
+            "Enter the run hours, above zero and up to a "
+            "month of running.")
+    litres = per_hour * hours
+    total = _paise(litres * _money_in(match.group(3)))
+    tankfuls = hours_a_tank = None
+    if match.group(4) is not None:
+        tank = _entered_decimal(match.group(4))
+        if tank <= 0 or tank > 100000:
+            raise EverydayError(
+                "Enter the tank size in litres, above zero.")
+        tankfuls = math.ceil(litres / tank)
+        hours_a_tank = tank / per_hour
+    shown = (f"{_plain_number(_shown2(litres))} litres of "
+             f"diesel for {_plain_number(_shown2(hours))} "
+             f"hours — ₹{_plain_number(total)}")
+    if tankfuls is not None:
+        shown += (f"; {tankfuls} tankful(s), a full tank "
+                  f"lasts about "
+                  f"{_plain_number(_shown2(hours_a_tank))} hours")
+    return {"ok": True, "action": "generator_fuel",
+            "litres_an_hour": _shown2(per_hour),
+            "hours": _shown2(hours),
+            "litres": _shown2(litres),
+            "total": float(total), "tankfuls": tankfuls,
+            "hours_a_tank": (None if hours_a_tank is None
+                             else _shown2(hours_a_tank)),
+            "output": shown + ".",
+            "note": "From the litres an hour and diesel price "
+                    "entered. Real use shifts with load and "
+                    "machine condition, and fuel storage and "
+                    "exhaust safety follow the maker's own "
+                    "instructions — none of that is approved "
+                    "here."}
+
+
+def _tent_hire(text: str) -> dict:
+    """Tent-house chairs and tables hire by the day (P39).
+
+    "tent hire 200 chairs at ₹15 each, 20 tables at ₹100 each,
+    2 days". Tables and days optional, in that order.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"tent\s+hire\s+(\d+)\s+chairs?\s+at\s+rs\s*{num}\s+each"
+        rf"(?:\s*,\s*(\d+)\s+tables?\s+at\s+rs\s*{num}\s+each)?"
+        rf"(?:\s*,\s*(\d+)\s+days?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: tent hire 200 chairs at ₹15 each, "
+            "20 tables at ₹100 each, 2 days.")
+    chairs = int(match.group(1))
+    if chairs < 1 or chairs > 1000000:
+        raise EverydayError("Enter how many chairs, above zero.")
+    chairs_cost = _paise(chairs * _money_in(match.group(2)))
+    tables = tables_cost = None
+    if match.group(3) is not None:
+        tables = int(match.group(3))
+        if tables < 1 or tables > 1000000:
+            raise EverydayError(
+                "Enter how many tables, above zero.")
+        tables_cost = _paise(tables * _money_in(match.group(4)))
+    days = int(match.group(5)) if match.group(5) else 1
+    if days < 1 or days > 90:
+        raise EverydayError(
+            "Enter the hire days, from 1 to 90.")
+    per_day = chairs_cost + (tables_cost or 0)
+    total = _paise(per_day * days)
+    shown = (f"Chairs ₹{_plain_number(chairs_cost)}")
+    if tables_cost is not None:
+        shown += f" + tables ₹{_plain_number(tables_cost)}"
+    shown += (f" = ₹{_plain_number(per_day)} a day, "
+              f"₹{_plain_number(total)} for {days} day(s)")
+    return {"ok": True, "action": "tent_hire",
+            "chairs": chairs, "tables": tables, "days": days,
+            "chairs_cost": float(chairs_cost),
+            "tables_cost": (None if tables_cost is None
+                            else float(tables_cost)),
+            "per_day": float(per_day), "total": float(total),
+            "output": shown + ".",
+            "note": "From the counts and hire prices entered. "
+                    "Transport, setting up, damage deposit "
+                    "and broken-item charges are the tent "
+                    "house's own rules — match their slip."}
+
+
+def _crochet_blanket(text: str) -> dict:
+    """Crochet blanket squares and yarn needed (P39, creative).
+
+    "crochet blanket 10 squares wide, 12 squares long, 15 g
+    yarn a square, ball 100 g at ₹120". Ball and price
+    optional, in order; a missing price never fakes a total.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"crochet\s+blanket\s+(\d+)\s+squares?\s+wide\s*,\s*"
+        rf"(\d+)\s+squares?\s+long\s*,\s*{num}\s*g\s+yarn\s+a\s+"
+        rf"square(?:\s*,\s*ball\s+{num}\s*g"
+        rf"(?:\s+at\s+rs\s*{num})?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: crochet blanket 10 squares wide, "
+            "12 squares long, 15 g yarn a square, ball 100 g "
+            "at ₹120.")
+    wide, long = int(match.group(1)), int(match.group(2))
+    if wide < 1 or wide > 200 or long < 1 or long > 200:
+        raise EverydayError(
+            "Enter squares wide and long, from 1 to 200.")
+    grams_each = _entered_decimal(match.group(3))
+    if grams_each <= 0 or grams_each > 500:
+        raise EverydayError(
+            "That yarn a square looks like a typing slip — "
+            "weigh one finished square and enter its grams.")
+    squares = wide * long
+    yarn_grams = grams_each * squares
+    balls = spare = total = None
+    if match.group(4) is not None:
+        ball_grams = _entered_decimal(match.group(4))
+        if ball_grams <= 0 or ball_grams > 10000:
+            raise EverydayError(
+                "Enter the ball weight in grams, from its "
+                "label, above zero.")
+        balls = math.ceil(yarn_grams / ball_grams)
+        spare = balls * ball_grams - yarn_grams
+        if match.group(5) is not None:
+            total = _paise(balls * _money_in(match.group(5)))
+    shown = (f"{squares} squares need "
+             f"{_plain_number(_shown2(yarn_grams))} g of yarn")
+    if balls is not None:
+        shown += (f" — {balls} ball(s), "
+                  f"{_plain_number(_shown2(spare))} g spare")
+    if total is not None:
+        shown += f", ₹{_plain_number(total)}"
+    return {"ok": True, "action": "crochet_blanket",
+            "wide": wide, "long": long, "squares": squares,
+            "grams_a_square": _shown2(grams_each),
+            "yarn_grams": _shown2(yarn_grams), "balls": balls,
+            "spare_grams": (None if spare is None
+                            else _shown2(spare)),
+            "total": None if total is None else float(total),
+            "output": shown + ".",
+            "note": "From the grams in one square you entered. "
+                    "Joining, border, tension differences and "
+                    "colour changes use extra yarn, so the "
+                    "spare is a floor, not a promise — buy "
+                    "balls from the same dye lot."}
+
+
+def _pickle_jars(text: str) -> dict:
+    """Pickle packed into jars, and sale value if priced (P39).
+
+    "pickle 5 kg ready, 250 g a jar, sell ₹150 a jar". Price
+    optional; without it no sale value is invented.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"pickle\s+{num}\s*kg\s+ready\s*,\s*{num}\s*g\s+a\s+jar"
+        rf"(?:\s*,\s*sell\s+rs\s*{num}\s+a\s+jar)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: pickle 5 kg ready, 250 g a jar, "
+            "sell ₹150 a jar.")
+    ready_kg = _entered_decimal(match.group(1))
+    jar_grams = _entered_decimal(match.group(2))
+    if ready_kg <= 0 or ready_kg > 100000:
+        raise EverydayError(
+            "Enter the ready pickle in kg, above zero.")
+    total_grams = ready_kg * 1000
+    if jar_grams <= 0 or jar_grams > total_grams:
+        raise EverydayError(
+            "Enter the jar size in grams — no more than the "
+            "pickle you have ready.")
+    jars = math.ceil(total_grams / jar_grams)
+    last_jar = total_grams - (jars - 1) * jar_grams
+    sale_value = None
+    if match.group(3) is not None:
+        sale_value = _paise(jars * _money_in(match.group(3)))
+    shown = (f"{jars} jar(s) from "
+             f"{_plain_number(_shown2(ready_kg))} kg, the "
+             f"last jar {_plain_number(_shown2(last_jar))} g")
+    if sale_value is not None:
+        shown += (f" — ₹{_plain_number(sale_value)} if every "
+                  "jar sells at that price")
+    return {"ok": True, "action": "pickle_jars",
+            "ready_kg": _shown2(ready_kg),
+            "jar_grams": _shown2(jar_grams), "jars": jars,
+            "last_jar_grams": _shown2(last_jar),
+            "sale_value": (None if sale_value is None
+                           else float(sale_value)),
+            "output": shown + ".",
+            "note": "Packing arithmetic on the amounts "
+                    "entered. Jar, oil, label and transport "
+                    "costs are not included, and cleanliness, "
+                    "sealing and shelf life are your own "
+                    "recipe's side — Sangam does not judge "
+                    "them."}
+
+
+def _tractor_hire(text: str) -> dict:
+    """Tractor hire by the hour or by the acre (P39).
+
+    "tractor 5 acres, 1.5 hours an acre, ₹900 an hour" or
+    "tractor 5 acres at ₹2500 an acre". Rates are the owner's
+    entered ones; Sangam has no hire-rate table.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    hourly = re.fullmatch(
+        rf"tractor\s+{num}\s+acres?\s*,\s*{num}\s+hours?\s+an\s+"
+        rf"acre\s*,\s*rs\s*{num}\s+an\s+hour", raw)
+    by_acre = re.fullmatch(
+        rf"tractor\s+{num}\s+acres?\s+at\s+rs\s*{num}\s+an\s+acre",
+        raw)
+    if not hourly and not by_acre:
+        raise EverydayError(
+            "Write it like: tractor 5 acres, 1.5 hours an "
+            "acre, ₹900 an hour — or tractor 5 acres at "
+            "₹2500 an acre.")
+    acres = _entered_decimal((hourly or by_acre).group(1))
+    if acres <= 0 or acres > 100000:
+        raise EverydayError("Enter the acres, above zero.")
+    hours = None
+    if hourly:
+        hours_an_acre = _entered_decimal(hourly.group(2))
+        if hours_an_acre <= 0 or hours_an_acre > 24:
+            raise EverydayError(
+                "That hours-an-acre looks like a typing "
+                "slip — enter the hours one acre takes.")
+        hours = acres * hours_an_acre
+        total = _paise(hours * _money_in(hourly.group(3)))
+        shown = (f"{_plain_number(_shown2(hours))} hours "
+                 f"for {_plain_number(_shown2(acres))} acres "
+                 f"— ₹{_plain_number(total)}")
+    else:
+        total = _paise(acres * _money_in(by_acre.group(2)))
+        shown = (f"{_plain_number(_shown2(acres))} acres "
+                 f"— ₹{_plain_number(total)}")
+    return {"ok": True, "action": "tractor_hire",
+            "acres": _shown2(acres),
+            "hours": None if hours is None else _shown2(hours),
+            "total": float(total),
+            "output": shown + ".",
+            "note": "From the acres and rate entered. Diesel, "
+                    "driver, travel to the field, implement "
+                    "choice and minimum-charge rules are the "
+                    "owner's own — match the agreed rate."}
+
+
+def _flour_mill(text: str) -> dict:
+    """Flour-mill grinding charge and flour back (P39).
+
+    "flour mill 50 kg wheat, grinding ₹4 per kg, loss 2%".
+    Loss optional and the user's own entered figure; without
+    it the same weight is shown back, never a guessed loss.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"(?:flour\s+mill|chakki)\s+{num}\s*kg\s+([a-z]+)\s*,\s*"
+        rf"grinding\s+rs\s*{num}\s+per\s+kg"
+        rf"(?:\s*,\s*loss\s+{num}\s*%)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: flour mill 50 kg wheat, grinding "
+            "₹4 per kg, loss 2%.")
+    kg = _entered_decimal(match.group(1))
+    grain = match.group(2)
+    if kg <= 0 or kg > 1000000:
+        raise EverydayError(
+            "Enter the grain weight in kg, above zero.")
+    loss_percent = (_entered_decimal(match.group(4))
+                    if match.group(4) is not None else None)
+    if loss_percent is not None and not 0 <= loss_percent <= 50:
+        raise EverydayError(
+            "That loss looks like a typing slip — enter the "
+            "loss percent you actually see, up to 50%.")
+    flour_kg = (kg if loss_percent is None
+                else kg * (100 - loss_percent) / 100)
+    total = _paise(kg * _money_in(match.group(3)))
+    per_kg_flour = _paise(total / flour_kg)
+    shown = (f"Grinding {_plain_number(_shown2(kg))} kg "
+             f"{grain} is ₹{_plain_number(total)}, about "
+             f"{_plain_number(_shown2(flour_kg))} kg back "
+             f"(₹{_plain_number(per_kg_flour)} a kg of flour)")
+    return {"ok": True, "action": "flour_mill",
+            "kg": _shown2(kg), "grain": grain,
+            "loss_percent": (None if loss_percent is None
+                             else _shown2(loss_percent)),
+            "flour_kg": _shown2(flour_kg),
+            "total": float(total),
+            "per_kg_flour": float(per_kg_flour),
+            "output": shown + ".",
+            "note": "From the weight, charge and loss entered. "
+                    "Cleaning, moisture and the mill's own "
+                    "weighing govern what really comes back "
+                    "— match the mill's slip."}
+
+
+def _borewell_cost(text: str) -> dict:
+    """Borewell drilling plus casing cost (P39).
+
+    "borewell 300 feet at ₹90 per foot, casing 100 feet at
+    ₹250 per foot". Casing optional, never deeper than the
+    hole. Rates are the driller's entered ones.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"borewell\s+{num}\s+feet\s+at\s+rs\s*{num}\s+per\s+foot"
+        rf"(?:\s*,\s*casing\s+{num}\s+feet\s+at\s+rs\s*{num}\s+"
+        rf"per\s+foot)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: borewell 300 feet at ₹90 per "
+            "foot, casing 100 feet at ₹250 per foot.")
+    depth = _entered_decimal(match.group(1))
+    if depth <= 0 or depth > 10000:
+        raise EverydayError(
+            "Enter the depth in feet, above zero.")
+    drilling_cost = _paise(depth * _money_in(match.group(2)))
+    casing_feet = casing_cost = None
+    if match.group(3) is not None:
+        casing_feet = _entered_decimal(match.group(3))
+        if casing_feet <= 0 or casing_feet > depth:
+            raise EverydayError(
+                "Casing cannot be deeper than the borewell "
+                "itself — check both depths.")
+        casing_cost = _paise(
+            casing_feet * _money_in(match.group(4)))
+    total = drilling_cost + (casing_cost or 0)
+    shown = (f"Drilling {_plain_number(_shown2(depth))} feet "
+             f"is ₹{_plain_number(drilling_cost)}")
+    if casing_cost is not None:
+        shown += (f", casing "
+                  f"{_plain_number(_shown2(casing_feet))} feet "
+                  f"₹{_plain_number(casing_cost)}")
+    shown += f" — ₹{_plain_number(total)} in all"
+    return {"ok": True, "action": "borewell_cost",
+            "depth_feet": _shown2(depth),
+            "casing_feet": (None if casing_feet is None
+                            else _shown2(casing_feet)),
+            "drilling_cost": float(drilling_cost),
+            "casing_cost": (None if casing_cost is None
+                            else float(casing_cost)),
+            "total": float(total),
+            "output": shown + ".",
+            "note": "From the depths and rates entered. Pump, "
+                    "pipes, cable, transport, dry-hole and "
+                    "water-finding rules are the driller's "
+                    "own, and permission rules for drilling "
+                    "are yours to check — Sangam does not "
+                    "judge them."}
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -8364,6 +8801,22 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _biogas_yield(text)
     if action == "chit_fund":
         return _chit_fund(text)
+    if action == "laundry_bill":
+        return _laundry_bill(text)
+    if action == "generator_fuel":
+        return _generator_fuel(text)
+    if action == "tent_hire":
+        return _tent_hire(text)
+    if action == "crochet_blanket":
+        return _crochet_blanket(text)
+    if action == "pickle_jars":
+        return _pickle_jars(text)
+    if action == "tractor_hire":
+        return _tractor_hire(text)
+    if action == "flour_mill":
+        return _flour_mill(text)
+    if action == "borewell_cost":
+        return _borewell_cost(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -8606,7 +9059,11 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "cron_explain", "room_rent_split",
                   "maid_wage", "water_tanker", "spray_mix",
                   "poultry_feed", "tailor_cloth",
-                  "biogas_yield", "chit_fund"):
+                  "biogas_yield", "chit_fund", "laundry_bill",
+                  "generator_fuel", "tent_hire",
+                  "crochet_blanket", "pickle_jars",
+                  "tractor_hire", "flour_mill",
+                  "borewell_cost"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -8647,7 +9104,10 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "digit, a cron expression, a room rent split by "
         "days stayed, a maid or cook wage, a water "
         "tanker, a spray mix, poultry feed, tailor cloth, "
-        "biogas yield, a chit fund, or test a pattern.")
+        "biogas yield, a chit fund, a laundry bill, "
+        "generator fuel, tent hire, a crochet blanket, "
+        "pickle jars, tractor hire, a flour mill, a "
+        "borewell cost, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour

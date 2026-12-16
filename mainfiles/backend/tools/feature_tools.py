@@ -1955,7 +1955,26 @@ everyday_tool_tool = ToolDefinition(
         "day, yield 0.04 cubic metres per kg'), chit "
         "instalment, winner amount and dividend "
         "(chit_fund, like 'chit ₹100000, 20 members, "
-        "auction discount ₹18000'); "
+        "auction discount ₹18000'), laundry wash plus "
+        "ironing (laundry_bill, like 'laundry 5 kg at ₹60 "
+        "per kg, iron 20 clothes at ₹10 each'), generator "
+        "diesel for a run (generator_fuel, like 'generator "
+        "2 litres an hour, run 6 hours, diesel ₹95 per "
+        "litre'), tent chairs and tables hire by the day "
+        "(tent_hire, like 'tent hire 200 chairs at ₹15 "
+        "each, 20 tables at ₹100 each, 2 days'), crochet "
+        "blanket squares and yarn (crochet_blanket, like "
+        "'crochet blanket 10 squares wide, 12 squares long, "
+        "15 g yarn a square'), pickle jar packing and sale "
+        "value (pickle_jars, like 'pickle 5 kg ready, 250 g "
+        "a jar'), tractor hire by hour or acre "
+        "(tractor_hire, like 'tractor 5 acres, 1.5 hours an "
+        "acre, ₹900 an hour'), flour mill grinding with "
+        "entered loss (flour_mill, like 'flour mill 50 kg "
+        "wheat, grinding ₹4 per kg, loss 2%'), borewell "
+        "drilling and casing (borewell_cost, like 'borewell "
+        "300 feet at ₹90 per foot, casing 100 feet at ₹250 "
+        "per foot'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2046,7 +2065,15 @@ everyday_tool_tool = ToolDefinition(
                                  "poultry_feed",
                                  "tailor_cloth",
                                  "biogas_yield",
-                                 "chit_fund"]},
+                                 "chit_fund",
+                                 "laundry_bill",
+                                 "generator_fuel",
+                                 "tent_hire",
+                                 "crochet_blanket",
+                                 "pickle_jars",
+                                 "tractor_hire",
+                                 "flour_mill",
+                                 "borewell_cost"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

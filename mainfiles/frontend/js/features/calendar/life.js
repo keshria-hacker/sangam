@@ -631,6 +631,14 @@ export function renderEverydaySection(container) {
           <option value="tailor_cloth">Tailor cloth (tailor 4 kurtas, 2.5 m cloth each, cloth ₹180 per metre, stitching ₹600 each)</option>
           <option value="biogas_yield">Biogas (biogas 40 kg dung a day, yield 0.04 cubic metres per kg)</option>
           <option value="chit_fund">Chit fund (chit ₹100000, 20 members, auction discount ₹18000)</option>
+          <option value="laundry_bill">Laundry bill (laundry 5 kg at ₹60 per kg, iron 20 clothes at ₹10 each)</option>
+          <option value="generator_fuel">Generator fuel (generator 2 litres an hour, run 6 hours, diesel ₹95 per litre)</option>
+          <option value="tent_hire">Tent hire (tent hire 200 chairs at ₹15 each, 20 tables at ₹100 each, 2 days)</option>
+          <option value="crochet_blanket">Crochet blanket (crochet blanket 10 squares wide, 12 squares long, 15 g yarn a square)</option>
+          <option value="pickle_jars">Pickle jars (pickle 5 kg ready, 250 g a jar, sell ₹150 a jar)</option>
+          <option value="tractor_hire">Tractor hire (tractor 5 acres, 1.5 hours an acre, ₹900 an hour)</option>
+          <option value="flour_mill">Flour mill (flour mill 50 kg wheat, grinding ₹4 per kg, loss 2%)</option>
+          <option value="borewell_cost">Borewell cost (borewell 300 feet at ₹90 per foot, casing 100 feet at ₹250 per foot)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
