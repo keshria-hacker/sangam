@@ -1363,13 +1363,13 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (616 `test_*.py` files after the Phase 40 branch merges: 610 top-level; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
+The test suite is a single unified tree at `tests/` (618 `test_*.py` files after Phase 40 complete: 612 top-level; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
-Latest milestone (Phase 39 close,
-2026-12-16): **8,344 passed-equivalent / 0 genuine / 112 skipped of 8,481 collected** (full reconciliation
-in 24 sequential sections round-robin (602 top-level files + integration 42/42); raw 8,339 passed / 30 failed / 112 skipped — 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed, plus 5 seam failures fixed and delta-verified; no single green full run
-claimed); smoke 155 PASS, tabs 406 PASS. The Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
+Latest milestone (Phase 40 close,
+2026-12-17): **8,429 passed-equivalent / 0 genuine / 112 skipped of 8,568 collected** (raw reconciled
+8,418 passed / 38 failed / 112 skipped — 25 known virtual-adapter LAN environment failures + 2 Ollama-environment + 11 seam failures fixed and delta-verified; no single green full run
+claimed); smoke 155 PASS, tabs 406 PASS. Whole-night A-to-Z testing and live tiny-local-model testing followed the milestone (reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`; consolidation delta new + neighbours 100 passed). The Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
 followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
 is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
@@ -3472,14 +3472,17 @@ revalidation (ETag/304, `X-Sangam-If-None-Match` through the
 service worker), and the desktop-app end-stage requirement is
 recorded in `docs/planning/DESKTOP_APP_REQUIREMENT.md` (gate
 stands, not started).
-Phase 40 branch merges (office/extract/auto/UI33/creative/perf/docs,
-seam 2026-12-16, phase in progress — not a milestone): **616 test
-files** (610 top-level), **170 schema settings** (`inspectorWidth`),
+Phase 40 complete (2026-12-17; office/extract/auto/UI33/creative/
+perf/docs, seam `ae10675a`, milestone `d622a842`, night testing
+`93600248`, live local model `faa48faf`): **618 test
+files** (612 top-level; 616 (610) at the seam), **170 schema settings** (`inspectorWidth`),
 first-load 452,364 B gz (2,636 B headroom; P40-PERF chart lazy-load
 reclaimed ~3.1 KB, P40-UI33 eager settings/CSS added back ~0.6 KB),
 OpenAPI paths unchanged at 2,334 (P40-AUTO `idempotency_key`
-schema fields re-based the hash pin). Counts 729/4/0; Phase 39+
-local only. (Historical
+schema fields re-based the hash pin). Milestone 8,429
+passed-equivalent / 0 genuine / 112 skipped of 8,568, tabs 406 +
+smoke 155. Counts 729/4/0; Phase 39–40 local only (Phase 38 pushed
+`5152b7be` and pulled). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
@@ -4003,6 +4006,24 @@ first-load 453,796 B gz, delta new 20 + neighbours 356
 passed, tabs 406 + smoke 155. Push state: Phase 38 pushed
 2026-12-16 (remote `5152b7be`) and pulled by the owner;
 Phase 39+ local only. See RESUME Phase 39 late
-defect-fix addendum. Phase 40 branches merged at the seam
-(616 test files (610 top-level), 170 settings, first-load
-452,364 B gz); phase in progress, no milestone claim.
+defect-fix addendum.
+
+Phase 40 close (2026-12-17): regression/hyperbolic/math-text
+spreadsheet tail both engines, extraction depth, automation/
+workflow exactly-once + AI-assist budget, UI round 33
+Voice/Media/Teams honesty + inspector width (170 settings), 8
+everyday tools, conditional polls + chart lazy-load, docs
+accuracy; milestone 8,429 passed-equivalent / 0 genuine / 112
+skipped of 8,568 (raw 8,418/38/112), tabs 406 + smoke 155.
+Whole-night A-to-Z testing (white 1,329 ops 0 5xx, black 15
+destinations 0 page errors; 3 defects fixed: rate-limiter
+double-count, limiter leak, search cap) and live tiny local
+model (Ollama 0.40.22 + qwen2.5:0.5b Q4_K_M, 54 checks 49 pass;
+agent/automation-on-local + budget known-zero defects fixed)
+merged after the milestone; consolidation delta 100 passed.
+Shape 1,329 routes / 111 modules / 184 tables / Alembic 68 /
+156 JS / 618 test files (612 top-level) / lazy 102/1,281 /
+first-load 452,364 B gz. Counts 729/4/0. Phase 38 pushed
+`5152b7be` and pulled; Phase 39–40 local only. QR pairing works
+on a real phone; laptop chat + mobile-quality retests pending.
+See RESUME Phase 40 COMPLETE section.

@@ -8287,3 +8287,32 @@ neighbours 132 passed. Slop 0 FAIL / 1 deliberate WARN, arch
 exit 0, modules 156/156. Shape: 616 test files (610 top-level),
 170 settings, first-load 452,364 B gz, counts 729/4/0.
 Phase in progress, no milestone claim; local only, no push.
+
+## Phase 40 COMPLETE (2026-12-17)
+
+Base `a3f86896` (1,628 commits). Batches: office `c764f67b`,
+extract `ab3ce687`, auto `ba84bf06`, UI33 `2318331c` (settings
+170), creative `f93b5900`, perf `5cd7fe6c`, docs `a46e2960`; seam
+`ae10675a`; milestone `d622a842` — 8,429 passed-equivalent / 0
+genuine / 112 skipped of 8,568 collected (raw 8,418/38/112: 25
+virtual-LAN + 2 Ollama-env + 11 seams fixed); tabs 406 + smoke
+155, gates green. Whole-night A-to-Z testing merged `93600248`
+(report `docs/planning/phase40/P40-NIGHT-TESTING.md`): white box
+1,329 ops 0 5xx, black box 15 destinations 0 page errors,
+conditional/utilization/memory/perf/security/requirements numbers
+in the report; 3 defects fixed (rate-limiter double-count,
+limiter leak, search cap). Live tiny local model merged
+`faa48faf` (report `P40-LOCAL-MODEL-LIVE-TEST.md`): Ollama
+0.40.22 + qwen2.5:0.5b Q4_K_M 491 MB outside git, A-to-Z 54
+checks 49 pass rest explained, 2 live defects fixed
+(agent/automation on local, budget known-zero). Consolidation
+delta: new night+local-model tests + neighbours 100 passed
+isolated (`/dev/shm/s40final`). Shape 1,329 routes / 111 modules
+/ 184 tables / Alembic 68 / 156 JS / 618 test files (612
+top-level) / 29 tabs / 65 tools / 46 step types / 170 settings /
+49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills /
+lazy 102/1,281 / first-load 452,364 B gz. Counts 729/4/0. Phase
+38 pushed `5152b7be` and pulled; Phase 39–40 local only, no push.
+QR pairing works on real phone; laptop chat + mobile-quality
+retests pending. Desktop-app requirement recorded only. Detail:
+RESUME.md Phase 40 COMPLETE section. Phase 41 next, non-stop.

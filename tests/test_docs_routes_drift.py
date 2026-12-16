@@ -603,22 +603,23 @@ def test_ia_counts_match_architecture():
 
 def test_current_shape_pointers_match_measured_tree():
     """P31-DOCS: current-state pointers (not dated history) must carry
-    the measured Phase 40 seam shape. Dated per-phase clauses in
+    the measured Phase 40 close shape. Dated per-phase clauses in
     README/ARCHITECTURE/CHANGELOG keep their own numbers; only the
     pointers a reader takes as 'now' are pinned here. Update the docs
     and this pin together when the shape moves."""
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
     arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
-    # Measured shape after the Phase 40 branch merges (seam
-    # 2026-12-16: count_docs_numbers.py 616 test files, SETTINGS_TABLE
-    # 170 entries, gzip walk first-load 452,364 B gz). The Phase 39
-    # late-fix numbers (610/(604)/453,796 B) remain as dated history.
-    for needle in ("616 test files", "(610 top-level)", "452,364 B",
+    # Measured shape after Phase 40 complete (2026-12-17:
+    # count_docs_numbers.py 618 test files, SETTINGS_TABLE
+    # 170 entries, gzip walk first-load 452,364 B gz). The seam
+    # (616/(610)) and Phase 39 late-fix (610/(604)/453,796 B)
+    # numbers remain as dated history.
+    for needle in ("618 test files", "(612 top-level)", "452,364 B",
                    "102 modules / 1,281 routes", "86.39%"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
-    assert "Latest milestone (Phase 39 close," in arch
-    assert "8,344 passed-equivalent" in arch
+    assert "Latest milestone (Phase 40 close," in arch
+    assert "8,429 passed-equivalent" in arch
     # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
     # hard refresh after a pull, QR states named; QR pairing works
     # on a real phone (2026-12-16), mobile-quality retest pending.
@@ -699,7 +700,7 @@ def test_current_shape_pointers_match_measured_tree():
     resume = _doc("docs/planning/RESUME.md")
     # P37-CREATIVE-EVERYDAY: Phase 36 close moved the RESUME
     # pointer; the pin follows the measured current section.
-    assert "Phase 39 COMPLETE section at the end" in resume
+    assert "Phase 40 COMPLETE section at the end" in resume
     assert "~10,000 lines" in _doc("AGENTS.md")
     # P36-DOCS: Phase 35-close sweep — DESIGN round ranges must
     # include UI28, ARCH §15 heading/TOC must name Phase 35 (not
@@ -739,10 +740,10 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 39 P39-DOCS" in docs_design
     assert "Phase 39 is complete" in readme
     # P40-DOCS: push state current — Phase 38 pushed 2026-12-16
-    # (remote 5152b7be) and pulled by the owner, Phase 39+ local;
+    # (remote 5152b7be) and pulled by the owner, Phase 39-40 local;
     # RESUME head + README + runbook must not still claim the
     # Phase 36 push as the latest.
-    assert "5152b7be" in resume and "Phase 39+ local" in resume
+    assert "5152b7be" in resume and "Phase 39–40 local" in resume
     assert "Phase 37–39 local" not in resume.split("Latest state is")[0]
     assert "5152b7be" in readme and "5152b7be" in runbook
     # P39-DOCS: post-milestone local-model fix is current truth —

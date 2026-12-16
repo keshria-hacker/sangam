@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-16, Asia/Calcutta (Phase 39 COMPLETE + late defect fixes: milestone 8,344 passed-equivalent / 0 genuine / 112 skipped of 8,481 collected (24 sections round-robin, 602 top-level + integration 42/42; raw 8,339/30/112: 25 known virtual-adapter LAN environment failures + 5 seam failures fixed and delta-verified; no single green full run claimed), then three late branches merged after the milestone from Abhishek's real Phase 38 laptop/phone evidence that evening — P39-CHATFIX `b4d1c937` (Auto chat falls back to a working/local model instead of dying on a dead online pick, plain one-line model box, calm composer with secondary controls behind More, chat history survives an upgraded database, background artwork everywhere via new `backgroundScope` setting), P39-MOBILE `6d43aec2` (9 phone defects: 44px touch targets, 16px form text, tab/Settings/section-tab layout, artwork first-load −54%, warm-reload 304 revalidation, approval polling 5s→15s), P39-DESKTOP-RECORD `0d61c10e` (`docs/planning/DESKTOP_APP_REQUIREMENT.md` — end-stage separate desktop app in its own window, browser must not open; recorded only, packaging gate stands, nothing started). **QR phone pairing WORKS on Abhishek's real phone (2026-12-16 23:09 IST, first success)** — mobile quality/latency retest on his phone still pending, mobile not claimed perfect. His laptop retest of the chat/model/history fixes is pending his pull — do NOT claim chat is fixed for him until he confirms. Delta verification after the merges: new test_p39_chatfix + test_p39_mobile 20 passed; neighbours 356 passed + 1 style.css gzip tripwire re-based (78,594 B gz, first-load 453,796 B gz <455,000); browser tabs 406 PASS + smoke 155 PASS (561 total) after legitimate harness pin updates (plain model rows/'Key linked', capabilities in title/aria, composer More, history quiet-retry + plain words) and two seam fixes (Settings divider overflow, More dot resync after draft restore); slop 0 FAIL/1 deliberate WARN (16px phone form floor waived as functional), arch exit 0, modules 156/156. Phase 40 branches merged at the seam (2026-12-16: office/extract/auto/UI33/creative/perf/docs; media.js conflict kept UI33 poll rewrite which already carries perf's hidden-tab guard; phase in progress, no milestone claim). Shape now: 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 156 frontend JS, 616 test files (610 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 170 schema settings, 49 Theme Studio tokens, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 452,364 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, Phase 38 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `5152b7be` and he pulled it (his Phase 38 laptop/phone evidence above); Phase 39+ local only, no further push without a fresh explicit instruction. White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 39 COMPLETE section at the end of this file, followed by the Phase 39 late defect-fix addendum.)
+Updated 2026-12-17, Asia/Calcutta (Phase 40 COMPLETE: base Phase 39 close `a3f86896` (1,628 commits); batches office `c764f67b`, extract `ab3ce687`, auto `ba84bf06`, UI33 `2318331c`, creative `f93b5900`, perf `5cd7fe6c`, docs `a46e2960`; seam `ae10675a`; milestone `d622a842` — **8,429 passed-equivalent / 0 genuine / 112 skipped of 8,568 collected** (raw reconciled 8,418 passed / 38 failed / 112 skipped: 25 known virtual-adapter LAN environment failures + 2 Ollama-environment + 11 seam failures fixed and delta-verified; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS, gates green. Then Abhishek's whole-night A-to-Z order: night testing merged `93600248` (3 defects fixed — rate-limiter double-count of cookie requests, limiter bucket leak, unbounded search query cap; white box 1,329 operations 0 5xx, black box 15 destinations 0 page errors, conditional/utilization/memory/performance/security/requirements numbers in `docs/planning/phase40/P40-NIGHT-TESTING.md`) and live tiny-local-model testing merged `faa48faf` (Ollama 0.40.22 + qwen2.5:0.5b Q4_K_M 491 MB, outside git in `~/workspace/local-models/`; A-to-Z 54 checks, 49 pass, rest explained; 2 live defects fixed — agent/automation runs on a local model, local price known-zero in budgets; report `docs/planning/phase40/P40-LOCAL-MODEL-LIVE-TEST.md`). Consolidation delta verification on the merged tree: new night + local-model tests (9) + neighbours (ratelimit/polish/local-model/chatfix/budgets/layering/auto) **100 passed** isolated (`--scratch-dir /dev/shm/s40final`, args after `--`). Shape now: 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 156 frontend JS, 618 test files (612 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 170 schema settings, 49 Theme Studio tokens, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 452,364 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched. Push state: Phase 38 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `5152b7be` and he pulled it; **Phase 39–40 local only, no push** without a fresh explicit instruction. QR phone pairing WORKS on Abhishek's real phone (2026-12-16 23:09 IST); his laptop chat retest and phone mobile-quality/latency retest after the next push/pull are still pending — chat/mobile not claimed fixed/perfect for him. Desktop-app end-stage requirement recorded only (`docs/planning/DESKTOP_APP_REQUIREMENT.md`); packaging gate stands, nothing started. White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31. Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 40 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 39 COMPLETE section at the end plus its late defect-fix addendum (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 156 JS / 616 test files (610 top-level) / 29 tabs / 65 tools / 46 step types / 170 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 (37 eager shared) / first-load 452,364 B gz; counts 729/4/0; Phase 40 branches merged, phase in progress).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 40 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 156 JS / 618 test files (612 top-level) / 29 tabs / 65 tools / 46 step types / 170 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 (37 eager shared) / first-load 452,364 B gz; counts 729/4/0; Phase 40 complete, Phase 39-40 local only).
 
 | Item | Verified state |
 | --- | --- |
@@ -10164,3 +10164,90 @@ local only. Gates stand: no push without
 fresh explicit instruction, no packaging (desktop-app
 requirement recorded, gate stands), flagged untouched,
 language held. Phase 40 next, non-stop.
+
+## Phase 40 COMPLETE (2026-12-17)
+
+Base: Phase 39 close `a3f86896`, 1,628 commits, counts 729/4/0.
+Batches merged: P40-OFFICE `c764f67b` (regression family +
+hyperbolic/math/text tail, 48 functions, both engines),
+P40-EXTRACT-RAG `ab3ce687` (renamed places/acronyms/subject forms,
+form honesty, structured fields, footnote/reference chunks),
+P40-AUTO-AGENT `ba84bf06` (distribution/fit exactly-once leftovers,
+automation/workflow create + AI-assist budget, cancel/race
+conditionals), P40-UI33-MOBILE `2318331c` (Voice/Media/Teams
+honesty, phone floors, inspector width; settings 169→170),
+P40-CREATIVE-EVERYDAY `f93b5900` (8 no-AI everyday tools),
+P40-PERF-STRESS `5cd7fe6c` (table splits, chart lazy-load,
+conditional polls, exactly-once races), P40-DOCS `a46e2960`.
+Seam `ae10675a` (media.js conflict kept the UI33 poll rewrite,
+OpenAPI/first-load pins re-based). Milestone `d622a842`:
+**8,429 passed-equivalent / 0 genuine / 112 skipped of 8,568
+collected** (raw reconciled 8,418/38/112 — 25 known virtual-adapter
+LAN environment failures + 2 Ollama-environment + 11 seam failures
+fixed and delta-verified; no single green full run claimed);
+browser tabs 406 PASS + smoke 155 PASS; gates green.
+
+**Whole-night A-to-Z testing (his 2026-12-17 00:12 IST order),
+merged `93600248`:** report
+`docs/planning/phase40/P40-NIGHT-TESTING.md`. White box: 1,329
+operations swept unauthenticated, 0 5xx (1,309×401, 7 public 200);
+authenticated GET sweep 500 ops 0 5xx; fuzz 133 cases 0 5xx;
+sentinel secrets absent from logs/responses. Black box: 15
+destinations opened, 0 page errors, overflowX 0 desktop+mobile.
+Conditional/utilization/memory/performance/security/requirements
+measured with actual numbers in the report (RSS, leak loops flat,
+first chat, list/detail/search p50/p95, SSRF/CSRF/owner-scoping
+pins, requirements sample 60/733 0 FAIL). 3 defects found, fixed
+`fc8f34f3`, retested: rate limiter double-counted cookie requests
+(30/min/path instead of 60), limiter buckets never pruned (leak),
+unbounded search `q` reached the provider as a 502 (now plain 422
+over 1,000 chars).
+
+**Live tiny local model, merged `faa48faf`:** report
+`docs/planning/phase40/P40-LOCAL-MODEL-LIVE-TEST.md`. Ollama
+0.40.22 + `qwen2.5:0.5b` Q4_K_M (491 MB) under
+`~/workspace/local-models/` (outside git, never staged; Ollama may
+stay running). Sangam A-to-Z through its own HTTP paths: 54 checks,
+49 pass, remaining fails explained (2 pre-fix automation defect,
+re-passed live; script bug; contention timeout, re-passed;
+by-design draft behaviour). Chat/Auto-fallback/agent tool call/
+compare/summarize/document/code/vision honesty/RAG/budget/stopped-
+model/recovery all exercised live. 2 live defects fixed:
+agent/automation runs demanded an API key from Ollama (now local
+no-auth runs work, configured base, recorded run failure not 500)
+and local model price was unknown in budgets (now known-zero, so a
+crossed cap never refuses free local).
+
+**Consolidation delta verification (merged tree `faa48faf`):**
+new `test_p40_night_testing` + `test_p40_local_model_live` (9
+tests) + neighbours (`test_ratelimit_redis`,
+`test_p7_17_polish_cluster`, `test_p38_local_model`,
+`test_p39_chatfix`, `test_p7_3_budgets_usage`,
+`test_p3_21_pi_layering`, `test_p40_auto_agent`) — **100 passed**
+isolated (`scripts/run_isolated_tests.py --cached-embeddings
+--scratch-dir /dev/shm/s40final -- <files> -q`, 42.14 s, exit 0).
+
+**Shape after Phase 40:** 1,329 `/api` routes, 111 route modules,
+184 tables, Alembic 68, 156 frontend JS, 618 test files (612
+top-level; 616 (610) at the seam, + night + local-model files), 29
+tabs, 65 agent tools, 46 step types / 47 catalogue, 170 settings,
+49 Theme Studio tokens, 20 artwork / 68 variants, 179 icons, 46
+skills, lazy 102/1,281 (37 eager shared, 0 eager public),
+first-load 452,364 B gz (<455,000). Counts 729/4/0 verified;
+4 Partials stay Partial (SG-0095, SG-0184, SG-0189, SG-0676).
+
+**Honest leftovers:** Phase 38 pushed remote `5152b7be` and pulled;
+Phase 39–40 local only, no push without a fresh explicit
+instruction. QR pairing works on his real phone; laptop chat
+retest + phone mobile-quality/latency retest pending the next
+push/pull — neither claimed fixed/perfect for him. Desktop-app
+end-stage requirement recorded only, packaging gate stands.
+Night-report leftovers recorded not fixed: web search with no
+provider fails slowly (p50 10.4 s to 502 in this sandbox),
+`/openapi.json` generation 12.9–16.3 s / 2.32 MB (dev surface),
+artifacts panel not opened as a UI surface in the night pass.
+Tiny-model quality/latency limits are model/contended-machine
+limits, not claimed beyond a real reply. Live legs still
+unexercised: online providers, real mailbox, engines, OAuth,
+physical screen reader. Language held, flagged untouched.
+Phase 41 next, non-stop.

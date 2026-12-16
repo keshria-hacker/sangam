@@ -1,6 +1,6 @@
 # Sangam changelog
 
-## Phase 40 (2026-12-17, in progress)
+## Phase 40 (2026-12-17)
 
 - Spreadsheet: regression family (SLOPE/INTERCEPT/
   CORREL/FORECAST/TREND/GROWTH/LINEST/LOGEST, COVAR
@@ -16,9 +16,27 @@
   completed, inspector panel width setting (170 settings).
 - 8 new no-AI everyday tools; conditional polls (ETag/304)
   + hidden-tab guards, chart renderer lazy-loads.
-- Seam (2026-12-16): branches merged; 616 test files
-  (610 top-level), first-load 452,364 B gz, counts 729/4/0;
-  Phase 39+ local only, no milestone claim yet.
+- Milestone: 8,429 passed-equivalent / 0 genuine /
+  112 skipped of 8,568 collected (raw 8,418/38/112: 25
+  virtual-LAN + 2 Ollama-environment + 11 seam failures
+  fixed); tabs 406 + smoke 155, gates green; counts 729/4/0.
+- Whole-night A-to-Z testing: white box 1,329 operations
+  0 server errors, black box 15 destinations 0 page
+  errors, conditional/utilization/memory/performance/
+  security/requirements measured; 3 defects fixed
+  (rate limiter double-counted signed-in browser
+  requests, limiter memory leak, over-long search query
+  now a plain message).
+- Live tiny local model (Ollama + qwen2.5:0.5b, 491 MB):
+  A-to-Z 54 checks, 49 pass, rest explained; agent and
+  automation runs now work on a local model, and a free
+  local model is priced known-zero so a budget cap never
+  refuses it.
+- Final shape: 618 test files (612 top-level), 170
+  settings, first-load 452,364 B gz, counts 729/4/0.
+  Phase 38 is on GitHub (`5152b7be`) and pulled; Phase
+  39–40 local only. QR pairing works on a real phone;
+  laptop chat and mobile-quality retests still pending.
 
 ## Phase 39 (2026-12-16)
 
