@@ -8018,3 +8018,14 @@ stored scrub. Frontend learnPost intent keys (10 actions).
 Failing-first 9/2 -> test_p37_auto_agent.py 11 passed;
 neighbours 77 passed. Counts 729/4/0, local only, no push.
 Detail: docs/planning/phase37/P37-AUTO-AGENT.md.
+## Phase 37 P37-UI30 (2026-12-16, branch `p37-ui`, base `4ca884ad`)
+UI round 30: Documents/Motion/change-review unseen-state honesty
+— template/scene overwrite guards, step-row truth, render
+fire-once + earlier-scene label, poll retry, send-to-chat
+no-duplicate, create/delete/export fire-once, dialog-edit
+rechecks, export/print/render-check stale honesty, load retries,
+save focus, review decisions per version pair. Pins
+`tests/test_p37_ui30.py` 3 failing-first → green; neighbours
+242 passed / 4 skipped; probe 42/42 desktop+mobile, 0 page
+errors; first-load unchanged 448,751 B gz (<455,000); counts
+729/4/0, local only. Detail: `docs/planning/phase37/P37-UI30.md`.

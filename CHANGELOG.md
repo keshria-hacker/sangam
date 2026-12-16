@@ -64,6 +64,7 @@
 - Offline eval scoring no longer creates a duplicate run
   on retry, and supplied replies are stored secret-scrubbed.
 
+- Phase 37 P37-UI30 (2026-12-16): UI round 30 — Documents, Motion and change review tell the truth in unseen states: template picks ask before replacing typed work, renders/creates/deletes/exports fire once, results from earlier words are labelled, failed checks retry in place, and review choices are never silently reset. Counts 729/4/0, local only.
 - Phase 36 COMPLETE (2026-12-16): 70 everyday spreadsheet functions in both engines (LibreOffice-verified spelling), search folding/extraction honesty depth, eval exactly-once + budget gate, UI round 29 Create-tools honesty, 8 no-AI everyday tools, lazy slice 12 (102/1,281, eager 37), docs accuracy. Milestone 8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249; tabs 406 + smoke 155. Counts 729/4/0, local only.
 
 ### Phase 36 P36-OFFICE — everyday formulas calculate (2026-12-16)
