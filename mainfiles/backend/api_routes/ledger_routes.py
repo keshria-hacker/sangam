@@ -50,7 +50,7 @@ from backend.models import AgentRun, Chat, Message
 from fastapi import Depends, HTTPException
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .common import router
@@ -325,6 +325,35 @@ async def _proposal_for(db, user, proposal_id: str) -> ImprovementProposal:
     return row
 
 
+async def _transition_proposal(db, row, from_statuses, to_status,
+                               **values) -> bool:
+    """P39-STRESS: one conditional UPDATE per proposal transition.
+
+    The old read-check-write let a racing reject land first and a
+    stale apply still write the new gate value and overwrite
+    ``rejected`` back to ``applied`` (the user's no was lost).
+    Owner-scoped; the caller commits, so apply/rollback claim and
+    their LedgerState write land or roll back together."""
+    result = await db.execute(
+        update(ImprovementProposal)
+        .where(ImprovementProposal.id == row.id,
+               ImprovementProposal.user_id == row.user_id,
+               ImprovementProposal.status.in_(from_statuses))
+        .values(status=to_status, **values)
+        .execution_options(synchronize_session=False))
+    if not result.rowcount:
+        await db.rollback()
+        # Rollback expires the row; refresh async-safely so the
+        # caller can read the winning status (a bare attribute
+        # access here raised MissingGreenlet under concurrency).
+        await db.refresh(row)
+        return False
+    row.status = to_status
+    for key, value in values.items():
+        setattr(row, key, value)
+    return True
+
+
 @router.get("/ledgers/improvement/proposals")
 async def list_proposals(limit: int = 100, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
@@ -415,10 +444,10 @@ async def approve_proposal(proposal_id: str,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     row = await _proposal_for(db, user, proposal_id)
-    if row.status != "proposed":
+    if row.status != "proposed" or not await _transition_proposal(
+            db, row, ("proposed",), "approved"):
         raise HTTPException(status_code=409,
                             detail=f"proposal is {row.status}, not proposed")
-    row.status = "approved"
     await db.commit()
     return proposal_out(row)
 
@@ -428,10 +457,11 @@ async def reject_proposal(proposal_id: str,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     row = await _proposal_for(db, user, proposal_id)
-    if row.status not in ("proposed", "approved"):
+    if row.status not in ("proposed", "approved") \
+            or not await _transition_proposal(
+                db, row, ("proposed", "approved"), "rejected"):
         raise HTTPException(status_code=409,
                             detail=f"proposal is {row.status}")
-    row.status = "rejected"
     await db.commit()
     return proposal_out(row)
 
@@ -449,13 +479,35 @@ async def apply_proposal(proposal_id: str,
     change = _loads(row.change_json, {})
     cases = _loads(row.eval_cases_json, [])
     result = evaluate_proposal(change, cases)
-    row.eval_result_json = json.dumps(result)
     if not result["passes"]:
+        # Record the failed eval only if still approved: a racing
+        # reject wins and this apply answers 409, not 422.
+        recorded = await db.execute(
+            update(ImprovementProposal)
+            .where(ImprovementProposal.id == row.id,
+                   ImprovementProposal.user_id == user.id,
+                   ImprovementProposal.status == "approved")
+            .values(eval_result_json=json.dumps(result))
+            .execution_options(synchronize_session=False))
+        if not recorded.rowcount:
+            await db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="only an approved proposal can apply "
+                       "(this one changed while applying)")
         await db.commit()
+        row.eval_result_json = json.dumps(result)
         raise HTTPException(
             status_code=422,
             detail="pinned eval does not pass — the new value must "
                    "beat the old one on the pinned cases before applying")
+    if not await _transition_proposal(
+            db, row, ("approved",), "applied",
+            eval_result_json=json.dumps(result)):
+        raise HTTPException(
+            status_code=409,
+            detail="only an approved proposal can apply "
+                   "(this one changed while applying)")
     state = await db.scalar(select(LedgerState).where(
         LedgerState.user_id == user.id, LedgerState.key == change["key"]))
     if state is None:
@@ -466,7 +518,6 @@ async def apply_proposal(proposal_id: str,
     else:
         state.prior_json = state.value_json
         state.value_json = json.dumps(change["to"])
-    row.status = "applied"
     await db.commit()
     return {**proposal_out(row), "applied_value": change["to"]}
 
@@ -480,12 +531,15 @@ async def rollback_proposal(proposal_id: str,
         raise HTTPException(status_code=409,
                             detail=f"proposal is {row.status}, not applied")
     change = _loads(row.change_json, {})
+    if not await _transition_proposal(db, row, ("applied",),
+                                      "rolled_back"):
+        raise HTTPException(status_code=409,
+                            detail=f"proposal is {row.status}, not applied")
     state = await db.scalar(select(LedgerState).where(
         LedgerState.user_id == user.id, LedgerState.key == change["key"]))
     restored = change.get("from")
     if state is not None:
         restored = _loads(state.prior_json, change.get("from"))
         state.value_json = json.dumps(restored)
-    row.status = "rolled_back"
     await db.commit()
     return {**proposal_out(row), "restored_value": restored}

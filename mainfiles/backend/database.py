@@ -832,20 +832,20 @@ def _register_models() -> None:
         account_security,
         automation_integrations,
         backup_jobs,
-        budgets,
+        budget_models,  # P39-PERF: budget tables (was via budgets)
         caldav_sync,
         calendar_events,
-        crawl_job,
+        crawl_models,  # P39-PERF: crawl tables (was via crawl_job)
         crew,
         diagrams,
-        distribution,
+        distribution_models,  # P39-PERF: distribution tables (was via distribution)
         durable_conversations,
         durable_tasks,
         email_models,  # P38-PERF: email tables (was via email_inbox, 55 KB)
         embedding_guard,
         engineering_pipeline,
-        eval_depth,
-        eval_suites,
+        eval_depth_models,  # P39-PERF: trained-model table (was via eval_depth)
+        eval_suite_models,  # P39-PERF: eval-suite tables (was via eval_suites)
         goal_models,
         gotify,
         habit_models,
@@ -853,21 +853,21 @@ def _register_models() -> None:
         hunt_models,  # P38-PERF: hunt tables (was via hunt_campaign)
         lan_pairing,
         ledger_models,  # P38-PERF: ledger tables (was via ledgers)
-        life_data,
+        life_models,  # P39-PERF: life table (was via life_data)
         mcp_catalogue,
-        model_fit,
+        model_fit_models,  # P39-PERF: benchmark table (was via model_fit)
         models,
         note_graph,
         notify_channels,
         phone_approval,
-        polish_cluster,
-        quality_loop,
+        polish_models,  # P39-PERF: polish tables (was via polish_cluster)
+        quality_loop_models,  # P39-PERF: quality tables (was via quality_loop)
         quick_notes,
         run_file_snapshots,
         run_guardrail_models,  # P38-PERF: guardrail tables (was via run_guardrails, 85 KB)
-        run_memory,
-        spec_chain,
-        team_mailbox,
+        run_memory_models,  # P39-PERF: run-memory tables (was via run_memory)
+        spec_chain_models,  # P39-PERF: spec-chain tables (was via spec_chain)
+        team_mailbox_models,  # P39-PERF: mailbox tables (was via team_mailbox)
         team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
         telemetry_export,
         typed_decisions,

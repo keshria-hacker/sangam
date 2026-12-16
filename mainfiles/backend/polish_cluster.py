@@ -31,48 +31,22 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Text, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import select
 
-from .database import Base
+# P39-PERF: tables live in the light polish_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .polish_models import (  # noqa: F401,E402
+    GroupConversation,
+    GroupMessage,
+    PodcastEpisode,
+)
 
 # ---------------------------------------------------------------- group chat
 ORDER_MODES = ("sequential", "reverse", "rotating_start")
 MAX_PARTICIPANTS = 6
 MIN_PARTICIPANTS = 2
 MAX_TRANSCRIPT_MESSAGES = 60
-
-
-class GroupConversation(Base):
-    __tablename__ = "group_conversations"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    title: Mapped[str] = mapped_column(Text, default="Group chat")
-    participants_json: Mapped[str] = mapped_column(Text, default="[]")
-    order_mode: Mapped[str] = mapped_column(Text, default="sequential")
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
-
-
-class GroupMessage(Base):
-    __tablename__ = "group_messages"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    group_id: Mapped[str] = mapped_column(Text, index=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    # "user" for the human, else the participant id.
-    speaker_id: Mapped[str] = mapped_column(Text)
-    speaker_name: Mapped[str] = mapped_column(Text, default="")
-    role: Mapped[str] = mapped_column(Text, default="assistant")
-    content: Mapped[str] = mapped_column(Text, default="")
-    model: Mapped[str | None] = mapped_column(Text, nullable=True)
-    round_no: Mapped[int] = mapped_column(default=0)
-    position: Mapped[int] = mapped_column(default=0)
-    # JSON list of replaced contents (per-speaker redo history).
-    versions_json: Mapped[str] = mapped_column(Text, default="[]")
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
 
 def _loads(raw: str | None, fallback: Any) -> Any:
@@ -307,24 +281,6 @@ EPISODE_PROFILES = {
                    "tone": "concise and neutral"},
     "custom": {"label": "Custom", "structure": "", "tone": ""},
 }
-
-
-class PodcastEpisode(Base):
-    __tablename__ = "podcast_episodes"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    title: Mapped[str] = mapped_column(Text, default="Untitled episode")
-    topic: Mapped[str] = mapped_column(Text, default="")
-    source_text: Mapped[str] = mapped_column(Text, default="")
-    profile_json: Mapped[str] = mapped_column(Text, default="{}")
-    speakers_json: Mapped[str] = mapped_column(Text, default="[]")
-    script_json: Mapped[str] = mapped_column(Text, default="[]")
-    script_source: Mapped[str] = mapped_column(Text, default="")  # model|manual|extractive_fallback
-    status: Mapped[str] = mapped_column(Text, default="draft")  # draft|scripted|rendered
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
 
 
 def validate_speakers(speakers: Any) -> list[dict]:

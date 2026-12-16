@@ -163,8 +163,9 @@ def test_new_lazy_tables_registered_at_import():
     database_source = (ROOT / "mainfiles" / "backend"
                        / "database.py").read_text(encoding="utf-8")
     # WB-CODE unified init/reset registration into _register_models.
-    for _mod in ("engineering_pipeline", "team_mailbox"):
-        assert database_source.count(f"        {_mod},\n") == 1
+    # P39-PERF: team_mailbox tables register via team_mailbox_models.
+    for _mod in ("engineering_pipeline", "team_mailbox_models"):
+        assert database_source.count(f"        {_mod},") == 1
 
 
 def test_new_lazy_first_hit_reaches_handler_not_404():

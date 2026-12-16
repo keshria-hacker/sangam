@@ -43,13 +43,14 @@ import re
 import shutil
 import subprocess
 import time
-from datetime import UTC, datetime
 from typing import Any, AsyncGenerator
 
-from sqlalchemy import DateTime, Float, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
-
-from .database import Base
+# P39-PERF: tables live in the light model_fit_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .model_fit_models import (  # noqa: F401,E402
+    ModelBenchmark,
+)
 
 OVERHEAD_GB = 1.0
 KV_BYTES = 2.0  # FP16 KV cache
@@ -983,22 +984,6 @@ def score_provider_models(
 
 
 # ---------------------------------------------------------------- benchmarks
-
-class ModelBenchmark(Base):
-    """One stored benchmark run (Batch 2 precedent: small table in-module)."""
-
-    __tablename__ = "model_benchmarks"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    model_id: Mapped[str] = mapped_column(String(256), index=True)
-    prompt: Mapped[str] = mapped_column(Text, default="")
-    ttft_s: Mapped[float | None] = mapped_column(Float, default=None)
-    tokens: Mapped[int] = mapped_column(Integer, default=0)
-    duration_s: Mapped[float] = mapped_column(Float, default=0.0)
-    tok_per_s: Mapped[float] = mapped_column(Float, default=0.0)
-    token_source: Mapped[str] = mapped_column(String(32), default="estimated-words")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
-
 
 def _chunk_text(chunk: Any) -> str:
     if chunk is None:

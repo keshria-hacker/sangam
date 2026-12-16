@@ -70,14 +70,18 @@ import json
 import logging
 import math
 import time
-import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Float, ForeignKey, Index, Integer, String, Text, func, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Integer, func, select
 
-from .database import Base
+# P39-PERF: tables live in the light budget_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .budget_models import (  # noqa: F401,E402
+    AccountBudget,
+    UsageLedgerEntry,
+)
 
 logger = logging.getLogger("sangam.budgets")
 
@@ -95,64 +99,6 @@ UNKNOWN_PRICE_POLICIES = ("allow", "ask", "refuse")
 #: Output ceiling assumed when a request sets no max_tokens — the
 #: run_guardrails worst-case precedent.
 DEFAULT_WORST_CASE_OUTPUT_TOKENS = 4096
-
-
-class AccountBudget(Base):
-    """One account's budget policy (absent row = no budget)."""
-
-    __tablename__ = "account_budgets"
-
-    user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    daily_soft_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
-    daily_hard_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
-    monthly_soft_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
-    monthly_hard_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
-    on_hard_cap: Mapped[str] = mapped_column(String(16), default="refuse")
-    unknown_price: Mapped[str] = mapped_column(String(16), default="allow")
-    # {"<provider>": {"daily_hard_usd": x, "monthly_hard_usd": y}}
-    per_provider_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # {"<model id>": {"daily_hard_usd": x, "monthly_hard_usd": y}}
-    per_model_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC),
-        onupdate=lambda: datetime.now(UTC))
-
-
-class UsageLedgerEntry(Base):
-    """One recorded model/media call for one account. No content."""
-
-    __tablename__ = "usage_ledger"
-    __table_args__ = (
-        Index("ix_usage_ledger_user_created", "user_id", "created_at"),
-    )
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True,
-                                   default=lambda: uuid.uuid4().hex)
-    user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    modality: Mapped[str] = mapped_column(String(16), index=True)
-    provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    model: Mapped[str | None] = mapped_column(String(256), nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="ok")
-    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    cached_input_tokens: Mapped[int | None] = mapped_column(
-        Integer, nullable=True)
-    # None = price unknown (honest), never a fabricated rate.
-    estimated_cost_usd: Mapped[float | None] = mapped_column(
-        Float, nullable=True)
-    # Worst-case estimate made before the call (estimate vs actual).
-    worst_case_cost_usd: Mapped[float | None] = mapped_column(
-        Float, nullable=True)
-    # Input price at record time, so cache savings can be measured.
-    input_price_per_token_usd: Mapped[float | None] = mapped_column(
-        Float, nullable=True)
-    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
-    error_category: Mapped[str | None] = mapped_column(
-        String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC), index=True)
 
 
 class BudgetExceededError(RuntimeError):

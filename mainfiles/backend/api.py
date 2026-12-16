@@ -75,23 +75,27 @@ from .lazy_routes import lazy_enabled as _lazy_routes_enabled
 # P38-PERF swaps email_inbox/ledgers/hunt_campaign/team_pipeline
 # (183 KB combined, lazy routes + call-time importers only) for
 # their light *_models table modules, same precedent.
+# P39-PERF swaps the next registration-only set (model_fit,
+# run_memory, budgets, team_mailbox, polish_cluster, eval_depth,
+# eval_suites, quality_loop, crawl_job, spec_chain, distribution,
+# life_data) for their light *_models table modules, same precedent.
 from . import (  # noqa: F401, I001 — registration order is load-bearing
     account_security,
     automation_integrations,
     backup_jobs,
-    budgets,
+    budget_models,  # P39-PERF: budget tables (was via budgets)
     caldav_sync,
     calendar_events,
-    crawl_job,
+    crawl_models,  # P39-PERF: crawl tables (was via crawl_job)
     crew,
     diagrams,
-    distribution,
+    distribution_models,  # P39-PERF: distribution tables (was via distribution)
     durable_conversations,
     durable_tasks,
     email_models,  # P38-PERF: email tables (was via email_inbox, 55 KB)
     engineering_pipeline,
-    eval_depth,
-    eval_suites,
+    eval_depth_models,  # P39-PERF: trained-model table (was via eval_depth)
+    eval_suite_models,  # P39-PERF: eval-suite tables (was via eval_suites)
     embedding_guard,
     goal_models,  # P35-PERF: goals/tasks tables (was via projects_routes)
     gotify,
@@ -101,19 +105,19 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     kb_sync,
     lan_pairing,
     ledger_models,  # P38-PERF: ledger tables (was via ledgers)
-    life_data,
+    life_models,  # P39-PERF: life table (was via life_data)
     mcp_catalogue,
-    model_fit,
+    model_fit_models,  # P39-PERF: benchmark table (was via model_fit)
     note_graph,  # Q3-PERF: note_link_index table (was via notebooks_routes)
     phone_approval,
-    polish_cluster,
-    quality_loop,
+    polish_models,  # P39-PERF: polish tables (was via polish_cluster)
+    quality_loop_models,  # P39-PERF: quality tables (was via quality_loop)
     quick_notes,
     run_file_snapshots,
     run_guardrail_models,  # P38-PERF: guardrail tables (was transitive via team_pipeline)
-    run_memory,
-    spec_chain,
-    team_mailbox,
+    run_memory_models,  # P39-PERF: run-memory tables (was via run_memory)
+    spec_chain_models,  # P39-PERF: spec-chain tables (was via spec_chain)
+    team_mailbox_models,  # P39-PERF: mailbox tables (was via team_mailbox)
     team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
     telemetry_export,
     workflows,
