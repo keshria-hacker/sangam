@@ -1,5 +1,18 @@
 # Sangam changelog
 
+## Phase 42 (in progress, 2026-12-17)
+
+- Docs accuracy (P42-DOCS) vs the Phase 41-close tree:
+  ARCHITECTURE tree diagram (32 shared modules, 624 test
+  files / 618 top-level) and §12.1 supersedes pointer,
+  root DESIGN UI34 clause + message spacing, docs/DESIGN
+  re-read, coverage snapshot push clause de-duplicated.
+  Shape unchanged: 624 test files (618 top-level), 171
+  settings, first-load 452,594 B gz, counts 729/4/0.
+  Phase 38 is on GitHub (`5152b7be`) and pulled; Phase
+  39–41 local only. QR pairing works on a real phone;
+  laptop chat and mobile-quality retests still pending.
+
 ## Phase 41 (2026-12-17)
 
 - Spreadsheet: distribution family + DOLLAR/FIXED (75

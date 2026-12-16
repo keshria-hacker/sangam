@@ -732,8 +732,8 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Create" in design and "UI31" in design
     assert "## 15. Recent Additions (Phase 41 to Phase 6 onwards" in arch
     assert "(#15-recent-additions-phase-41-to-phase-6-onwards" in arch
-    assert "Phase 40 total above supersedes them" in arch
-    assert "Phase 39 total above supersedes them" not in arch
+    assert "Phase 41 total above supersedes them" in arch
+    assert "Phase 40 total above supersedes them" not in arch
     assert "omitted manifest.json 329 B" in arch
     assert notices.index("| Phase 34 batches |") < notices.index(
         "| Phase 35 batches |") < notices.index("| Phase 36 batches |") < notices.index(
@@ -789,3 +789,14 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 39–41 local" in coverage and "Phase 39–41 local" in runbook
     assert "style.css:5339" in docs_design
     assert "171 schema settings" in ui
+    # P42-DOCS: ARCH tree diagram + §12.1 supersedes pointer sat at
+    # verification/Phase 40, root DESIGN ranges named UI34 with no
+    # UI34 clause, docs/DESIGN latest re-read, coverage snapshot
+    # carried the Phase 38 push clause twice.
+    assert "# 32 modules (http, markdown" in arch
+    assert "624 `test_*.py` files: 618 top-level" in arch
+    assert "548 `test_*.py` files" not in arch
+    assert "Studio/Polish/" in design and "UI34" in design
+    assert "messageSpacing" in design
+    assert "Phase 42 P42-DOCS" in docs_design
+    assert coverage.count("Phase 38 pushed 2026-12-16 remote") == 1
