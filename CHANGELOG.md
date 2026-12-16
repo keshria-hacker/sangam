@@ -28,6 +28,13 @@
   the single-call helper; secret-scrub siblings closed
   (group/podcast/typed/engineering error text). Detail:
   `docs/planning/phase42/P42-AUTO-AGENT.md`.
+## Phase 42 (in progress)
+
+- UI round 35: Learn/Image/Budgets honesty (progress/scope
+  failures named, typed milestone/vary words kept, re-run
+  fires once, 0 budget cap is a cap), code-lines-wrap
+  setting (172 settings), mobile 44px at 360/390/430px.
+  First-load 452,886 B gz; counts 729/4/0; local only.
 
 ## Phase 41 (2026-12-17)
 

@@ -47,7 +47,9 @@ function readCap(host, id) {
   const raw = host.querySelector(`#${id}`)?.value?.trim();
   if (!raw) return null;
   const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? value : null;
+  // P42-UI35: 0 is a real cap (spend nothing) and a negative or
+  // unreadable cap must never silently become "no cap".
+  return Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
 function spendLine(label, spend, soft, hard) {
@@ -79,25 +81,30 @@ function ledgerTable(title, rows, keyLabel, keyField) {
     </tbody></table></div>`;
 }
 
-export async function renderBudgetsSection(host) {
+export async function renderBudgetsSection(host, notice = '') {
   host.innerHTML = `<h3 class="sp-section-title">Budgets</h3>
     <div class="sp-section-body"><p class="settings-hint">Loading…</p></div>`;
   const body = host.querySelector('.sp-section-body');
-  let status;
-  let usage;
-  try {
-    [status, usage] = await Promise.all([
-      (await apiFetch('/budgets')).json(),
-      (await apiFetch('/budgets/usage?days=30')).json(),
-    ]);
-  } catch (err) {
-    body.innerHTML = `<p class="settings-hint settings-error-hint">Could not load budgets: ${escapeHtml(err?.message || String(err))}</p>`;
+  // P42-UI35: caps and usage load independently — a usage failure
+  // must not hide editable caps, and a caps failure must not offer
+  // a form that would overwrite unknown caps.
+  const [statusResult, usageResult] = await Promise.allSettled([
+    (async () => (await apiFetch('/budgets')).json())(),
+    (async () => (await apiFetch('/budgets/usage?days=30')).json())(),
+  ]);
+  if (!host.isConnected) return;
+  if (statusResult.status === 'rejected') {
+    body.innerHTML = `<p class="settings-hint settings-error-hint">${escapeHtml(notice || `Could not load budgets: ${statusResult.reason?.message || String(statusResult.reason)}`)}</p>
+      <p><button type="button" class="btn-secondary" data-budget-retry>Try again</button></p>`;
+    body.querySelector('[data-budget-retry]').addEventListener('click',
+      () => renderBudgetsSection(host));
     return;
   }
-  if (!host.isConnected) return;
+  const status = statusResult.value;
+  const usage = usageResult.status === 'fulfilled' ? usageResult.value : null;
   const policy = status.policy || {};
-  const totals = usage.totals || {};
-  const latency = usage.latency_ms || {};
+  const totals = usage?.totals || {};
+  const latency = usage?.latency_ms || {};
   body.innerHTML = `
     <p class="settings-hint">Caps are checked before every model call using a
       worst-case estimate (full prompt + maximum reply). A soft cap warns; a
@@ -139,7 +146,7 @@ export async function renderBudgetsSection(host) {
     <p><button type="button" class="btn-primary" id="budgetSave">Save budgets</button>
        <button type="button" class="btn-secondary" id="budgetCsv">Download usage CSV (30 days)</button></p>
     <p data-budget-status role="status"></p>
-    <h4>Usage ledger — last 30 days, all modalities</h4>
+    ${usage ? `<h4>Usage ledger — last 30 days, all modalities</h4>
     <dl class="analytics-usage">
       <div><dt>Calls</dt><dd>${count(totals.calls)}</dd></div>
       <div><dt>Estimated cost</dt><dd>${money(totals.cost_usd)}${totals.unknown_cost_calls ? ` + ${count(totals.unknown_cost_calls)} unknown` : ''}</dd></div>
@@ -154,9 +161,13 @@ export async function renderBudgetsSection(host) {
     <p class="settings-hint">${escapeHtml(usage.cache?.note || '')}</p>
     ${ledgerTable('Usage by modality', usage.by_modality, 'Modality', 'modality')}
     ${ledgerTable('Usage by provider', usage.by_provider, 'Provider', 'provider')}
-    ${ledgerTable('Usage by model', usage.by_model, 'Model', 'model')}`;
+    ${ledgerTable('Usage by model', usage.by_model, 'Model', 'model')}`
+    : '<p class="settings-hint settings-error-hint">Usage totals could not load just now. Your caps above are still editable.</p>'}`;
 
-  body.querySelector('#budgetCsv').addEventListener('click', async () => {
+  body.querySelector('#budgetCsv').addEventListener('click', async (ev) => {
+    const csvBtn = ev.currentTarget;
+    if (csvBtn.disabled) return;
+    csvBtn.disabled = true;
     try {
       const blob = await (await apiFetch('/budgets/usage.csv?days=30')).blob();
       const url = URL.createObjectURL(blob);
@@ -168,7 +179,7 @@ export async function renderBudgetsSection(host) {
     } catch (err) {
       showToast({ type: 'error', title: 'Could not download usage CSV',
         message: err?.message || String(err) });
-    }
+    } finally { csvBtn.disabled = false; }
   });
   body.querySelector('#budgetSave').addEventListener('click', async (ev) => {
     const saveBtn = ev.currentTarget;
@@ -178,24 +189,51 @@ export async function renderBudgetsSection(host) {
     let perModel;
     try {
       perProvider = JSON.parse(body.querySelector('#budgetPerProvider').value || '{}');
+      if (!perProvider || typeof perProvider !== 'object' || Array.isArray(perProvider)) throw new Error();
     } catch {
-      statusEl.textContent = 'Per-provider caps must be valid JSON.';
+      statusEl.textContent = 'Per-provider caps must be a JSON object, like {"openai": {"daily_hard_usd": 2}}.';
       markInvalid(body.querySelector('#budgetPerProvider'));
       return;
     }
     try {
       perModel = JSON.parse(body.querySelector('#budgetPerModel').value || '{}');
+      if (!perModel || typeof perModel !== 'object' || Array.isArray(perModel)) throw new Error();
     } catch {
-      statusEl.textContent = 'Per-model caps must be valid JSON.';
+      statusEl.textContent = 'Per-model caps must be a JSON object.';
       markInvalid(body.querySelector('#budgetPerModel'));
       return;
     }
+    const capFields = [
+      ['budgetDailySoft', 'Daily soft cap'], ['budgetDailyHard', 'Daily hard cap'],
+      ['budgetMonthlySoft', 'Monthly soft cap'], ['budgetMonthlyHard', 'Monthly hard cap'],
+    ];
+    const caps = {};
+    for (const [id, label] of capFields) {
+      caps[id] = readCap(body, id);
+      if (caps[id] === undefined) {
+        statusEl.textContent = `${label} must be 0 or more, or empty for no cap.`;
+        markInvalid(body.querySelector(`#${id}`));
+        return;
+      }
+    }
+    for (const [softId, hardId, windowLabel] of [
+      ['budgetDailySoft', 'budgetDailyHard', 'Daily'],
+      ['budgetMonthlySoft', 'budgetMonthlyHard', 'Monthly'],
+    ]) {
+      if (caps[softId] != null && caps[hardId] != null && caps[softId] > caps[hardId]) {
+        statusEl.textContent = `${windowLabel} soft cap cannot be more than the hard cap.`;
+        markInvalid(body.querySelector(`#${softId}`));
+        return;
+      }
+    }
     saveBtn.disabled = true;
+    const submitted = [...body.querySelectorAll('input, select, textarea')]
+      .map((field) => field.value);
     const payload = {
-      daily_soft_usd: readCap(body, 'budgetDailySoft'),
-      daily_hard_usd: readCap(body, 'budgetDailyHard'),
-      monthly_soft_usd: readCap(body, 'budgetMonthlySoft'),
-      monthly_hard_usd: readCap(body, 'budgetMonthlyHard'),
+      daily_soft_usd: caps.budgetDailySoft,
+      daily_hard_usd: caps.budgetDailyHard,
+      monthly_soft_usd: caps.budgetMonthlySoft,
+      monthly_hard_usd: caps.budgetMonthlyHard,
       on_hard_cap: body.querySelector('#budgetOnHard').value,
       unknown_price: body.querySelector('#budgetUnknownPrice').value,
       per_provider: perProvider,
@@ -208,12 +246,28 @@ export async function renderBudgetsSection(host) {
         body: JSON.stringify(payload),
       });
       await response.json();
-      showToast({ type: 'success', title: 'Budgets saved' });
-      await renderBudgetsSection(host);
-      const fresh = host.querySelector('[data-budget-status]');
-      if (fresh) fresh.textContent = 'Budgets saved.';
     } catch (err) {
       statusEl.textContent = `Could not save budgets: ${err?.message || String(err)}`;
+      saveBtn.disabled = false;
+      return;
+    }
+    // P42-UI35: saved is saved — a refresh failure or newer typing
+    // must not read as a failed save or be wiped by the re-render.
+    showToast({ type: 'success', title: 'Budgets saved' });
+    const current = [...body.querySelectorAll('input, select, textarea')]
+      .map((field) => field.value);
+    if (JSON.stringify(current) !== JSON.stringify(submitted)) {
+      statusEl.textContent = 'Budgets saved. Your newer edits are kept unsaved.';
+      saveBtn.disabled = false;
+      return;
+    }
+    try {
+      await renderBudgetsSection(host,
+        'Budgets saved, but this screen could not refresh. Try again to see the saved caps.');
+      const fresh = host.querySelector('[data-budget-status]');
+      if (fresh && !host.querySelector('[data-budget-retry]')) {
+        fresh.textContent = 'Budgets saved.';
+      }
     } finally {
       saveBtn.disabled = false;
     }

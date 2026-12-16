@@ -196,7 +196,11 @@ possibly out of date; Voice/Media/Teams UI33 — clean/tidy keep
 newer words, over-limit speech is held before sending, a new
 transcript never replaces words in the box, silence is named,
 failed voice/job loads keep and label what is shown, one media
-job per submit, hidden tabs do not poll); one calm
+job per submit, hidden tabs do not poll; Learn/Image/Budgets
+UI35 — progress/scope failures are named not fake-empty, typed
+milestone/vary words survive re-renders, re-run/vary disable
+together, a 0 budget cap is a cap never no-cap, saved-but-
+refresh-failed says saved); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab

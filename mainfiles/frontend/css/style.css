@@ -5347,6 +5347,7 @@ body[data-pref-letter-spacing="wider"]{letter-spacing:.04em;}
 /* P41-UI34 message spacing: comfortable is the shipped gap, no rule. */
 body[data-pref-message-spacing="compact"] .messages{gap:var(--space-6);}
 body[data-pref-message-spacing="roomy"] .messages{gap:var(--space-16);}
+body[data-pref-code-lines-wrap="true"] .code-block pre code{white-space:pre-wrap;overflow-wrap:anywhere;}
 .chat-messages,.chat-scroll .messages,.message-list{max-width:var(--chat-column-width);}
 body[data-pref-chat-bubble="true"] .msg{border-radius:18px;padding:var(--space-5) var(--space-7);background:var(--bg-elevated);}
 body[data-pref-chat-bubble="true"] .msg{border-radius:var(--radius-lg);padding:var(--space-5) var(--space-7);background:var(--bg-elevated);}
@@ -6116,3 +6117,18 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 /* P41-UI34 mobile: disclosure summaries (Diagram check, Subtitles,
    stage detail, advanced sections) were ~20px tap targets on phones. */
 @media (pointer:coarse){ summary,.tool-tab-body summary{min-height:44px; display:flex; align-items:center;} }
+
+/* P42-UI35 mobile: Learn mention rows + quiz answers, Image photo
+   file pickers and model-picker rows were under the 44px touch
+   floor on coarse pointers. Desktop unchanged. */
+@media (pointer:coarse){
+  .learn-mention-item,.learn-quiz-opts label{min-height:44px;}
+  .image-ops label{min-height:44px;display:inline-flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;}
+  .model-option{min-height:44px;}
+  .learn-duration-input{min-height:44px;}
+}
+@media (max-width:430px){
+  .learn-controls>*{flex:1 1 auto;}
+  .image-gen-row{flex-wrap:wrap;}
+  .image-gen-row .provider-key-input{min-width:0;flex:1 1 140px;}
+}
