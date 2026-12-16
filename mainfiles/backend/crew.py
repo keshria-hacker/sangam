@@ -65,6 +65,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from .code_agent import run_code_agent
 from .database import AsyncSessionLocal, Base
+from .jsonutil import dumps_bounded_list
 from .llm import stream_completion
 from .models import AgentRun
 from .run_history import (
@@ -981,7 +982,7 @@ async def _append_coordinator_steps(coordinator_run_id: str, user_id: str,
             if not isinstance(steps, list):
                 steps = []
             steps.extend(new_steps)
-            row.steps_json = json.dumps(steps)[:50000]
+            row.steps_json = dumps_bounded_list(steps, 50000)
             await db.commit()
     except Exception:  # noqa: BLE001 — transcript append never breaks the rerun
         logger.warning("could not append coordinator steps for %s",

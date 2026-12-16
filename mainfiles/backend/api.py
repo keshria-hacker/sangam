@@ -61,11 +61,14 @@ from .lazy_routes import lazy_enabled as _lazy_routes_enabled
 # workflow versions — plus calendar + account-security tables that
 # only these eager route modules used to pull in transitively).
 # P32-PERF adds crawl_job + kb_sync (knowledge), gotify and
-# lan_pairing (devices) for the same reason.
+# lan_pairing (devices) for the same reason. P33-PERF adds budgets:
+# its account_budgets/usage_ledger tables were registered only via
+# the now-lazy gateway_v1 route module.
 from . import (  # noqa: F401, I001 — registration order is load-bearing
     account_security,
     automation_integrations,
     backup_jobs,
+    budgets,
     caldav_sync,
     calendar_events,
     crawl_job,
@@ -412,7 +415,10 @@ if not _lazy_routes_enabled():
 # SANGAM_LAZY_ROUTES=0. P7-17 notify ingress/OpenSearch/group chat/podcast; OpenSearch prefix-covered.
 if not _lazy_routes_enabled():
     from .api_routes import polish_routes  # noqa: F401
-from .api_routes import preferences_routes  # noqa: F401 — P7-11b title/tags, ghost completion, profile, retrieval tuning
+# P33-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. No startup caller fetches its profile route.
+if not _lazy_routes_enabled():
+    from .api_routes import preferences_routes  # noqa: F401 — P7-11b title/tags, ghost completion, profile, retrieval tuning
 # P30-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. P29 kept it eager as ordering-sensitive
 # before chats_routes; P30 re-checked every path: no method+shape
@@ -483,7 +489,12 @@ from .api_routes.common import (  # noqa: F401, I001 — registration order is l
     sse_event,
     sse_response_event,
 )
-from .api_routes.files_routes import upload_file  # noqa: F401
+# P33-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported name resolves through
+# __getattr__ below, loading the module on first access; eager
+# chats uses the light backend.file_preview helper instead.
+if not _lazy_routes_enabled():
+    from .api_routes.files_routes import upload_file  # noqa: F401
 from .api_routes import projects_routes  # noqa: F401
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
@@ -738,7 +749,16 @@ if not _lazy_routes_enabled():
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import budget_routes  # noqa: F401 — P7-3 budgets + usage ledger
-from .api_routes import gateway_v1_routes  # noqa: F401 — P7-4 /v1 gateway + /gateway/info|aliases
+# P33-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Its routers live in
+# backend.protocol_routers, mounted by main at startup.
+if not _lazy_routes_enabled():
+    from .api_routes import gateway_v1_routes  # noqa: F401 — P7-4 /v1 gateway + /gateway/info|aliases
+# P33-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0 (main mounts the light mcp_router either way;
+# importing here in eager mode registers its handlers at startup).
+if not _lazy_routes_enabled():
+    from .api_routes import agent_mcp_routes  # noqa: F401 — P3-33 per-agent MCP
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import declarative_ext_routes  # noqa: F401 — P8-EXT-1 declarative actions/filters
@@ -767,7 +787,7 @@ from .schemas import (  # noqa: F401, I001 — registration order is load-bearin
 )
 
 
-# P29-PERF/P30-PERF/P31-PERF/P32-PERF: lazy re-exports. Names backend.api historically imported
+# P29-PERF/P30-PERF/P31-PERF/P32-PERF/P33-PERF: lazy re-exports. Names backend.api historically imported
 # from route modules that now register lazily; __getattr__ loads the
 # owning module (registering its routes) on first access and caches
 # the resolved name in globals, so later access is a plain lookup.
@@ -920,6 +940,7 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "list_versions": ("artifacts_routes", "list_versions"),
     "search_knowledge": ("knowledge_routes", "search_knowledge"),
     "update_artifact": ("artifacts_routes", "update_artifact"),
+    "upload_file": ("files_routes", "upload_file"),
 }
 
 

@@ -41,6 +41,7 @@ from sqlalchemy import Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .jsonutil import dumps_bounded_value
 from .permission_policy import DESTRUCTIVE_BASH_PATTERNS
 from .token_hash import hash_token
 
@@ -1376,7 +1377,7 @@ async def journal_complete(db: Any, *, key: str, status: str,
                            result: dict | None = None) -> bool:
     """Mark a claimed call completed/failed with its result preview.
 
-    ``result`` is stored truncated (2 000 chars) — a preview for the
+    ``result`` is stored bounded (2 000 chars, valid JSON) — a preview for the
     recovery path, never a full transcript. Unknown keys and bad
     statuses are a no-op returning False.
     """
@@ -1388,7 +1389,7 @@ async def journal_complete(db: Any, *, key: str, status: str,
             return False
         row.status = status
         if result is not None:
-            row.result_json = json.dumps(result, default=str)[:2000]
+            row.result_json = dumps_bounded_value(result, 2000)  # P33-STRESS: valid JSON preview
         row.completed_at = datetime.now(UTC)
         await db.commit()
         return True

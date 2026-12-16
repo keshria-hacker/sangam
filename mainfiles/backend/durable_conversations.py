@@ -52,6 +52,7 @@ from sqlalchemy import Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .jsonutil import dumps_bounded_list
 
 logger = logging.getLogger("sangam.durable_conversations")
 
@@ -132,7 +133,7 @@ async def save_conversation_checkpoint(db: Any, *, run_id: str,
     if not run_id or not user_id or not isinstance(messages, list):
         return False
     clean = _sanitise_messages(messages)
-    payload = json.dumps(clean, default=str)[:_MESSAGES_JSON_CAP]
+    payload = dumps_bounded_list(clean, _MESSAGES_JSON_CAP, keep_first=True)  # P33-STRESS: valid JSON, system prompt pinned
     turns = sum(1 for m in clean if m.get("role") == "assistant")
     row = await db.get(DurableConversation, run_id)
     if row is None:

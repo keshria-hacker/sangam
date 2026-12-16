@@ -91,6 +91,26 @@
   Chromium probe 9/9 with 0 page errors, frontend 155/155,
   design-slop 0 FAIL/1 WARN, ruff 188 = base. Counts 729/4/0
   unchanged; local only.
+### Phase 33 P33-PERF-STRESS — lazy slice 9, truncated-JSON blobs (2026-12-16)
+
+- Lazy route registration extended to 94 modules / 1,169 routes
+  (preferences, files, gateway_v1, agent_mcp; eager shared
+  170 → 147, public 2, skills 18, tables 184, OpenAPI canonical
+  byte-identical). Recorded eager reasons re-checked: preferences
+  serves no startup profile fetch, files' eager helper moved to
+  `backend/file_preview.py`, gateway/MCP mount on light router
+  objects in `backend/protocol_routers.py` with app-root-pinned
+  prefixes (the `/api/v1/*` alias tail must not load the gateway).
+  Measured interleaved A/B import CPU median 2.244 → 2.215 s
+  (−1.3%, 5/7 pairs), peak RSS 114.4 → 112.9 MB — honestly small,
+  domain dependencies are mostly eager already.
+- Persisted `*_json` columns no longer slice serialised JSON into
+  invalid JSON past their caps (run steps, document/conversation
+  checkpoints, tool-call journal previews silently vanished
+  whole on read): bounded dumps in `backend/jsonutil.py` store
+  valid JSON under the same caps, and an oversized durable-task
+  payload is refused (422) instead of queueing as `{}`.
+  Counts 729/4/0 unchanged; local only.
 
 ### Phase 32 COMPLETE — milestone verification (2026-12-16)
 
