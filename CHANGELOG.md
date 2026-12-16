@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### P31-CREATIVE-EVERYDAY — concrete/solar/appliance/field/list/numbers/music + drawing grid, no AI (2026-12-16)
+
+- Seven new everyday text jobs on the existing surface, all
+  local/deterministic/stateless with exact Decimal maths and
+  plain honesty: concrete mix materials from the user's own
+  ratio (1.54 dry factor and 0.035 m3/bag stated, no strength
+  promised, engineer advised), solar panel yield from entered
+  sun hours (no weather invented, before-losses named, load
+  spare/shortfall at full sun), one appliance's units and
+  running cost at the user's own bill price (units-only
+  without it), seed/fertiliser field amounts from the user's
+  own rate with exact acre/hectare conversion and nutrient
+  percent maths (dose never decided), shopping-list total
+  paise-exact line by line, plain number summary (total/
+  average/middle/most common), and music scale/chord notes
+  spelled by letter order with sargam names.
+- Photo "Drawing grid" local edit (default 3x3, grid 4x2):
+  copy-by-squares lines over the unchanged-size photo, white
+  with a dark edge so they show on light and dark photos.
+  Same agent tools (everyday_tool read-only, edit_photo
+  approval unchanged), no new route/tool/table. Counts
+  729/4/0 unchanged; local only.
+
 ### Q1-CALM — quality/access/usability refinement (2026-12-16)
 
 - No-provider state said the same refusal five-plus times (setup

@@ -689,6 +689,42 @@ def halftone_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
         "black on white)")
 
 
+def grid_local(image_bytes: bytes, cols: int = 3,
+               rows: int = 3) -> tuple[list[GeneratedImage], str]:
+    """Drawing grid over a photo, locally (P31).
+
+    The artist's copy-by-squares aid: evenly spaced lines over
+    the unchanged-size photo so a beginner can copy it square
+    by square onto paper. Lines are white with a dark edge so
+    they show on light and dark photos alike. Deterministic
+    Pillow work; transparency flattens on white.
+    """
+    from PIL import ImageDraw  # noqa: PLC0415 — lazy Pillow
+
+    if not 2 <= cols <= 12 or not 2 <= rows <= 12:
+        raise UnsupportedOp(
+            "Drawing grid must be 2 to 12 squares each way, "
+            "like grid 4x3.")
+    img = _open_rgb(image_bytes)
+    draw = ImageDraw.Draw(img)
+    thick = max(1, min(4, min(img.size) // 300))
+    for i in range(1, cols):
+        x = round(i * img.width / cols)
+        draw.line((x, 0, x, img.height - 1),
+                  fill=(0, 0, 0), width=thick + 2)
+        draw.line((x, 0, x, img.height - 1),
+                  fill=(255, 255, 255), width=thick)
+    for j in range(1, rows):
+        y = round(j * img.height / rows)
+        draw.line((0, y, img.width - 1, y),
+                  fill=(0, 0, 0), width=thick + 2)
+        draw.line((0, y, img.width - 1, y),
+                  fill=(255, 255, 255), width=thick)
+    return _encode_png(img), (
+        f"local drawing grid ({cols}x{rows} squares over the "
+        "photo, size unchanged)")
+
+
 def trim_edges_local(image_bytes: bytes) -> tuple[list[GeneratedImage], str]:
     """Trim plain margins off a picture locally (P25).
 
@@ -974,6 +1010,10 @@ _MIRROR_RE = _re.compile(
 _HALFTONE_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+)?)?(?:halftone(?:\s+dots?)?"
     r"|newspaper\s+dots?)\s*$")
+# P31-CREATIVE-EVERYDAY: drawing grid over a photo.
+_GRID_RE = _re.compile(
+    r"^\s*(?:add\s+(?:a\s+)?)?(?:drawing\s+)?grid"
+    r"(?:\s+(?P<cols>\d+)\s*x\s*(?P<rows>\d+))?\s*$")
 # P26-CREATIVE-EVERYDAY: warmer/cooler colour balance.
 _WARM_COOL_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+|the\s+(?:photo|picture|image)\s+)?)?"
@@ -1103,6 +1143,15 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "passport_size", {}
     if _HALFTONE_RE.match(text):
         return "halftone", {}
+    match = _GRID_RE.match(text)
+    if match:
+        cols = int(match.group("cols") or 3)
+        rows = int(match.group("rows") or 3)
+        if not 2 <= cols <= 12 or not 2 <= rows <= 12:
+            raise UnsupportedOp(
+                "Drawing grid must be 2 to 12 squares each "
+                "way, like grid 4x3.")
+        return "grid", {"cols": cols, "rows": rows}
     match = _MIRROR_RE.match(text)
     if match:
         return "mirror_half", {"side": match.group("side") or "left"}
@@ -1144,7 +1193,8 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         "scan look (black on white for notes), "
         "passport size (35x45 mm, centre crop, background "
         "unchanged), mirror art (one half mirrored onto the "
-        "other), "
+        "other), halftone (newspaper dots), drawing grid "
+        "[4x3] (copy-by-squares lines over the photo), "
         'add text "your words" (watermark).')
 
 
@@ -1172,6 +1222,7 @@ _LOCAL_EDIT_OPS = {
     "passport_size": passport_size_local,
     "mirror_half": mirror_half_local,
     "halftone": halftone_local,
+    "grid": grid_local,
     "border": border_local,
     "rounded_corners": rounded_corners_local,
     "fit_aspect": fit_aspect_local,

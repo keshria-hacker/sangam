@@ -918,6 +918,8 @@ edit_photo_tool = ToolDefinition(
         "centre crop, background unchanged), mirror art "
         "(left or right half mirrored onto the other), "
         "halftone (newspaper dots, black on white), "
+        "drawing grid [4x3] (copy-by-squares lines over "
+        "the photo), "
         "add white/black border, rounded corners, "
         "fit square or 16:9 (no crop), "
         "add text \"your words\" (watermark, bottom-right). "
@@ -1805,7 +1807,22 @@ everyday_tool_tool = ToolDefinition(
         "bricks for a wall (bricks, like 'wall 10 ft long, "
         "9 ft high, brick 9 x 4.5 x 3 inch, mortar 10 mm'), "
         "wallpaper rolls (wallpaper, like 'wall 12 ft wide, "
-        "9 ft high, roll 53 cm wide, 10 m long'); "
+        "9 ft high, roll 53 cm wide, 10 m long'), concrete "
+        "mix materials from the user's own ratio (concrete, "
+        "like 'concrete 10 ft x 9 ft x 4 inch, mix 1:2:3'; "
+        "no strength promised), solar panel yield from "
+        "entered sun hours (solar, like 'solar 1 kW, 5 sun "
+        "hours, efficiency 80%'), one appliance's running "
+        "cost at the user's bill price (appliance, like "
+        "'appliance 75 W, 10 hours a day, 30 days, ₹7.50 "
+        "per unit'), seed and fertiliser field amounts from "
+        "the user's own rate (field, like 'seed 10 kg per "
+        "acre, field 2 acre'; dose never decided), a "
+        "shopping list total (list_total, like 'rice 2 x "
+        "₹60, dal ₹120'), a plain number summary with "
+        "average and middle (numbers, like '4, 8, 15, 16'), "
+        "music scale and chord notes with sargam (music, "
+        "like 'C major scale' or 'G major chord'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1851,7 +1868,11 @@ everyday_tool_tool = ToolDefinition(
                                  "knitting", "garden", "tempo",
                                  "tank", "unit_price", "shop",
                                  "cash", "inverter", "download",
-                                 "bricks", "wallpaper"]},
+                                 "bricks", "wallpaper",
+                                 "concrete", "solar",
+                                 "appliance", "field",
+                                 "list_total", "numbers",
+                                 "music"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
