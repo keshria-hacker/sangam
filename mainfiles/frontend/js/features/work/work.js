@@ -77,12 +77,13 @@ export async function renderWorkPage(bodyEl) {
   const subBody = bodyEl.querySelector('#workSubBody');
   const descEl = bodyEl.querySelector('#workSectionDesc');
   const mounted = new Set();
+  const failedSections = new Set();
   const disposers = new Set();
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'worksection', show);
   const moreGroup = wireMoreGroup(bodyEl.querySelector('[role="tablist"]'),
     bodyEl.querySelector('[data-work-more]'), (tab) => tab.dataset.worksection);
 
-  async function loadSection(container, section) {
+  async function loadSection(container, section, { focusAfter = false } = {}) {
     container.setAttribute('aria-busy', 'true');
     const loading = document.createElement('p');
     loading.className = 'settings-hint';
@@ -92,12 +93,18 @@ export async function renderWorkPage(bodyEl) {
       const render = await LOADERS[section.id]();
       if (!container.isConnected) return;
       const dispose = await render(container);
+      failedSections.delete(section.id);
       if (typeof dispose === 'function') {
         if (container.isConnected) disposers.add(dispose);
         else dispose();
       }
+      // P32-UI25: the retry click removed itself; keep focus in the
+      // panel instead of dropping it to <body>.
+      if (focusAfter && container.isConnected
+          && !container.contains(document.activeElement)) container.focus();
     } catch (err) {
       if (!container.isConnected) return;
+      failedSections.add(section.id);
       const error = document.createElement('p');
       error.className = 'team-error';
       error.setAttribute('role', 'alert');
@@ -106,8 +113,9 @@ export async function renderWorkPage(bodyEl) {
       retry.type = 'button';
       retry.className = 'btn-secondary btn-sm';
       retry.textContent = `Retry ${section.label}`;
-      retry.addEventListener('click', () => loadSection(container, section));
+      retry.addEventListener('click', () => loadSection(container, section, { focusAfter: true }));
       container.replaceChildren(error, retry);
+      if (focusAfter) retry.focus();
     } finally {
       container.setAttribute('aria-busy', 'false');
     }
@@ -118,7 +126,9 @@ export async function renderWorkPage(bodyEl) {
     tabs.select(section.id);
     moreGroup.sync(section.id);
     descEl.textContent = section.desc;
-    if (mounted.has(section.id)) return;
+    // P32-UI25: a failed section stayed "mounted", so switching
+    // away and back never retried the load.
+    if (mounted.has(section.id) && !failedSections.has(section.id)) return;
     mounted.add(section.id);
     const container = tabs.panel(section.id);
     container.className = 'work-section-body';

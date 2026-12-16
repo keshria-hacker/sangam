@@ -54,7 +54,7 @@ export async function renderLearningsWorkspace(body) {
       </label>
       <label><input type="checkbox" data-ln-show-superseded> Show superseded</label>
       <div data-ln-list><p class="settings-hint" role="status">Loading learnings…</p></div>
-      <h3>Trial helpers</h3>
+      <h3 tabindex="-1" data-ln-helpers-title>Trial helpers</h3>
       <p class="settings-hint">When the same correction recurs twice, Sangam proposes the smallest helper that removes the repetition — a memory note, a saved prompt, or a routine — on trial. Nothing is applied until you approve it; Undo withdraws a trial helper or reverses an applied one.</p>
       <div data-ln-helpers><p class="settings-hint" role="status">Loading helpers…</p></div>
       <h3>Record a learning</h3>
@@ -84,7 +84,7 @@ export async function renderLearningsWorkspace(body) {
             placeholder="e.g. delete, force-push"></label>
         <button type="submit" class="btn-primary">Save learning</button>
       </form>
-      <p role="status" data-ln-status></p>
+      <p role="status" tabindex="-1" data-ln-status></p>
       <h3>Overrides</h3>
       <p class="settings-hint">Explicit overrides of a learning for one run — never silent.</p>
       <div data-ln-overrides><p class="settings-hint" role="status">Loading overrides…</p></div>
@@ -96,22 +96,32 @@ export async function renderLearningsWorkspace(body) {
   const statusEl = body.querySelector('[data-ln-status]');
   const scopeFilter = body.querySelector('[data-ln-scope-filter]');
   const showSuperseded = body.querySelector('[data-ln-show-superseded]');
+  // P32-UI25: long unbroken titles/content must not overflow phones.
+  for (const el of [listEl, helpersEl, overridesEl]) el.style.overflowWrap = 'anywhere';
+  let refreshSeq = 0;
+  let helperBusy = false;
+  const capNote = (shown, total, what) => total > shown
+    ? `<p class="settings-hint">Showing the first ${shown} of ${total} ${what}.</p>` : '';
 
-  async function loadLearnings() {
+  async function loadLearnings(seq) {
     const params = new URLSearchParams();
     if (scopeFilter.value) params.set('scope', scopeFilter.value);
     if (showSuperseded.checked) params.set('include_superseded', 'true');
     const query = params.toString();
     const { learnings } = await asJson(await apiGet(`/learnings${query ? `?${query}` : ''}`));
-    listEl.innerHTML = learnings.length
-      ? learnings.map(learningCard).join('')
+    if (seq !== refreshSeq) return;
+    const rows = Array.isArray(learnings) ? learnings : [];
+    listEl.innerHTML = rows.length
+      ? capNote(50, rows.length, 'learnings') + rows.slice(0, 50).map(learningCard).join('')
       : '<p class="settings-hint">No learnings yet. Record the first decision in the form below.</p>';
   }
 
-  async function loadOverrides() {
+  async function loadOverrides(seq) {
     const { overrides } = await asJson(await apiGet('/learnings/overrides'));
-    overridesEl.innerHTML = overrides.length
-      ? `<ul>${overrides.map((o) => `<li>${escapeHtml(o.title || o.learning_id)}`
+    if (seq !== refreshSeq) return;
+    const rows = Array.isArray(overrides) ? overrides : [];
+    overridesEl.innerHTML = rows.length
+      ? capNote(50, rows.length, 'overrides') + `<ul>${rows.slice(0, 50).map((o) => `<li>${escapeHtml(o.title || o.learning_id)}`
           + ` — run ${escapeHtml(o.run_id || '')}`
           + (o.decided_by ? `, by ${escapeHtml(o.decided_by)}` : '')
           + (o.reason ? `: ${escapeHtml(o.reason)}` : '')
@@ -119,11 +129,12 @@ export async function renderLearningsWorkspace(body) {
       : '<p class="settings-hint">No overrides recorded.</p>';
   }
 
-  async function loadHelpers() {
+  async function loadHelpers(seq) {
     const { helpers } = await asJson(await apiGet('/selfbuild/helpers'));
+    if (seq !== refreshSeq) return;
     const visible = (helpers || []).filter((h) => h.status === 'trial' || h.status === 'applied');
     helpersEl.innerHTML = visible.length
-      ? visible.map((h) => `<article class="kn-learning" data-helper-id="${escapeHtml(h.id)}">
+      ? capNote(20, visible.length, 'helpers') + visible.slice(0, 20).map((h) => `<article class="kn-learning" data-helper-id="${escapeHtml(h.id)}">
     <h4>${escapeHtml(h.title)}</h4>
     <p class="settings-hint">${escapeHtml(h.kind)} · ${escapeHtml(h.status)}${h.schedule ? ` · schedule ${escapeHtml(h.schedule)}` : ''}</p>
     <p>${escapeHtml(h.body || '')}</p>
@@ -133,22 +144,34 @@ export async function renderLearningsWorkspace(body) {
       : '<p class="settings-hint">No trial helpers. When the same correction recurs twice, the proposal appears here.</p>';
   }
 
-  async function refresh() {
+  async function refresh(only) {
     // P18-UI11: one failing list used to leave the other two stuck on
     // "Loading…" forever. Each list now fails alone, with a retry.
+    // P32-UI25: loads are sequenced — a slow earlier refresh (scope
+    // toggled twice) must not overwrite the newer list — and a retry
+    // reloads only its own list, keeping focus.
+    const seq = ++refreshSeq;
     const jobs = [
       [loadLearnings, listEl, 'learnings'],
       [loadHelpers, helpersEl, 'helpers'],
       [loadOverrides, overridesEl, 'overrides'],
-    ];
+    ].filter(([, , what]) => !only || only === what);
     await Promise.all(jobs.map(async ([load, el, what]) => {
       try {
-        await load();
+        await load(seq);
       } catch (err) {
+        if (seq !== refreshSeq) return;
         el.innerHTML = `<p class="team-error" role="alert">Could not load ${what}: `
           + `${escapeHtml(err?.message || String(err))}</p>`
           + '<button type="button" class="btn-secondary btn-sm" data-ln-retry>Try again</button>';
-        el.querySelector('[data-ln-retry]')?.addEventListener('click', refresh);
+        el.querySelector('[data-ln-retry]')?.addEventListener('click', async (event) => {
+          const retry = event.currentTarget;
+          retry.disabled = true;
+          await refresh(what);
+          if (!el.contains(document.activeElement)) {
+            (el.querySelector('[data-ln-retry]') || statusEl).focus();
+          }
+        });
       }
     }));
   }
@@ -157,15 +180,31 @@ export async function renderLearningsWorkspace(body) {
   // lists never go stale (see show() in knowledge.js).
   body._refresh = refresh;
 
-  scopeFilter.addEventListener('change', refresh);
-  showSuperseded.addEventListener('change', refresh);
+  scopeFilter.addEventListener('change', () => void refresh());
+  showSuperseded.addEventListener('change', () => void refresh());
 
   body.querySelector('[data-ln-form]').addEventListener('submit', async (event) => {
     event.preventDefault();
     // currentTarget is only set during dispatch — capture the form
     // before the first await, or it reads null afterwards.
     const formEl = event.currentTarget;
+    const saveButton = formEl.querySelector('[type="submit"]');
+    if (saveButton.disabled) return;
+    const titleField = formEl.elements.title;
+    const contentField = formEl.elements.content;
+    if (!titleField.value.trim()) {
+      statusEl.textContent = 'Give the learning a title first.';
+      titleField.focus();
+      return;
+    }
+    if (!contentField.value.trim()) {
+      statusEl.textContent = 'Write what was learned first.';
+      contentField.focus();
+      return;
+    }
     const form = new FormData(formEl);
+    const snapshot = JSON.stringify([...form.entries()]);
+    saveButton.disabled = true;
     statusEl.textContent = 'Saving…';
     try {
       await apiPost('/learnings', {
@@ -178,11 +217,17 @@ export async function renderLearningsWorkspace(body) {
         contradicts: splitList(form.get('contradicts')),
         reason: form.get('reason') || '',
       });
-      formEl.reset();
-      statusEl.textContent = 'Learning saved.';
-      await refresh();
+      // P32-UI25: reset() wiped words typed while saving.
+      const unchanged = JSON.stringify([...new FormData(formEl).entries()]) === snapshot;
+      if (unchanged) formEl.reset();
+      statusEl.textContent = unchanged
+        ? 'Learning saved.'
+        : 'Learning saved. Your newer edits are still in the form.';
+      await refresh('learnings');
     } catch (err) {
       statusEl.textContent = `Could not save learning: ${err?.message || String(err)}`;
+    } finally {
+      saveButton.disabled = false;
     }
   });
 
@@ -191,16 +236,27 @@ export async function renderLearningsWorkspace(body) {
     const applyButton = event.target.closest('[data-helper-apply]');
     const undoButton = event.target.closest('[data-helper-undo]');
     const button = applyButton || undoButton;
-    if (!button) return;
+    if (!button || helperBusy) return;
     const id = (applyButton || undoButton).dataset.helperApply || (applyButton || undoButton).dataset.helperUndo;
     const action = applyButton ? 'apply' : 'undo';
+    helperBusy = true;
+    const cardButtons = [...button.closest('[data-helper-id]')?.querySelectorAll('button') || []];
+    cardButtons.forEach((b) => { b.disabled = true; });
     statusEl.textContent = `${action === 'apply' ? 'Applying' : 'Undoing'} helper…`;
     try {
       await apiPost(`/selfbuild/helpers/${encodeURIComponent(id)}/${action}`, {});
       statusEl.textContent = action === 'apply' ? 'Helper applied.' : 'Helper undone.';
-      await refresh();
+      await refresh('helpers');
+      // The re-render removed the clicked button; keep focus nearby.
+      const next = helpersEl.querySelector(
+        `[data-helper-apply="${CSS.escape(id)}"], [data-helper-undo="${CSS.escape(id)}"]`);
+      (next || body.querySelector('[data-ln-helpers-title]')).focus();
     } catch (err) {
       statusEl.textContent = `Could not ${action} helper: ${err?.message || String(err)}`;
+      cardButtons.forEach((b) => { b.disabled = false; });
+      button.focus();
+    } finally {
+      helperBusy = false;
     }
   });
 
@@ -231,17 +287,36 @@ export async function renderLearningsWorkspace(body) {
     });
     form.addEventListener('submit', async (submitEvent) => {
       submitEvent.preventDefault();
+      const saveButton = form.querySelector('[type="submit"]');
+      if (saveButton.disabled) return;
       const data = new FormData(form);
       const title = String(data.get('title') || '');
       const content = String(data.get('content') || '');
-      if (!content.trim()) return;
+      if (!content.trim()) {
+        statusEl.textContent = 'Type the replacement text first.';
+        form.elements.content.focus();
+        return;
+      }
+      const snapshot = JSON.stringify([...data.entries()]);
+      const controls = [...form.querySelectorAll('button')];
+      controls.forEach((b) => { b.disabled = true; });
       statusEl.textContent = 'Superseding…';
       try {
         await apiPost(`/learnings/${encodeURIComponent(id)}/supersede`, { title, content });
-        statusEl.textContent = 'Learning superseded (the old file is kept, marked superseded).';
-        await refresh();
+        const unchanged = JSON.stringify([...new FormData(form).entries()]) === snapshot;
+        statusEl.textContent = unchanged
+          ? 'Learning superseded (the old file is kept, marked superseded).'
+          : 'Learning superseded. Your newer edits are still in the form — copy them before leaving this list.';
+        if (!unchanged) controls.forEach((b) => { b.disabled = false; });
+        if (unchanged) {
+          await refresh('learnings');
+          const next = listEl.querySelector(`[data-supersede="${CSS.escape(id)}"]`);
+          (next || statusEl).focus();
+        }
       } catch (err) {
         statusEl.textContent = `Could not supersede: ${err?.message || String(err)}`;
+        controls.forEach((b) => { b.disabled = false; });
+        saveButton.focus();
       }
     });
   });

@@ -52,15 +52,53 @@ export function mountMemoryEditor(bodyEl, refresh) {
   }
 
   form.addEventListener('input', update);
-  clear.addEventListener('click', clearEditor);
+  clear.addEventListener('click', async () => {
+    // P32-UI25: Clear discarded unsaved edits with no confirmation,
+    // unlike switching records which already asked.
+    if (isDirty()) {
+      const approvedDiscard = await showConfirmDialog({
+        title: 'Discard your unsaved memory edits?',
+        message: 'Your unsaved memory edits will be permanently removed.',
+        confirmLabel: 'Discard changes',
+      });
+      if (!approvedDiscard) return;
+    }
+    clearEditor();
+  });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (save.disabled) return;
     const id = target.value.trim();
     if (!id) { status.textContent = 'Enter a memory ID first.'; target.focus(); return; }
     const draft = read();
-    const changes = fields.filter((key) => draft[key].trim() && (id !== originalId || draft[key] !== original[key]));
-    if (!changes.length) { status.textContent = 'Change a memory field before saving.'; return; }
+    const editingLoaded = id === originalId && originalId !== '';
+    // P32-UI25: blanked text / a non-finite importance used to be
+    // dropped from the payload while the status said "Memory saved."
+    if (editingLoaded && original.content.trim() && !draft.content.trim()) {
+      status.textContent = 'Memory text cannot be blank — type the new text, or clear the editor to leave it unchanged.';
+      controls.content.focus();
+      return;
+    }
+    if (draft.importance.trim()) {
+      const importance = controls.importance.valueAsNumber;
+      if (!Number.isFinite(importance) || importance < 0 || importance > 1) {
+        status.textContent = 'Importance must be a number from 0 to 1.';
+        controls.importance.focus();
+        return;
+      }
+    }
+    // Clearing group/folder of a loaded memory is a real change and
+    // is sent as an empty value; other blanks keep the old value.
+    const changes = fields.filter((key) => {
+      if (id !== originalId) return Boolean(draft[key].trim());
+      if (draft[key] === original[key]) return false;
+      return Boolean(draft[key].trim()) || key === 'room' || key === 'drawer';
+    });
+    if (!changes.length) {
+      status.textContent = 'Change a memory field before saving.';
+      controls.content.focus();
+      return;
+    }
     const payload = Object.fromEntries(changes.map((key) => [key,
       key === 'importance' ? controls.importance.valueAsNumber : draft[key].trim()]));
     const selection = editor;
