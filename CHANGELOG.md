@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Phase 34 COMPLETE — milestone verification + docs consolidation (2026-12-16)
+
+- Seven batches merged (office LAMBDA helpers + chart-name
+  round-trip, extract-RAG folding/honesty, debate/council
+  exactly-once + budget gate, UI round 27, gold/wage/printing/
+  milk/sheet/yarn/pump/bus-pass tools, lazy slice 10, docs
+  accuracy). Milestone: 7,975 passed-equivalent / 0 genuine /
+  112 skipped of 8,112 collected reconciled in 24 sections +
+  integration (raw 7,970/30/112; 4 seam pins fixed + 1 artifact
+  delta-verified, 25 known virtual-adapter LAN failures,
+  pairing not claimed); tabs 406 PASS + smoke 155 PASS.
+  Counts 729/4/0; local only, no push.
+
 ### Phase 34 P34-OFFICE — LAMBDA helpers, chart name round-trip (2026-12-16)
 
 - `MAP`, `REDUCE`, `SCAN`, `BYROW`, `BYCOL` and `MAKEARRAY`

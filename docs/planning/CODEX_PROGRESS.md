@@ -7671,3 +7671,36 @@ artwork (68 variants) / 179 icons / 46 skills / lazy 94/1,169
 Leftovers/gates as in RESUME Phase 33 section (Windows/phone
 retest pending, pairing not claimed; live legs unexercised;
 4 Partials). Phase 34 next, non-stop.
+
+## Phase 34 COMPLETE (2026-12-16)
+
+Seven batches merged on base `552c7cc7`: OFFICE `3a31cbaa`
+(LAMBDA helpers MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY both
+engines, chart-name re-link XLSX/ODS, panels-hidden fix, LO
+round-trip, probe 28/28), EXTRACT-RAG `9068d0b9` (spoken times,
+k/compound amounts, phone/period/acronym folding, mojibake,
+fragment dispatch, metadata honesty, caption chunks, citation
+dates; real Chroma), AUTO-AGENT `24df135f` (debate + council
+exactly-once idempotency + budget gate, stored-result replay,
+corrupt caps fail closed), UI27 `990bde88` (chat panels +
+Quality & checks unseen-state honesty, Chromium 40/40),
+CREATIVE-EVERYDAY `d6d9e8a3` (gold/wage/printing/milk/sheet/
+yarn/pump/bus-pass, exact Decimal), PERF-STRESS `e715bbc2`
+(lazy slice 10: 98 modules/1,220 routes, eager shared 147→97,
+import CPU median 2.238→2.049 s interleaved, OpenAPI
+byte-identical; audit/KV bounds), DOCS `35857212` (8 stale
+groups; snapshot-push + Ask/Deny explanation). Merge head
+`57fafc7e` (CHANGELOG unions only); seam `4867230c` (encoding,
+fin4 +4, field-cache pin). Milestone: raw 7,970/30/112 of
+8,112 in 24 sections + integration 42/42; 4 genuine seam pins
+fixed + 1 artifact delta-verified (25 passed), 25 known
+virtual-adapter LAN env failures — **7,975 passed-equivalent /
+0 genuine / 112 skipped**; tabs 406 + smoke 155 PASS (smoke
+flake clean on re-run); gates green; shape 1,329 routes / 111
+modules / 184 tables / Alembic 68 / 155 JS / 572 test files
+(566 top-level) / 29 tabs / 65 tools / 46 steps / 135 settings /
+20 artwork (68 variants) / 179 icons / 46 skills / lazy
+98/1,220 (97 eager shared) / first-load 448,154 B gz. Counts
+729/4/0. Leftovers/gates as in RESUME Phase 34 section
+(Windows/phone retest pending, pairing not claimed; live legs
+unexercised; 4 Partials). Phase 35 next, non-stop.

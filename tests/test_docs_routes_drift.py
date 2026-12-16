@@ -603,19 +603,19 @@ def test_ia_counts_match_architecture():
 
 def test_current_shape_pointers_match_measured_tree():
     """P31-DOCS: current-state pointers (not dated history) must carry
-    the measured Phase 33-close shape. Dated per-phase clauses in
+    the measured Phase 34-close shape. Dated per-phase clauses in
     README/ARCHITECTURE/CHANGELOG keep their own numbers; only the
     pointers a reader takes as 'now' are pinned here. Update the docs
     and this pin together when the shape moves."""
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
     arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
-    # Measured shape at Phase 33 close (count_docs_numbers.py + gzip walk).
-    for needle in ("566 test files", "(560 top-level)", "448,154 B",
-                   "94 modules / 1,169 routes", "86.39%"):
+    # Measured shape at Phase 34 close (count_docs_numbers.py + gzip walk).
+    for needle in ("572 test files", "(566 top-level)", "448,154 B",
+                   "98 modules / 1,220 routes", "86.39%"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
-    assert "Latest milestone (Phase 33 close," in arch
-    assert "7,907 passed-equivalent" in arch
+    assert "Latest milestone (Phase 34 close," in arch
+    assert "7,975 passed-equivalent" in arch
     # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
     # hard refresh after a pull, QR states named, pairing not claimed.
     for needle in ("your browser opens by itself", "Ctrl+Shift+R",
@@ -624,7 +624,7 @@ def test_current_shape_pointers_match_measured_tree():
         assert needle in readme, f"README Windows steps missing {needle!r}"
     # The stale pre-verification pointers must not come back as current.
     assert "sequenced immediately after Phase 30" not in readme
-    assert "Latest milestone (Phase 32 close," not in arch
+    assert "Latest milestone (Phase 33 close," not in arch
     assert "kills any process holding port" not in arch
     # P32-DOCS: the docs/* current pointers must not lag a phase
     # behind README/ARCHITECTURE again (they sat at verification
@@ -632,16 +632,16 @@ def test_current_shape_pointers_match_measured_tree():
     def _doc(rel):
         return (_ROOT / rel).read_text(encoding="utf-8")
     coverage = _doc("docs/ALL_IN_ONE_COVERAGE.md")
-    assert "Phase 33 close" in coverage
-    assert "566 test files (560 top-level)" in coverage
-    assert "94/1,169" in coverage
+    assert "Phase 34 close" in coverage
+    assert "572 test files (566 top-level)" in coverage
+    assert "98/1,220" in coverage
     evidence = _doc("docs/TEST_EVIDENCE.md")
-    assert "latest milestone claim: Phase 33 close 7,907" in evidence
+    assert "latest milestone claim: Phase 34 close 7,975" in evidence
     runbook = _doc("docs/OPERATOR_RUNBOOK.md")
-    assert "566 test files (560 top-level)" in runbook
+    assert "572 test files (566 top-level)" in runbook
     assert "560 test files (554 top-level)" not in runbook
     ui = _doc("docs/UI_SIMPLIFICATION.md")
-    assert "7,907 passed-equivalent" in ui
+    assert "7,975 passed-equivalent" in ui
     assert "UI round 26" in ui
     design = _doc("DESIGN.md")
     assert "UI rounds 17–26" in design
