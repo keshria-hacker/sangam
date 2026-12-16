@@ -1,5 +1,31 @@
 # Sangam changelog
 
+## Phase 39 (2026-12-16)
+
+- Spreadsheet: classic financial/statistical tail
+  (SKEW/KURT, DOLLARDE/FR, FVSCHEDULE, CUMIPMT,
+  TBILL family and more) — both engines, LibreOffice-
+  verified; IPMT type-1 first-period defect fixed.
+- Search/extraction: renamed places continued,
+  everyday acronyms, file-upload/link/caption/
+  frontmatter honesty, structured fields stated.
+- Image vary/upscale/inpaint/outpaint/edit/generate/
+  rerun exactly-once with budget gate; no duplicate
+  spend or attachment on retry.
+- UI round 32: Email/Calendar unseen-state honesty.
+  The "+" menu is the user's (Start-here/hidden),
+  saved themes capture the tab bar, letter spacing,
+  exact chat width; 168 settings.
+- 8 new no-AI everyday tools (laundry, generator,
+  tent hire, crochet, pickle, tractor, flour mill,
+  borewell).
+- Startup table-split deferral; email-send/ledger/
+  hunt/team/crawl races claimed exactly once.
+- Milestone: 8,344 passed-equivalent / 0 genuine /
+  112 skipped of 8,481; tabs 406 + smoke 155; counts
+  729/4/0. Phase 36 pushed (`3f464983`); Phase 37–39
+  local only.
+
 ## Phase 38 (2026-12-16)
 
 - Spreadsheet: A-variants, MIRR/EFFECT/NOMINAL, DAYS360

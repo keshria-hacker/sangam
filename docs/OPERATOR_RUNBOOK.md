@@ -1,6 +1,6 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-16 (Phase 38 close: 29 feature tabs, 1,329 `/api` routes, 111 route modules, 68 Alembic revisions, 184 tables, 602 test files (596 top-level, incl. the Phase 38 post-milestone local-model fix); §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-16 (Phase 39 close: 29 feature tabs, 1,329 `/api` routes, 111 route modules, 68 Alembic revisions, 184 tables, 608 test files (602 top-level); §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
@@ -310,7 +310,7 @@ Plain explanation of two things that look wrong but are not
 pushes; no push happens without the owner's fresh instruction):
 
 - **Why GitHub shows far fewer commits than the build machine.**
-  Sangam is built in many small local commits (1,605 at Phase 38
+  Sangam is built in many small local commits (1,621 at Phase 39
   close incl. the post-milestone local-model fix; Phase 36 is the latest pushed state, remote `3f464983`,
   Phase 37–38 are local only until a fresh push instruction). When the owner says push, the changed files travel to
   GitHub as a **snapshot**: many local commits are compressed into

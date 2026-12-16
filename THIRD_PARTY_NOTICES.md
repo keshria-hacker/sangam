@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A130
-through Phase 38 (no new row since A130), reimplemented natively, with source, licence and notice
+through Phase 39 (no new row since A130), reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -488,5 +488,6 @@ within third-party archives.
 | Phase 37 batches | Sangam-original work, no new upstream source: dotted/YEARFRAC/TEXTSPLIT/REGEX/RAND formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), period-adverb/acronym search + metadata-honest extraction, Learn/PBL exactly-once, UI round 30, everyday tools on stdlib maths, startup-deferral/perf hardening and docs accuracy are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
 
 | Phase 38 batches | Sangam-original work, no new upstream source: A-variant/MIRR/EFFECT/DAYS360/omitted-argument formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, single-call exactly-once, UI round 31, everyday tools on stdlib maths, startup-deferral/perf hardening, docs accuracy and the tab-bar/customize/composer/sidebar-edge/artifact-panel customization set are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
+| Phase 39 batches | Sangam-original work, no new upstream source: classic financial/statistical formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, image exactly-once, UI round 32 + picker/customization depth, everyday tools on stdlib maths, startup-deferral/perf hardening and docs accuracy are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37 and Phase 38 added no new row).
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38 and Phase 39 added no new row).
