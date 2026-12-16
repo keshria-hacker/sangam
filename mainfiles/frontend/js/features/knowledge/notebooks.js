@@ -24,6 +24,18 @@ function markInvalid(field) {
   field.focus();
 }
 
+// P41-AUTO-AGENT: one idempotency key per spend intent, kept
+// while the outcome is unknown and rotated after success.
+const intentKeys = new Map();
+function intentKey(scope) {
+  if (!intentKeys.has(scope)) {
+    intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
+  return intentKeys.get(scope);
+}
+function clearIntentKey(scope) { intentKeys.delete(scope); }
+
 const notebookReads = new WeakMap();
 const noteDraftStates = new WeakMap();
 let noteUnloadWired = false;
@@ -544,11 +556,13 @@ async function viewNote(panel, path, noteId) {
       };
       resultBox.innerHTML = '<p class="settings-hint">Rewriting…</p>';
       try {
+        const scope = `nb-rewrite:${noteId}:${JSON.stringify(payload)}`;
         const data = await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}/rewrite`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ ...payload, idempotency_key: intentKey(scope) }),
         })).json();
+        clearIntentKey(scope);
         resultBox.innerHTML = `
           <p class="settings-hint">${payload.selection ? 'Rewritten selection' : 'Rewritten note'} — preview only:</p>
           <p data-nb-rewrite-text></p>
@@ -564,11 +578,13 @@ async function viewNote(panel, path, noteId) {
           try {
             // Apply the exact previewed text; the server validates
             // the selection still exists before splicing.
+            const applyScope = `nb-rewrite-apply:${noteId}:${payload.selection}:${data.rewritten}`;
             await (await apiFetch(`${path}/notes/${encodeURIComponent(noteId)}/rewrite`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ ...payload, apply: true, rewritten: data.rewritten }),
+              body: JSON.stringify({ ...payload, apply: true, rewritten: data.rewritten, idempotency_key: intentKey(applyScope) }),
             })).json();
+            clearIntentKey(applyScope);
             showToast({ type: 'success', message: 'Rewrite applied' });
             await viewNote(panel, path, noteId);
             await loadNotes(panel, path);
@@ -628,8 +644,11 @@ function runTransform(bodyEl, panel, id, path) {
     else markInvalid(el(panel, 'nbTransformPrompt'));
     return;
   }
+  const scope = `nb-transform:${id}:${name}:${prompt}`;
   return saveNotebookDraft(bodyEl, id, 'transform', draft, `${path}/transforms`,
-    { name, prompt }, 'Transform saved as a note', (visible) => {
+    { name, prompt, idempotency_key: intentKey(scope) },
+    'Transform saved as a note', (visible) => {
+      clearIntentKey(scope);
       loadTransforms(visible, path);
       loadNotes(visible, path);
     });
@@ -664,11 +683,13 @@ async function loadTransformLibrary(panel, path) {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         try {
+          const scope = `nb-saved-transform:${btn.dataset.nbLibraryRun}`;
           await apiFetch(`${path}/saved-transforms/${encodeURIComponent(btn.dataset.nbLibraryRun)}/run`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({}),
+            body: JSON.stringify({ idempotency_key: intentKey(scope) }),
           });
+          clearIntentKey(scope);
           showToast({ type: 'success', message: `"${btn.dataset.nbLibraryName}" saved as a note` });
           await loadTransforms(panel, path);
           await loadNotes(panel, path);
@@ -731,11 +752,13 @@ async function runExtract(bodyEl, text) {
   const box = el(bodyEl, 'memv2ExtractResults');
   box.innerHTML = '<p class="settings-hint">Extracting…</p>';
   try {
+    const scope = `memory-extract:${text}`;
     const data = await (await apiFetch('/memory/extract', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, idempotency_key: intentKey(scope) }),
     })).json();
+    clearIntentKey(scope);
     if (!box.isConnected) return false;
     if (!data.model_used) {
       box.innerHTML = '<p class="settings-hint">No model is configured, so AI fact-finding is unavailable. Facts already stored by the chat loop still show in Memories above.</p>';
@@ -758,11 +781,13 @@ async function runReflect(bodyEl) {
   if (!query) { box.innerHTML = '<p class="settings-hint">Type a question first.</p>'; return; }
   box.innerHTML = '<p class="settings-hint">Reflecting…</p>';
   try {
+    const scope = `memory-reflect:${query}`;
     const data = await (await apiFetch('/memory/reflect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query }),
+      body: JSON.stringify({ query, idempotency_key: intentKey(scope) }),
     })).json();
+    clearIntentKey(scope);
     box.innerHTML = `
       <p><strong>Mental model:</strong> ${escapeHtml(data.mental_model || '')}</p>
       ${(data.observations || []).map((o) => `<p>· ${escapeHtml(o.text)} <small>(evidence: ${escapeHtml((o.evidence || []).join(', '))})</small></p>`).join('')}

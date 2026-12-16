@@ -414,17 +414,22 @@ async function openTriggerForm(bodyEl, trigger) {
     form.querySelector('[type="submit"]').disabled = true;
     try {
       const path = wasEdit ? `/run-triggers/${encodeURIComponent(editId)}` : '/run-triggers';
+      // P41-AUTO-AGENT: one key per create intent; a replay says
+      // plainly the shown-once webhook token is not re-shown.
+      const createScope = `trg-create:${submitted}`;
       const res = await apiFetch(path, {
         method: wasEdit ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(wasEdit ? payload
+          : { ...payload, idempotency_key: runIntentKey(createScope) }),
       });
+      if (!wasEdit && res.ok) runIntentKeys.delete(createScope);
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
       if (result.id) editId = result.id;
       const changed = form.isConnected && formFingerprint(form) !== submitted;
       showToast({ type: 'success', title: wasEdit ? 'Trigger saved' : 'Trigger created',
-        message: [result.webhook_token ? `Webhook token (shown once — copy it now): ${result.webhook_token}` : '',
+        message: [result.deduplicated ? 'This trigger already exists — its webhook token was shown once and is not shown again.' : '', result.webhook_token ? `Webhook token (shown once — copy it now): ${result.webhook_token}` : '',
           changed ? 'Words changed while saving are still unsaved.' : ''].filter(Boolean).join(' ') });
       await loadTriggers(bodyEl);
       if (!form.isConnected) return;
@@ -1095,10 +1100,16 @@ async function loadIntegrations(bodyEl) {
         const btn = e.currentTarget;
         cardBusy(card, true);
         try {
-          const res = await apiFetch(`/automation-integrations/${encodeURIComponent(id)}/test`, { method: 'POST' });
+          // P41-AUTO-AGENT: one test post per intent.
+          const testScope = `intg-test:${id}`;
+          const res = await apiFetch(`/automation-integrations/${encodeURIComponent(id)}/test`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idempotency_key: runIntentKey(testScope) }),
+          });
+          if (res.ok) runIntentKeys.delete(testScope);
           const result = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
-          showToast({ type: result.posted ? 'success' : 'error', title: result.posted ? 'Test posted' : 'Test failed', message: result.error || '' });
+          showToast({ type: result.posted ? 'success' : 'error', title: result.deduplicated ? 'Test already posted — not posted again' : (result.posted ? 'Test posted' : 'Test failed'), message: result.error || '' });
           await loadIntegrations(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Test failed', message: err?.message });
@@ -1259,11 +1270,16 @@ async function openIntegrationForm(bodyEl, integration) {
     form.querySelector('[type="submit"]').disabled = true;
     try {
       const path = wasEdit ? `/automation-integrations/${encodeURIComponent(editId)}` : '/automation-integrations';
+      // P41-AUTO-AGENT: one key per create intent (scope carries
+      // no secret value).
+      const createScope = `intg-create:${payload.type}:${payload.name}:${payload.target}:${payload.trigger_id || ''}`;
       const res = await apiFetch(path, {
         method: wasEdit ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(wasEdit ? payload
+          : { ...payload, idempotency_key: runIntentKey(createScope) }),
       });
+      if (!wasEdit && res.ok) runIntentKeys.delete(createScope);
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
       if (result.id) editId = result.id;

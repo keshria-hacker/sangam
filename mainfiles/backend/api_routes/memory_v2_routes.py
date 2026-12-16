@@ -37,6 +37,7 @@ from ..auth import get_current_user
 from ..database import get_db
 from ..memory import extract_llm
 from ..reflection import parse_reflection
+from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from ..memory.retrieval import recall
 from ..memory.store import update_memory
 from ..memory.graph import (
@@ -84,7 +85,7 @@ async def _resolve_text(
     return ""
 
 
-class ExtractIn(BaseModel):
+class ExtractIn(KeyedIn):
     text: str = ""
     chat_id: str = ""
     transcript_id: str | None = None
@@ -159,16 +160,55 @@ async def extract_memory_llm(
     user=Depends(get_current_user),
 ):
     """On-demand LLM fact extraction. Saves facts as semantic memories
-    and returns them. No model -> empty facts + model_used=false."""
-    result = await _run_extraction(
-        db, user.id, payload.text, payload.transcript_id,
-        chat_id=payload.chat_id, upsert_entities=False, heuristic_fallback=False)
-    return {
-        "facts": result["facts"], "entities": result["entities"],
-        "relations": result["relations"], "saved": result["saved"],
-        "model_used": result["model_used"],
-        "recipient": result.get("recipient"),
-    }
+    and returns them. No model -> empty facts + model_used=false.
+
+    P41-AUTO-AGENT: one spend + one saved-fact set per intent,
+    budget-reserved before the claim. Empty/missing-transcript
+    refusals are pre-claim. With no model resolved nothing can
+    spend or save, so the legacy empty answer runs unclaimed
+    (linking a model and retrying the same intent then works)."""
+    if not payload.text.strip() and not payload.transcript_id:
+        raise HTTPException(
+            status_code=422, detail="text or transcript_id is required")
+    from backend.llm import default_model_id  # noqa: PLC0415
+
+    model = await default_model_id(db, user_id=user.id)
+    shown_once: dict = {}
+
+    async def _produce():
+        # Transcript resolution inside the claim (P41): a replay
+        # answers even if the transcript was later deleted; a
+        # first-run miss is pre-effect, intent released.
+        try:
+            resolved = await _resolve_text(
+                db, user.id, payload.text, payload.transcript_id)
+        except HTTPException as exc:
+            raise PreEffectRefusal(
+                exc.status_code, str(exc.detail)) from exc
+        if not resolved:
+            raise PreEffectRefusal(
+                422, "text or transcript_id is required")
+        result = await _run_extraction(
+            db, user.id, resolved, None,
+            chat_id=payload.chat_id, upsert_entities=False,
+            heuristic_fallback=False)
+        out = {
+            "facts": result["facts"], "entities": result["entities"],
+            "relations": result["relations"], "saved": result["saved"],
+            "model_used": result["model_used"],
+            "recipient": result.get("recipient"),
+        }
+        shown_once.update(out)
+        return out
+
+    if not model:
+        return await _produce()
+    return await run_create_once(
+        user.id, scope="memory-extract", label="memory extraction",
+        kind="memory", key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200,
+        text=payload.text or payload.transcript_id or "",
+        model_id=model, output_tokens=2000)
 
 
 @router.get("/memory/entities")
@@ -196,7 +236,7 @@ async def get_entity_timeline(
             "relations": [relation_out(r) for r in rows]}
 
 
-class EntitiesExtractIn(BaseModel):
+class EntitiesExtractIn(KeyedIn):
     text: str = ""
     transcript_id: str | None = None
 
@@ -208,23 +248,59 @@ async def extract_entities(
 ):
     """LLM extraction + entity/relation upsert. Without a configured
     model, falls back to Capitalized-phrase entities only and says so
-    (``fallback: "heuristic-capitalized"``) — never fake LLM output."""
-    result = await _run_extraction(
-        db, user.id, payload.text, payload.transcript_id,
-        upsert_entities=True, heuristic_fallback=True)
-    if not result["model_used"]:
-        return {
-            "entities": result["entities"], "relations": [],
-            "fallback": "heuristic-capitalized",
-            "note": ("No model is configured, so entities were extracted "
-                     "heuristically (Capitalized phrases only) — this is "
-                     "not LLM output."),
-            "model_used": False,
-            "recipient": None,
-        }
-    return {"entities": result["entities"], "relations": result["relations"],
-            "saved_facts": result["saved"], "model_used": True,
-            "recipient": result.get("recipient")}
+    (``fallback: "heuristic-capitalized"``) — never fake LLM output.
+
+    P41-AUTO-AGENT: one spend/upsert per intent (heuristic path
+    claims too, budget only when a model is resolved)."""
+    if not payload.text.strip() and not payload.transcript_id:
+        raise HTTPException(
+            status_code=422, detail="text or transcript_id is required")
+    from backend.llm import default_model_id  # noqa: PLC0415
+
+    model = await default_model_id(db, user_id=user.id)
+    shown_once: dict = {}
+
+    async def _produce():
+        # Transcript resolution inside the claim (P41): a replay
+        # answers even if the transcript was later deleted; a
+        # first-run miss is pre-effect, intent released.
+        try:
+            resolved = await _resolve_text(
+                db, user.id, payload.text, payload.transcript_id)
+        except HTTPException as exc:
+            raise PreEffectRefusal(
+                exc.status_code, str(exc.detail)) from exc
+        if not resolved:
+            raise PreEffectRefusal(
+                422, "text or transcript_id is required")
+        result = await _run_extraction(
+            db, user.id, resolved, None,
+            upsert_entities=True, heuristic_fallback=True)
+        if not result["model_used"]:
+            out = {
+                "entities": result["entities"], "relations": [],
+                "fallback": "heuristic-capitalized",
+                "note": ("No model is configured, so entities were extracted "
+                         "heuristically (Capitalized phrases only) — this is "
+                         "not LLM output."),
+                "model_used": False,
+                "recipient": None,
+            }
+        else:
+            out = {"entities": result["entities"],
+                   "relations": result["relations"],
+                   "saved_facts": result["saved"], "model_used": True,
+                   "recipient": result.get("recipient")}
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope="memory-entities-extract",
+        label="entity extraction", kind="memory",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200,
+        text=payload.text or payload.transcript_id or "",
+        model_id=model, output_tokens=2000)
 
 
 class TranscriptIn(BaseModel):
@@ -379,7 +455,7 @@ REFLECT_SYSTEM = (
 _parse_reflection = parse_reflection
 
 
-class ReflectIn(BaseModel):
+class ReflectIn(KeyedIn):
     query: str = Field(min_length=1)
     top_k: int = Field(default=5, ge=1, le=20)
 
@@ -393,7 +469,11 @@ async def reflect_memories(
     the synthesis is returned with evidence ids, proof counts, and
     trend — it is never written back as a memory (writing a reflection
     polluted recall with its own synthesis). No model configured ->
-    503 with a plain message, never a canned reflection."""
+    503 with a plain message, never a canned reflection.
+
+    P41-AUTO-AGENT: one spend per intent, budget-reserved before
+    the claim (corrupt caps fail closed); no-model is a pre-effect
+    refusal so the intent is not burned."""
     from ..reflection import reflect_read_only
 
     scope = await visible_memory_filters(db, user.id, include_installation=False)
@@ -413,26 +493,46 @@ async def reflect_memories(
     context = "\n".join(memory_lines) if memory_lines else "(no memories recalled)"
     if timeline_lines:
         context += "\nEntity timelines:\n" + "\n".join(timeline_lines)
-    try:
-        raw = await extract_llm.complete_text(
-            db,
-            [{"role": "system", "content": REFLECT_SYSTEM},
-             {"role": "user",
-              "content": f"Query: {payload.query}\n\nMemories:\n{context}"}],
-            max_tokens=2000,
-            user_id=user.id,
-        )
-    except Exception as exc:  # noqa: BLE001 — provider failure is a 503, not fake content
-        raise HTTPException(
-            status_code=503, detail=f"No reflection available: model call failed ({exc})") from exc
-    if raw is None:
-        raise HTTPException(
-            status_code=503,
-            detail="No model is configured, so reflection is unavailable.")
-    result = reflect_read_only(
-        [{"id": r.id, "created_at": r.created_at} for r in records], raw)
-    if result is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Model output could not be parsed as a reflection; nothing was stored.")
-    return result
+    shown_once: dict = {}
+
+    async def _produce():
+        try:
+            raw = await extract_llm.complete_text(
+                db,
+                [{"role": "system", "content": REFLECT_SYSTEM},
+                 {"role": "user",
+                  "content": f"Query: {payload.query}\n\nMemories:\n{context}"}],
+                max_tokens=2000,
+                user_id=user.id,
+            )
+        except Exception as exc:  # noqa: BLE001 — provider failure is a 503, not fake content
+            from backend.contracts import redact_error_message  # noqa: PLC0415
+            from backend.run_history import scrub_replay_value  # noqa: PLC0415
+
+            raise HTTPException(
+                status_code=503,
+                detail="No reflection available: model call failed ("
+                       + scrub_replay_value(
+                           redact_error_message(str(exc))) + ")"
+            ) from exc
+        if raw is None:
+            raise PreEffectRefusal(
+                503, "No model is configured, so reflection is unavailable.")
+        result = reflect_read_only(
+            [{"id": r.id, "created_at": r.created_at} for r in records], raw)
+        if result is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Model output could not be parsed as a reflection; nothing was stored.")
+        shown_once.update(result)
+        return result
+
+    from backend.llm import default_model_id  # noqa: PLC0415
+
+    return await run_create_once(
+        user.id, scope="memory-reflect", label="reflection",
+        kind="memory", key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200,
+        text=payload.query + context[:6000],
+        model_id=await default_model_id(db, user_id=user.id),
+        output_tokens=2000)
