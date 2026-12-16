@@ -735,9 +735,20 @@ def _scrub_history_text(text: str) -> str:
     plus URL userinfo. The change hash still covers the raw value,
     so detection is unaffected.
     """
-    from .response_events import redact_secrets  # noqa: PLC0415
+    # P32-AUTO-AGENT: this used only the canonical bare-shape
+    # redactor, so labelled values the workflow scrub knew
+    # (access_key=…, passcode=…, verification_code=…) rode into
+    # stored excerpts/diffs/details verbatim. Use the full
+    # labelled scrubber (lazy import: workflows imports this
+    # module lazily too, so there is no import cycle).
+    try:
+        from .workflows import _scrub_secret_text  # noqa: PLC0415
 
-    scrubbed = redact_secrets(text or "")
+        scrubbed = _scrub_secret_text(text or "")[0]
+    except Exception:  # noqa: BLE001 — never block recording
+        from .response_events import redact_secrets  # noqa: PLC0415
+
+        scrubbed = redact_secrets(text or "")
     return re.sub(r"(://[^\s/:@]+:)([^\s/@]+)(@)",
                   r"\1[redacted]\3", scrubbed)
 

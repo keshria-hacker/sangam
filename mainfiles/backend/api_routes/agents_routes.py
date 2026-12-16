@@ -6,10 +6,17 @@ Sangam-native; no external product names in the API.
 import asyncio
 import json
 
+from backend.run_guardrails import (
+    claim_run_idempotency,
+    clean_client_idempotency_key,
+    complete_run_idempotency,
+    release_run_idempotency,
+    set_run_idempotency_resource,
+)
 from backend.run_history import RunOutcome, append_step, begin_run, close_run, step_to_dict
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
@@ -1188,11 +1195,50 @@ class DelegateIn(BaseModel):
     # agent works through and reports against.
     goal: str | None = Field(default=None, max_length=1000)
     checklist: list[str] | None = None
+    # P32-AUTO-AGENT: one key per user intent; a replay returns
+    # the original delegated run instead of starting a second.
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value):
+        return clean_client_idempotency_key(value)
 
 
-async def _run_delegated(*, agent_id: str, user_id: str, task: str,
+def _agent_run_shape(agent) -> tuple[int, float]:
+    """Stored max_steps / cost_budget, fail-closed (P32).
+
+    Save-time validation bounds both, but a hand-edited or legacy
+    row can carry a NaN cost budget (compared false against every
+    spend, so the per-agent cap silently never fired) or a
+    non-numeric step count (a 500 before anything was recorded).
+    A broken cap blocks the run plainly until the agent is fixed,
+    like every other spend cap.
+    """
+    import math
+
+    raw_steps = agent.max_steps
+    if isinstance(raw_steps, bool) or not isinstance(raw_steps, int):
+        raise ValueError(  # noqa: TRY004 — plain settings error, caught by caller
+            "This agent's step limit is not a valid number, so "
+            "the task was not started. Fix it in the agent "
+            "settings.")
+    raw_cost = agent.cost_budget
+    if isinstance(raw_cost, bool) \
+            or not isinstance(raw_cost, (int, float)) \
+            or not math.isfinite(float(raw_cost)) \
+            or float(raw_cost) < 0:
+        raise ValueError(
+            "This agent's cost budget is not a valid amount, so "
+            "the task was not started. Fix it in the agent "
+            "settings.")
+    return max(1, min(raw_steps or 8, 25)), float(raw_cost)
+
+
+async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR0913, PLR0915 — one delegated run, all inputs named
                          model_id: str, run_id: str | None,
-                         budget_reservation_ids: tuple = ()) -> None:
+                         budget_reservation_ids: tuple = (),
+                         claim_id: str | None = None) -> None:
     from ..database import AsyncSessionLocal
     from ..ledgers import record_agent_run_egress
     from ..run_guardrails import (
@@ -1216,12 +1262,16 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
                     tool_names = []
                 tool_names = [t for t in tool_names if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
                 tool_names = effective_tools(agent.approval_policy, tool_names)
+                # P32-AUTO-AGENT: a corrupt stored cap fails the
+                # recorded run plainly instead of spending uncapped
+                # (the agent may have been edited since delegating).
+                _max_steps, _cost_budget = _agent_run_shape(agent)
                 knowledge = await agent_knowledge_context(db, agent, user_id)
                 knowledge_block = format_agent_knowledge_context(knowledge)
                 kwargs: dict = {
                     "require_approval": _policy_to_require_approval(
                         agent.approval_policy, tool_names),
-                    "max_cost_usd": float(agent.cost_budget or 0.0),
+                    "max_cost_usd": _cost_budget,
                     "on_usage_detail": lambda snap: latest_usage.update(snap),
                     "run_id": run_id,
                     "max_tokens": await tightest_token_cap(db, user_id, agent_id=agent.id),
@@ -1240,7 +1290,7 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
                         system = f"{system}\n\n{block}" if system else block
                 if system:
                     kwargs["system_prompt"] = system
-                max_steps = max(1, min(int(agent.max_steps or 8), 25))
+                max_steps = _max_steps
                 async for step in run_agent(task, model_id, db, user_id=user_id,
                                             tool_names=tool_names,
                                             max_iterations=max_steps, **kwargs):
@@ -1261,6 +1311,13 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
         _cost = float(latest_usage.get("cost_usd") or 0.0)
         await settle_budget_reservations(
             budget_reservation_ids, _tokens, _cost)
+        # P32-AUTO-AGENT: close the intent claim with the run's
+        # real outcome so a later replay answers truthfully and
+        # the claim can prune after retention.
+        await complete_run_idempotency(
+            claim_id, "done" if status == "done" else "failed",
+            resource_id=run_id, outcome=status,
+            detail=error or "")
         await record_agent_run_egress(
             user_id=user_id, run_id=run_id or "", model_id=model_id,
             task_chars=len(task), tool_names=tool_names)
@@ -1282,25 +1339,66 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,
 
 
 @router.post("/agents/{agent_id}/delegate", status_code=202)
-async def delegate_task(agent_id: str, payload: DelegateIn,
+async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PLR0915 — claim/validate/reserve/start in one route
                         db: AsyncSession = Depends(get_db),
                         current_user=Depends(get_current_user)):
     """Delegate a task to a saved agent; it runs in the background.
 
     Budget hard-stops are checked before anything starts (same as
-    the foreground run). Returns the run id to follow in Runs."""
-    agent = await _get_owned(agent_id, current_user.id, db)
-    task = (payload.task or "").strip()
-    if not task:
-        raise HTTPException(status_code=422, detail="Task is required")
-    model_id = payload.model or agent.model_id or await llm.default_model_id(
-        db, user_id=current_user.id)
-    if not model_id:
-        raise HTTPException(status_code=400, detail="No model available")
+    the foreground run). Returns the run id to follow in Runs.
+
+    P32-AUTO-AGENT: with an idempotency key the intent is claimed
+    before any reservation, so a double-click, a lost response
+    retried by hand, or a concurrent replay returns the original
+    delegated run (``deduplicated: true``) instead of starting —
+    and spending on — a second one."""
     from ..run_guardrails import (
         reserve_budget, settle_budget_reservations, worst_case_estimate)
 
-    max_steps = max(1, min(int(agent.max_steps or 8), 25))
+    claim = None
+    if payload.idempotency_key:
+        try:
+            claim, is_new = await claim_run_idempotency(
+                current_user.id, f"agent-delegate:{agent_id}",
+                payload.idempotency_key)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503,
+                                detail=str(exc)) from exc
+        if not is_new:
+            row = await db.get(AgentRun, claim["resource_id"]) \
+                if claim.get("resource_id") else None
+            if row is not None and row.user_id != current_user.id:
+                row = None
+            status = row.status if row is not None else (
+                claim.get("outcome") or (
+                    "error" if claim["status"] == "failed"
+                    else "running"))
+            return JSONResponse(status_code=202, content={
+                "run_id": claim.get("resource_id"), "status": status,
+                "agent_id": agent_id, "deduplicated": True,
+                "message": ("That task was already handed over, so "
+                            "it was not started again. Follow it "
+                            "in Runs.")})
+    claim_id = claim["id"] if claim else None
+    try:
+        agent = await _get_owned(agent_id, current_user.id, db)
+    except Exception:
+        await release_run_idempotency(claim_id)
+        raise
+    task = (payload.task or "").strip()
+    if not task:
+        await release_run_idempotency(claim_id)
+        raise HTTPException(status_code=422, detail="Task is required")
+    try:
+        max_steps, _cost_budget = _agent_run_shape(agent)
+    except ValueError as exc:
+        await release_run_idempotency(claim_id)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    model_id = payload.model or agent.model_id or await llm.default_model_id(
+        db, user_id=current_user.id)
+    if not model_id:
+        await release_run_idempotency(claim_id)
+        raise HTTPException(status_code=400, detail="No model available")
     estimate = worst_case_estimate(
         "\n".join(p for p in (agent.system_prompt or "", task) if p),
         steps=max_steps, model_id=model_id)
@@ -1315,6 +1413,7 @@ async def delegate_task(agent_id: str, payload: DelegateIn,
         if not verdict.allowed:
             await settle_budget_reservations(
                 budget_reservation_ids, 0, 0.0)
+            await release_run_idempotency(claim_id)
             raise HTTPException(status_code=429, detail=verdict.reason)
         budget_reservation_ids.extend(verdict.reservation_ids)
     full_task = task
@@ -1324,22 +1423,54 @@ async def delegate_task(agent_id: str, payload: DelegateIn,
     if items:
         full_task += "\n\nWork through this checklist and report each item:\n" + "\n".join(
             f"- [ ] {i}" for i in items)
+    run_id = None
     try:
         run_id = await begin_run(user_id=current_user.id, kind="delegated",
                                  title=f"Delegated · {agent.name} — {task}",
                                  model=model_id, agent_id=agent.id)
+        if run_id is None:
+            # P32-AUTO-AGENT: recording failed, so the run could
+            # not be followed, notified or deduplicated. Fail
+            # closed instead of starting an untrackable run and
+            # reporting success with a null run id.
+            await settle_budget_reservations(
+                budget_reservation_ids, 0, 0.0)
+            await release_run_idempotency(claim_id)
+            raise HTTPException(
+                status_code=503,
+                detail=("Sangam could not record this delegated "
+                        "run, so it was not started. Try again "
+                        "in a moment."))
+        await set_run_idempotency_resource(claim_id, run_id)
         bg = asyncio.create_task(_run_delegated(
             agent_id=agent.id, user_id=current_user.id, task=full_task,
             model_id=model_id, run_id=run_id,
-            budget_reservation_ids=tuple(budget_reservation_ids)))
-    except Exception:
+            budget_reservation_ids=tuple(budget_reservation_ids),
+            claim_id=claim_id))
+    except HTTPException:
+        raise
+    except Exception as exc:
         # P31-AUTO-AGENT: no runner will settle — release the hold.
         await settle_budget_reservations(budget_reservation_ids, 0, 0.0)
+        if run_id is None:
+            await release_run_idempotency(claim_id)
+        else:
+            # The run row exists but no runner started: close it
+            # honestly instead of leaving it "running" forever,
+            # and complete the claim so a replay says so.
+            await close_run(run_id, current_user.id, RunOutcome(
+                status="error",
+                error=f"Delegated run could not start: {exc}",
+                steps=[]))
+            await complete_run_idempotency(
+                claim_id, "failed", resource_id=run_id,
+                outcome="error", detail=str(exc))
         raise
     _delegated_tasks.add(bg)
     bg.add_done_callback(_delegated_tasks.discard)
     return JSONResponse(status_code=202, content={
         "run_id": run_id, "status": "running", "agent_id": agent.id,
+        "deduplicated": False,
         "message": f"{agent.name} is on it. You can close this tab — "
                    "the result will be in Runs and you'll get a notification."})
 

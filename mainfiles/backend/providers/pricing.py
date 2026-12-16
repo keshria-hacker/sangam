@@ -90,7 +90,15 @@ def model_prices(litellm_model_id: str | None) -> tuple[float, float] | None:
             output_price = float(entry["output_cost_per_token"])
         except (KeyError, TypeError, ValueError):
             continue
-        if input_price < 0 or output_price < 0:
+        # P32-AUTO-AGENT: NaN/infinity prices are not prices.
+        # NaN compared false against every budget cap and the
+        # estimate reserved as zero cost — a broken price must
+        # read as honestly unknown, never as a number.
+        import math
+
+        if not (math.isfinite(input_price)
+                and math.isfinite(output_price)) \
+                or input_price < 0 or output_price < 0:
             continue
         return (input_price, output_price)
     return None

@@ -5113,6 +5113,15 @@ _SECRET_KEY_RE = re.compile(
     r"access[_-]?key|consumer[_-]?key|hmac[_-]?key|"
     r"(?:verification|recovery|backup|security)[_-]?code|"
     r"one[_-]?time[_-]?(?:code|password)|"
+    # P32-AUTO-AGENT: passcode / MFA / pairing / access codes and
+    # recovery phrases carried credentials under no recognised
+    # word, and a bare csrf/xsrf value is a token (only the
+    # csrf_token compound matched, via "token"). sort_key and
+    # status_code stay readable — only credential compounds match.
+    r"pass[_-]?code|(?:mfa|two[_-]?factor|2fa)[_-]?code|"
+    r"pairing[_-]?code|access[_-]?code|"
+    r"(?:recovery|backup)[_-]?phrase|"
+    r"(?<![A-Za-z])(?:csrf|xsrf)(?![A-Za-z])|"
     r"account[_-]?(?:number|no)|routing[_-]?(?:number|no)|"
     r"sort[_-]?code|(?<![A-Za-z])iban(?![A-Za-z])|"
     r"card[_-]?(?:number|no)|(?<![A-Za-z])(?:cvv|cvc)(?![A-Za-z])|"
@@ -5162,6 +5171,9 @@ _SECRET_IN_TEXT_RES = (
                # P31-AUTO-AGENT labelled siblings of the key names.
                r"consumer[_-]?key|hmac[_-]?key|"
                r"(?:verification|recovery|backup|security)[_-]?code|"
+               # P32-AUTO-AGENT labelled siblings (see key names).
+               r"pass[_-]?code|(?:mfa|two[_-]?factor|2fa)[_-]?code|"
+               r"pairing[_-]?code|access[_-]?code|"
                r"account[_-]?(?:number|no)|iban|"
                r"card[_-]?(?:number|no)|cvv|cvc|"
                r"connection[_-]?string|"

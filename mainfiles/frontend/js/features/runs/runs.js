@@ -445,7 +445,7 @@ const crewViews = new WeakMap();
 function crewView(bodyEl) {
   let view = crewViews.get(bodyEl);
   if (!view) {
-    view = { openId: null, openStatus: null, busy: false };
+    view = { openId: null, openStatus: null, busy: false, intent: null };
     crewViews.set(bodyEl, view);
   }
   return view;
@@ -514,17 +514,37 @@ async function submitCrewRun(bodyEl, form) {
     crewStatusText(bodyEl, 'A crew run needs a task and a repo in the workspace.');
     return;
   }
+  // P32-AUTO-AGENT: one idempotency key per crew-start intent
+  // (scoped to the exact form), kept while the outcome is
+  // unknown so a lost response retried by hand returns the crew
+  // that already started; rotated after a definitive answer.
+  const scope = JSON.stringify([task, repo, subtasks,
+    form.elements.keep.checked]);
+  if (!view.intent || view.intent.scope !== scope) {
+    view.intent = { scope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+  }
   view.busy = true;
   crewStatusText(bodyEl, 'Starting crew run — worktrees are created first, then the workers start…');
   try {
     const crew = await (await apiPost('/crew/runs', {
       task, repo, subtasks: subtasks.length ? subtasks : null,
       keep_worktrees: form.elements.keep.checked,
+      idempotency_key: view.intent.key,
     })).json();
-    crewStatusText(bodyEl, `Crew ${crew.status === 'done' ? 'finished' : crew.status} — ${crew.workers?.length || 0} worker(s).`);
+    view.intent = null;
+    crewStatusText(bodyEl, crew.deduplicated
+      ? `That crew already started (${crew.status}) — not started twice.`
+      : `Crew ${crew.status === 'done' ? 'finished' : crew.status} — ${crew.workers?.length || 0} worker(s).`);
     await loadCrews(bodyEl);
-    if (crew.id) await openCrewDetail(bodyEl, crew.id);
+    // A deduplicated placeholder (crew still decomposing, no row
+    // yet) carries a detail note instead of a loadable record.
+    if (crew.id && !crew.detail) await openCrewDetail(bodyEl, crew.id);
   } catch (err) {
+    // Network failure (status === 0): outcome unknown, keep
+    // the intent key for the retry. A definitive HTTP answer
+    // rotates it, so deliberately starting again still runs.
+    if (err?.status !== 0) view.intent = null;
     crewStatusText(bodyEl, `Crew run failed: ${err?.message || err}`);
     showToast({ type: 'error', title: 'Crew run failed', message: err?.message || String(err) });
   } finally {

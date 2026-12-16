@@ -864,6 +864,7 @@ def _register_models() -> None:
         quality_loop,
         quick_notes,
         run_file_snapshots,
+        run_guardrails,
         run_memory,
         spec_chain,
         team_mailbox,
