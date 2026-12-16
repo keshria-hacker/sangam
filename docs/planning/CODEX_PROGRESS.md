@@ -7790,3 +7790,23 @@ takes row lock, add-member lock before duplicate check (409
 not PK 500). New tests 11 passed; P28–P34/Q3 pins updated.
 Counts 729/4/0, language held, flagged untouched, local only.
 Detail: `docs/planning/phase35/P35-PERF-STRESS.md`.
+## Phase 35 P35-DOCS (2026-12-16, branch p35-docs, base 9b7756df)
+Docs accuracy vs measured Phase 34-close tree (1,329 routes / 111
+modules / 184 tables / Alembic 68 `p32auto1a2b3` / 155 JS / 572
+test files (566 top-level) / 29 tabs / 65 tools / 46 steps / 135
+settings / 20 artwork (68 variants) / 179 icons / 46 skills /
+lazy 98/1,220 (97 eager shared); milestone 7,975/8,112, tabs 406
++ smoke 155). 9 stale groups fixed: first-load re-measured
+448,751 B gz (not carried-forward 448,154; +597 chat.js/style.css
+UI27, headroom 6,249); TEST_EVIDENCE + UI_SIMPLIFICATION Phase 33
+numbers under Phase 34 headlines; ALL_IN_ONE Phase 33 lazy clause
++ missing Phase 34 clause; frozen audits/REPO_COVERAGE Phase 34
+close; notices through Phase 34 + Phase 34 row, register 18-34,
+credits re-verified; DESIGN rounds 17-27/18-27, docs/DESIGN OLED
+style.css:5242; ARCH sheet P34 LAMBDA helpers/chart-name + debate/
+council idempotency rows; runbook head/1,527 commits, RESUME
+pointer, AGENTS size. Cold-open/link-phone text re-read vs
+start.py/devices states, already current; pairing not claimed.
+Drift pin extended; evidence 3 + 142 passed isolated, check
+scripts exit 0. Counts 729/4/0, i18n held, flagged untouched,
+local only, no push. Record: docs/planning/phase35/P35-DOCS.md.

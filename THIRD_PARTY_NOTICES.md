@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A130
-through Phase 33 (no new row since A130), reimplemented natively, with source, licence and notice
+through Phase 34 (no new row since A130), reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -482,5 +482,6 @@ within third-party archives.
 
 | Phase 33 batches | Sangam-original work, no new upstream source: named-ranges manager/name-fed lists+charts/bounded LAMBDA on already-credited dependencies (openpyxl §2, LibreOffice as external converter), lakh/crore/amount/clock-time search + mislabelled-type/date-honest extraction, streaming/team/crew-rerun idempotency, UI round 26, everyday tools on stdlib maths (P33-CREATIVE-EVERYDAY record states no external code copied), lazy-route/perf hardening and docs accuracy are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
 | Phase 32 batches | Sangam-original work, no new upstream source: defined names/LET/visual spill on already-credited dependencies, spelling/number/abbreviation search + extraction/reindex depth, idempotency claims on automation run-now/agent delegate/crew start, UI round 25, everyday tools on stdlib maths (P32-CREATIVE-EVERYDAY record states no external code copied), lazy-route/perf hardening and docs accuracy are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
+| Phase 34 batches | Sangam-original work, no new upstream source: LAMBDA helpers/chart-name re-link on already-credited dependencies (openpyxl §2, LibreOffice as external converter), spoken-time/amount/phone/period/acronym search + metadata-honest extraction, debate/council idempotency and budget gate, UI round 27, everyday tools on stdlib maths, lazy-route/perf hardening and docs accuracy are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30, verification, Phase 31, Phase 32 and Phase 33 added no new row).
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30, verification, Phase 31, Phase 32, Phase 33 and Phase 34 added no new row).

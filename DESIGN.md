@@ -159,10 +159,10 @@ move, Enter to edit, Escape to close) with focus restored after
 re-renders (UI round 15); keep dialogs truly modal — Tab stays
 inside, focus returns on close (UI round 16); when a form needs
 something first, mark and focus the exact field instead of only
-showing a message (UI rounds 17–26); a submit that spends or
+showing a message (UI rounds 17–27); a submit that spends or
 changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
-18–26); unseen states tell the truth — no silent returns, stuck
+18–27); unseen states tell the truth — no silent returns, stuck
 loaders, or uncapped lists without a showing-note, and a capped
 list says how many it is showing (UI rounds 19–27, incl. approvals/
 group/podcast/settings-security/life/devices/theme, setup/profile/

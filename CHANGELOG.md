@@ -116,6 +116,18 @@
   the bounded writer (valid poc_reference again); editor
   project edits take the project row lock; concurrent member
   grants return the duplicate 409 instead of a primary-key 500.
+### Phase 35 P35-DOCS — docs accuracy vs Phase 34-close tree (2026-12-16)
+- Measured, not guessed: first-load re-measured 448,751 B gz
+  (Phase 34 record carried the Phase 33 value 448,154; +597 from
+  eager chat.js/style.css in UI round 27, still <455,000 budget);
+  TEST_EVIDENCE/UI_SIMPLIFICATION Phase 33 numbers under Phase 34
+  headlines corrected; ALL_IN_ONE Phase 33 lazy clause corrected
+  and Phase 34 clause added; frozen-audit/repo-coverage/notices/
+  register/credits/design pointers moved to Phase 34 close
+  (OLED `style.css:5242`); ARCHITECTURE sheet + debate/council
+  rows record P34 LAMBDA helpers/chart-name re-link and
+  idempotency; drift pin extended. Counts stay 729/4/0; local
+  only. Record: `docs/planning/phase35/P35-DOCS.md`.
 
 ### Phase 34 COMPLETE — milestone verification + docs consolidation (2026-12-16)
 

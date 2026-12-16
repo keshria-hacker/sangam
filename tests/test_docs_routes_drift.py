@@ -610,7 +610,7 @@ def test_current_shape_pointers_match_measured_tree():
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
     arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
     # Measured shape at Phase 34 close (count_docs_numbers.py + gzip walk).
-    for needle in ("572 test files", "(566 top-level)", "448,154 B",
+    for needle in ("572 test files", "(566 top-level)", "448,751 B",
                    "98 modules / 1,220 routes", "86.39%"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
@@ -642,11 +642,11 @@ def test_current_shape_pointers_match_measured_tree():
     assert "560 test files (554 top-level)" not in runbook
     ui = _doc("docs/UI_SIMPLIFICATION.md")
     assert "7,975 passed-equivalent" in ui
-    assert "UI round 26" in ui
+    assert "(Phase 34 close; UI round 27" in ui
     design = _doc("DESIGN.md")
-    assert "UI rounds 17–26" in design
+    assert "UI rounds 17–27" in design
     notices = _doc("THIRD_PARTY_NOTICES.md")
-    assert "through Phase 33 (no new row since A130)" in notices
+    assert "through Phase 34 (no new row since A130)" in notices
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).
@@ -656,26 +656,41 @@ def test_current_shape_pointers_match_measured_tree():
     assert "68 Alembic revisions, 184 tables" in runbook
     assert "single head `p32auto1a2b3`) is a verified mirror" in runbook
     assert "p30auto1a2b3" not in runbook
-    # P34-DOCS: same lag class at Phase 33 close (frozen-audit and
-    # repo-coverage pointers, notices/register/design/credits sat at
-    # Phase 32), plus the owner-facing GitHub truth: snapshot pushes
+    # P34-DOCS/P35-DOCS: same lag class each phase (frozen-audit and
+    # repo-coverage pointers, notices/register/design/credits sat a
+    # phase behind), plus the owner-facing GitHub truth: snapshot pushes
     # compress history (fewer GitHub commits, same code) and the
     # GitHub permission is Ask/Deny only — never advise Allow.
     for rel in ("docs/AUDIT_2026-10-26.md", "docs/STUDIO_AUDIT.md",
                 "docs/REPO_COVERAGE.md"):
-        assert "Phase 33 close" in _doc(rel), rel
-        assert "Phase 32 close" not in _doc(rel), rel
-    assert "Phase 3–33 + verification" in _doc("docs/REPO_COVERAGE.md")
+        assert "Phase 34 close" in _doc(rel), rel
+        assert "Phase 33 close" not in _doc(rel), rel
+    assert "Phase 3–34 + verification" in _doc("docs/REPO_COVERAGE.md")
     docs_design = _doc("docs/DESIGN.md")
-    assert "Phase 34 P34-DOCS" in docs_design
-    assert "OLED `#000` (`style.css:5238`)" in docs_design
-    assert "| Phase 33 batches |" in notices
-    assert "Phase 32 and Phase 33 added no new row" in notices
+    assert "Phase 35 P35-DOCS" in docs_design
+    assert "OLED `#000` (`style.css:5242`)" in docs_design
+    assert "| Phase 34 batches |" in notices
+    assert "Phase 32, Phase 33 and Phase 34 added no new row" in notices
     register = _doc("docs/planning/ADAPTED_CODE_REGISTER.md")
-    assert "remaining Phase 18–33 batches" in register
-    assert "P34-DOCS" in _doc("THIRD_PARTY_CREDITS.md")
+    assert "remaining Phase 18–34 batches" in register
+    assert "P35-DOCS" in _doc("THIRD_PARTY_CREDITS.md")
     for text in (readme, runbook):
         assert "only **Ask** and **Deny**" in text
         assert "snapshot" in text.lower()
     assert "there is no Allow option" in runbook
     assert "do not look for a Write → Allow setting" in runbook
+    # P35-DOCS: Phase 34 consolidation mixups must not return —
+    # TEST_EVIDENCE/UI_SIMPLIFICATION carried Phase 33 numbers under a
+    # Phase 34 headline, ALL_IN_ONE's Phase 33 clause carried the
+    # Phase 34 lazy count, and first-load was re-measured 448,751 B
+    # (chat.js + style.css grew in Phase 34), not 448,154 B.
+    assert "of 8,112 collected" in evidence
+    assert "raw 7,970 passed / 30 failed" in evidence
+    assert "lazy 94/1,169 (147 eager shared), Phase 34" in coverage
+    assert "448,751 B gz" in coverage
+    assert "6,249 B headroom" in arch
+    assert "MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY in both engines" in arch
+    assert "1,527 at Phase 34" in runbook
+    resume = _doc("docs/planning/RESUME.md")
+    assert "Phase 34 COMPLETE section at the end" in resume
+    assert "~9,100 lines" in _doc("AGENTS.md")
