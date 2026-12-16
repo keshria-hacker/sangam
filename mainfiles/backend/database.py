@@ -869,13 +869,13 @@ def _register_models() -> None:
         backup_models,  # P40-PERF: tables (was via backup_jobs)
         budget_models,  # P39-PERF: budget tables (was via budgets)
         caldav_models,  # P40-PERF: tables (was via caldav_sync)
-        calendar_events,
+        calendar_models,  # P41-PERF: tables (was via calendar_events)
         crawl_models,  # P39-PERF: crawl tables (was via crawl_job)
-        crew,
+        crew_models,  # P41-PERF: table (was via crew)
         diagram_models,  # P40-PERF: tables (was via diagrams)
         distribution_models,  # P39-PERF: distribution tables (was via distribution)
         durable_conversation_models,  # P40-PERF: tables (was via durable_conversations)
-        durable_tasks,
+        durable_task_models,  # P41-PERF: table (was via durable_tasks)
         email_models,  # P38-PERF: email tables (was via email_inbox, 55 KB)
         embedding_guard_models,  # P40-PERF: tables (was via embedding_guard)
         engineering_models,  # P40-PERF: tables (was via engineering_pipeline)
@@ -885,11 +885,12 @@ def _register_models() -> None:
         gotify_models,  # P40-PERF: tables (was via gotify)
         habit_models,
         hook_models,  # P40-PERF: tables (was via hook_monitor)
+        kb_sync_models,  # P41-PERF: tables (was via kb_sync; api-only before)
         hunt_models,  # P38-PERF: hunt tables (was via hunt_campaign)
         lan_pairing,
         ledger_models,  # P38-PERF: ledger tables (was via ledgers)
         life_models,  # P39-PERF: life table (was via life_data)
-        mcp_catalogue,
+        mcp_catalogue_models,  # P41-PERF: table (was via mcp_catalogue)
         model_fit_models,  # P39-PERF: benchmark table (was via model_fit)
         models,
         note_graph_models,  # P40-PERF: tables (was via note_graph)
@@ -905,8 +906,8 @@ def _register_models() -> None:
         team_mailbox_models,  # P39-PERF: mailbox tables (was via team_mailbox)
         team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
         telemetry_models,  # P40-PERF: tables (was via telemetry_export)
-        typed_decisions,
-        workflows,
+        typed_decision_models,  # P41-PERF: table (was via typed_decisions)
+        workflow_models,  # P41-PERF: table (was via workflows, 266 KB)
     )
     from .learn import pbl_models as _learn_pbl  # noqa: F401, PLC0415
     from .learn import progress_models as _learn_progress  # noqa: F401

@@ -1197,7 +1197,14 @@ async function loadLive(bodyEl) {
 
 async function refreshLive(bodyEl, snapshot) {
   try {
-    const data = await (await apiFetch('/runs/live?active_only=true', { signal: snapshot.controller.signal })).json();
+    // P41-PERF: conditional poll — unchanged live list is 304/0 B.
+    const res = await apiFetch('/runs/live?active_only=true', {
+      signal: snapshot.controller.signal,
+      headers: snapshot.etag ? { 'X-Sangam-If-None-Match': snapshot.etag } : {},
+    });
+    if (res.status === 304) { renderLive(bodyEl, snapshot); return; }
+    snapshot.etag = res.headers.get('etag') || snapshot.etag;
+    const data = await res.json();
     if (!Array.isArray(data.runs)) throw new Error('Invalid live runs response.');
     snapshot.ready = true;
     snapshot.runs = data.runs.filter((run) => activeServerStates.has(run.state) || run.browser_running || run.browser_paused);

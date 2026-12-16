@@ -135,6 +135,7 @@ export async function renderStudioSection(container) {
     let approvalReloaded = false;
     let pollInFlight = false;
     let delay = 2000;
+    let jobEtag = null; // P41-PERF: conditional watcher poll
     const finish = () => {
       watchedJobs.delete(jobId);
       if (container.isConnected) { syncPendingMarker(); void loadJobs(); }
@@ -144,14 +145,20 @@ export async function renderStudioSection(container) {
       if (document.hidden || pollInFlight) { setTimeout(tick, delay); return; }
       pollInFlight = true;
       try {
-        const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
+        const res = await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`, {
+          headers: jobEtag ? { 'X-Sangam-If-None-Match': jobEtag } : {},
+        });
         delay = 2000;
-        if (!data || typeof data.status !== 'string') { finish(); return; }
-        if (data.status === 'awaiting_approval' && !approvalReloaded) {
-          approvalReloaded = true;
-          if (container.isConnected) void loadJobs();
-        } else if (TERMINAL_PIPELINE_STATUSES.has(data.status)) {
-          finish(); return;
+        if (res.status !== 304) { // unchanged job state: keep watching
+          jobEtag = res.headers.get('etag') || jobEtag;
+          const data = await res.json();
+          if (!data || typeof data.status !== 'string') { finish(); return; }
+          if (data.status === 'awaiting_approval' && !approvalReloaded) {
+            approvalReloaded = true;
+            if (container.isConnected) void loadJobs();
+          } else if (TERMINAL_PIPELINE_STATUSES.has(data.status)) {
+            finish(); return;
+          }
         }
       } catch {
         delay = Math.min(15000, delay * 2);

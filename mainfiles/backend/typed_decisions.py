@@ -44,10 +44,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .http_client import async_client
-from sqlalchemy import Float, Text
-from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import Base
 
 logger = logging.getLogger("sangam.typed_decisions")
 
@@ -266,40 +263,9 @@ def new_decision_id() -> str:
     return f"dec-{uuid.uuid4().hex[:12]}"
 
 
-class DecisionRecord(Base):
-    """One typed decision: question, distribution, threshold, outcome.
-
-    ``probabilities_json`` carries the full distribution INCLUDING
-    ``unknown``; ``unknown_probability`` duplicates it so the
-    can't-tell mass is queryable without parsing JSON. ``user_verdict``
-    is None until the user confirms or corrects the decision — an
-    outcome is ``known`` only then, never assumed (scope (f)).
-    ``score_value`` is NULL for abstained score decisions (no number
-    is invented for a question the engine could not answer).
-    """
-
-    __tablename__ = "decision_records"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    run_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
-    question: Mapped[str] = mapped_column(Text)
-    question_type: Mapped[str] = mapped_column(Text)
-    allowed_answers_json: Mapped[str] = mapped_column(Text, default="[]")
-    probabilities_json: Mapped[str] = mapped_column(Text, default="{}")
-    unknown_probability: Mapped[float] = mapped_column(Float)
-    abstained: Mapped[bool] = mapped_column(default=False)
-    confidence: Mapped[float] = mapped_column(Float)
-    threshold_applied: Mapped[float] = mapped_column(Float)
-    engine: Mapped[str] = mapped_column(Text)
-    outcome: Mapped[str] = mapped_column(Text, default="pending")
-    score_value: Mapped[float | None] = mapped_column(Float, nullable=True)
-    score_range_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    evidence_json: Mapped[str] = mapped_column(Text, default="{}")
-    user_verdict: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC))
-    decided_at: Mapped[datetime | None] = mapped_column(nullable=True)
+# P41-PERF: DecisionRecord lives in backend.typed_decision_models
+# (light table module); re-exported here so importers are unchanged.
+from .typed_decision_models import DecisionRecord  # noqa: F401,E402
 
 
 def decision_to_dict(record: DecisionRecord | dict) -> dict:
