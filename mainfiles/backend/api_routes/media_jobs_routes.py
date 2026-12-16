@@ -33,7 +33,7 @@ from datetime import datetime, UTC
 
 from fastapi import BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -1027,13 +1027,24 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
 
     Each approve counts as a revision of the paused stage; exceeding
     that stage's max_revisions fails the job instead of resuming.
+
+    P35-AUTO-AGENT: approval applies exactly once. The old
+    check-then-act (read awaiting_approval, write running, queue
+    the executor) let two concurrent approvals both resume the job
+    (duplicate spend/work). The transition is now a conditional
+    update carrying the new revision count — only the winner queues
+    the executor; the loser gets a plain 409. A corrupt revision
+    count / max_revisions (hand-edited row) fails closed with a
+    named 422 instead of crashing (500) or resuming unbounded.
     """
     job = await db.get(MediaJob, job_id)
     if not job or job.user_id != user.id:
         raise HTTPException(status_code=404, detail="Media job not found")
     if job.status != "awaiting_approval":
         raise HTTPException(
-            status_code=422, detail=f"Job is {job.status}, not awaiting_approval")
+            status_code=409,
+            detail=f"Job is {job.status}, not awaiting_approval; "
+                   "approval decisions apply once")
     # D-STAB6-3: a corrupt result/input means the paused stage is
     # unknowable — resuming from stage None would be guessing, so
     # this one call fails with a named 422, not a 500.
@@ -1043,6 +1054,10 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
             status_code=422,
             detail=f"Media job {job.id}: stored result is corrupt and the paused stage is unknown")
     state = result.get("pipeline_state") or {}
+    if not isinstance(state, dict):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Media job {job.id}: stored pipeline state is corrupt and the paused stage is unknown")
     paused = state.get("paused_at_stage")
     inp = loads_or(job.input_json, None)
     if not isinstance(inp, dict):
@@ -1050,24 +1065,68 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
             status_code=422,
             detail=f"Media job {job.id}: stored input is corrupt and the paused stage is unknown")
     stages = (inp.get("pipeline") or {}).get("stages") or []
-    stage = next((s for s in stages if s.get("name") == paused), None)
-    revisions = dict(state.get("revisions") or {})
-    count = int(revisions.get(paused, 0)) + 1
-    if stage is not None and count > int(stage.get("max_revisions", 3)):
-        job.status = "failed"
-        job.error = (f"Stage {paused!r} exceeded max_revisions "
-                     f"({stage.get('max_revisions', 3)})")
-        job.updated_at = datetime.now(UTC)
-        await db.commit()
-        return _job_out(job)
+    stage = next((s for s in stages
+                  if isinstance(s, dict) and s.get("name") == paused),
+                 None)
+    revisions_raw = state.get("revisions") or {}
+    if not isinstance(revisions_raw, dict):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Media job {job.id}: stored revision counts are corrupt; not resuming")
+    revisions = dict(revisions_raw)
+
+    def _count(value, label):
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or value < 0:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Media job {job.id}: stored {label} is "
+                       "corrupt; not resuming")
+        return value
+
+    count = _count(revisions.get(paused, 0), "revision count") + 1
+    if stage is not None:
+        max_revisions = _count(stage.get("max_revisions", 3),
+                               "max_revisions")
+        if count > max_revisions:
+            failed = await db.execute(
+                update(MediaJob)
+                .where(MediaJob.id == job_id,
+                       MediaJob.user_id == user.id,
+                       MediaJob.status == "awaiting_approval")
+                .values(status="failed",
+                        error=(f"Stage {paused!r} exceeded "
+                               f"max_revisions ({max_revisions})"),
+                        updated_at=datetime.now(UTC)))
+            if not failed.rowcount:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=409,
+                    detail="Job was already decided; approval "
+                           "decisions apply once")
+            await db.commit()
+            job = await db.get(MediaJob, job_id)
+            return _job_out(job)
     revisions[paused] = count
     state["revisions"] = revisions
     result["pipeline_state"] = state
-    job.result_json = json.dumps(result)
-    job.status = "running"
-    job.updated_at = datetime.now(UTC)
+    claimed = await db.execute(
+        update(MediaJob)
+        .where(MediaJob.id == job_id,
+               MediaJob.user_id == user.id,
+               MediaJob.status == "awaiting_approval")
+        .values(status="running",
+                result_json=json.dumps(result),
+                updated_at=datetime.now(UTC)))
+    if not claimed.rowcount:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Job was already decided; approval decisions "
+                   "apply once")
     await db.commit()
-    background_tasks.add_task(_execute_media_job, job.id, user.id)
+    job = await db.get(MediaJob, job_id)
+    background_tasks.add_task(_execute_media_job, job_id, user.id)
     return _job_out(job)
 
 

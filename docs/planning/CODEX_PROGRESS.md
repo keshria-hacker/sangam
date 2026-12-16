@@ -7732,3 +7732,17 @@ for the new families. 18 new tests (17 failing-first on
 353 passed (incl. P35). Counts 729/4/0, language held, flagged
 untouched, local only, no push/packaging. Detail:
 `docs/planning/phase35/P35-EXTRACT-RAG.md`.
+## Phase 35 batch P35-AUTO-AGENT (2026-12-16, branch `p35-auto`)
+Compare/stream/synthesize/review exactly-once + global
+budget reservation (reserve-first, P32 claims, stored
+scrubbed replay, blind same run id/letters, mapping never
+stored, corrupt cap 429, claim failure 503); security-run
+and media-job approve atomic exactly-once (conditional
+transitions, loser 409, corrupt media counts 422);
+frontend compare intent keys + draft kept. No new
+table/routes/settings, no Alembic. New tests 13 passed
+(12/1 pre-fix); neighbours 48 + 41 passed (1 shm disk-full
+artifact clean on re-run); modules 155/155, slop 0/1.
+Counts 729/4/0, local only. Leftovers in
+`docs/planning/phase35/P35-AUTO-AGENT.md` (eval/learn
+sibling, blind-after-restart vote, record-cap replays).

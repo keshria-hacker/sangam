@@ -9102,3 +9102,34 @@ language held, flagged untouched, local only, no
 push/packaging; coordinator merges. Detail:
 `docs/planning/phase35/P35-EXTRACT-RAG.md`. Phase 35
 continues non-stop.
+## Phase 35 batch P35-AUTO-AGENT (2026-12-16, branch `p35-auto`)
+Compare family (`/compare`, `/compare/stream`,
+`/compare/synthesize`, `/compare/review`) exactly-once:
+reserve worst case per leg against the global budget first,
+then claim the intent (P32 claims, no new table/routes/
+settings, no Alembic); replay returns the stored result
+scrubbed (`kind="compare"`), blind replay keeps the same
+blind run id/letters and the mapping is never stored;
+recorded failures replay as scrubbed 502, running twins
+409/marker, corrupt caps 429, undecidable claim 503.
+Approval exactly-once where it was check-then-act:
+security-run approve claims `pending -> executing`
+atomically before execution (loser 409, scope re-checked
+after claim, failure reverts to pending); media-job approve
+conditional transition carrying the revision count (only
+the winner queues the executor, corrupt counts 422).
+Frontend compare intent keys (main/retry/blind/synth/
+review) kept only while outcome unknown; prompt draft never
+cleared. Email still no send tool; AI drafts never
+auto-activate. Evidence: new `tests/test_p35_auto_agent.py`
+13 passed (12 failed/1 passed pre-fix); neighbours compare/
+blind/security/media/P34 48 passed, stab6/batch11/SG-0009
+41 passed + 1 shared-`/dev/shm` disk-full artifact clean on
+re-run; modules 155/155, slop 0 FAIL/1 WARN. Counts
+729/4/0, language held, flagged untouched, local only.
+Leftovers: eval/learn not re-opened (eval-suite run is the
+largest remaining sibling), blind vote/synthesis after
+restart answers unknown-blind-run (mapping never stored by
+design), long replays bounded by run-record caps, usage
+unreported so reservations settle at zero. Detail:
+`docs/planning/phase35/P35-AUTO-AGENT.md`.
