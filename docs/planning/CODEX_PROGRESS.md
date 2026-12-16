@@ -7964,3 +7964,241 @@ variants / 179 icons / 46 skills / lazy 102/1,281 (37
 eager shared) / first-load 448,751 B gz. Counts 729/4/0,
 local only, no push. Detail: RESUME Phase 36 COMPLETE
 section + `docs/planning/phase36/`.
+
+## Phase 37 P37-OFFICE (2026-12-16)
+
+Code `96bd5514` on base `4ca884ad`; record
+`docs/planning/phase37/P37-OFFICE.md`. Phase 36 recorded
+spreadsheet leftovers close (26 functions, both engines):
+dotted spellings + .INTL pair, YEARFRAC all bases,
+TEXTSPLIT spill, REGEX* on a bounded Pike-VM (ReDoS-safe,
+caps refuse #VALUE!), RAND/RANDBETWEEN honestly volatile
+(fresh per recalculation, stable within one pass). XLSX
+`_xlfn.` / ODS `COM.MICROSOFT.*` verified against
+LibreOffice 24.2.7.2 both ways; TEXTSPLIT/REGEX named in
+ODS export note. Evidence: 303 office tests passed incl.
+15 new, 104-formula Py↔JS parity 0 diffs, LO round-trips
+both directions. Counts 729/4/0, local only, no push,
+flagged/language held. Phase 37 continues non-stop.
+## Phase 37 P37-EXTRACT-RAG batch (2026-12-16, branch p37-extract)
+On base `4ca884ad` (Phase 36 complete): period adverbs
+(every day/daily, hourly), glued rs/litre (500rs/2l),
+degree/country acronyms (B.Tech/MBA/USA), address
+shortenings (inst/extn/blk/flr), compass/pincode/cannot
+compounds, kWh, cubic units, sl/ref no with prefilter
+parity (real Chroma verified; canonical spellings no
+longer starved by variant terms — 1.5 hours prefetches
+90 minutes; tonne/ton, 9h30, bed and unit conversions
+stay unfolded); markdown autolinks survive, reference
+images keep alt and are images, link titles kept;
+lettered/roman list labels as published; datalist
+options with cap totals and input required/min/max/
+placeholder/help stated; ClaimReview rating scale +
+claim source and dropped structured fields stated;
+headed code-fence chunks keep fence/language; WHATWG
+charset labels (gb-18030/windows-932/iso-ir-100);
+citation folding for the new families (normalized,
+never exact). 15 new tests (11 failing-first, 4
+shared-word passes then coverage-strengthened), P17-P37
+extract-RAG 348 passed, neighbours 350 passed (incl.
+P37). Counts 729/4/0, language held, flagged untouched,
+local only, no push/packaging; coordinator merges.
+Detail: `docs/planning/phase37/P37-EXTRACT-RAG.md`.
+Phase 37 continues non-stop.
+Phase 37 P37-AUTO-AGENT (branch p37-auto, base 4ca884ad):
+learn family (lesson/feedback/outline/quiz/roundtable/
+slides/scenario/interactive/PBL create+review) reserve
+worst case vs global budget then claim intent (learn-*
+scopes, P32 claims, no new table/routes/tools/settings, no
+Alembic); replays return original stored result scrubbed,
+budget/corrupt/pre-effect refusals burn no intent, claim
+failure 503. PBL submit/review conditional (CAS +
+per-milestone review mutex). Score-offline claim/replay +
+stored scrub. Frontend learnPost intent keys (10 actions).
+Failing-first 9/2 -> test_p37_auto_agent.py 11 passed;
+neighbours 77 passed. Counts 729/4/0, local only, no push.
+Detail: docs/planning/phase37/P37-AUTO-AGENT.md.
+## Phase 37 P37-UI30 (2026-12-16, branch `p37-ui`, base `4ca884ad`)
+UI round 30: Documents/Motion/change-review unseen-state honesty
+— template/scene overwrite guards, step-row truth, render
+fire-once + earlier-scene label, poll retry, send-to-chat
+no-duplicate, create/delete/export fire-once, dialog-edit
+rechecks, export/print/render-check stale honesty, load retries,
+save focus, review decisions per version pair. Pins
+`tests/test_p37_ui30.py` 3 failing-first → green; neighbours
+242 passed / 4 skipped; probe 42/42 desktop+mobile, 0 page
+errors; first-load unchanged 448,751 B gz (<455,000); counts
+729/4/0, local only. Detail: `docs/planning/phase37/P37-UI30.md`.
+## P37-CREATIVE-EVERYDAY (2026-12-16)
+Branch `p37-creative` on base `4ca884ad`. Eight no-AI tools
+(existing surfaces, no new route/tool/table): tiffin bill,
+coffee brew ratio, resin mix (other-basis price refused),
+drip irrigation, library fine (grace/cap), excess baggage
+(exact + whole-kg both shown), EAN-13/ISBN check digit,
+cron explainer (read-only, no next run). Failing-first
+9 failed → 9 passed; neighbours 145 passed; Chromium probe
+10/10, 0 page errors, mobile overflow 0; first-load
+448,751 B gz unchanged (<455,000); slop 0 FAIL/1 WARN, arch
+exit 0, ruff 188 = base. Counts 729/4/0, local only, no
+push. Record: `docs/planning/phase37/P37-CREATIVE-EVERYDAY.md`.
+## Phase 37 batch P37-PERF-STRESS (2026-12-16, branch p37-perf)
+Base `4ca884ad` (Phase 36 COMPLETE). Eager routes at first-paint
+floor (37 shared), so: everyday (348 KB) tables split to light
+`backend.habit_models` (identical re-exports); learn/memory
+package inits lazy (PEP 562 cached identical names), memory
+table submodules (7 tables) explicit in both registration
+lists, 184 tables at import. Deferred: everyday, learn
+classmates/scenario/scoping/slides + multimodal_rag, memory
+benchmark/consolidation/consolidate_observations/extract_llm/
+pinned/visibility. 15 interleaved pairs: import CPU median
+2.254→2.229 s (−1.1%, 8/15, noisy), RSS 108.7→107.7 MB
+(−1.0 MB, 15/15); OpenAPI byte-identical to base, no-shadow
+both orders, kill switch ok. Durable-task transitions
+(claim/complete/fail/cancel/retry/reconcile/checkpoint) all
+conditional from exact state read (cancel↔complete clobber,
+double claim, double fail, checkpoint overwrite closed).
+Evidence: new 12 passed; P27–P36 perf+Q3 132 passed; durable/
+learn/memory/everyday/wb neighbours 160 passed; arch exit 0;
+ruff new clean, touched no worse than base. Counts 729/4/0,
+local only, no push. Detail:
+`docs/planning/phase37/P37-PERF-STRESS.md`.
+## Phase 37 P37-DOCS (2026-12-16, branch p37-docs, base 4ca884ad)
+Docs accuracy vs Phase 36-close tree: shape re-measured
+(1,329 routes, 584 test files (578 top-level), lazy 102/1,281
+(37 eager), first-load 448,751 B gz unchanged, 1,560 commits,
+729/4/0, reference 95, A1–A130); 8 stale groups fixed (README
+Phase 36 clause, ARCH §15/§12.1/shape/seam, DESIGN UI29
+ranges, docs/* heads, notices Phase 36 row, register/credits,
+docs/DESIGN P37 re-read, AGENTS size). Drift pin rolled to
+Phase 36 values; 145 passed isolated, check scripts exit 0.
+Pairing not claimed, Phase 32 pull unconfirmed, local only.
+Record: docs/planning/phase37/P37-DOCS.md.
+
+
+## Phase 37 COMPLETE (2026-12-16)
+
+Seven batches merged on base `4ca884ad`: P37-OFFICE
+`96bd5514`+`507f64f1`, P37-EXTRACT-RAG `bcc2e4a7`,
+P37-AUTO-AGENT `170371a4`, P37-UI30 `4352b3cf`,
+P37-CREATIVE-EVERYDAY `bf2f75e5`, P37-PERF-STRESS
+`102f85ea`, P37-DOCS `7e8b18af`; merge head `a841a940`,
+seams `fa11a589`, `825d9589`. Milestone: 24 sections
+round-robin (584 top-level) + integration 42/42, raw
+8,177 passed / 25 failed / 112 skipped = 8,314 collected;
+25 known virtual-adapter LAN environment failures
+(Q3-classified, pairing not claimed) — **8,202
+passed-equivalent / 0 genuine / 112 skipped**, no single
+green full run claimed. Tabs 406 PASS + smoke 155 PASS,
+desktop+mobile, fresh-DB, 0 uncaught page errors. Slop
+0 FAIL/1 WARN, arch exit 0, modules 155/155, icons/skills
+(46)/reference (95) clean, ruff `tests/` clean. Shape
+1,329 routes / 111 modules / 184 tables / Alembic 68 /
+155 JS / 590 test files (584 top-level) / 29 tabs / 65
+tools / 46 steps / 135 settings / 20 artwork / 68
+variants / 179 icons / 46 skills / lazy 102/1,281 (37
+eager shared) / first-load 448,751 B gz. Counts 729/4/0,
+local only, no push/packaging, flagged untouched,
+language held. Detail: RESUME.md Phase 37 COMPLETE
+section, `docs/planning/phase37/`.
+
+## Phase 38 P38-EXTRACT-RAG batch (2026-12-16, branch p38-extract)
+On base `b960da7f` (Phase 37 complete): date canonicals in
+search (16/12/2026 = 16 December 2026 = 2026-12-16,
+day-first, impossible dates emit nothing; citation knew
+dates since P34, BM25 did not), renamed-city/festival/
+title aliases (Bangalore/Bengaluru, Deepavali/Diwali),
+unit-plural shortenings (gms/cms/mtrs), glued watt/volt
+(60w/220v, prefilter regex-spelled), kmph/mbps phrases,
+finance acronyms (ITR/TDS/PF/EPF/NPS/SIP/BHK; fd/rd/ca
+stay out), form phrases (ph/mob/tel no, email id, pin +
+code, std + class, pan card, hall ticket/admit card) and
+space compounds (online/on line, upto, payslip) with
+prefilter parity (real Chroma verified; two-digit years
+and general synonyms stay unfolded); optgroup labels and
+<output> totals stated, del/ins edit dates stated,
+markdown image titles kept as captions; cancelled-event
+status/attendance, offer validity/shipping, product
+colour/material/weight + review scale, job experience/
+education/skills, recipe nutrition panel + author/date/
+rating/keywords, course workload/level/teaches, apartment
+bedrooms/amenities/pets, video author/views, software
+download/size, restaurant menu/reservations stated;
+headed blockquote/table and setext chunk context;
+citation folding for the new families (normalized, never
+exact). 14 new tests (14 failing-first), P17-P38
+extract-RAG 362 passed, neighbours 349 passed (first run
+337 + 9 ENOSPC /dev/shm failures + 3 errors, rerun of
+affected files 134 passed). Counts 729/4/0, language
+held, flagged untouched, local only, no push/packaging;
+coordinator merges. Detail:
+`docs/planning/phase38/P38-EXTRACT-RAG.md`. Phase 38
+continues non-stop.
+Phase 38 P38-AUTO-AGENT (branch p38-auto, base b960da7f):
+fit benchmark/batch + subscription-ask, distribution eval-loop
+run + public embed chat (daily cap in claim guard), code-graph
+tour notes/domain labels (explain-change deterministic, bounded,
+never claimed), image-prompt/describe/caption, knowledge
+grounded-answer/LLM-grade/extract-save reserve worst case vs
+global budget then claim intent via shared
+backend/single_call_once.py (P32 claims, no new
+table/routes/tools/settings, no Alembic); replays return
+original stored result scrubbed (gzip-packed to fit 50k record),
+budget/corrupt/pre-effect refusals burn no intent, claim
+failure 503. Secret-scrub siblings (benchmark prompt, batch
+JSONL, eval replies, tour notes, image recipe). Frontend
+intent keys fit/distribution/knowledge/image + embed script.
+Failing-first 11/1 -> test_p38_auto_agent.py 12 passed;
+neighbours 166 passed with new file. Counts 729/4/0, local
+only, no push. Detail: docs/planning/phase38/P38-AUTO-AGENT.md.
+## Phase 38 batch P38-PERF-STRESS (2026-12-16, branch p38-perf)
+Base `b960da7f` (Phase 37 COMPLETE). Eager routes at first-paint
+floor (37 shared, lazy 102/1,281), so table splits: email_inbox
+(55 KB) / team_pipeline (47) / ledgers (44) / hunt_campaign (36)
+tables to light *_models (identical re-exports); run_guardrails
+(85 KB, 6 tables, was transitive via team_pipeline) split too or
+import metadata drops 184->178 — 184 tables at import restored.
+Crew/calendar/kb_sync load in lifespan, honestly not split.
+15 interleaved pairs: import CPU median 1.946->1.830 s (-6.0%,
+13/15), RSS 107.9->106.4 MB (-1.5 MB, 15/15); OpenAPI
+byte-identical to base, kill switch ok. Stress: crew cancel
+never persisted (detached-row mutation) — now conditional, crew
+finalize honours late cancel; agent-run finish/cancel/checkpoint
+conditional (terminal never clobbered); workflow finalize
+conditional from running + late cancel flag wins over paused,
+paused-cancel conditional; background-turn claim/cancel/done/
+finish conditional exactly-once, steer append/drain exact-queue
+conditional. Evidence: new 9 passed; perf neighbours+Q3 144
+passed; domain neighbours 264 passed; arch exit 0; ruff new
+clean, touched at/below base. Counts 729/4/0, local only, no
+push. Detail: `docs/planning/phase38/P38-PERF-STRESS.md`.
+
+## Phase 38 COMPLETE (2026-12-16)
+
+Twelve batches merged (office `6387fd4c`, extract
+`ba08cfc6`, auto `43eb6486`, ui31 `66509025`, creative
+`49599ae5`, perf `74d5af6f`, docs `37495036`, tabbar
+`8971c6b2`, custom `29b84228`, composer `74aa53dd`,
+sidebar-border `4a0f498d`, artifact-panel `db004374`) +
+seam `68649ffe`. Milestone: 24 sections round-robin
+(595 top-level) + integration 42/42 — raw 8,245 passed /
+47 failed / 112 skipped = 8,404 collected; 25 known
+virtual-adapter LAN environment failures (pairing not
+claimed), 22 seam failures fixed + delta-verified
+(134/1) — **8,267 passed-equivalent / 0 genuine / 112
+skipped**, no single green full run claimed. Browser
+tabs 406 PASS + smoke 155 PASS (561), desktop+mobile,
+fresh-DB, 0 uncaught page errors; genuine fixes:
+document-level sidebar/panel drag tracking, Compare
+winner buttons re-enable after run. Gates: slop 0/1,
+arch 0, modules 156/156, icons/skills/reference clean,
+ruff tests/ clean. Shape 1,329 routes / 111 modules /
+184 tables / Alembic 68 / 156 JS / 601 test files (595
+top-level) / 29 tabs / 65 tools / 46 step types / 164
+settings / 49 tokens / 20 artwork / 68 variants / 179
+icons / 46 skills / lazy 102/1,281 (37 eager shared) /
+first-load 448,665 B gz. Counts 729/4/0; Phase 36
+pushed `3f464983` (pull unconfirmed), Phase 37–38 local
+only; real laptop/phone retest pending, pairing not
+claimed, language held, flagged untouched. Detail:
+RESUME.md Phase 38 COMPLETE section. Phase 39 next,
+non-stop.
