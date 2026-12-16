@@ -25,9 +25,11 @@ export function wireResearchRecipient(form, { manualTest = false } = {}) {
   const retry = form.querySelector('[data-search-refresh]');
   let recipient = null;
   let pending = false;
+  let refreshRevision = 0;
   const sync = () => { run.disabled = pending || !recipient; };
 
   async function refresh() {
+    const revision = ++refreshRevision;
     const restoreFocus = document.activeElement === retry;
     recipient = null;
     sync();
@@ -35,7 +37,7 @@ export function wireResearchRecipient(form, { manualTest = false } = {}) {
     status.textContent = 'Checking the web search provider…';
     try {
       const data = await (await apiGet('/research/search-provider')).json();
-      if (!form.isConnected) return;
+      if (!form.isConnected || revision !== refreshRevision) return;
       const label = PROVIDER_LABELS.get(data.provider);
       if (!label || typeof data.enabled !== 'boolean') throw new Error('Unknown search setup');
       if (manualTest || data.enabled) {
@@ -46,9 +48,9 @@ export function wireResearchRecipient(form, { manualTest = false } = {}) {
         status.textContent = 'Web search is off. Enable it in Research settings to run a new search.';
       }
     } catch {
-      if (form.isConnected) status.textContent = 'Could not check the web search provider.';
+      if (form.isConnected && revision === refreshRevision) status.textContent = 'Could not check the web search provider.';
     } finally {
-      if (form.isConnected) {
+      if (form.isConnected && revision === refreshRevision) {
         retry.hidden = Boolean(recipient);
         retry.disabled = false;
         sync();
@@ -101,6 +103,7 @@ export async function renderResearchWorkspace(body) {
       <button type="button" class="btn-secondary btn-sm" data-jobs-more hidden>Load older research</button>
       <span class="settings-hint" data-jobs-status role="status"></span>
       <button type="button" class="btn-secondary btn-sm" data-jobs-delete disabled>Delete chosen research</button>
+      <button type="button" class="btn-secondary btn-sm" data-jobs-retry hidden>Try loading research history again</button>
       <p role="status"></p>
       <section data-results aria-label="Research results"></section>
     </section>`;
@@ -114,11 +117,14 @@ export async function renderResearchWorkspace(body) {
   const jobsMore = body.querySelector('[data-jobs-more]');
   const jobsStatus = body.querySelector('[data-jobs-status]');
   const jobsDelete = body.querySelector('[data-jobs-delete]');
+  const jobsRetry = body.querySelector('[data-jobs-retry]');
   // The jobs-history status span also has role=status and sits earlier
   // in the DOM; the run status is the section's own <p role=status>.
   const status = body.querySelector('p[role="status"]');
   const results = body.querySelector('[data-results]');
   let revision = 0;
+  let displayedJobId = '';
+  let planDirty = false;
   let retryJob;
   let lastSaved = '';
   // P3-40: the depth dial (Speed / Balanced / Deep) + domain scope
@@ -132,15 +138,25 @@ export async function renderResearchWorkspace(body) {
     selectedFocus()]);
   const syncDraft = () => setWorkspaceDraftStatus(form, Boolean(question.value.trim()) && signature() !== lastSaved);
   form.addEventListener('input', syncDraft);
+  let clarifyRevision = 0;
+  let clarifiedText = '';
+  question.addEventListener('input', () => { clarifyRevision += 1; });
   question.addEventListener('blur', async () => {
     const text = question.value.trim();
     const hint = form.querySelector('[data-clarify]');
-    if (!text || !hint) return;
+    if (!text || !hint || text === clarifiedText) return;
+    const mine = ++clarifyRevision;
     try {
       const data = await (await apiPost('/research/clarify', { question: text })).json();
+      if (mine !== clarifyRevision || question.value.trim() !== text) return;
+      clarifiedText = text;
       hint.textContent = data.ready ? ''
         : `Optional, to sharpen the search: ${data.questions.map((q) => q.question).join(' ')}`;
-    } catch { hint.textContent = ''; }
+    } catch {
+      if (mine === clarifyRevision && question.value.trim() === text) {
+        hint.textContent = 'Could not check whether the question needs sharpening — you can still run it.';
+      }
+    }
   });
   form.addEventListener('change', syncDraft);
 
@@ -150,6 +166,7 @@ export async function renderResearchWorkspace(body) {
     summary.textContent = title;
     details.append(summary, contents);
     results.append(details);
+    return details;
   }
 
   function textList(items) {
@@ -163,6 +180,8 @@ export async function renderResearchWorkspace(body) {
   }
 
   function display(job) {
+    displayedJobId = job.id || '';
+    planDirty = false;
     results.replaceChildren();
     status.textContent = job.error || `Research status · ${job.status}`;
     const title = document.createElement('h3');
@@ -241,14 +260,21 @@ export async function renderResearchWorkspace(body) {
       check.className = 'btn-secondary btn-sm';
       check.textContent = 'Double-check report claims';
       check.addEventListener('click', async () => {
+        if (check.disabled) return;
         check.disabled = true;
         try {
           const data = await (await apiPost('/research/double-check',
             { text: job.report, job_id: job.id })).json();
-          section('Double-check', textList(data.claims.map(
+          if (!body.isConnected || displayedJobId !== job.id) return;
+          results.querySelector('[data-double-check]')?.remove();
+          const block = section('Double-check', textList(data.claims.map(
             (c) => `${c.verdict}: ${c.text} — ${c.reason}`)));
+          block.dataset.doubleCheck = '';
+          block.open = true;
         } catch (error) {
-          status.textContent = `Double-check failed: ${error.message || error}`;
+          if (displayedJobId === job.id) {
+            status.textContent = `Double-check failed: ${error.message || error}`;
+          }
         } finally { check.disabled = false; }
       });
       results.append(check);
@@ -327,7 +353,13 @@ export async function renderResearchWorkspace(body) {
   // P15-CAPABILITY: history pages past the first 50 (offset), with
   // an honest count; searching resets to the first page.
   let jobsOffset = 0;
+  let jobsRevision = 0;
+  let jobsLoading = false;
   async function loadJobs(selected = '', owner = revision, append = false) {
+    if (append && jobsLoading) return;
+    const mine = ++jobsRevision;
+    jobsLoading = true;
+    jobsMore.disabled = true;
     try {
       const needle = jobsSearch.value.trim();
       if (!append) jobsOffset = 0;
@@ -336,8 +368,10 @@ export async function renderResearchWorkspace(body) {
       });
       if (needle) params.set('q', needle);
       const data = await (await apiGet(`/research/jobs?${params}`)).json();
-      if (!body.isConnected || owner !== revision) return;
-      const items = data.jobs || [];
+      if (!body.isConnected || owner !== revision || mine !== jobsRevision) return;
+      jobsRetry.hidden = true;
+      const seen = new Set(append ? [...jobs.options].map((o) => o.value) : []);
+      const items = (data.jobs || []).filter((job) => !seen.has(job.id));
       const options = items.map(
         (job) => new Option(`${job.question} (${job.status})`, job.id));
       if (append) jobs.append(...options);
@@ -346,20 +380,26 @@ export async function renderResearchWorkspace(body) {
           needle && !items.length ? 'No research matches' : 'Choose a job', ''),
           ...options);
       }
-      jobsOffset += items.length;
+      jobsOffset += (data.jobs || []).length;
       jobsMore.hidden = !data.has_more;
       jobsStatus.textContent = data.total
         ? `Showing ${jobsOffset} of ${data.total}.` : '';
       if (selected) jobs.value = selected;
       jobsDelete.disabled = !jobs.value;
     } catch {
-      if (body.isConnected && owner === revision) {
-        jobs.replaceChildren(new Option('Research history unavailable', ''));
-        jobsMore.hidden = true;
-        jobsStatus.textContent = '';
+      if (body.isConnected && owner === revision && mine === jobsRevision) {
+        // Keep whatever history is already listed; a failed refresh
+        // must not pretend there is no past research.
+        jobsStatus.textContent = jobs.options.length > 1
+          ? 'Could not refresh research history — the list above may be out of date.'
+          : 'Research history could not be loaded.';
+        jobsRetry.hidden = false;
       }
+    } finally {
+      if (mine === jobsRevision) { jobsLoading = false; jobsMore.disabled = false; }
     }
   }
+  jobsRetry.addEventListener('click', () => { void loadJobs(jobs.value); });
   jobsMore.addEventListener('click', () => { void loadJobs(jobs.value, revision, true); });
 
   let jobsSearchTimer = null;
@@ -368,46 +408,72 @@ export async function renderResearchWorkspace(body) {
     jobsSearchTimer = setTimeout(() => loadJobs(), 250);
   });
 
+  let deletingJob = false;
   jobsDelete.addEventListener('click', async () => {
     const id = jobs.value;
-    if (!id || jobsDelete.disabled) return;
-    const label = jobs.selectedOptions[0]?.textContent || 'this research';
-    const approved = await showConfirmDialog({
-      title: 'Delete this research?',
-      message: `“${label}” and its report will be removed. This cannot be undone.`,
-      confirmLabel: 'Delete',
-    });
-    if (!approved || !body.isConnected) return;
+    if (!id || jobsDelete.disabled || deletingJob) return;
+    deletingJob = true;
+    jobs.disabled = true;
     jobsDelete.disabled = true;
+    const label = jobs.selectedOptions[0]?.textContent || 'this research';
     try {
+      const approved = await showConfirmDialog({
+        title: 'Delete this research?',
+        message: `“${label}” and its report will be removed. This cannot be undone.`,
+        confirmLabel: 'Delete',
+      });
+      if (!approved || !body.isConnected || jobs.value !== id) return;
       await apiDelete(`/research/jobs/${encodeURIComponent(id)}`);
-      results.replaceChildren();
+      if (displayedJobId === id) {
+        results.replaceChildren();
+        displayedJobId = '';
+        planDirty = false;
+      }
       status.textContent = 'Research deleted.';
       await loadJobs();
     } catch (error) {
       status.textContent = `Could not delete: ${error.message || String(error)}`;
-      jobsDelete.disabled = !jobs.value;
+    } finally {
+      deletingJob = false;
+      if (body.isConnected) {
+        jobs.disabled = false;
+        jobsDelete.disabled = !jobs.value;
+      }
     }
   });
 
   jobs.addEventListener('change', async () => {
     const id = jobs.value;
+    if (planDirty && id !== displayedJobId) {
+      const approved = await showConfirmDialog({
+        title: 'Discard your plan edits?',
+        message: 'The searches, notes and skips you typed in the plan have not been approved yet.',
+        confirmLabel: 'Discard plan edits',
+      });
+      if (!approved) { jobs.value = displayedJobId; return; }
+      planDirty = false;
+    }
     jobsDelete.disabled = !id;
     const request = ++revision;
     results.replaceChildren();
+    displayedJobId = '';
     status.textContent = id ? 'Loading research…' : '';
     if (!id) return;
     try {
       const job = await (await apiGet(`/research/jobs/${encodeURIComponent(id)}`)).json();
       if (revision === request) display(job);
     } catch (error) {
-      if (revision === request) status.textContent = error.message;
+      if (revision === request) {
+        status.textContent = `Could not load that research: ${error.message || error} Pick it again to retry.`;
+        jobs.value = '';
+        jobsDelete.disabled = true;
+      }
     }
   });
 
   // P18-PLAN: run a created job (shared by Run research and by
   // approving a reviewed plan), then write + show the cited report.
-  async function runCreatedJob(job, { expectedProvider, pixelRead, request }) {
+  async function runCreatedJob(job, { expectedProvider, pixelRead, focus, request }) {
     // P3-40/P8-RESEARCH-1: the run body stays exactly
     // {expected_search_provider, focus} (+ pixel_read when on) —
     // the job already carries the depth dial and the domain scope,
@@ -415,7 +481,7 @@ export async function renderResearchWorkspace(body) {
     const completed = await (await apiPost(`/research/jobs/${encodeURIComponent(job.id)}/run`, {
       expected_search_provider: expectedProvider,
       ...(pixelRead ? { pixel_read: true } : {}),
-      focus: selectedFocus(),
+      focus: focus ?? selectedFocus(),
     })).json();
     if (!body.isConnected || revision !== request) return;
     if (completed.status !== 'failed') retryJob = undefined;
@@ -435,9 +501,13 @@ export async function renderResearchWorkspace(body) {
         shown = await (await apiGet(`/research/jobs/${encodeURIComponent(job.id)}`)).json();
       } catch {
         shown = completed;
+        status.textContent = 'The research finished, but its cited report could not be written — the findings below are still shown.';
       }
     }
+    const reportNote = status.textContent.includes('report could not be written')
+      ? status.textContent : '';
     display(shown);
+    if (reportNote) status.textContent = reportNote;
     await loadJobs(job.id, request);
   }
 
@@ -513,7 +583,10 @@ export async function renderResearchWorkspace(body) {
     actions.append(approveBtn, rejectBtn);
     const isChanged = () => rows.some(({ original, text, comment, skip }) => skip.checked
       || text.value.trim() !== original || comment.value.trim());
+    const planFocus = selectedFocus();
+    const planPixel = form.querySelector('[data-pixel-read]')?.checked ?? false;
     const syncLabel = () => {
+      planDirty = isChanged();
       approveBtn.textContent = isChanged()
         ? 'Approve with changes and run' : 'Approve and run';
     };
@@ -526,8 +599,19 @@ export async function renderResearchWorkspace(body) {
         cardStatus.textContent = 'Web search is not ready yet — check the search setup above, then approve.';
         return;
       }
+      const blank = rows.find(({ text, skip }) => !skip.checked && !text.value.trim());
+      if (decision === 'approve' && blank) {
+        cardStatus.textContent = 'One search is empty — write it, or tick Skip for that search.';
+        markInvalid(blank.text);
+        return;
+      }
+      if (decision === 'approve' && rows.every(({ skip }) => skip.checked)) {
+        cardStatus.textContent = 'Every search is skipped, so there is nothing to run. Untick at least one.';
+        return;
+      }
       approveBtn.disabled = true;
       rejectBtn.disabled = true;
+      for (const row of rows) row.text.disabled = row.comment.disabled = row.skip.disabled = true;
       cardStatus.textContent = decision === 'approve' ? 'Approving…' : 'Rejecting…';
       const request = ++revision;
       try {
@@ -547,6 +631,7 @@ export async function renderResearchWorkspace(body) {
           status.textContent = 'Research plan rejected — nothing was searched.';
           approveBtn.disabled = false;
           rejectBtn.disabled = false;
+          for (const row of rows) row.text.disabled = row.comment.disabled = row.skip.disabled = false;
           return;
         }
         cardStatus.textContent = 'Approved — running the plan you reviewed.';
@@ -554,9 +639,11 @@ export async function renderResearchWorkspace(body) {
         results.replaceChildren();
         status.textContent = 'Searching and reading sources…';
         try {
+          planDirty = false;
           await runCreatedJob(decided, {
             expectedProvider,
-            pixelRead: form.querySelector('[data-pixel-read]')?.checked ?? false,
+            pixelRead: planPixel,
+            focus: planFocus,
             request,
           });
         } finally {
@@ -567,6 +654,7 @@ export async function renderResearchWorkspace(body) {
           cardStatus.textContent = `Could not decide: ${error.message || String(error)} You can fix it and try again.`;
           approveBtn.disabled = false;
           rejectBtn.disabled = false;
+          for (const row of rows) row.text.disabled = row.comment.disabled = row.skip.disabled = false;
         }
       }
     };
@@ -579,6 +667,15 @@ export async function renderResearchWorkspace(body) {
   }
 
   form.querySelector('[data-review-plan]').addEventListener('click', async () => {
+    if (planDirty) {
+      const approved = await showConfirmDialog({
+        title: 'Discard your plan edits?',
+        message: 'The searches, notes and skips you typed in the plan have not been approved yet.',
+        confirmLabel: 'Discard plan edits',
+      });
+      if (!approved) return;
+      planDirty = false;
+    }
     const text = question.value.trim();
     if (!text) {
       status.textContent = 'Write the research question first, then review the plan.';
@@ -649,6 +746,7 @@ export async function renderResearchWorkspace(body) {
       }
     } finally {
       setBusy(false);
+      syncDraft();
     }
   });
   await Promise.all([loadJobs(), recipient.refresh()]);
