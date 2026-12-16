@@ -3857,6 +3857,18 @@ variable with one of these spellings (Fact the LAMBDA)
 keeps its meaning and wins at call time. No routes,
 tables or counts change (729/4/0). Record:
 `docs/planning/phase36/P36-OFFICE.md`.
+P37-OFFICE (2026-12-16, recorded leftovers): dotted
+spellings (STDEV.S … CEILING.MATH, NETWORKDAYS/
+WORKDAY.INTL), YEARFRAC all bases, TEXTSPLIT and
+REGEXTEST/REGEXEXTRACT/REGEXREPLACE evaluate in both
+engines; REGEX runs on a bounded Pike-VM written in
+Python and JS (never native backtracking regex — a
+user pattern cannot hang the grid; caps refuse
+#VALUE!). RAND/RANDBETWEEN are volatile: fresh per
+recalculation, stable within one pass. XLSX `_xlfn.`
+and ODS `COM.MICROSOFT.*` spellings LibreOffice-
+verified both ways. No routes, tables or counts change
+(729/4/0). Record: `docs/planning/phase37/P37-OFFICE.md`.
 P36-UI29 (2026-12-16, UI round 29, Create tools): Design studio,
 Writing studio and Data analysis unseen-state honesty —
 confirm-before-overwrite with dialog-edit recheck, stale guide

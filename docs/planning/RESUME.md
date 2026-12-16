@@ -9539,3 +9539,40 @@ measured Q3); Instagram teams UNVERIFIED; 4 Partials stay
 Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 37 next, non-stop.
+
+## Phase 37 P37-OFFICE (2026-12-16, branch p37-office)
+
+Code `96bd5514` on base `4ca884ad` (Phase 36 COMPLETE);
+record `docs/planning/phase37/P37-OFFICE.md`. Counts stay
+729/4/0; no push, no packaging, flagged/language held.
+The Phase 36 recorded spreadsheet leftovers close — 26
+functions in both engines, identical semantics: dotted
+spellings (STDEV.S/P, VAR.S/P, MODE.SNGL/MULT, RANK.EQ/
+AVG, PERCENTILE/QUARTILE.INC/EXC, CEILING/FLOOR.MATH/
+PRECISE, ISO.CEILING, NETWORKDAYS/WORKDAY.INTL),
+YEARFRAC all five bases (Excel February quirk and
+actual/actual rule kept, LibreOffice values pinned),
+TEXTSPLIT with spill/pad, REGEXTEST/REGEXEXTRACT/
+REGEXREPLACE on a bounded Pike-VM engine written in
+both languages (user regex can never hang the grid —
+ReDoS shapes linear-time, caps refuse #VALUE!;
+backreferences/lookaround refused honestly), and
+RAND/RANDBETWEEN honestly volatile (fresh draw per
+recalculation, stable within one pass where a cell is
+read twice, never faked). XLSX `_xlfn.` for dotted/
+TEXTSPLIT/REGEX/.INTL, ODS `COM.MICROSOFT.*` for the
+dotted family + .INTL + ISO.CEILING (LibreOffice
+calculates those from ODS, verified; bare REGEXTEST in
+ODS would answer a position there, so _xlfn. stays and
+TEXTSPLIT/REGEX are named in the ODS export note).
+Existing Rand-style defined names keep their meaning.
+Evidence: 303 office tests passed incl. 15 new
+(112 P37+P36–P30+P10, 191 P29–P11, isolated),
+104-formula Py↔JS parity 0 diffs, LibreOffice 24.2.7.2
+round-trips both directions (39-formula LO probe imports
+and calculates fully; Sangam XLSX/ODS calculate in LO
+except TEXTSPLIT/REGEX and XLSX .INTL/ISO.CEILING,
+preserved and re-imported intact). Leftovers:
+A-variants, MIRR/EFFECT, DAYS360, omitted middle
+arguments; `_xlfn.` not verified against real Excel.
+Phase 37 continues non-stop.

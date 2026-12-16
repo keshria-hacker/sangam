@@ -7964,3 +7964,19 @@ variants / 179 icons / 46 skills / lazy 102/1,281 (37
 eager shared) / first-load 448,751 B gz. Counts 729/4/0,
 local only, no push. Detail: RESUME Phase 36 COMPLETE
 section + `docs/planning/phase36/`.
+
+## Phase 37 P37-OFFICE (2026-12-16)
+
+Code `96bd5514` on base `4ca884ad`; record
+`docs/planning/phase37/P37-OFFICE.md`. Phase 36 recorded
+spreadsheet leftovers close (26 functions, both engines):
+dotted spellings + .INTL pair, YEARFRAC all bases,
+TEXTSPLIT spill, REGEX* on a bounded Pike-VM (ReDoS-safe,
+caps refuse #VALUE!), RAND/RANDBETWEEN honestly volatile
+(fresh per recalculation, stable within one pass). XLSX
+`_xlfn.` / ODS `COM.MICROSOFT.*` verified against
+LibreOffice 24.2.7.2 both ways; TEXTSPLIT/REGEX named in
+ODS export note. Evidence: 303 office tests passed incl.
+15 new, 104-formula Py↔JS parity 0 diffs, LO round-trips
+both directions. Counts 729/4/0, local only, no push,
+flagged/language held. Phase 37 continues non-stop.

@@ -1,6 +1,24 @@
 # Sangam changelog
 
 ## Unreleased
+### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
+
+- The modern dotted spellings calculate in the grid and
+  on the server alike: STDEV.S, VAR.P, MODE.MULT,
+  RANK.AVG, PERCENTILE.EXC, CEILING.MATH, ISO.CEILING,
+  NETWORKDAYS.INTL/WORKDAY.INTL and their family, plus
+  YEARFRAC (all five bases) and TEXTSPLIT with spill.
+- REGEXTEST, REGEXEXTRACT and REGEXREPLACE calculate
+  on a bounded engine built for Sangam: a pattern you
+  type can never hang the sheet, however it is written.
+- RAND and RANDBETWEEN are honestly random: a fresh
+  draw every time the sheet recalculates, never a
+  frozen pretend value.
+- Excel/ODS spellings verified by converting real
+  files both ways with LibreOffice; formulas it cannot
+  calculate yet are named in the export note.
+- Counts stay 729/4/0; local only.
+
 - Phase 36 COMPLETE (2026-12-16): 70 everyday spreadsheet functions in both engines (LibreOffice-verified spelling), search folding/extraction honesty depth, eval exactly-once + budget gate, UI round 29 Create-tools honesty, 8 no-AI everyday tools, lazy slice 12 (102/1,281, eager 37), docs accuracy. Milestone 8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249; tabs 406 + smoke 155. Counts 729/4/0, local only.
 
 ### Phase 36 P36-OFFICE — everyday formulas calculate (2026-12-16)
