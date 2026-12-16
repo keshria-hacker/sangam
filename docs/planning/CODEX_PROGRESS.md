@@ -7704,3 +7704,19 @@ modules / 184 tables / Alembic 68 / 155 JS / 572 test files
 729/4/0. Leftovers/gates as in RESUME Phase 34 section
 (Windows/phone retest pending, pairing not claimed; live legs
 unexercised; 4 Partials). Phase 35 next, non-stop.
+
+## Phase 35 batch P35-AUTO-AGENT (2026-12-16, branch `p35-auto`)
+
+Compare/stream/synthesize/review exactly-once + global
+budget reservation (reserve-first, P32 claims, stored
+scrubbed replay, blind same run id/letters, mapping never
+stored, corrupt cap 429, claim failure 503); security-run
+and media-job approve atomic exactly-once (conditional
+transitions, loser 409, corrupt media counts 422);
+frontend compare intent keys + draft kept. No new
+table/routes/settings, no Alembic. New tests 13 passed
+(12/1 pre-fix); neighbours 48 + 41 passed (1 shm disk-full
+artifact clean on re-run); modules 155/155, slop 0/1.
+Counts 729/4/0, local only. Leftovers in
+`docs/planning/phase35/P35-AUTO-AGENT.md` (eval/learn
+sibling, blind-after-restart vote, record-cap replays).

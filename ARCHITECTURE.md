@@ -288,7 +288,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `code_agent_routes.py` | Agent execution (`/agent/run` SSE, `/agent/approve`) + code agent (`/code-agent/*`) |
 | `code_graph_routes.py` | Code-graph queries (`/code-graph/*`, `/knowledge/graph/check`) |
 | `common.py` | SSE framing helpers, upload MIME validation, shared routers |
-| `compare_routes.py` | Model compare (`/compare`) + Arena (`/arena/vote`, `/arena/leaderboard`) + analysis (`/compare/analyze`) |
+| `compare_routes.py` | Model compare (`/compare`, `/compare/stream`, `/compare/synthesize`, `/compare/review` — P35 exactly-once intent claim + global budget reservation, stored-result replay, blind mapping never stored) + Arena (`/arena/vote`, `/arena/leaderboard`) + analysis (`/compare/analyze`) |
 | `prompt_ide_routes.py` | Prompt IDE workbench + LLMOps annotations (`/api/prompt-ide/runs`, `/api/prompt-ide/annotations`, `/api/prompt-ide/dataset`, `/api/prompts/{prompt_id}/versions` — Phase 3 P3-32) |
 | `crew_routes.py` | Crew mode (Phase 3 P3-16): coordinator + workers in isolated git worktrees (`/crew/decompose`, `/crew/runs`, per-worker diff, review-notes, cancel) |
 | `connectors_routes.py` | Connector platform (`/connectors`, search/items/actions/permissions/health/audit) |
@@ -2024,7 +2024,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/security/runs` | Yes | Create a PENDING security run (Batch 2) |
 | GET | `/api/security/runs` | Yes | List security runs (Batch 2) |
 | GET | `/api/security/runs/{run_id}` | Yes | Get one security run (Batch 2) |
-| POST | `/api/security/runs/{run_id}/approve` | Yes | Approve + execute a run (Batch 2) |
+| POST | `/api/security/runs/{run_id}/approve` | Yes | Approve + execute a run (Batch 2); P35 atomic pending→executing claim — concurrent approvals execute exactly once, loser 409 |
 | POST | `/api/security/runs/{run_id}/phase` | Yes | Advance run phase Recon→Reporter (Batch 2) |
 | POST | `/api/security/runs/{run_id}/browser` | Yes | Browser agent, automation/security-test modes (Batch 2). SG-0652: validates every navigate/download URL before running; download actions are fetched server-side into the run's downloads dir, never sent to the driver. SG-0659/SG-0653 (2026-12-05): continuous scope enforcement (driver re-check after every navigate/click/submit + Python result-URL re-validation, `browser.out_of_scope` audit row, `stopped: true` + `out_of_scope`/`out_of_scope_urls` in the response) and profile cleanup at run end (browser state removed, `screenshots/` + `downloads/` kept). SG-0650/SG-0651/SG-0657 (2026-12-05): `submit` action (form/purchase/message) + `extract` with a `fields` schema; a consequential action list needs a matching `review_id` from the review endpoint, else 403; confirmed executions write `browser.submit_confirmed` |
 | POST | `/api/security/runs/{run_id}/browser/review` | Yes | SG-0650/SG-0657 form-review stage: same gates as the browser POST, executes nothing — returns the fill plan (filled values shown, password-field values redacted) + `review_id` + `plan_hash` binding the review to that exact submission plan (15 min, in-process, hash only); writes a `browser.form_reviewed` audit row |
@@ -2194,7 +2194,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/notifications` | Yes | Scheduled-task notification inbox, owner-scoped, newest first (`unread_only`, `limit` 1–200) (SG-0647) |
 | POST | `/api/notifications/{note_id}/read` | Yes | Mark one of the caller's notifications read (SG-0647) |
 | POST | `/api/notifications/reconcile` | Yes | Backfill notifications for the caller's terminal runs / pre-batch automations that have none; re-running is a no-op (SG-0647) |
-| POST | `/api/compare` | Yes | Parallel model comparison (Phase 6.4c) |
+| POST | `/api/compare` | Yes | Parallel model comparison (Phase 6.4c); P35 idempotency key + budget reservation, replay returns the stored result (blind: same letters/run id) |
 | POST | `/api/compare/stream` | Yes | Parallel model comparison (SSE); accepts a single model for a per-model retry leg (P1 continue-retry, SG-0388) while the non-streaming `/api/compare` still requires at least two |
 | POST | `/api/compare/synthesize` | Yes | Ensemble synthesis (P1 multi-model-eval, SG-0713): one model combines 2–4 supplied replies; a failed synthesis (provider failure or empty reply) is a 502 envelope, never a stitched fallback (stabilisation batch 7, D-STAB7-3) |
 | POST | `/api/compare/review` | Yes | Independent review (P1 multi-model-eval, SG-0714): a second model critiques a reply; verdict parsed deterministically from the `Verdict:` first line (unparseable → uncertain); reviewer failure is a 502 |

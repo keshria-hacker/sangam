@@ -140,6 +140,26 @@ export async function renderCompareTab(bodyEl) {
   // review actions (wired once, at tab scope) can use the streamed
   // outputs without re-running any model.
   let currentRun = null;
+  // P35-AUTO-AGENT: one idempotency key per user intent, scoped to
+  // the exact form content, kept only while the outcome is unknown
+  // (network failure status 0, a dropped stream, the 409
+  // still-running answer) and rotated after a definitive answer or
+  // a deliberate stop — a deliberate re-run still runs, a lost
+  // response retried by hand re-shows the original comparison
+  // instead of spending every leg again. The prompt draft is never
+  // cleared by a run, so the retry is always one click away.
+  const intentSlots = { compare: { current: null },
+    synth: { current: null } };
+  const reviewIntents = new Map();
+  const retryIntents = new Map();
+  const intentKey = (slot, scope) => {
+    if (!slot.current || slot.current.scope !== scope) {
+      slot.current = { scope, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
+    return slot.current.key;
+  };
+  const keepIntent = (err) => !err?.status || err.status === 409;
   const cardFor = (m) => resultsEl.querySelector(`[data-model="${CSS.escape(m)}"]`);
 
   function renderSynthModelOptions() {
@@ -219,8 +239,16 @@ export async function renderCompareTab(bodyEl) {
       ? { prompt: currentRun.prompt, replies, synthesis_model: synthSelect.value,
           blind_run_id: blindRunId }
       : { prompt: currentRun.prompt, replies, synthesis_model: synthSelect.value };
+    body.idempotency_key = intentKey(intentSlots.synth,
+      JSON.stringify([body.prompt, replies, body.synthesis_model,
+        blindActive ? blindRunId : null]));
     try {
       const data = await (await apiPost('/compare/synthesize', body)).json();
+      intentSlots.synth.current = null;
+      if (data.deduplicated) {
+        statusEl.textContent = data.detail
+          || 'This synthesis already ran, so it was not run again.';
+      }
       if (data.synthesis) {
         lastSynthesis = { synthesis: data.synthesis,
           sources: blindActive ? data.sources.map((s) => s.letter) : data.sources.map((s) => s.model) };
@@ -230,6 +258,7 @@ export async function renderCompareTab(bodyEl) {
         synthOut.innerHTML = `<p class="team-error">Synthesis failed. ${escapeHtml(data.error || 'The synthesis model did not return a reply.')}</p>`;
       }
     } catch (err) {
+      if (!keepIntent(err)) intentSlots.synth.current = null;
       lastSynthesis = null;
       synthOut.innerHTML = `<p class="team-error">Synthesis failed. ${escapeHtml(err?.message || String(err))}</p>`;
     } finally {
@@ -331,15 +360,26 @@ export async function renderCompareTab(bodyEl) {
       card.append(block);
     }
     block.innerHTML = `<p class="settings-hint">Asking ${escapeHtml(displayLabel(reviewer))} to review…</p>`;
+    if (!reviewIntents.has(model)) reviewIntents.set(model, { current: null });
+    const reviewSlot = reviewIntents.get(model);
     try {
       const data = await (await apiPost('/compare/review', {
         response: currentRun.outputs.get(model) || '',
         reviewer_model: reviewer,
         original_prompt: currentRun.prompt,
+        idempotency_key: intentKey(reviewSlot, JSON.stringify([
+          currentRun.outputs.get(model) || '', reviewer,
+          currentRun.prompt])),
       })).json();
+      reviewSlot.current = null;
+      if (data.deduplicated) {
+        statusEl.textContent = data.detail
+          || 'This review already ran, so it was not run again.';
+      }
       reviews.set(model, { verdict: data.verdict, critique: data.critique, reviewer });
       renderReview(model);
     } catch (err) {
+      if (!keepIntent(err)) reviewSlot.current = null;
       block.innerHTML = `<p class="team-error">Review failed. ${escapeHtml(err?.message || String(err))}</p>`;
     } finally {
       if (button) button.disabled = false;
@@ -611,11 +651,15 @@ export async function renderCompareTab(bodyEl) {
       outputs.set(model, '');
       successful.delete(model);
       statusEl.textContent = `Retrying ${displayLabel(model)}…`;
+      if (!retryIntents.has(model)) retryIntents.set(model, { current: null });
+      const retrySlot = retryIntents.get(model);
       try {
         const res = await apiFetch('/compare/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt, models: [model], max_tokens: 500 }),
+          body: JSON.stringify({ prompt, models: [model], max_tokens: 500,
+            idempotency_key: intentKey(retrySlot,
+              JSON.stringify([prompt, model, 'retry'])) }),
           signal,
         });
         for await (const { event, data } of parseSSE(res.body)) {
@@ -623,7 +667,14 @@ export async function renderCompareTab(bodyEl) {
           if (event === 'error') throw new Error(data || 'Comparison stream failed.');
           if (!data) continue;
           const frame = JSON.parse(data);
-          if (frame.type === 'compare_done') break;
+          if (frame.type === 'deduplicated' && frame.detail) {
+            statusEl.textContent = frame.detail;
+            continue;
+          }
+          if (frame.type === 'compare_done') {
+            if (frame.status !== 'running') retrySlot.current = null;
+            break;
+          }
           if (frame.model !== model) continue;
           if (frame.type === 'model_start') {
             state.textContent = 'Streaming…';
@@ -684,11 +735,15 @@ export async function renderCompareTab(bodyEl) {
       }
     };
 
+    let dedupDetail = '';
+    let dedupRunning = false;
     try {
       const res = await apiFetch('/compare/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, models, max_tokens: 500 }),
+        body: JSON.stringify({ prompt, models, max_tokens: 500,
+          idempotency_key: intentKey(intentSlots.compare,
+            JSON.stringify([prompt, models, false])) }),
         signal: abort.signal,
       });
       for await (const { event, data } of parseSSE(res.body)) {
@@ -696,6 +751,12 @@ export async function renderCompareTab(bodyEl) {
         if (event === 'error') throw new Error(data || 'Comparison stream failed.');
         if (!data) continue;
         const frame = JSON.parse(data);
+        if (frame.type === 'deduplicated') {
+          dedupDetail = frame.detail
+            || 'This comparison already ran, so it was not run again.';
+          dedupRunning = frame.status === 'running';
+          continue;
+        }
         if (frame.type === 'compare_done') {
           completed = pending.size === 0;
           break;
@@ -730,10 +791,16 @@ export async function renderCompareTab(bodyEl) {
         const card = cardFor(model);
         if (card) card.querySelector('[data-status]').textContent = request.signal.aborted ? 'Stopped' : 'Interrupted';
       }
+      // Definitive answer (or a deliberate stop) rotates the
+      // intent; an unknown outcome keeps it for the hand retry.
+      if (completed || request.signal.aborted) {
+        intentSlots.compare.current = null;
+      }
       if (root.isConnected) {
         if (request.signal.aborted) statusEl.textContent = 'Comparison stopped. Your prompt is available.';
+        else if (dedupRunning) statusEl.textContent = dedupDetail;
         else if (!completed) statusEl.textContent = failure ? `Comparison failed. ${failure}` : 'Comparison ended before receiving all results.';
-        else syncOutcomes();
+        else { syncOutcomes(); if (dedupDetail) statusEl.textContent = dedupDetail; }
         syncDraft();
       }
       finishJob(job, request.signal.aborted ? 'stopped' : completed && successful.size ? 'done' : 'failed');
@@ -839,7 +906,11 @@ export async function renderCompareTab(bodyEl) {
     try {
       const data = await (await apiPost('/compare', {
         prompt, models, max_tokens: 500, blind: true,
+        idempotency_key: intentKey(intentSlots.compare,
+          JSON.stringify([prompt, models, true])),
       })).json();
+      intentSlots.compare.current = null;
+      const dedupDetail = data.deduplicated ? (data.detail || '') : '';
       if (!root.isConnected) return;
       blindRunId = data.run_id;
       for (const res of data.results || []) {
@@ -878,12 +949,13 @@ export async function renderCompareTab(bodyEl) {
           winner.addEventListener('click', () => voteBlind(letter));
           card.querySelector('[data-foot]').classList.remove('hidden');
         }
-        statusEl.textContent = 'Both replies are in. Pick a winner — or synthesise one answer first.';
+        statusEl.textContent = dedupDetail || 'Both replies are in. Pick a winner — or synthesise one answer first.';
         submitted = submittedRun;
       } else {
         statusEl.textContent = `${successful.size} of 2 models returned a reply.`;
       }
     } catch (err) {
+      if (!keepIntent(err)) intentSlots.compare.current = null;
       if (root.isConnected) statusEl.textContent = `Blind comparison failed. ${err?.message || String(err)}`;
     } finally {
       runBtn.classList.remove('hidden');

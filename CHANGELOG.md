@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Phase 35 P35-AUTO-AGENT — compare exactly-once, approval exactly-once (2026-12-16)
+
+- Comparing models, synthesising one answer, and asking for a
+  review now run exactly once per click: a double-click, a
+  lost connection, or pressing Compare again after a hiccup
+  shows the original replies instead of paying every model
+  again, and the status line says plainly it was not run
+  again. Blind comparisons keep the same hidden identities
+  on a retry — never re-shuffled, never revealed early.
+  A hard budget stop now also blocks compare spending before
+  it starts, and fixing the budget lets the same click run.
+- Approving a security run or resuming a paused media job
+  now applies exactly once even if Approve is pressed twice
+  at the same moment — the tool/job runs once, and the second
+  press is told plainly the decision was already made.
+- Counts stay 729/4/0; local only.
+
 ### Phase 34 COMPLETE — milestone verification + docs consolidation (2026-12-16)
 
 - Seven batches merged (office LAMBDA helpers + chart-name
