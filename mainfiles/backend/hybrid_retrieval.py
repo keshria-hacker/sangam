@@ -1298,6 +1298,67 @@ _ACRONYM_EXPANSIONS = (
      r"reserve\s+bank\s+of\s+india"),
     ("isro", "indian space research organisation",
      r"indian\s+space\s+research\s+organi[sz]ation"),
+    # P40-EXTRACT-RAG: institution and everyday acronyms are
+    # how the user writes these (ATM/GPS/PDF/LPG/IRCTC/NEET/
+    # SBI); the expansion is the same evidence spelled out.
+    # ml/ai/ev/sim/png stay out — rival readings (millilitre,
+    # a name, a file format) the short form cannot settle.
+    ("atm", "automated teller machine",
+     r"automated\s+teller\s+machine"),
+    ("gps", "global positioning system",
+     r"global\s+positioning\s+system"),
+    ("usb", "universal serial bus",
+     r"universal\s+serial\s+bus"),
+    ("pdf", "portable document format",
+     r"portable\s+document\s+format"),
+    ("html", "hypertext markup language",
+     r"hypertext\s+markup\s+language"),
+    ("cng", "compressed natural gas",
+     r"compressed\s+natural\s+gas"),
+    ("lpg", "liquefied petroleum gas",
+     r"liquefied\s+petroleum\s+gas"),
+    ("dth", "direct home", r"direct[ -]to[ -]home"),
+    ("ott", "over top", r"over[ -]the[ -]top"),
+    ("nri", "non resident indian",
+     r"non[ -]resident\s+indian"),
+    ("huf", "hindu undivided family",
+     r"hindu\s+undivided\s+family"),
+    ("msme", "micro small medium enterprises",
+     r"micro[ ,]+small(?:\s+and)?\s+medium\s+enterprises"),
+    ("fssai", "food safety standards authority india",
+     r"food\s+safety\s+and\s+standards\s+authority\s+of\s+india"),
+    ("irctc", "indian railway catering tourism corporation",
+     r"indian\s+railway\s+catering\s+and\s+tourism\s+corporation"),
+    ("uidai", "unique identification authority india",
+     r"unique\s+identification\s+authority\s+of\s+india"),
+    ("sebi", "securities exchange board india",
+     r"securities\s+and\s+exchange\s+board\s+of\s+india"),
+    ("nse", "national stock exchange",
+     r"national\s+stock\s+exchange"),
+    ("bse", "bombay stock exchange",
+     r"bombay\s+stock\s+exchange"),
+    ("iit", "indian institute technology",
+     r"indian\s+institute\s+of\s+technology"),
+    ("iim", "indian institute management",
+     r"indian\s+institute\s+of\s+management"),
+    ("aiims", "all india institute medical sciences",
+     r"all\s+india\s+institute\s+of\s+medical\s+sciences"),
+    ("neet", "national eligibility entrance test",
+     r"national\s+eligibility(?:\s+cum)?\s+entrance\s+test"),
+    ("jee", "joint entrance examination",
+     r"joint\s+entrance\s+examination"),
+    ("upsc", "union public service commission",
+     r"union\s+public\s+service\s+commission"),
+    ("ssc", "staff selection commission",
+     r"staff\s+selection\s+commission"),
+    ("cbse", "central board secondary education",
+     r"central\s+board\s+of\s+secondary\s+education"),
+    ("icse", "indian certificate secondary education",
+     r"indian\s+certificate\s+of\s+secondary\s+education"),
+    ("lic", "life insurance corporation",
+     r"life\s+insurance\s+corporation(?:\s+of\s+india)?"),
+    ("sbi", "state bank india",
+     r"state\s+bank\s+of\s+india"),
 )
 
 
@@ -1956,6 +2017,27 @@ _ALIAS_PAIRS = [
     ("hosp", "hospital"), ("acct", "account"),
     ("capt", "captain"), ("centigrade", "celsius"),
     ("inr", "rupee"), ("lac", "lakh"),
+    # P40-EXTRACT-RAG: the renamed-place list continued
+    # again (Aurangabad/Sambhajinagar — the full new name
+    # carries the alias token — Osmanabad/Dharashiv,
+    # Faizabad/Ayodhya, Ooty/Udhagamandalam), subject
+    # shortenings, and transliteration spellings of the
+    # same festival/food word. eng/bio stay out —
+    # English/biography are rival readings.
+    ("aurangabad", "sambhajinagar"),
+    ("osmanabad", "dharashiv"), ("faizabad", "ayodhya"),
+    ("simla", "shimla"), ("ooty", "udhagamandalam"),
+    ("tanjore", "thanjavur"),
+    ("tinnevelly", "tirunelveli"), ("cawnpore", "kanpur"),
+    ("dacca", "dhaka"), ("rangoon", "yangon"),
+    ("peking", "beijing"),
+    ("sci", "science"), ("chem", "chemistry"),
+    ("phy", "physics"), ("hist", "history"),
+    ("geo", "geography"), ("resv", "reservation"),
+    ("regn", "registration"),
+    ("navratri", "navaratri"), ("muharram", "moharam"),
+    ("biryani", "biriyani"), ("idli", "idly"),
+    ("sabzi", "sabji"),
     ("ok", "okay"), ("viz", "namely"),
     ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
     ("mins", "minute"), ("secs", "second"), ("g", "gram"),
@@ -2138,6 +2220,13 @@ _SPACE_COMPOUNDS = {
         "mark|sheet", "auto|rickshaw",
         # P39-EXTRACT-RAG: log out beside log in (P36).
         "log|out",
+        # P40-EXTRACT-RAG: sign in beside sign up, off line
+        # beside on line, and the everyday joined/spaced
+        # pairs a searcher types either way.
+        "sign|in", "back|up", "off|line", "cell|phone",
+        "smart|watch", "hand|bag", "sun|glasses",
+        "tooth|brush", "good|night", "good|morning",
+        "thank|you", "new|year",
     )
 }
 _SPACE_COMPOUND_JOINED = {
