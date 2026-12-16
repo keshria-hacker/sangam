@@ -28,7 +28,8 @@ def test_no_console_log_noise_genuine_warnings_kept():
         for lineno, line in enumerate(
                 path.read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r"console\.(log|debug|info)\s*\(", line):
-                offenders.append(f"{path.relative_to(JS)}:{lineno}")
+                offenders.append(
+                    f"{path.relative_to(JS).as_posix()}:{lineno}")
     assert offenders == [], offenders
     # Genuine warnings/errors stay: the gate is noise, not silence.
     assert "console.warn" in _read("shared/settings_store.js")
