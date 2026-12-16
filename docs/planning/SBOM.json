@@ -235,6 +235,14 @@
    "note": ""
   },
   {
+   "name": "tokenizers",
+   "pinned_version": "==0.23.3",
+   "installed_version": "0.23.3",
+   "license": "Apache Software License",
+   "homepage": "",
+   "note": ""
+  },
+  {
    "name": "uvicorn",
    "pinned_version": "==0.34.0",
    "installed_version": "0.34.0",
@@ -986,8 +994,8 @@
   }
  ],
  "checks": {
-  "pinned_count": 30,
-  "exact_pinned_count": 29,
+  "pinned_count": 31,
+  "exact_pinned_count": 30,
   "range_pinned": [
    "chromadb"
   ],

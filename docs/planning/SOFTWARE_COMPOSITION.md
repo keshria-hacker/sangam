@@ -38,11 +38,12 @@ every pin and byte-identical regeneration.
 | pyyaml | ==6.0.1 | 6.0.1 | MIT License |  |
 | sqlalchemy | ==2.0.51 | 2.0.51 | MIT |  |
 | tenacity | ==9.0.0 | 9.0.0 | Apache Software License |  |
+| tokenizers | ==0.23.3 | 0.23.3 | Apache Software License |  |
 | uvicorn | ==0.34.0 | 0.34.0 | BSD License |  |
 
 ## Checks
 
-- Pinned direct dependencies: 30 (29 exact == pins + 1 range-pinned: chromadb).
+- Pinned direct dependencies: 31 (30 exact == pins + 1 range-pinned: chromadb).
 - Missing from venv: none.
 - GPL-family licenses among direct dependencies: none.
 - GPL-family licenses among all installed distributions: none.
