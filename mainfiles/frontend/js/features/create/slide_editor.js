@@ -10,6 +10,7 @@
  */
 import { escapeHtml } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
 
 const THEMES = {
@@ -155,6 +156,9 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
   let current = 0;
   let selectedId = null;
   let destroyed = false;
+  // P35-UI28: one async picture at a time, and Present never stacks.
+  let pictureBusy = false;
+  let presenting = false;
 
   container.innerHTML = `
     <div class="slide-editor">
@@ -507,22 +511,40 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       const area = document.createElement('textarea');
       area.className = 'slide-text-edit';
       area.value = block.rows.map((row) => row.join(' | ')).join('\n');
-      area.setAttribute('aria-label', 'Edit table — one row per line, cells separated by |');
+      area.setAttribute('aria-label', 'Edit table — one row per line, cells separated by |. Escape cancels.');
       el.replaceChildren(area);
       area.focus();
+      let cancelled = false;
       area.addEventListener('blur', () => {
+        if (cancelled) { render(); return; }
         const rows = area.value.split('\n').map((line) => line.trim())
-          .filter(Boolean).slice(0, 12)
-          .map((line) => line.split('|').map((c) => c.trim().slice(0, 200)).slice(0, 8));
+          .filter(Boolean)
+          .map((line) => line.split('|').map((c) => c.trim()));
+        // No silent truncation: over the table limits, the words
+        // stay in the editor to shorten — nothing was cut off.
+        const tooBig = rows.length > 12
+          || rows.some((r) => r.length > 8 || r.some((c) => c.length > 200));
+        if (tooBig) {
+          showToast({ type: 'info', title: 'That table is too big',
+            message: 'A table holds at most 12 rows, 8 cells across, and 200 characters a cell. Shorten it — nothing was cut off or saved yet.' });
+          area.focus();
+          return;
+        }
         if (rows.length) {
           const width = Math.max(...rows.map((r) => r.length));
           block.rows = rows.map((r) => [...r, ...Array(width - r.length).fill('')]);
+        } else {
+          block.rows = [['']]; // clearing the words clears the table
         }
         render(); emit();
       });
       area.addEventListener('pointerdown', (e) => e.stopPropagation());
       area.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+        if (e.key === 'Escape') {
+          e.preventDefault(); cancelled = true;
+          refocusBlock = block.id; area.blur();
+          showToast({ type: 'info', title: 'Table edit cancelled — the table is as it was' });
+        } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
           e.preventDefault(); refocusBlock = block.id; area.blur();
         }
       });
@@ -533,17 +555,26 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     const area = document.createElement('textarea');
     area.className = 'slide-text-edit';
     area.value = block.text || '';
-    area.setAttribute('aria-label', 'Edit text');
+    area.setAttribute('aria-label', 'Edit text. Escape cancels.');
     el.replaceChildren(area);
     area.focus();
+    const originalText = block.text || '';
+    let cancelled = false;
     // Cursor at the end, not select-all: the first keystroke must
     // never wipe the words that were already there.
     area.setSelectionRange(area.value.length, area.value.length);
     area.addEventListener('input', () => { block.text = area.value; emit(); });
-    area.addEventListener('blur', () => { render(); emit(); });
+    area.addEventListener('blur', () => {
+      if (cancelled) block.text = originalText;
+      render(); emit();
+    });
     area.addEventListener('pointerdown', (e) => e.stopPropagation());
     area.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+      if (e.key === 'Escape') {
+        e.preventDefault(); cancelled = true;
+        refocusBlock = block.id; area.blur();
+        showToast({ type: 'info', title: 'Edit cancelled — the words are as they were' });
+      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault(); refocusBlock = block.id; area.blur();
       }
     });
@@ -557,18 +588,35 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
   applyLayout.addEventListener('change', () => {
     const texts = slide().blocks.filter((b) => b.kind === 'text');
     const pictures = slide().blocks.filter((b) => b.kind === 'image' || b.kind === 'table');
+    const shapes = slide().blocks.filter((b) => b.kind === 'shape');
+    // P35-UI28: a layout change rearranges, it never deletes. The
+    // first two text blocks fill the layout; every other block —
+    // extra words, shapes, pictures, tables — is kept on the slide.
+    const kept = [...pictures, ...shapes, ...texts.slice(2)];
+    if (applyLayout.value === 'blank') kept.push(...texts.slice(0, 2));
     slide().layout = applyLayout.value;
     slide().blocks = [...layoutBlocks(applyLayout.value,
-      texts[0]?.text || '', texts[1]?.text || ''), ...pictures];
+      texts[0]?.text || '', texts[1]?.text || ''), ...kept];
     selectedId = null;
     render(); emit();
+    if (kept.length) {
+      showToast({ type: 'info', title: 'Layout changed',
+        message: `We kept your other blocks (${kept.length}) on this slide — move or delete any you no longer want.` });
+    }
   });
 
   container.querySelectorAll('[data-act]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const act = btn.dataset.act;
       if (act === 'present') return present();
       if (readOnly) return;
+      if (act === 'add-slide' || act === 'duplicate-slide') {
+        if (deck.slides.length >= 200) {
+          showToast({ type: 'info', title: 'This presentation is full',
+            message: 'A presentation holds at most 200 slides.' });
+          return;
+        }
+      }
       if (act === 'add-slide') {
         deck.slides.splice(current + 1, 0, newSlide(layoutPicker.value));
         current += 1; selectedId = null;
@@ -583,10 +631,22 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           showToast({ type: 'info', title: 'A presentation needs at least one slide' });
           return;
         }
+        // No undo in the slide editor: deleting asks first.
+        const approved = await showConfirmDialog({
+          title: `Delete slide ${current + 1}?`,
+          message: 'This slide, its blocks and its speaker notes will be permanently removed.',
+          confirmLabel: 'Delete slide',
+        });
+        if (!approved || destroyed) return;
         focusAfterDelete = 'slide';
         deck.slides.splice(current, 1);
         current = clamp(current, 0, deck.slides.length - 1);
         selectedId = null;
+      } else if (['add-text', 'add-shape', 'add-table'].includes(act)
+          && slide().blocks.length >= 100) {
+        showToast({ type: 'info', title: 'This slide is full',
+          message: 'A slide holds at most 100 blocks. Delete a block first.' });
+        return;
       } else if (act === 'add-text') {
         const block = textBlock(30, 42, 40, 14, 'Type here', 24);
         slide().blocks.push(block); selectedId = block.id;
@@ -619,7 +679,25 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
 
   async function addArtwork(id) {
     const art = ARTWORK.find((a) => a.id === id);
-    if (!art) return;
+    if (!art || pictureBusy) return;
+    if (slide().blocks.length >= 100) {
+      showToast({ type: 'info', title: 'This slide is full',
+        message: 'A slide holds at most 100 blocks. Delete a block first.' });
+      return;
+    }
+    // The picture belongs to the slide it was asked for, even if
+    // the user moves to another slide while it loads.
+    const targetSlideId = slide().id;
+    pictureBusy = true;
+    const artBtn = container.querySelector('[data-act="add-artwork"]');
+    const picBtn = container.querySelector('[data-act="add-picture"]');
+    if (artBtn) artBtn.disabled = true;
+    if (picBtn) picBtn.disabled = true;
+    const done = () => {
+      pictureBusy = false;
+      if (artBtn && !readOnly) artBtn.disabled = false;
+      if (picBtn && !readOnly) picBtn.disabled = false;
+    };
     try {
       // Same-origin Sangam artwork, stored in the deck as a picture so
       // PowerPoint/PDF exports embed it like an uploaded photo.
@@ -630,21 +708,32 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       const img = new Image();
       img.onload = () => {
         URL.revokeObjectURL(url);
+        done();
+        if (destroyed) return;
+        const target = deck.slides.find((sl) => sl.id === targetSlideId);
+        if (!target) {
+          showToast({ type: 'info', title: 'Artwork not added',
+            message: 'That slide is gone, so the artwork was not added anywhere.' });
+          return;
+        }
         const canvas = document.createElement('canvas');
         canvas.width = img.width; canvas.height = img.height;
         canvas.getContext('2d').drawImage(img, 0, 0);
         const block = { id: nextId('b'), kind: 'image', x: 58, y: 18,
           w: 36, h: 56, src: canvas.toDataURL('image/jpeg', 0.85),
           alt: art.label };
-        slide().blocks.push(block); selectedId = block.id;
+        target.blocks.push(block);
+        if (target === slide()) selectedId = block.id;
         render(); emit();
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);
+        done();
         showToast({ type: 'error', title: 'That artwork could not be read' });
       };
       img.src = url;
     } catch {
+      done();
       showToast({ type: 'error', title: 'That artwork could not be added' });
     }
   }
@@ -652,11 +741,26 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
   container.querySelector('[data-picture-file]').addEventListener('change', (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || pictureBusy) return;
+    if (slide().blocks.length >= 100) {
+      showToast({ type: 'info', title: 'This slide is full',
+        message: 'A slide holds at most 100 blocks. Delete a block first.' });
+      return;
+    }
+    const targetSlideId = slide().id;
+    pictureBusy = true;
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
+      pictureBusy = false;
+      if (destroyed) return;
+      const target = deck.slides.find((sl) => sl.id === targetSlideId);
+      if (!target) {
+        showToast({ type: 'info', title: 'Picture not added',
+          message: 'That slide is gone, so the picture was not added anywhere.' });
+        return;
+      }
       // Resize in the browser so decks stay small enough to save/export.
       const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
       const canvas = document.createElement('canvas');
@@ -666,18 +770,20 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       const src = canvas.toDataURL('image/jpeg', 0.85);
       const block = { id: nextId('b'), kind: 'image', x: 62, y: 24, w: 32, h: 42,
         src, alt: file.name.replace(/\.[^.]+$/, '') };
-      slide().blocks.push(block); selectedId = block.id;
+      target.blocks.push(block);
+      if (target === slide()) selectedId = block.id;
       render(); emit();
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
+      pictureBusy = false;
       showToast({ type: 'error', title: 'That picture could not be read' });
     };
     img.src = url;
   });
 
   toolsEl.querySelectorAll('[data-bact]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const block = selected();
       if (!block || readOnly) return;
       const act = btn.dataset.bact;
@@ -690,6 +796,11 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       } else if (act === 'forward') {
         slide().blocks = [...slide().blocks.filter((b) => b.id !== block.id), block];
       } else if (act === 'duplicate') {
+        if (slide().blocks.length >= 100) {
+          showToast({ type: 'info', title: 'This slide is full',
+            message: 'A slide holds at most 100 blocks. Delete a block first.' });
+          return;
+        }
         const copy = JSON.parse(JSON.stringify(block));
         copy.id = nextId('b');
         copy.x = clamp(copy.x + 3, 0, 100 - copy.w);
@@ -697,15 +808,25 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         slide().blocks.push(copy); selectedId = copy.id;
       } else if (act === 'add-row' && block.kind === 'table') {
         if (block.rows.length < 12) block.rows.push(block.rows[0].map(() => ''));
+        else showToast({ type: 'info', title: 'A table holds at most 12 rows' });
       } else if (act === 'add-column' && block.kind === 'table') {
         if (block.rows[0].length < 8) block.rows.forEach((row) => row.push(''));
+        else showToast({ type: 'info', title: 'A table holds at most 8 cells across' });
       } else if (act === 'remove-row' && block.kind === 'table') {
         if (block.rows.length > 1) block.rows.pop();
+        else showToast({ type: 'info', title: 'A table needs at least one row — delete the block to remove it' });
       } else if (act === 'remove-column' && block.kind === 'table') {
         if (block.rows[0].length > 1) block.rows.forEach((row) => row.pop());
+        else showToast({ type: 'info', title: 'A table needs at least one cell across — delete the block to remove it' });
       } else if (act === 'reset-crop' && block.kind === 'image') {
         delete block.crop;
       } else if (act === 'delete') {
+        const approved = await showConfirmDialog({
+          title: 'Delete this block?',
+          message: 'This block will be permanently removed from the slide. There is no undo here.',
+          confirmLabel: 'Delete block',
+        });
+        if (!approved || destroyed) return;
         slide().blocks = slide().blocks.filter((b) => b.id !== block.id);
         selectedId = null;
         focusAfterDelete = 'block';
@@ -736,6 +857,8 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
   });
 
   function present() {
+    if (presenting) return;
+    presenting = true;
     let index = current;
     const restoreFocus = document.activeElement;
     const overlay = document.createElement('div');
@@ -762,6 +885,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     };
     const go = (next) => { index = clamp(next, 0, deck.slides.length - 1); draw(); };
     const stop = () => {
+      presenting = false;
       document.removeEventListener('keydown', onKey, true);
       overlay.remove();
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

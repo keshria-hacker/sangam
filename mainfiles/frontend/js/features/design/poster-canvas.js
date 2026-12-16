@@ -49,6 +49,28 @@ const FONTS = [
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
 
+// P35-UI28: validation marks and focuses the blamed field (the
+// toast/status words stay); typing or picking clears it.
+function markInvalid(field) {
+  if (!field) return;
+  field.setAttribute('aria-invalid', 'true');
+  const clear = () => field.removeAttribute('aria-invalid');
+  field.addEventListener('input', clear, { once: true });
+  field.addEventListener('change', clear, { once: true });
+  field.focus();
+  field.select?.();
+}
+
+// A saved poster whose stored design is damaged must not crash the
+// editor over the page already on screen.
+function isUsableDesign(value) {
+  return Boolean(value) && Number.isFinite(value.width)
+    && Number.isFinite(value.height) && value.width > 0 && value.height > 0
+    && Array.isArray(value.layers)
+    && value.layers.every((l) => l && typeof l.id === 'string'
+      && ['text', 'shape', 'image'].includes(l.type));
+}
+
 function tokenColour(name, fallback) {
   const raw = getComputedStyle(document.documentElement)
     .getPropertyValue(name).trim();
@@ -226,6 +248,12 @@ export async function renderPosterSection(bodyEl) {
   let history = [];
   let future = [];
   let zoom = null; // null = fit width
+  // P35-UI28: one file operation at a time. Save/Open/New/Delete/
+  // Download/upload each guarded only themselves, so Open during a
+  // save let the late save re-point the editor at the old poster
+  // while the newly opened one was on screen.
+  let opBusy = false;
+  let designEpoch = 0; // bumped when the page is replaced wholesale
   let scale = 0.4;
 
   bodyEl.innerHTML = `
@@ -269,6 +297,8 @@ export async function renderPosterSection(bodyEl) {
           </select>
         </label>
         <button type="button" class="btn-secondary btn-sm" data-poster-open>Open</button>
+        <button type="button" class="btn-secondary btn-sm hidden" data-poster-open-retry>Try loading saved posters again</button>
+        <span class="settings-hint" data-poster-open-note></span>
         <button type="button" class="btn-secondary btn-sm hidden" data-poster-delete>Delete saved poster</button>
         <span class="settings-hint" data-poster-save-state role="status"></span>
       </div>
@@ -355,6 +385,17 @@ export async function renderPosterSection(bodyEl) {
   const selected = () => design.layers.find((l) => l.id === selectedId) || null;
   const designJson = () => JSON.stringify(design);
   const announce = (msg) => { status.textContent = msg; };
+  const OP_BUTTONS = '[data-poster-save],[data-poster-open],'
+    + '[data-poster-new],[data-poster-delete],[data-poster-png],'
+    + '[data-poster-jpg],[data-poster-svg],[data-poster-add-image]';
+  function setOpBusy(busy) {
+    opBusy = busy;
+    bodyEl.querySelectorAll(OP_BUTTONS).forEach((btn) => {
+      if (busy) { btn.dataset.opWasDisabled = btn.disabled ? '1' : ''; btn.disabled = true; }
+      else btn.disabled = btn.dataset.opWasDisabled === '1';
+    });
+    if (!busy) syncDirty();
+  }
 
   function syncDirty() {
     const dirty = savedJson !== designJson()
@@ -560,14 +601,23 @@ export async function renderPosterSection(bodyEl) {
         renderAll();
       });
     });
-    const move = (id, delta) => commit(() => {
+    const move = (id, delta) => {
       const index = design.layers.findIndex((l) => l.id === id);
       const target = index + delta;
-      if (index < 0 || target < 0 || target >= design.layers.length) return;
-      [design.layers[index], design.layers[target]] =
-        [design.layers[target], design.layers[index]];
-      selectedId = id;
-    });
+      if (index < 0) return;
+      if (target < 0 || target >= design.layers.length) {
+        // No silent no-op undo entry: say where the layer already is.
+        announce(delta > 0
+          ? 'That layer is already at the front.'
+          : 'That layer is already at the back.');
+        return;
+      }
+      commit(() => {
+        [design.layers[index], design.layers[target]] =
+          [design.layers[target], design.layers[index]];
+        selectedId = id;
+      });
+    };
     list.querySelectorAll('[data-poster-forward]').forEach((btn) => {
       btn.addEventListener('click', () => move(btn.dataset.posterForward, 1));
     });
@@ -710,9 +760,13 @@ export async function renderPosterSection(bodyEl) {
       const field = input.dataset.prop;
       input.addEventListener('input', () => {
         let value = input.value;
+        if (field === 'name' && !value.trim()) return; // keep the old name
         if (field === 'font_size' || field === 'rotation' || field === 'radius'
             || field === 'stroke_width' || field === 'line_height') value = Number(value);
         if (field === 'opacity') value = Number(value) / 100;
+        if (field === 'stroke_width') {
+          value = Number.isFinite(value) ? Math.min(60, Math.max(0, value)) : 0;
+        }
         // Sliders/typing update live; one history entry on change.
         if (!input.dataset.historyTaken) {
           pushHistory();
@@ -782,11 +836,27 @@ export async function renderPosterSection(bodyEl) {
     });
     box.querySelectorAll('[data-prop-exact]').forEach((input) => {
       input.addEventListener('change', () => {
+        const field = input.dataset.propExact;
         const value = Number(input.value);
-        if (Number.isFinite(value)) update(input.dataset.propExact, round(value));
+        const min = field === 'w' ? 8 : field === 'h' ? 4 : -4000;
+        if (!Number.isFinite(value) || value < min || value > 8000) {
+          // Blank/0 width used to make the layer vanish silently.
+          input.value = Math.round(layer[field]);
+          markInvalid(input);
+          announce(field === 'w' || field === 'h'
+            ? 'Width and height need a size above zero — the layer kept its old size.'
+            : 'That position is outside the page — the layer stayed where it was.');
+          return;
+        }
+        update(field, round(value));
       });
     });
     box.querySelector('[data-prop-duplicate]').addEventListener('click', () => {
+      if (design.layers.length >= 100) {
+        showToast({ type: 'info', title: 'This poster is full',
+          message: 'A poster holds at most 100 layers. Delete a layer first.' });
+        return;
+      }
       commit(() => {
         const copy = JSON.parse(JSON.stringify(layer));
         copy.id = newLayerId();
@@ -820,16 +890,46 @@ export async function renderPosterSection(bodyEl) {
     if (design.background) $('[data-poster-bg-custom]').value = design.background;
   }
 
+  // P35-UI28: re-rendering the layer list / property panel dropped
+  // keyboard focus to the page body. Buttons and sliders get their
+  // focus back; text fields do not (change fires on blur, and
+  // refocusing would trap the user in the field they just left).
+  function captureButtonFocus() {
+    const el = document.activeElement;
+    if (!el || !bodyEl.contains(el)) return null;
+    if (el.tagName === 'BUTTON') {
+      const key = [...el.attributes].find((a) => a.name.startsWith('data-'));
+      return key ? { attr: key.name, value: key.value } : null;
+    }
+    if (el.tagName === 'INPUT' && el.type === 'range' && el.dataset.prop) {
+      return { attr: 'data-prop', value: el.dataset.prop };
+    }
+    return null;
+  }
+  function restoreButtonFocus(before) {
+    if (!before || document.activeElement !== document.body) return;
+    const el = bodyEl.querySelector(
+      `[${before.attr}="${CSS.escape(before.value)}"]:not([disabled])`);
+    el?.focus({ preventScroll: true });
+  }
+
   function renderAll() {
+    const focusBefore = captureButtonFocus();
     renderStage();
     renderLayers();
     renderProps();
     renderBackground();
     syncDirty();
+    restoreButtonFocus(focusBefore);
   }
 
   // ------------------------------------------------------- add layers
   function addLayer(layer) {
+    if (design.layers.length >= 100) {
+      showToast({ type: 'info', title: 'This poster is full',
+        message: 'A poster holds at most 100 layers. Delete a layer first.' });
+      return;
+    }
     commit(() => {
       design.layers.push(layer);
       selectedId = layer.id;
@@ -889,11 +989,22 @@ export async function renderPosterSection(bodyEl) {
   imageFileInput.addEventListener('change', async () => {
     const file = imageFileInput.files?.[0];
     imageFileInput.value = '';
-    if (!file) return;
+    if (!file || opBusy) return;
+    const epoch = designEpoch;
+    setOpBusy(true);
     try {
       const form = new FormData();
       form.append('file', file);
       const uploaded = await (await apiPostForm('/files', form)).json();
+      if (!uploaded?.file_id) throw new Error('The upload did not return a file.');
+      void refreshFiles();
+      if (epoch !== designEpoch) {
+        // The page was replaced while uploading: the picture is in
+        // Files, but it must not land on a poster it was not for.
+        showToast({ type: 'info', title: 'Picture uploaded to your files',
+          message: 'It was not added to this poster because the page changed while it uploaded. Add it from "Add a picture from your files".' });
+        return;
+      }
       const img = new Image();
       img.onload = () => addImageLayer(
         { kind: 'file', file_id: uploaded.file_id },
@@ -902,10 +1013,11 @@ export async function renderPosterSection(bodyEl) {
         { kind: 'file', file_id: uploaded.file_id },
         file.name.replace(/\.[^.]+$/, ''), 0, 0);
       img.src = `${getApiBaseUrl()}/files/${encodeURIComponent(uploaded.file_id)}/view`;
-      void refreshFiles();
     } catch (err) {
       showToast({ type: 'error', title: 'Could not add that picture',
                   message: err?.message || String(err) });
+    } finally {
+      setOpBusy(false);
     }
   });
 
@@ -938,9 +1050,23 @@ export async function renderPosterSection(bodyEl) {
       });
     } catch {
       if (bodyEl.isConnected) {
+        const hadFocus = box.contains(document.activeElement);
         box.innerHTML = `<p class="settings-hint" role="alert">Your pictures could not be loaded just now.</p>
           <button type="button" class="btn-secondary btn-sm" data-poster-files-retry>Try again</button>`;
-        box.querySelector('[data-poster-files-retry]')?.addEventListener('click', refreshFiles);
+        const retry = box.querySelector('[data-poster-files-retry]');
+        retry?.addEventListener('click', async () => {
+          if (retry.disabled) return;
+          retry.disabled = true;
+          retry.textContent = 'Loading…';
+          await refreshFiles();
+          // The retry button is gone after a good load: keep focus
+          // in the panel instead of dropping it to the page top.
+          if (hadFocus || document.activeElement === document.body) {
+            (box.querySelector('[data-poster-file]')
+              || box.querySelector('[data-poster-files-retry]'))?.focus();
+          }
+        });
+        if (hadFocus) retry?.focus();
       }
     }
   }
@@ -968,6 +1094,7 @@ export async function renderPosterSection(bodyEl) {
 
   bodyEl.querySelectorAll('[data-poster-template]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      designEpoch += 1;
       commit(() => {
         design = btn.dataset.posterTemplate === 'blank'
           ? blankDesign(preset)
@@ -1016,10 +1143,16 @@ export async function renderPosterSection(bodyEl) {
     announce(`Size changed to ${next.label}. Layers were scaled to fit.`);
   });
   $('[data-poster-custom-apply]').addEventListener('click', () => {
-    const w = Number($('[data-poster-custom-w]').value);
-    const h = Number($('[data-poster-custom-h]').value);
-    if (!(w >= 100 && w <= 4000 && h >= 100 && h <= 4000)) {
-      showToast({ type: 'info', title: 'Size must be 100 to 4000 pixels each way' });
+    const wField = $('[data-poster-custom-w]');
+    const hField = $('[data-poster-custom-h]');
+    const w = Number(wField.value);
+    const h = Number(hField.value);
+    const bad = !Number.isInteger(w) || w < 100 || w > 4000 ? wField
+      : !Number.isInteger(h) || h < 100 || h > 4000 ? hField : null;
+    if (bad) {
+      showToast({ type: 'info',
+        title: 'Size must be whole numbers, 100 to 4000 pixels each way' });
+      markInvalid(bad);
       return;
     }
     preset = { id: 'custom', label: `My own size — ${w} × ${h}`, width: w, height: h };
@@ -1029,10 +1162,14 @@ export async function renderPosterSection(bodyEl) {
       design.layers.forEach((layer) => {
         layer.x = round(layer.x * sx); layer.y = round(layer.y * sy);
         layer.w = round(layer.w * sx); layer.h = round(layer.h * sy);
+        if (layer.type === 'text') {
+          layer.font_size = Math.max(10, Math.round(layer.font_size * sx));
+        }
       });
       design.width = w;
       design.height = h;
     });
+    announce(`Size changed to ${w} × ${h}. Layers were scaled to fit.`);
   });
 
   // ------------------------------------------------------------- zoom
@@ -1163,6 +1300,10 @@ export async function renderPosterSection(bodyEl) {
       event.preventDefault();
       const current = selected();
       if (!current) return;
+      if (design.layers.length >= 100) {
+        announce('This poster holds at most 100 layers. Delete a layer first.');
+        return;
+      }
       commit(() => {
         const copy = JSON.parse(JSON.stringify(current));
         copy.id = newLayerId();
@@ -1199,10 +1340,15 @@ export async function renderPosterSection(bodyEl) {
       stage.focus();
     } else if (event.key === '[' || event.key === ']') {
       event.preventDefault();
+      const index = design.layers.indexOf(layer);
+      const target = index + (event.key === ']' ? 1 : -1);
+      if (target < 0 || target >= design.layers.length) {
+        announce(event.key === ']'
+          ? 'That layer is already at the front.'
+          : 'That layer is already at the back.');
+        return;
+      }
       commit(() => {
-        const index = design.layers.indexOf(layer);
-        const target = index + (event.key === ']' ? 1 : -1);
-        if (target < 0 || target >= design.layers.length) return;
         [design.layers[index], design.layers[target]] =
           [design.layers[target], design.layers[index]];
       });
@@ -1238,6 +1384,8 @@ export async function renderPosterSection(bodyEl) {
 
   async function refreshSavedList() {
     const select = $('[data-poster-open-list]');
+    const retry = $('[data-poster-open-retry]');
+    const note = $('[data-poster-open-note]');
     try {
       const data = await (await apiGet('/artifacts?type=poster&limit=50')).json();
       if (!bodyEl.isConnected) return;
@@ -1249,16 +1397,34 @@ export async function renderPosterSection(bodyEl) {
       select.removeAttribute('aria-busy');
       if (artifactId) select.value = artifactId;
       const openBtn = $('[data-poster-open]');
-      if (openBtn) openBtn.disabled = !posters.length;
+      if (openBtn && !opBusy) openBtn.disabled = !posters.length;
+      retry?.classList.add('hidden');
+      // The 50 cap was silent: older posters looked deleted.
+      if (note) note.textContent = posters.length >= 50
+        ? 'Showing your newest 50 saved posters.'
+        : '';
     } catch {
       if (bodyEl.isConnected) {
-        select.innerHTML = '<option value="">Saved posters unavailable</option>';
+        select.innerHTML = '<option value="">Saved posters could not be loaded</option>';
         select.removeAttribute('aria-busy');
         const openBtn = $('[data-poster-open]');
         if (openBtn) openBtn.disabled = true;
+        if (note) note.textContent = 'Your saved posters are still there — this list just could not load.';
+        retry?.classList.remove('hidden');
       }
     }
   }
+  $('[data-poster-open-retry]').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    await refreshSavedList();
+    btn.disabled = false;
+    if (btn.classList.contains('hidden')) {
+      ($('[data-poster-open-list]').disabled
+        ? $('[data-poster-save]') : $('[data-poster-open]'))?.focus();
+    } else btn.focus();
+  });
 
   async function confirmDiscard(action) {
     if (savedJson === designJson() && title === savedTitle) return true;
@@ -1269,28 +1435,34 @@ export async function renderPosterSection(bodyEl) {
     });
   }
 
-  $('[data-poster-save]').addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
+  $('[data-poster-save]').addEventListener('click', async () => {
+    if (opBusy) return;
+    // Snapshot exactly what is sent: edits made while saving stay
+    // unsaved instead of being marked saved by the late response.
+    const content = designJson();
+    const snapshotTitle = title;
+    setOpBusy(true);
     try {
-      const content = designJson();
       if (artifactId) {
         const data = await (await apiPut(`/artifacts/${artifactId}`, {
-          title: title.trim() || 'Untitled poster', content,
+          title: snapshotTitle.trim() || 'Untitled poster', content,
           expected_version: version,
         })).json();
         version = data.version;
       } else {
         const data = await (await apiPost('/artifacts', {
-          title: title.trim() || 'Untitled poster', type: 'poster', content,
+          title: snapshotTitle.trim() || 'Untitled poster', type: 'poster', content,
         })).json();
         artifactId = data.id;
         version = data.version;
       }
       savedJson = content;
-      savedTitle = title;
+      savedTitle = snapshotTitle;
+      const newer = designJson() !== content || title !== snapshotTitle;
       showToast({ type: 'success', title: 'Poster saved',
-                  message: 'Find it here under Open, and in Work → Saved outputs.' });
+                  message: newer
+                    ? 'Saved as it was when you pressed Save — your newer changes are not saved yet.'
+                    : 'Find it here under Open, and in Work → Saved outputs.' });
       await refreshSavedList();
       renderAll();
     } catch (err) {
@@ -1299,20 +1471,38 @@ export async function renderPosterSection(bodyEl) {
                     ? 'This poster changed somewhere else. Open it again to get the newest version — your page here is untouched.'
                     : (err?.message || String(err)) });
     } finally {
-      btn.disabled = false;
+      setOpBusy(false);
     }
   });
 
   $('[data-poster-open]').addEventListener('click', async () => {
+    if (opBusy) return;
     const id = $('[data-poster-open-list]').value;
     if (!id) {
       showToast({ type: 'info', title: 'Save a poster first, then it appears here' });
       return;
     }
     if (!(await confirmDiscard('open another poster'))) return;
+    const beforeJson = designJson();
+    const beforeTitle = title;
+    setOpBusy(true);
     try {
       const data = await (await apiFetch(`/artifacts/${encodeURIComponent(id)}`)).json();
-      design = JSON.parse(data.content);
+      const parsed = JSON.parse(data.content);
+      if (!isUsableDesign(parsed)) {
+        throw new Error('That saved poster is damaged and cannot be opened. Your page here is untouched.');
+      }
+      if (designJson() !== beforeJson || title !== beforeTitle) {
+        // Words typed while it opened get the same discard choice.
+        const approved = await showConfirmDialog({
+          title: 'Discard the changes you just made?',
+          message: 'This page changed while that poster was opening. Opening it will permanently remove those newer changes.',
+          confirmLabel: 'Discard changes',
+        });
+        if (!approved) return;
+      }
+      designEpoch += 1;
+      design = parsed;
       artifactId = data.id;
       version = data.version;
       title = data.title || 'Untitled poster';
@@ -1333,11 +1523,15 @@ export async function renderPosterSection(bodyEl) {
     } catch (err) {
       showToast({ type: 'error', title: 'Could not open that poster',
                   message: err?.message || String(err) });
+    } finally {
+      setOpBusy(false);
     }
   });
 
   $('[data-poster-new]').addEventListener('click', async () => {
+    if (opBusy) return;
     if (!(await confirmDiscard('start a new poster'))) return;
+    designEpoch += 1;
     design = starterDesign('announcement', preset);
     artifactId = null;
     version = null;
@@ -1353,13 +1547,14 @@ export async function renderPosterSection(bodyEl) {
   });
 
   $('[data-poster-delete]').addEventListener('click', async () => {
-    if (!artifactId) return;
+    if (!artifactId || opBusy) return;
     const approved = await showConfirmDialog({
       title: `Delete "${title}" and all its versions?`,
       message: 'This saved poster and all its versions will be permanently removed. The page on screen stays until you leave.',
       confirmLabel: 'Delete',
     });
     if (!approved) return;
+    setOpBusy(true);
     try {
       await apiDelete(`/artifacts/${artifactId}`);
       artifactId = null;
@@ -1371,14 +1566,21 @@ export async function renderPosterSection(bodyEl) {
     } catch (err) {
       showToast({ type: 'error', title: 'Could not delete poster',
                   message: err?.message || String(err) });
+    } finally {
+      setOpBusy(false);
     }
   });
 
   // ------------------------------------------------------------ export
-  async function download(kind, btn) {
-    btn.disabled = true;
+  async function download(kind) {
+    if (opBusy) return;
+    // Snapshot: the file is the poster as it was when pressed, even
+    // if editing continues while it renders.
+    const snapshot = JSON.parse(designJson());
+    const snapshotTitle = title;
+    setOpBusy(true);
     try {
-      const payload = { design };
+      const payload = { design: snapshot };
       if (kind === 'png' || kind === 'jpg') {
         payload.scale = Number($('[data-poster-png-scale]').value || 1);
         payload.format = kind;
@@ -1386,7 +1588,7 @@ export async function renderPosterSection(bodyEl) {
       const response = await apiPost(
         `/posters/export-${kind === 'svg' ? 'svg' : 'png'}`, payload);
       const blob = await response.blob();
-      const name = `${(title.trim() || 'poster').replace(/[^\w-]+/g, '-').toLowerCase()}.${kind}`;
+      const name = `${(snapshotTitle.trim() || 'poster').replace(/[^\w-]+/g, '-').toLowerCase()}.${kind}`;
       downloadBlob(blob, name);
       announce(`${kind.toUpperCase()} downloaded.`);
       showToast({ type: 'success', title: `Downloaded ${name}` });
@@ -1394,12 +1596,12 @@ export async function renderPosterSection(bodyEl) {
       showToast({ type: 'error', title: `Could not download ${kind.toUpperCase()}`,
                   message: err?.message || String(err) });
     } finally {
-      btn.disabled = false;
+      setOpBusy(false);
     }
   }
-  $('[data-poster-png]').addEventListener('click', (e) => download('png', e.currentTarget));
-  $('[data-poster-jpg]').addEventListener('click', (e) => download('jpg', e.currentTarget));
-  $('[data-poster-svg]').addEventListener('click', (e) => download('svg', e.currentTarget));
+  $('[data-poster-png]').addEventListener('click', () => download('png'));
+  $('[data-poster-jpg]').addEventListener('click', () => download('jpg'));
+  $('[data-poster-svg]').addEventListener('click', () => download('svg'));
 
   renderAll();
   void refreshSavedList();

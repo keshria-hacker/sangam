@@ -52,6 +52,9 @@ let lastImport = null;
 // changes: {source, findings}. A bad import never silently renders.
 let blockedImport = null;
 const previewIds = new WeakMap();
+// P35-UI28: which source the visible SVG actually shows, so an
+// export never ships a stale preview as the current diagram.
+const previewSources = new WeakMap();
 
 async function loadIrTypes() {
   if (irTypes.length) return irTypes;
@@ -89,6 +92,7 @@ async function renderPreview(root) {
   preview.replaceChildren();
   // A failed-verification import blocks the preview for exactly this
   // source: the findings are the render, until the user edits it.
+  previewSources.delete(root);
   if (blockedImport && blockedImport.source === code) {
     preview.innerHTML = `<div class="team-error"><p>Import failed verification — not rendered:</p><ul>${
       blockedImport.findings.map((f) => `<li>${escapeHtml(f.code)}: ${escapeHtml(f.message)} — ${escapeHtml(f.supportedFixes || '')}</li>`).join('')
@@ -112,6 +116,7 @@ async function renderPreview(root) {
     const svg = await renderMermaidSvg(code, { flowchart: mermaidFlowchartOverrides(diagramTweaks || {}) });
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
     preview.innerHTML = svg;
+    previewSources.set(root, code);
   } catch (err) {
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
     preview.innerHTML = `<p class="team-error">Mermaid could not render this diagram: ${escapeHtml(err?.message || String(err))}</p>`;
@@ -212,6 +217,7 @@ export async function renderDiagramsSection(bodyEl) {
             <button class="btn-secondary btn-sm" type="button" data-diag-open>Open</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-copy>Copy</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-saved-more hidden>Load more</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-saved-retry hidden>Try loading saved diagrams again</button>
           </div>
           <p class="settings-hint" data-diag-saved-status role="status"></p>
           <div class="diagrams-editor-actions">
@@ -260,6 +266,19 @@ export async function renderDiagramsSection(bodyEl) {
   const readBrand = () => JSON.stringify([brandName.value, brandAccent.value]);
   const syncBrand = () => setWorkspaceDraftStatus(brandForm, savedBrand !== readBrand());
   const syncSource = () => setWorkspaceDraftStatus(editor, savedSource !== editor.value);
+  // P35-UI28: one file operation at a time — Save, Save as new,
+  // Open, Copy, import and standalone export each guarded only
+  // themselves, so they could race and re-point the editor at a
+  // diagram the user was no longer looking at.
+  let opBusy = false;
+  const OP_BUTTONS = '[data-diag-save],[data-diag-save-as-new],'
+    + '[data-diag-open],[data-diag-copy],[data-diag-import-paste],'
+    + '[data-diag-open-import],[data-diag-export-svg2],'
+    + '[data-diag-export-png2],[data-diag-apply-brand]';
+  function setOpBusy(busy) {
+    opBusy = busy;
+    bodyEl.querySelectorAll(OP_BUTTONS).forEach((btn) => { btn.disabled = busy; });
+  }
   brandForm.addEventListener('input', syncBrand);
 
   async function post(path, payload) {
@@ -312,7 +331,13 @@ export async function renderDiagramsSection(bodyEl) {
     const input = bodyEl.querySelector('[data-diag-box]');
     const label = input.value.trim().replace(/[\[\]{}()]/g, '');
     if (!label) { showToast({ type: 'info', title: 'Type a box name first' }); markInvalid(input); return; }
-    appendLine(`${nodeId(label)}[${label}]`);
+    const line = `${nodeId(label)}[${label}]`;
+    if (editor.value.split('\n').some((l) => l.trim() === line)) {
+      showToast({ type: 'info', title: 'That box is already in the diagram' });
+      markInvalid(input);
+      return;
+    }
+    appendLine(line);
     input.value = '';
   });
   bodyEl.querySelector('[data-diag-add-arrow]').addEventListener('click', () => {
@@ -325,7 +350,13 @@ export async function renderDiagramsSection(bodyEl) {
       markInvalid(from ? toEl : fromEl);
       return;
     }
-    appendLine(`${nodeId(from)}[${from}] --> ${nodeId(to)}[${to}]`);
+    const line = `${nodeId(from)}[${from}] --> ${nodeId(to)}[${to}]`;
+    if (editor.value.split('\n').some((l) => l.trim() === line)) {
+      showToast({ type: 'info', title: 'That arrow is already in the diagram' });
+      markInvalid(toEl);
+      return;
+    }
+    appendLine(line);
   });
   const nameInput = bodyEl.querySelector('[data-diag-name]');
   const savedSel = bodyEl.querySelector('[data-diag-saved]');
@@ -368,66 +399,100 @@ export async function renderDiagramsSection(bodyEl) {
       savedOffset += items.length;
       const total = data.pagination?.total ?? savedOffset;
       savedMore.hidden = !data.pagination?.has_more;
+      bodyEl.querySelector('[data-diag-saved-retry]').hidden = true;
       savedStatus.textContent = !total
         ? (needle ? 'No saved diagrams match that search.'
           : 'No saved diagrams yet — Save diagram keeps one here.')
         : `Showing ${savedOffset} of ${total} saved diagram${total === 1 ? '' : 's'}${needle ? ' matching' : ''}.`;
     } catch {
       if (!bodyEl.isConnected || request !== savedRequest) return;
-      savedStatus.textContent = 'Could not load saved diagrams. Making diagrams still works.';
+      savedStatus.textContent = 'Could not load saved diagrams. Making diagrams still works, and your saved diagrams are still there.';
+      bodyEl.querySelector('[data-diag-saved-retry]').hidden = false;
     }
   }
   savedSearch.addEventListener('input', () => {
     clearTimeout(savedSearchTimer);
     savedSearchTimer = setTimeout(() => { void refreshSaved(); }, 250);
   });
-  savedMore.addEventListener('click', () => { void refreshSaved(true); });
-
-  async function saveDiagram(asNew, btn) {
-    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Make a diagram first' }); markInvalid(editor); return; }
-    let name = nameInput.value.trim() || openedTitle || 'Untitled diagram';
-    if (asNew && openedId && name === openedTitle) name = `${name} copy`;
+  savedMore.addEventListener('click', () => {
+    if (savedMore.disabled) return;
+    savedMore.disabled = true;
+    void refreshSaved(true).finally(() => { savedMore.disabled = false; });
+  });
+  bodyEl.querySelector('[data-diag-saved-retry]').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
     btn.disabled = true;
+    void refreshSaved().finally(() => {
+      btn.disabled = false;
+      if (btn.hidden) savedSel.focus();
+      else btn.focus();
+    });
+  });
+
+  async function saveDiagram(asNew) {
+    if (opBusy) return;
+    if (!editor.value.trim()) { showToast({ type: 'info', title: 'Make a diagram first' }); markInvalid(editor); return; }
+    // Snapshot exactly what is sent: edits made while saving stay
+    // unsaved instead of being marked saved by the late response.
+    const snapshot = editor.value;
+    const typedName = nameInput.value;
+    let name = typedName.trim() || openedTitle || 'Untitled diagram';
+    if (asNew && openedId && name === openedTitle) name = `${name} copy`;
+    setOpBusy(true);
     try {
       if (!asNew && openedId) {
         const data = await (await apiPut(`/artifacts/${encodeURIComponent(openedId)}`, {
-          title: name, content: editor.value,
+          title: name, content: snapshot,
           ...(openedVersion ? { expected_version: openedVersion } : {}),
         })).json();
         openedVersion = data.version || openedVersion;
       } else {
         const data = await post('/artifacts',
-          { title: name, type: 'diagram', content: editor.value });
+          { title: name, type: 'diagram', content: snapshot });
         openedId = data.id;
         openedVersion = data.version || 1;
       }
       openedTitle = name;
-      nameInput.value = name;
-      savedSource = editor.value; syncSource();
+      if (nameInput.value === typedName) nameInput.value = name;
+      savedSource = snapshot; syncSource();
+      const newer = editor.value !== snapshot;
       showToast({ type: 'success',
         title: asNew ? 'Saved as a new diagram' : 'Diagram saved',
-        message: 'Find it under "Open a saved diagram" here, and in Create → Documents.' });
+        message: newer
+          ? 'Saved as it was when you pressed Save — your newer changes are not saved yet.'
+          : 'Find it under "Open a saved diagram" here, and in Create → Documents.' });
       savedSearch.value = '';
       await refreshSaved();
       if (openedId) savedSel.value = openedId;
     } catch (err) {
       showToast({ type: 'error', title: 'Could not save diagram', message: err?.message || String(err) });
-    } finally { btn.disabled = false; }
+    } finally { setOpBusy(false); }
   }
   bodyEl.querySelector('[data-diag-save]').addEventListener('click',
-    (e) => { void saveDiagram(false, e.currentTarget); });
+    () => { void saveDiagram(false); });
   bodyEl.querySelector('[data-diag-save-as-new]').addEventListener('click',
-    (e) => { void saveDiagram(true, e.currentTarget); });
+    () => { void saveDiagram(true); });
 
-  bodyEl.querySelector('[data-diag-open]').addEventListener('click', async (e) => {
+  bodyEl.querySelector('[data-diag-open]').addEventListener('click', async () => {
+    if (opBusy) return;
     const id = savedSel.value;
     if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); markInvalid(savedSel); return; }
     if (!(await confirmReplace())) return;
-    const btn = e.currentTarget;
-    btn.disabled = true;
+    const before = editor.value;
+    setOpBusy(true);
     try {
       const data = await (await apiGet(`/artifacts/${encodeURIComponent(id)}`)).json();
       if (!bodyEl.isConnected) return;
+      if (editor.value !== before) {
+        const approved = await showConfirmDialog({
+          title: 'Discard the changes you just made?',
+          message: 'The diagram changed while that saved diagram was opening. Opening it will permanently remove those newer changes.',
+          confirmLabel: 'Discard changes',
+          danger: false,
+        });
+        if (!approved) return;
+      }
       replaceSource(data.content || '');
       openedId = data.id;
       openedTitle = data.title || '';
@@ -437,14 +502,14 @@ export async function renderDiagramsSection(bodyEl) {
       showToast({ type: 'success', title: `Opened "${openedTitle}"` });
     } catch (err) {
       showToast({ type: 'error', title: 'Could not open diagram', message: err?.message || String(err) });
-    } finally { btn.disabled = false; }
+    } finally { setOpBusy(false); }
   });
 
-  bodyEl.querySelector('[data-diag-copy]').addEventListener('click', async (e) => {
+  bodyEl.querySelector('[data-diag-copy]').addEventListener('click', async () => {
+    if (opBusy) return;
     const id = savedSel.value;
     if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); markInvalid(savedSel); return; }
-    const btn = e.currentTarget;
-    btn.disabled = true;
+    setOpBusy(true);
     try {
       // Copy the saved diagram as-is; the editor is untouched.
       const copy = await post(`/artifacts/${encodeURIComponent(id)}/duplicate`, {});
@@ -455,7 +520,7 @@ export async function renderDiagramsSection(bodyEl) {
       savedSel.value = copy.id;
     } catch (err) {
       showToast({ type: 'error', title: 'Could not copy diagram', message: err?.message || String(err) });
-    } finally { btn.disabled = false; }
+    } finally { setOpBusy(false); }
   });
 
   function replaceSource(value, keepOpened = false) {
@@ -504,7 +569,20 @@ export async function renderDiagramsSection(bodyEl) {
         }
       }
     } catch {
-      picker.innerHTML = '<p class="team-error">Catalogue unavailable.</p>';
+      if (!bodyEl.isConnected) return;
+      picker.innerHTML = `<p class="team-error">The diagram catalogue could not be loaded. You can still type a diagram below.</p>
+        <button class="btn-secondary btn-sm" type="button" data-diag-catalogue-retry>Try loading the catalogue again</button>`;
+      const retry = picker.querySelector('[data-diag-catalogue-retry]');
+      retry.addEventListener('click', async () => {
+        if (retry.disabled) return;
+        retry.disabled = true;
+        catalogue = [];
+        await renderCatalogue();
+        if (document.activeElement === document.body) {
+          (picker.querySelector('[data-diag-type]')
+            || picker.querySelector('[data-diag-catalogue-retry]'))?.focus();
+        }
+      });
     }
   }
 
@@ -527,7 +605,17 @@ export async function renderDiagramsSection(bodyEl) {
         if (template && await confirmReplace()) replaceSource(template.template);
       });
     } catch {
-      sel.innerHTML = '<option value="">Type chooser unavailable</option>';
+      if (!bodyEl.isConnected) return;
+      sel.innerHTML = '<option value="">Type chooser could not be loaded</option>'
+        + '<option value="__retry">Try loading diagram types again</option>';
+      sel.addEventListener('change', async () => {
+        if (sel.value !== '__retry') return;
+        irTypes = [];
+        sel.disabled = true;
+        await renderIrTypes();
+        sel.disabled = false;
+        sel.focus();
+      }, { once: true });
     }
   }
 
@@ -595,6 +683,8 @@ export async function renderDiagramsSection(bodyEl) {
   }
 
   async function exportStandalone(kind) {
+    if (opBusy) return;
+    setOpBusy(true);
     try {
       const ir = await currentIr();
       const res = await apiPost(kind === 'png' ? '/diagrams/export-png' : '/diagrams/export-svg',
@@ -603,7 +693,7 @@ export async function renderDiagramsSection(bodyEl) {
       download(kind === 'png' ? 'diagram.png' : 'diagram.svg', blob);
     } catch (err) {
       showToast({ type: 'error', title: `Standalone ${kind.toUpperCase()} export failed`, message: err?.message || String(err) });
-    }
+    } finally { setOpBusy(false); }
   }
 
   brandCreate.addEventListener('click', async () => {
@@ -628,6 +718,7 @@ export async function renderDiagramsSection(bodyEl) {
   });
 
   bodyEl.querySelector('[data-diag-apply-brand]').addEventListener('click', async () => {
+    if (opBusy) return;
     const brandId = bodyEl.querySelector('[data-diag-brand]').value;
     if (!brandId) { showToast({ type: 'info', title: 'Pick a brand first' }); markInvalid(bodyEl.querySelector('[data-diag-brand]')); return; }
     const revision = ++sourceRevision;
@@ -643,7 +734,10 @@ export async function renderDiagramsSection(bodyEl) {
     }
   });
 
-  bodyEl.querySelector('[data-diag-lint]').addEventListener('click', async () => {
+  bodyEl.querySelector('[data-diag-lint]').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
     const revision = ++lintRevision;
     const source = editor.value;
     const current = () => bodyEl.isConnected && lintRevision === revision && editor.value === source;
@@ -657,7 +751,7 @@ export async function renderDiagramsSection(bodyEl) {
       if (data.note) lintOut.innerHTML += `<p class="settings-hint">${escapeHtml(data.note)}</p>`;
     } catch (err) {
       if (current()) lintOut.innerHTML = `<p class="team-error">Lint failed: ${escapeHtml(err?.message || String(err))}</p>`;
-    }
+    } finally { btn.disabled = false; }
   });
 
   const importInput = bodyEl.querySelector('[data-diag-import]');
@@ -665,20 +759,29 @@ export async function renderDiagramsSection(bodyEl) {
   // P3-10: paste import goes through /diagrams/import-ir (IR model +
   // verification), not the old text passthrough.
   bodyEl.querySelector('[data-diag-import-paste]').addEventListener('click', async () => {
+    if (opBusy) return;
     const format = bodyEl.querySelector('[data-diag-import-format]').value;
     if (!editor.value.trim()) { showToast({ type: 'info', title: 'Paste a diagram first' }); markInvalid(editor); return; }
     if (!(await confirmReplace())) return;
+    const snapshot = editor.value;
+    setOpBusy(true);
     try {
-      const data = await importIr(format, editor.value);
+      const data = await importIr(format, snapshot);
+      if (editor.value !== snapshot) {
+        showToast({ type: 'info', title: 'Import not applied',
+          message: 'The diagram changed while importing, so your newer words were kept and the import was not applied.' });
+        return;
+      }
       await applyImportResult(data);
     } catch (err) {
       importOut.innerHTML = `<p class="team-error">Import failed: ${escapeHtml(err?.message || String(err))}</p>`;
-    }
+    } finally { setOpBusy(false); }
   });
   importInput.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
-    if (!file || !(await confirmReplace())) return;
+    if (!file || opBusy || !(await confirmReplace())) return;
+    setOpBusy(true);
     const revision = ++sourceRevision;
     const name = file.name.toLowerCase();
     // P3-10: every file format goes through /diagrams/import-ir. A
@@ -699,20 +802,31 @@ export async function renderDiagramsSection(bodyEl) {
       if (bodyEl.isConnected && sourceRevision === revision) {
         importOut.innerHTML = `<p class="team-error">Import failed: ${escapeHtml(err?.message || String(err))}</p>`;
       }
-    }
+    } finally { setOpBusy(false); }
   });
 
   bodyEl.querySelector('[data-diag-export-source]').addEventListener('click', () => {
     if (!editor.value.trim()) { showToast({ type: 'info', title: 'Enter a diagram first' }); markInvalid(editor); return; }
     download('diagram.mmd', new Blob([editor.value], { type: 'text/plain;charset=utf-8' }));
-    savedSource = editor.value;
-    syncSource();
+    // Downloading is not saving: the draft state stays truthful.
+    showToast({ type: 'success', title: 'Diagram source downloaded',
+      message: savedSource === editor.value
+        ? 'This diagram is also saved in Sangam.'
+        : 'It is not saved in Sangam yet — press Save diagram to keep it here.' });
   });
 
   const currentSvg = () => preview.querySelector('svg');
+  const previewIsCurrent = () => {
+    if (previewSources.get(bodyEl) === editor.value) return true;
+    showToast({ type: 'info', title: 'The preview has not caught up yet',
+      message: 'Wait for the preview to show your latest diagram, then export — so the file matches your words.' });
+    void renderPreview(bodyEl);
+    return false;
+  };
   bodyEl.querySelector('[data-diag-export-svg]').addEventListener('click', () => {
     const lastSvg = currentSvg();
     if (!lastSvg) { showToast({ type: 'info', title: 'Diagram not rendered yet' }); return; }
+    if (!previewIsCurrent()) return;
     const text = new XMLSerializer().serializeToString(lastSvg);
     download('diagram.svg', new Blob([text], { type: 'image/svg+xml' }));
   });
@@ -726,6 +840,7 @@ export async function renderDiagramsSection(bodyEl) {
   bodyEl.querySelector('[data-diag-export-png]').addEventListener('click', () => {
     const lastSvg = currentSvg();
     if (!lastSvg) { showToast({ type: 'info', title: 'Diagram not rendered yet' }); return; }
+    if (!previewIsCurrent()) return;
     const text = new XMLSerializer().serializeToString(lastSvg);
     const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml;charset=utf-8' }));
     const img = new Image();
