@@ -59,6 +59,11 @@ export const SETTINGS_SCHEMA = [
   { key: 'density', label: 'Density', description: 'UI spacing density.', type: 'select',
     options: [{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }, { v: 'roomy', l: 'Roomy' }],
     default: 'comfortable', category: 'appearance' },
+  // P38-SIDEBAR-BORDER: strength of the line between sidebar and main
+  // panel; applied as body[data-pref-sidebar-border] (appearance.js).
+  { key: 'sidebarBorder', label: 'Sidebar edge line', description: 'The thin line between the sidebar and the main panel. Soft is a faint hairline, Hidden removes it, Clear makes it easier to see. Dragging the edge to resize the sidebar works either way.', type: 'select',
+    options: [{ v: 'soft', l: 'Soft (faint)' }, { v: 'hidden', l: 'Hidden' }, { v: 'clear', l: 'Clear' }],
+    default: 'soft', category: 'appearance' },
   { key: 'accentColor', label: 'Accent color', description: 'Choose the accent used for controls and links.', type: 'select',
     options: [{ v: 'amber', l: 'Amber' }, { v: 'blue', l: 'Blue' }, { v: 'teal', l: 'Teal' }],
     default: 'amber', category: 'appearance' },

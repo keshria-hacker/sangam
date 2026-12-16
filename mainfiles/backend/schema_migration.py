@@ -60,6 +60,9 @@ SETTINGS_TABLE: dict[str, dict] = {
               "options": ["light", "dark", "system", "contrast", "oled"]},  # P9 paper-first, mirrors settings_schema.js
     "density": {"type": "select", "default": "comfortable",
                 "options": ["comfortable", "compact", "roomy"]},
+    # P38-SIDEBAR-BORDER: sidebar/main-panel edge line strength.
+    "sidebarBorder": {"type": "select", "default": "soft",
+                      "options": ["soft", "hidden", "clear"]},
     "accentColor": {"type": "select", "default": "amber",
                     "options": ["amber", "blue", "teal"]},
     "fontFamily": {"type": "select", "default": "default",

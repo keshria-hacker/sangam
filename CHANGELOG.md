@@ -20,6 +20,18 @@
   skipped of 8,314; tabs 406 + smoke 155; counts 729/4/0.
 
 ## Unreleased
+### Phase 38 P38-SIDEBAR-BORDER — compact sidebar edge line (2026-12-16)
+
+- The line between the sidebar and the main panel no longer turns
+  into a thick marigold bar when the mouse touches it: the resize
+  strip stays invisible, hover shows only a faint 2px pencil line,
+  and the calm marigold line appears only while actually dragging
+  (or keyboard-focusing) the edge. Grab area and resize cursor are
+  unchanged; phones are unaffected.
+- New Appearance setting "Sidebar edge line" (Soft / Hidden /
+  Clear, default Soft) — persisted and resettable like every
+  setting. Counts stay 729/4/0; local only.
+
 ### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
 
 - The modern dotted spellings calculate in the grid and

@@ -858,12 +858,32 @@ button:active, .model-option:active, .suggestion-card:active,
   transition:width var(--dur-med) var(--ease), margin var(--dur-med) var(--ease);
   overflow:hidden;
 }
+/* P38-SIDEBAR-BORDER: the 10px strip is only the grab area — it never
+   paints itself. Hover used to fill all 10px with solid accent (the
+   ugly line Abhishek reported); now a compact 2px line on the border
+   itself: faint pencil on hover, calm marigold only while dragging or
+   keyboard-focused (clearly intentional). Cursor stays col-resize on
+   the handle alone. */
 .sidebar-resize{
   position:absolute; z-index:var(--z-raised-2); inset:0 0 0 auto; width:10px;
-  cursor:col-resize; touch-action:none;
+  cursor:col-resize; touch-action:none; background:transparent;
 }
-.sidebar-resize:hover,.sidebar-resize:focus-visible{background:var(--accent);}
+.sidebar-resize::after{
+  content:""; position:absolute; top:0; bottom:0; right:0; width:2px;
+  background:transparent; transition:background var(--dur-fast) var(--ease);
+}
+.sidebar-resize:hover::after{background:var(--border);}
+.sidebar-resize:focus-visible{outline:none;}
+.sidebar-resize:focus-visible::after,
+.sidebar.is-resizing .sidebar-resize::after{background:rgba(var(--accent-rgb),.55);}
 .sidebar.is-resizing{transition:none;}
+/* "Sidebar edge line" setting (body[data-pref-sidebar-border], applied
+   by appearance.js applyPreferences): soft = the default hairline
+   above; hidden removes it; clear strengthens it. Colour only, so a
+   closed sidebar (border-right:none) and the mobile drawer shadow
+   are untouched, and resizing works in every mode. */
+body[data-pref-sidebar-border="hidden"] .app-shell .sidebar{border-right-color:transparent;}
+body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:var(--border);}
 
 .sidebar-inner{width:var(--sidebar-w); height:100%; display:flex; flex-direction:column; padding:var(--space-7) var(--space-6);}
 
