@@ -65,6 +65,23 @@
   on retry, and supplied replies are stored secret-scrubbed.
 
 - Phase 37 P37-UI30 (2026-12-16): UI round 30 — Documents, Motion and change review tell the truth in unseen states: template picks ask before replacing typed work, renders/creates/deletes/exports fire once, results from earlier words are labelled, failed checks retry in place, and review choices are never silently reset. Counts 729/4/0, local only.
+
+### Phase 37 P37-CREATIVE-EVERYDAY — tiffin, coffee, resin, drip, library, baggage, barcode, cron (2026-12-16)
+
+- Eight no-AI everyday tools, all on entered numbers only:
+  a monthly tiffin/mess bill with skipped meals and
+  delivery; coffee-to-water ratio both ways; resin and
+  hardener split by the label ratio (a price in the other
+  basis is refused, never converted with a guessed
+  density); drip irrigation water a plant, in all, and
+  tank fills; a library late fine with grace days and a
+  cap; excess baggage shown exact and whole-kg because
+  airlines differ; EAN-13/ISBN check digits checked or
+  worked out (a right digit proves typing, not a genuine
+  product); and a cron expression explained in plain
+  words, read-only, with no next run promised.
+- Password maker stays out of the agent tool; counts
+  729/4/0, local only.
 - Phase 36 COMPLETE (2026-12-16): 70 everyday spreadsheet functions in both engines (LibreOffice-verified spelling), search folding/extraction honesty depth, eval exactly-once + budget gate, UI round 29 Create-tools honesty, 8 no-AI everyday tools, lazy slice 12 (102/1,281, eager 37), docs accuracy. Milestone 8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249; tabs 406 + smoke 155. Counts 729/4/0, local only.
 
 ### Phase 36 P36-OFFICE — everyday formulas calculate (2026-12-16)

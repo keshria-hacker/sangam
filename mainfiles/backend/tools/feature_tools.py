@@ -1916,7 +1916,26 @@ everyday_tool_tool = ToolDefinition(
         "(slow_motion, like 'slow motion 10 seconds at 240 "
         "fps, play at 24 fps'), IPv4 subnet facts explained "
         "read-only (subnet_calc, like 'subnet "
-        "192.168.1.10/24'); "
+        "192.168.1.10/24'), tiffin/mess bill with skipped "
+        "meals and delivery (tiffin_bill, like 'tiffin 26 "
+        "days, 2 meals a day at ₹70, skipped 3 meals'), "
+        "coffee-to-water ratio both ways (coffee_brew, "
+        "like 'coffee 500 ml water, ratio 1:15'), resin "
+        "and hardener split by the label ratio, prices "
+        "optional (resin_mix, like 'resin 600 ml total, "
+        "ratio 2:1'), drip irrigation water a plant and "
+        "in all (drip_irrigation, like 'drip 200 plants, "
+        "2 emitters each, 4 litres an hour each, run 45 "
+        "minutes'), library late fine with grace days and "
+        "cap (library_fine, like 'library book 12 days "
+        "late, ₹5 a day, grace 3 days'), excess baggage "
+        "exact and whole-kg charges (excess_baggage, like "
+        "'baggage 23 kg allowed, bag 27.5 kg, ₹400 per "
+        "extra kg'), EAN-13/ISBN check digit checked or "
+        "worked out (barcode_check, like 'barcode "
+        "9780306406157'), cron expression explained "
+        "read-only, no next run promised (cron_explain, "
+        "like 'cron 30 9 * * 1-5'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1991,7 +2010,15 @@ everyday_tool_tool = ToolDefinition(
                                  "candle_batch",
                                  "baker_hydration",
                                  "slow_motion",
-                                 "subnet_calc"]},
+                                 "subnet_calc",
+                                 "tiffin_bill",
+                                 "coffee_brew",
+                                 "resin_mix",
+                                 "drip_irrigation",
+                                 "library_fine",
+                                 "excess_baggage",
+                                 "barcode_check",
+                                 "cron_explain"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

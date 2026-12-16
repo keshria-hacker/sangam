@@ -8029,3 +8029,15 @@ save focus, review decisions per version pair. Pins
 242 passed / 4 skipped; probe 42/42 desktop+mobile, 0 page
 errors; first-load unchanged 448,751 B gz (<455,000); counts
 729/4/0, local only. Detail: `docs/planning/phase37/P37-UI30.md`.
+## P37-CREATIVE-EVERYDAY (2026-12-16)
+Branch `p37-creative` on base `4ca884ad`. Eight no-AI tools
+(existing surfaces, no new route/tool/table): tiffin bill,
+coffee brew ratio, resin mix (other-basis price refused),
+drip irrigation, library fine (grace/cap), excess baggage
+(exact + whole-kg both shown), EAN-13/ISBN check digit,
+cron explainer (read-only, no next run). Failing-first
+9 failed → 9 passed; neighbours 145 passed; Chromium probe
+10/10, 0 page errors, mobile overflow 0; first-load
+448,751 B gz unchanged (<455,000); slop 0 FAIL/1 WARN, arch
+exit 0, ruff 188 = base. Counts 729/4/0, local only, no
+push. Record: `docs/planning/phase37/P37-CREATIVE-EVERYDAY.md`.
