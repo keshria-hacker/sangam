@@ -24,6 +24,7 @@ by design and are not implemented here.
 """
 from __future__ import annotations
 
+import math
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
@@ -52,15 +53,26 @@ def estimate_debate_cost(persona_count: int, rounds: int,
     """Cost estimate BEFORE start. Calls = personas x rounds (fan-out)
     + 1 coordinator synthesis. A zero per-call cost yields a zero
     estimate — the caller supplies the real figure; this module never
-    invents one (cf. the old flat $0.01/1K fake meter)."""
-    if persona_count < 1 or persona_count > MAX_PERSONAS:
-        raise ValueError(f"persona count must be 1..{MAX_PERSONAS}")
-    if rounds < 1 or rounds > MAX_ROUNDS:
-        raise ValueError(f"rounds must be 1..{MAX_ROUNDS}")
+    invents one (cf. the old flat $0.01/1K fake meter).
+
+    P34-AUTO-AGENT: corrupt caps fail closed. A bool / float / text
+    count, or a NaN/infinite/negative per-call cost, compared false
+    against every cap (or priced the debate at NaN), so the caps
+    silently never fired; refuse plainly instead."""
+    for name, value, cap in (("persona count", persona_count, MAX_PERSONAS),
+                             ("rounds", rounds, MAX_ROUNDS)):
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or value < 1 or value > cap:
+            raise ValueError(f"{name} must be 1..{cap}")
+    if isinstance(cost_per_call_usd, bool) \
+            or not isinstance(cost_per_call_usd, (int, float)) \
+            or not math.isfinite(float(cost_per_call_usd)) \
+            or float(cost_per_call_usd) < 0:
+        raise ValueError("cost_per_call_usd must be a finite amount >= 0")
     calls = persona_count * rounds + 1
     return DebateEstimate(personas=persona_count, rounds=rounds,
                           estimated_calls=calls,
-                          estimated_cost_usd=calls * max(cost_per_call_usd, 0.0))
+                          estimated_cost_usd=calls * float(cost_per_call_usd))
 
 
 @dataclass

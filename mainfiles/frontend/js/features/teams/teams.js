@@ -578,7 +578,12 @@ async function wireTeamRosters(bodyEl) {
 /** SG-0010 (D-UIP2-1): frontend caller for Teams debates. The run
  * is a 202 + poll: the tab keeps its pending marker while the debate
  * runs, so the close dialog warns, and the Activity Tray job carries
- * the poll progress. */
+ * the poll progress. P34-AUTO-AGENT: one idempotency key per debate
+ * intent (scoped to topic+personas+rounds), kept while the outcome
+ * is unknown (network failure, status 0) so a retry re-shows the
+ * original debate instead of spending again; rotated after a
+ * definitive answer. The topic draft is only cleared on success. */
+let debateIntent = null;
 async function wireDebate(bodyEl) {
   const form = bodyEl.querySelector('#teamsDebateForm');
   if (!form) return;
@@ -637,10 +642,18 @@ async function wireDebate(bodyEl) {
       form.removeAttribute('data-workspace-pending-action');
       jobsMod.finishJob(jobId, outcome, error || null);
     };
+    const intentScope = JSON.stringify([topic, personaIds, rounds]);
+    if (!debateIntent || debateIntent.scope !== intentScope) {
+      debateIntent = { scope: intentScope, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     try {
       const data = await (await apiPost('/teams/debate/run', {
         topic, persona_ids: personaIds, rounds,
+        idempotency_key: debateIntent.key,
       })).json();
+      debateIntent = null;
+      if (data.deduplicated && data.detail) status.textContent = data.detail;
       const debateJobId = data.job_id;
       if (!debateJobId) throw new Error('The debate did not return a job id.');
       const poll = async () => {
@@ -672,6 +685,7 @@ async function wireDebate(bodyEl) {
       };
       polling = setTimeout(poll, 2000);
     } catch (err) {
+      if (err?.status && err.status !== 0) debateIntent = null;
       if (form.isConnected) status.textContent = `Debate failed: ${err?.message || String(err)}`;
       showToast({ type: 'error', title: 'Debate failed', message: err?.message || String(err) });
       finish('failed', err?.message || String(err));
