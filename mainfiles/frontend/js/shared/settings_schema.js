@@ -145,6 +145,10 @@ export const SETTINGS_SCHEMA = [
     default: 'right', category: 'appearance' },
   { key: 'panelWidth', label: 'Side panel width (%)', description: 'How much of the window the side panel takes on wide screens. Dragging the divider between chat and panel changes this too.', type: 'number',
     default: 50, min: 30, max: 70, category: 'appearance' },
+  // P40-UI33: the inspector (details beside a tool) was the recorded
+  // fixed-300px leftover; it is the user's width now.
+  { key: 'inspectorWidth', label: 'Details panel width', description: 'Width in pixels of the details panel beside tools on wide screens. On phones it still stacks full-width.', type: 'number',
+    default: 300, min: 240, max: 560, step: 10, category: 'appearance' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',

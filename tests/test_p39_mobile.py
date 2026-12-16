@@ -53,7 +53,8 @@ def test_mobile_touch_and_form_floor():
     assert "@media (pointer:coarse){" in css
     assert ".icon-btn,.tab-add,.toast-close,.sidebar-drawer-close,.sidebar-search-filter{min-width:44px;min-height:44px;}" in css
     assert ".tab{min-height:44px;}" in css
-    assert "select,textarea{font-size:16px;}" in css
+    # P40-UI33: same 16px floor via the token (design-token gate).
+    assert "select,textarea{font-size:var(--text-input-mobile);}" in css
     # Phone layout: readable tabs, one-column settings, scroll cue.
     assert ".tab{max-width:34vw" in css
     assert ".sp-cats{flex-direction:column;flex-wrap:nowrap;}" in css

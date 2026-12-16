@@ -268,6 +268,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     "letterSpacing": {"type": "select", "default": "normal",
                       "options": ["normal", "wide", "wider"]},
     "chatColumnWidth": {"type": "number", "default": 0, "min": 0, "max": 1600},
+    # P40-UI33: inspector/details panel width (mirrors settings_schema.js).
+    "inspectorWidth": {"type": "number", "default": 300, "min": 240, "max": 560},
 }
 
 

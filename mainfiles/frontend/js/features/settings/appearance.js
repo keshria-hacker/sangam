@@ -143,6 +143,11 @@ export function applyPreferences() {
     document.body.style.removeProperty('--chat-column-width');
     document.body.style.removeProperty('--chat-max-w');
   }
+  // P40-UI33: details/inspector panel width (300px default is exact;
+  // phones stack full-width in CSS regardless).
+  const inspPx = Number(getSetting('inspectorWidth')) || 300;
+  document.body.style.setProperty('--inspector-width',
+    `${Math.min(560, Math.max(240, Math.round(inspPx)))}px`);
   // P9-WELCOME artwork backgrounds: perfect variant for this viewport,
   // fetched only when chosen (this runs after sign-in, never first-load).
   const art = artworkById(getSetting('chatBackground'));
