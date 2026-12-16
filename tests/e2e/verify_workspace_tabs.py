@@ -3659,7 +3659,12 @@ def verify_workflow_drafts(page, url):
         expect(run_btn).to_be_disabled()
         expect(canvas.get_by_role('button', name='Run', exact=True)).to_be_disabled()
         expect(list_root).to_have_attribute('data-workspace-pending-action', '')
-        assert pending_runs[0].request.post_data_json == {'input': {'name': 'First input'}}
+        _run_body = pending_runs[0].request.post_data_json
+        assert _run_body['input'] == {'name': 'First input'}
+        # P31-AUTO-AGENT: one intent key per run action, so a lost
+        # response retry deduplicates instead of running twice.
+        assert isinstance(_run_body.get('idempotency_key'), str) \
+            and _run_body['idempotency_key']
         run_input.fill('{"name":"Newer input"}')
         second_row.get_by_role('button', name='Activity').click()
         second_history = page.get_by_role('region', name='Workflow runs · Second workflow')
@@ -9232,7 +9237,12 @@ def verify_workflow_run_close(page, url):
         run_btn.click()
         expect(list_root).to_have_attribute('data-workspace-pending-action', '')
         assert len(pending_runs) == 1
-        assert pending_runs[0].request.post_data_json == {'input': {'name': 'First input'}}
+        _run_body = pending_runs[0].request.post_data_json
+        assert _run_body['input'] == {'name': 'First input'}
+        # P31-AUTO-AGENT: one intent key per run action, so a lost
+        # response retry deduplicates instead of running twice.
+        assert isinstance(_run_body.get('idempotency_key'), str) \
+            and _run_body['idempotency_key']
         prompts = []
         # REF-9 (D-REF-20): workspace closes confirm through the styled
         # overlay, not a native dialog.
