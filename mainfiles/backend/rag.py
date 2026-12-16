@@ -31,6 +31,7 @@ RAG never takes down a chat request.
 import importlib
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -603,6 +604,71 @@ def _split_fence_unit(unit: str, target_chars: int) -> list[str] | None:
     return pieces or None
 
 
+def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa: PLR0912 — one branch per list shape
+    """Split an oversized list/blockquote by items/lines
+    (P32-EXTRACT-RAG), like the table/fence splitters: the
+    generic splitter's overlap carry opened continuation
+    chunks mid-item ("descriptive words here\n- Item 4"),
+    losing the marker that says what the lines are. None
+    when the unit is not a clean list or blockquote."""
+    lines = [line for line in unit.splitlines() if line.strip()]
+    if len(lines) < 2:
+        return None
+    item_re = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
+    if all(line.lstrip().startswith(">") for line in lines):
+        items = [[line] for line in lines]
+    elif item_re.match(lines[0]):
+        items = []
+        for line in lines:
+            if item_re.match(line):
+                items.append([line])
+            elif line[:1] in (" ", "\t") and items:
+                items[-1].append(line)  # nested/wrapped item line
+            else:
+                return None
+    else:
+        return None
+    if len(items) < 2:
+        return None
+    pieces: list[str] = []
+    current: list[str] = []
+    current_len = 0
+    for item in items:
+        item_len = sum(len(line) + 1 for line in item)
+        if item_len > target_chars:
+            return None  # a giant item needs the generic splitter
+        if current and current_len + item_len > target_chars:
+            pieces.append("\n".join(current))
+            current, current_len = [], 0
+        current.extend(item)
+        current_len += item_len
+    if current:
+        pieces.append("\n".join(current))
+    return pieces or None
+
+
+def _split_headed_unit(unit: str, target_chars: int,
+                       overlap_chars: int) -> list[str]:
+    """Generic split that repeats a leading heading on every
+    piece (P32-EXTRACT-RAG): a long headed section's
+    continuation chunks kept the body but lost the topic the
+    heading states, like a table chunk without its header."""
+    lines = unit.splitlines()
+    head = 0
+    while head < len(lines) and head < 3 and re.match(
+            r"#{1,6}\s+\S", lines[head]):
+        head += 1
+    if not head or head >= len(lines):
+        return _split_oversized(unit, target_chars, overlap_chars)
+    heading = "\n".join(lines[:head])
+    body = "\n".join(lines[head:]).strip()
+    room = target_chars - len(heading) - 2
+    if not body or room < target_chars // 2:
+        return _split_oversized(unit, target_chars, overlap_chars)
+    return [f"{heading}\n\n{piece}" for piece in
+            _split_oversized(body, room, overlap_chars)]
+
+
 def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
         units: list[str], chunk_size: int, overlap: int,
         *, tail_carry: bool = False) -> list[str]:
@@ -622,8 +688,9 @@ def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
                 current, current_len = [], 0
             pieces = (_split_table_unit(unit, target_chars)
                       or _split_fence_unit(unit, target_chars)
-                      or _split_oversized(unit, target_chars,
-                                          overlap_chars))
+                      or _split_list_unit(unit, target_chars)
+                      or _split_headed_unit(unit, target_chars,
+                                            overlap_chars))
             chunks.extend(pieces[:-1])
             if pieces:
                 current, current_len = [pieces[-1]], len(pieces[-1])
@@ -764,9 +831,19 @@ def index_document(file_id: str, text: str, filename: str,
         back to full-text stuffing).
     """
     try:
+        if not isinstance(text, str):
+            text = ""
+        filename = filename if isinstance(filename, str) else ""
         chunks = chunk_text(text, chunk_size=chunk_size, overlap=overlap,
                             mode=mode, separator=separator)
         if not chunks:
+            # P32-EXTRACT-RAG: reindexing a file whose text is
+            # now empty must remove its stale chunks — returning
+            # 0 with the old chunks still searchable presented
+            # deleted content as current evidence. A failed
+            # cleanup reports -1; retrying is idempotent.
+            _bump_chunk_counts_generation()
+            _get_collection().delete(where={"file_id": file_id})
             return 0
 
         collection = _get_collection()
@@ -925,9 +1002,11 @@ def retrieve_relevant_chunks(
         dists = (results or {}).get("distances", [[]])[0]
 
         for i, doc in enumerate(docs):
-            if not doc:
+            if not isinstance(doc, str) or not doc:
                 continue
             meta = metas[i] if i < len(metas) else {}
+            if not isinstance(meta, dict):
+                meta = {}  # P32: corrupt metadata, not a crash
             score = dists[i] if i < len(dists) else None
             chunks.append({
                 "text": doc,
@@ -965,7 +1044,7 @@ def _candidate_id(meta: dict[str, Any], i: int) -> str:
     return f"{meta.get('file_id', '')}_{meta.get('chunk_index', i)}"
 
 
-def retrieve_hybrid_chunks(
+def retrieve_hybrid_chunks(  # noqa: PLR0912 — vector + keyword + corrupt-shape branches
     query: str,
     file_ids: list[str],
     top_k: int = TOP_K,
@@ -1005,9 +1084,11 @@ def retrieve_hybrid_chunks(
         dists = (results or {}).get("distances", [[]])[0]
         vector_candidates: list[dict[str, Any]] = []
         for i, doc in enumerate(docs):
-            if not doc:
+            if not isinstance(doc, str) or not doc:
                 continue
             meta = metas[i] if i < len(metas) else {}
+            if not isinstance(meta, dict):
+                meta = {}
             vector_candidates.append({
                 "id": _candidate_id(meta, i),
                 "text": doc,
@@ -1067,9 +1148,11 @@ def retrieve_hybrid_chunks(
             pool_docs = pool.get("documents", []) or []
             pool_metas = pool.get("metadatas", []) or []
             for i, doc in enumerate(pool_docs):
-                if not doc:
+                if not isinstance(doc, str) or not doc:
                     continue
                 meta = pool_metas[i] if i < len(pool_metas) else {}
+                if not isinstance(meta, dict):
+                    meta = {}
                 keyword_candidates.append({
                     "id": _candidate_id(meta, i),
                     "text": doc,
@@ -1227,14 +1310,26 @@ def grade_chunks(query: str, chunks: list[dict[str, Any]],
     implemented here over hybrid_retrieval to avoid a route import."""
     from .hybrid_retrieval import GRADE_MIN_COVERAGE, query_term_coverage
 
+    # P32: a corrupt score ("high", NaN) grades weak, never
+    # crashes the grader or poisons the comparison.
+    def _score(chunk) -> float:
+        value = chunk.get("score") if isinstance(chunk, dict) else None
+        return float(value) if isinstance(value, (int, float)) \
+            and not isinstance(value, bool) \
+            and math.isfinite(value) else 0.0
+
+    chunks = [c for c in chunks if isinstance(c, dict)]
     if not chunks:
         return "weak", 0.0
-    top_chunk = max(chunks, key=lambda c: float(c.get("score") or 0.0))
-    top = float(top_chunk.get("score") or 0.0)
+    top_chunk = max(chunks, key=_score)
+    top = _score(top_chunk)
     if top < threshold:
         return "weak", top
-    text = top_chunk.get("text") or (
-        top_chunk.get("citation") or {}).get("excerpt") or ""
+    citation = top_chunk.get("citation")
+    text = top_chunk.get("text") if isinstance(
+        top_chunk.get("text"), str) else ""
+    if not text and isinstance(citation, dict):
+        text = citation.get("excerpt") or ""
     if query_term_coverage(query, text) <= GRADE_MIN_COVERAGE:
         return "weak", top
     return "strong", top
@@ -1333,8 +1428,14 @@ def _normalize_quote(text: str) -> str:
     """Quote/evidence folding for citation matching: smart
     quotes, dash styles, whitespace (incl. NBSP), case and
     line-break hyphenation are presentation, not wording
-    (P31-EXTRACT-RAG). Words themselves must still match."""
+    (P31-EXTRACT-RAG). P32-EXTRACT-RAG: accents, punctuation,
+    contraction expansion (don't/do not), hyphen-vs-space
+    compounds and %/percent are presentation too. Words
+    themselves must still match, in order — a decimal point
+    between digits stays (3.14 is not 314)."""
     import unicodedata  # noqa: PLC0415
+
+    from .hybrid_retrieval import _fold_token  # noqa: PLC0415
 
     folded = unicodedata.normalize("NFKC", text or "")
     folded = re.sub(r"([^\W_])[-­][ \t]*\n[ \t]*(?=[^\W_])",
@@ -1344,8 +1445,35 @@ def _normalize_quote(text: str) -> str:
         "‘": "'", "’": "'", "‚": "'",
         "—": "-", "–": "-", "‐": "-", "‑": "-", "−": "-",
         "…": "...", "­": "",
-    }))
-    return " ".join(folded.casefold().split())
+    })).casefold()
+    folded = re.sub(r"(?<=\d)\s*%", " percent", folded)
+    folded = re.sub(r"\bper\s+cent\b", "percent", folded)
+    for contraction, expansion in (
+            ("can't", "cannot"), ("won't", "will not"),
+            ("it's", "it is"), ("that's", "that is"),
+            ("there's", "there is"), ("what's", "what is"),
+            ("let's", "let us")):
+        folded = folded.replace(contraction, expansion)
+    folded = re.sub(r"n't\b", " not", folded)
+    folded = re.sub(r"'re\b", " are", folded)
+    folded = re.sub(r"'ve\b", " have", folded)
+    folded = re.sub(r"'ll\b", " will", folded)
+    folded = folded.replace("'", "")
+    # Hyphen between letters is a space compound spelled with
+    # a hyphen (well-known / well known); a minus sign stays.
+    folded = re.sub(r"(?<=[^\W\d_])-(?=[^\W\d_])", " ", folded)
+    # Accent-fold each word the way search folds it (café/cafe),
+    # conservatively per script — Indic vowel signs stay.
+    folded = re.sub(r"[^\W_]+",
+                    lambda m: _fold_token(m.group(0)), folded)
+    # An ellipsis is a segment join, not punctuation: keep it
+    # as the marker validate_citations splits on.
+    folded = folded.replace("...", " … ")
+    # Punctuation is presentation; a decimal point is not.
+    folded = re.sub(r"(?<!\d)\.(?!\d)", " ", folded)
+    folded = re.sub(r"[,;:!?()\[\]{}\"“”«»/\\|@#^&*_+=<>~`]",
+                    " ", folded)
+    return " ".join(folded.split())
 
 
 def validate_citations(  # noqa: PLR0912 — one branch per citation shape
@@ -1364,8 +1492,16 @@ def validate_citations(  # noqa: PLR0912 — one branch per citation shape
                 "reason": "no citations — an uncited answer is a refusal"}
     from .hybrid_retrieval import count_words  # noqa: PLC0415
 
+    # P32: corrupt shapes (a non-dict citation/chunk, a
+    # non-string chunk text) prove nothing — they must not
+    # crash the check that exists to refuse bad citations.
+    chunks = [c for c in (chunks or []) if isinstance(c, dict)]
     checked = []
     for cit in citations:
+        if not isinstance(cit, dict):
+            checked.append({"quote": "", "exact": False,
+                            "match": "none", "valid": False})
+            continue
         quote = str(cit.get("quote") or "").strip()
         pool = chunks
         if cit.get("file_id"):
@@ -1392,11 +1528,13 @@ def validate_citations(  # noqa: PLR0912 — one branch per citation shape
                 pool = sorted(
                     (c for c in pool
                      if isinstance(c.get("chunk_index"), int)
+                     and not isinstance(c.get("chunk_index"), bool)
                      and chunk_index <= c["chunk_index"] <= chunk_end),
                     key=lambda c: c["chunk_index"])
             else:
                 pool = []
-        texts = [c.get("text") or "" for c in pool]
+        texts = [c.get("text") if isinstance(c.get("text"), str)
+                 else "" for c in pool]
         # Adjacent chunks of one file join in index order, so a
         # quote spanning a chunk boundary (or an ellipsis quote
         # whose sides sit in neighbouring chunks) can match;
@@ -1412,14 +1550,16 @@ def validate_citations(  # noqa: PLR0912 — one branch per citation shape
                     key=lambda c: c.get("chunk_index")
                     if isinstance(c.get("chunk_index"), int) else 0)
                 texts.append(" ".join(
-                    c.get("text") or "" for c in ordered))
+                    c.get("text") if isinstance(c.get("text"), str)
+                    else "" for c in ordered))
         exact = count_words(quote) >= 2 and any(
             quote in text for text in texts)
         normalized = False
         if not exact and count_words(quote) >= 2:
             folded_quote = _normalize_quote(quote)
             segments = [seg.strip() for seg in
-                        folded_quote.split("...") if seg.strip()]
+                        re.split(r"\.\.\.|…", folded_quote)
+                        if seg.strip()]
             for text in texts:
                 folded_text = _normalize_quote(text)
                 at = 0
@@ -1469,6 +1609,8 @@ def get_indexed_chunk(
             if not docs or not docs[0]:
                 return None
             meta = metas[0] if metas else {}
+            if not isinstance(meta, dict):
+                meta = {}
             return {"text": docs[0],
                     "chunk_index": meta.get("chunk_index"),
                     "before": "", "after": ""}
@@ -1535,9 +1677,11 @@ def retrieve_keyword_chunks(
         metas = pool.get("metadatas") or []
         candidates: list[dict[str, Any]] = []
         for i, doc in enumerate(docs):
-            if not doc:
+            if not isinstance(doc, str) or not doc:
                 continue
             meta = metas[i] if i < len(metas) else {}
+            if not isinstance(meta, dict):
+                meta = {}
             candidates.append({
                 "id": _candidate_id(meta, i), "text": doc,
                 "filename": meta.get("filename", ""),

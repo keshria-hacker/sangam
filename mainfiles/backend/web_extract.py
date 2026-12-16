@@ -170,9 +170,13 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
 
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
          "link", "meta", "param", "source", "track", "wbr"}
-_DROP_ALWAYS = {"script", "style", "noscript", "iframe", "form",
+_DROP_ALWAYS = {"script", "style", "noscript", "form",
                 "button", "select", "textarea", "input", "nav", "aside",
-                "object", "embed", "map", "template"}
+                "map", "template"}
+# P32-EXTRACT-RAG: iframe/object/embed left _DROP_ALWAYS — a
+# titled video embed or a PDF object is published content;
+# _blocks/_extract_html_inner surface it as a stated link
+# (never fetched), and an untitled/ad-shaped embed stays out.
 # P31-EXTRACT-RAG: svg/canvas/dialog are not always chrome — a
 # chart's <desc>, a canvas fallback and an *open* dialog are
 # published content; _is_boilerplate/_blocks judge them by state.
@@ -705,12 +709,14 @@ _LD_NON_CONTENT = frozenset({
 
 
 def _ld_types(item: dict) -> list:
+    # P32: "@type": "https://schema.org/Article" (or
+    # "schema:Article") is the Article type; the URL form
+    # also defeated the non-content ranking below.
     value = item.get("@type")
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, list):
-        return [v for v in value if isinstance(v, str)]
-    return []
+    values = [value] if isinstance(value, str) else \
+        value if isinstance(value, list) else []
+    return [v.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+            for v in values if isinstance(v, str) and v.strip()]
 
 
 def _ld_text(items: list, *keys: str) -> str:
@@ -756,13 +762,25 @@ _FEED_TYPES = {"application/rss+xml", "application/atom+xml",
                "application/feed+json", "application/json"}
 
 
+def _clean_href(href: str) -> str:
+    """Href as a browser reads it: ASCII tab/LF/CR are removed
+    anywhere in a URL (so "java\tscript:" is javascript:,
+    not a relative path), surrounding controls stripped."""
+    return re.sub(r"[\t\r\n]", "", href or "").strip(
+        " \x00\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c"
+        "\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18"
+        "\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f")
+
+
 def _http_url(base_url: str, href: str) -> str:
     """Resolved href only when it is a real web address —
     a javascript:/data: canonical or image is not provenance
-    and must never be handed to a consumer as a link."""
+    and must never be handed to a consumer as a link. Spaces
+    are percent-encoded, as a browser would request them."""
+    href = _clean_href(href)
     if not href:
         return ""
-    absolute = urljoin(base_url, href.strip())
+    absolute = urljoin(base_url, href).replace(" ", "%20")
     return absolute if absolute.lower().startswith(
         ("http://", "https://")) else ""
 
@@ -774,6 +792,8 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
     meta: dict[str, str] = {}
     citation_authors: list = []
     meta_authors: list = []
+    article_authors: list = []
+    content_language = ""
     tags: list = []
     og_images: list[dict] = []
     alternates: list = []
@@ -824,6 +844,9 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                    or "").strip().lower()
             value = (node.attrs.get("content") or "").strip()
             equiv = (node.attrs.get("http-equiv") or "").strip().lower()
+            if equiv == "content-language" and value \
+                    and not content_language:
+                content_language = value
             if equiv == "refresh" and value and not redirect_url:
                 # A meta-refresh target is published by the page;
                 # state it (never silently follow or hide it).
@@ -848,6 +871,14 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                 if value[:200] not in meta_authors \
                         and not value.startswith(("http://", "https://")):
                     meta_authors.append(value[:200])
+            elif key == "article:author" and value:
+                # P32: repeated article:author is co-authors, and
+                # a profile URL first must not poison the names
+                # after it (first-wins dropped every one).
+                if value[:200] not in article_authors and not \
+                        value.lower().startswith(
+                            ("http://", "https://")):
+                    article_authors.append(value[:200])
             elif key == "article:tag" and value:
                 if value[:200] not in tags:
                     tags.append(value[:200])
@@ -862,10 +893,18 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                 meta[key] = value[:2_000]
     open_graph = {k[3:]: v for k, v in meta.items()
                   if k.startswith("og:")}
-    if open_graph.get("url"):
-        open_graph["url"] = _http_url(base_url, open_graph["url"])
-        if not open_graph["url"]:
-            del open_graph["url"]
+    # P32: every URL-bearing og:/twitter: field resolves like
+    # og:image/og:url always did — a javascript: og:video or
+    # a relative og:audio/twitter:player is not provenance a
+    # consumer can follow, and must not be handed out raw.
+    for og_key in list(open_graph):
+        if og_key in ("url", "video", "audio", "image") or \
+                og_key.endswith((":url", ":secure_url")):
+            resolved = _http_url(base_url, open_graph[og_key])
+            if resolved:
+                open_graph[og_key] = resolved
+            else:
+                del open_graph[og_key]
     if og_images:
         first = og_images[0]
         image_url = _http_url(base_url, first.get("image", ""))
@@ -874,12 +913,17 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
             for sub_key, sub_value in first.items():
                 if sub_key != "image":
                     open_graph[sub_key] = sub_value
-    twitter = {k[8:]: (urljoin(base_url, v) if k == "twitter:image" else v)
-               for k, v in meta.items() if k.startswith("twitter:")}
-    if twitter.get("image"):
-        twitter["image"] = _http_url(base_url, twitter["image"])
-        if not twitter["image"]:
-            del twitter["image"]
+    twitter = {k[8:]: v for k, v in meta.items()
+               if k.startswith("twitter:")}
+    for tw_key in list(twitter):
+        if tw_key in ("url", "image", "image:src", "player",
+                      "player:stream") or \
+                tw_key.startswith("app:url"):
+            resolved = _http_url(base_url, twitter[tw_key])
+            if resolved:
+                twitter[tw_key] = resolved
+            else:
+                del twitter[tw_key]
     published = (meta.get("article:published_time")
                  or meta.get("citation_publication_date")
                  or meta.get("citation_date") or meta.get("date")
@@ -889,27 +933,48 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                  or meta.get("publishdate")
                  or _ld_text(structured, "datePublished", "dateCreated"))
     if not published:
+        # P32: only a time the page itself labels as its
+        # publication date counts — any <time> (an event, a
+        # comment, a deadline) was claimed as published.
         for node in _walk(root):
-            if node.tag == "time" and node.attrs.get("datetime"):
+            if node.tag != "time" or not node.attrs.get("datetime"):
+                continue
+            props = set((node.attrs.get("itemprop") or "").split())
+            if props & {"datePublished", "dateCreated"} or \
+                    "pubdate" in node.attrs:
                 published = node.attrs["datetime"].strip()
                 break
     author = (", ".join(citation_authors)
               or ", ".join(meta_authors)
-              or meta.get("article:author") or "")
+              or ", ".join(article_authors) or "")
     if author.startswith("http"):  # article:author is often a profile URL
         author = ""
     if not author:
         author = _ld_text(structured, "author", "creator")
         if author.startswith(("http://", "https://")):
             author = ""
-    keywords = [k.strip() for k in (meta.get("keywords") or "").split(",")
-                if k.strip()]
-    for subject in re.split(r"[;,]", meta.get("dc.subject") or ""):
+    keywords = [k.strip() for k in re.split(
+        r"[,;]", meta.get("keywords") or "") if k.strip()]
+    for subject in re.split(
+            r"[;,]", (meta.get("dc.subject") or "") + ";"
+            + (meta.get("citation_keywords") or "")):
         if subject.strip() and subject.strip() not in keywords:
             keywords.append(subject.strip())
     for tag in tags:
         if tag not in keywords:
             keywords.append(tag)
+    # P32: JSON-LD keywords (string or list) are published
+    # metadata, like the meta fields above.
+    for item in structured:
+        if not isinstance(item, dict):
+            continue
+        value = item.get("keywords")
+        entries = value if isinstance(value, list) else \
+            re.split(r"[,;]", value) if isinstance(value, str) else []
+        for entry in entries:
+            if isinstance(entry, str) and entry.strip() \
+                    and entry.strip() not in keywords:
+                keywords.append(entry.strip()[:200])
     keywords = keywords[:20]
     metadata = _empty_metadata()
     metadata.update({
@@ -924,9 +989,17 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                      or meta.get("prism.modificationdate")
                      or _ld_text(structured, "dateModified")),
         "site_name": meta.get("og:site_name") or "",
-        "language": lang,
+        # P32: DC.language / citation_language / content-
+        # language / JSON-LD inLanguage state the language
+        # when <html lang> does not.
+        "language": (lang or meta.get("dc.language")
+                     or meta.get("citation_language")
+                     or content_language
+                     or _ld_text(structured, "inLanguage")),
         "canonical_url": canonical,
-        "type": meta.get("og:type") or _ld_text(structured, "@type"),
+        "type": meta.get("og:type") or (
+            _ld_text(structured, "@type").rsplit("/", 1)[-1]
+            .rsplit(":", 1)[-1]),
         "image": (open_graph.get("image") or twitter.get("image")
                   or _http_url(base_url,
                                _ld_text(structured, "image"))),
@@ -940,7 +1013,10 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         "twitter": twitter,
         "redirect_url": redirect_url,
     })
-    page_title = (title or meta.get("og:title") or meta.get("twitter:title")
+    page_title = (title or meta.get("citation_title")
+                  or meta.get("dc.title") or meta.get("prism.title")
+                  or meta.get("eprints.title")
+                  or meta.get("og:title") or meta.get("twitter:title")
                   or _ld_text(structured, "headline", "name"))
     return metadata, page_title, feeds, warnings
 
@@ -1049,7 +1125,18 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
             parts.append(f"{label} ({stamp})" if stamp and label
                          and stamp not in label else inner)
         elif tag == "q":
-            parts.append(f"“{inner.strip()}”" if inner.strip() else "")
+            # P32: a <q cite> source is attribution, like the
+            # blockquote cite kept since P21 — not decoration.
+            cite = _http_url(base_url, child.attrs.get("cite") or "")
+            quoted = f"“{inner.strip()}”" if inner.strip() else ""
+            parts.append(f"{quoted} (Source: {cite})"
+                         if quoted and cite else quoted)
+        elif tag == "dfn":
+            title = (child.attrs.get("title") or "").strip()
+            label = inner.strip()
+            parts.append(f"{label} ({title})" if title and label
+                         and title.casefold() not in label.casefold()
+                         else inner)
         elif tag == "ruby":
             # P31: the reading (rt) is published beside the base
             # text; glued together (漢kan字ji) neither is
@@ -1083,16 +1170,18 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                 label = "Video" if tag == "video" else "Audio"
                 parts.append(f"[{label}]({urljoin(base_url, media)})")
         elif tag == "a":
-            href = (child.attrs.get("href") or "").strip()
+            href = _clean_href(child.attrs.get("href") or "")
             label = " ".join(inner.split())
             if not label:
                 # P26: an icon/empty link whose only name is its
                 # aria-label lost both label and href.
                 label = " ".join(
                     (child.attrs.get("aria-label") or "").split())
-            if href and not href.startswith(("#", "javascript:")) \
+            if href and not href.lower().startswith(
+                    ("#", "javascript:", "data:", "vbscript:")) \
                     and label and len(label) <= 200:
-                parts.append(f"[{label}]({urljoin(base_url, href)})")
+                parts.append(
+                    f"[{label}]({urljoin(base_url, href).replace(' ', '%20')})")
             else:
                 parts.append(inner)
         elif tag == "img":
@@ -1507,6 +1596,28 @@ _INLINE_TAGS = frozenset({
 })
 
 
+def _embed_link(node: _Node, base_url: str) -> tuple[str, str]:
+    """(label, http(s) url) for a titled iframe / typed object /
+    embed, else ("", "") — P32-EXTRACT-RAG. An untitled iframe
+    is ad/tracker-shaped chrome and stays out; a stated embed
+    is surfaced as a link, never fetched (no JS rendering)."""
+    title = " ".join((node.attrs.get("title") or "").split())
+    if node.tag == "iframe":
+        url = _http_url(base_url, node.attrs.get("src") or "")
+        return (title, url) if title and url else ("", "")
+    if node.tag == "object":
+        url = _http_url(base_url, node.attrs.get("data") or "")
+        fallback = _text_of(node)
+        if url and (node.attrs.get("type") or fallback or title):
+            return (title or fallback or "Embedded content", url)
+        return "", ""
+    if node.tag == "embed":
+        url = _http_url(base_url, node.attrs.get("src") or "")
+        if url and (node.attrs.get("type") or title):
+            return (title or "Embedded content", url)
+    return "", ""
+
+
 def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
         node: _Node, base_url: str, root_is_body: bool,
         depth: int = 0) -> list[str]:
@@ -1548,11 +1659,12 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
             inner = _blocks(child, base_url, root_is_body, depth + 1)
             text = "\n\n".join(inner) or " ".join(
                 _inline(child, base_url, root_is_body).split())
-            cite = (child.attrs.get("cite") or "").strip()
-            if cite.startswith(("http://", "https://")):
-                # P21-EXTRACT: keep the quote's source attribution.
-                text = f"{text}\n— Source: {urljoin(base_url, cite)}" \
-                    if text else f"Source: {urljoin(base_url, cite)}"
+            cite = _http_url(base_url, child.attrs.get("cite") or "")
+            if cite:
+                # P21-EXTRACT: keep the quote's source attribution
+                # (P32: a relative cite resolves like any link).
+                text = f"{text}\n— Source: {cite}" \
+                    if text else f"Source: {cite}"
             if text:
                 blocks.append("\n".join(f"> {line}" if line else ">"
                                         for line in text.splitlines()))
@@ -1617,6 +1729,16 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
                 blocks.append(text)
         elif tag == "details":
             blocks.extend(_blocks(child, base_url, root_is_body, depth + 1))
+        elif tag in ("iframe", "object", "embed"):
+            label, url = _embed_link(child, base_url)
+            if url:
+                blocks.append(f"[{label}]({url})")
+            elif tag == "object":
+                # Fallback text is published content even when
+                # the object itself has no followable address.
+                text = _text_of(child)
+                if len(text.split()) >= 3:
+                    blocks.append(text)
         elif tag == "summary":
             # P21-EXTRACT: the summary is the details' heading; its
             # bare text used to be dropped by the container walk.
@@ -3025,11 +3147,24 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                         "level": int(node.tag[1]), "text": text,
                         "id": anchor,
                         "url": f"{base_url}#{anchor}" if anchor else ""})
+        elif node.tag in ("iframe", "object", "embed"):
+            label, url = _embed_link(node, base_url)
+            if url and url not in seen_links:
+                seen_links.add(url)
+                totals["links"] += 1
+                if len(links) < MAX_LINKS:
+                    links.append({
+                        "text": label, "url": url, "kind": "embed",
+                        "rel": [], "title": label})
         elif node.tag == "a":
-            href = (node.attrs.get("href") or "").strip()
-            if href and not href.startswith(("#", "javascript:", "data:")):
+            # P32: tab-obfuscated javascript:/data: is still
+            # javascript:/data: once a browser reads it.
+            href = _clean_href(node.attrs.get("href") or "")
+            if href and not href.lower().startswith(
+                    ("#", "javascript:", "data:", "vbscript:")):
                 absolute = (href if href.lower().startswith(("mailto:", "tel:"))
-                            else urljoin(base_url, href))
+                            else urljoin(base_url, href)
+                            .replace(" ", "%20"))
                 if absolute not in seen_links:
                     seen_links.add(absolute)
                     totals["links"] += 1
@@ -3555,11 +3690,38 @@ def extract_json_document(text: str, url: str) -> dict:
                    warnings=_sanitize_cap_warnings(parsed))
 
 
-def extract_markdown_document(  # noqa: PLR0912 — one branch per element kind
+def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per element kind
         text: str, url: str) -> dict:
     """A Markdown document URL: title/headings/links/images read
     from the Markdown itself, body kept verbatim."""
     body = (text or "").strip().lstrip("\ufeff").strip()
+    if not body:
+        raise ExtractError("empty")
+    # P32-EXTRACT-RAG: YAML frontmatter is the document's own
+    # metadata (title/author/date/tags), not body text — it
+    # was ignored for metadata and chunked/searchable as if
+    # the author had written "author: Asha" in the article.
+    # Only a closed block of simple key: value lines counts;
+    # anything else stays verbatim body.
+    frontmatter: dict[str, str] = {}
+    if body.startswith("---\n") or body.startswith("---\r\n"):
+        lines = body.splitlines()
+        for end in range(1, min(len(lines), 100)):
+            if lines[end].strip() in ("---", "..."):
+                parsed = {}
+                for line in lines[1:end]:
+                    match = re.match(
+                        r"([A-Za-z][\w-]*)\s*:\s*(.*)$", line)
+                    if match:
+                        parsed[match.group(1).lower()] = \
+                            match.group(2).strip().strip("\"'")
+                if parsed:
+                    frontmatter = parsed
+                    body = "\n".join(lines[end + 1:]).strip()
+                break
+            if lines[end].strip() and not re.match(
+                    r"[A-Za-z][\w-]*\s*:|\s+-\s", lines[end]):
+                break
     if not body:
         raise ExtractError("empty")
     headings, links, images = [], [], []
@@ -3605,8 +3767,22 @@ def extract_markdown_document(  # noqa: PLR0912 — one branch per element kind
                 links.append({"text": label, "url": absolute,
                               "kind": _link_kind(target, absolute, url),
                               "rel": [], "title": ""})
+    if frontmatter.get("title"):
+        title = frontmatter["title"]
     if not title:
         title = urlparse(url).path.rsplit("/", 1)[-1] or url
+    metadata = _empty_metadata()
+    metadata.update({
+        "description": frontmatter.get("description", ""),
+        "author": frontmatter.get("author", ""),
+        "published": frontmatter.get("date", ""),
+        "language": frontmatter.get("lang")
+        or frontmatter.get("language", ""),
+        "keywords": [k.strip(" []") for k in re.split(
+            r"[,;]", frontmatter.get("tags")
+            or frontmatter.get("keywords", ""))
+            if k.strip(" []")][:20],
+    })
     warnings = [
         f"The document has {totals[key]} {label}; only the first "
         f"{cap} are included."
@@ -3616,7 +3792,8 @@ def extract_markdown_document(  # noqa: PLR0912 — one branch per element kind
             ("images", MAX_IMAGES, "images"))
         if totals[key] > cap]
     return _result("markdown", url, title, body, headings=headings,
-                   links=links, images=images, warnings=warnings)
+                   links=links, images=images, warnings=warnings,
+                   metadata=metadata)
 
 
 def extract_csv_document(text: str, url: str) -> dict:
