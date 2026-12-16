@@ -48,6 +48,10 @@ export async function renderModelsWorkspace(body) {
   // answers — a failed advisor fetch leaves the catalog unmarked
   // rather than guessing whether a model fits this machine.
   let fitMarks = new Map();
+  let filterClearedNote = '';
+  // P32-UI25: long unbroken model names must not overflow phones.
+  list.style.overflowWrap = 'anywhere';
+  providerList.style.overflowWrap = 'anywhere';
 
   function display() {
     const term = input.value.trim().toLowerCase();
@@ -55,11 +59,13 @@ export async function renderModelsWorkspace(body) {
       && `${model.name} ${model.id}`.toLowerCase().includes(term));
     const result = filtered.length
       ? `${filtered.length.toLocaleString()} available model${filtered.length === 1 ? '' : 's'}`
+        + (filtered.length > limit
+          ? ` Showing ${Math.min(limit, filtered.length)} of ${filtered.length.toLocaleString()}.` : '')
       : term || select.value ? 'No matching models.' : 'No selectable models.';
-    status.textContent = catalogError
+    status.textContent = (catalogError
       ? successfullyLoaded ? `${catalogError} Showing the last loaded catalog. ${result}` : catalogError
       : partial ? `Some providers could not refresh. ${result}`
-        : successfullyLoaded ? result : 'Loading models…';
+        : successfullyLoaded ? result : 'Loading models…') + filterClearedNote;
     list.replaceChildren();
     more.hidden = filtered.length <= limit;
     for (const model of filtered.slice(0, limit)) {
@@ -94,6 +100,7 @@ export async function renderModelsWorkspace(body) {
 
   async function loadCatalog() {
     const revision = ++refreshRevision;
+    const refreshHadFocus = document.activeElement === refresh;
     refresh.disabled = true;
     status.textContent = 'Loading models…';
     const providerRequest = apiFetch('/providers').then((response) => response.json()).catch(() => null);
@@ -131,18 +138,34 @@ export async function renderModelsWorkspace(body) {
       const providers = [...new Set(models.map(({ provider }) => provider).filter(Boolean))].sort();
       select.replaceChildren(new Option('All providers', ''), ...providers.map((id) => new Option(id, id)));
       if (providers.includes(selection)) select.value = selection;
+      // P32-UI25: a vanished provider filter reset silently, so the
+      // list suddenly showed every provider with no explanation.
+      filterClearedNote = selection && !providers.includes(selection)
+        ? ` Your provider filter was cleared because ${selection} is no longer listed.` : '';
     } catch (error) {
       catalogError = `Could not load models. ${error.message}`;
     } finally {
       refresh.disabled = false;
       display();
+      if (refreshHadFocus && document.activeElement === document.body) refresh.focus();
     }
   }
 
-  function filter() { limit = 50; display(); }
+  function filter() { limit = 50; filterClearedNote = ''; display(); }
   input.addEventListener('input', filter);
   select.addEventListener('change', filter);
   refresh.addEventListener('click', loadCatalog);
-  more.addEventListener('click', () => { limit += 50; display(); });
+  more.addEventListener('click', () => {
+    const firstNewIndex = limit;
+    limit += 50;
+    display();
+    // Show more hides itself at the end of the list; move focus to
+    // the first newly shown model instead of dropping it to <body>.
+    if (more.hidden) {
+      const firstNew = list.children[firstNewIndex]?.querySelector('summary');
+      if (firstNew) { firstNew.tabIndex = -1; firstNew.focus(); }
+      else status.focus?.();
+    }
+  });
   await loadCatalog();
 }
