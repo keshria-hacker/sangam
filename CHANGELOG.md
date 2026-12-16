@@ -60,6 +60,18 @@
   crew/agents/usage/deep-teams 54 passed; frontend modules
   155/155 parse + link, slop 0 FAIL / 1 deliberate WARN.
   Counts unchanged 729/4/0; local only, no push.
+### P33-UI26 — UI round 26 unseen states (2026-12-16)
+
+- Workflows, Library developer Tools and Privacy overview swept for
+  unseen-state honesty: describe/open-draft/bundle/graph-server/
+  import/test/delete submits fire once, reloads and the runs live
+  refresh never wipe typed words or focus, partial loads show what
+  loaded and name what did not, failed toggles revert, validation
+  marks and focuses the field, lists are capped with showing-notes
+  and cut text is marked. Probe 37/37 desktop+mobile, 0 page
+  errors; isolated neighbours 77 passed; first-load unchanged
+  448,154 B gz. Counts 729/4/0; local only. See
+  `docs/planning/phase33/P33-UI26.md`.
 
 ### Phase 32 COMPLETE — milestone verification (2026-12-16)
 

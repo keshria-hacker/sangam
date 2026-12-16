@@ -28,15 +28,18 @@ const EXAMPLE = JSON.stringify({
   edges: [{ from: 'greet', to: 'shout' }],
 }, null, 2);
 
+let appFormSeq = 0;
 async function openAppForm(bodyEl, workflow) {
   // P3-76 App Mode: named inputs only, rendered as a simple form in
   // the canvas section; submitting queues the normal workflow run.
   const state = workflowViews.get(bodyEl);
   const canvas = state?.canvas;
   if (!canvas) return;
-  canvas.innerHTML = '<p class="settings-hint">Loading app form…</p>';
+  const seq = ++appFormSeq;
+  canvas.innerHTML = '<p class="settings-hint" role="status">Loading app form…</p>';
   try {
     const schema = await (await apiFetch(`/workflows/${encodeURIComponent(workflow.id)}/app`)).json();
+    if (seq !== appFormSeq || !canvas.isConnected) return;
     const fields = (schema.inputs || []).map((item) => {
       const label = `${escapeHtml(item.label)}${item.required ? ' *' : ''}`;
       const help = item.help ? `<span class="settings-hint">${escapeHtml(item.help)}</span>` : '';
@@ -68,6 +71,24 @@ async function openAppForm(bodyEl, workflow) {
       event.preventDefault();
       if (appRunPending) return;
       const status = canvas.querySelector('[data-wf-app-status]');
+      for (const item of schema.inputs || []) {
+        const field = event.currentTarget.elements[item.name];
+        if (!field || item.type === 'boolean') continue;
+        const blank = String(field.value ?? '').trim() === '';
+        if (item.required && blank) {
+          field.setAttribute('aria-invalid', 'true');
+          status.textContent = `${item.label || item.name} is required.`;
+          field.focus();
+          return;
+        }
+        if (item.type === 'number' && !blank && !Number.isFinite(Number(field.value))) {
+          field.setAttribute('aria-invalid', 'true');
+          status.textContent = `${item.label || item.name} must be a number.`;
+          field.focus();
+          return;
+        }
+        field.removeAttribute('aria-invalid');
+      }
       const inputs = {};
       for (const item of schema.inputs || []) {
         const field = event.currentTarget.elements[item.name];
@@ -99,7 +120,13 @@ async function openAppForm(bodyEl, workflow) {
       }
     });
   } catch (err) {
-    canvas.innerHTML = `<p class="settings-hint" role="alert">Could not load the app form: ${escapeHtml(err?.message || String(err))}</p>`;
+    if (seq !== appFormSeq || !canvas.isConnected) return;
+    canvas.innerHTML = `<p class="settings-hint" role="alert">Could not load the app form: ${escapeHtml(err?.message || String(err))}</p>
+      <button class="btn-secondary" type="button" data-wf-app-retry>Try again</button>`;
+    canvas.querySelector('[data-wf-app-retry]').addEventListener('click', (event) => {
+      event.currentTarget.disabled = true;
+      void openAppForm(bodyEl, workflow);
+    });
   }
 }
 
@@ -185,7 +212,7 @@ export async function renderWorkflowsTab(bodyEl) {
     try {
       let definition;
       try { definition = JSON.parse(source); }
-      catch { throw new Error('Definition is not valid JSON.'); }
+      catch { definitionInput.setAttribute('aria-invalid', 'true'); definitionInput.focus(); throw new Error('Definition is not valid JSON.'); }
       const data = await (await apiFetch('/workflows/preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ definition }),
       })).json();
@@ -214,9 +241,18 @@ export async function renderWorkflowsTab(bodyEl) {
       definition = JSON.parse(definitionInput.value);
     } catch {
       status.textContent = 'Definition is not valid JSON.';
+      definitionInput.setAttribute('aria-invalid', 'true');
+      definitionInput.focus();
       return;
     }
-    if (!name) { status.textContent = 'Give the workflow a name.'; return; }
+    definitionInput.removeAttribute('aria-invalid');
+    if (!name) {
+      status.textContent = 'Give the workflow a name.';
+      nameInput.setAttribute('aria-invalid', 'true');
+      nameInput.focus();
+      return;
+    }
+    nameInput.removeAttribute('aria-invalid');
     const submitted = fingerprint();
     create.disabled = true;
     createSection.setAttribute('data-workspace-pending-action', '');
@@ -233,9 +269,9 @@ export async function renderWorkflowsTab(bodyEl) {
       syncDraft();
       status.textContent = `Created. Webhook: ${data.webhook_url} (token shown once — copy it now).`;
       showToast({ type: 'success', title: 'Workflow created' });
-      loadWorkflows(bodyEl);
-  void loadTemplates(bodyEl);
-  void loadExternal(bodyEl);
+      // P33-UI26: do not reload templates/external here — re-rendering
+      // the graph-server section wiped a typed prompt graph.
+      void loadWorkflows(bodyEl);
     } catch (err) {
       status.textContent = `Create failed: ${err?.message || String(err)}`;
     } finally {
@@ -244,10 +280,14 @@ export async function renderWorkflowsTab(bodyEl) {
     }
   });
 
+  let bundleImportBusy = false;
   bodyEl.querySelector('#wfBundleImport')?.addEventListener('change', async (event) => {
     const file = event.target.files[0];
-    if (!file) return;
+    if (!file || bundleImportBusy) return;
+    bundleImportBusy = true;
+    event.target.disabled = true;
     const status = bodyEl.querySelector('#wfCreateStatus');
+    status.textContent = 'Importing bundle…';
     try {
       const bundle = JSON.parse(await file.text());
       const res = await apiFetch('/workflows/import-bundle', {
@@ -260,18 +300,32 @@ export async function renderWorkflowsTab(bodyEl) {
       void loadWorkflows(bodyEl);
     } catch (err) {
       status.textContent = `Import failed: ${err?.message || err}`;
+    } finally {
+      bundleImportBusy = false;
+      event.target.disabled = false;
+      event.target.value = '';
     }
-    event.target.value = '';
   });
 
   // P9-AUTO describe-it drafting: the model drafts, the human approves.
   // The draft is shown first; only the explicit "Open draft" click saves
   // it (disabled — never auto-activated) and opens it on the canvas.
-  bodyEl.querySelector('#wfDescribeBtn')?.addEventListener('click', async () => {
+  let describeBusy = false;
+  bodyEl.querySelector('#wfDescribeBtn')?.addEventListener('click', async (event) => {
+    if (describeBusy) return;
+    const btn = event.currentTarget;
     const input = bodyEl.querySelector('#wfDescribe');
     const out = bodyEl.querySelector('#wfDescribeOut');
     const description = input.value.trim();
-    if (!description) { out.textContent = 'Describe the automation in a sentence first.'; return; }
+    if (!description) {
+      out.textContent = 'Describe the automation in a sentence first.';
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+      return;
+    }
+    input.removeAttribute('aria-invalid');
+    describeBusy = true;
+    btn.disabled = true;
     out.textContent = 'Drafting…';
     try {
       const res = await apiFetch('/workflows/ai-assist', {
@@ -281,19 +335,37 @@ export async function renderWorkflowsTab(bodyEl) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       const steps = (data.definition.nodes || []).map((n) => n.id).join(' → ');
-      out.innerHTML = `<p class="settings-hint">Draft “${escapeHtml(data.name)}”: ${escapeHtml(steps)}. Nothing is saved or switched on yet.</p>
-        <button class="btn-primary" id="wfDescribeOpen" type="button">Open draft on canvas</button>`;
-      out.querySelector('#wfDescribeOpen').addEventListener('click', async () => {
-        const created = await (await apiFetch('/workflows', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: data.name, definition: data.definition, trigger: 'manual', enabled: false }),
-        })).json();
-        if (!created.id) { out.textContent = created.detail || 'Could not open the draft.'; return; }
-        await loadWorkflows(bodyEl);
-        void openCanvas(bodyEl, created.id);
+      const changed = input.value.trim() !== description;
+      out.innerHTML = `<p class="settings-hint">Draft “${escapeHtml(data.name)}”: ${escapeHtml(steps)}. Nothing is saved or switched on yet.${changed ? ' You changed the description while drafting — kept your newer description above; this draft is for the earlier words.' : ''}</p>
+        <button class="btn-primary" id="wfDescribeOpen" type="button">Open draft on canvas</button>
+        <p class="settings-hint" role="status" data-wf-describe-status></p>`;
+      let openDraftBusy = false;
+      out.querySelector('#wfDescribeOpen').addEventListener('click', async (openEvent) => {
+        if (openDraftBusy) return;
+        openDraftBusy = true;
+        const openBtn = openEvent.currentTarget;
+        openBtn.disabled = true;
+        const note = out.querySelector('[data-wf-describe-status]');
+        try {
+          const created = await (await apiFetch('/workflows', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: data.name, definition: data.definition, trigger: 'manual', enabled: false }),
+          })).json();
+          if (!created.id) throw new Error(created.detail || 'Could not open the draft.');
+          openBtn.textContent = 'Opened on canvas';
+          await loadWorkflows(bodyEl);
+          void openCanvas(bodyEl, created.id);
+        } catch (err) {
+          openDraftBusy = false;
+          openBtn.disabled = false;
+          note.textContent = `Could not open the draft: ${err?.message || err}`;
+        }
       });
     } catch (err) {
       out.textContent = err?.message || String(err);
+    } finally {
+      describeBusy = false;
+      btn.disabled = false;
     }
   });
 
@@ -307,14 +379,20 @@ export async function renderWorkflowsTab(bodyEl) {
 
 // P7-15 templates gallery: starter definitions from the API; using
 // one creates a real workflow and opens it on the canvas.
+let templatesSeq = 0;
 async function loadTemplates(bodyEl) {
   const box = bodyEl.querySelector('#wfTemplates');
   if (!box) return;
+  const seq = ++templatesSeq;
   try {
     const data = await (await apiFetch('/workflows/templates')).json();
-    if (!box.isConnected) return;
-    box.innerHTML = (data.templates || []).map((t) => `
-      <div class="wf-template-card">
+    if (!box.isConnected || seq !== templatesSeq) return;
+    const allTemplates = data.templates || [];
+    const shownTemplates = allTemplates.slice(0, 24);
+    box.innerHTML = (allTemplates.length > shownTemplates.length
+      ? `<p class="settings-hint">Showing the first ${shownTemplates.length} of ${allTemplates.length} templates.</p>` : '')
+      + shownTemplates.map((t) => `
+      <div class="wf-template-card" style="overflow-wrap:anywhere">
         <strong>${escapeHtml(t.name)}</strong>
         <p class="settings-hint">${escapeHtml(t.description)}</p>
         <p class="settings-hint">${escapeHtml(t.category || 'Starters')} · ${(t.definition.nodes || []).length} steps · ${t.needs_ai ? 'needs a model' : 'works without AI'}${t.definition.subgraphs ? ' · subgraph' : ''}</p>
@@ -339,23 +417,51 @@ async function loadTemplates(bodyEl) {
       });
     });
   } catch {
-    if (box.isConnected) box.innerHTML = '<p class="settings-hint">Could not load templates.</p>';
+    if (box.isConnected && seq === templatesSeq) {
+      box.innerHTML = '<p class="settings-hint" role="alert">Could not load templates.</p>'
+        + '<button class="btn-secondary" type="button" data-wf-templates-retry>Try again</button>';
+      box.querySelector('[data-wf-templates-retry]').addEventListener('click', (event) => {
+        event.currentTarget.disabled = true;
+        void loadTemplates(bodyEl);
+      });
+    }
   }
 }
 
 // P7-15 external lane: a graph server the user runs themselves.
 // Unconfigured is an honest state, never a faked "connected".
+let externalSeq = 0;
+function captureExternalDraft(box) {
+  const url = box.querySelector('[data-wf-ext-url]');
+  const prompt = box.querySelector('#wfExtPrompt');
+  if (!url && !prompt) return null;
+  const active = box.contains(document.activeElement) ? document.activeElement : null;
+  return {
+    url: url?.value, urlEdited: url?.dataset.edited === '1',
+    prompt: prompt?.value, promptEdited: prompt?.dataset.edited === '1',
+    focus: active === url ? 'url' : active === prompt ? 'prompt' : null,
+  };
+}
 async function loadExternal(bodyEl) {
   const box = bodyEl.querySelector('#wfExternal');
   if (!box) return;
+  const seq = ++externalSeq;
+  const draft = captureExternalDraft(box);
   let status;
   try {
     status = await (await apiFetch('/workflows/external/status')).json();
   } catch {
-    if (box.isConnected) box.innerHTML = '<p class="settings-hint">Could not check your graph server.</p>';
+    if (box.isConnected && seq === externalSeq) {
+      box.innerHTML = '<p class="settings-hint" role="alert">Could not check your graph server.</p>'
+        + '<button class="btn-secondary" type="button" data-wf-ext-retry>Try again</button>';
+      box.querySelector('[data-wf-ext-retry]').addEventListener('click', (event) => {
+        event.currentTarget.disabled = true;
+        void loadExternal(bodyEl);
+      });
+    }
     return;
   }
-  if (!box.isConnected) return;
+  if (!box.isConnected || seq !== externalSeq) return;
   const stateLine = status.configured
     ? (status.reachable
       ? `Connected to ${status.base_url}${status.devices?.length ? ` · ${status.devices.join(', ')}` : ''}`
@@ -378,10 +484,34 @@ async function loadExternal(bodyEl) {
       <span class="settings-hint" role="status" data-wf-ext-job></span>
     </div>
     <div data-wf-ext-outputs></div>`;
+  // Restore words typed before this re-render (connect success used
+  // to wipe the prompt graph); server values win only when untouched.
+  const urlField = box.querySelector('[data-wf-ext-url]');
+  const promptField = box.querySelector('#wfExtPrompt');
+  if (draft?.urlEdited) { urlField.value = draft.url; urlField.dataset.edited = '1'; }
+  if (draft?.promptEdited) { promptField.value = draft.prompt; promptField.dataset.edited = '1'; }
+  urlField.addEventListener('input', () => { urlField.dataset.edited = '1'; urlField.removeAttribute('aria-invalid'); });
+  promptField.addEventListener('input', () => { promptField.dataset.edited = '1'; promptField.removeAttribute('aria-invalid'); });
+  if (draft?.focus === 'url') urlField.focus({ preventScroll: true });
+  if (draft?.focus === 'prompt') promptField.focus({ preventScroll: true });
   const say = (msg) => { box.querySelector('[data-wf-ext-status]').textContent = msg; };
+  let externalBusy = false;
+  const setExternalBusy = (busy) => {
+    externalBusy = busy;
+    for (const btn of box.querySelectorAll('[data-wf-ext-connect], [data-wf-ext-disconnect], [data-wf-ext-submit]')) {
+      btn.disabled = busy || (btn.hasAttribute('data-wf-ext-submit') && !status.configured);
+    }
+  };
   box.querySelector('[data-wf-ext-connect]').addEventListener('click', async () => {
-    const url = box.querySelector('[data-wf-ext-url]').value.trim();
-    if (!url) { say('Give the URL of a graph server you run, e.g. http://127.0.0.1:8188'); return; }
+    if (externalBusy) return;
+    const url = urlField.value.trim();
+    if (!url) {
+      say('Give the URL of a graph server you run, e.g. http://127.0.0.1:8188');
+      urlField.setAttribute('aria-invalid', 'true');
+      urlField.focus();
+      return;
+    }
+    setExternalBusy(true);
     try {
       const test = await (await apiFetch('/workflows/external/test', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -394,10 +524,23 @@ async function loadExternal(bodyEl) {
       const saved = await res.json();
       if (!res.ok) throw new Error(saved.detail || `HTTP ${res.status}`);
       say(test.reachable ? `Connected to ${saved.base_url}.` : `Saved ${saved.base_url}, but it is not answering yet: ${test.detail}`);
-      void loadExternal(bodyEl);
-    } catch (err) { say(`Could not connect: ${err?.message || err}`); }
+      await loadExternal(bodyEl);
+      // No busy reset here: loadExternal re-rendered fresh controls,
+      // and this closure's old status would re-disable Submit.
+    } catch (err) {
+      say(`Could not connect: ${err?.message || err}`);
+      setExternalBusy(false);
+    }
   });
   box.querySelector('[data-wf-ext-disconnect]')?.addEventListener('click', async () => {
+    if (externalBusy) return;
+    const approved = await showConfirmDialog({
+      title: 'Disconnect your graph server?',
+      message: 'Sangam will forget this server address. Your typed prompt graph stays here.',
+      confirmLabel: 'Disconnect',
+    });
+    if (!approved) return;
+    setExternalBusy(true);
     try {
       const res = await apiFetch('/workflows/external/config', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -406,17 +549,26 @@ async function loadExternal(bodyEl) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
     } catch (err) {
       say(`Could not disconnect: ${err?.message || err}. It is still configured.`);
+      setExternalBusy(false);
       return;
     }
-    void loadExternal(bodyEl);
+    await loadExternal(bodyEl);
   });
   box.querySelector('[data-wf-ext-submit]').addEventListener('click', async () => {
+    if (externalBusy) return;
     const jobEl = box.querySelector('[data-wf-ext-job]');
     const outEl = box.querySelector('[data-wf-ext-outputs]');
     let prompt;
-    try { prompt = JSON.parse(box.querySelector('#wfExtPrompt').value); }
-    catch { jobEl.textContent = 'Prompt graph is not valid JSON.'; return; }
+    try { prompt = JSON.parse(promptField.value); }
+    catch {
+      jobEl.textContent = 'Prompt graph is not valid JSON.';
+      promptField.setAttribute('aria-invalid', 'true');
+      promptField.focus();
+      return;
+    }
+    setExternalBusy(true);
     jobEl.textContent = 'Submitting…';
+    let submittedId = null;
     try {
       const res = await apiFetch('/workflows/external/submit', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -424,17 +576,26 @@ async function loadExternal(bodyEl) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      submittedId = data.prompt_id;
       jobEl.textContent = `Queued on your server (${data.prompt_id}). Polling…`;
+      let finished = false;
       for (let i = 0; i < 60 && box.isConnected; i += 1) {
         await new Promise((r) => setTimeout(r, 2000));
         const poll = await (await apiFetch(`/workflows/external/jobs/${encodeURIComponent(data.prompt_id)}`)).json();
         jobEl.textContent = `Job ${poll.status}.`;
         const files = Object.entries(poll.outputs || {})
           .map(([nid, names]) => `Node ${nid}: ${names.join(', ')}`).join(' · ');
-        if (files) outEl.innerHTML = `<p class="settings-hint">${escapeHtml(files)}</p>`;
-        if (['succeeded', 'failed'].includes(poll.status)) break;
+        if (files) outEl.innerHTML = `<p class="settings-hint" style="overflow-wrap:anywhere">${escapeHtml(files)}</p>`;
+        if (['succeeded', 'failed'].includes(poll.status)) { finished = true; break; }
       }
-    } catch (err) { jobEl.textContent = `Submit failed: ${err?.message || err}`; }
+      if (!finished && box.isConnected) {
+        jobEl.textContent = `Job ${submittedId} is still running on your server — Sangam stopped checking after 2 minutes. It was not cancelled.`;
+      }
+    } catch (err) {
+      jobEl.textContent = submittedId
+        ? `Job ${submittedId} was submitted, but Sangam could not check it: ${err?.message || err}`
+        : `Submit failed: ${err?.message || err}`;
+    } finally { if (box.isConnected) setExternalBusy(false); }
   });
 }
 
@@ -455,9 +616,12 @@ async function loadWorkflows(bodyEl) {
       });
       return;
     }
-    box.innerHTML = items.map((w) => `
+    const shownItems = items.slice(0, 50);
+    box.innerHTML = (items.length > shownItems.length
+      ? `<p class="settings-hint">Showing the first ${shownItems.length} of ${items.length} workflows.</p>` : '')
+      + shownItems.map((w) => `
       <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" role="group" aria-label="${escapeHtml(w.name)}">
-        <span class="kn-mem-content"><strong>${escapeHtml(w.name)}</strong> · trigger ${escapeHtml(w.trigger)}</span>
+        <span class="kn-mem-content" style="overflow-wrap:anywhere"><strong>${escapeHtml(w.name)}</strong> · trigger ${escapeHtml(w.trigger)}</span>
         <input type="text" class="provider-key-input wf-run-input flex-1" placeholder='Run input JSON, e.g. {"name": "Ada"}' aria-label="Run input JSON">
         <button class="btn-secondary wf-run-btn" type="button">Run</button>
         <button class="btn-secondary wf-runs-btn">Activity</button>
@@ -470,7 +634,7 @@ async function loadWorkflows(bodyEl) {
         <span class="settings-hint wf-row-status" data-wf-row-status role="status"></span>
       </div>`).join('');
     for (const [index, row] of [...box.querySelectorAll('.wf-list-row')].entries()) {
-      const workflow = items[index];
+      const workflow = shownItems[index];
       const { id } = workflow;
       const field = row.querySelector('.wf-run-input');
       const draft = state.drafts.get(id) ?? { value: '', submitted: '' };
@@ -519,7 +683,11 @@ async function loadWorkflows(bodyEl) {
         }
       });
       row.querySelector('.wf-runs-btn').addEventListener('click', () => loadRuns(bodyEl, workflow));
-      row.querySelector('.wf-bundle-btn').addEventListener('click', async () => {
+      let bundleBusy = false;
+      row.querySelector('.wf-bundle-btn').addEventListener('click', async (event) => {
+        if (bundleBusy) return;
+        bundleBusy = true;
+        event.currentTarget.disabled = true;
         try {
           const bundle = await (await apiFetch(`/workflows/${encodeURIComponent(id)}/bundle`)).json();
           const url = URL.createObjectURL(new Blob(
@@ -529,8 +697,13 @@ async function loadWorkflows(bodyEl) {
           URL.revokeObjectURL(url);
           setRunStatus(state, id, 'Bundle downloaded (no keys inside).');
         } catch (err) { setRunStatus(state, id, `Bundle failed: ${err?.message || err}`); }
+        finally { bundleBusy = false; event.currentTarget.disabled = false; }
       });
-      row.querySelector('.wf-history-btn').addEventListener('click', async () => {
+      let historyBusy = false;
+      row.querySelector('.wf-history-btn').addEventListener('click', async (event) => {
+        if (historyBusy) return;
+        historyBusy = true;
+        event.currentTarget.disabled = true;
         try {
           const data = await (await apiFetch(`/workflows/${encodeURIComponent(id)}/versions`)).json();
           if (!data.versions.length) {
@@ -549,6 +722,7 @@ async function loadWorkflows(bodyEl) {
             void loadWorkflows(bodyEl);
           }
         } catch (err) { setRunStatus(state, id, `History failed: ${err?.message || err}`); }
+        finally { historyBusy = false; if (event.currentTarget.isConnected) event.currentTarget.disabled = false; }
       });
       row.querySelector('.wf-bulk-btn').addEventListener('click', async () => {
         let inputs;
@@ -556,9 +730,12 @@ async function loadWorkflows(bodyEl) {
           inputs = JSON.parse(field.value || '[]');
           if (!Array.isArray(inputs) || !inputs.length) throw new Error();
         } catch {
+          field.setAttribute('aria-invalid', 'true');
           setRunStatus(state, id, 'Bulk run needs a JSON array of inputs, e.g. [{"name":"Ada"},{"name":"Bo"}].');
+          field.focus();
           return;
         }
+        field.removeAttribute('aria-invalid');
         const release = beginWorkflowRun(state, id, 'Queueing bulk runs…');
         if (!release) return;
         const scope = `bulk:${id}:${field.value}`;
@@ -579,14 +756,17 @@ async function loadWorkflows(bodyEl) {
       });
       row.querySelector('.wf-canvas-btn').addEventListener('click', () => openCanvas(bodyEl, id));
       row.querySelector('.wf-app-btn').addEventListener('click', () => openAppForm(bodyEl, workflow));
-      row.querySelector('.wf-del-btn').addEventListener('click', async () => {
-        if (state.pending.has(id)) return;
+      let deleteBusy = false;
+      row.querySelector('.wf-del-btn').addEventListener('click', async (event) => {
+        if (state.pending.has(id) || deleteBusy) return;
+        deleteBusy = true;
+        event.currentTarget.disabled = true;
         const approvedDelete = await showConfirmDialog({
           title: 'Delete this workflow?',
           message: 'This workflow and its runs will be permanently removed.',
           confirmLabel: 'Delete',
         });
-        if (!approvedDelete) return;
+        if (!approvedDelete) { deleteBusy = false; event.currentTarget.disabled = false; return; }
         try {
           await apiFetch(`/workflows/${encodeURIComponent(id)}`, { method: 'DELETE' });
           state.drafts.delete(id);
@@ -598,6 +778,8 @@ async function loadWorkflows(bodyEl) {
           }
           if (box.isConnected) void loadWorkflows(bodyEl);
         } catch (error) {
+          deleteBusy = false;
+          if (event.currentTarget.isConnected) event.currentTarget.disabled = false;
           setRunStatus(state, id, `Could not delete workflow: ${error.message}`);
         }
       });
@@ -676,8 +858,8 @@ function beginWorkflowRun(state, id, message) {
 
 // Poll one background run until it reaches a terminal (or paused /
 // awaiting-input) state, then refresh the runs list (D-WF-2, SG-0634).
-// Stops silently when the tab is closed, the run disappears, or the
-// poll budget (2 minutes) runs out.
+// P33-UI26: a poll error or the 2-minute budget ending says so in
+// plain words instead of leaving a stale "running" status.
 async function pollRun(bodyEl, workflow, runId) {
   const state = workflowViews.get(bodyEl);
   const workflowId = workflow.id;
@@ -687,9 +869,12 @@ async function pollRun(bodyEl, workflow, runId) {
     let data;
     try {
       const res = await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}`);
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       data = await res.json();
     } catch {
+      if (bodyEl.isConnected && state.selection?.id === workflowId) {
+        setRunStatus(state, workflowId, 'Could not check this run — open Activity to see its latest state.');
+      }
       return;
     }
     if (!bodyEl.isConnected) return;
@@ -698,6 +883,9 @@ async function pollRun(bodyEl, workflow, runId) {
       if (state.selection?.id === workflowId) void loadRuns(bodyEl, workflow);
       return;
     }
+  }
+  if (bodyEl.isConnected && state.selection?.id === workflowId) {
+    setRunStatus(state, workflowId, 'Still running — Sangam stopped checking after 2 minutes. Open Activity for the latest state.');
   }
 }
 
@@ -729,7 +917,7 @@ async function loadRecentRuns(bodyEl) {
           ? `${r.summary.completed} completed · ${r.summary.failed} failed · ${r.summary.skipped} skipped${r.summary.awaiting_input ? ` · ${r.summary.awaiting_input} awaiting input` : ''}${r.summary.pending ? ` · ${r.summary.pending} pending` : ''}`
           : '';
         const when = r.started_at ? new Date(r.started_at).toLocaleString() : '';
-        return `<div class="kn-mem"><span class="kn-mem-content"><strong>${escapeHtml(r.status)}</strong> · ${escapeHtml(r.workflow_name)}${summary ? `<br>${escapeHtml(summary)}` : ''}${when ? `<br>${escapeHtml(when)}` : ''}</span></div>`;
+        return `<div class="kn-mem" style="flex-wrap:wrap"><span class="kn-mem-content" style="overflow-wrap:anywhere;flex:1 1 12rem;min-width:0"><strong>${escapeHtml(r.status)}</strong> · ${escapeHtml(r.workflow_name)}${summary ? `<br>${escapeHtml(summary)}` : ''}${when ? `<br>${escapeHtml(when)}` : ''}</span></div>`;
       }).join('');
   } catch {
     if (ownsBox()) {
@@ -737,6 +925,17 @@ async function loadRecentRuns(bodyEl) {
       box.querySelector('button').addEventListener('click', () => loadRecentRuns(bodyEl));
     }
   }
+}
+
+function captureRunDrafts(box) {
+  const drafts = new Map();
+  for (const field of box.querySelectorAll('.wf-human-input, .wf-redirect-input')) {
+    if (field.value) drafts.set(`${field.className}:${field.dataset.run}`, field.value);
+  }
+  const active = box.contains(document.activeElement) ? document.activeElement : null;
+  const focusKey = active?.matches('.wf-human-input, .wf-redirect-input')
+    ? `${active.className}:${active.dataset.run}` : null;
+  return { drafts, focusKey };
 }
 
 async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
@@ -747,27 +946,33 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
   const moved = state.selection?.id !== workflowId;
   state.selection = selection;
   title.textContent = `Workflow runs · ${name}`;
+  title.style.overflowWrap = 'anywhere';
   if (moved) box.innerHTML = '<p class="settings-hint" role="status">Loading runs…</p>';
   const ownsHistory = () => box.isConnected && state.selection === selection;
   try {
     const data = await (await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs`)).json();
     if (!ownsHistory()) return;
     const runs = data.runs || [];
+    const shownRuns = runs.slice(0, 20);
     const focusedReplay = restoreReplay && document.activeElement?.matches('.wf-replay-btn');
-    const markup = runs.map((r) => {
+    // P33-UI26: the 3s live refresh must never wipe an answer being
+    // typed for a waiting run, nor drop its focus.
+    const { drafts: runDrafts, focusKey: runFocusKey } = captureRunDrafts(box);
+    const cut = (text, max) => (String(text).length > max ? `${String(text).slice(0, max)}…` : String(text));
+    const markup = shownRuns.map((r) => {
       const stepRows = (r.steps && r.steps.length)
         ? r.steps.map((st) => [st.node_id, st])
         : Object.entries(r.node_results || {});
       const nodes = stepRows.map(([nid, nr]) =>
-        `<details class="diag-group"><summary>${escapeHtml(nid)}: ${escapeHtml(nr.status)}${nr.pinned ? ' (pinned sample)' : ''}${nr.attempts > 1 ? ` · ${nr.attempts} attempts` : ''}${typeof nr.duration_ms === 'number' ? ` · ${Math.round(nr.duration_ms)} ms` : ''}${nr.error ? ` — ${escapeHtml(nr.error.slice(0, 120))}` : ''}</summary>`
+        `<details class="diag-group"><summary>${escapeHtml(nid)}: ${escapeHtml(nr.status)}${nr.pinned ? ' (pinned sample)' : ''}${nr.attempts > 1 ? ` · ${nr.attempts} attempts` : ''}${typeof nr.duration_ms === 'number' ? ` · ${Math.round(nr.duration_ms)} ms` : ''}${nr.error ? ` — ${escapeHtml(cut(nr.error, 120))}` : ''}</summary>`
         + (nr.interrupted && nr.note ? `<span class="settings-hint">${escapeHtml(nr.note)}<br></span>` : '')
-        + `<span class="settings-hint">Saw: ${escapeHtml(JSON.stringify(nr.input ?? {}).slice(0, 400))}<br>Gave: ${escapeHtml(JSON.stringify(nr.output ?? null).slice(0, 400))}</span>`
+        + `<span class="settings-hint" style="overflow-wrap:anywhere">Saw: ${escapeHtml(cut(JSON.stringify(nr.input ?? {}), 400))}<br>Gave: ${escapeHtml(cut(JSON.stringify(nr.output ?? null), 400))}</span>`
         + ` <button class="btn-secondary btn-sm wf-rerun-from-btn" type="button" data-run="${escapeHtml(r.id)}" data-node="${escapeHtml(nid)}" title="Re-run this step and everything after it; earlier steps are reused">Re-run from this step</button></details>`).join('');
       const summary = r.summary
         ? `${r.summary.completed} completed · ${r.summary.failed} failed · ${r.summary.skipped} skipped${r.summary.awaiting_input ? ` · ${r.summary.awaiting_input} awaiting input` : ''}${r.summary.pending ? ` · ${r.summary.pending} pending` : ''}`
         : '';
       const blocked = r.blocked
-        ? `<br>Blocked on ${escapeHtml(r.blocked.node_id)}: ${escapeHtml(r.blocked.prompt.slice(0, 200))}` : '';
+        ? `<br>Blocked on ${escapeHtml(r.blocked.node_id)}: ${escapeHtml(cut(r.blocked.prompt, 200))}` : '';
       // Controls (D-WF-4, SG-0635): running runs pause/cancel; paused,
       // failed and interrupted runs resume from their checkpoint;
       // awaiting-input runs resume with the value the node asked for;
@@ -795,13 +1000,19 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
         controls += ` <input type="text" class="provider-key-input wf-redirect-input flex-1" data-run="${escapeHtml(r.id)}" placeholder='Redirect input JSON, e.g. {"name": "Bo"}' aria-label="Redirect input JSON">`
           + ` <button class="btn-secondary wf-redirect-btn" data-run="${escapeHtml(r.id)}">Redirect</button>`;
       }
-      return `<div class="kn-mem">
-        <span class="kn-mem-content"><strong>${escapeHtml(r.status)}</strong>${r.error ? ` — ${escapeHtml(r.error.slice(0, 120))}` : ''}${summary ? `<br>${escapeHtml(summary)}` : ''}${blocked}<br>${nodes}</span>
+      return `<div class="kn-mem" style="flex-wrap:wrap">
+        <span class="kn-mem-content" style="overflow-wrap:anywhere;flex:1 1 12rem;min-width:0"><strong>${escapeHtml(r.status)}</strong>${r.error ? ` — ${escapeHtml(cut(r.error, 120))}` : ''}${summary ? `<br>${escapeHtml(summary)}` : ''}${blocked}<br>${nodes}</span>
         ${controls}
       </div>`;
     }).join('');
     box.innerHTML = `<p class="settings-hint wf-history-status" data-wf-history-status></p>
+      ${runs.length > shownRuns.length ? `<p class="settings-hint">Showing the first ${shownRuns.length} of ${runs.length} runs.</p>` : ''}
       ${markup || '<p class="settings-hint">No runs yet — run this workflow to see them here.</p>'}`;
+    for (const field of box.querySelectorAll('.wf-human-input, .wf-redirect-input')) {
+      const key = `${field.className}:${field.dataset.run}`;
+      if (runDrafts.has(key)) field.value = runDrafts.get(key);
+      if (key === runFocusKey) field.focus({ preventScroll: true });
+    }
     syncRunControls(state);
     if (focusedReplay) {
       title.tabIndex = -1;
