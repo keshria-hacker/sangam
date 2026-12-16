@@ -7638,3 +7638,329 @@ flake each, proven standalone); gates green; shape 1,329 routes /
 Leftovers/gates as in RESUME Phase 32 section (Windows/phone
 retest pending, pairing not claimed; live legs unexercised;
 4 Partials). Phase 33 next, non-stop.
+
+## Phase 33 COMPLETE (2026-12-16)
+
+Seven batches merged on base `97e3c65b`: OFFICE `68842b8b`
+(Named ranges manager, name-fed validation lists + charts,
+bounded LAMBDA both engines, LibreOffice round-trip),
+EXTRACT-RAG `09cf4f47` (lakh/crore amounts, compound ordinals,
+clock times, mislabelled-type dispatch, date honesty,
+nested-table/SVG/area extraction, nested-list chunks, citation
+currency folding), AUTO-AGENT `f6627dc0` (exactly-once
+idempotency on streaming agent/code-agent/team runs + crew
+review rerun; team budget gate; email still no send tool),
+UI26 `203c1f0a` (workflows/tools/privacy unseen-state honesty,
+Chromium 37/37), CREATIVE-EVERYDAY `9c750925`
+(slab-bill/CGPA/steel/plaster/EV/recharge/grain/dilution, no AI,
+exact Decimal), PERF-STRESS `53bbfd93` (lazy slice 9: 94
+modules/1,169 routes, eager shared 170→147, import CPU median
+2.244→2.215 s interleaved, OpenAPI byte-identical; bounded
+persisted JSON), DOCS `5df17639` (9 stale-claim groups vs Phase
+32-close tree). Merge head `7945fdf2`; seams `6afcee55` (json
+import replay loader, ruff), `36e4446b` (currentTarget capture,
+tabs pin). Milestone: raw 7,900/32/112 of 8,044 in 24 sections +
+integration 42/42; 7 genuine seam failures fixed and
+delta-verified, 25 known virtual-adapter LAN env failures —
+**7,907 passed-equivalent / 0 genuine / 112 skipped**; tabs 406 +
+smoke 155 PASS; gates green; shape 1,329 routes / 111 modules /
+184 tables / Alembic 68 / 155 JS / 566 test files (560
+top-level) / 29 tabs / 65 tools / 46 steps / 135 settings / 20
+artwork (68 variants) / 179 icons / 46 skills / lazy 94/1,169
+(147 eager shared) / first-load 448,154 B gz. Counts 729/4/0.
+Leftovers/gates as in RESUME Phase 33 section (Windows/phone
+retest pending, pairing not claimed; live legs unexercised;
+4 Partials). Phase 34 next, non-stop.
+
+## Phase 34 COMPLETE (2026-12-16)
+
+Seven batches merged on base `552c7cc7`: OFFICE `3a31cbaa`
+(LAMBDA helpers MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY both
+engines, chart-name re-link XLSX/ODS, panels-hidden fix, LO
+round-trip, probe 28/28), EXTRACT-RAG `9068d0b9` (spoken times,
+k/compound amounts, phone/period/acronym folding, mojibake,
+fragment dispatch, metadata honesty, caption chunks, citation
+dates; real Chroma), AUTO-AGENT `24df135f` (debate + council
+exactly-once idempotency + budget gate, stored-result replay,
+corrupt caps fail closed), UI27 `990bde88` (chat panels +
+Quality & checks unseen-state honesty, Chromium 40/40),
+CREATIVE-EVERYDAY `d6d9e8a3` (gold/wage/printing/milk/sheet/
+yarn/pump/bus-pass, exact Decimal), PERF-STRESS `e715bbc2`
+(lazy slice 10: 98 modules/1,220 routes, eager shared 147→97,
+import CPU median 2.238→2.049 s interleaved, OpenAPI
+byte-identical; audit/KV bounds), DOCS `35857212` (8 stale
+groups; snapshot-push + Ask/Deny explanation). Merge head
+`57fafc7e` (CHANGELOG unions only); seam `4867230c` (encoding,
+fin4 +4, field-cache pin). Milestone: raw 7,970/30/112 of
+8,112 in 24 sections + integration 42/42; 4 genuine seam pins
+fixed + 1 artifact delta-verified (25 passed), 25 known
+virtual-adapter LAN env failures — **7,975 passed-equivalent /
+0 genuine / 112 skipped**; tabs 406 + smoke 155 PASS (smoke
+flake clean on re-run); gates green; shape 1,329 routes / 111
+modules / 184 tables / Alembic 68 / 155 JS / 572 test files
+(566 top-level) / 29 tabs / 65 tools / 46 steps / 135 settings /
+20 artwork (68 variants) / 179 icons / 46 skills / lazy
+98/1,220 (97 eager shared) / first-load 448,154 B gz. Counts
+729/4/0. Leftovers/gates as in RESUME Phase 34 section
+(Windows/phone retest pending, pairing not claimed; live legs
+unexercised; 4 Partials). Phase 35 next, non-stop.
+
+## Phase 35 P35-OFFICE (2026-12-16)
+
+Branch `p35-office`, code `146fc9dc` on `9b7756df`; record
+`docs/planning/phase35/P35-OFFICE.md`. Excel `_xlpm.`
+LET/LAMBDA spelling on XLSX export (scope-aware; rule
+formulas too), ODS hidden names round-trip
+(`range-usable-as="hidden"`, formula names named in export
+note), dotted workbook names separate from sheet-local in
+ODS validation/chart sources, literal series title
+re-links named heading table (no-match never guessed).
+274 office tests passed incl. 9 new (1 P10 slides artifact
+standalone-green), LibreOffice 24.2.7.2 both ways,
+Chromium 12/12. Counts 729/4/0; local only, gates stand.
+## Phase 35 P35-EXTRACT-RAG (2026-12-16, branch p35-extract)
+Spoken years, STD landlines, frequency phrases, night/noon
+spoken times and abbreviation/unit folding (prefilter-spelled,
+real Chroma verified; biweekly/unit conversions stay unfolded);
+published form controls as labelled lines (hidden/password
+never surface, chrome forms out); metadata plain-text honesty,
+structured-shell fields, cap-warning coexistence with true
+totals, mojibake stated; list-intro/blockquote/tiny-unit chunk
+context; markdown inline HTML conversion; citation folding
+for the new families. 18 new tests (17 failing-first on
+`9b7756df`), P17–P35 extract-RAG 319 passed, neighbours
+353 passed (incl. P35). Counts 729/4/0, language held, flagged
+untouched, local only, no push/packaging. Detail:
+`docs/planning/phase35/P35-EXTRACT-RAG.md`.
+## Phase 35 batch P35-AUTO-AGENT (2026-12-16, branch `p35-auto`)
+Compare/stream/synthesize/review exactly-once + global
+budget reservation (reserve-first, P32 claims, stored
+scrubbed replay, blind same run id/letters, mapping never
+stored, corrupt cap 429, claim failure 503); security-run
+and media-job approve atomic exactly-once (conditional
+transitions, loser 409, corrupt media counts 422);
+frontend compare intent keys + draft kept. No new
+table/routes/settings, no Alembic. New tests 13 passed
+(12/1 pre-fix); neighbours 48 + 41 passed (1 shm disk-full
+artifact clean on re-run); modules 155/155, slop 0/1.
+Counts 729/4/0, local only. Leftovers in
+`docs/planning/phase35/P35-AUTO-AGENT.md` (eval/learn
+sibling, blind-after-restart vote, record-cap replays).
+## Phase 35 P35-UI28 (2026-12-16)
+UI round 28, canvas-editor deep round (poster canvas, slide
+editor, diagrams) on branch `p35-ui` from `9b7756df`:
+snapshot-exact saves, one-operation sibling disable, keep/re-ask
+words changed during open/import, slide layout keeps all blocks,
+no silent table truncation, Escape cancels, delete asks first,
+diagram download-source honesty, stale-preview export blocked,
+in-place retries with focus kept, early plain caps, focus restore
+across re-renders. Failing-first 6 pins; isolated 173 passed
+(ui17–ui28 + poster/slides/diagrams + first-load pins); Chromium
+probe 34/34 desktop+mobile, 0 page errors; slop 0 FAIL/1 WARN,
+icons clean; first-load unchanged (lazy; measured 448,751 B gz
+< 455,000, recorded 448,154 B seam noted). Counts 729/4/0; local
+only, no push/packaging, flagged untouched, language held.
+Record: `docs/planning/phase35/P35-UI28.md`.
+## Phase 35 batch P35-CREATIVE-EVERYDAY (2026-12-16)
+Branch `p35-creative` on Phase 34 close `9b7756df`:
+auto fare / parcel slab / catering plates / fees
+instalments / frame moulding / timelapse / voiceover time /
+chmod explanation no-AI tools on existing everyday surfaces
+(no new route/tool/table; exact Decimal/Fraction, entered
+rates only, plain refusals; password maker stays out of the
+agent tool). Failing-first 9 failed → 9 passed, neighbours
+127 passed (P35–P20 creative + P19/P18 everyday), Chromium
+probe 11/11, 0 page errors, mobile overflow 0; slop 0 FAIL/
+1 WARN, modules 155/155, arch check exit 0, ruff 188 = base.
+Record `docs/planning/phase35/P35-CREATIVE-EVERYDAY.md`.
+Counts 729/4/0; language held, flagged untouched, local
+only, no push/packaging. Coordinator merges; Phase 35
+continues non-stop.
+## Phase 35 batch P35-PERF-STRESS (2026-12-16, branch p35-perf)
+Lazy slice 11: projects + providers (47 routes) lazy — 100
+modules / 1,267 routes, eager shared 97→51, eager public 1→0,
+import CPU median 2.350→2.152 s interleaved (−8.4%, 5/7),
+RSS −2.3 MB (7/7), OpenAPI byte-identical to base
+(2,334 paths, 2,308,619 B), no-shadow both orders (1,342
+served), tables 184 (goal_models eager-imported). Project
+helpers in light `backend.project_access`, re-exported
+identically. Stress: browser audit call sites bound valid
+JSON (slicing defeated P34 writer), editor project update
+takes row lock, add-member lock before duplicate check (409
+not PK 500). New tests 11 passed; P28–P34/Q3 pins updated.
+Counts 729/4/0, language held, flagged untouched, local only.
+Detail: `docs/planning/phase35/P35-PERF-STRESS.md`.
+## Phase 35 P35-DOCS (2026-12-16, branch p35-docs, base 9b7756df)
+Docs accuracy vs measured Phase 34-close tree (1,329 routes / 111
+modules / 184 tables / Alembic 68 `p32auto1a2b3` / 155 JS / 572
+test files (566 top-level) / 29 tabs / 65 tools / 46 steps / 135
+settings / 20 artwork (68 variants) / 179 icons / 46 skills /
+lazy 98/1,220 (97 eager shared); milestone 7,975/8,112, tabs 406
++ smoke 155). 9 stale groups fixed: first-load re-measured
+448,751 B gz (not carried-forward 448,154; +597 chat.js/style.css
+UI27, headroom 6,249); TEST_EVIDENCE + UI_SIMPLIFICATION Phase 33
+numbers under Phase 34 headlines; ALL_IN_ONE Phase 33 lazy clause
++ missing Phase 34 clause; frozen audits/REPO_COVERAGE Phase 34
+close; notices through Phase 34 + Phase 34 row, register 18-34,
+credits re-verified; DESIGN rounds 17-27/18-27, docs/DESIGN OLED
+style.css:5242; ARCH sheet P34 LAMBDA helpers/chart-name + debate/
+council idempotency rows; runbook head/1,527 commits, RESUME
+pointer, AGENTS size. Cold-open/link-phone text re-read vs
+start.py/devices states, already current; pairing not claimed.
+Drift pin extended; evidence 3 + 142 passed isolated, check
+scripts exit 0. Counts 729/4/0, i18n held, flagged untouched,
+local only, no push. Record: docs/planning/phase35/P35-DOCS.md.
+## Phase 35 COMPLETE (2026-12-16)
+Seven batches merged on base 9b7756df: P35-OFFICE
+146fc9dc+f65d7e9d (_xlpm. spelling, ODS hidden/dotted names,
+literal-title chart re-link), P35-EXTRACT-RAG b512fb26
+(spoken years/landlines/frequency/night times, form
+controls, chunking/citations), P35-AUTO-AGENT 2e797563
+(compare exactly-once+budget, approval exactly-once),
+P35-UI28 74713675 (canvas editors unseen-state honesty),
+P35-CREATIVE-EVERYDAY 321e169c (8 no-AI everyday tools),
+P35-PERF-STRESS 4077464a (lazy slice 11: 100 modules/1,267
+routes, eager 97->51, CPU 2.350->2.152s), P35-DOCS 38d78844
+(docs accuracy, first-load corrected 448,751 B gz). Merge
+65d82564 union docs; seams c796d2ab + da687d98. Milestone:
+24 sections round-robin (572 top-level) + integration —
+raw 8,037 passed / 29 failed / 112 skipped = 8,178; 4
+genuine seam pins fixed, delta 27 passed; 25 LAN
+virtual-adapter environment failures (pairing not claimed);
+8,041 passed-equivalent / 0 genuine / 112 skipped, no
+single green full run claimed. Browser tabs 406 + smoke
+155 PASS, 0 uncaught page errors. Slop 0/1, arch 0,
+modules 155/155, icons/skills46/reference95 clean, ruff
+tests/ clean, first-load 448,751 <455,000. Shape 1,329
+routes / 111 modules / 184 tables / Alembic 68 / 155 JS /
+578 test files (572 top-level) / 29 tabs / 65 tools / 46
+steps / 135 settings / 179 icons / 46 skills / lazy
+100/1,267 (51 eager). Counts 729/4/0; Partials SG-0095,
+SG-0184, SG-0189, SG-0676. Local only, no push/packaging,
+flagged untouched, language held. Phase 36 next non-stop.
+## Phase 36 P36-OFFICE (2026-12-16)
+Code 70350914 on base 684d0db5; record
+`docs/planning/phase36/P36-OFFICE.md`. Everyday formula
+family evaluates in both engines: 70 functions (rounding
+variants, PRODUCT/SUMSQ, STDEV/VAR/PERCENTILE/QUARTILE/
+RANK/MODE, trig/log/GCD/LCM/FACT/COMBIN, XOR/TYPE/N/T,
+CHAR/CODE/CLEAN, clock parts, DATEDIF/NETWORKDAYS/
+WORKDAY/WEEKNUM, XMATCH/LOOKUP, TEXTBEFORE/TEXTAFTER,
+CHOOSE/WRAP spill). Excel `_xlfn.` for the newer names,
+ODS `COM.MICROSOFT.CEILING/FLOOR`, both LibreOffice-
+verified; XMATCH family named in ODS export note;
+existing Fact-style defined names keep their meaning.
+288 office tests passed incl. 20 new, 157-formula parity
+0 diffs, LibreOffice round-trip both ways, Chromium
+22/22. Counts 729/4/0, local only, no push/packaging,
+flagged/language held. Phase 36 continues non-stop.
+
+## Phase 36 P36-EXTRACT-RAG batch (2026-12-16, branch p36-extract)
+On base `684d0db5` (Phase 35 complete): glued units
+(500ml/50kgs), duration fractions (half an hour/30 minutes),
+Indian form abbreviations (pvt/dist/txn/dob/c-o/s-o/a.m.),
+space compounds, glued trunk-0 mobiles, military times
+(0930 hrs), spoken half-amounts (one and a half lakh) with
+prefilter parity (real Chroma verified; decade/century,
+ambiguous abbreviations and unit conversions stay unfolded);
+HTML tables in markdown render and record as tables with cap
+totals, meter/progress/data values and video/audio/svg
+labels stated, fieldset legend kept, heading permalink
+glyphs dropped; structured floor-size units, plain-string
+place addresses, Person/Organization contact facts stated;
+nested-heading parent chain on oversized subsection pieces;
+citation folding for the new families (normalized, never
+exact). 14 new tests (14 failing-first), P17-P36 extract-RAG
+333 passed, neighbours 349 passed (incl. P36). Counts
+729/4/0, language held, flagged untouched, local only, no
+push/packaging; coordinator merges. Detail:
+`docs/planning/phase36/P36-EXTRACT-RAG.md`. Phase 36
+continues non-stop.
+
+Phase 36 P36-AUTO-AGENT (branch p36-auto, base 684d0db5):
+eval exactly-once+budget (suite run/evaluate/draft/task run
+reserve-then-claim, replay original rows scrubbed, judge
+calls count toward cap, per-proposal evaluate mutex),
+proposal transitions conditional. 14 new tests (12F/2P
+pre-fix), neighbours 48 passed. Counts 729/4/0, no shape
+change, no migration, local only. Detail
+docs/planning/phase36/P36-AUTO-AGENT.md.
+
+P36-UI29 (2026-12-16, `p36-ui` on `684d0db5`): UI round 29,
+Create tools (design/writing/data) unseen-state honesty —
+confirm-before-overwrite, stale export/result labelling,
+fire-once submits, polish stale-offset clearing, data
+run-blocks-until-reload, confirmation tied to exact ops,
+poll retry, no duplicate insert. 161 related tests passed,
+probe 54/54 desktop+mobile, first-load unchanged lazy
+(448,422 walk / 448,751 recorded, <455,000), counts 729/4/0.
+Record `docs/planning/phase36/P36-UI29.md`.
+
+P36-CREATIVE-EVERYDAY (2026-12-16, branch p36-creative,
+base 684d0db5): 8 no-AI everyday tools — newspaper bill,
+parking charge, cricket run rate, SMS segments, candle
+batch, bread hydration, slow motion, subnet — on existing
+everyday text/agent surfaces, no new route/tool/table.
+Failing-first 9->9, neighbours 136 passed, Chromium 12/12
+0 page errors, slop 0/1, modules 155/155, arch exit 0,
+ruff 188 = base. Counts 729/4/0; local only, no push.
+Record: docs/planning/phase36/P36-CREATIVE-EVERYDAY.md.
+## Phase 36 batch P36-PERF-STRESS (2026-12-16, branch p36-perf)
+Lazy slice 12 on Phase 35 base `684d0db5`: media (6) +
+media_jobs (8) register lazily — 102 modules / 1,281 routes
+lazy, eager shared 51→37, eager public 0, tables 184 at
+import, OpenAPI canonical byte-identical to base, no-shadow
+both lazy orders, import CPU median 2.249→2.204 s interleaved
+(−2.0%, 4/7 pairs), peak RSS −0.6 MB (7/7). Media helpers in
+light `backend.media_store` (identical re-exports);
+`tools.builtin` imports the media-job executor at call time.
+Stress: conditional cancel transition (approve race),
+conditional executor claim + corrupt-state degradation,
+bounded media-job inputs (chapters/steps/structured JSON/
+strings/budget). New tests 11 passed; P27–P35 perf + Q3
+121 passed after pin updates; media neighbours 87 passed;
+arch gate exit 0. Remaining eager: chats/chat-stream,
+settings/features/notifications. Counts 729/4/0; gates stand
+(no push, no packaging, flagged untouched, language held).
+Detail: `docs/planning/phase36/P36-PERF-STRESS.md`.
+
+## Phase 36 P36-DOCS (2026-12-16)
+Docs accuracy vs measured Phase 35-close tree (base 684d0db5,
+1,544 commits; 1,329 routes/111 modules/184 tables/Alembic 68/
+155 JS/578 test files (572 top)/29 tabs/65 tools/46 steps/135
+settings/179 icons/46 skills/lazy 100/1,267 (51 eager, 0
+public)/first-load 448,751 B gz unchanged, headroom 6,249;
+729/4/0, reference 95, credits A1-A130). Phase 35 consolidation
+confirmed; 6 stale groups fixed: DESIGN rounds 18-28/19-28 +
+canvas UI28 clause; ARCH s15 heading/TOC Phase 35 + anchor;
+ARCH s12.1 prior records 34/33/32 superseded by 35; ARCH tail
+448,154 seam resolved; notices s5 row order 32<33<35;
+docs/DESIGN P36 re-read (OLED style.css:5242), credits
+re-verified P36. Cold-open/link-phone re-read vs start.py/
+devices, already current; pairing not claimed, pull
+unconfirmed. Drift pin extended; evidence 145 passed isolated,
+check scripts exit 0. Counts 729/4/0, i18n held, flagged
+untouched, local only, no push. Record:
+docs/planning/phase36/P36-DOCS.md.
+
+## Phase 36 COMPLETE (2026-12-16)
+Seven batches merged on base `684d0db5`: P36-OFFICE
+`70350914`+`ddd81a3c`, P36-EXTRACT-RAG `12912518`,
+P36-AUTO-AGENT `e133c8a6`, P36-UI29 `bd66a551`,
+P36-CREATIVE-EVERYDAY `a142f024`, P36-PERF-STRESS
+`e2d9692d`, P36-DOCS `b6fe80cf`; merge head `dbc84795`
+(doc union conflicts only); seam `1876b91f`. Milestone:
+raw 8,110 passed / 27 failed / 112 skipped of 8,249
+(24 sections round-robin 578 top-level + integration
+42/42); 2 genuine seams fixed+delta-verified, 25 known
+virtual-adapter LAN environment failures (pairing not
+claimed) — **8,112 passed-equivalent / 0 genuine / 112
+skipped**, no single green full run claimed. Tabs 406 +
+smoke 155 PASS, desktop+mobile fresh-DB, 0 page errors.
+Shape 1,329 routes / 111 modules / 184 tables / Alembic
+68 / 155 JS / 584 test files (578 top-level) / 29 tabs /
+65 tools / 46 steps / 135 settings / 20 artwork 68
+variants / 179 icons / 46 skills / lazy 102/1,281 (37
+eager shared) / first-load 448,751 B gz. Counts 729/4/0,
+local only, no push. Detail: RESUME Phase 36 COMPLETE
+section + `docs/planning/phase36/`.
