@@ -863,14 +863,19 @@ def _split_definition_unit(
     return pieces or None
 
 
-def _split_reference_unit(
+def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry family
         unit: str, target_chars: int) -> list[str] | None:
     """Split an oversized footnote/reference/abbreviation
     list by entry, repeating the heading (P40-EXTRACT-RAG):
     the generic split opened a continuation mid-entry
     ("about monsoon rainfall") with the [^n]: marker that
     names the entry lost, like a definition without its
-    term. None when not a clean reference list."""
+    term. P41-EXTRACT-RAG: a transcript's speaker turns, a
+    Step N: instruction list and a timestamped log are the
+    same entry shape — the generic split orphaned "river."
+    / "soup gently…" / a log line's tail with the speaker,
+    step or timestamp that names it lost. None when not a
+    clean entry list of one family."""
     lines = [line for line in unit.splitlines() if line.strip()]
     prefix: list[str] = []
     while lines and len(prefix) < 2 and re.match(
@@ -879,10 +884,29 @@ def _split_reference_unit(
     if prefix and sum(len(line) for line in prefix) \
             >= target_chars // 2:
         return None
-    entry_re = re.compile(r"^\s*(?:\[\^[^\]]+\]|\[[^\]]+\]"
-                          r"|\*\[[^\]]+\]):\s+\S")
-    if not lines or not entry_re.match(lines[0]):
+    families = (
+        re.compile(r"^\s*(?:\[\^[^\]]+\]|\[[^\]]+\]"
+                   r"|\*\[[^\]]+\]):\s+\S"),
+        re.compile(r"^\s*Step\s+\d+\s*[:.)]\s+\S",
+                   re.IGNORECASE),
+        re.compile(r"^\s*\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}"
+                   r"(?::\d{2})?\b.*\S"),
+        re.compile(r"^([A-Z][\w.'-]*"
+                   r"(?: [A-Z][\w.'-]*){0,2}):\s+\S"),
+    )
+    entry_re = next(
+        (family for family in families
+         if lines and family.match(lines[0])), None)
+    if entry_re is None:
         return None
+    if entry_re is families[3]:
+        # A speaker list needs at least two speakers; one
+        # repeated label is prose with colons, not a
+        # transcript.
+        speakers = {match.group(1) for line in lines
+                    if (match := entry_re.match(line))}
+        if len(speakers) < 2:
+            return None
     items: list[list[str]] = []
     for line in lines:
         if entry_re.match(line):
@@ -2175,6 +2199,67 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0912, PLR0915 — one fold p
             ("goodmorning", "good morning"),
             ("thankyou", "thank you"),
             ("newyear", "new year")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P41-EXTRACT-RAG: renamed places continued, tech/
+    # everyday acronyms, transliterations and joined
+    # compounds fold as presentation — still normalized,
+    # never exact; a different city/institution still
+    # proves nothing.
+    for short, words in (
+            ("jubbulpore", "jabalpur"), ("quilon", "kollam"),
+            ("alleppey", "alappuzha"),
+            ("calicut", "kozhikode"),
+            ("trichur", "thrissur"), ("palghat", "palakkad"),
+            ("cannanore", "kannur"),
+            ("tuticorin", "thoothukudi"),
+            ("conjeevaram", "kanchipuram"),
+            ("trichinopoly", "tiruchirappalli"),
+            ("benares", "varanasi"), ("burma", "myanmar"),
+            ("siam", "thailand"), ("formosa", "taiwan"),
+            ("swaziland", "eswatini"),
+            ("cpu", "central processing unit"),
+            ("gpu", "graphics processing unit"),
+            ("ssd", "solid state drive"),
+            ("hdd", "hard disk drive"),
+            ("api", "application programming interface"),
+            ("sdk", "software development kit"),
+            ("url", "uniform resource locator"),
+            ("faq", "frequently asked questions"),
+            ("wfh", "work from home"),
+            ("ceo", "chief executive officer"),
+            ("cfo", "chief financial officer"),
+            ("cto", "chief technology officer"),
+            ("ias", "indian administrative service"),
+            ("ips", "indian police service"),
+            ("ncert",
+             "national council of educational research "
+             "and training"),
+            ("hra", "house rent allowance"),
+            ("ctc", "cost to company"),
+            ("lpa", "lakhs per annum"),
+            ("hdmi",
+             "high definition multimedia interface"),
+            ("diy", "do it yourself"),
+            ("asap", "as soon as possible"),
+            ("koran", "quran"), ("mohammed", "muhammad"),
+            ("mohammad", "muhammad"), ("mecca", "makkah"),
+            ("medina", "madinah"), ("ramzan", "ramadan"),
+            ("hajj", "haj"), ("laxmi", "lakshmi"),
+            ("ganpati", "ganesh"), ("cauvery", "kaveri"),
+            ("dosai", "dosa"), ("sambhar", "sambar"),
+            ("poori", "puri"), ("parantha", "paratha")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for joined, spaced in (
+            ("backpack", "back pack"),
+            ("download", "down load"),
+            ("chatbot", "chat bot"),
+            ("checkout", "check out"),
+            ("feedback", "feed back"),
+            ("supermarket", "super market"),
+            ("earthquake", "earth quake"),
+            ("playground", "play ground"),
+            ("workplace", "work place"),
+            ("marketplace", "market place")):
         folded = re.sub(rf"\b{joined}\b", spaced, folded)
     # "mrp 500 rupees" reorders to "maximum retail price
     # rupees 500" above; the currency word between the
