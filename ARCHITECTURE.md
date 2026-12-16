@@ -3643,7 +3643,13 @@ sum/average, and CSV/Excel import via `POST /api/artifacts/import-sheet`
 (owner-scoped, 5 MB cap). Document export of a workbook never emits
 raw JSON: XLSX/CSV go through the spreadsheet module, other formats
 render computed values. Works fully with no AI provider. Counts stay
-729/4/0. P23-OFFICE adds optional cell `link` (http/https/mailto
+729/4/0. P33-OFFICE makes defined names authorable (Named ranges
+panel; `defined_name_from_spec`/`upsert_defined_name`/
+`delete_defined_name` mirrored in the JS core), lets a list
+validation rule take `source: "name"` and a chart take `"name"`
+(+ `"sheet"` source sheet), both resolved live with the stored
+range as fallback, and evaluates bounded `LAMBDA`/`ISOMITTED`
+(depth 64, 200k calls, `#CALC!` past the caps) in both engines. P23-OFFICE adds optional cell `link` (http/https/mailto
 only) and `note` plus sheet `hidden` to the workbook JSON, carried
 through XLSX/ODS import+export in both engines; leading-zero codes
 stay text while aggregates still read them as numbers. Phase 11

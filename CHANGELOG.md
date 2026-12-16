@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Phase 33 P33-OFFICE — named ranges you can manage (2026-12-16)
+
+- The sheet gains a **Named ranges** panel: create, edit and
+  delete named ranges (whole workbook or one sheet) in plain
+  words, with "Use selected cells" and errors that say exactly
+  what to fix. A named range can now feed a checking-rule
+  dropdown list (type its name as the choices source) and a
+  chart (Chart beside its name); both follow the name live.
+- `LAMBDA` formulas calculate: `=LAMBDA(x,x*2)(21)` is 42, a
+  name like `DoubleIt` can hold `LAMBDA(x,x*2)` and be called
+  as `DoubleIt(21)`, including optional arguments and
+  recursion, with honest caps instead of hangs. LibreOffice
+  still cannot calculate LAMBDA, so ODS exports say so.
+- Counts stay 729/4/0; local only.
+
 ### Phase 32 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged (defined names/LET/spill, spelling search +

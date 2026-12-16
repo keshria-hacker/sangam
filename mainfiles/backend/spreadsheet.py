@@ -10,7 +10,8 @@ workbook: {"sangam_sheet": 1, "active": 0, "sheets": [{"name", "cells":
 [4, ...], "validations": [{"range", "kind": list|whole|decimal|
 date|time|text_length|custom, "operator", "values": [...],
 "allow_blank", "prompt"/"error" (+titles), "source": "range" for a
-list that reads its choices from cells}], "conditional": [{"range",
+list that reads its choices from cells, "name" for a list that
+reads them from a defined name (P33-OFFICE)}], "conditional": [{"range",
 "kind": cell_is|text|formula|duplicate|unique|colour_scale|
 data_bar|icon_set|top10|average, "operator", "values": [...],
 "fill"/"font": "#rrggbb", "bold", "italic", plus per kind:
@@ -42,13 +43,18 @@ plus workbook-level "names": [{"name", "ref", optional "sheet"
 for a sheet-local name, optional "hidden"}] (P32-OFFICE: defined
 names survive XLSX/ODS import and export and evaluate in
 formulas; "ref" is the expression text without "=", a range, a
-constant or a formula),
+constant, a formula or a LAMBDA; P33-OFFICE: names are
+authorable in the grid, a name may feed a checking-rule list
+or a chart, and LAMBDA evaluates — immediately called, bound
+by LET, or stored as a defined name and called by that name),
 "rows", "cols", "freeze_rows", "freeze_cols",
 "filter": [{"col", "text"}, ...] | None (every condition must match;
 the P12 single {"col", "text"} dict still reads), "print_areas":
 ["A1:C9", ...] with "print_area" kept as the derived first area for
 older readers (a lone P12 print_area still reads), "charts": [{"id",
-"kind": "bar|line|pie", "title", "range": "A1:B6", "multi": true
+"kind": "bar|line|pie", "title", "range": "A1:B6", optional "name" (P33-OFFICE: a defined
+name the chart reads live; "range" stays as its last-known
+cells for older readers and if the name is deleted), "multi": true
 (bar/line only), "cols": [2, 4] picked series columns (P13)}]}]}.
 Raw cell text starting with "=" is a formula. Charts read their range
 live, so editing the numbers redraws the chart in the app, the PDF and
@@ -310,6 +316,37 @@ def _canonical_list_source(text: object) -> str | None:
             f"${col_to_letters(c1)}${r1}:${col_to_letters(c2)}${r2}")
 
 
+def _parse_name_source(text: object) -> tuple[str | None, str] | None:
+    """A defined-name source -> (sheet or None, name), or None.
+
+    Accepts ``Cities``, ``Lists!Cities`` and ``'My Lists'!Cities``
+    (P33-OFFICE: a checking-rule list or a chart reading a named
+    range, the classic Excel pattern). A cell reference is not a
+    name, so ``Lists!A1`` stays a range source, never this."""
+    rest = str(text or "").strip()
+    sheet: str | None = None
+    quoted = re.match(r"^'((?:[^']|'')+)'!(.*)$", rest, re.DOTALL)
+    if quoted:
+        sheet = quoted.group(1).replace("''", "'")
+        rest = quoted.group(2).strip()
+    elif "!" in rest:
+        sheet, rest = rest.split("!", 1)
+        sheet, rest = sheet.strip() or None, rest.strip()
+        if sheet is None:
+            return None
+    name = _valid_defined_name(rest)
+    return (sheet, name) if name is not None else None
+
+
+def _canonical_name_source(text: object) -> str | None:
+    """The stored spelling of a name source, or None."""
+    parsed = _parse_name_source(text)
+    if parsed is None:
+        return None
+    sheet, name = parsed
+    return f"{_quote_sheet_name(sheet)}!{name}" if sheet else name
+
+
 def _clean_charts(raw: object) -> list[dict]:  # noqa: PLR0912 — one branch per malformed shape
     if raw is None:
         return []
@@ -331,6 +368,19 @@ def _clean_charts(raw: object) -> list[dict]:  # noqa: PLR0912 — one branch pe
         chart = {"id": cid, "kind": item["kind"],
                  "title": str(item.get("title") or "")[:80],
                  "range": rng}
+        # P33-OFFICE: a chart may read a defined name live; the
+        # stored range stays as its last-known cells. A name
+        # spelling that is not a name drops, the chart stays.
+        name_source = _canonical_name_source(item.get("name"))
+        if name_source:
+            chart["name"] = name_source
+        # A chart whose cells live on another sheet (imported
+        # cross-sheet chart, or a name chart after export)
+        # keeps its source sheet, so it plots those cells and
+        # not the same address on its own sheet.
+        source_sheet = item.get("sheet")
+        if isinstance(source_sheet, str) and source_sheet.strip():
+            chart["sheet"] = source_sheet.strip()[:64]
         # Multi-series is opt-in (P12) and bar/line only: a pie of
         # several columns would be a lie, so the flag is dropped.
         # "cols" (P13) picks exactly which columns compare — they need
@@ -473,12 +523,16 @@ def _clean_validations(raw: object) -> list[dict]:
                       "values": values}
         if item.get("operator") in RULE_OPERATORS:
             rule["operator"] = item["operator"]
-        if item.get("source") == "range" and item["kind"] == "list":
-            rule["source"] = "range"
+        if item.get("source") in ("range", "name") \
+                and item["kind"] == "list":
+            rule["source"] = item["source"]
             # One stored spelling (P28-OFFICE): quoted sheet name,
-            # absolute range. An unreadable source keeps its text
-            # rather than losing the rule.
-            canonical = _canonical_list_source(values[0]) \
+            # absolute range; a name source stores the name as
+            # written (P33-OFFICE). An unreadable source keeps its
+            # text rather than losing the rule.
+            canonical = (_canonical_list_source(values[0])
+                         if item["source"] == "range"
+                         else _canonical_name_source(values[0])) \
                 if values else None
             if canonical:
                 rule["values"] = [canonical]
@@ -1053,6 +1107,16 @@ class _Parser:
                 self.next()
             raise _CellError("#REF!")
         if kind == "op" and value == "[":
+            # An optional LAMBDA parameter, [y] (P33-OFFICE):
+            # [name] followed by , or ) — an external reference
+            # [Book.xlsx]Sheet!A1 is followed by a sheet instead.
+            ahead = self.tokens[self.i:self.i + 3]
+            if len(ahead) == 3 and ahead[0][0] == "ident" \
+                    and ahead[1] == ("op", "]") \
+                    and ahead[2] in (("op", ","), ("op", ")")):
+                self.next()
+                self.next()
+                return ("optional", ahead[0][1])
             # An external-workbook reference ([Book.xlsx]Sheet!A1,
             # P31-OFFICE): Sangam never opens another file from a
             # formula, so it reads as the honest #REF!.
@@ -1119,8 +1183,10 @@ class _Parser:
         raise _CellError("#VALUE!")
 
     def call(self, name, sheet):
-        if sheet is not None:
-            raise _CellError("#NAME?")
+        # A sheet-qualified call (Data!LocalFn(3), P33-OFFICE)
+        # reads that sheet's local defined name; an ordinary
+        # function spelled that way is #NAME? in the evaluator,
+        # where the workbook is known.
         self.expect("(")
         args = []
         self._enter()
@@ -1141,7 +1207,7 @@ class _Parser:
             if upper.startswith(prefix):
                 upper = upper[len(prefix):]
                 break
-        return ("call", upper, args)
+        return ("call", upper, args, sheet)
 
 
 @lru_cache(maxsize=4096)
@@ -1223,6 +1289,10 @@ def _agg_number(value):
 
 
 def _to_text(value) -> str:
+    if isinstance(value, _Lambda):
+        raise _CellError("#CALC!")
+    if value is _OMITTED:
+        raise _CellError("#VALUE!")
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -1424,6 +1494,33 @@ class _Array(list):
     def grid(self) -> list[list]:
         return [list(self[r * self.cols:(r + 1) * self.cols])
                 for r in range(self.rows)]
+
+
+class _Lambda:
+    """A LAMBDA value (P33-OFFICE): parameters, body, and the
+    LET/LAMBDA variables and sheet it was written in. It is
+    only ever called — a cell holding one uncalled reads
+    #CALC!, as in Excel. Bounded: call depth and total calls
+    per evaluation are capped in the evaluator, so a recursive
+    lambda cannot hang the grid or an export."""
+
+    __slots__ = ("params", "body", "env", "sheet_idx")
+
+    def __init__(self, params, body, env, sheet_idx):
+        self.params = params  # [(lower name, optional), ...]
+        self.body = body
+        self.env = env
+        self.sheet_idx = sheet_idx
+
+
+class _Omitted:
+    """An optional LAMBDA parameter the caller left out;
+    ISOMITTED reads it, any other use is #VALUE!."""
+
+
+_OMITTED = _Omitted()
+MAX_LAMBDA_DEPTH = 64
+MAX_LAMBDA_CALLS = 200_000
 
 
 def _array_from_grid(grid: list[list]) -> _Array:
@@ -1820,6 +1917,11 @@ class _Evaluator:
         # value frames; inner frames shadow outer ones and any
         # defined name of the same spelling.
         self._let_env: list[dict] = []
+        # LAMBDA bounds (P33-OFFICE): recursion depth and total
+        # calls in this evaluation, so Fact(10000) or a
+        # self-calling lambda ends as #CALC!, never a hang.
+        self._lambda_depth = 0
+        self._lambda_calls = 0
         # P32-OFFICE visual spill: per sheet, the overlay values
         # a successful spill writes into empty cells, which
         # anchor each came from, and each anchor's outcome
@@ -1861,9 +1963,14 @@ class _Evaluator:
 
     def _name_value(self, sheet, name: str, sheet_idx: int):
         if sheet is None:
+            # Excel stores LET/LAMBDA variables as _xlpm.x;
+            # Sangam writes x. Both spell the same variable.
+            key = name.lower()
+            if key.startswith("_xlpm."):
+                key = key[len("_xlpm."):]
             for frame in reversed(self._let_env):
-                if name.lower() in frame:
-                    return frame[name.lower()]
+                if key in frame:
+                    return frame[key]
         scope, entry = self._name_entry(sheet, name, sheet_idx)
         if entry is None:
             raise _CellError("#NAME?")
@@ -1900,11 +2007,98 @@ class _Evaluator:
                         or name_node[2].endswith(".") \
                         or name_node[2].upper() in ("TRUE", "FALSE"):
                     raise _CellError("#NAME?")
-                frame[name_node[2].lower()] = self.node(
-                    args[i + 1], sheet_idx)
+                bound = name_node[2].lower()
+                if bound.startswith("_xlpm."):
+                    bound = bound[len("_xlpm."):]
+                frame[bound] = self.node(args[i + 1], sheet_idx)
             return self.node(args[-1], sheet_idx)
         finally:
             self._let_env.pop()
+
+    # ---- P33-OFFICE LAMBDA ----
+    def _lambda_call(self, args, sheet_idx):
+        """LAMBDA(param, ..., [optional], calculation): a value
+        that is only ever called. Parameters follow LET's name
+        rules; required parameters cannot follow optional ones,
+        and a name cannot repeat."""
+        if not args:
+            raise _CellError("#VALUE!")
+        params: list[tuple[str, bool]] = []
+        seen_optional = False
+        for node in args[:-1]:
+            optional = node[0] == "optional"
+            name = node[1] if optional else (
+                node[2] if node[0] == "name"
+                and node[1] is None else None)
+            if name is None:
+                raise _CellError("#VALUE!")
+            if name.lower().startswith("_xlpm."):
+                name = name[len("_xlpm."):]
+            if not _NAME_RE.match(name) or name.endswith(".") \
+                    or name.upper() in ("TRUE", "FALSE"):
+                raise _CellError("#NAME?")
+            if optional:
+                seen_optional = True
+            elif seen_optional:
+                raise _CellError("#VALUE!")
+            if name.lower() in {p for p, _o in params}:
+                raise _CellError("#VALUE!")
+            params.append((name.lower(), optional))
+        # Capture copies: a later LET binding of the same name
+        # must not rewrite what this lambda already closed over.
+        env = [dict(frame) for frame in self._let_env]
+        return _Lambda(params, args[-1], env, sheet_idx)
+
+    def _apply_lambda(self, fn, arg_nodes, sheet_idx):
+        """Call a lambda value with unevaluated argument nodes
+        (evaluated here, in the caller's sheet and variables)."""
+        if len(arg_nodes) > len(fn.params):
+            raise _CellError("#VALUE!")
+        frame: dict = {}
+        for i, (name, optional) in enumerate(fn.params):
+            if i < len(arg_nodes):
+                frame[name] = self.node(arg_nodes[i], sheet_idx)
+            elif optional:
+                frame[name] = _OMITTED
+            else:
+                raise _CellError("#VALUE!")
+        self._lambda_calls += 1
+        if self._lambda_calls > MAX_LAMBDA_CALLS \
+                or self._lambda_depth >= MAX_LAMBDA_DEPTH:
+            raise _CellError("#CALC!")
+        outer_env, self._let_env = self._let_env, [*fn.env, frame]
+        self._lambda_depth += 1
+        try:
+            return self.node(fn.body, fn.sheet_idx)
+        finally:
+            self._lambda_depth -= 1
+            self._let_env = outer_env
+
+    def _call_defined_name(self, sheet, name: str, args,
+                           sheet_idx):
+        """DoubleIt(21): a LET variable or defined name holding
+        a LAMBDA, called by name. Anything else is #NAME?, as
+        Excel reads a call it does not know. Recursion through
+        a defined name (Fact) works because the name is read
+        afresh for every call; depth/calls stay bounded."""
+        if sheet is None:
+            key = name.lower()
+            if key.startswith("_xlpm."):
+                key = key[len("_xlpm."):]
+            for frame in reversed(self._let_env):
+                if key in frame:
+                    value = frame[key]
+                    if isinstance(value, _Lambda):
+                        return self._apply_lambda(
+                            value, args, sheet_idx)
+                    raise _CellError("#NAME?")
+        _scope, entry = self._name_entry(sheet, name, sheet_idx)
+        if entry is None:
+            raise _CellError("#NAME?")
+        value = self._name_value(sheet, name, sheet_idx)
+        if not isinstance(value, _Lambda):
+            raise _CellError("#NAME?")
+        return self._apply_lambda(value, args, sheet_idx)
 
     # ---- P32-OFFICE visual spill ----
     def _could_spill(self, node) -> bool:  # noqa: PLR0911 — one return per node kind
@@ -1928,6 +2122,10 @@ class _Evaluator:
                 return True
             if name == "LET" and args:
                 return self._could_spill(args[-1])
+            if name not in KNOWN_FUNCTIONS:
+                # A defined-name LAMBDA call (P33-OFFICE) may
+                # return an array that spills.
+                return True
             if name in ("IF", "IFERROR", "IFNA") and len(args) >= 2:
                 return any(self._could_spill(arg)
                            for arg in args[1:])
@@ -1964,7 +2162,7 @@ class _Evaluator:
             for _row, _col, ref in candidates:
                 self._spill_anchor(idx, ref)
 
-    def _spill_anchor(self, idx: int, ref: str):
+    def _spill_anchor(self, idx: int, ref: str):  # noqa: PLR0911 — one return per anchor shape
         """An anchor's outcome: its _Array when the spill lands,
         None when the formula is scalar/error, or the string
         "#SPILL!" when something blocks the spill area."""
@@ -1993,9 +2191,15 @@ class _Evaluator:
             self.current = outer
         if isinstance(value, list) and not isinstance(value, _Array):
             value = _Array(value, len(value), 1)
+        if isinstance(value, _Lambda):
+            return None  # uncalled lambda: #CALC! in the cell
         if not isinstance(value, _Array) \
                 or value.rows * value.cols <= 1:
             return None
+        if any(isinstance(v, _Lambda) or v is _OMITTED
+               for v in value):
+            state[ref] = "#CALC!"
+            return state[ref]
         return self._land_spill(idx, ref, row, col, value)
 
     def _land_spill(self, idx: int, ref: str, row: int, col: int,
@@ -2098,8 +2302,8 @@ class _Evaluator:
         # A spill anchor reads its top-left value, or #SPILL!
         # when the spill is blocked (P32-OFFICE).
         anchor = self._spill_state[sheet_idx].get(key[1])
-        if anchor == "#SPILL!":
-            exc = _CellError("#SPILL!")
+        if anchor in ("#SPILL!", "#CALC!"):
+            exc = _CellError(anchor)
             self.cache[key] = exc
             raise exc
         if isinstance(anchor, _Array):
@@ -2110,6 +2314,10 @@ class _Evaluator:
         self.current = (row, col)
         try:
             value = _guard(self.node(_parse_formula(raw), sheet_idx))
+            if isinstance(value, _Lambda) or value is _OMITTED:
+                # A lambda nobody called (P33-OFFICE): Excel
+                # shows #CALC!, never a made-up value.
+                raise _CellError("#CALC!")  # noqa: TRY301
             if isinstance(value, list):
                 if len(value) == 1:
                     value = value[0]
@@ -2285,7 +2493,7 @@ class _Evaluator:
         self._agg_cache[key] = result
         return result
 
-    def node(self, node, sheet_idx: int):  # noqa: PLR0911,PLR0912 — one return per node kind
+    def node(self, node, sheet_idx: int):  # noqa: PLR0911,PLR0912,PLR0915 — one return per node kind
         kind = node[0]
         if kind in ("num", "str", "bool"):
             return _guard(node[1])
@@ -2359,15 +2567,25 @@ class _Evaluator:
             return _guard(-value if node[1] == "-"
                           else value / 100 if node[1] == "%" else value)
         if kind == "apply":
-            raise _CellError("#NAME?")
+            fn = self.node(node[1], sheet_idx)
+            if not isinstance(fn, _Lambda):
+                raise _CellError("#CALC!")
+            return self._apply_lambda(fn, node[2], sheet_idx)
+        if kind == "optional":
+            raise _CellError("#VALUE!")
         if kind == "bin":
             return self.binary(node[1], node[2], node[3], sheet_idx)
         if kind == "call":
-            return self.call(node[1], node[2], sheet_idx)
+            return self.call(node[1], node[2], sheet_idx,
+                             node[3] if len(node) > 3 else None)
         raise _CellError("#VALUE!")
 
     def scalar(self, node, sheet_idx: int):
         value = self.node(node, sheet_idx)
+        if isinstance(value, _Lambda):
+            raise _CellError("#CALC!")
+        if value is _OMITTED:
+            raise _CellError("#VALUE!")
         if isinstance(value, list):
             if len(value) == 1:
                 return value[0]
@@ -2577,16 +2795,38 @@ class _Evaluator:
         out = []
         for arg in args:
             value = self.node(arg, sheet_idx)
+            if isinstance(value, _Lambda):
+                raise _CellError("#CALC!")
             out.extend(value if isinstance(value, list) else [value])
+        if any(isinstance(v, _Lambda) for v in out):
+            raise _CellError("#CALC!")
         return out
 
     def numbers(self, args, sheet_idx) -> list:
         return [n for v in self.flat(args, sheet_idx)
                 if (n := _agg_number(v)) is not None]
 
-    def call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per spreadsheet function; a dispatch table would hide arity/laziness
+    def call(self, name, args, sheet_idx, sheet=None):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per spreadsheet function; a dispatch table would hide arity/laziness
+        if sheet is not None:
+            # Data!LocalFn(3) (P33-OFFICE): only a sheet-local
+            # (or workbook) defined-name LAMBDA reads this way.
+            return self._call_defined_name(
+                sheet, name, args, sheet_idx)
         if name == "LET":
             return self._let_call(args, sheet_idx)
+        if name == "LAMBDA":
+            return self._lambda_call(args, sheet_idx)
+        if name == "ISOMITTED":
+            if len(args) != 1 or args[0][0] != "name" \
+                    or args[0][1] is not None:
+                raise _CellError("#VALUE!")
+            key = args[0][2].lower()
+            if key.startswith("_xlpm."):
+                key = key[len("_xlpm."):]
+            for frame in reversed(self._let_env):
+                if key in frame:
+                    return frame[key] is _OMITTED
+            raise _CellError("#NAME?")
         # Lazy forms first: IF / IFERROR must not evaluate the dead branch.
         if name == "IF":
             if len(args) not in (2, 3):
@@ -2833,7 +3073,9 @@ class _Evaluator:
                     "SEQUENCE", "TRANSPOSE", "TAKE", "DROP",
                     "HSTACK", "VSTACK", "TOCOL", "TOROW"):
             return self._array_call(name, args, sheet_idx)
-        raise _CellError("#NAME?")
+        # A defined-name or LET-bound LAMBDA called by name
+        # (P33-OFFICE); anything else stays #NAME?.
+        return self._call_defined_name(None, name, args, sheet_idx)
 
     # ---- P31-OFFICE reference family ----
     def _ref_bounds(self, node, sheet_idx):  # noqa: PLR0912 — one branch per reference shape
@@ -4297,6 +4539,10 @@ def validation_description(rule: dict) -> str:  # noqa: PLR0911 — one return p
     """A validation rule in plain words, for the grid and messages."""
     values = rule.get("values") or []
     if rule["kind"] == "list":
+        if rule.get("source") == "name":
+            return (f"one of the values in the named range "
+                    f"{values[0]}") if values \
+                else "one of the listed values"
         if rule.get("source") == "range":
             return f"one of the values in {values[0]}" if values \
                 else "one of the listed values"
@@ -4478,8 +4724,69 @@ def _workbook_context(sheet: dict,
             "sheets": [sheet, *sheets]}, 0
 
 
-def _list_options(sheet: dict, rule: dict,
+def resolve_defined_name_range(wb: dict, sheet_idx: int,
+                               source: object) -> dict | None:
+    """A defined name as the cells it points at (P33-OFFICE):
+    {"sheet_idx", "sheet", "range"} or None when the name is
+    missing, broken, or points at a value rather than cells
+    (a constant, a LAMBDA). Follows OFFSET/INDIRECT/INDEX
+    names the same way formulas do."""
+    parsed = _parse_name_source(source)
+    if parsed is None:
+        return None
+    sheet_name, name = parsed
+    try:
+        wb = normalize_workbook(wb)
+        _sheet_at(wb, sheet_idx)
+        evaluator = _Evaluator(wb)
+        idx, r1, c1, r2, c2 = evaluator._ref_bounds(
+            ("name", sheet_name, name), sheet_idx)
+    except (SpreadsheetError, _CellError):
+        return None
+    return {"sheet_idx": idx, "sheet": wb["sheets"][idx]["name"],
+            "range": f"{make_ref(r1, c1)}:{make_ref(r2, c2)}"}
+
+
+def _list_options(  # noqa: PLR0911,PLR0912 — one branch per list source
+        sheet: dict, rule: dict,
                   workbook: dict | None = None) -> list[str]:
+    if rule.get("source") == "name" and rule["values"]:
+        # Choices from a named range (P33-OFFICE), read live:
+        # editing the named cells, or repointing the name,
+        # changes the list. A name pointing at a computed
+        # array (SORT(...)) lists its values; a missing or
+        # broken name yields no choices, so the rule never
+        # blocks on a guess.
+        wb, sheet_idx = _workbook_context(sheet, workbook)
+        resolved = resolve_defined_name_range(
+            wb, sheet_idx, rule["values"][0])
+        if resolved is not None:
+            source_rule = {"source": "range",
+                           "values": [
+                               f"{_quote_sheet_name(resolved['sheet'])}!"
+                               f"${resolved['range'].replace(':', ':$')}"]}
+            return _list_options(sheet, source_rule, wb)
+        parsed = _parse_name_source(rule["values"][0])
+        if parsed is None:
+            return []
+        try:
+            value = _Evaluator(wb)._name_value(
+                parsed[0], parsed[1], sheet_idx)
+        except _CellError:
+            return []
+        if isinstance(value, _Lambda) or value is _OMITTED:
+            return []
+        items = value if isinstance(value, list) else [value]
+        options = []
+        for item in items:
+            if isinstance(item, _Lambda) or item is _OMITTED:
+                continue
+            text = _to_text(item)
+            if text:
+                options.append(text)
+            if len(options) >= MAX_RULE_VALUES:
+                break
+        return options
     if rule.get("source") != "range" or not rule["values"]:
         return list(rule["values"])
     # Choices read live from the named cells (bounded), on the
@@ -5096,6 +5403,10 @@ KNOWN_FUNCTIONS = frozenset({
     "VSTACK", "TOCOL", "TOROW",
     # P32-OFFICE: LET (defined names resolve against the workbook).
     "LET",
+    # P33-OFFICE: LAMBDA evaluates (called at once, LET-bound,
+    # or a defined name called by name); ISOMITTED reads an
+    # optional parameter.
+    "LAMBDA", "ISOMITTED",
 })
 
 
@@ -5151,10 +5462,30 @@ def _authored_formula(raw: object,
                         "which Sangam does not open — point "
                         "it at a cell in this workbook "
                         "instead.")
-            if item[1] not in KNOWN_FUNCTIONS:
+            if item[1] not in KNOWN_FUNCTIONS and not (
+                    known_names is not None
+                    and item[1].lower() in known_names) and \
+                    item[1].lower() not in bound:
+                # A defined-name or LET-bound LAMBDA called by
+                # name (P33-OFFICE) is known; anything else
+                # would never match.
                 return (f"Sangam does not know the {item[1]} "
                         "function yet, so that rule would never "
                         "match — use a simpler formula.")
+            if item[1] == "LAMBDA":
+                # Parameters are in scope for the calculation.
+                inner = bound
+                args = item[2]
+                for param in args[:-1]:
+                    if param[0] == "optional":
+                        inner = inner | {param[1].lower()}
+                    elif param[0] == "name" and param[1] is None:
+                        inner = inner | {param[2].lower()}
+                    else:
+                        return ("That LAMBDA formula could not "
+                                "be read — write it like "
+                                "=LAMBDA(x,x*2)(21).")
+                return check(args[-1], inner) if args else None
             if item[1] == "LET":
                 # Names LET binds are in scope for the values
                 # after them and for the calculation.
@@ -5606,23 +5937,53 @@ def validation_rule_from_spec(  # noqa: PLR0911,PLR0912,PLR0915 — one refusal 
             # Lists!A1:A5 or 'My Lists'!A1:A5. Naming this sheet
             # itself stores the plain same-sheet form.
             sheet_name, cleaned = _parse_list_source(source)
+            if cleaned is None and isinstance(names, list):
+                # A named range as the list source (P33-OFFICE):
+                # Cities, or Lists!Cities for a sheet-local name.
+                # Only a name the workbook carries is accepted,
+                # so a typo refuses plainly instead of saving a
+                # list that never offers a choice.
+                parsed = _parse_name_source(source)
+                if parsed is not None:
+                    want_sheet, want_name = parsed
+                    carried = any(
+                        isinstance(entry, dict)
+                        and str(entry.get("name") or "").lower()
+                        == want_name.lower()
+                        and (want_sheet is None
+                             or not entry.get("sheet")
+                             or str(entry.get("sheet")).lower()
+                             == want_sheet.lower())
+                        for entry in names)
+                    if not carried:
+                        return {"error":
+                                f"There is no named range "
+                                f"\"{want_name}\" yet — create it "
+                                f"with Named ranges first, or type "
+                                f"cells like Lists!A1:A5."}
+                    rule["values"] = [
+                        _canonical_name_source(source)]
+                    rule["source"] = "name"
+                    cleaned = "name"  # handled; skip range path
             if cleaned is None:
                 return {"error": "Type the cells the choices "
                         "come from, like D1:D5 on this sheet or "
                         "Lists!A1:A5 on another sheet."}
-            known = spec.get("sheetNames")
-            if sheet_name and isinstance(known, list) and known \
-                    and sheet_name.lower() not in (
-                        str(name).lower() for name in known):
-                return {"error": f"There is no sheet called "
-                        f"{sheet_name} — check the name and try "
-                        "again."}
-            if sheet_name and sheet_name.lower() != str(
-                    spec.get("sheetName") or "").lower():
-                rule["values"] = [_canonical_list_source(source)]
-            else:
-                rule["values"] = [cleaned]
-            rule["source"] = "range"
+            if cleaned != "name":
+                known = spec.get("sheetNames")
+                if sheet_name and isinstance(known, list) \
+                        and known and sheet_name.lower() not in (
+                            str(name).lower() for name in known):
+                    return {"error": f"There is no sheet called "
+                            f"{sheet_name} — check the name and "
+                            "try again."}
+                if sheet_name and sheet_name.lower() != str(
+                        spec.get("sheetName") or "").lower():
+                    rule["values"] = [
+                        _canonical_list_source(source)]
+                else:
+                    rule["values"] = [cleaned]
+                rule["source"] = "range"
         else:
             raw = spec.get("choices")
             lines = (raw if isinstance(raw, list)
@@ -5784,6 +6145,144 @@ def delete_validation_rule(wb: dict, sheet_idx: int,
     return normalize_workbook(wb)
 
 
+# ------------------------------------------------- named ranges (P33)
+def defined_name_description(entry: dict) -> str:
+    """A defined name in plain words, for the grid list."""
+    where = (f"only on {entry['sheet']}" if entry.get("sheet")
+             else "whole workbook")
+    hidden = " (hidden)" if entry.get("hidden") else ""
+    return (f"{entry.get('name', '')} — {where} — refers to "
+            f"{entry.get('ref', '')}{hidden}")
+
+
+def defined_name_from_spec(  # noqa: PLR0911,PLR0912 — one plain refusal per bad field
+        spec: object, existing: object = None,
+                           sheet_names: object = None,
+                           editing_index: int | None = None) -> dict:
+    """Build one defined name from the Named ranges form
+    (P33-OFFICE). Returns {"entry": entry} or {"error": plain
+    message}; mirrors buildDefinedName in spreadsheet_core.js.
+    ``existing`` is the workbook's name list (duplicate check),
+    ``sheet_names`` its sheets (scope check)."""
+    if not isinstance(spec, dict):
+        return {"error": "That name could not be read."}
+    raw_name = str(spec.get("name") or "").strip()
+    if not raw_name:
+        return {"error": "Type a name, like TaxRate or Prices."}
+    name = _valid_defined_name(raw_name)
+    if name is None:
+        if _REF_RE.match(raw_name) or _R1C1_NAME_RE.match(raw_name):
+            return {"error": f"\"{raw_name}\" looks like a cell "
+                    "address, so it cannot be a name — try "
+                    f"{raw_name}Rate or a word that says what it "
+                    "holds."}
+        if raw_name.upper() in KNOWN_FUNCTIONS \
+                or raw_name.upper() in ("TRUE", "FALSE"):
+            return {"error": f"\"{raw_name}\" is already a "
+                    "formula word, so it cannot be a name — add "
+                    "a word, like "
+                    f"{raw_name.title()}Value."}
+        return {"error": "A name starts with a letter or _ and "
+                "then uses letters, numbers, _ or . — no spaces. "
+                "Like TaxRate or Q1_Sales."}
+    ref = str(spec.get("ref") or "").strip()
+    if ref.startswith("="):
+        ref = ref[1:].strip()
+    if not ref:
+        return {"error": "Type what the name refers to, like "
+                "Data!$B$1, Data!$B$1:$B$4, a number like 0.18, "
+                "or a formula like LAMBDA(x,x*2)."}
+    if len(ref) > MAX_FORMULA_CHARS:
+        return {"error": "That refers-to formula is too long — "
+                "shorten it and try again."}
+    try:
+        _parse_formula("=" + ref)
+    except _CellError:
+        if "#REF!" not in ref and "]!" not in ref \
+                and not ref.startswith("["):
+            return {"error": "That could not be read — check it "
+                    "and try again. Examples: Data!$B$1:$B$4, "
+                    "0.18, LAMBDA(x,x*2)."}
+    scope = str(spec.get("scope") or "").strip()
+    sheet = None
+    if scope:
+        known = sheet_names if isinstance(sheet_names, list) else []
+        sheet = next((str(candidate) for candidate in known
+                      if str(candidate).lower() == scope.lower()),
+                     None)
+        if sheet is None and known:
+            return {"error": f"There is no sheet called {scope} "
+                    "— choose the whole workbook or a sheet "
+                    "that exists."}
+        sheet = sheet or scope
+    if isinstance(existing, list):
+        for i, entry in enumerate(existing):
+            if i == editing_index or not isinstance(entry, dict):
+                continue
+            if str(entry.get("name") or "").lower() \
+                    == name.lower() and \
+                    str(entry.get("sheet") or "").lower() \
+                    == (sheet or "").lower():
+                where = (f"on {sheet}" if sheet
+                         else "for the whole workbook")
+                return {"error": f"There is already a name "
+                        f"\"{name}\" {where} — edit that one, "
+                        "or choose a different name or scope."}
+    entry: dict = {"name": name, "ref": ref}
+    if sheet:
+        entry["sheet"] = sheet
+    if spec.get("hidden") is True:
+        entry["hidden"] = True
+    return {"entry": entry}
+
+
+def upsert_defined_name(wb: dict, entry: dict,
+                        index: int | None = None) -> dict:
+    """Add a defined name, or replace the name at index
+    (P33-OFFICE). Refuses plainly at the cap or on a duplicate
+    in the same scope — never silently overwrites a name
+    formulas may be using."""
+    wb = normalize_workbook(copy.deepcopy(wb))
+    cleaned = _clean_names(
+        [entry], [sheet["name"] for sheet in wb["sheets"]])
+    if not cleaned:
+        raise SpreadsheetError("That name could not be saved.")
+    names = list(wb.get("names") or [])
+    built = defined_name_from_spec(
+        {"name": cleaned[0]["name"], "ref": cleaned[0]["ref"],
+         "scope": cleaned[0].get("sheet") or "",
+         "hidden": cleaned[0].get("hidden") is True},
+        names, [sheet["name"] for sheet in wb["sheets"]], index)
+    if "error" in built:
+        raise SpreadsheetError(built["error"])
+    if index is None:
+        if len(names) >= MAX_DEFINED_NAMES:
+            raise SpreadsheetError(
+                f"This workbook already has "
+                f"{MAX_DEFINED_NAMES} named ranges — delete "
+                "one first.")
+        names.append(cleaned[0])
+    elif 0 <= index < len(names):
+        names[index] = cleaned[0]
+    else:
+        raise SpreadsheetError("That name no longer exists.")
+    wb["names"] = names
+    return normalize_workbook(wb)
+
+
+def delete_defined_name(wb: dict, index: int) -> dict:
+    wb = normalize_workbook(copy.deepcopy(wb))
+    names = list(wb.get("names") or [])
+    if not 0 <= index < len(names):
+        raise SpreadsheetError("That name no longer exists.")
+    del names[index]
+    if names:
+        wb["names"] = names
+    else:
+        wb.pop("names", None)
+    return normalize_workbook(wb)
+
+
 def replace_in_sheet(wb: dict, sheet_idx: int, find: str,
                      replacement: str) -> tuple[dict, int]:
     """Find & replace in one sheet's typed values (P13): literal,
@@ -5819,7 +6318,8 @@ def _chart_heading(values: dict, row: int, cols, multi: bool) -> bool:
     return not _plottable(first[0])
 
 
-def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
+def chart_data(  # noqa: PLR0912,PLR0915 — labels, series and source in one pass
+        wb: dict, sheet_idx: int, chart: dict) -> dict:
     """Labels + series a chart draws, read live from its range.
 
     Single-series (the pre-P12 meaning, kept for saved charts and for
@@ -5839,10 +6339,26 @@ def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
     rng = _clean_range(chart.get("range"))
     if rng is None or chart.get("kind") not in CHART_KINDS:
         raise SpreadsheetError("That chart is not readable.")
+    # A chart reading a defined name (P33-OFFICE) follows the
+    # name live, even onto another sheet; if the name was
+    # deleted or no longer points at cells, the chart keeps
+    # drawing its last-known range instead of vanishing.
+    source_idx = sheet_idx
+    resolved = resolve_defined_name_range(
+        wb, sheet_idx, chart.get("name")) \
+        if chart.get("name") else None
+    if resolved is not None:
+        source_idx, rng = resolved["sheet_idx"], resolved["range"]
+    elif chart.get("sheet"):
+        for i, candidate in enumerate(wb["sheets"]):
+            if candidate["name"].lower() == \
+                    str(chart["sheet"]).lower():
+                source_idx = i
+                break
     start, _, end = rng.partition(":")
     r1, c1 = parse_ref(start)
     r2, c2 = parse_ref(end)
-    values = evaluate_workbook(wb)[sheet_idx]
+    values = evaluate_workbook(wb)[source_idx]
     title = str(chart.get("title") or "")
     # Picked columns (P13) compare exactly those, neighbours or not;
     # one picked column is a single-series chart of that column.
@@ -5885,10 +6401,16 @@ def chart_data(wb: dict, sheet_idx: int, chart: dict) -> dict:
             break
     series = [{"name": name, "values": vals}
               for name, vals in zip(names, series_values, strict=True)]
-    return {"id": chart.get("id", ""), "kind": chart["kind"],
+    data = {"id": chart.get("id", ""), "kind": chart["kind"],
             "title": title or "Chart", "range": rng, "multi": multi,
             "labels": labels, "values": series[0]["values"],
             "series": series}
+    if chart.get("name") or chart.get("sheet"):
+        if chart.get("name"):
+            data["name"] = chart["name"]
+        data["source_sheet"] = wb["sheets"][source_idx]["name"]
+        data["source_sheet_idx"] = source_idx
+    return data
 
 
 def _plottable(value) -> bool:
@@ -6319,7 +6841,7 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
             for match in re.finditer(
                 r"(?i)\b(XLOOKUP|MAXIFS|MINIFS|SORT|SORTBY|"
                 r"UNIQUE|FILTER|SEQUENCE|TAKE|DROP|HSTACK|"
-                r"VSTACK|TOCOL|TOROW|LET)\s*\(",
+                r"VSTACK|TOCOL|TOROW|LET|LAMBDA|ISOMITTED)\s*\(",
                 text)})
         if found:
             joined = " and ".join(found)
@@ -6362,7 +6884,12 @@ def _chart_layout(wb: dict, sheet_idx: int, chart: dict,
     """Which columns a chart plots, shared by the Excel and ODS
     exporters so the two files can never draw different charts."""
     data_info = chart_data(wb, sheet_idx, chart)
-    start, _, end = chart["range"].partition(":")
+    # The resolved range (a named chart follows its name,
+    # P33-OFFICE), on the sheet those cells live on.
+    source_idx = data_info.get("source_sheet_idx", sheet_idx)
+    if source_idx != sheet_idx:
+        values = evaluate_workbook(wb)[source_idx]
+    start, _, end = data_info["range"].partition(":")
     r1, c1 = parse_ref(start)
     r2, c2 = parse_ref(end)
     multi = data_info["multi"]
@@ -6374,7 +6901,8 @@ def _chart_layout(wb: dict, sheet_idx: int, chart: dict,
                                  min(c2, c1 + MAX_CHART_SERIES) + 1))
     else:
         series_cols = [c2]
-    return {"data": data_info, "r1": r1, "c1": c1, "r2": r2, "c2": c2,
+    return {"data": data_info, "source_idx": source_idx,
+            "r1": r1, "c1": c1, "r2": r2, "c2": c2,
             "multi": multi, "picked": picked,
             "series_cols": series_cols,
             "heading": _chart_heading(values, r1, series_cols,
@@ -6406,7 +6934,8 @@ def _xlsx_write_validations(ws, sheet: dict) -> None:
     )
     for rule in sheet.get("validations") or []:
         values = rule["values"]
-        if rule["kind"] == "list" and rule.get("source") != "range":
+        if rule["kind"] == "list" \
+                and rule.get("source") not in ("range", "name"):
             if any("," in v or '"' in v for v in values):
                 continue  # Excel lists cannot hold commas/quotes;
                 # the export note names this (document_export)
@@ -6712,11 +7241,11 @@ def _xlsx_add_x14(data: bytes, wb: dict) -> bytes:  # noqa: PLR0915 — icon and
 _XLFN_FUNCTIONS = frozenset({
     "XLOOKUP", "TEXTJOIN", "CONCAT", "MAXIFS", "MINIFS", "IFS",
     "IFNA", "SWITCH",
-    # P32-OFFICE: LET evaluates in Sangam and Excel (LibreOffice
-    # 24.2 preserves the spelling but cannot calculate it yet);
-    # LAMBDA stays unknown by name, but its spelling is kept so
-    # a file carrying it round-trips instead of being repaired.
-    "LET", "LAMBDA",
+    # P32/P33-OFFICE: LET and LAMBDA evaluate in Sangam and
+    # Excel (LibreOffice 24.2 preserves the spelling but
+    # cannot calculate them yet — verified Err:509); the
+    # _xlfn. spelling is what Excel stores.
+    "LET", "LAMBDA", "ISOMITTED",
 })
 
 
@@ -6770,8 +7299,13 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
     # Excel needs at least one visible sheet; a workbook whose every
     # sheet is hidden exports its first sheet visible.
     any_visible = any(not s.get("hidden") for s in wb["sheets"])
+    # Every sheet exists before any chart is written, so a
+    # chart reading a named range on a later sheet (P33-OFFICE)
+    # can point at it.
+    worksheets = [book.create_sheet(sheet["name"])
+                  for sheet in wb["sheets"]]
     for sheet_idx, sheet in enumerate(wb["sheets"]):
-        ws = book.create_sheet(sheet["name"])
+        ws = worksheets[sheet_idx]
         if sheet.get("hidden") and (any_visible or sheet_idx > 0):
             ws.sheet_state = "hidden"
         for letters, px in sheet["col_widths"].items():
@@ -6871,21 +7405,23 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
             xl_chart = cls()
             xl_chart.title = xml_safe(data_info["title"])[:255]
             xl_chart.style = 2
+            source_ws = book.worksheets[layout["source_idx"]]
             if picked:
                 # One reference per picked column (P13): Excel series
                 # need not be neighbours.
                 for col in series_cols:
                     xl_chart.add_data(
-                        Reference(ws, min_col=col, max_col=col,
+                        Reference(source_ws, min_col=col,
+                                  max_col=col,
                                   min_row=r1, max_row=r2),
                         titles_from_data=heading)
             else:
-                data = Reference(ws, min_col=series_cols[0],
+                data = Reference(source_ws, min_col=series_cols[0],
                                  max_col=series_cols[-1],
                                  min_row=r1, max_row=r2)
                 xl_chart.add_data(data, titles_from_data=heading)
             if c2 > c1:
-                cats = Reference(ws, min_col=c1,
+                cats = Reference(source_ws, min_col=c1,
                                  min_row=r1 + (1 if heading else 0),
                                  max_row=r2)
                 xl_chart.set_categories(cats)
@@ -6945,13 +7481,17 @@ def _charts_from_xlsx(ws) -> list[dict]:
         except Exception:
             chart = None  # one malformed chart never sinks the data
         if chart is not None:
+            if str(chart.get("sheet") or "").lower() == \
+                    str(getattr(ws, "title", "")).lower():
+                chart.pop("sheet", None)
             charts.append(chart)
         if len(charts) >= MAX_CHARTS_PER_SHEET:
             break
     return charts
 
 
-def _chart_from_xlsx(raw, number: int) -> dict | None:
+def _chart_from_xlsx(  # noqa: PLR0912 — one branch per malformed chart shape
+        raw, number: int) -> dict | None:
     kind = {"BarChart": "bar", "LineChart": "line",
             "PieChart": "pie"}.get(type(raw).__name__)
     if kind is None or not getattr(raw, "series", None):
@@ -6965,6 +7505,17 @@ def _chart_from_xlsx(raw, number: int) -> dict | None:
             return None
         tail = str(formula).rsplit("!", 1)[-1].replace("$", "")
         return _clean_range(tail)
+
+    def sheet_of(obj):
+        formula = getattr(getattr(obj, "numRef", None), "f", None) \
+            or getattr(getattr(obj, "strRef", None), "f", None) \
+            or getattr(obj, "f", None)
+        if not formula or "!" not in str(formula):
+            return None
+        head = str(formula).rsplit("!", 1)[0].strip()
+        if head.startswith("'") and head.endswith("'"):
+            head = head[1:-1].replace("''", "'")
+        return head or None
 
     # Every series, not just the first (P12): a multi-series Excel
     # chart comes back as a multi chart over labels + all its columns.
@@ -6983,11 +7534,12 @@ def _chart_from_xlsx(raw, number: int) -> dict | None:
         title_ref = ref_of(getattr(getattr(series, "title", None),
                                    "strRef", None)
                            or getattr(series, "title", None))
-        parsed.append((values_ref, cats_ref, title_ref))
+        parsed.append((values_ref, cats_ref, title_ref,
+                       sheet_of(getattr(series, "val", None))))
     if not parsed:
         return None
     rows, cols = [], []
-    for values_ref, cats_ref, title_ref in parsed:
+    for values_ref, cats_ref, title_ref, _sheet in parsed:
         for ref in (values_ref, cats_ref):
             if ref:
                 a, _, b = ref.partition(":")
@@ -7009,12 +7561,14 @@ def _chart_from_xlsx(raw, number: int) -> dict | None:
         title = str(raw_title) if isinstance(raw_title, str) else ""
     chart = {"id": f"chart{number}", "kind": kind,
              "title": str(title)[:80], "range": rng}
+    if parsed[0][3]:
+        chart["sheet"] = parsed[0][3]
     if len(parsed) > 1 and kind != "pie":
         chart["multi"] = True
         # Non-neighbour series columns come back as picked columns
         # (P13); a contiguous block stays plain multi, as before.
         series_cols = [parse_ref(v.partition(":")[0])[1]
-                       for v, _c, _t in parsed]
+                       for v, _c, _t, _s in parsed]
         label_col = min(cols)
         if series_cols != list(range(label_col + 1,
                                      label_col + 1 + len(series_cols))):
@@ -7279,7 +7833,13 @@ def _validations_from_xlsx(ws) -> list[dict]:  # noqa: PLR0912 — one branch pe
                 values = [v for v in formula1[1:-1].split(",")
                           if v != ""]
             elif formula1:
-                values, source = [formula1], "range"
+                # A named range as the list source (P33-OFFICE)
+                # arrives as the bare name; cells as a range.
+                if _parse_list_source(formula1)[1] is None \
+                        and _parse_name_source(formula1):
+                    values, source = [formula1], "name"
+                else:
+                    values, source = [formula1], "range"
             else:
                 continue
         elif kind == "custom":
@@ -8087,6 +8647,8 @@ def _chart_from_ods(content: bytes, number: int) -> dict | None:  # noqa: PLR091
              "title": xml_safe(title)[:80],
              "range": f"{make_ref(min(rows), min(cols))}:"
                       f"{make_ref(max(rows), max(cols))}"}
+    if parsed[0][0][0]:
+        chart["sheet"] = parsed[0][0][0]
     if len(parsed) > 1 and kind != "pie":
         chart["multi"] = True
         series_cols = [parse_ref(v[1])[1] for v, _label in parsed]
@@ -8187,7 +8749,7 @@ def _ods_cell_is_bound(arg: str) -> str:
     return _xlsx_bound_text("date", _ods_formula_text(text))
 
 
-def _ods_validation_rule(condition: str) -> dict | None:  # noqa: PLR0911 — one return per condition shape
+def _ods_validation_rule(condition: str) -> dict | None:  # noqa: PLR0911,PLR0912 — one return per condition shape
     """A table:condition -> validation kind/operator/values."""
     text = condition.strip()
     if text.startswith("of:"):
@@ -8211,6 +8773,25 @@ def _ods_validation_rule(condition: str) -> dict | None:  # noqa: PLR0911 — on
                 _ods_formula_text(args[0]))
             return {"kind": "list", "source": "range",
                     "values": [source or _ods_formula_text(args[0])]}
+        if len(args) == 1 and not args[0].startswith('"'):
+            # A named range source (P33-OFFICE): LibreOffice
+            # writes the bare name, or Sheet.Name for a
+            # sheet-local name (verified both ways).
+            arg = args[0].strip()
+            dotted = re.fullmatch(
+                r"(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))\.(.+)",
+                arg)
+            candidate = arg
+            if dotted and _valid_defined_name(
+                    dotted.group(3).strip()):
+                sheet = (dotted.group(1) or dotted.group(2)) \
+                    .replace("''", "'")
+                candidate = f"{_quote_sheet_name(sheet)}!" \
+                    f"{dotted.group(3).strip()}"
+            if _parse_name_source(candidate):
+                return {"kind": "list", "source": "name",
+                        "values": [
+                            _canonical_name_source(candidate)]}
         return {"kind": "list",
                 "values": [_ods_unquote(arg) for arg in args]}
     if "is-true-formula(" in text:
@@ -8652,6 +9233,9 @@ def _ods_sheet(table, fallback_name: str,  # noqa: PLR0915,PLR0912,PLR0913,PLR09
             continue
         chart = _chart_from_ods(content, len(charts) + 1)
         if chart is not None:
+            if str(chart.get("sheet") or "").lower() == \
+                    _ods_attr(table, "name").lower():
+                chart.pop("sheet", None)
             charts.append(chart)
         if len(charts) >= MAX_CHARTS_PER_SHEET:
             break
@@ -9098,10 +9682,11 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one b
                     break
             if upper in ("TEXTJOIN", "CONCAT", "IFS", "SWITCH"):
                 out.append(f"COM.MICROSOFT.{upper}")
-            elif upper in ("LET", "LAMBDA"):
-                # LibreOffice 24.2 preserves _xlfn.LET but
-                # cannot calculate it yet (the export note names
-                # LET); Sangam/Excel read it back (P32-OFFICE).
+            elif upper in ("LET", "LAMBDA", "ISOMITTED"):
+                # LibreOffice 24.2 preserves _xlfn.LET/LAMBDA
+                # but cannot calculate them yet (the export
+                # note names them); Sangam/Excel read them
+                # back (P32/P33-OFFICE).
                 out.append(f"_xlfn.{upper}")
             elif upper in _XLWS_FUNCTIONS:
                 # LibreOffice 24.2 cannot calculate these yet
@@ -9229,7 +9814,7 @@ def _ods_chart_object(wb: dict, sheet_idx: int, chart: dict,  # noqa: PLR0912,PL
     data = layout["data"]
     if not data["labels"]:
         return None
-    sheet_name = wb["sheets"][sheet_idx]["name"]
+    sheet_name = wb["sheets"][layout["source_idx"]]["name"]
     r1, c1, r2, c2 = (layout["r1"], layout["c1"],
                       layout["r2"], layout["c2"])
     series_cols, heading = layout["series_cols"], layout["heading"]
@@ -9423,6 +10008,22 @@ def _ods_validation_condition(rule: dict) -> str | None:  # noqa: PLR0911,PLR091
     values = rule["values"]
     kind = rule["kind"]
     if kind == "list":
+        if rule.get("source") == "name":
+            # LibreOffice's shape (P33-OFFICE, verified): the
+            # bare name, Sheet.Name for a sheet-local name.
+            parsed = _parse_name_source(values[0]) if values \
+                else None
+            if parsed is None:
+                return None
+            sheet_name, name = parsed
+            if sheet_name:
+                quoted = ("'" + sheet_name.replace("'", "''")
+                          + "'") if not re.fullmatch(
+                              r"[A-Za-z][A-Za-z0-9_]*",
+                              sheet_name) else sheet_name
+                return (f"of:cell-content-is-in-list("
+                        f"{quoted}.{name})")
+            return f"of:cell-content-is-in-list({name})"
         if rule.get("source") == "range":
             # LibreOffice's bracket shape (P28-OFFICE): the sheet
             # is named once, quoted when it needs it, and the

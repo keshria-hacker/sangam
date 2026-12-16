@@ -129,6 +129,33 @@ function canonicalListSource(text) {
     + `:$${colToLetters(c2)}$${r2}`;
 }
 
+/** A defined-name source -> [sheet or null, name], or null
+ * (P33-OFFICE, mirrors backend _parse_name_source): Cities,
+ * Lists!Cities, 'My Lists'!Cities. A cell reference is not a
+ * name, so Lists!A1 stays a range source. */
+function parseNameSource(text) {
+  let rest = String(text || '').trim();
+  let sheet = null;
+  const quoted = /^'((?:[^']|'')+)'!(.*)$/s.exec(rest);
+  if (quoted) {
+    sheet = quoted[1].replace(/''/g, "'");
+    rest = quoted[2].trim();
+  } else if (rest.includes('!')) {
+    const at = rest.indexOf('!');
+    sheet = rest.slice(0, at).trim() || null;
+    rest = rest.slice(at + 1).trim();
+    if (!sheet) return null;
+  }
+  const name = validDefinedName(rest);
+  return name ? [sheet, name] : null;
+}
+function canonicalNameSource(text) {
+  const parsed = parseNameSource(text);
+  if (!parsed) return null;
+  const [sheet, name] = parsed;
+  return sheet ? `${quoteSheetName(sheet)}!${name}` : name;
+}
+
 function cleanCharts(raw) {
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
@@ -143,6 +170,13 @@ function cleanCharts(raw) {
     seen.add(id);
     const chart = { id, kind: item.kind,
       title: String(item.title || '').slice(0, 80), range };
+    // P33-OFFICE: a chart may read a defined name live; the
+    // stored range stays as its last-known cells.
+    const nameSource = canonicalNameSource(item.name);
+    if (nameSource) chart.name = nameSource;
+    if (typeof item.sheet === 'string' && item.sheet.trim()) {
+      chart.sheet = item.sheet.trim().slice(0, 64);
+    }
     // Multi-series is opt-in (P12), bar/line only — pie stays single.
     // "cols" (P13) picks exactly which columns compare, neighbours
     // or not; labels stay the range's first column.
@@ -267,10 +301,13 @@ function cleanValidations(raw) {
     if (RULE_OPERATORS.includes(item.operator)) {
       rule.operator = item.operator;
     }
-    if (item.source === 'range' && item.kind === 'list') {
-      rule.source = 'range';
+    if (['range', 'name'].includes(item.source)
+      && item.kind === 'list') {
+      rule.source = item.source;
       const canonical = values.length
-        ? canonicalListSource(values[0]) : null;
+        ? (item.source === 'range'
+          ? canonicalListSource(values[0])
+          : canonicalNameSource(values[0])) : null;
       if (canonical) rule.values = [canonical];
     }
     if (['warning', 'information'].includes(item.error_style)) {
@@ -588,6 +625,22 @@ class CellError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
+// P33-OFFICE LAMBDA value: parameters, body, captured
+// LET/LAMBDA variables and sheet. Only ever called — a cell
+// holding one uncalled reads #CALC!, as in Excel. Depth and
+// total calls are capped in the evaluator (mirrors backend).
+class LambdaValue {
+  constructor(params, body, env, sheetIdx) {
+    this.params = params; // [[lower name, optional], ...]
+    this.body = body;
+    this.env = env;
+    this.sheetIdx = sheetIdx;
+  }
+}
+const OMITTED = Symbol('omitted lambda parameter');
+const MAX_LAMBDA_DEPTH = 64;
+const MAX_LAMBDA_CALLS = 200000;
+
 // P32-OFFICE: identifiers/sheet names may carry unicode
 // letters, and a reference must not be the head of a longer
 // name (Q1Sales is a defined name, not Q1 plus junk).
@@ -719,6 +772,16 @@ class Parser {
     }
     if (kind === 'op' && text === '#') throw new CellError('#REF!');
     if (kind === 'op' && text === '[') {
+      // An optional LAMBDA parameter, [y] (P33-OFFICE):
+      // [name] followed by , or ).
+      const ahead = this.tokens.slice(this.i, this.i + 3);
+      if (ahead.length === 3 && ahead[0].kind === 'ident'
+        && ahead[1].kind === 'op' && ahead[1].text === ']'
+        && ahead[2].kind === 'op'
+        && [',', ')'].includes(ahead[2].text)) {
+        this.next(); this.next();
+        return { k: 'optional', name: ahead[0].text };
+      }
       // External-workbook reference (P31-OFFICE): never opened.
       while (this.peek().text !== ']' && this.peek().kind !== 'end') this.next();
       if (this.peek().text === ']') this.next();
@@ -773,7 +836,8 @@ class Parser {
     throw new CellError('#VALUE!');
   }
   call(name, sheet) {
-    if (sheet !== null) throw new CellError('#NAME?');
+    // A sheet-qualified call (Data!LocalFn(3), P33-OFFICE)
+    // reads that sheet's local defined-name LAMBDA.
     this.expect('(');
     const args = [];
     this.enter();
@@ -788,7 +852,7 @@ class Parser {
     for (const prefix of ['_XLFN._XLWS.', '_XLFN.', 'COM.MICROSOFT.']) {
       if (upper.startsWith(prefix)) { upper = upper.slice(prefix.length); break; }
     }
-    return { k: 'call', name: upper, args };
+    return { k: 'call', name: upper, args, sheet };
   }
 }
 
@@ -816,6 +880,8 @@ function toNumber(value) {
 }
 
 export function valueToText(value) {
+  if (value instanceof LambdaValue) throw new CellError('#CALC!');
+  if (value === OMITTED) throw new CellError('#VALUE!');
   if (value === null || value === undefined) return '';
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
   if (value instanceof Date) return value.toISOString().slice(0, 10);
@@ -1271,6 +1337,8 @@ class Evaluator {
     }
     this.visitingNames = new Set();
     this.letEnv = [];
+    this.lambdaDepth = 0;
+    this.lambdaCalls = 0;
     // P32-OFFICE visual spill state, mirroring the Python twin.
     this.spillOverlay = wb.sheets.map(() => new Map());
     this.spillAnchorOf = wb.sheets.map(() => new Map());
@@ -1295,10 +1363,11 @@ class Evaluator {
   }
   nameValue(sheet, name, sheetIdx) {
     if (sheet === null) {
+      // Excel stores LET/LAMBDA variables as _xlpm.x.
+      let key = name.toLowerCase();
+      if (key.startsWith('_xlpm.')) key = key.slice(6);
       for (let i = this.letEnv.length - 1; i >= 0; i -= 1) {
-        if (name.toLowerCase() in this.letEnv[i]) {
-          return this.letEnv[i][name.toLowerCase()];
-        }
+        if (key in this.letEnv[i]) return this.letEnv[i][key];
       }
     }
     const [scope, entry] = this.nameEntry(sheet, name, sheetIdx);
@@ -1331,12 +1400,90 @@ class Evaluator {
             || ['TRUE', 'FALSE'].includes(nameNode.name.toUpperCase())) {
           throw new CellError('#NAME?');
         }
-        frame[nameNode.name.toLowerCase()] = this.node(args[i + 1], sheetIdx);
+        let bound = nameNode.name.toLowerCase();
+        if (bound.startsWith('_xlpm.')) bound = bound.slice(6);
+        frame[bound] = this.node(args[i + 1], sheetIdx);
       }
       return this.node(args[args.length - 1], sheetIdx);
     } finally {
       this.letEnv.pop();
     }
+  }
+  lambdaCall(args, sheetIdx) {
+    if (!args.length) throw new CellError('#VALUE!');
+    const params = [];
+    let seenOptional = false;
+    for (const node of args.slice(0, -1)) {
+      const optional = node.k === 'optional';
+      let name = optional ? node.name
+        : (node.k === 'name' && node.sheet === null
+          ? node.name : null);
+      if (name === null) throw new CellError('#VALUE!');
+      if (name.toLowerCase().startsWith('_xlpm.')) {
+        name = name.slice(6);
+      }
+      if (!NAME_RE.test(name) || name.endsWith('.')
+        || ['TRUE', 'FALSE'].includes(name.toUpperCase())) {
+        throw new CellError('#NAME?');
+      }
+      if (optional) seenOptional = true;
+      else if (seenOptional) throw new CellError('#VALUE!');
+      if (params.some(([p]) => p === name.toLowerCase())) {
+        throw new CellError('#VALUE!');
+      }
+      params.push([name.toLowerCase(), optional]);
+    }
+    const env = this.letEnv.map((frame) => ({ ...frame }));
+    return new LambdaValue(params, args[args.length - 1],
+      env, sheetIdx);
+  }
+  applyLambda(fn, argNodes, sheetIdx) {
+    if (argNodes.length > fn.params.length) {
+      throw new CellError('#VALUE!');
+    }
+    const frame = {};
+    fn.params.forEach(([name, optional], i) => {
+      if (i < argNodes.length) {
+        frame[name] = this.node(argNodes[i], sheetIdx);
+      } else if (optional) frame[name] = OMITTED;
+      else throw new CellError('#VALUE!');
+    });
+    this.lambdaCalls += 1;
+    if (this.lambdaCalls > MAX_LAMBDA_CALLS
+      || this.lambdaDepth >= MAX_LAMBDA_DEPTH) {
+      throw new CellError('#CALC!');
+    }
+    const outerEnv = this.letEnv;
+    this.letEnv = [...fn.env, frame];
+    this.lambdaDepth += 1;
+    try {
+      return this.node(fn.body, fn.sheetIdx);
+    } finally {
+      this.lambdaDepth -= 1;
+      this.letEnv = outerEnv;
+    }
+  }
+  callDefinedName(sheet, name, args, sheetIdx) {
+    if (sheet === null) {
+      let key = name.toLowerCase();
+      if (key.startsWith('_xlpm.')) key = key.slice(6);
+      for (let i = this.letEnv.length - 1; i >= 0; i -= 1) {
+        if (key in this.letEnv[i]) {
+          const value = this.letEnv[i][key];
+          if (value instanceof LambdaValue) {
+            return this.applyLambda(value, args, sheetIdx);
+          }
+          throw new CellError('#NAME?');
+        }
+      }
+    }
+    const [, entry] = this.nameEntry(sheet, name, sheetIdx);
+    if (!entry) throw new CellError('#NAME?');
+    const value = this.nameValue(sheet, name, sheetIdx);
+    if (!(value instanceof LambdaValue)) {
+      throw new CellError('#NAME?');
+    }
+    return this.applyLambda(value, args, sheetIdx);
   }
   couldSpill(node) {
     if (['range', 'spill', 'name', 'apply'].includes(node.k)) return true;
@@ -1349,6 +1496,8 @@ class Evaluator {
       if (node.name === 'LET' && node.args.length) {
         return this.couldSpill(node.args[node.args.length - 1]);
       }
+      // A defined-name LAMBDA call may return a spilling array.
+      if (!KNOWN_FUNCTIONS.has(node.name)) return true;
       if (['IF', 'IFERROR', 'IFNA', 'IFS', 'SWITCH', 'CHOOSE']
         .includes(node.name)) {
         return node.args.slice(1).some((arg) => this.couldSpill(arg));
@@ -1402,7 +1551,12 @@ class Evaluator {
     if (Array.isArray(value) && value.rows === undefined) {
       value = makeArray(value, value.length, 1);
     }
+    if (value instanceof LambdaValue) return null;
     if (!Array.isArray(value) || value.rows * value.cols <= 1) return null;
+    if (value.some((v) => v instanceof LambdaValue || v === OMITTED)) {
+      state.set(ref, '#CALC!');
+      return '#CALC!';
+    }
     return this.landSpill(idx, ref, row, col, value);
   }
   landSpill(idx, ref, row, col, value) {
@@ -1584,8 +1738,8 @@ class Evaluator {
       return v;
     }
     const anchor = this.spillState[sheetIdx].get(makeRef(row, col));
-    if (anchor === '#SPILL!') {
-      const err = new CellError('#SPILL!');
+    if (anchor === '#SPILL!' || anchor === '#CALC!') {
+      const err = new CellError(anchor);
       this.cache.set(key, err);
       throw err;
     }
@@ -1598,6 +1752,9 @@ class Evaluator {
     this.current = { row, col };
     try {
       let value = guard(this.node(parseFormula(raw), sheetIdx));
+      if (value instanceof LambdaValue || value === OMITTED) {
+        throw new CellError('#CALC!');
+      }
       if (Array.isArray(value)) {
         if (value.length === 1) [value] = value;
         else {
@@ -1629,6 +1786,8 @@ class Evaluator {
   }
   scalar(node, sheetIdx) {
     const value = this.node(node, sheetIdx);
+    if (value instanceof LambdaValue) throw new CellError('#CALC!');
+    if (value === OMITTED) throw new CellError('#VALUE!');
     if (Array.isArray(value)) {
       if (value.length === 1) return value[0];
       throw new CellError('#VALUE!');
@@ -1640,7 +1799,14 @@ class Evaluator {
       case 'num': case 'str': case 'bool': return guard(node.v);
       case 'ref': return this.cellValue(this.sheetIndex(node.sheet, sheetIdx), node.ref);
       case 'name': return this.nameValue(node.sheet, node.name, sheetIdx);
-      case 'apply': throw new CellError('#NAME?');
+      case 'apply': {
+        const fn = this.node(node.fn, sheetIdx);
+        if (!(fn instanceof LambdaValue)) {
+          throw new CellError('#CALC!');
+        }
+        return this.applyLambda(fn, node.args, sheetIdx);
+      }
+      case 'optional': throw new CellError('#VALUE!');
       case 'range': {
         const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
         const key = `${idx}:${r1}:${c1}:${r2}:${c2}`;
@@ -2702,13 +2868,33 @@ class Evaluator {
     const out = [];
     for (const arg of args) {
       const v = this.node(arg, sheetIdx);
+      if (v instanceof LambdaValue) throw new CellError('#CALC!');
       if (Array.isArray(v)) out.push(...v); else out.push(v);
+    }
+    if (out.some((v) => v instanceof LambdaValue)) {
+      throw new CellError('#CALC!');
     }
     return out;
   }
   call(node, sheetIdx) {
     const { name, args } = node;
+    if (node.sheet !== null && node.sheet !== undefined) {
+      return this.callDefinedName(node.sheet, name, args, sheetIdx);
+    }
     if (name === 'LET') return this.letCall(args, sheetIdx);
+    if (name === 'LAMBDA') return this.lambdaCall(args, sheetIdx);
+    if (name === 'ISOMITTED') {
+      if (args.length !== 1 || args[0].k !== 'name'
+        || args[0].sheet !== null) throw new CellError('#VALUE!');
+      let key = args[0].name.toLowerCase();
+      if (key.startsWith('_xlpm.')) key = key.slice(6);
+      for (let i = this.letEnv.length - 1; i >= 0; i -= 1) {
+        if (key in this.letEnv[i]) {
+          return this.letEnv[i][key] === OMITTED;
+        }
+      }
+      throw new CellError('#NAME?');
+    }
     const scalar = (i) => this.scalar(args[i], sheetIdx);
     const num = (i) => toNumber(scalar(i));
     if (name === 'IF') {
@@ -2934,7 +3120,7 @@ class Evaluator {
       'TOROW'].includes(name)) {
       return this.arrayCall(name, args, sheetIdx);
     }
-    throw new CellError('#NAME?');
+    return this.callDefinedName(null, name, args, sheetIdx);
   }
 }
 
@@ -3286,6 +3472,11 @@ const KIND_WORDS = {
 export function validationDescription(rule) {
   const values = rule.values || [];
   if (rule.kind === 'list') {
+    if (rule.source === 'name') {
+      return values[0]
+        ? `one of the values in the named range ${values[0]}`
+        : 'one of the listed values';
+    }
     if (rule.source === 'range') {
       return values[0] ? `one of the values in ${values[0]}`
         : 'one of the listed values';
@@ -3371,7 +3562,56 @@ function workbookContext(sheet, workbook) {
     sheets: [sheet, ...sheets] }, 0];
 }
 
+/** A defined name as the cells it points at (P33-OFFICE,
+ * mirrors backend resolve_defined_name_range):
+ * {sheetIdx, sheet, range} or null. */
+export function resolveDefinedNameRange(wb, sheetIdx, source) {
+  const parsed = parseNameSource(source);
+  if (!parsed) return null;
+  const [sheetName, name] = parsed;
+  try {
+    const book = normalizeWorkbook(wb);
+    if (!book.sheets[sheetIdx]) return null;
+    const ev = new Evaluator(book);
+    const b = ev.refBounds(
+      { k: 'name', sheet: sheetName, name }, sheetIdx);
+    return { sheetIdx: b.idx, sheet: book.sheets[b.idx].name,
+      range: `${makeRef(b.r1, b.c1)}:${makeRef(b.r2, b.c2)}` };
+  } catch { return null; }
+}
+
 export function listOptions(sheet, rule, workbook = null) {
+  if (rule.source === 'name' && rule.values?.length) {
+    // Choices from a named range, read live (P33-OFFICE);
+    // a missing/broken name yields none, never a guess.
+    const [wb, sheetIdx] = workbookContext(sheet, workbook);
+    const resolved = resolveDefinedNameRange(
+      wb, sheetIdx, rule.values[0]);
+    if (resolved) {
+      return listOptions(sheet, { source: 'range',
+        values: [`${quoteSheetName(resolved.sheet)}!`
+          + `$${resolved.range.replace(':', ':$')}`] }, wb);
+    }
+    const parsed = parseNameSource(rule.values[0]);
+    if (!parsed) return [];
+    let value;
+    try {
+      value = new Evaluator(wb).nameValue(
+        parsed[0], parsed[1], sheetIdx);
+    } catch { return []; }
+    if (value instanceof LambdaValue || value === OMITTED) {
+      return [];
+    }
+    const items = Array.isArray(value) ? value : [value];
+    const options = [];
+    for (const item of items) {
+      if (item instanceof LambdaValue || item === OMITTED) continue;
+      const text = valueToText(item);
+      if (text) options.push(text);
+      if (options.length >= 100) break;
+    }
+    return options;
+  }
   if (rule.source !== 'range' || !rule.values?.length) {
     return [...(rule.values || [])];
   }
@@ -3964,7 +4204,8 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ISREF', 'TEXT', 'PMT', 'PV', 'FV', 'NPER', 'RATE', 'IPMT',
   'PPMT', 'NPV', 'IRR', 'XNPV', 'XIRR', 'SLN', 'SYD', 'DDB',
   'SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE', 'TRANSPOSE',
-  'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL', 'TOROW', 'LET']);
+  'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL', 'TOROW', 'LET',
+  'LAMBDA', 'ISOMITTED']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
@@ -4015,10 +4256,28 @@ function authoredFormula(raw, names = null) {
           + 'which Sangam does not open — point it at a cell in '
           + 'this workbook instead.';
       }
-      if (!KNOWN_FUNCTIONS.has(item.name)) {
+      if (!KNOWN_FUNCTIONS.has(item.name)
+        && !(knownNames
+          && knownNames.has(item.name.toLowerCase()))
+        && !bound.has(item.name.toLowerCase())) {
         return `Sangam does not know the ${item.name} `
           + 'function yet, so that rule would never match — use '
           + 'a simpler formula.';
+      }
+      if (item.name === 'LAMBDA') {
+        const inner = new Set(bound);
+        for (const param of item.args.slice(0, -1)) {
+          if (param.k === 'optional') {
+            inner.add(param.name.toLowerCase());
+          } else if (param.k === 'name' && param.sheet === null) {
+            inner.add(param.name.toLowerCase());
+          } else {
+            return 'That LAMBDA formula could not be read — '
+              + 'write it like =LAMBDA(x,x*2)(21).';
+          }
+        }
+        return item.args.length
+          ? check(item.args[item.args.length - 1], inner) : null;
       }
       if (item.name === 'LET') {
         const inner = new Set(bound);
@@ -4556,22 +4815,46 @@ export function buildValidationRule(spec, names = null) {
       // Choices may live on another sheet (P28-OFFICE):
       // Lists!A1:A5 or 'My Lists'!A1:A5.
       const [sheetName, cleaned] = parseListSource(source);
-      if (!cleaned) {
+      if (!cleaned && Array.isArray(names)) {
+        // A named range as the list source (P33-OFFICE):
+        // only a name the workbook carries is accepted.
+        const parsed = parseNameSource(source);
+        if (parsed) {
+          const [wantSheet, wantName] = parsed;
+          const carried = names.some((entry) => entry
+            && typeof entry === 'object'
+            && String(entry.name || '').toLowerCase()
+              === wantName.toLowerCase()
+            && (!wantSheet || !entry.sheet
+              || String(entry.sheet).toLowerCase()
+                === wantSheet.toLowerCase()));
+          if (!carried) {
+            return { error: `There is no named range `
+              + `"${wantName}" yet — create it with Named `
+              + 'ranges first, or type cells like Lists!A1:A5.' };
+          }
+          rule.values = [canonicalNameSource(source)];
+          rule.source = 'name';
+        }
+      }
+      if (!cleaned && rule.source !== 'name') {
         return { error: 'Type the cells the choices come from, '
           + 'like D1:D5 on this sheet or Lists!A1:A5 on '
           + 'another sheet.' };
       }
-      if (sheetName && Array.isArray(spec.sheetNames)
-        && spec.sheetNames.length
-        && !spec.sheetNames.some((name) => String(name)
-          .toLowerCase() === sheetName.toLowerCase())) {
-        return { error: `There is no sheet called ${sheetName} `
-          + '— check the name and try again.' };
+      if (cleaned) {
+        if (sheetName && Array.isArray(spec.sheetNames)
+          && spec.sheetNames.length
+          && !spec.sheetNames.some((name) => String(name)
+            .toLowerCase() === sheetName.toLowerCase())) {
+          return { error: `There is no sheet called ${sheetName} `
+            + '— check the name and try again.' };
+        }
+        rule.values = [sheetName && sheetName.toLowerCase()
+          !== String(spec.sheetName || '').toLowerCase()
+          ? canonicalListSource(source) : cleaned];
+        rule.source = 'range';
       }
-      rule.values = [sheetName && sheetName.toLowerCase()
-        !== String(spec.sheetName || '').toLowerCase()
-        ? canonicalListSource(source) : cleaned];
-      rule.source = 'range';
     } else {
       const lines = Array.isArray(spec.choices)
         ? spec.choices : String(spec.choices || '').split('\n');
@@ -4700,7 +4983,10 @@ export function validationRuleSpec(rule) {
     error: rule.error || '' };
   const values = rule.values || [];
   if (rule.kind === 'list') {
-    if (rule.source === 'range') {
+    if (rule.source === 'name') {
+      spec.sourceRange = String(values[0] || '');
+      if (!parseNameSource(spec.sourceRange)) return null;
+    } else if (rule.source === 'range') {
       const source = String(values[0] || '');
       const [sheetName, cleaned] = parseListSource(source);
       if (!cleaned) return null;
@@ -4774,6 +5060,138 @@ export function deleteValidationRule(wb, sheetIdx, index) {
   return normalizeWorkbook(book);
 }
 
+// ------------------------------------------------- named ranges (P33)
+export function definedNameDescription(entry) {
+  const where = entry.sheet ? `only on ${entry.sheet}`
+    : 'whole workbook';
+  return `${entry.name || ''} — ${where} — refers to `
+    + `${entry.ref || ''}${entry.hidden ? ' (hidden)' : ''}`;
+}
+
+/** Build one defined name from the Named ranges form
+ * (P33-OFFICE): {entry} or {error} in plain words. Mirrors
+ * defined_name_from_spec in the backend. */
+export function buildDefinedName(spec, existing = null,
+  sheetNames = null, editingIndex = null) {
+  if (!spec || typeof spec !== 'object') {
+    return { error: 'That name could not be read.' };
+  }
+  const rawName = String(spec.name || '').trim();
+  if (!rawName) {
+    return { error: 'Type a name, like TaxRate or Prices.' };
+  }
+  const name = validDefinedName(rawName);
+  if (!name) {
+    if (REF_RE.test(rawName) || R1C1_NAME_RE.test(rawName)) {
+      return { error: `"${rawName}" looks like a cell address, `
+        + `so it cannot be a name — try ${rawName}Rate or a `
+        + 'word that says what it holds.' };
+    }
+    if (KNOWN_FUNCTIONS.has(rawName.toUpperCase())
+      || ['TRUE', 'FALSE'].includes(rawName.toUpperCase())) {
+      const title = rawName.charAt(0).toUpperCase()
+        + rawName.slice(1).toLowerCase();
+      return { error: `"${rawName}" is already a formula word, `
+        + `so it cannot be a name — add a word, like `
+        + `${title}Value.` };
+    }
+    return { error: 'A name starts with a letter or _ and then '
+      + 'uses letters, numbers, _ or . — no spaces. Like '
+      + 'TaxRate or Q1_Sales.' };
+  }
+  let ref = String(spec.ref || '').trim();
+  if (ref.startsWith('=')) ref = ref.slice(1).trim();
+  if (!ref) {
+    return { error: 'Type what the name refers to, like '
+      + 'Data!$B$1, Data!$B$1:$B$4, a number like 0.18, or a '
+      + 'formula like LAMBDA(x,x*2).' };
+  }
+  if (ref.length > 1000) {
+    return { error: 'That refers-to formula is too long — '
+      + 'shorten it and try again.' };
+  }
+  try {
+    parseFormula(`=${ref}`);
+  } catch {
+    if (!ref.includes('#REF!') && !ref.includes(']!')
+      && !ref.startsWith('[')) {
+      return { error: 'That could not be read — check it and '
+        + 'try again. Examples: Data!$B$1:$B$4, 0.18, '
+        + 'LAMBDA(x,x*2).' };
+    }
+  }
+  const scope = String(spec.scope || '').trim();
+  let sheet = null;
+  if (scope) {
+    const known = Array.isArray(sheetNames) ? sheetNames : [];
+    sheet = known.find((candidate) => String(candidate)
+      .toLowerCase() === scope.toLowerCase()) || null;
+    if (!sheet && known.length) {
+      return { error: `There is no sheet called ${scope} — `
+        + 'choose the whole workbook or a sheet that exists.' };
+    }
+    sheet = sheet || scope;
+  }
+  if (Array.isArray(existing)) {
+    const duplicate = existing.some((entry, i) => i !== editingIndex
+      && entry && typeof entry === 'object'
+      && String(entry.name || '').toLowerCase() === name.toLowerCase()
+      && String(entry.sheet || '').toLowerCase()
+        === (sheet || '').toLowerCase());
+    if (duplicate) {
+      const where = sheet ? `on ${sheet}` : 'for the whole workbook';
+      return { error: `There is already a name "${name}" `
+        + `${where} — edit that one, or choose a different `
+        + 'name or scope.' };
+    }
+  }
+  const entry = { name, ref };
+  if (sheet) entry.sheet = sheet;
+  if (spec.hidden === true) entry.hidden = true;
+  return { entry };
+}
+
+export function upsertDefinedName(wb, entry, index = null) {
+  const book = normalizeWorkbook(JSON.parse(JSON.stringify(wb)));
+  const sheetNames = book.sheets.map((sh) => sh.name);
+  const cleaned = cleanNames([entry], sheetNames);
+  if (!cleaned.length) {
+    throw new Error('That name could not be saved.');
+  }
+  const names = [...(book.names || [])];
+  const built = buildDefinedName(
+    { name: cleaned[0].name, ref: cleaned[0].ref,
+      scope: cleaned[0].sheet || '',
+      hidden: cleaned[0].hidden === true },
+    names, sheetNames, index);
+  if (built.error) throw new Error(built.error);
+  if (index === null || index === undefined) {
+    if (names.length >= 500) {
+      throw new Error('This workbook already has 500 named '
+        + 'ranges — delete one first.');
+    }
+    names.push(cleaned[0]);
+  } else if (index >= 0 && index < names.length) {
+    names[index] = cleaned[0];
+  } else {
+    throw new Error('That name no longer exists.');
+  }
+  book.names = names;
+  return normalizeWorkbook(book);
+}
+
+export function deleteDefinedName(wb, index) {
+  const book = normalizeWorkbook(JSON.parse(JSON.stringify(wb)));
+  const names = [...(book.names || [])];
+  if (!(index >= 0 && index < names.length)) {
+    throw new Error('That name no longer exists.');
+  }
+  names.splice(index, 1);
+  if (names.length) book.names = names;
+  else delete book.names;
+  return normalizeWorkbook(book);
+}
+
 /** Find & replace in one sheet's typed values (P13): literal,
  * case-insensitive, every occurrence; formulas are never rewritten.
  * Returns [workbook, cellsChanged]. */
@@ -4801,13 +5219,27 @@ export function replaceInSheet(wb, sheetIdx, find, replacement) {
  * cells are gaps (null), never zero. A heading row names the series. */
 export function chartData(wb, sheetIdx, chart) {
   const book = normalizeWorkbook(wb);
-  const range = cleanRange(chart?.range);
+  let range = cleanRange(chart?.range);
   if (!range || !CHART_KINDS.includes(chart?.kind)) {
     throw new Error('That chart is not readable.');
   }
+  // A chart reading a defined name follows it live, even
+  // onto another sheet (P33-OFFICE); a deleted name leaves
+  // the chart drawing its last-known range.
+  let sourceIdx = sheetIdx;
+  const resolved = chart.name
+    ? resolveDefinedNameRange(book, sheetIdx, chart.name) : null;
+  if (resolved) {
+    sourceIdx = resolved.sheetIdx;
+    range = resolved.range;
+  } else if (chart.sheet) {
+    const found = book.sheets.findIndex((sh) => sh.name.toLowerCase()
+      === String(chart.sheet).toLowerCase());
+    if (found >= 0) sourceIdx = found;
+  }
   const [start, end] = range.split(':');
   const a = parseRef(start); const b = parseRef(end);
-  const values = evaluateWorkbook(book)[sheetIdx];
+  const values = evaluateWorkbook(book)[sourceIdx];
   let title = String(chart.title || '');
   // Picked columns (P13) compare exactly those, neighbours or not.
   const picked = chart.kind !== 'pie' && Array.isArray(chart.cols)
@@ -4846,8 +5278,15 @@ export function chartData(wb, sheetIdx, chart) {
     if (labels.length >= 100) break;
   }
   const series = names.map((name, i) => ({ name, values: buckets[i] }));
-  return { id: chart.id || '', kind: chart.kind, title: title || 'Chart',
+  const data = { id: chart.id || '', kind: chart.kind,
+    title: title || 'Chart',
     range, multi, labels, values: series[0].values, series };
+  if (chart.name || chart.sheet) {
+    if (chart.name) data.name = chart.name;
+    data.source_sheet = book.sheets[sourceIdx].name;
+    data.source_sheet_idx = sourceIdx;
+  }
+  return data;
 }
 
 const CHART_COLOURS = ['#8A4B12', '#2E6B4F', '#33526B', '#9C3B2E', '#6B5B95',

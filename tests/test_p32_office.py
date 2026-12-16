@@ -9,8 +9,8 @@ Ground truth: LibreOffice 24.2.7.2 headless recalculation
 (docs/planning/phase32/P32-OFFICE.md). LibreOffice calculates
 defined names from both XLSX and ODS; it preserves _xlfn.LET
 but cannot calculate LET yet, so LET follows Excel semantics
-and the ODS export names the limit. LAMBDA stays unknown by
-name (its spelling round-trips; the cell reads #NAME?).
+and the ODS export names the limit. LAMBDA stayed unknown by
+name in P32 (P33-OFFICE evaluates it).
 """
 from __future__ import annotations
 
@@ -197,8 +197,9 @@ def test_xlsx_names_and_let_round_trip():
     assert {n["name"] for n in back["names"]} == {
         "TaxRate", "Prices", "Double", "LocalRate", "Flat"}
     values = evaluate_workbook(back)[0]
+    # LAMBDA evaluates since P33-OFFICE (was #NAME? in P32).
     assert [values[f"Z{i}"] for i in range(1, 6)] == [
-        50, 312, 7, 4, "#NAME?"]
+        50, 312, 7, 4, 42]
     assert export_notes(wb, "xlsx") == []
 
 
