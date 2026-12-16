@@ -863,6 +863,57 @@ def _split_definition_unit(
     return pieces or None
 
 
+def _split_reference_unit(
+        unit: str, target_chars: int) -> list[str] | None:
+    """Split an oversized footnote/reference/abbreviation
+    list by entry, repeating the heading (P40-EXTRACT-RAG):
+    the generic split opened a continuation mid-entry
+    ("about monsoon rainfall") with the [^n]: marker that
+    names the entry lost, like a definition without its
+    term. None when not a clean reference list."""
+    lines = [line for line in unit.splitlines() if line.strip()]
+    prefix: list[str] = []
+    while lines and len(prefix) < 2 and re.match(
+            r"#{1,6}\s+\S", lines[0]):
+        prefix.append(lines.pop(0))
+    if prefix and sum(len(line) for line in prefix) \
+            >= target_chars // 2:
+        return None
+    entry_re = re.compile(r"^\s*(?:\[\^[^\]]+\]|\[[^\]]+\]"
+                          r"|\*\[[^\]]+\]):\s+\S")
+    if not lines or not entry_re.match(lines[0]):
+        return None
+    items: list[list[str]] = []
+    for line in lines:
+        if entry_re.match(line):
+            items.append([line])
+        elif line[:1] in (" ", "\t") and items:
+            items[-1].append(line)  # wrapped entry line
+        else:
+            return None
+    if len(items) < 2:
+        return None
+    if any(sum(len(line) + 1 for line in item) > target_chars
+           for item in items):
+        return None
+    head = "\n\n".join(prefix)
+    pieces: list[str] = []
+    current: list[str] = []
+    current_len = len(head) + 2 if head else 0
+    for item in items:
+        item_len = sum(len(line) + 1 for line in item)
+        if current and current_len + item_len > target_chars:
+            body = "\n".join(current)
+            pieces.append(f"{head}\n\n{body}" if head else body)
+            current, current_len = [], len(head) + 2 if head else 0
+        current.extend(item)
+        current_len += item_len
+    if current:
+        body = "\n".join(current)
+        pieces.append(f"{head}\n\n{body}" if head else body)
+    return pieces or None
+
+
 def _split_headed_unit(unit: str, target_chars: int,
                        overlap_chars: int) -> list[str]:
     """Generic split that repeats a leading heading on every
@@ -942,6 +993,7 @@ def _accrue_units(  # noqa: PLR0912, PLR0915 — accrual + carry branches
                       or _split_fence_unit(unit, target_chars)
                       or _split_math_unit(unit, target_chars)
                       or _split_definition_unit(unit, target_chars)
+                      or _split_reference_unit(unit, target_chars)
                       or _split_list_unit(unit, target_chars)
                       or _split_headed_unit(unit, target_chars,
                                             overlap_chars))
@@ -1713,7 +1765,7 @@ def retrieve_corrective_chunks(
                   round(best, 3), False)
 
 
-def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presentation family
+def _normalize_quote(text: str) -> str:  # noqa: PLR0912, PLR0915 — one fold per presentation family
     """Quote/evidence folding for citation matching: smart
     quotes, dash styles, whitespace (incl. NBSP), case and
     line-break hyphenation are presentation, not wording
@@ -2051,6 +2103,79 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
     folded = re.sub(
         r"\bnon[ -]?veg(?:etarian)?\b|\bnon\s+vegetarian\b",
         "nonvegetarian", folded)
+    # P40-EXTRACT-RAG: renamed places continued again,
+    # institution/everyday acronyms, subject shortenings,
+    # transliterations and joined compounds fold as
+    # presentation — still normalized, never exact; a
+    # different city/institution still proves nothing.
+    for short, words in (
+            ("aurangabad", "chhatrapati sambhajinagar"),
+            ("osmanabad", "dharashiv"),
+            ("faizabad", "ayodhya"), ("simla", "shimla"),
+            ("ooty", "udhagamandalam"),
+            ("tanjore", "thanjavur"),
+            ("tinnevelly", "tirunelveli"),
+            ("cawnpore", "kanpur"), ("dacca", "dhaka"),
+            ("rangoon", "yangon"), ("peking", "beijing"),
+            ("atm", "automated teller machine"),
+            ("gps", "global positioning system"),
+            ("usb", "universal serial bus"),
+            ("pdf", "portable document format"),
+            ("html", "hypertext markup language"),
+            ("cng", "compressed natural gas"),
+            ("lpg", "liquefied petroleum gas"),
+            ("dth", "direct to home"),
+            ("ott", "over the top"),
+            ("nri", "non resident indian"),
+            ("huf", "hindu undivided family"),
+            ("msme", "micro small and medium enterprises"),
+            ("fssai",
+             "food safety and standards authority of india"),
+            ("irctc",
+             "indian railway catering and tourism corporation"),
+            ("uidai",
+             "unique identification authority of india"),
+            ("sebi",
+             "securities and exchange board of india"),
+            ("nse", "national stock exchange"),
+            ("bse", "bombay stock exchange"),
+            ("iit", "indian institute of technology"),
+            ("iim", "indian institute of management"),
+            ("aiims",
+             "all india institute of medical sciences"),
+            ("neet", "national eligibility entrance test"),
+            ("jee", "joint entrance examination"),
+            ("upsc", "union public service commission"),
+            ("ssc", "staff selection commission"),
+            ("cbse", "central board of secondary education"),
+            ("icse",
+             "indian certificate of secondary education"),
+            ("lic", "life insurance corporation"),
+            ("sbi", "state bank of india"),
+            ("sci", "science"), ("chem", "chemistry"),
+            ("phy", "physics"), ("hist", "history"),
+            ("geo", "geography"), ("resv", "reservation"),
+            ("regn", "registration"),
+            ("navratri", "navaratri"),
+            ("muharram", "moharam"),
+            ("biryani", "biriyani"), ("idli", "idly"),
+            ("sabzi", "sabji"), ("lab", "laboratory"),
+            ("dept", "department")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    folded = re.sub(r"\bnon-resident\b", "non resident", folded)
+    for joined, spaced in (
+            ("signin", "sign in"), ("backup", "back up"),
+            ("offline", "off line"),
+            ("cellphone", "cell phone"),
+            ("smartwatch", "smart watch"),
+            ("handbag", "hand bag"),
+            ("sunglasses", "sun glasses"),
+            ("toothbrush", "tooth brush"),
+            ("goodnight", "good night"),
+            ("goodmorning", "good morning"),
+            ("thankyou", "thank you"),
+            ("newyear", "new year")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
     # "mrp 500 rupees" reorders to "maximum retail price
     # rupees 500" above; the currency word between the
     # phrase and its amount is presentation.

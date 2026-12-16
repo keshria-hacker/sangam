@@ -2039,9 +2039,27 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
         help were dropped, so an empty required field read
         as an optional blank)."""
         notes = []
+        # P40-EXTRACT-RAG: a tel/url/time field stated no
+        # type, so an empty field read as free text and the
+        # format the page asks for was lost; pattern/step/
+        # length constraints vanished beside min/max.
+        if control.tag == "input":
+            kind = (control.attrs.get("type")
+                    or "text").lower()
+            plain_kind = {
+                "tel": "phone number",
+                "url": "web address (url)",
+                "email": "email address",
+                "datetime-local": "date and time",
+            }.get(kind, kind)
+            if kind in ("tel", "url", "email", "date", "time",
+                        "month", "week", "datetime-local",
+                        "number", "search"):
+                notes.append(f"type: {plain_kind}")
         if "required" in control.attrs:
             notes.append("required")
-        for attr in ("min", "max"):
+        for attr in ("min", "max", "step", "minlength",
+                     "maxlength", "pattern"):
             value = " ".join(
                 (control.attrs.get(attr) or "").split())
             if value:
@@ -2597,6 +2615,17 @@ def _offer_facts(offers) -> list[str]:  # noqa: PLR0912, PLR0915 — one branch 
                     facts.append(
                         f"Shipping: {amount}"
                         + (f" {currency}" if currency else ""))
+        # P40-EXTRACT-RAG: a published return window is a
+        # buying fact; dropping it read as no returns stated
+        # either way.
+        returns = offers.get("hasMerchantReturnPolicy")
+        if isinstance(returns, list):
+            returns = returns[0] if returns else {}
+        if isinstance(returns, dict):
+            days = _ld_plain(returns.get("merchantReturnDays"))
+            if days:
+                facts.append(
+                    f"Returns: within {days} days")
     return facts
 
 
@@ -2761,6 +2790,9 @@ _KNOWN_KINDS = frozenset(
         "TVSeries", "MusicAlbum", "MusicRecording", "MusicGroup",
         "PodcastEpisode", "PodcastSeries", "Service", "Dataset",
         "RealEstateListing", "Apartment",
+        # P40-EXTRACT-RAG: travel shells (Flight was refused
+        # js_only, TrainTrip stated only its provider).
+        "Flight", "TrainTrip", "BusTrip", "GovernmentService",
     })
 
 
@@ -3031,7 +3063,20 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    # material are how a buyer
                                    # tells variants apart.
                                    ("Colour", "color"),
-                                   ("Material", "material")):
+                                   # P40-EXTRACT-RAG: size is
+                                   # the variant fact beside
+                                   # colour/material; a Drug
+                                   # (product kind) stated its
+                                   # ingredient but not form/
+                                   # route/warning/maker.
+                                   ("Size", "size"),
+                                   ("Material", "material"),
+                                   ("Dosage form", "dosageForm"),
+                                   ("Route",
+                                    "administrationRoute"),
+                                   ("Warning", "warning"),
+                                   ("Manufacturer",
+                                    "manufacturer")):
                     value = _ld_plain(item.get(key))
                     if value and not any(
                             f.startswith(f"{label}:")
@@ -3116,10 +3161,25 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 if place:
                     facts.append(f"Location: {place}")
                 for label, key in (("Organiser", "organizer"),
-                                   ("Performer", "performer")):
+                                   ("Performer", "performer"),
+                                   # P40-EXTRACT-RAG: door
+                                   # time, capacity and
+                                   # language decide whether
+                                   # to go, beside the start.
+                                   ("Doors", "doorTime"),
+                                   ("Capacity",
+                                    "maximumAttendeeCapacity"),
+                                   ("Places left",
+                                    "remainingAttendeeCapacity"),
+                                   ("Language", "inLanguage")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                free = item.get("isAccessibleForFree")
+                if free is True:
+                    facts.append("Free: yes")
+                elif free is False:
+                    facts.append("Free: no")
                 facts.extend(_offer_facts(item.get("offers")))
             elif kind == "JobPosting":
                 org = _ld_plain(item.get("hiringOrganization"))
@@ -3142,7 +3202,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                     "experienceRequirements"),
                                    ("Education",
                                     "educationRequirements"),
-                                   ("Skills", "skills")):
+                                   ("Skills", "skills"),
+                                   # P40-EXTRACT-RAG: hours/
+                                   # industry beside salary.
+                                   ("Work hours", "workHours"),
+                                   ("Industry", "industry"),
+                                   ("Occupation",
+                                    "occupationalCategory")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3246,6 +3312,28 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 author = _ld_plain(item.get("author"))
                 if author:
                     facts.append(f"Reviewer: {author}")
+                # P40-EXTRACT-RAG: when the review was
+                # written and its stated pros/cons beside
+                # the stars.
+                published = _ld_plain(item.get("datePublished"))
+                if published:
+                    facts.append(f"Published: {published}")
+                for label, key in (
+                        ("Good", "positiveNotes"),
+                        ("Bad", "negativeNotes")):
+                    notes = item.get(key)
+                    entries = []
+                    if isinstance(notes, dict):
+                        entries = notes.get(
+                            "itemListElement") or []
+                    elif isinstance(notes, list):
+                        entries = notes
+                    names = [text for text in
+                             (_ld_plain(entry)
+                              for entry in entries) if text]
+                    if names:
+                        facts.append(
+                            f"{label}: " + ", ".join(names))
             elif kind in _LOCAL_BUSINESS_KINDS:
                 place = _ld_address(item.get("address"))
                 if place:
@@ -3270,6 +3358,55 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 if reservations is True or _ld_plain(
                         reservations).casefold() == "true":
                     facts.append("Reservations: accepted")
+                # P40-EXTRACT-RAG: a hotel shell dropped its
+                # stars, check-in/out, pets and amenities;
+                # openingHoursSpecification (the structured
+                # hours) dropped beside openingHours text.
+                stars = item.get("starRating")
+                if isinstance(stars, dict):
+                    stars = stars.get("ratingValue")
+                if _ld_plain(stars):
+                    facts.append(
+                        f"Star rating: {_ld_plain(stars)}")
+                for label, key in (
+                        ("Check-in", "checkinTime"),
+                        ("Check-out", "checkoutTime")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+                pets = item.get("petsAllowed")
+                if pets is True or _ld_plain(
+                        pets).casefold() == "true":
+                    facts.append("Pets: allowed")
+                elif pets is False or _ld_plain(
+                        pets).casefold() == "false":
+                    facts.append("Pets: not allowed")
+                amenities = item.get("amenityFeature")
+                if isinstance(amenities, dict):
+                    amenities = [amenities]
+                names = [text for text in
+                         (_ld_plain(entry)
+                          for entry in amenities or [])
+                         if text]
+                if names:
+                    facts.append(
+                        "Amenities: " + ", ".join(names))
+                hours = item.get("openingHoursSpecification")
+                if isinstance(hours, dict):
+                    hours = [hours]
+                for spec in hours or []:
+                    if not isinstance(spec, dict):
+                        continue
+                    days = _ld_plain(spec.get("dayOfWeek"))
+                    days = days.rsplit("/", 1)[-1] \
+                        if days else ""
+                    opens = _ld_plain(spec.get("opens"))
+                    closes = _ld_plain(spec.get("closes"))
+                    if opens and closes:
+                        facts.append(
+                            "Hours: "
+                            + (f"{days} " if days else "")
+                            + f"{opens}-{closes}")
                 facts.extend(_rating_facts(item))
             elif kind in ("Article", "NewsArticle", "BlogPosting",
                           "ScholarlyArticle", "TechArticle", "Report",
@@ -3314,10 +3451,27 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Publisher", "publisher"),
                                    ("Section", "articleSection"),
                                    ("Keywords", "keywords"),
-                                   ("Dateline", "dateline")):
+                                   ("Dateline", "dateline"),
+                                   # P40-EXTRACT-RAG: length/
+                                   # language beside section.
+                                   ("Words", "wordCount"),
+                                   ("Language", "inLanguage")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                # P40-EXTRACT-RAG: a paywalled article read
+                # as free when isAccessibleForFree dropped.
+                free = item.get("isAccessibleForFree")
+                if free is False:
+                    facts.append(
+                        "Access: paywalled (not free)")
+                elif free is True:
+                    facts.append("Access: free")
+                part_of = item.get("isPartOf")
+                if isinstance(part_of, dict):
+                    issn = _ld_plain(part_of.get("issn"))
+                    if issn:
+                        facts.append(f"ISSN: {issn}")
             elif kind == "Person":
                 for label, key in (("Job title", "jobTitle"),
                                    ("Works for", "worksFor"),
@@ -3329,7 +3483,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Email", "email"),
                                    ("Phone", "telephone"),
                                    ("Alumni of", "alumniOf"),
-                                   ("Knows about", "knowsAbout")):
+                                   ("Knows about", "knowsAbout"),
+                                   # P40-EXTRACT-RAG:
+                                   # nationality and the
+                                   # published profile links.
+                                   ("Nationality", "nationality"),
+                                   ("Profile", "sameAs")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3346,7 +3505,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Website", "url"),
                                    ("Founded", "foundingDate"),
                                    ("Slogan", "slogan"),
-                                   ("Sport", "sport")):
+                                   ("Sport", "sport"),
+                                   # P40-EXTRACT-RAG: founder
+                                   # and published profile
+                                   # links beside founding.
+                                   ("Founder", "founder"),
+                                   ("Profile", "sameAs")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3374,7 +3538,22 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 for label, key in (("Director", "director"),
                                    ("Actor", "actor"),
                                    ("Genre", "genre"),
-                                   ("Released", "datePublished")):
+                                   ("Released", "datePublished"),
+                                   # P40-EXTRACT-RAG: the
+                                   # certificate/language/
+                                   # country decide who can
+                                   # watch, beside genre.
+                                   ("Certificate",
+                                    "contentRating"),
+                                   ("Language", "inLanguage"),
+                                   ("Country",
+                                    "countryOfOrigin"),
+                                   ("Production",
+                                    "productionCompany"),
+                                   ("Seasons",
+                                    "numberOfSeasons"),
+                                   ("Episodes",
+                                    "numberOfEpisodes")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3384,7 +3563,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 facts.extend(_rating_facts(item))
             elif kind in ("MusicAlbum", "MusicRecording", "MusicGroup"):
                 for label, key in (("Artist", "byArtist"),
-                                   ("Released", "datePublished")):
+                                   ("Released", "datePublished"),
+                                   # P40-EXTRACT-RAG: genre
+                                   # and track count beside
+                                   # the artist.
+                                   ("Genre", "genre"),
+                                   ("Tracks", "numTracks")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3393,20 +3577,50 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append(f"Duration: {duration}")
             elif kind in ("PodcastEpisode", "PodcastSeries"):
                 for label, key in (("Published", "datePublished"),
-                                   ("Series", "partOfSeries")):
+                                   ("Series", "partOfSeries"),
+                                   # P40-EXTRACT-RAG: which
+                                   # episode/season this is,
+                                   # beside the series name.
+                                   ("Episode", "episodeNumber"),
+                                   ("Season", "seasonNumber"),
+                                   ("Author", "author")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
                 duration = _ld_duration(item.get("duration"))
                 if duration:
                     facts.append(f"Duration: {duration}")
-            elif kind == "Service":
+                media = item.get("associatedMedia")
+                if isinstance(media, dict):
+                    url = _ld_plain(media.get("contentUrl"))
+                    if url:
+                        facts.append(f"Listen: {url}")
+            elif kind in ("Service", "GovernmentService"):
                 for label, key in (("Provider", "provider"),
                                    ("Area served", "areaServed"),
                                    ("Service type", "serviceType")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                # P40-EXTRACT-RAG: a government service shell
+                # stated only its provider; where to apply
+                # and who may apply are the service.
+                channel = item.get("availableChannel")
+                if isinstance(channel, list):
+                    channel = channel[0] if channel else {}
+                if isinstance(channel, dict):
+                    for label, key in (
+                            ("Apply", "serviceUrl"),
+                            ("Phone", "servicePhone")):
+                        value = _ld_plain(channel.get(key))
+                        if value:
+                            facts.append(f"{label}: {value}")
+                audience = item.get("audience")
+                if isinstance(audience, dict):
+                    who = _ld_plain(
+                        audience.get("audienceType"))
+                    if who:
+                        facts.append(f"For: {who}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
             elif kind == "Dataset":
@@ -3517,7 +3731,11 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         ("Symptoms", "signOrSymptom"),
                         ("Treatment", "possibleTreatment"),
                         ("Active ingredient", "activeIngredient"),
-                        ("Dosage form", "dosageForm")):
+                        ("Dosage form", "dosageForm"),
+                        # P40-EXTRACT-RAG: risk factors
+                        # beside symptoms/treatment.
+                        ("Risk factor", "riskFactor"),
+                        ("Cause", "cause")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3589,6 +3807,54 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         facts.append(f"{label}: {value}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
+            elif kind in ("Flight", "TrainTrip", "BusTrip"):
+                # P40-EXTRACT-RAG: a Flight shell was refused
+                # js_only (its number is its name) and a
+                # TrainTrip stated only its provider; route
+                # and times are the trip, as published.
+                name = name or _ld_plain(
+                    item.get("flightNumber")
+                    or item.get("trainNumber")
+                    or item.get("busNumber"))
+                for label, key in (
+                        ("Flight", "flightNumber"),
+                        ("Train", "trainNumber"),
+                        ("Bus", "busNumber"),
+                        ("Airline", "airline"),
+                        ("Provider", "provider")):
+                    value = _ld_plain(item.get(key))
+                    if value and value != name:
+                        facts.append(f"{label}: {value}")
+                for label, keys in (
+                        ("From", ("departureAirport",
+                                  "departureStation",
+                                  "departureBusStop")),
+                        ("To", ("arrivalAirport",
+                                "arrivalStation",
+                                "arrivalBusStop"))):
+                    for key in keys:
+                        place = item.get(key)
+                        if not place:
+                            continue
+                        text = _place_text(place)
+                        code = ""
+                        if isinstance(place, dict):
+                            code = _ld_plain(
+                                place.get("iataCode"))
+                        if text:
+                            facts.append(
+                                f"{label}: {text}"
+                                + (f" ({code})"
+                                   if code
+                                   and code not in text
+                                   else ""))
+                        break
+                for label, key in (
+                        ("Departs", "departureTime"),
+                        ("Arrives", "arrivalTime")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
             else:
                 # Generic published thing: common facts only,
                 # exactly as published; name alone still refuses
@@ -3649,6 +3915,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     part_text = _ld_plain(part.get("text")) \
                         or _ld_plain(part.get("description")) \
                         or _ld_plain(part.get("abstract"))
+                    # P40-EXTRACT-RAG: a track's duration
+                    # beside its name, like a video's.
+                    part_duration = _ld_duration(
+                        part.get("duration"))
+                    if part_name and part_duration:
+                        part_name = (
+                            f"{part_name} ({part_duration})")
                     if part_name and part_text:
                         lines.append(f"## {part_name}\n\n{part_text}")
                     elif part_name:
