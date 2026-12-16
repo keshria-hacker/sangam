@@ -1,6 +1,6 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-16 (Phase 33 close: 29 feature tabs, 1,329 `/api` routes, 111 route modules, 68 Alembic revisions, 184 tables, 566 test files (560 top-level)); §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-16 (Phase 33 close: 29 feature tabs, 1,329 `/api` routes, 111 route modules, 68 Alembic revisions, 184 tables, 566 test files (560 top-level)); §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
@@ -302,3 +302,37 @@ laptop" section is the short version of this).
   are proven by simulation/static pins on the build machine; a re-run
   on the owner's laptop is the real confirmation — report any failing
   test name rather than assuming data damage.
+
+## 10. Updating from GitHub — snapshot pushes and approval cards
+
+Plain explanation of two things that look wrong but are not
+(recorded 2026-12-16, Phase 34 P34-DOCS, from the owner's real
+pushes; no push happens without the owner's fresh instruction):
+
+- **Why GitHub shows far fewer commits than the build machine.**
+  Sangam is built in many small local commits (1,512 at Phase 33
+  close). When the owner says push, the changed files travel to
+  GitHub as a **snapshot**: many local commits are compressed into
+  a few large snapshot commits on the GitHub branch. So the
+  GitHub commit count is much smaller than the local count —
+  for example, after the Phase 32 push GitHub showed 442 commits
+  against 1,496 local. That is expected: the **code is the
+  same**, verified file-by-file after each push; only the
+  history is compressed. A smaller GitHub number does not mean
+  work is missing. Updating a laptop is still one step —
+  `git pull origin integration/full-program-2026-12-14` — then
+  start Sangam the usual way and press `Ctrl+Shift+R` once in
+  the Sangam tab so the browser drops any pre-update cached
+  page.
+- **Why approval cards appear one by one, and there is no
+  "Allow" to set.** In the Muse app, the GitHub permission
+  offers only **Ask** and **Deny** — there is no Allow option,
+  so do not look for a Write → Allow setting; it does not
+  exist. With Ask, every chunk of a push asks once, so one
+  push can mean a few approval cards in a row. That is the
+  system asking, not Sangam asking again: all the local
+  commits are already done first, and the one push simply
+  travels in a few large chunks (kept as large as possible so
+  the number of cards stays small). Approving each card lets
+  that chunk through; nothing is pushed at all until the
+  owner gives a fresh push instruction.

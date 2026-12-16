@@ -199,6 +199,16 @@ docker compose -f docker-compose.all.yml up -d
   open, follow the "Phone page not opening?" checklist under the QR
   code — and note this fix still awaits its real-phone retest, so a
   failure there is a bug to report, not something you did wrong.
+- **Updating from GitHub:** `git pull` as instructed, start Sangam
+  the usual way, then press `Ctrl+Shift+R` once (above). If GitHub
+  shows far fewer commits than you expect, that is normal: pushes
+  travel as snapshots, so many small build commits are compressed
+  into a few large ones on GitHub — the code is the same, only
+  the history is compressed. If approval cards appear one by one
+  during a push, that is also normal: the GitHub permission offers
+  only **Ask** and **Deny** (there is no Allow setting to switch
+  on), so each chunk of the one push asks once. Plain detail:
+  `docs/OPERATOR_RUNBOOK.md` §10.
 - **Run the tests safely:** from the Sangam folder,
   `venv\Scripts\python.exe -m pytest tests -v`. Since the Phase 23
   Windows QA fix, tests are forced onto a temporary in-memory database
