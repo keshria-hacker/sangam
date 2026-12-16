@@ -83,7 +83,9 @@ def test_marks_are_not_dropped_from_tokens():
 
 
 def test_spaced_and_cjk_and_accent_search_unchanged():
-    assert tokenize("The quick brown foxes") == ["quick", "brown", "foxes"]
+    # P31: foxes also emits its base form fox (inflection variant).
+    assert tokenize("The quick brown foxes") == [
+        "quick", "brown", "foxes", "fox"]
     assert bm25_scores("soren cafe", ["Søren café", "other text"])[0] > 0
     cjk = bm25_scores("人工智能", ["机器学习是人工智能的一个分支", "完全无关的内容"])
     assert cjk[0] > 0 and cjk[1] == 0
