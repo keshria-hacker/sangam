@@ -149,6 +149,11 @@ export const SETTINGS_SCHEMA = [
   // fixed-300px leftover; it is the user's width now.
   { key: 'inspectorWidth', label: 'Details panel width', description: 'Width in pixels of the details panel beside tools on wide screens. On phones it still stacks full-width.', type: 'number',
     default: 300, min: 240, max: 560, step: 10, category: 'appearance' },
+  // P41-UI34: space between messages was fixed; it is the user's now.
+  // Comfortable (default) writes no CSS rule, so reset is exact.
+  { key: 'messageSpacing', label: 'Space between messages', description: 'How much room sits between messages in a chat.', type: 'select',
+    options: [{ v: 'compact', l: 'Compact' }, { v: 'comfortable', l: 'Comfortable' }, { v: 'roomy', l: 'Roomy' }],
+    default: 'comfortable', category: 'chat' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',

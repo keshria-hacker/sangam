@@ -5344,6 +5344,9 @@ body[data-pref-widescreen-mode="full"]{--chat-column-width:100%;}
 /* P39-UI32-CUSTOM: letter spacing (Normal writes no rule, reset is exact). */
 body[data-pref-letter-spacing="wide"]{letter-spacing:.02em;}
 body[data-pref-letter-spacing="wider"]{letter-spacing:.04em;}
+/* P41-UI34 message spacing: comfortable is the shipped gap, no rule. */
+body[data-pref-message-spacing="compact"] .messages{gap:var(--space-6);}
+body[data-pref-message-spacing="roomy"] .messages{gap:var(--space-16);}
 .chat-messages,.chat-scroll .messages,.message-list{max-width:var(--chat-column-width);}
 body[data-pref-chat-bubble="true"] .msg{border-radius:18px;padding:var(--space-5) var(--space-7);background:var(--bg-elevated);}
 body[data-pref-chat-bubble="true"] .msg{border-radius:var(--radius-lg);padding:var(--space-5) var(--space-7);background:var(--bg-elevated);}
@@ -6110,3 +6113,6 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .sidebar-header .brand{display:none;}
   .sidebar-header{justify-content:flex-end;padding-bottom:var(--space-2);}
 }
+/* P41-UI34 mobile: disclosure summaries (Diagram check, Subtitles,
+   stage detail, advanced sections) were ~20px tap targets on phones. */
+@media (pointer:coarse){ summary,.tool-tab-body summary{min-height:44px; display:flex; align-items:center;} }
