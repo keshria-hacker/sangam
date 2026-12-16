@@ -655,6 +655,14 @@ export function renderEverydaySection(container) {
           <option value="agarbatti_packs">Agarbatti packs (agarbatti 1000 sticks, 20 sticks a pack, sell ₹40 a pack)</option>
           <option value="diya_batch">Diya batch (diyas 200 diyas, clay 100 g each, clay ₹20 per kg)</option>
           <option value="sugarcane_juice">Sugarcane juice (sugarcane juice 100 glasses, 250 ml a glass, ₹30 a glass)</option>
+          <option value="banana_bunch">Banana dozen (banana 20 dozen, ₹60 a dozen, spoilt 15 bananas)</option>
+          <option value="papad_packs">Papad packs (papad 500 papads, 10 papads a pack, sell ₹60 a pack)</option>
+          <option value="idli_plates">Idli plates (idli 5 litres batter, 50 ml an idli, 4 idlis a plate)</option>
+          <option value="panipuri_plates">Panipuri plates (panipuri 600 puris, 6 puris a plate, ₹30 a plate)</option>
+          <option value="masala_packets">Masala packets (masala 5 kg, 100 g a packet, sell ₹45 a packet)</option>
+          <option value="rakhi_batch">Rakhi batch (rakhi 200 rakhis, thread 30 cm each, sell ₹20 each)</option>
+          <option value="bangle_sets">Bangle sets (bangles 576 bangles, 12 bangles a set, sell ₹120 a set)</option>
+          <option value="mango_crate">Mango crate (mango 10 crates, 10 kg a crate, ₹80 per kg)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

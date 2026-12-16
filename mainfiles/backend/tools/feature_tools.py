@@ -2008,7 +2008,22 @@ everyday_tool_tool = ToolDefinition(
         "sale (diya_batch, like 'diyas 200 diyas, clay "
         "100 g each'), sugarcane juice glasses "
         "(sugarcane_juice, like 'sugarcane juice 100 "
-        "glasses, 250 ml a glass, ₹30 a glass'); "
+        "glasses, 250 ml a glass, ₹30 a glass'), banana "
+        "dozen less spoilt fruit (banana_bunch, like "
+        "'banana 20 dozen, ₹60 a dozen'), papad packs "
+        "(papad_packs, like 'papad 500 papads, 10 papads "
+        "a pack'), idli plates from batter (idli_plates, "
+        "like 'idli 5 litres batter, 50 ml an idli, 4 "
+        "idlis a plate'), panipuri plates "
+        "(panipuri_plates, like 'panipuri 600 puris, 6 "
+        "puris a plate, ₹30 a plate'), masala packets "
+        "(masala_packets, like 'masala 5 kg, 100 g a "
+        "packet'), rakhi batch thread (rakhi_batch, like "
+        "'rakhi 200 rakhis, thread 30 cm each'), bangle "
+        "sets (bangle_sets, like 'bangles 576 bangles, "
+        "12 bangles a set'), mango crates by weight "
+        "(mango_crate, like 'mango 10 crates, 10 kg a "
+        "crate, ₹80 per kg'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2122,7 +2137,15 @@ everyday_tool_tool = ToolDefinition(
                                  "mehndi_cones",
                                  "agarbatti_packs",
                                  "diya_batch",
-                                 "sugarcane_juice"]},
+                                 "sugarcane_juice",
+                                 "banana_bunch",
+                                 "papad_packs",
+                                 "idli_plates",
+                                 "panipuri_plates",
+                                 "masala_packets",
+                                 "rakhi_batch",
+                                 "bangle_sets",
+                                 "mango_crate"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

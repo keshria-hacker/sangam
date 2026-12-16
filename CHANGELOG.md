@@ -35,6 +35,13 @@
   fires once, 0 budget cap is a cap), code-lines-wrap
   setting (172 settings), mobile 44px at 360/390/430px.
   First-load 452,886 B gz; counts 729/4/0; local only.
+## Phase 42 (2026-12-17, in progress)
+
+- 8 new no-AI everyday tools (banana dozen, papad packs,
+  idli plates, panipuri plates, masala packets, rakhi
+  batch, bangle sets, mango crate) — exact Decimal/paise
+  arithmetic on user-entered rates, plain refusals, agent
+  exposure for all eight (password maker still excluded).
 
 ## Phase 41 (2026-12-17)
 
