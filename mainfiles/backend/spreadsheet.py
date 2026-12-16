@@ -784,13 +784,20 @@ _NAME_RE = re.compile(r"(?:[^\W\d_]|[\\_])(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u
 _R1C1_NAME_RE = re.compile(r"[Rr](?:\d+[Cc]\d*|[Cc]\d+)?\Z|[Cc]\Z")
 
 
-def _valid_defined_name(name: object) -> str | None:
+def _valid_defined_name(name: object,
+                        existing: bool = False) -> str | None:
     text = str(name or "").strip()
+    # A name a workbook already carries with an everyday
+    # function's spelling (Fact the LAMBDA, P36-OFFICE)
+    # predates that function here and is kept — and wins
+    # at call time. Authoring a new one is still refused.
+    function_word = text.upper() in KNOWN_FUNCTIONS and not (
+        existing and text.upper() in _EVERYDAY_FUNCTIONS)
     if not text or len(text) > 255 or text.endswith(".") \
             or not _NAME_RE.match(text) \
             or _REF_RE.match(text) or _R1C1_NAME_RE.match(text) \
             or text.upper() in ("TRUE", "FALSE") \
-            or text.upper() in KNOWN_FUNCTIONS \
+            or function_word \
             or text.lower().startswith(("_xlnm.", "_xlfn.")):
         return None
     return text
@@ -810,7 +817,8 @@ def _clean_names(raw: object, sheet_names: list[str]) -> list[dict]:
         if len(names) >= MAX_DEFINED_NAMES \
                 or not isinstance(entry, dict):
             continue
-        name = _valid_defined_name(entry.get("name"))
+        name = _valid_defined_name(entry.get("name"),
+                                   existing=True)
         ref = str(entry.get("ref") or "").strip()
         if ref.startswith("="):
             ref = ref[1:].strip()
@@ -2294,7 +2302,10 @@ class _Evaluator:
                         # P34-OFFICE helpers spill their array
                         # (REDUCE may return an array total).
                         "MAP", "REDUCE", "SCAN", "BYROW",
-                        "BYCOL", "MAKEARRAY"):
+                        "BYCOL", "MAKEARRAY",
+                        # P36-OFFICE array shapers spill too.
+                        "CHOOSECOLS", "CHOOSEROWS",
+                        "WRAPROWS", "WRAPCOLS"):
                 return True
             if name == "LET" and args:
                 return self._could_spill(args[-1])
@@ -3252,6 +3263,21 @@ class _Evaluator:
                     "SEQUENCE", "TRANSPOSE", "TAKE", "DROP",
                     "HSTACK", "VSTACK", "TOCOL", "TOROW"):
             return self._array_call(name, args, sheet_idx)
+        if name in _EVERYDAY_FUNCTIONS:
+            # A workbook that already carries a defined name
+            # (or LET variable) with this spelling keeps
+            # calling it (P36-OFFICE): Fact the recursive
+            # LAMBDA predates FACT the function here, and
+            # existing sheets must not change meaning. New
+            # names with these spellings are refused at
+            # authoring time, as formula words.
+            if any(name.lower() in frame
+                   for frame in self._let_env) or \
+                    self._name_entry(
+                        None, name, sheet_idx)[1] is not None:
+                return self._call_defined_name(
+                    None, name, args, sheet_idx)
+            return self._everyday_call(name, args, sheet_idx)
         # A defined-name or LET-bound LAMBDA called by name
         # (P33-OFFICE); anything else stays #NAME?.
         return self._call_defined_name(None, name, args, sheet_idx)
@@ -4260,6 +4286,565 @@ class _Evaluator:
             return shifted
         return _add_months(shifted, 1) - timedelta(days=1)
 
+    # ---- P36-OFFICE everyday family ----
+    # The functions an ordinary Excel/LibreOffice sheet uses
+    # daily that Sangam read as #NAME? until now: rounding
+    # variants, PRODUCT/SUMSQ, sample/population spread,
+    # percentile/quartile/rank/mode, trig/log/exp, GCD/LCM/
+    # FACT/COMBIN/PERMUT, XOR and the IS/TYPE/N/T info
+    # family, CHAR/CODE/CLEAN, clock parts and workday
+    # dates, XMATCH/LOOKUP, TEXTBEFORE/TEXTAFTER and the
+    # CHOOSE/WRAP array shapers. Excel semantics throughout,
+    # verified against LibreOffice 24.2.7.2 conversions
+    # (docs/planning/phase36/P36-OFFICE.md); where the two
+    # differ (MODE with no repeat, TYPE(TRUE), DATEDIF "MD")
+    # Excel wins and the record says so.
+    def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def nums_of(arg_list):
+            return self.numbers(arg_list, sheet_idx)
+
+        if name in ("PRODUCT", "SUMSQ", "STDEV", "STDEVP",
+                    "VAR", "VARP", "GEOMEAN", "HARMEAN",
+                    "MODE"):
+            if not args:
+                raise _CellError("#VALUE!")
+            nums = nums_of(args)
+            if name == "PRODUCT":
+                result = 1
+                for value in nums:
+                    result = _guard(result * value)
+                return result if nums else 0
+            if name == "SUMSQ":
+                return _guard(sum(v * v for v in nums))
+            if name == "MODE":
+                counts: dict = {}
+                for value in nums:
+                    counts[value] = counts.get(value, 0) + 1
+                best = max(counts.values(), default=0)
+                if best < 2:
+                    raise _CellError("#N/A")
+                return next(v for v in nums
+                            if counts[v] == best)
+            if name in ("GEOMEAN", "HARMEAN"):
+                if not nums or any(v <= 0 for v in nums):
+                    raise _CellError("#NUM!")
+                if name == "GEOMEAN":
+                    return _guard(math.exp(
+                        sum(math.log(v) for v in nums)
+                        / len(nums)))
+                return _guard(len(nums)
+                              / sum(1 / v for v in nums))
+            sample = name in ("STDEV", "VAR")
+            if len(nums) < (2 if sample else 1):
+                raise _CellError("#DIV/0!")
+            mean = sum(nums) / len(nums)
+            variance = sum((v - mean) ** 2 for v in nums) / (
+                len(nums) - 1 if sample else len(nums))
+            return _guard(math.sqrt(variance)
+                          if name.startswith("STDEV")
+                          else variance)
+        if name in ("PERCENTILE", "QUARTILE"):
+            arity(2)
+            nums = sorted(nums_of(args[:1]))
+            if not nums:
+                raise _CellError("#NUM!")
+            if name == "PERCENTILE":
+                fraction = num(1)
+                if not 0 <= fraction <= 1:
+                    raise _CellError("#NUM!")
+            else:
+                quart = int(num(1))
+                if not 0 <= quart <= 4:
+                    raise _CellError("#NUM!")
+                fraction = quart / 4
+            return _guard(_percentile(nums, fraction * 100))
+        if name == "RANK":
+            arity(2, 3)
+            value = num(0)
+            nums = nums_of(args[1:2])
+            ascending = len(args) == 3 and num(2) != 0
+            ahead = sum(1 for v in nums
+                        if (v < value if ascending
+                            else v > value))
+            return ahead + 1
+        if name in ("ROUNDUP", "ROUNDDOWN", "TRUNC"):
+            arity(1, 2)
+            digits = int(num(1)) if len(args) == 2 else 0
+            if not -300 <= digits <= 300:
+                raise _CellError("#VALUE!")
+            from decimal import ROUND_DOWN, ROUND_UP  # noqa: PLC0415
+            value = num(0)
+            quantum = Decimal(1).scaleb(-digits)
+            if name == "TRUNC":
+                rounding = ROUND_DOWN
+            elif name == "ROUNDUP":
+                rounding = ROUND_UP
+            else:
+                rounding = ROUND_DOWN
+            try:
+                return _guard(float(Decimal(repr(value)).quantize(
+                    quantum, rounding=rounding)))
+            except Exception:  # noqa: BLE001 — huge value
+                factor = 10.0 ** digits
+                scaled = abs(value) * factor
+                whole = math.ceil(scaled) \
+                    if name == "ROUNDUP" else math.floor(scaled)
+                return _guard(math.copysign(whole, value)
+                              / factor)
+        if name in ("CEILING", "FLOOR", "MROUND"):
+            arity(2, 3) if name != "MROUND" else arity(2)
+            value, step = num(0), num(1)
+            if step == 0:
+                if name == "MROUND":
+                    raise _CellError("#DIV/0!")
+                return 0
+            if (value < 0) != (step < 0) and value != 0:
+                # Legacy CEILING/FLOOR/MROUND refuse mixed
+                # signs (LibreOffice spells them
+                # COM.MICROSOFT.* in ODS for this reason).
+                raise _CellError("#NUM!")
+            ratio = abs(value) / abs(step)
+            if name == "CEILING":
+                whole = math.ceil(ratio - 1e-12)
+            elif name == "FLOOR":
+                whole = math.floor(ratio + 1e-12)
+            else:
+                whole = math.floor(ratio + 0.5)
+            return _guard(math.copysign(whole * abs(step),
+                                        value))
+        if name == "QUOTIENT":
+            arity(2)
+            if num(1) == 0:
+                raise _CellError("#DIV/0!")
+            return math.trunc(num(0) / num(1))
+        if name in ("SIGN", "EVEN", "ODD", "ISEVEN", "ISODD"):
+            arity(1)
+            value = num(0)
+            if name == "SIGN":
+                return (value > 0) - (value < 0)
+            if name in ("ISEVEN", "ISODD"):
+                even = int(value) % 2 == 0
+                return even if name == "ISEVEN" else not even
+            whole = math.ceil(abs(value))
+            want_even = name == "EVEN"
+            if (whole % 2 == 0) != want_even:
+                whole += 1
+            return int(math.copysign(whole, value)) \
+                if value else (0 if want_even else 1)
+        if name == "PI":
+            arity(0)
+            return math.pi
+        if name in ("EXP", "LN", "LOG10", "LOG", "SIN",
+                    "COS", "TAN", "ASIN", "ACOS", "ATAN",
+                    "ATAN2", "DEGREES", "RADIANS"):
+            if name in ("LOG", "ATAN2"):
+                arity(1, 2) if name == "LOG" else arity(2)
+            else:
+                arity(1)
+            value = num(0)
+            try:
+                if name == "EXP":
+                    return _guard(math.exp(value))
+                if name in ("LN", "LOG10", "LOG"):
+                    if value <= 0:
+                        raise _CellError("#NUM!")
+                    if name == "LN":
+                        return _guard(math.log(value))
+                    if name == "LOG10":
+                        return _guard(math.log10(value))
+                    base = num(1) if len(args) == 2 else 10
+                    if base <= 0 or base == 1:
+                        raise _CellError("#NUM!")
+                    return _guard(math.log(value, base))
+                if name in ("ASIN", "ACOS"):
+                    if not -1 <= value <= 1:
+                        raise _CellError("#NUM!")
+                    return _guard(getattr(math, name.lower())(
+                        value))
+                if name == "ATAN2":
+                    # Excel ATAN2(x, y): the angle to (x, y).
+                    return _guard(math.atan2(num(1), value))
+                if name == "DEGREES":
+                    return _guard(math.degrees(value))
+                if name == "RADIANS":
+                    return _guard(math.radians(value))
+                return _guard(getattr(math, name.lower())(value))
+            except OverflowError:
+                raise _CellError("#VALUE!") from None
+        if name in ("GCD", "LCM", "FACT", "COMBIN",
+                    "PERMUT"):
+            if name == "FACT":
+                arity(1)
+                count = int(num(0))
+                if count < 0:
+                    raise _CellError("#NUM!")
+                if count > 170:
+                    raise _CellError("#VALUE!")
+                return math.factorial(count)
+            if name in ("COMBIN", "PERMUT"):
+                arity(2)
+                total, pick = int(num(0)), int(num(1))
+                if total < 0 or pick < 0 or pick > total:
+                    raise _CellError("#NUM!")
+                result = math.comb(total, pick) \
+                    if name == "COMBIN" \
+                    else math.perm(total, pick)
+                return _guard(result)
+            if not args:
+                raise _CellError("#VALUE!")
+            values = [int(v) for v in nums_of(args)]
+            if any(v < 0 for v in values):
+                raise _CellError("#NUM!")
+            if name == "GCD":
+                result = 0
+                for value in values:
+                    result = math.gcd(result, value)
+                return result
+            result = 1
+            for value in values:
+                if value == 0:
+                    return 0
+                result = _guard(result * value
+                                // math.gcd(result, value))
+            return result if values else 0
+        if name == "XOR":
+            if not args:
+                raise _CellError("#VALUE!")
+            vals = [_to_bool(v) for v in self.flat(args, sheet_idx)
+                    if v is not None]
+            if not vals:
+                raise _CellError("#VALUE!")
+            return sum(vals) % 2 == 1
+        if name in ("ISLOGICAL", "ISNONTEXT", "TYPE", "N",
+                    "T"):
+            arity(1)
+            if name == "TYPE":
+                try:
+                    value = self.node(args[0], sheet_idx)
+                except _CellError as error:
+                    if error.code == "#CALC!":
+                        raise
+                    return 16
+                if isinstance(value, _Lambda):
+                    raise _CellError("#CALC!")
+                if isinstance(value, list):
+                    return 64
+                if isinstance(value, bool):
+                    return 4
+                if isinstance(value, str):
+                    return 2
+                return 1
+            value = scalar(0)
+            if name == "ISLOGICAL":
+                return isinstance(value, bool)
+            if name == "ISNONTEXT":
+                return not isinstance(value, str)
+            if name == "T":
+                return value if isinstance(value, str) else ""
+            # N: a date reads as its Excel serial number.
+            if isinstance(value, bool):
+                return 1 if value else 0
+            if isinstance(value, datetime):
+                return ((value.date() - _SERIAL_EPOCH).days
+                        + (value.hour * 3600 + value.minute * 60
+                           + value.second) / 86400)
+            if isinstance(value, date):
+                return (value - _SERIAL_EPOCH).days
+            if isinstance(value, (int, float)):
+                return value
+            return 0
+        if name in ("CHAR", "CODE", "CLEAN"):
+            arity(1)
+            if name == "CHAR":
+                code = int(num(0))
+                if not 1 <= code <= 255:
+                    raise _CellError("#VALUE!")
+                return chr(code)
+            text = _to_text(scalar(0))
+            if name == "CODE":
+                if not text:
+                    raise _CellError("#VALUE!")
+                return ord(text[0])
+            return "".join(ch for ch in text if ord(ch) >= 32)
+        if name in ("TEXTBEFORE", "TEXTAFTER"):
+            arity(2, 6)
+            text = _to_text(scalar(0))
+            delimiter = _to_text(scalar(1))
+            instance = int(num(2)) if len(args) >= 3 else 1
+            fold = len(args) >= 4 and num(3) != 0
+            match_end = len(args) >= 5 and num(4) != 0
+            if instance == 0:
+                raise _CellError("#VALUE!")
+            if delimiter == "":
+                return "" if name == "TEXTBEFORE" else text
+            haystack = text.lower() if fold else text
+            needle = delimiter.lower() if fold else delimiter
+            starts = []
+            at = haystack.find(needle)
+            while at >= 0:
+                starts.append(at)
+                at = haystack.find(needle, at + len(needle))
+            if match_end:
+                starts.append(len(text))
+            pick = instance - 1 if instance > 0 \
+                else len(starts) + instance
+            if not 0 <= pick < len(starts):
+                if len(args) == 6:
+                    return scalar(5)
+                raise _CellError("#N/A")
+            at = starts[pick]
+            if name == "TEXTBEFORE":
+                return text[:at]
+            return text[at + (0 if at == len(text)
+                              else len(delimiter)):]
+        if name in ("HOUR", "MINUTE", "SECOND",
+                    "TIMEVALUE"):
+            arity(1)
+            if name == "TIMEVALUE":
+                return _guard(_clock_fraction(scalar(0)))
+            value = scalar(0)
+            if isinstance(value, datetime):
+                parts = (value.hour, value.minute,
+                         value.second)
+            elif isinstance(value, date):
+                parts = (0, 0, 0)
+            elif isinstance(value, str):
+                fraction = _clock_fraction(value)
+                total = int(fraction * 86400 + 1e-6)
+                parts = (total // 3600, total % 3600 // 60,
+                         total % 60)
+            else:
+                number = _to_number(value)
+                if number < 0:
+                    raise _CellError("#NUM!")
+                total = int((number % 1) * 86400 + 1e-6)
+                parts = (total // 3600, total % 3600 // 60,
+                         total % 60)
+            return parts[("HOUR", "MINUTE",
+                          "SECOND").index(name)]
+        if name in ("DATEDIF", "DAYS", "NETWORKDAYS",
+                    "WORKDAY", "WEEKNUM", "ISOWEEKNUM"):
+            return self._workday_call(name, args, sheet_idx)
+        if name in ("XMATCH", "LOOKUP"):
+            return self._xmatch_call(name, args, sheet_idx)
+        if name in ("CHOOSECOLS", "CHOOSEROWS",
+                    "WRAPROWS", "WRAPCOLS"):
+            return self._shape_call(name, args, sheet_idx)
+        raise _CellError("#NAME?")
+
+    def _workday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per date shape
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+        if name == "ISOWEEKNUM":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            return _as_date(scalar(0)).isocalendar()[1]
+        if name == "WEEKNUM":
+            if len(args) not in (1, 2):
+                raise _CellError("#VALUE!")
+            day = _as_date(scalar(0))
+            kind = int(num(1)) if len(args) == 2 else 1
+            if kind == 21:
+                return day.isocalendar()[1]
+            # 1 = Sunday start, 2/11 = Monday, 12..17 =
+            # Tuesday..Sunday (Excel return types).
+            starts = {1: 6, 2: 0, 11: 0, 12: 1, 13: 2,
+                      14: 3, 15: 4, 16: 5, 17: 6}
+            if kind not in starts:
+                raise _CellError("#NUM!")
+            jan1 = date(day.year, 1, 1)
+            offset = (jan1.weekday() - starts[kind]) % 7
+            return ((day - jan1).days + offset) // 7 + 1
+        if len(args) < 2:
+            raise _CellError("#VALUE!")
+        first = _as_date(scalar(0))
+        if name == "DAYS":
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            return (first - _as_date(scalar(1))).days
+        if name == "DATEDIF":
+            if len(args) != 3:
+                raise _CellError("#VALUE!")
+            end = _as_date(scalar(1))
+            unit = _to_text(scalar(2)).strip().upper()
+            if end < first or unit not in (
+                    "Y", "M", "D", "YM", "YD", "MD"):
+                raise _CellError("#NUM!")
+            if unit == "D":
+                return (end - first).days
+            years = end.year - first.year - (
+                (end.month, end.day) < (first.month,
+                                        first.day))
+            months = (end.year - first.year) * 12 \
+                + end.month - first.month \
+                - (end.day < first.day)
+            if unit == "Y":
+                return years
+            if unit == "M":
+                return months
+            if unit == "YM":
+                return months % 12
+            if unit == "MD":
+                # Days past the whole-month anchor; never
+                # negative (Excel's MD is a known bug —
+                # LibreOffice answers -1 for 31 Jan to
+                # 1 Mar, verified; Sangam answers 1).
+                return (end - _add_months(first, months)).days
+            # YD: days past the last anniversary.
+            anchor = _add_months(first, years * 12)
+            return (end - anchor).days
+        holidays = set()
+        if len(args) == 3:
+            for value in self.flat(args[2:], sheet_idx):
+                if value is not None and value != "":
+                    holidays.add(_as_date(value))
+        elif len(args) != 2:
+            raise _CellError("#VALUE!")
+        if name == "NETWORKDAYS":
+            end = _as_date(scalar(1))
+            sign = 1
+            start = first
+            if end < start:
+                start, end, sign = end, first, -1
+            span = (end - start).days + 1
+            count = span // 7 * 5
+            for extra in range(span % 7):
+                if (start + timedelta(
+                        days=span // 7 * 7 + extra)
+                        ).weekday() < 5:
+                    count += 1
+            count -= sum(
+                1 for holiday in holidays
+                if start <= holiday <= end
+                and holiday.weekday() < 5)
+            return sign * count
+        # WORKDAY
+        days = int(num(1))
+        if abs(days) > 200_000:
+            raise _CellError("#NUM!")
+        step = 1 if days >= 0 else -1
+        remaining = abs(days)
+        day = first
+        while remaining:
+            day += timedelta(days=step)
+            if day.weekday() < 5 and day not in holidays:
+                remaining -= 1
+        return day
+
+    def _xmatch_call(self, name, args, sheet_idx):  # noqa: PLR0912 — one branch per match shape
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+        if name == "LOOKUP":
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+            grid = self._grid(args[1], sheet_idx)
+            if len(args) == 3:
+                result = self._grid(args[2], sheet_idx)
+                line = [row[0] for row in grid] \
+                    if len(grid) > 1 else list(grid[0])
+                values = [row[0] for row in result] \
+                    if len(result) > 1 else list(result[0])
+            elif len(grid[0]) > len(grid):
+                line, values = list(grid[0]), list(grid[-1])
+            else:
+                line = [row[0] for row in grid]
+                values = [row[-1] for row in grid]
+            pos = self._lookup_position(scalar(0), line,
+                                        "floor")
+            if pos is None or pos >= len(values):
+                raise _CellError("#N/A")
+            value = values[pos]
+            return 0 if value is None else value
+        # XMATCH
+        if not 2 <= len(args) <= 4:
+            raise _CellError("#VALUE!")
+        grid = self._grid(args[1], sheet_idx)
+        if len(grid) > 1 and len(grid[0]) > 1:
+            raise _CellError("#VALUE!")
+        line = [row[0] for row in grid] \
+            if len(grid) > 1 else list(grid[0])
+        match_mode = int(num(2)) if len(args) >= 3 else 0
+        search_mode = int(num(3)) if len(args) == 4 else 1
+        if match_mode not in (0, -1, 1, 2) \
+                or search_mode not in (1, -1, 2, -2):
+            raise _CellError("#VALUE!")
+        lookup = scalar(0)
+        if match_mode in (0, 2):
+            order = list(range(len(line)))
+            if search_mode < 0:
+                order.reverse()
+            for i in order:
+                if _lookup_equal(lookup, line[i],
+                                 wildcards=match_mode == 2):
+                    return i + 1
+            raise _CellError("#N/A")
+        best = None
+        for i, value in enumerate(line):
+            if value is None or value == "":
+                continue
+            if _lookup_equal(lookup, value):
+                return i + 1
+            side = "<=" if match_mode == -1 else ">="
+            closer = ">=" if match_mode == -1 else "<="
+            if self.compare(side, value, lookup) and (
+                    best is None or self.compare(
+                        closer, value, line[best])):
+                best = i
+        if best is None:
+            raise _CellError("#N/A")
+        return best + 1
+
+    def _shape_call(self, name, args, sheet_idx):
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+        if name in ("CHOOSECOLS", "CHOOSEROWS"):
+            if len(args) < 2:
+                raise _CellError("#VALUE!")
+            grid = self._grid(args[0], sheet_idx)
+            lines = [[grid[r][c] for r in range(len(grid))]
+                     for c in range(len(grid[0]))] \
+                if name == "CHOOSECOLS" else grid
+            picked = []
+            for i in range(1, len(args)):
+                for value in self.flat(args[i:i + 1],
+                                       sheet_idx):
+                    index = int(_to_number(value))
+                    if index == 0 or abs(index) > len(lines):
+                        raise _CellError("#VALUE!")
+                    picked.append(lines[index - 1]
+                                  if index > 0
+                                  else lines[index])
+            if not picked:
+                raise _CellError("#VALUE!")
+            if name == "CHOOSEROWS":
+                return _array_from_grid(picked)
+            return _array_from_grid([
+                [line[r] for line in picked]
+                for r in range(len(grid))])
+        # WRAPROWS / WRAPCOLS
+        if len(args) not in (2, 3):
+            raise _CellError("#VALUE!")
+        values = self.flat(args[:1], sheet_idx)
+        wrap = int(num(1))
+        if wrap < 1 or not values:
+            raise _CellError("#VALUE!")
+        pad = scalar(2) if len(args) == 3 else "#N/A"
+        lines = [values[i:i + wrap]
+                 for i in range(0, len(values), wrap)]
+        for line in lines:
+            line.extend([pad] * (wrap - len(line)))
+        if name == "WRAPROWS":
+            return _array_from_grid(lines)
+        return _array_from_grid([
+            [lines[c][r] for c in range(len(lines))]
+            for r in range(wrap)])
 
 def evaluate_workbook(wb: dict) -> list[dict]:
     """Computed value per filled cell, per sheet, plus the
@@ -5849,7 +6434,79 @@ KNOWN_FUNCTIONS = frozenset({
     "LAMBDA", "ISOMITTED",
     # P34-OFFICE: the LAMBDA helper family evaluates too.
     "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY",
+    # P36-OFFICE: the everyday family an ordinary sheet
+    # uses daily (rounding variants, spread statistics,
+    # trig/log, workday dates, XMATCH/LOOKUP, text and
+    # array shapers) — see _everyday_call.
+    "PRODUCT", "SUMSQ", "ROUNDUP", "ROUNDDOWN", "TRUNC",
+    "SIGN", "CEILING", "FLOOR", "MROUND", "QUOTIENT",
+    "EVEN", "ODD", "EXP", "LN", "LOG", "LOG10", "PI",
+    "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN", "ATAN2",
+    "DEGREES", "RADIANS", "GCD", "LCM", "FACT", "COMBIN",
+    "PERMUT", "STDEV", "STDEVP", "VAR", "VARP",
+    "PERCENTILE", "QUARTILE", "RANK", "MODE", "GEOMEAN",
+    "HARMEAN", "XOR", "ISEVEN", "ISODD", "ISLOGICAL",
+    "ISNONTEXT", "TYPE", "N", "T", "CHAR", "CODE",
+    "CLEAN", "HOUR", "MINUTE", "SECOND", "TIMEVALUE",
+    "DATEDIF", "DAYS", "NETWORKDAYS", "WORKDAY",
+    "WEEKNUM", "ISOWEEKNUM", "XMATCH", "LOOKUP",
+    "TEXTBEFORE", "TEXTAFTER", "CHOOSECOLS",
+    "CHOOSEROWS", "WRAPROWS", "WRAPCOLS",
 })
+
+
+
+# P36-OFFICE: dispatch set for _everyday_call (kept beside
+# KNOWN_FUNCTIONS so the two lists are reviewed together).
+_EVERYDAY_FUNCTIONS = frozenset({
+    "PRODUCT", "SUMSQ", "ROUNDUP", "ROUNDDOWN", "TRUNC",
+    "SIGN", "CEILING", "FLOOR", "MROUND", "QUOTIENT",
+    "EVEN", "ODD", "EXP", "LN", "LOG", "LOG10", "PI",
+    "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN", "ATAN2",
+    "DEGREES", "RADIANS", "GCD", "LCM", "FACT", "COMBIN",
+    "PERMUT", "STDEV", "STDEVP", "VAR", "VARP",
+    "PERCENTILE", "QUARTILE", "RANK", "MODE", "GEOMEAN",
+    "HARMEAN", "XOR", "ISEVEN", "ISODD", "ISLOGICAL",
+    "ISNONTEXT", "TYPE", "N", "T", "CHAR", "CODE",
+    "CLEAN", "HOUR", "MINUTE", "SECOND", "TIMEVALUE",
+    "DATEDIF", "DAYS", "NETWORKDAYS", "WORKDAY",
+    "WEEKNUM", "ISOWEEKNUM", "XMATCH", "LOOKUP",
+    "TEXTBEFORE", "TEXTAFTER", "CHOOSECOLS",
+    "CHOOSEROWS", "WRAPROWS", "WRAPCOLS",
+})
+
+
+def _clock_fraction(value) -> float:
+    """A clock reading as a fraction of a day (P36-OFFICE):
+    "13:30", "1:30 PM", "13:30:15", or a date with a clock
+    after it. Anything else is #VALUE!, never a guess."""
+    if isinstance(value, datetime):
+        return (value.hour * 3600 + value.minute * 60
+                + value.second) / 86400
+    if isinstance(value, (int, float)) \
+            and not isinstance(value, bool):
+        if value < 0:
+            raise _CellError("#NUM!")
+        return value % 1
+    text = _to_text(value).strip()
+    match = re.search(
+        r"(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?$",
+        text)
+    if not match:
+        raise _CellError("#VALUE!")
+    hour, minute = int(match.group(1)), int(match.group(2))
+    second = int(match.group(3) or 0)
+    marker = match.group(4)
+    if marker:
+        if not 1 <= hour <= 12:
+            raise _CellError("#VALUE!")
+        if marker.lower() == "pm" and hour != 12:
+            hour += 12
+        if marker.lower() == "am" and hour == 12:
+            hour = 0
+    if hour > 23 or minute > 59 or second > 59:
+        raise _CellError("#VALUE!")
+    return (hour * 3600 + minute * 60 + second) / 86400
 
 
 def _authored_formula(raw: object,
@@ -7284,7 +7941,9 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
                 r"(?i)\b(XLOOKUP|MAXIFS|MINIFS|SORT|SORTBY|"
                 r"UNIQUE|FILTER|SEQUENCE|TAKE|DROP|HSTACK|"
                 r"VSTACK|TOCOL|TOROW|LET|LAMBDA|ISOMITTED|MAP|"
-                r"REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY)\s*\(",
+                r"REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|XMATCH|"
+                r"TEXTBEFORE|TEXTAFTER|CHOOSECOLS|CHOOSEROWS|"
+                r"WRAPROWS|WRAPCOLS)\s*\(",
                 text)})
         if found:
             joined = " and ".join(found)
@@ -7720,6 +8379,13 @@ _XLFN_FUNCTIONS = frozenset({
     "LET", "LAMBDA", "ISOMITTED",
     # P34-OFFICE: the helper family rides the same spelling.
     "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY",
+    # P36-OFFICE: verified against LibreOffice 24.2.7.2 —
+    # written bare these read #NAME? there, with _xlfn.
+    # XOR/ISOWEEKNUM/DAYS calculate and the rest are at
+    # least preserved for Excel/Sangam.
+    "XOR", "ISOWEEKNUM", "DAYS", "XMATCH", "TEXTBEFORE",
+    "TEXTAFTER", "CHOOSECOLS", "CHOOSEROWS", "WRAPROWS",
+    "WRAPCOLS",
 })
 
 
@@ -10349,11 +11015,20 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one b
                 if upper.startswith(prefix):
                     upper = upper[len(prefix):]
                     break
-            if upper in ("TEXTJOIN", "CONCAT", "IFS", "SWITCH"):
+            if upper in ("TEXTJOIN", "CONCAT", "IFS", "SWITCH",
+                         "CEILING", "FLOOR"):
+                # CEILING/FLOOR join the COM.MICROSOFT.
+                # spelling (P36-OFFICE, verified): the bare
+                # ODF functions have different negative
+                # semantics, the Microsoft ones are Excel's
+                # legacy pair Sangam evaluates.
                 out.append(f"COM.MICROSOFT.{upper}")
             elif upper in ("LET", "LAMBDA", "ISOMITTED", "MAP",
                            "REDUCE", "SCAN", "BYROW", "BYCOL",
-                           "MAKEARRAY"):
+                           "MAKEARRAY", "XMATCH",
+                           "TEXTBEFORE", "TEXTAFTER",
+                           "CHOOSECOLS", "CHOOSEROWS",
+                           "WRAPROWS", "WRAPCOLS"):
                 # LibreOffice 24.2 preserves _xlfn.LET/LAMBDA
                 # but cannot calculate them yet (the export
                 # note names them); Sangam/Excel read them

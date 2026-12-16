@@ -457,13 +457,19 @@ function cleanName(name, fallback) {
 // known function, or an Excel built-in _xlnm.* name.
 const NAME_RE = /^(?:[\p{L}_\\])[\p{L}\p{N}\p{M}_.]*$/u;
 const R1C1_NAME_RE = /^[Rr](?:\d+[Cc]\d*|[Cc]\d+)?$|^[Cc]$/;
-function validDefinedName(name) {
+function validDefinedName(name, existing = false) {
   const text = String(name || '').trim();
+  // A name a workbook already carries with an everyday
+  // function's spelling (Fact the LAMBDA, P36-OFFICE)
+  // predates that function here and is kept — and wins
+  // at call time. Authoring a new one is still refused.
+  const functionWord = KNOWN_FUNCTIONS.has(text.toUpperCase())
+    && !(existing && EVERYDAY_FUNCTIONS.has(text.toUpperCase()));
   if (!text || text.length > 255 || text.endsWith('.')
       || !NAME_RE.test(text) || REF_RE.test(text)
       || R1C1_NAME_RE.test(text)
       || ['TRUE', 'FALSE'].includes(text.toUpperCase())
-      || KNOWN_FUNCTIONS.has(text.toUpperCase())
+      || functionWord
       || text.toLowerCase().startsWith('_xlnm.')
       || text.toLowerCase().startsWith('_xlfn.')) return null;
   return text;
@@ -475,7 +481,7 @@ function cleanNames(raw, sheetNames) {
   const seen = new Set();
   for (const entry of raw.slice(0, 1000)) {
     if (names.length >= 500 || !entry || typeof entry !== 'object') continue;
-    const name = validDefinedName(entry.name);
+    const name = validDefinedName(entry.name, true);
     let ref = String(entry.ref || '').trim();
     if (ref.startsWith('=')) ref = ref.slice(1).trim();
     if (!name || !ref || ref.length > 1000) continue;
@@ -1612,7 +1618,9 @@ class Evaluator {
         'TRANSPOSE', 'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL',
         'TOROW', 'OFFSET', 'INDIRECT', 'INDEX',
         // P34-OFFICE helpers spill their array.
-        'MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY']
+        'MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY',
+        // P36-OFFICE array shapers spill too.
+        'CHOOSECOLS', 'CHOOSEROWS', 'WRAPROWS', 'WRAPCOLS']
         .includes(node.name)) return true;
       if (node.name === 'LET' && node.args.length) {
         return this.couldSpill(node.args[node.args.length - 1]);
@@ -2985,6 +2993,554 @@ class Evaluator {
     const shifted = addMonths(first, months);
     return new Date(addMonths(shifted, 1).getTime() - 86400000);
   }
+  // P36-OFFICE everyday family, mirroring
+  // backend/spreadsheet.py _everyday_call exactly: rounding
+  // variants, PRODUCT/SUMSQ, spread statistics, trig/log,
+  // GCD/LCM/FACT/COMBIN/PERMUT, XOR + IS/TYPE/N/T,
+  // CHAR/CODE/CLEAN, clock parts and workday dates,
+  // XMATCH/LOOKUP, TEXTBEFORE/TEXTAFTER, CHOOSE/WRAP.
+  everydayCall(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const numsOf = (list) => this.flat(list, sheetIdx)
+      .map(aggNumber).filter((v) => v !== null);
+    if (['PRODUCT', 'SUMSQ', 'STDEV', 'STDEVP', 'VAR',
+      'VARP', 'GEOMEAN', 'HARMEAN', 'MODE'].includes(name)) {
+      if (!args.length) throw new CellError('#VALUE!');
+      const nums = numsOf(args);
+      if (name === 'PRODUCT') {
+        if (!nums.length) return 0;
+        return guard(nums.reduce((a, b) => a * b, 1));
+      }
+      if (name === 'SUMSQ') {
+        return guard(nums.reduce((a, b) => a + b * b, 0));
+      }
+      if (name === 'MODE') {
+        const counts = new Map();
+        for (const v of nums) counts.set(v, (counts.get(v) || 0) + 1);
+        const best = Math.max(0, ...counts.values());
+        if (best < 2) throw new CellError('#N/A');
+        return nums.find((v) => counts.get(v) === best);
+      }
+      if (name === 'GEOMEAN' || name === 'HARMEAN') {
+        if (!nums.length || nums.some((v) => v <= 0)) {
+          throw new CellError('#NUM!');
+        }
+        return guard(name === 'GEOMEAN'
+          ? Math.exp(nums.reduce((a, v) => a + Math.log(v), 0)
+            / nums.length)
+          : nums.length
+            / nums.reduce((a, v) => a + 1 / v, 0));
+      }
+      const sample = name === 'STDEV' || name === 'VAR';
+      if (nums.length < (sample ? 2 : 1)) {
+        throw new CellError('#DIV/0!');
+      }
+      const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+      const variance = nums.reduce(
+        (a, v) => a + (v - mean) ** 2, 0)
+        / (sample ? nums.length - 1 : nums.length);
+      return guard(name.startsWith('STDEV')
+        ? Math.sqrt(variance) : variance);
+    }
+    if (name === 'PERCENTILE' || name === 'QUARTILE') {
+      arity(2);
+      const nums = numsOf(args.slice(0, 1)).sort((a, b) => a - b);
+      if (!nums.length) throw new CellError('#NUM!');
+      let fraction;
+      if (name === 'PERCENTILE') {
+        fraction = num(1);
+        if (fraction < 0 || fraction > 1) {
+          throw new CellError('#NUM!');
+        }
+      } else {
+        const quart = Math.trunc(num(1));
+        if (quart < 0 || quart > 4) throw new CellError('#NUM!');
+        fraction = quart / 4;
+      }
+      const rank = fraction * (nums.length - 1);
+      const low = Math.floor(rank);
+      const high = Math.min(low + 1, nums.length - 1);
+      return guard(nums[low]
+        + (nums[high] - nums[low]) * (rank - low));
+    }
+    if (name === 'RANK') {
+      arity(2, 3);
+      const value = num(0);
+      const ascending = args.length === 3 && num(2) !== 0;
+      return numsOf(args.slice(1, 2)).filter(
+        (v) => (ascending ? v < value : v > value)).length + 1;
+    }
+    if (['ROUNDUP', 'ROUNDDOWN', 'TRUNC'].includes(name)) {
+      arity(1, 2);
+      const digits = args.length === 2 ? Math.trunc(num(1)) : 0;
+      if (digits < -300 || digits > 300) {
+        throw new CellError('#VALUE!');
+      }
+      const value = num(0);
+      const scaled = Number(`${Math.abs(value)}e${digits}`);
+      const whole = name === 'ROUNDUP'
+        ? Math.ceil(scaled) : Math.floor(scaled);
+      return guard(Math.sign(value)
+        * Number(`${whole}e${-digits}`));
+    }
+    if (['CEILING', 'FLOOR', 'MROUND'].includes(name)) {
+      if (name === 'MROUND') arity(2); else arity(2, 3);
+      const value = num(0); const step = num(1);
+      if (step === 0) {
+        if (name === 'MROUND') throw new CellError('#DIV/0!');
+        return 0;
+      }
+      if (value !== 0 && (value < 0) !== (step < 0)) {
+        throw new CellError('#NUM!');
+      }
+      const ratio = Math.abs(value) / Math.abs(step);
+      const whole = name === 'CEILING'
+        ? Math.ceil(ratio - 1e-12)
+        : name === 'FLOOR' ? Math.floor(ratio + 1e-12)
+          : Math.floor(ratio + 0.5);
+      return guard(Math.sign(value) * whole * Math.abs(step));
+    }
+    if (name === 'QUOTIENT') {
+      arity(2);
+      if (num(1) === 0) throw new CellError('#DIV/0!');
+      return Math.trunc(num(0) / num(1));
+    }
+    if (['SIGN', 'EVEN', 'ODD', 'ISEVEN', 'ISODD']
+      .includes(name)) {
+      arity(1);
+      const value = num(0);
+      if (name === 'SIGN') return Math.sign(value);
+      if (name === 'ISEVEN' || name === 'ISODD') {
+        const even = Math.trunc(value) % 2 === 0;
+        return name === 'ISEVEN' ? even : !even;
+      }
+      let whole = Math.ceil(Math.abs(value));
+      const wantEven = name === 'EVEN';
+      if ((whole % 2 === 0) !== wantEven) whole += 1;
+      return value ? Math.sign(value) * whole
+        : (wantEven ? 0 : 1);
+    }
+    if (name === 'PI') { arity(0); return Math.PI; }
+    if (['EXP', 'LN', 'LOG10', 'LOG', 'SIN', 'COS', 'TAN',
+      'ASIN', 'ACOS', 'ATAN', 'ATAN2', 'DEGREES', 'RADIANS']
+      .includes(name)) {
+      if (name === 'LOG') arity(1, 2);
+      else if (name === 'ATAN2') arity(2);
+      else arity(1);
+      const value = num(0);
+      if (name === 'EXP') return guard(Math.exp(value));
+      if (['LN', 'LOG10', 'LOG'].includes(name)) {
+        if (value <= 0) throw new CellError('#NUM!');
+        if (name === 'LN') return guard(Math.log(value));
+        if (name === 'LOG10') return guard(Math.log10(value));
+        const base = args.length === 2 ? num(1) : 10;
+        if (base <= 0 || base === 1) throw new CellError('#NUM!');
+        return guard(Math.log(value) / Math.log(base));
+      }
+      if (name === 'ASIN' || name === 'ACOS') {
+        if (value < -1 || value > 1) throw new CellError('#NUM!');
+        return guard(Math[name.toLowerCase()](value));
+      }
+      // Excel ATAN2(x, y): the angle to (x, y).
+      if (name === 'ATAN2') return guard(Math.atan2(num(1), value));
+      if (name === 'DEGREES') return guard(value * 180 / Math.PI);
+      if (name === 'RADIANS') return guard(value * Math.PI / 180);
+      return guard(Math[name.toLowerCase()](value));
+    }
+    if (['GCD', 'LCM', 'FACT', 'COMBIN', 'PERMUT']
+      .includes(name)) {
+      if (name === 'FACT') {
+        arity(1);
+        const count = Math.trunc(num(0));
+        if (count < 0) throw new CellError('#NUM!');
+        if (count > 170) throw new CellError('#VALUE!');
+        let result = 1;
+        for (let i = 2; i <= count; i += 1) result *= i;
+        return guard(result);
+      }
+      if (name === 'COMBIN' || name === 'PERMUT') {
+        arity(2);
+        const total = Math.trunc(num(0));
+        const pick = Math.trunc(num(1));
+        if (total < 0 || pick < 0 || pick > total) {
+          throw new CellError('#NUM!');
+        }
+        let result = 1;
+        const steps = name === 'COMBIN'
+          ? Math.min(pick, total - pick) : pick;
+        for (let i = 0; i < steps; i += 1) {
+          result = result * (total - i)
+            / (name === 'COMBIN' ? i + 1 : 1);
+          guard(result);
+        }
+        return guard(result);
+      }
+      if (!args.length) throw new CellError('#VALUE!');
+      const values = numsOf(args).map((v) => Math.trunc(v));
+      if (values.some((v) => v < 0)) throw new CellError('#NUM!');
+      const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+      if (name === 'GCD') return values.reduce(gcd, 0);
+      let result = 1;
+      for (const value of values) {
+        if (value === 0) return 0;
+        result = guard(result * value / gcd(result, value));
+      }
+      return values.length ? result : 0;
+    }
+    if (name === 'XOR') {
+      if (!args.length) throw new CellError('#VALUE!');
+      const vals = this.flat(args, sheetIdx)
+        .filter((v) => v !== null && v !== undefined)
+        .map(toBool);
+      if (!vals.length) throw new CellError('#VALUE!');
+      return vals.filter(Boolean).length % 2 === 1;
+    }
+    if (['ISLOGICAL', 'ISNONTEXT', 'TYPE', 'N', 'T']
+      .includes(name)) {
+      arity(1);
+      if (name === 'TYPE') {
+        let value;
+        try {
+          value = this.node(args[0], sheetIdx);
+        } catch (error) {
+          if (error instanceof CellError
+            && error.code !== '#CALC!') return 16;
+          throw error;
+        }
+        if (value instanceof LambdaValue) {
+          throw new CellError('#CALC!');
+        }
+        if (Array.isArray(value)) return 64;
+        if (typeof value === 'boolean') return 4;
+        if (typeof value === 'string') return 2;
+        return 1;
+      }
+      const value = scalar(0);
+      if (name === 'ISLOGICAL') return typeof value === 'boolean';
+      if (name === 'ISNONTEXT') return typeof value !== 'string';
+      if (name === 'T') {
+        return typeof value === 'string' ? value : '';
+      }
+      if (typeof value === 'boolean') return value ? 1 : 0;
+      if (value instanceof Date) {
+        return (value.getTime() - SERIAL_EPOCH) / 86400000;
+      }
+      if (typeof value === 'number') return value;
+      return 0;
+    }
+    if (['CHAR', 'CODE', 'CLEAN'].includes(name)) {
+      arity(1);
+      if (name === 'CHAR') {
+        const code = Math.trunc(num(0));
+        if (code < 1 || code > 255) {
+          throw new CellError('#VALUE!');
+        }
+        return String.fromCharCode(code);
+      }
+      const text = valueToText(scalar(0));
+      if (name === 'CODE') {
+        if (!text) throw new CellError('#VALUE!');
+        return text.codePointAt(0);
+      }
+      return [...text].filter(
+        (ch) => ch.codePointAt(0) >= 32).join('');
+    }
+    if (name === 'TEXTBEFORE' || name === 'TEXTAFTER') {
+      arity(2, 6);
+      const text = valueToText(scalar(0));
+      const delimiter = valueToText(scalar(1));
+      const instance = args.length >= 3 ? Math.trunc(num(2)) : 1;
+      const fold = args.length >= 4 && num(3) !== 0;
+      const matchEnd = args.length >= 5 && num(4) !== 0;
+      if (instance === 0) throw new CellError('#VALUE!');
+      if (delimiter === '') {
+        return name === 'TEXTBEFORE' ? '' : text;
+      }
+      const haystack = fold ? text.toLowerCase() : text;
+      const needle = fold ? delimiter.toLowerCase() : delimiter;
+      const starts = [];
+      let at = haystack.indexOf(needle);
+      while (at >= 0) {
+        starts.push(at);
+        at = haystack.indexOf(needle, at + needle.length);
+      }
+      if (matchEnd) starts.push(text.length);
+      const pick = instance > 0
+        ? instance - 1 : starts.length + instance;
+      if (pick < 0 || pick >= starts.length) {
+        if (args.length === 6) return scalar(5);
+        throw new CellError('#N/A');
+      }
+      at = starts[pick];
+      if (name === 'TEXTBEFORE') return text.slice(0, at);
+      return text.slice(at + (at === text.length
+        ? 0 : delimiter.length));
+    }
+    if (['HOUR', 'MINUTE', 'SECOND', 'TIMEVALUE']
+      .includes(name)) {
+      arity(1);
+      if (name === 'TIMEVALUE') {
+        return guard(clockFraction(scalar(0)));
+      }
+      const value = scalar(0);
+      let parts;
+      if (value instanceof Date) {
+        parts = [value.getUTCHours(), value.getUTCMinutes(),
+          value.getUTCSeconds()];
+      } else if (typeof value === 'string') {
+        const total = Math.trunc(
+          clockFraction(value) * 86400 + 1e-6);
+        parts = [Math.trunc(total / 3600),
+          Math.trunc(total % 3600 / 60), total % 60];
+      } else {
+        const number = toNumber(value);
+        if (number < 0) throw new CellError('#NUM!');
+        const total = Math.trunc((number % 1) * 86400 + 1e-6);
+        parts = [Math.trunc(total / 3600),
+          Math.trunc(total % 3600 / 60), total % 60];
+      }
+      return parts[['HOUR', 'MINUTE', 'SECOND'].indexOf(name)];
+    }
+    if (['DATEDIF', 'DAYS', 'NETWORKDAYS', 'WORKDAY',
+      'WEEKNUM', 'ISOWEEKNUM'].includes(name)) {
+      return this.workdayCall(name, args, sheetIdx);
+    }
+    if (name === 'XMATCH' || name === 'LOOKUP') {
+      return this.xmatchCall(name, args, sheetIdx);
+    }
+    if (['CHOOSECOLS', 'CHOOSEROWS', 'WRAPROWS', 'WRAPCOLS']
+      .includes(name)) {
+      return this.shapeCall(name, args, sheetIdx);
+    }
+    throw new CellError('#NAME?');
+  }
+  workdayCall(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const dayMs = (d) => Date.UTC(
+      d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    if (name === 'ISOWEEKNUM') {
+      if (args.length !== 1) throw new CellError('#VALUE!');
+      return isoWeek(asDate(scalar(0)));
+    }
+    if (name === 'WEEKNUM') {
+      if (args.length < 1 || args.length > 2) {
+        throw new CellError('#VALUE!');
+      }
+      const day = asDate(scalar(0));
+      const kind = args.length === 2 ? Math.trunc(num(1)) : 1;
+      if (kind === 21) return isoWeek(day);
+      const starts = { 1: 6, 2: 0, 11: 0, 12: 1, 13: 2,
+        14: 3, 15: 4, 16: 5, 17: 6 };
+      if (!(kind in starts)) throw new CellError('#NUM!');
+      const jan1 = new Date(Date.UTC(day.getUTCFullYear(), 0, 1));
+      const monday0 = (jan1.getUTCDay() + 6) % 7;
+      const offset = (monday0 - starts[kind] + 7) % 7;
+      const span = Math.round(
+        (dayMs(day) - jan1.getTime()) / 86400000);
+      return Math.floor((span + offset) / 7) + 1;
+    }
+    if (args.length < 2) throw new CellError('#VALUE!');
+    const first = asDate(scalar(0));
+    if (name === 'DAYS') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      return Math.round((dayMs(first)
+        - dayMs(asDate(scalar(1)))) / 86400000);
+    }
+    if (name === 'DATEDIF') {
+      if (args.length !== 3) throw new CellError('#VALUE!');
+      const end = asDate(scalar(1));
+      const unit = valueToText(scalar(2)).trim().toUpperCase();
+      if (dayMs(end) < dayMs(first)
+        || !['Y', 'M', 'D', 'YM', 'YD', 'MD'].includes(unit)) {
+        throw new CellError('#NUM!');
+      }
+      const span = Math.round(
+        (dayMs(end) - dayMs(first)) / 86400000);
+      if (unit === 'D') return span;
+      const before = end.getUTCMonth() < first.getUTCMonth()
+        || (end.getUTCMonth() === first.getUTCMonth()
+          && end.getUTCDate() < first.getUTCDate());
+      const years = end.getUTCFullYear()
+        - first.getUTCFullYear() - (before ? 1 : 0);
+      const months = (end.getUTCFullYear()
+        - first.getUTCFullYear()) * 12
+        + end.getUTCMonth() - first.getUTCMonth()
+        - (end.getUTCDate() < first.getUTCDate() ? 1 : 0);
+      if (unit === 'Y') return years;
+      if (unit === 'M') return months;
+      if (unit === 'YM') return months % 12;
+      const anchor = unit === 'MD'
+        ? addMonths(first, months) : addMonths(first, years * 12);
+      return Math.round((dayMs(end) - dayMs(anchor)) / 86400000);
+    }
+    const holidays = new Set();
+    if (args.length === 3) {
+      for (const value of this.flat(args.slice(2), sheetIdx)) {
+        if (value !== null && value !== undefined
+          && value !== '') holidays.add(dayMs(asDate(value)));
+      }
+    } else if (args.length !== 2) {
+      throw new CellError('#VALUE!');
+    }
+    if (name === 'NETWORKDAYS') {
+      let start = first;
+      let end = asDate(scalar(1));
+      let sign = 1;
+      if (dayMs(end) < dayMs(start)) {
+        [start, end] = [end, start]; sign = -1;
+      }
+      const span = Math.round(
+        (dayMs(end) - dayMs(start)) / 86400000) + 1;
+      let count = Math.floor(span / 7) * 5;
+      for (let extra = 0; extra < span % 7; extra += 1) {
+        const day = new Date(dayMs(start)
+          + (Math.floor(span / 7) * 7 + extra) * 86400000);
+        if (day.getUTCDay() >= 1 && day.getUTCDay() <= 5) {
+          count += 1;
+        }
+      }
+      for (const holiday of holidays) {
+        const day = new Date(holiday);
+        if (holiday >= dayMs(start) && holiday <= dayMs(end)
+          && day.getUTCDay() >= 1 && day.getUTCDay() <= 5) {
+          count -= 1;
+        }
+      }
+      return sign * count;
+    }
+    const days = Math.trunc(num(1));
+    if (Math.abs(days) > 200000) throw new CellError('#NUM!');
+    const step = days >= 0 ? 1 : -1;
+    let remaining = Math.abs(days);
+    let day = new Date(dayMs(first));
+    while (remaining) {
+      day = new Date(day.getTime() + step * 86400000);
+      if (day.getUTCDay() >= 1 && day.getUTCDay() <= 5
+        && !holidays.has(day.getTime())) remaining -= 1;
+    }
+    return day;
+  }
+  xmatchCall(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    if (name === 'LOOKUP') {
+      if (args.length < 2 || args.length > 3) {
+        throw new CellError('#VALUE!');
+      }
+      const grid = this.grid(args[1], sheetIdx);
+      let line; let values;
+      if (args.length === 3) {
+        const result = this.grid(args[2], sheetIdx);
+        line = grid.length > 1
+          ? grid.map((r) => r[0]) : [...grid[0]];
+        values = result.length > 1
+          ? result.map((r) => r[0]) : [...result[0]];
+      } else if (grid[0].length > grid.length) {
+        line = [...grid[0]]; values = [...grid[grid.length - 1]];
+      } else {
+        line = grid.map((r) => r[0]);
+        values = grid.map((r) => r[r.length - 1]);
+      }
+      const pos = this.lookupPosition(scalar(0), line, 'floor');
+      if (pos === null || pos >= values.length) {
+        throw new CellError('#N/A');
+      }
+      const value = values[pos];
+      return value === null || value === undefined ? 0 : value;
+    }
+    if (args.length < 2 || args.length > 4) {
+      throw new CellError('#VALUE!');
+    }
+    const grid = this.grid(args[1], sheetIdx);
+    if (grid.length > 1 && grid[0].length > 1) {
+      throw new CellError('#VALUE!');
+    }
+    const line = grid.length > 1
+      ? grid.map((r) => r[0]) : [...grid[0]];
+    const matchMode = args.length >= 3 ? Math.trunc(num(2)) : 0;
+    const searchMode = args.length === 4 ? Math.trunc(num(3)) : 1;
+    if (![0, -1, 1, 2].includes(matchMode)
+      || ![1, -1, 2, -2].includes(searchMode)) {
+      throw new CellError('#VALUE!');
+    }
+    const lookup = scalar(0);
+    if (matchMode === 0 || matchMode === 2) {
+      const order = line.map((_, i) => i);
+      if (searchMode < 0) order.reverse();
+      for (const i of order) {
+        if (lookupEqual(lookup, line[i], matchMode === 2)) {
+          return i + 1;
+        }
+      }
+      throw new CellError('#N/A');
+    }
+    let best = null;
+    for (let i = 0; i < line.length; i += 1) {
+      const value = line[i];
+      if (value === null || value === undefined
+        || value === '') continue;
+      if (lookupEqual(lookup, value)) return i + 1;
+      const side = matchMode === -1 ? '<=' : '>=';
+      const closer = matchMode === -1 ? '>=' : '<=';
+      if (compareValues(side, value, lookup)
+        && (best === null
+          || compareValues(closer, value, line[best]))) {
+        best = i;
+      }
+    }
+    if (best === null) throw new CellError('#N/A');
+    return best + 1;
+  }
+  shapeCall(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    if (name === 'CHOOSECOLS' || name === 'CHOOSEROWS') {
+      if (args.length < 2) throw new CellError('#VALUE!');
+      const grid = this.grid(args[0], sheetIdx);
+      const lines = name === 'CHOOSECOLS'
+        ? grid[0].map((_, c) => grid.map((r) => r[c])) : grid;
+      const picked = [];
+      for (let i = 1; i < args.length; i += 1) {
+        for (const value of this.flat([args[i]], sheetIdx)) {
+          const index = Math.trunc(toNumber(value));
+          if (index === 0 || Math.abs(index) > lines.length) {
+            throw new CellError('#VALUE!');
+          }
+          picked.push(index > 0
+            ? lines[index - 1] : lines[lines.length + index]);
+        }
+      }
+      if (!picked.length) throw new CellError('#VALUE!');
+      if (name === 'CHOOSEROWS') return arrayFromGrid(picked);
+      return arrayFromGrid(grid.map(
+        (_, r) => picked.map((line) => line[r])));
+    }
+    if (args.length < 2 || args.length > 3) {
+      throw new CellError('#VALUE!');
+    }
+    const values = this.flat(args.slice(0, 1), sheetIdx);
+    const wrap = Math.trunc(num(1));
+    if (wrap < 1 || !values.length) {
+      throw new CellError('#VALUE!');
+    }
+    const pad = args.length === 3 ? scalar(2) : '#N/A';
+    const lines = [];
+    for (let i = 0; i < values.length; i += wrap) {
+      const line = values.slice(i, i + wrap);
+      while (line.length < wrap) line.push(pad);
+      lines.push(line);
+    }
+    if (name === 'WRAPROWS') return arrayFromGrid(lines);
+    return arrayFromGrid(Array.from({ length: wrap },
+      (_, r) => lines.map((line) => line[r])));
+  }
   flat(args, sheetIdx) {
     const out = [];
     for (const arg of args) {
@@ -3244,6 +3800,18 @@ class Evaluator {
       'TRANSPOSE', 'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL',
       'TOROW'].includes(name)) {
       return this.arrayCall(name, args, sheetIdx);
+    }
+    if (EVERYDAY_FUNCTIONS.has(name)) {
+      // An existing defined name (or LET variable) with
+      // this spelling keeps calling it (P36-OFFICE,
+      // mirroring the Python engine): Fact the recursive
+      // LAMBDA predates FACT the function here.
+      const key = name.toLowerCase();
+      if (this.letEnv.some((frame) => key in frame)
+        || this.nameEntry(null, name, sheetIdx)[1]) {
+        return this.callDefinedName(null, name, args, sheetIdx);
+      }
+      return this.everydayCall(name, args, sheetIdx);
     }
     return this.callDefinedName(null, name, args, sheetIdx);
   }
@@ -4313,6 +4881,65 @@ export const ICON_SETS = ['3TrafficLights1', '3TrafficLights2',
   '3Symbols2', '4TrafficLights', '4Arrows', '4ArrowsGray',
   '4Rating', '4RedToBlack', '5Arrows', '5ArrowsGray',
   '5Quarters', '5Rating', '3Stars', '3Triangles', '5Boxes'];
+
+// P36-OFFICE helpers mirroring backend/spreadsheet.py:
+// a clock reading as a fraction of a day, and the ISO
+// week number (week 1 holds the year's first Thursday).
+function clockFraction(value) {
+  if (value instanceof Date) {
+    return (value.getUTCHours() * 3600
+      + value.getUTCMinutes() * 60
+      + value.getUTCSeconds()) / 86400;
+  }
+  if (typeof value === 'number') {
+    if (value < 0) throw new CellError('#NUM!');
+    return value % 1;
+  }
+  const text = valueToText(value).trim();
+  const match = /(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?$/
+    .exec(text);
+  if (!match) throw new CellError('#VALUE!');
+  let hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const second = Number(match[3] || 0);
+  const marker = match[4];
+  if (marker) {
+    if (hour < 1 || hour > 12) throw new CellError('#VALUE!');
+    if (marker.toLowerCase() === 'pm' && hour !== 12) hour += 12;
+    if (marker.toLowerCase() === 'am' && hour === 12) hour = 0;
+  }
+  if (hour > 23 || minute > 59 || second > 59) {
+    throw new CellError('#VALUE!');
+  }
+  return (hour * 3600 + minute * 60 + second) / 86400;
+}
+function isoWeek(day) {
+  const d = new Date(Date.UTC(day.getUTCFullYear(),
+    day.getUTCMonth(), day.getUTCDate()));
+  const monday0 = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - monday0 + 3);
+  const firstThursday = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  const firstMonday0 = (firstThursday.getUTCDay() + 6) % 7;
+  firstThursday.setUTCDate(
+    firstThursday.getUTCDate() - firstMonday0 + 3);
+  return 1 + Math.round(
+    (d.getTime() - firstThursday.getTime()) / (7 * 86400000));
+}
+const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
+  'ROUNDUP', 'ROUNDDOWN', 'TRUNC', 'SIGN', 'CEILING',
+  'FLOOR', 'MROUND', 'QUOTIENT', 'EVEN', 'ODD', 'EXP',
+  'LN', 'LOG', 'LOG10', 'PI', 'SIN', 'COS', 'TAN', 'ASIN',
+  'ACOS', 'ATAN', 'ATAN2', 'DEGREES', 'RADIANS', 'GCD',
+  'LCM', 'FACT', 'COMBIN', 'PERMUT', 'STDEV', 'STDEVP',
+  'VAR', 'VARP', 'PERCENTILE', 'QUARTILE', 'RANK', 'MODE',
+  'GEOMEAN', 'HARMEAN', 'XOR', 'ISEVEN', 'ISODD',
+  'ISLOGICAL', 'ISNONTEXT', 'TYPE', 'N', 'T', 'CHAR',
+  'CODE', 'CLEAN', 'HOUR', 'MINUTE', 'SECOND',
+  'TIMEVALUE', 'DATEDIF', 'DAYS', 'NETWORKDAYS',
+  'WORKDAY', 'WEEKNUM', 'ISOWEEKNUM', 'XMATCH', 'LOOKUP',
+  'TEXTBEFORE', 'TEXTAFTER', 'CHOOSECOLS', 'CHOOSEROWS',
+  'WRAPROWS', 'WRAPCOLS']);
+
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
   'COUNTA', 'AND', 'OR', 'CONCAT', 'NOT', 'ROUND', 'ABS', 'SQRT',
@@ -4332,7 +4959,22 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL', 'TOROW', 'LET',
   'LAMBDA', 'ISOMITTED',
   // P34-OFFICE: the LAMBDA helper family evaluates too.
-  'MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY']);
+  'MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY',
+  // P36-OFFICE: the everyday family (see everydayCall).
+  'PRODUCT', 'SUMSQ', 'ROUNDUP', 'ROUNDDOWN', 'TRUNC',
+  'SIGN', 'CEILING', 'FLOOR', 'MROUND', 'QUOTIENT',
+  'EVEN', 'ODD', 'EXP', 'LN', 'LOG', 'LOG10', 'PI',
+  'SIN', 'COS', 'TAN', 'ASIN', 'ACOS', 'ATAN', 'ATAN2',
+  'DEGREES', 'RADIANS', 'GCD', 'LCM', 'FACT', 'COMBIN',
+  'PERMUT', 'STDEV', 'STDEVP', 'VAR', 'VARP',
+  'PERCENTILE', 'QUARTILE', 'RANK', 'MODE', 'GEOMEAN',
+  'HARMEAN', 'XOR', 'ISEVEN', 'ISODD', 'ISLOGICAL',
+  'ISNONTEXT', 'TYPE', 'N', 'T', 'CHAR', 'CODE',
+  'CLEAN', 'HOUR', 'MINUTE', 'SECOND', 'TIMEVALUE',
+  'DATEDIF', 'DAYS', 'NETWORKDAYS', 'WORKDAY',
+  'WEEKNUM', 'ISOWEEKNUM', 'XMATCH', 'LOOKUP',
+  'TEXTBEFORE', 'TEXTAFTER', 'CHOOSECOLS',
+  'CHOOSEROWS', 'WRAPROWS', 'WRAPCOLS']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
