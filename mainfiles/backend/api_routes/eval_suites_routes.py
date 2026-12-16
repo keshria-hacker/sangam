@@ -4,16 +4,26 @@ Suites/runs/judges/gates/calibration/proposals under /eval-suites/*.
 Owner-scoped throughout (another user's id is a 404). Model calls
 happen only on an approved suite with an explicit run request; the
 judge and model-drafted proposals need their own egress confirmation.
+
+P36-AUTO-AGENT: the spend endpoints (suite run — cases x models +
+judge — proposal evaluate A/B, model-drafted proposals) reserve the
+worst case against the global budget first, then claim the client
+intent; a replay returns the original durable rows, secret-scrubbed,
+instead of spending again. Judge calls count toward the run cap.
+Proposal approve/reject/apply/rollback are conditional transitions,
+so a human decision applies exactly once. Nothing is auto-applied.
 """
 from __future__ import annotations
 
 import json
 import time
-from typing import Any
+import uuid
+from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, StringConstraints, field_validator
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -41,6 +51,16 @@ from ..eval_suites import (
 )
 from ..models import Chat, Message, PromptVersion, SavedPrompt
 from ..response_events import normalize_error
+from ..run_guardrails import (
+    claim_run_idempotency,
+    clean_client_idempotency_key,
+    complete_run_idempotency,
+    release_run_idempotency,
+    reserve_budget,
+    settle_budget_reservations,
+    worst_case_estimate,
+)
+from ..run_history import scrub_replay_value
 from .common import router
 
 _MAX_REPLY = 8000
@@ -70,8 +90,22 @@ class CaseIn(BaseModel):
     pass_threshold: float = Field(default=1.0, gt=0, le=1)
 
 
-class RunIn(BaseModel):
-    models: list[str] = Field(min_length=1, max_length=4)
+_ModelId = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+class _KeyedIn(BaseModel):
+    # P36: one key per user intent; a replay returns the original
+    # rows instead of spending again.
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value):
+        return clean_client_idempotency_key(value)
+
+
+class RunIn(_KeyedIn):
+    models: list[_ModelId] = Field(min_length=1, max_length=4)
     variant_label: str = Field(default="", max_length=80)
     system_override: str = Field(default="", max_length=8000)
     judge_model: str = Field(default="", max_length=200)
@@ -110,14 +144,14 @@ class ProposalIn(BaseModel):
     rationale: str = Field(default="", max_length=4000)
 
 
-class DraftIn(BaseModel):
+class DraftIn(_KeyedIn):
     prompt_id: str = Field(min_length=1, max_length=12)
     run_id: str = Field(min_length=1, max_length=12)
     model: str = Field(default="", max_length=200)
     confirm_egress: bool = False
 
 
-class EvaluateIn(BaseModel):
+class EvaluateIn(_KeyedIn):
     model: str = Field(min_length=1, max_length=200)
     judge_model: str = Field(default="", max_length=200)
     confirm_judge_egress: bool = False
@@ -245,25 +279,124 @@ async def _collect(model_id: str, messages: list[dict], user_id: str,
     return reply, ("" if reply.strip() else "The model returned no reply.")
 
 
-async def _execute_run(db: AsyncSession, suite: EvalSuite, user_id: str, *,
-                       models: list[str], variant_label: str,
-                       system_override: str, judge_model: str,
-                       max_tokens: int) -> EvalSuiteRun:
-    cases = await _suite_cases(db, suite.id)
+# ---------------------------------------------------------------- P36 claim
+# Reserve first, then claim (P34/P35 pattern): a budget refusal burns
+# no intent and a concurrent same-key twin is never told a run
+# started that then refuses; the twin that loses the claim settles
+# its own reservation at zero and replays the winner's durable rows.
+# A claim that cannot be decided fails closed (503). Usage is not
+# reported by the completer, so reservations settle at zero — the
+# gate bounds the start; no spend numbers are invented.
+async def _reserve_eval(user_id: str, legs) -> tuple:
+    """Worst-case reservation per leg: (model, text, calls, output)."""
+    reservation_ids: list[str] = []
+    for model_id, text, calls, output_tokens in legs:
+        if not model_id or calls <= 0:
+            continue
+        estimate = worst_case_estimate(
+            text, steps=calls, model_id=model_id,
+            output_tokens_per_step=max(1, output_tokens))
+        verdict = await reserve_budget(
+            user_id, "global", None,
+            estimated_tokens=estimate["estimated_tokens"],
+            estimated_cost_usd=estimate["estimated_cost_usd"])
+        if not verdict.allowed:
+            await settle_budget_reservations(reservation_ids, 0, 0.0)
+            raise HTTPException(status_code=429, detail=verdict.reason)
+        reservation_ids.extend(verdict.reservation_ids)
+    return tuple(reservation_ids)
+
+
+async def _claim_eval(user_id: str, scope: str, key: str | None,
+                      resource_id: str, reservation_ids):
+    if not key:
+        return None, True
+    try:
+        return await claim_run_idempotency(
+            user_id, scope, key, resource_id=resource_id)
+    except RuntimeError as exc:
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _replay_refusal(claim: dict, label: str):
+    """Plain answer for a replay whose original has no rows to show:
+    still running (409) or recorded failure (502), never a fake
+    empty result and never a second spend."""
+    if claim.get("status") == "running":
+        return JSONResponse(status_code=409, content={
+            "deduplicated": True, "status": "running",
+            "detail": f"This {label} already started, so it was not "
+                      "started again. Try again in a moment to see "
+                      "its result."})
+    return JSONResponse(status_code=502, content={
+        "deduplicated": True, "status": claim.get("outcome") or "error",
+        "detail": claim.get("detail")
+        or f"This {label} already ran and did not finish, so it "
+           "was not run again."})
+
+
+def _judge_cases(cases) -> int:
+    return sum(1 for c in cases
+               if any(sc.get("type") == "llm_judge"
+                      for sc in _loads(c.scorers_json, [])))
+
+
+def _check_run_shape(cases, models, judge_model: str) -> int:
+    """Pre-effect shape checks; returns the judge-call count.
+
+    P36: judge calls are model calls too — they count toward
+    MAX_RUN_CALLS (before, 200 model calls could quietly add 200
+    judge calls on top)."""
     if not cases:
-        raise HTTPException(status_code=409, detail="Add at least one case first.")
-    if len(models) * len(cases) > MAX_RUN_CALLS:
+        raise HTTPException(status_code=409,
+                            detail="Add at least one case first.")
+    judge_calls = _judge_cases(cases) * len(models) if judge_model else 0
+    total = len(models) * len(cases) + judge_calls
+    if total > MAX_RUN_CALLS:
         raise HTTPException(
             status_code=422,
-            detail=f"Run would make {len(models) * len(cases)} model calls; "
-                   f"the cap is {MAX_RUN_CALLS}.")
+            detail=f"Run would make {total} model calls"
+                   + (f" (including {judge_calls} judge calls)"
+                      if judge_calls else "")
+                   + f"; the cap is {MAX_RUN_CALLS}.")
+    return judge_calls
+
+
+def _run_legs(cases, models, system_override: str, judge_model: str,  # noqa: PLR0913 — all inputs named
+              max_tokens: int, *, runs: int = 1):
+    """Reservation legs for `runs` executions of this shape."""
+    longest = max((len(system_override or c.system or "")
+                   + len(c.prompt) for c in cases), default=0)
+    text = "x" * max(1, longest)
+    legs = [(m, text, len(cases) * runs, max_tokens) for m in models]
+    judge_calls = _judge_cases(cases) * len(models) * runs
+    if judge_model and judge_calls:
+        # Judge input carries prompt + rubric + the reply (<=8000).
+        legs.append((judge_model, "x" * (longest + _MAX_REPLY + 2000),
+                     judge_calls, 300))
+    return legs
+
+
+async def _execute_run(db: AsyncSession, suite: EvalSuite, user_id: str, *,  # noqa: PLR0913 — all inputs named
+                       models: list[str], variant_label: str,
+                       system_override: str, judge_model: str,
+                       max_tokens: int, cases=None,
+                       run_id: str | None = None) -> EvalSuiteRun:
+    if cases is None:
+        cases = await _suite_cases(db, suite.id)
+    _check_run_shape(cases, models, judge_model)
     run = EvalSuiteRun(
+        id=run_id or uuid.uuid4().hex[:12],
         suite_id=suite.id, user_id=user_id, suite_version=suite.version,
         cases_hash=cases_hash([_case_dict(c) for c in cases]),
         variant_label=variant_label, system_override=system_override,
         models_json=json.dumps(models), judge_model=judge_model, kind="model")
     db.add(run)
-    await db.flush()
+    # Commit the run row before any model call: the start is durable
+    # (a replay can name it) and no write lock is held across calls,
+    # so a concurrent twin's reservation/claim is never lock-starved.
+    await db.commit()
     result_dicts = []
     for case in cases:
         scorers = _loads(case.scorers_json, [])
@@ -295,11 +428,15 @@ async def _execute_run(db: AsyncSession, suite: EvalSuite, user_id: str, *,
                 "score": 0.0, "passed": False,
                 "checks": [{"type": "model_reply", "passed": False,
                             "weight": 1.0, "note": error, "no_evidence": False}]}
+            # P36: score on the raw reply, store it secret-scrubbed
+            # (a model echoing a labelled credential must not persist
+            # it; judge notes can echo it too).
             row = EvalSuiteResult(
                 run_id=run.id, suite_id=suite.id, case_id=case.id,
-                user_id=user_id, model=model_id, reply=reply,
+                user_id=user_id, model=model_id,
+                reply=scrub_replay_value(reply),
                 score=scored["score"], passed=bool(scored["passed"]),
-                checks_json=json.dumps(scored["checks"]),
+                checks_json=scrub_replay_value(json.dumps(scored["checks"])),
                 tags_json=case.tags_json, latency_ms=latency, error=error)
             db.add(row)
             result_dicts.append(_result_dict(row))
@@ -606,19 +743,59 @@ async def run_suite(suite_id: str, payload: RunIn,
     models = [m.strip() for m in payload.models]
     if any(not m for m in models) or len(set(models)) != len(models):
         raise HTTPException(status_code=422, detail="Choose distinct model IDs.")
-    if payload.judge_model and not payload.confirm_judge_egress:
+    judge_model = payload.judge_model.strip()
+    if judge_model and not payload.confirm_judge_egress:
         raise HTTPException(
             status_code=422,
             detail="A judge model receives each prompt, reply, and rubric. "
                    "Confirm that egress to use it.")
-    run = await _execute_run(
-        db, suite, user.id, models=models,
-        variant_label=payload.variant_label.strip(),
-        system_override=payload.system_override,
-        judge_model=payload.judge_model.strip(),
-        max_tokens=payload.max_tokens)
+    cases = await _suite_cases(db, suite.id)
+    _check_run_shape(cases, models, judge_model)
+    # P36: reserve the worst case, then claim the intent. Every
+    # refusal above is pre-effect and burns no intent.
+    reservation_ids = await _reserve_eval(user.id, _run_legs(
+        cases, models, payload.system_override, judge_model,
+        payload.max_tokens))
+    minted_run_id = uuid.uuid4().hex[:12]
+    claim, is_new = await _claim_eval(
+        user.id, "eval-suite-run", payload.idempotency_key,
+        minted_run_id, reservation_ids)
+    if not is_new:
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        run = await db.get(EvalSuiteRun, claim.get("resource_id") or "")
+        if (claim.get("status") == "done" and run is not None
+                and run.suite_id == suite.id
+                and run.user_id == user.id):
+            results = await _run_results(db, run.id)
+            return {"run": _run_out(run),
+                    "results": [_result_out(r) for r in results],
+                    "deduplicated": True,
+                    "detail": "This evaluation already ran, so it was "
+                              "not run again. Showing the original."}
+        return _replay_refusal(claim, "evaluation")
+    claim_id = claim["id"] if claim else None
+    try:
+        run = await _execute_run(
+            db, suite, user.id, models=models,
+            variant_label=payload.variant_label.strip(),
+            system_override=payload.system_override,
+            judge_model=judge_model,
+            max_tokens=payload.max_tokens, cases=cases,
+            run_id=minted_run_id)
+    except Exception as exc:
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        await complete_run_idempotency(
+            claim_id, "failed", resource_id=minted_run_id,
+            outcome="error",
+            detail=getattr(exc, "detail", "") or str(exc))
+        raise
+    await settle_budget_reservations(reservation_ids, 0, 0.0)
+    await complete_run_idempotency(
+        claim_id, "done", resource_id=run.id, outcome="done")
     results = await _run_results(db, run.id)
-    return {"run": _run_out(run), "results": [_result_out(r) for r in results]}
+    return {"run": _run_out(run),
+            "results": [_result_out(r) for r in results],
+            "deduplicated": False}
 
 
 @router.post("/eval-suites/{suite_id}/score-offline", status_code=201)
@@ -826,7 +1003,9 @@ async def draft_proposal(suite_id: str, payload: DraftIn,
     if not failures:
         raise HTTPException(status_code=409,
                             detail="That run has no failures to learn from.")
-    if payload.model:
+    model = payload.model.strip()
+    notes = ""
+    if model:
         if not payload.confirm_egress:
             raise HTTPException(
                 status_code=422,
@@ -838,82 +1017,212 @@ async def draft_proposal(suite_id: str, payload: DraftIn,
         notes = "\n".join(
             f"- {c.get('type')}: {c.get('note')}"
             for f in failures for c in f["checks"] if not c.get("passed"))[:4000]
-        candidate, error = await _collect(payload.model, [
-            {"role": "system", "content":
-             "Rewrite the instruction to fix the listed evaluation failures. "
-             "Reply with only the revised instruction text."},
-            {"role": "user", "content":
-             f"Current instruction:\n{prompt.body[:8000]}\n\nFailures:\n{notes}"},
-        ], user.id, 2000)
-        if error:
-            raise HTTPException(status_code=502,
-                                detail=f"Drafting model failed: {error}")
-        source = "model_drafted"
-    else:
-        candidate = draft_from_failures(prompt.body, failures)
-        source = "failure_draft"
-    proposal = EvalSuiteProposal(
-        suite_id=suite.id, user_id=user.id, prompt_id=prompt.id,
-        title=f"Fix {len(failures)} failing case(s) in {prompt.title}",
-        rationale=f"Drafted from run {run.id} failures; review before use.",
-        candidate_text=candidate, prior_text=prompt.body,
-        source=source, status="proposed")
-    db.add(proposal)
-    await db.commit()
-    await db.refresh(proposal)
-    return {"proposal": _proposal_out(proposal)}
+    # P36: reserve (model drafting only) then claim; a replay returns
+    # the original proposal instead of drafting/spending again.
+    reservation_ids = await _reserve_eval(
+        user.id, [(model, prompt.body[:8000] + notes, 1, 2000)]
+        if model else [])
+    minted_id = uuid.uuid4().hex[:12]
+    claim, is_new = await _claim_eval(
+        user.id, "eval-proposal-draft", payload.idempotency_key,
+        minted_id, reservation_ids)
+    if not is_new:
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        proposal = await db.get(
+            EvalSuiteProposal, claim.get("resource_id") or "")
+        if (claim.get("status") == "done" and proposal is not None
+                and proposal.suite_id == suite.id
+                and proposal.user_id == user.id):
+            return {"proposal": _proposal_out(proposal),
+                    "deduplicated": True,
+                    "detail": "This proposal was already drafted, so "
+                              "it was not drafted again. Showing the "
+                              "original."}
+        return _replay_refusal(claim, "proposal draft")
+    claim_id = claim["id"] if claim else None
+    try:
+        if model:
+            candidate, error = await _collect(model, [
+                {"role": "system", "content":
+                 "Rewrite the instruction to fix the listed evaluation failures. "
+                 "Reply with only the revised instruction text."},
+                {"role": "user", "content":
+                 f"Current instruction:\n{prompt.body[:8000]}\n\nFailures:\n{notes}"},
+            ], user.id, 2000)
+            if error:
+                raise HTTPException(status_code=502,  # noqa: TRY301
+                                    detail=f"Drafting model failed: {error}")
+            # A model draft is stored secret-scrubbed: it must never
+            # carry a labelled credential into an applied prompt.
+            candidate = scrub_replay_value(candidate)
+            source = "model_drafted"
+        else:
+            candidate = draft_from_failures(prompt.body, failures)
+            source = "failure_draft"
+        proposal = EvalSuiteProposal(
+            id=minted_id,
+            suite_id=suite.id, user_id=user.id, prompt_id=prompt.id,
+            title=f"Fix {len(failures)} failing case(s) in {prompt.title}",
+            rationale=f"Drafted from run {run.id} failures; review before use.",
+            candidate_text=candidate, prior_text=prompt.body,
+            source=source, status="proposed")
+        db.add(proposal)
+        await db.commit()
+        await db.refresh(proposal)
+    except Exception as exc:
+        await db.rollback()
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        await complete_run_idempotency(
+            claim_id, "failed", resource_id=minted_id, outcome="error",
+            detail=getattr(exc, "detail", "") or str(exc))
+        raise
+    await settle_budget_reservations(reservation_ids, 0, 0.0)
+    await complete_run_idempotency(
+        claim_id, "done", resource_id=proposal.id, outcome="done")
+    return {"proposal": _proposal_out(proposal), "deduplicated": False}
 
 
 @router.post("/eval-suites/{suite_id}/proposals/{proposal_id}/evaluate")
-async def evaluate_proposal(suite_id: str, proposal_id: str,
+async def evaluate_proposal(suite_id: str, proposal_id: str,  # noqa: PLR0915 — claim + mutex + A/B in one route
                             payload: EvaluateIn,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     """A/B oracle: current prompt vs candidate as system prompt, same
-    pinned cases, regression gate decides. Nothing is applied here."""
+    pinned cases, regression gate decides. Nothing is applied here.
+
+    P36: reserve both A/B executions, then claim the intent; a
+    replay returns the original verdict. A per-proposal active
+    claim (released on completion, stale-takeover if its holder
+    dies) stops two different intents evaluating the same proposal
+    at once and interleaving baseline/candidate writes."""
     suite = await _owned_suite(db, suite_id, user.id)
     proposal = await _owned_proposal(db, suite, proposal_id)
-    if proposal.status not in {"proposed", "evaluated"}:
-        raise HTTPException(status_code=409,
-                            detail=f"Proposal is {proposal.status}; cannot evaluate.")
     if not suite.approved:
         raise HTTPException(status_code=409,
                             detail="Approve this suite before model calls.")
-    if payload.judge_model and not payload.confirm_judge_egress:
+    judge_model = payload.judge_model.strip()
+    if judge_model and not payload.confirm_judge_egress:
         raise HTTPException(status_code=422,
                             detail="Confirm judge egress to use a judge model.")
     prompt = await _owned_prompt(db, proposal.prompt_id, user.id)
-    baseline = await _execute_run(
-        db, suite, user.id, models=[payload.model.strip()],
-        variant_label="proposal-baseline", system_override=prompt.body,
-        judge_model=payload.judge_model.strip(), max_tokens=500)
-    candidate = await _execute_run(
-        db, suite, user.id, models=[payload.model.strip()],
-        variant_label="proposal-candidate",
-        system_override=proposal.candidate_text,
-        judge_model=payload.judge_model.strip(), max_tokens=500)
-    detail = regression_gate(
-        [_result_dict(r) for r in await _run_results(db, baseline.id)],
-        [_result_dict(r) for r in await _run_results(db, candidate.id)])
-    # Proposal oracle is stricter than a regression gate: no
-    # improvement over the current prompt is a fail, not a pass.
-    if detail["candidate"]["pass_rate"] <= detail["baseline"]["pass_rate"] \
-            and detail["candidate"]["avg_score"] <= detail["baseline"]["avg_score"]:
-        detail["reasons"].append(
-            "Candidate does not improve on the current prompt.")
-        detail["gate"] = detail["verdict"] = "fail"
-    proposal.baseline_run_id = baseline.id
-    proposal.candidate_run_id = candidate.id
-    proposal.gate_verdict = detail["verdict"]
-    proposal.prior_text = prompt.body
-    proposal.status = "evaluated"
-    db.add(EvalSuiteGate(suite_id=suite.id, user_id=user.id,
-                         baseline_run_id=baseline.id,
-                         candidate_run_id=candidate.id,
-                         verdict=detail["verdict"],
-                         detail_json=json.dumps(detail)))
-    await db.commit()
-    return {"proposal": _proposal_out(proposal), "gate": detail}
+    model = payload.model.strip()
+    cases = await _suite_cases(db, suite.id)
+    _check_run_shape(cases, [model], judge_model)
+    reservation_ids = await _reserve_eval(user.id, _run_legs(
+        cases, [model], prompt.body, judge_model, 500, runs=2))
+    claim, is_new = await _claim_eval(
+        user.id, "eval-proposal-evaluate", payload.idempotency_key,
+        proposal.id, reservation_ids)
+    if not is_new:
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        if claim.get("status") == "done" \
+                and proposal.baseline_run_id \
+                and proposal.candidate_run_id:
+            gate = (await db.execute(
+                select(EvalSuiteGate).where(
+                    EvalSuiteGate.suite_id == suite.id,
+                    EvalSuiteGate.baseline_run_id
+                    == proposal.baseline_run_id,
+                    EvalSuiteGate.candidate_run_id
+                    == proposal.candidate_run_id)
+                .order_by(desc(EvalSuiteGate.created_at))
+                .limit(1))).scalars().first()
+            if gate is not None:
+                return {"proposal": _proposal_out(proposal),
+                        "gate": _loads(gate.detail_json, {}),
+                        "deduplicated": True,
+                        "detail": "This proposal was already "
+                                  "evaluated, so it was not "
+                                  "evaluated again. Showing the "
+                                  "original."}
+        return _replay_refusal(claim, "evaluation")
+    claim_id = claim["id"] if claim else None
+    if proposal.status not in {"proposed", "evaluated"}:
+        # Fresh intent, unevaluable proposal: pre-effect refusal,
+        # so the intent is released, not burned.
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        await release_run_idempotency(claim_id)
+        raise HTTPException(
+            status_code=409,
+            detail=f"Proposal is {proposal.status}; cannot evaluate.")
+    # Per-proposal mutex across intents. No resource id: a holder
+    # that dies leaves a stale claim the next attempt can take over
+    # instead of wedging the proposal forever.
+    try:
+        active, active_new = await claim_run_idempotency(
+            user.id, "eval-proposal-evaluate-active",
+            f"proposal:{proposal.id}")
+    except RuntimeError as exc:
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        await release_run_idempotency(claim_id)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not active_new:
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        await release_run_idempotency(claim_id)
+        raise HTTPException(
+            status_code=409,
+            detail="This proposal is already being evaluated, so it "
+                   "was not started again. Try again in a moment.")
+    active_id = active["id"] if active else None
+    try:
+        baseline = await _execute_run(
+            db, suite, user.id, models=[model],
+            variant_label="proposal-baseline", system_override=prompt.body,
+            judge_model=judge_model, max_tokens=500, cases=cases)
+        candidate = await _execute_run(
+            db, suite, user.id, models=[model],
+            variant_label="proposal-candidate",
+            system_override=proposal.candidate_text,
+            judge_model=judge_model, max_tokens=500, cases=cases)
+        detail = regression_gate(
+            [_result_dict(r) for r in await _run_results(db, baseline.id)],
+            [_result_dict(r) for r in await _run_results(db, candidate.id)])
+        # Proposal oracle is stricter than a regression gate: no
+        # improvement over the current prompt is a fail, not a pass.
+        if detail["candidate"]["pass_rate"] <= detail["baseline"]["pass_rate"] \
+                and detail["candidate"]["avg_score"] <= detail["baseline"]["avg_score"]:
+            detail["reasons"].append(
+                "Candidate does not improve on the current prompt.")
+            detail["gate"] = detail["verdict"] = "fail"
+        # Conditional write: only a still-evaluable proposal records
+        # the verdict (a reject/approve that landed mid-evaluation
+        # is not silently overwritten back to evaluated).
+        recorded = await db.execute(
+            update(EvalSuiteProposal).where(
+                EvalSuiteProposal.id == proposal.id,
+                EvalSuiteProposal.status.in_(("proposed", "evaluated")))
+            .values(baseline_run_id=baseline.id,
+                    candidate_run_id=candidate.id,
+                    gate_verdict=detail["verdict"],
+                    prior_text=prompt.body, status="evaluated"))
+        if not recorded.rowcount:
+            await db.rollback()
+            raise HTTPException(  # noqa: TRY301
+                status_code=409,
+                detail="This proposal changed while it was being "
+                       "evaluated, so the verdict was not recorded.")
+        db.add(EvalSuiteGate(suite_id=suite.id, user_id=user.id,
+                             baseline_run_id=baseline.id,
+                             candidate_run_id=candidate.id,
+                             verdict=detail["verdict"],
+                             detail_json=json.dumps(detail)))
+        await db.commit()
+        await db.refresh(proposal)
+    except Exception as exc:
+        await db.rollback()
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        await complete_run_idempotency(
+            claim_id, "failed", resource_id=proposal.id,
+            outcome="error",
+            detail=getattr(exc, "detail", "") or str(exc))
+        raise
+    finally:
+        await release_run_idempotency(active_id)
+    await settle_budget_reservations(reservation_ids, 0, 0.0)
+    await complete_run_idempotency(
+        claim_id, "done", resource_id=proposal.id, outcome="done")
+    return {"proposal": _proposal_out(proposal), "gate": detail,
+            "deduplicated": False}
 
 
 @router.post("/eval-suites/{suite_id}/proposals/{proposal_id}/approve")
@@ -933,8 +1242,21 @@ async def approve_proposal(suite_id: str, proposal_id: str,
     if proposal.status not in {"proposed", "evaluated"}:
         raise HTTPException(status_code=409,
                             detail=f"Proposal is {proposal.status}; cannot approve.")
-    proposal.status = "approved"
+    # P36 conditional transition: a concurrent reject/approve wins
+    # exactly once; the loser is told plainly, never overwritten.
+    moved = await db.execute(
+        update(EvalSuiteProposal).where(
+            EvalSuiteProposal.id == proposal.id,
+            EvalSuiteProposal.status.in_(("proposed", "evaluated")))
+        .values(status="approved"))
+    if not moved.rowcount:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This proposal was already decided, so it was "
+                   "not approved again.")
     await db.commit()
+    await db.refresh(proposal)
     return {"proposal": _proposal_out(proposal)}
 
 
@@ -947,8 +1269,20 @@ async def reject_proposal(suite_id: str, proposal_id: str,
     if proposal.status == "applied":
         raise HTTPException(status_code=409,
                             detail="Roll back an applied proposal instead.")
-    proposal.status = "rejected"
+    status_before = proposal.status
+    moved = await db.execute(
+        update(EvalSuiteProposal).where(
+            EvalSuiteProposal.id == proposal.id,
+            EvalSuiteProposal.status.in_(
+                ("proposed", "evaluated", "approved")))
+        .values(status="rejected"))
+    if not moved.rowcount:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"Proposal is {status_before}; cannot reject.")
     await db.commit()
+    await db.refresh(proposal)
     return {"proposal": _proposal_out(proposal)}
 
 
@@ -978,15 +1312,28 @@ async def apply_proposal(suite_id: str, proposal_id: str, payload: ApplyIn,
         select(func.max(PromptVersion.version))
         .where(PromptVersion.prompt_id == prompt.id))).scalar()
     number = int(highest or 0) + 1
+    # P36 conditional transition in the same commit as the snapshot
+    # + prompt rewrite: concurrent applies snapshot/apply once.
+    moved = await db.execute(
+        update(EvalSuiteProposal).where(
+            EvalSuiteProposal.id == proposal.id,
+            EvalSuiteProposal.status == "approved")
+        .values(status="applied", prior_text=prompt.body,
+                snapshot_version=number,
+                override_reason=proposal.override_reason))
+    if not moved.rowcount:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This proposal was already applied or decided, "
+                   "so it was not applied again.")
     db.add(PromptVersion(prompt_id=prompt.id, user_id=user.id, version=number,
                          title=prompt.title, body=prompt.body,
                          category=prompt.category or "general",
                          tags=prompt.tags))
-    proposal.prior_text = prompt.body
-    proposal.snapshot_version = number
     prompt.body = proposal.candidate_text
-    proposal.status = "applied"
     await db.commit()
+    await db.refresh(proposal)
     return {"proposal": _proposal_out(proposal),
             "applied_to_prompt_id": prompt.id, "snapshot_version": number}
 
@@ -1001,8 +1348,19 @@ async def rollback_proposal(suite_id: str, proposal_id: str,
         raise HTTPException(status_code=409,
                             detail="Only an applied proposal can roll back.")
     prompt = await _owned_prompt(db, proposal.prompt_id, user.id)
+    moved = await db.execute(
+        update(EvalSuiteProposal).where(
+            EvalSuiteProposal.id == proposal.id,
+            EvalSuiteProposal.status == "applied")
+        .values(status="rolled_back"))
+    if not moved.rowcount:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This proposal was already rolled back or "
+                   "decided, so it was not rolled back again.")
     prompt.body = proposal.prior_text
-    proposal.status = "rolled_back"
     await db.commit()
+    await db.refresh(proposal)
     return {"proposal": _proposal_out(proposal),
             "restored_prompt_id": prompt.id}

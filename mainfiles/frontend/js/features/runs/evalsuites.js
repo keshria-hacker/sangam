@@ -15,8 +15,36 @@ import { escapeHtml } from '../../shared/utils.js';
 
 async function jsonOrThrow(res) {
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(data?.detail || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
   return data;
+}
+
+// P36-AUTO-AGENT: one idempotency key per user intent (run /
+// evaluate / draft), scoped to the exact form content, kept only
+// while the outcome is unknown (network failure, 409 still
+// running) and rotated after a definitive answer — a deliberate
+// re-run still runs, a lost response retried by hand re-shows the
+// original instead of spending again. Module-level so the slot
+// survives the detail re-render after each action.
+const evalIntents = new Map();
+function intentKey(slot, scope) {
+  const current = evalIntents.get(slot);
+  if (!current || current.scope !== scope) {
+    evalIntents.set(slot, { scope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  }
+  return evalIntents.get(slot).key;
+}
+function settleIntent(slot, err) {
+  if (!err || !err.status || err.status === 409) {
+    if (!err) evalIntents.delete(slot);
+    return; // unknown outcome: keep the key for the retry
+  }
+  evalIntents.delete(slot);
 }
 
 // P29-UI22: validation marks/focuses the blamed field; submits and
@@ -219,7 +247,7 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
     </form>`;
 
   const refresh = async () => { await renderSuiteDetail(detail, suiteId, rerender); };
-  const act = async (fn, okTitle, btn = null) => {
+  const act = async (fn, okTitle, btn = null, onError = null) => {
     if (btn?.disabled) return null;
     if (btn) btn.disabled = true;
     try {
@@ -232,6 +260,7 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
       if (heading) { heading.tabIndex = -1; heading.focus(); }
       return result;
     } catch (err) {
+      if (onError) onError(err);
       showToast({ type: 'error', title: 'Something failed', message: err.message });
       return null;
     } finally { if (btn) btn.disabled = false; }
@@ -277,17 +306,28 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
     const done = guardForm(event);
     if (!done) return;
     status.textContent = 'Running… models are receiving the case prompts.';
+    const slot = `${suiteId}:run`;
+    const body = {
+      models,
+      variant_label: form.elements.variant_label.value.trim(),
+      system_override: form.elements.system_override.value,
+      judge_model: form.elements.judge_model.value.trim(),
+      confirm_judge_egress: form.elements.confirm_judge_egress.checked,
+    };
+    body.idempotency_key = intentKey(slot, JSON.stringify(body));
     try {
     await act(async () => {
-      const result = await jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/run`, {
-        models,
-        variant_label: form.elements.variant_label.value.trim(),
-        system_override: form.elements.system_override.value,
-        judge_model: form.elements.judge_model.value.trim(),
-        confirm_judge_egress: form.elements.confirm_judge_egress.checked,
-      }));
-      return { message: `Pass rate ${pct(result.run.summary?.overall?.pass_rate)}` };
-    }, 'Run finished');
+      const result = await jsonOrThrow(
+        await apiPost(`/eval-suites/${suiteId}/run`, body));
+      settleIntent(slot, null);
+      if (result.deduplicated) {
+        status.textContent = result.detail
+          || 'This evaluation already ran, so it was not run again.';
+      }
+      return { message: result.deduplicated
+        ? 'Showing the original run — it was not run again.'
+        : `Pass rate ${pct(result.run.summary?.overall?.pass_rate)}` };
+    }, 'Run finished', null, (err) => settleIntent(slot, err));
     } finally { done(); }
   });
   detail.querySelector('[data-eval-tempfit]')?.addEventListener('click', (ev) => once(ev.currentTarget, async () => {
@@ -332,12 +372,21 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
     }
     const done = guardForm(event);
     if (!done) return;
+    const slot = `${suiteId}:draft`;
+    const body = {
+      prompt_id: form.elements.prompt_id.value.trim(),
+      run_id: form.elements.run_id.value,
+    };
+    body.idempotency_key = intentKey(slot, JSON.stringify(body));
     try {
-      await act(async () => jsonOrThrow(await apiPost(
-        `/eval-suites/${suiteId}/proposals/draft-from-failures`, {
-          prompt_id: form.elements.prompt_id.value.trim(),
-          run_id: form.elements.run_id.value,
-        })), 'Proposal drafted');
+      await act(async () => {
+        const result = await jsonOrThrow(await apiPost(
+          `/eval-suites/${suiteId}/proposals/draft-from-failures`, body));
+        settleIntent(slot, null);
+        return { message: result.deduplicated
+          ? 'Showing the original draft — it was not drafted again.'
+          : '' };
+      }, 'Proposal drafted', null, (err) => settleIntent(slot, err));
     } finally { done(); }
   });
   const proposalAction = (selector, path, body = () => ({}), title) => {
@@ -359,9 +408,18 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
         markInvalid(modelInput);
         return;
       }
-      act(async () => jsonOrThrow(await apiPost(
-        `/eval-suites/${suiteId}/proposals/${btn.dataset.evalProposalEvaluate}/evaluate`,
-        { model })), 'Proposal evaluated', btn);
+      const proposalId = btn.dataset.evalProposalEvaluate;
+      const slot = `${suiteId}:evaluate:${proposalId}`;
+      const body = { model,
+        idempotency_key: intentKey(slot, JSON.stringify([proposalId, model])) };
+      act(async () => {
+        const result = await jsonOrThrow(await apiPost(
+          `/eval-suites/${suiteId}/proposals/${proposalId}/evaluate`, body));
+        settleIntent(slot, null);
+        return { message: result.deduplicated
+          ? 'Showing the original evaluation — it was not run again.'
+          : '' };
+      }, 'Proposal evaluated', btn, (err) => settleIntent(slot, err));
     });
   });
   proposalAction('[data-eval-proposal-approve]', 'approve', () => ({}), 'Proposal approved');

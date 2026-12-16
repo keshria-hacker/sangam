@@ -39,6 +39,21 @@
   headings; citations fold the new families as normalized,
   never exact.
 - Counts stay 729/4/0; local only.
+### Phase 36 P36-AUTO-AGENT — eval exactly-once, proposal transitions exactly-once (2026-12-16)
+
+- Running an eval suite, evaluating a proposal (A/B),
+  drafting a proposal with a model, and running an eval task
+  now reserve against the global budget and claim one
+  idempotency key per intent: a double-click or lost response
+  re-shows the original results instead of spending every
+  model call again, and a hard-stopped budget refuses before
+  anything starts.
+- Judge calls count toward the 200-call run cap (they could
+  previously double it quietly); stored eval replies, judge
+  notes and model drafts are secret-scrubbed.
+- Proposal approve/reject/apply/rollback apply exactly once
+  under concurrent clicks; proposals are still never
+  auto-applied.
 
 ### Phase 35 COMPLETE — milestone verification (2026-12-16)
 

@@ -9338,3 +9338,32 @@ exact). 14 new tests (14 failing-first), P17-P36 extract-RAG
 push/packaging; coordinator merges. Detail:
 `docs/planning/phase36/P36-EXTRACT-RAG.md`. Phase 36
 continues non-stop.
+## Phase 36 P36-AUTO-AGENT (2026-12-16, branch p36-auto)
+
+Eval family exactly-once + budget gate (the P35 leftover):
+suite run (cases x models + judge), proposal evaluate A/B
+(+ per-proposal active-claim mutex across intents), model
+draft-from-failures and eval-task run now reserve the worst
+case against the global budget, then claim the client intent
+(scopes eval-suite-run / eval-proposal-evaluate /
+eval-proposal-draft / eval-task-run, reusing P32
+run_idempotency_claims — no new table/routes/tools/settings,
+no Alembic migration); replays return the original durable
+rows with deduplicated plain words, budget/corrupt-cap
+refusals burn no intent, undecidable claims fail closed 503.
+Judge calls now count toward MAX_RUN_CALLS (200 model + 200
+judge no longer slips through). Stored eval replies/checks/
+offline replies/task replies/model drafts are secret-scrubbed
+(scored raw first). Proposal approve/reject/apply/rollback
+are conditional transitions (human decision applies once;
+reject only from proposed/evaluated/approved). Frontend
+intent keys on run/evaluate/draft/task-run, kept only while
+outcome unknown. Failing-first 12 failed / 2 passed ->
+tests/test_p36_auto_agent.py 14 passed; neighbours P8 eval +
+eval routing + P35 auto 48 passed; ruff tests clean, backend
+delta TID252 only, JS parse ok. Counts 729/4/0, local only,
+no push. Leftovers: learn single-call family is now the
+largest no-key sibling; crash-mid-run leaves empty-summary
+run row; cross-proposal snapshot version numbering not
+serialised; score-offline duplicate row on retry. Detail:
+docs/planning/phase36/P36-AUTO-AGENT.md.

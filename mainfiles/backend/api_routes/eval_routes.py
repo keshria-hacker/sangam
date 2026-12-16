@@ -12,13 +12,21 @@ average score so routing can be checked against measured behaviour.
 All endpoints are owner-scoped: another user's task id returns 404,
 never a leak of its existence. Live-model quality is never claimed
 from these scores — they are deterministic checks over replies.
+
+P36-AUTO-AGENT: a run reserves the worst case per model leg against
+the global budget, then claims the client intent; a replay returns
+the original stored results (secret-scrubbed) instead of spending
+every leg again.
 """
 from __future__ import annotations
 
 import json
+import uuid
+from typing import Annotated
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +35,15 @@ from ..database import AsyncSessionLocal, get_db
 from ..eval_scoring import score_eval_reply
 from ..models import EvalResult, EvalTask
 from ..response_events import normalize_error
+from ..run_guardrails import (
+    claim_run_idempotency,
+    clean_client_idempotency_key,
+    complete_run_idempotency,
+    reserve_budget,
+    settle_budget_reservations,
+    worst_case_estimate,
+)
+from ..run_history import scrub_replay_value
 from .common import router
 
 _MAX_REPLY_CHARS = 8000
@@ -44,8 +61,17 @@ class EvalTaskIn(BaseModel):
 
 
 class EvalRunIn(BaseModel):
-    models: list[str] = Field(min_length=1, max_length=4)
+    models: list[Annotated[str, StringConstraints(
+        min_length=1, max_length=200)]] = Field(min_length=1, max_length=4)
     max_tokens: int = Field(default=500, gt=0, le=128_000)
+    # P36: one key per user intent; a replay returns the original
+    # results instead of spending every leg again.
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value):
+        return clean_client_idempotency_key(value)
 
     @field_validator("models")
     @classmethod
@@ -137,7 +163,7 @@ async def approve_eval_task(
 
 
 @router.post("/evals/tasks/{task_id}/run")
-async def run_eval_task(
+async def run_eval_task(  # noqa: PLR0915 — claim + legs in one route
     task_id: str,
     payload: EvalRunIn,
     db: AsyncSession = Depends(get_db),
@@ -152,8 +178,64 @@ async def run_eval_task(
             status_code=409,
             detail="Approve this evaluation task before running it.",
         )
+    # P36: reserve the worst case per leg, then claim the intent
+    # (a budget refusal burns no intent). Result ids are minted up
+    # front and named on the claim, so a replay returns exactly the
+    # original rows.
+    reservation_ids: list[str] = []
+    for model_id in payload.models:
+        estimate = worst_case_estimate(
+            task.prompt, steps=1, model_id=model_id,
+            output_tokens_per_step=max(1, payload.max_tokens))
+        verdict = await reserve_budget(
+            user.id, "global", None,
+            estimated_tokens=estimate["estimated_tokens"],
+            estimated_cost_usd=estimate["estimated_cost_usd"])
+        if not verdict.allowed:
+            await settle_budget_reservations(reservation_ids, 0, 0.0)
+            raise HTTPException(status_code=429, detail=verdict.reason)
+        reservation_ids.extend(verdict.reservation_ids)
+    result_ids = [uuid.uuid4().hex[:12] for _ in payload.models]
+    claim = None
+    if payload.idempotency_key:
+        try:
+            claim, is_new = await claim_run_idempotency(
+                user.id, "eval-task-run", payload.idempotency_key,
+                resource_id=",".join(result_ids))
+        except RuntimeError as exc:
+            await settle_budget_reservations(reservation_ids, 0, 0.0)
+            raise HTTPException(status_code=503,
+                                detail=str(exc)) from exc
+        if not is_new:
+            await settle_budget_reservations(reservation_ids, 0, 0.0)
+            stored_ids = (claim.get("resource_id") or "").split(",")
+            rows = [await db.get(EvalResult, rid) for rid in stored_ids]
+            if (claim.get("status") == "done" and rows
+                    and all(r is not None and r.task_id == task.id
+                            and r.user_id == user.id for r in rows)):
+                return {"task_id": task.id,
+                        "results": [_result_out(r) | {
+                            "reply_excerpt": (r.reply or "")[:1000],
+                            "error": None} for r in rows],
+                        "deduplicated": True,
+                        "detail": "This evaluation already ran, so "
+                                  "it was not run again. Showing "
+                                  "the original."}
+            if claim.get("status") == "running":
+                return JSONResponse(status_code=409, content={
+                    "deduplicated": True, "status": "running",
+                    "detail": "This evaluation already started, so "
+                              "it was not started again. Try again "
+                              "in a moment to see its result."})
+            return JSONResponse(status_code=502, content={
+                "deduplicated": True,
+                "status": claim.get("outcome") or "error",
+                "detail": claim.get("detail")
+                or "This evaluation already ran and did not "
+                   "finish, so it was not run again."})
+    claim_id = claim["id"] if claim else None
 
-    async def _run_one(model_id: str) -> dict:
+    async def _run_one(model_id: str, result_id: str) -> dict:
         parts: list[str] = []
         error: str | None = None
         try:
@@ -175,31 +257,49 @@ async def run_eval_task(
             "score": 0.0, "passed": False,
             "checks": [{"check": "model_reply", "passed": False, "note": error}],
         }
+        # Score on the raw reply; store it secret-scrubbed. No flush
+        # per leg: no write lock is held across model calls.
         result = EvalResult(
+            id=result_id,
             task_id=task.id,
             user_id=user.id,
             model=model_id,
             score=scored["score"],
             passed=bool(scored["passed"]),
-            reply=reply,
-            checks_json=json.dumps(scored["checks"]),
+            reply=scrub_replay_value(reply),
+            checks_json=scrub_replay_value(json.dumps(scored["checks"])),
         )
         db.add(result)
-        await db.flush()
         return {
             "model": model_id,
             "score": scored["score"],
             "passed": bool(scored["passed"]),
-            "checks": scored["checks"],
-            "reply_excerpt": reply[:1000],
+            "checks": json.loads(scrub_replay_value(
+                json.dumps(scored["checks"]))),
+            "reply_excerpt": scrub_replay_value(reply)[:1000],
             "error": error,
         }
 
-    results = []
-    for model_id in payload.models:
-        results.append(await _run_one(model_id))
-    await db.commit()
-    return {"task_id": task.id, "results": results}
+    try:
+        results = []
+        for model_id, result_id in zip(
+                payload.models, result_ids, strict=True):
+            results.append(await _run_one(model_id, result_id))
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        await settle_budget_reservations(reservation_ids, 0, 0.0)
+        await complete_run_idempotency(
+            claim_id, "failed", resource_id=",".join(result_ids),
+            outcome="error",
+            detail=getattr(exc, "detail", "") or str(exc))
+        raise
+    await settle_budget_reservations(reservation_ids, 0, 0.0)
+    await complete_run_idempotency(
+        claim_id, "done", resource_id=",".join(result_ids),
+        outcome="done")
+    return {"task_id": task.id, "results": results,
+            "deduplicated": False}
 
 
 @router.get("/evals/tasks/{task_id}/results")

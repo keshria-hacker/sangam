@@ -7876,3 +7876,12 @@ exact). 14 new tests (14 failing-first), P17-P36 extract-RAG
 push/packaging; coordinator merges. Detail:
 `docs/planning/phase36/P36-EXTRACT-RAG.md`. Phase 36
 continues non-stop.
+
+Phase 36 P36-AUTO-AGENT (branch p36-auto, base 684d0db5):
+eval exactly-once+budget (suite run/evaluate/draft/task run
+reserve-then-claim, replay original rows scrubbed, judge
+calls count toward cap, per-proposal evaluate mutex),
+proposal transitions conditional. 14 new tests (12F/2P
+pre-fix), neighbours 48 passed. Counts 729/4/0, no shape
+change, no migration, local only. Detail
+docs/planning/phase36/P36-AUTO-AGENT.md.

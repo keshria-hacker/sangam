@@ -678,6 +678,21 @@ export function renderEvalTasksSection(container) {
   loadEvalTasks(wrap);
 }
 
+// P36-AUTO-AGENT: one idempotency key per eval-task run intent,
+// kept while the outcome is unknown so a retry re-shows the
+// original results instead of spending again.
+const evalTaskIntents = new Map();
+function evalTaskIntentKey(taskId, model) {
+  const scope = JSON.stringify([taskId, model]);
+  const current = evalTaskIntents.get(taskId);
+  if (!current || current.scope !== scope) {
+    evalTaskIntents.set(taskId, { scope,
+      key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  }
+  return evalTaskIntents.get(taskId).key;
+}
+
 async function refreshEvalTasks(bodyEl) {
   const view = bodyEl.querySelector('#routeEvalTasks');
   const resultsView = bodyEl.querySelector('#routeEvalResults');
@@ -752,12 +767,21 @@ function loadEvalTasks(bodyEl) {
       }
       runBtn.disabled = true;
       try {
-        await apiFetch(`/evals/tasks/${taskId}/run`, {
+        const res = await apiFetch(`/evals/tasks/${taskId}/run`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ models: [model] }),
+          body: JSON.stringify({ models: [model],
+            idempotency_key: evalTaskIntentKey(taskId, model) }),
         });
-        showToast({ type: 'success', title: 'Evaluation run finished' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status !== 409) evalTaskIntents.delete(taskId);
+          throw new Error(data?.detail || `HTTP ${res.status}`);
+        }
+        evalTaskIntents.delete(taskId);
+        showToast({ type: 'success', title: data.deduplicated
+          ? 'Showing the original run — it was not run again'
+          : 'Evaluation run finished' });
       } catch (err) {
         showToast({ type: 'info', message: `Evaluation run failed. ${err?.message || ''}` });
       } finally {

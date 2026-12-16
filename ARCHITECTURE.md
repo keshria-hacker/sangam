@@ -301,7 +301,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `posters_routes.py` | Design-by-hand poster export (`/posters/export-svg`, `/posters/export-png` — PNG/JPG at 1x/2x/3x); posters save/load as `poster` artifacts (Phase 10 P10-DESIGN, Phase 11 P11-DESIGN) |
 | `document_capability_routes.py` | Document capabilities (`/documents/summarize`, extract-structured, compare, report, synthesize, segments) |
 | `engineering_routes.py` | Engineering pipelines (`/engineering/*`) |
-| `eval_routes.py` | Eval tasks + results (`/evals/*`) |
+| `eval_routes.py` | Eval tasks + results (`/evals/*`; P36 run exactly-once intent claim + global budget reservation, stored-result replay scrubbed) |
 | `extensions_routes.py` | Extensions (`/extensions`, enable/disable) |
 | `failure_modes_routes.py` | Failure-mode skills (`/projects/{project_id}/grill|glossary|diagnose|handoff`) — grill interview, per-project glossary, diagnosing-bugs run mode, handoff doc (Phase 3 P3-54) |
 | `features_routes.py` | Feature flags (`/features`, toggles) |
@@ -381,7 +381,7 @@ app.include_router(skills_router, prefix=settings.API_PREFIX, dependencies=[Depe
 | `declarative_ext_routes.py` | Declarative actions & filters (Phase 8 P8-EXT-1): owner message actions + inlet redact filters + valves (`GET/PUT /ext/actions-filters`, session-only writes), filter preview (`POST /ext/filters/preview`) |
 | `deferred_routes.py` | Deferred gaps (Phase 8 P8-GAP-2): quick notes + share-note + activity feed (`/quick-notes*`, `/activity`, public `/notes/shared/{token}`), CalDAV accounts/sync (`/caldav/accounts*`), opt-in telemetry export (`/telemetry/*`); external sends recorded in the egress ledger, secrets write-only |
 | `eval_depth_routes.py` | Eval/model depth (Phase 8 P8-EVAL-2): temperature fitting (`/eval-suites/{id}/temperature-fit`), per-skill CI gate, corpus import, visual-vs-text fixture benchmark, preview-template gallery, trained-model/LoRA registry (`/eval-depth/*`); no training or live benchmark claims |
-| `eval_suites_routes.py` | Eval suites (Phase 8 P8-EVAL-1): suites/cases/runs/judges/gates/calibration/proposals (`/eval-suites/*`), owner-scoped; model calls only on an approved suite with an explicit run request |
+| `eval_suites_routes.py` | Eval suites (Phase 8 P8-EVAL-1): suites/cases/runs/judges/gates/calibration/proposals (`/eval-suites/*`), owner-scoped; model calls only on an approved suite with an explicit run request; P36 run/evaluate/draft exactly-once intent claim + global budget reservation (judge calls count toward the run cap), per-proposal evaluate mutex, conditional proposal transitions, stored replies secret-scrubbed |
 | `life_routes.py` | Private life data (Phase 8 P8-LIFE-1): owner-scoped manual records — reminders/money/shopping/places/health (`/life/entries*`), deterministic summary + JSON export (`/life/summary`, `/life/export`), due-reminder notifications, safe calculator + unit converter (`/life/calculate`, `/life/convert`); no connected accounts or purchases |
 | `everyday_routes.py` | Everyday tools (Phase 17 P17-CAPABILITY): PDF merge/split/rotate/shrink, JSON/CSV/XML tidy+check, password maker, bill splitter — stateless, nothing stored — plus owner-scoped habits (`/everyday/*`); P18-EVERYDAY adds loan/GST/discount/currency-at-user-rate, dates/age, text tools, colour contrast, photo shrink-to-KB (metadata stripped); focus timer + QR client-side; no AI, no network |
 
