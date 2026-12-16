@@ -9057,3 +9057,21 @@ start breadth-bound on 97 eager; coverage gate not raised
 stay Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 35 next, non-stop.
+
+## Phase 35 P35-UI28 batch (2026-12-16)
+
+UI round 28 on branch `p35-ui` from Phase 34 close `9b7756df`:
+canvas-editor deep round (poster canvas, slide editor, diagrams)
+unseen-state honesty — snapshot-exact saves, one file operation
+at a time, words changed during open/import kept or re-asked,
+slide layout keeps every block, table truncation/Escape/delete
+honesty, diagram download/stale-preview honesty, in-place retries
+with focus kept, early plain caps (100 layers/200 slides/100
+blocks), focus restore. Evidence: failing-first 6 pins, isolated
+173 passed, Chromium probe 34/34 desktop+mobile 0 page errors,
+slop 0 FAIL/1 WARN, icons clean, first-load unchanged (lazy
+modules; measured 448,751 B gz < 455,000 — recorded 448,154 B
+differs at the unchanged base, coordinator seam). Counts
+729/4/0; gates stand (no push without fresh instruction, no
+packaging, flagged untouched, language held, pairing not
+claimed). Record: `docs/planning/phase35/P35-UI28.md`.

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Phase 35 P35-UI28 — UI round 28: canvas editors tell the truth (2026-12-16)
+
+- Poster canvas, slide editor and diagrams unseen-state honesty:
+  edits made while a save is in flight stay visibly unsaved (the
+  save snapshots exactly what was sent), Save/Open/Delete/
+  Download/import fire one at a time with siblings disabled, and
+  words typed while a poster/diagram opens or imports are kept or
+  re-asked instead of silently replaced.
+- Changing a slide layout keeps every block (extra words and
+  shapes used to vanish), table edits never silently truncate,
+  Escape cancels a text/table edit, and deleting a slide/block
+  asks first (there is no undo there). Downloading diagram source
+  no longer marks it saved in Sangam, and SVG/PNG export waits
+  for the preview to match the words instead of shipping a stale
+  picture.
+- Load failures (saved posters, diagram catalogue/types/saved
+  list) retry in place with focus kept; editor caps (100 layers,
+  200 slides, 100 blocks) refuse early in plain words instead of
+  failing at save. Chromium probe 34/34 desktop+mobile, 0 page
+  errors; first-load unchanged (lazy modules, measured
+  448,751 B gz < 455,000). Counts 729/4/0; local only, no push.
+  See `docs/planning/phase35/P35-UI28.md`.
+
 ### Phase 34 COMPLETE — milestone verification + docs consolidation (2026-12-16)
 
 - Seven batches merged (office LAMBDA helpers + chart-name

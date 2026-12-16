@@ -7704,3 +7704,20 @@ modules / 184 tables / Alembic 68 / 155 JS / 572 test files
 729/4/0. Leftovers/gates as in RESUME Phase 34 section
 (Windows/phone retest pending, pairing not claimed; live legs
 unexercised; 4 Partials). Phase 35 next, non-stop.
+
+## Phase 35 P35-UI28 (2026-12-16)
+
+UI round 28, canvas-editor deep round (poster canvas, slide
+editor, diagrams) on branch `p35-ui` from `9b7756df`:
+snapshot-exact saves, one-operation sibling disable, keep/re-ask
+words changed during open/import, slide layout keeps all blocks,
+no silent table truncation, Escape cancels, delete asks first,
+diagram download-source honesty, stale-preview export blocked,
+in-place retries with focus kept, early plain caps, focus restore
+across re-renders. Failing-first 6 pins; isolated 173 passed
+(ui17–ui28 + poster/slides/diagrams + first-load pins); Chromium
+probe 34/34 desktop+mobile, 0 page errors; slop 0 FAIL/1 WARN,
+icons clean; first-load unchanged (lazy; measured 448,751 B gz
+< 455,000, recorded 448,154 B seam noted). Counts 729/4/0; local
+only, no push/packaging, flagged untouched, language held.
+Record: `docs/planning/phase35/P35-UI28.md`.

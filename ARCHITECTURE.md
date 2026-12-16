@@ -3810,3 +3810,18 @@ headers/footers/footnotes; PPTX tables/charts/groups/speaker notes;
 CSV/TSV delimiter and encoding sniffing with values as written;
 XLSX unpadded rows; aligned PDF tables reconstructed as Markdown.
 Caps stay bounded and truncation is stated in the extracted text.
+
+P35-UI28 (2026-12-16, UI round 28, canvas editors): poster canvas,
+slide editor and diagrams unseen-state honesty — snapshot-exact
+saves (edits during a save stay unsaved), one file operation at a
+time with siblings disabled, re-ask/keep-words when the page
+changes during open/import, slide layout changes keep every block,
+table edits never silently truncate and Escape cancels, diagram
+source download no longer marks the diagram saved, stale preview
+export blocked, dead-end loads retry in place, backend caps
+(100 layers / 200 slides / 100 blocks) refused early in plain
+words, focus restored across canvas re-renders. No routes, tables
+or counts change (729/4/0); all three modules lazy, first-load
+unchanged (measured 448,751 B gz < 455,000; recorded 448,154 B
+seam for the coordinator). Record:
+`docs/planning/phase35/P35-UI28.md`.
