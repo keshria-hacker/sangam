@@ -698,6 +698,9 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
         # period canonical (period14d -> fortnight/14 days).
         for variant in _PERIOD_PREFILTER_FORMS.get(term, ()):
             add(variant)
+        # P35-EXTRACT-RAG: frequency-phrase spellings.
+        for variant in _FREQUENCY_PREFILTER_FORMS.get(term, ()):
+            add(variant)
         if term.isdigit() and len(term) >= 4 and not term.startswith("0"):
             add(f"{int(term):,}")
             head, tail = term[:-3], term[-3:]
@@ -1206,6 +1209,19 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
             flags=re.IGNORECASE)
     if "cetera" in lowered:
         prepared = re.sub(r"(?i)\bet\s+cetera\b", "etc", prepared)
+    # P35-EXTRACT-RAG: i.e. is "that is" spelled short, a/c
+    # before number/details is the account (a/c alone is also
+    # air conditioning and stays), w/o is without.
+    if "that is" in lowered:
+        prepared = re.sub(r"(?i)\bthat\s+is\b", "that is ie",
+                          prepared)
+    if "a/c" in lowered:
+        prepared = re.sub(
+            r"(?i)\ba/c(?=\s+(?:number|no\.?|details)\b)",
+            "account", prepared)
+    if "w/o" in lowered:
+        prepared = re.sub(r"(?i)(?<!\w)w/o(?!\w)", "without",
+                          prepared)
     if any(mark in prepared for mark in _INVISIBLE_MARKS) or any(
             "\u202a" <= ch <= "\u202e" or "\u2066" <= ch <= "\u2069"
             or "\ufe00" <= ch <= "\ufe0f" for ch in prepared):
@@ -1257,7 +1273,7 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
         prepared = re.sub(r"(?i)\be\.g\.?(?=\s|$|[,;:])",
                           "eg example", prepared)
         prepared = re.sub(r"(?i)\bi\.e\.?(?=\s|$|[,;:])",
-                          "ie", prepared)
+                          "ie that is", prepared)
         prepared = re.sub(r"(?<!\d)0\.5(?!\d)", "0.5 half", prepared)
         prepared = re.sub(r"(?<!\d)0\.25(?!\d)",
                           "0.25 quarter", prepared)
@@ -1270,6 +1286,16 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
     if "sq" in prepared.casefold():
         prepared = re.sub(r"(?i)\bsq\.?\s*ft\.?\b|\bsqft\b",
                           "sqft square feet", prepared)
+        # P35-EXTRACT-RAG: sq m / sq km / sq cm beside sq ft.
+        prepared = re.sub(
+            r"(?i)\bsq\.?\s*km\.?\b|\bsqkm\b",
+            "sqkm square kilometres kilometers", prepared)
+        prepared = re.sub(
+            r"(?i)\bsq\.?\s*cm\.?\b|\bsqcm\b",
+            "sqcm square centimetres centimeters", prepared)
+        prepared = re.sub(
+            r"(?i)\bsq\.?\s*m\.?\b|\bsqm\b",
+            "sqm square metres meters", prepared)
     if "v" in prepared.casefold():
         prepared = re.sub(
             r"(?i)(?<![\w.])v(\d+(?:\.\d+)?)\b",
@@ -1292,6 +1318,10 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
         prepared = re.sub(r"(?i)°\s*c\b", " celsius", prepared)
         prepared = re.sub(r"(?i)°\s*f\b", " fahrenheit", prepared)
         prepared = re.sub(r"(?<=\d)\s*%", " percent", prepared)
+        # P35-EXTRACT-RAG: a bare headline "% increase" is the
+        # percent word in symbol form.
+        prepared = re.sub(r"(?:^|(?<=[\s(]))%(?=\s)",
+                          "percent", prepared)
         prepared = re.sub(r"(?<=\d)\s*°", " degrees", prepared)
         prepared = re.sub(r"(?<=\d)\s*′", " feet", prepared)
         prepared = re.sub(r"(?<=\d)\s*″", " inches", prepared)
@@ -1625,6 +1655,12 @@ _ALIAS_PAIRS = [
     # the end, enrolment's doubled l takes -ment).
     ("aadhar", "aadhaar"), ("wt", "weight"),
     ("appt", "appointment"), ("pic", "picture"),
+    # P35-EXTRACT-RAG: address/time shortenings and the
+    # okay spelling (apt/pc stay out — adjective / ambiguous).
+    ("bldg", "building"), ("hwy", "highway"),
+    ("ok", "okay"), ("viz", "namely"),
+    ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
+    ("mins", "minute"), ("secs", "second"), ("g", "gram"),
     ("favourite", "favorite"), ("enrolment", "enrollment"),
     ("fulfilment", "fulfillment"), ("whisky", "whiskey"),
     ("l", "litre"), ("l", "liter"), ("annual", "yearly"),
@@ -1811,7 +1847,12 @@ _PREFILTER_FORMS: dict[str, tuple[str, ...]] = {
     "meter": ("m/s",),
     "etc": ("et cetera", "Et cetera"),
     "permanent": ("PAN",),
-    "square": ("m²", "ft²"),
+    # P35-EXTRACT-RAG: document spellings of the short forms.
+    "ie": ("i.e.", "that is", "That is"),
+    "account": ("a/c", "A/c"),
+    "without": ("w/o", "W/o"),
+    "square": ("m²", "ft²", "sq m", "sq. m.", "sq km",
+               "sq. km.", "sq cm", "sq ft", "sq. ft."),
     "cubic": ("m³",),
     "eg": ("e.g.", "e.g"),
     "example": ("e.g.", "e.g"),
@@ -1995,6 +2036,12 @@ def _variant_group(raw: str, term: str) -> set[str]:  # noqa: PLR0912 — one br
         group.update(("cubic", "metre", "meter"))
     elif term == "sqft":
         group.update(("square", "foot", "feet"))
+    elif term == "sqm":
+        group.update(("square", "metre", "meter"))
+    elif term == "sqkm":
+        group.update(("square", "kilometre", "kilometer"))
+    elif term == "sqcm":
+        group.update(("square", "centimetre", "centimeter"))
     return {v for v in group if v and v not in _STOPWORDS}
 
 
@@ -2076,7 +2123,7 @@ _SPOKEN_TIME_RE = re.compile(
     r"\b(half|quarter|five|ten|twenty(?:[ -]five)?)\s+"
     r"(past|to)\s+"
     r"(one|two|three|four|five|six|seven|eight|nine|ten|"
-    r"eleven|twelve|\d{1,2})"
+    r"eleven|twelve|noon|midnight|\d{1,2})"
     r"(?:\s*(a\.?m\.?|p\.?m\.?|in the morning|"
     r"in the afternoon|in the evening))?\b", re.IGNORECASE)
 _PHONE_RE = re.compile(
@@ -2086,9 +2133,12 @@ _PHONE_RE = re.compile(
 _PERIOD_RES = (
     ("period1d", re.compile(r"\b(?:daily|per\s+day)\b", re.I)),
     ("period7d", re.compile(r"\b(?:weekly|per\s+week)\b", re.I)),
+    ("period2d", re.compile(
+        r"\b(?:every\s+other\s+day|alternate\s+days|"
+        r"every\s+two\s+days|every\s+2\s+days)\b", re.I)),
     ("period14d", re.compile(
         r"\b(?:fortnight(?:ly)?|14\s+days|fourteen\s+days|"
-        r"two\s+weeks|2\s+weeks)\b", re.I)),
+        r"two\s+weeks|2\s+weeks|every\s+other\s+week)\b", re.I)),
     ("period1mo", re.compile(r"\b(?:monthly|per\s+month)\b", re.I)),
     ("period3mo", re.compile(
         r"\b(?:quarterly|per\s+quarter|every\s+three\s+months|"
@@ -2101,6 +2151,8 @@ _PERIOD_RES = (
         r"|\bp\.a\.(?!\w)", re.I)),
 )
 _PERIOD_PREFILTER_FORMS = {
+    "period2d": ("every other day", "alternate days",
+                 "every two days"),
     "period1d": ("daily", "Daily", "per day"),
     "period7d": ("weekly", "Weekly", "per week"),
     "period14d": ("fortnight", "Fortnight", "14 days",
@@ -2113,6 +2165,64 @@ _PERIOD_PREFILTER_FORMS = {
     "period1y": ("annual", "Annual", "yearly", "Yearly",
                  "per year", "per annum", "p.a."),
 }
+# P35-EXTRACT-RAG: the recorded P34 leftovers that are
+# presentation, not arithmetic — spoken years (twenty
+# twenty-six), STD landlines (011-4155 1234 is the bare
+# subscriber number with its area code), frequency phrases
+# (twice a day / two times daily) and night/noon spoken
+# times (9 at night, quarter past noon). Unit conversions
+# and biweekly (twice a week or every two weeks) stay
+# unfolded: arithmetic / genuinely ambiguous.
+_YEAR_CENTURIES = {
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+    "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20,
+}
+_SPOKEN_YEAR_RE = re.compile(
+    r"\b(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
+    r"seventeen|eighteen|nineteen|twenty)[ -]"
+    r"(hundred|(?:oh|zero)[ -](?:one|two|three|four|five|six|"
+    r"seven|eight|nine)|ten|eleven|twelve|thirteen|fourteen|"
+    r"fifteen|sixteen|seventeen|eighteen|nineteen|"
+    r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+    r"(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)"
+    r"\b", re.IGNORECASE)
+_LANDLINE_RE = re.compile(
+    r"(?<!\d)(?:\+91[\s-]?|0)"
+    r"(11|22|33|44|20|40|79|80|\d{3,4})[\s-]"
+    r"(\d[\d\s-]{4,}\d)(?!\d)")
+_FREQUENCY_RE = re.compile(
+    r"\b(once|twice|thrice|one\s+time|two\s+times|three\s+times|"
+    r"four\s+times|\d+\s+times)"
+    r"(?:\s+(?:a|per|every)\s+(day|week|month|year)"
+    r"|\s+(daily|weekly|monthly|yearly))?\b",
+    re.IGNORECASE)
+_FREQUENCY_COUNTS = {"once": 1, "twice": 2, "thrice": 3,
+                     "one": 1, "two": 2, "three": 3, "four": 4}
+_FREQUENCY_UNITS = {"day": "d", "daily": "d", "week": "w",
+                    "weekly": "w", "month": "mo",
+                    "monthly": "mo", "year": "y", "yearly": "y"}
+_FREQUENCY_PREFILTER_FORMS = {
+    "freq1x": ("once", "one time", "1 times"),
+    "freq2x": ("twice", "two times", "2 times"),
+    "freq3x": ("thrice", "three times", "3 times"),
+    "freq4x": ("four times", "4 times"),
+    "freq1d": ("once a day", "daily", "one time a day"),
+    "freq2d": ("twice a day", "two times daily",
+               "twice daily", "2 times a day"),
+    "freq3d": ("thrice a day", "three times daily"),
+    "freq1w": ("once a week", "weekly"),
+    "freq2w": ("twice a week", "two times weekly"),
+    "freq1mo": ("once a month", "monthly"),
+    "freq2mo": ("twice a month", "two times monthly"),
+    "freq1y": ("once a year", "yearly"),
+}
+_NIGHT_TIME_RE = re.compile(
+    r"\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|"
+    r"ten|eleven|twelve)(?::(\d{2}))?\s+"
+    r"(at\s+night|in\s+the\s+evening|in\s+the\s+afternoon|"
+    r"in\s+the\s+morning)\b", re.IGNORECASE)
 
 
 def _parse_amount_phrase(  # noqa: PLR0911, PLR0912 — one return/branch per amount shape
@@ -2257,6 +2367,78 @@ def _phrase_canonicals(  # noqa: PLR0912, PLR0915 — amount/time/phone/period s
             source = {term for _raw, term
                       in _raw_terms(match.group(0))}
             out.append((canonical, source))
+    # P35-EXTRACT-RAG: spoken years are the digit year
+    # (twenty twenty-six/2026); a plain amount (twenty five)
+    # never matches the year shape.
+    for match in _SPOKEN_YEAR_RE.finditer(text):
+        century = _YEAR_CENTURIES[match.group(1).casefold()]
+        rest = re.split(r"[ -]+", match.group(2).casefold())
+        if rest == ["hundred"]:
+            remainder = 0
+        elif rest[0] in ("oh", "zero"):
+            remainder = int(_CARDINALS[rest[1]])
+        else:
+            remainder = sum(int(_CARDINALS[word]) for word in rest)
+        source = {term for _raw, term
+                  in _raw_terms(match.group(0))}
+        out.append((str(century * 100 + remainder), source))
+    # P35-EXTRACT-RAG: an STD landline is its subscriber
+    # number with the area code stated (011-4155 1234 /
+    # 41551234); the national form rides beside it. The
+    # separator right after the STD code keeps a grouped
+    # mobile (098765 43210) out of this shape.
+    for match in _LANDLINE_RE.finditer(text):
+        std = match.group(1)
+        subscriber = re.sub(r"\D", "", match.group(2))
+        if len(std) + len(subscriber) != 10 \
+                or not 6 <= len(subscriber) <= 8:
+            continue
+        source = {term for _raw, term
+                  in _raw_terms(match.group(0))}
+        out.append((subscriber, source))
+        out.append((std + subscriber, source))
+    # P35-EXTRACT-RAG: frequency phrases (twice a day / two
+    # times daily) — the unit canonical and the bare count
+    # both ride, so "thrice" meets "three times daily"
+    # while twice-a-day never meets three-times-daily.
+    for match in _FREQUENCY_RE.finditer(text):
+        count_word = re.split(r"\s+", match.group(1).casefold())[0]
+        count = int(count_word) if count_word.isdigit() \
+            else _FREQUENCY_COUNTS[count_word]
+        unit = match.group(2) or match.group(3)
+        source = {term for _raw, term
+                  in _raw_terms(match.group(0))}
+        if unit:
+            unit_code = _FREQUENCY_UNITS[unit.casefold()]
+            out.append((f"freq{count}{unit_code}", source))
+            if count == 1:
+                # Once a day is daily (the period canonical).
+                out.append(({
+                    "d": "period1d", "w": "period7d",
+                    "mo": "period1mo", "y": "period1y",
+                }[unit_code], source))
+        out.append((f"freq{count}x", source))
+    # P35-EXTRACT-RAG: 9 at night / 9 in the evening is
+    # 21:00, stated half-day like a meridiem.
+    for match in _NIGHT_TIME_RE.finditer(text):
+        hour_word = match.group(1).casefold()
+        hour = int(hour_word) if hour_word.isdigit() \
+            else int(_CARDINALS[hour_word])
+        if not 1 <= hour <= 12:
+            continue
+        minute = int(match.group(2) or 0)
+        if minute > 59:
+            continue
+        phrase = match.group(3).casefold()
+        if "morning" in phrase:
+            hour24 = hour % 12
+        elif "afternoon" in phrase:
+            hour24 = hour % 12 + 12
+        else:  # at night / in the evening; 12 at night is 0
+            hour24 = hour % 12 + 12 if hour != 12 else 0
+        source = {term for _raw, term
+                  in _raw_terms(match.group(0))}
+        out.append((f"time{hour24:02d}{minute:02d}", source))
     # P34-EXTRACT-RAG: spoken clock times (quarter to four,
     # half past three). Without a meridiem the phrase is
     # genuinely ambiguous, so both canonicals ride; with one
@@ -2268,6 +2450,21 @@ def _phrase_canonicals(  # noqa: PLR0912, PLR0915 — amount/time/phone/period s
         for match in _SPOKEN_TIME_RE.finditer(text):
             offset = offsets[match.group(1).casefold()]
             hour_word = match.group(3).casefold()
+            # P35-EXTRACT-RAG: noon/midnight state the
+            # half-day themselves (quarter past noon).
+            if hour_word in ("noon", "midnight"):
+                hour = 12 if hour_word == "noon" else 0
+                bases = [hour]
+                source = {term for _raw, term
+                          in _raw_terms(match.group(0))}
+                minutes = (hour * 60 + (
+                    offset
+                    if match.group(2).casefold() == "past"
+                    else -offset)) % (24 * 60)
+                out.append((
+                    f"time{minutes // 60:02d}{minutes % 60:02d}",
+                    source))
+                continue
             hour = int(hour_word) if hour_word.isdigit() \
                 else int(_CARDINALS[hour_word])
             if not 1 <= hour <= 12:
@@ -2415,6 +2612,35 @@ def _digit_phrase_forms(term: str) -> list[str]:  # noqa: PLR0912 — one branch
                   f"+91 {term[:5]} {term[5:]}",
                   f"+91-{term[:5]}-{term[5:]}",
                   f"0{term[:5]} {term[5:]}"]
+    # P35-EXTRACT-RAG: spoken-year spellings of a year-shaped
+    # digit term (2026 -> twenty twenty-six), grouped
+    # subscriber spellings of a 6-8 digit landline number,
+    # and STD spellings of a national landline number.
+    if 1000 <= value <= 2099:
+        century, remainder = value // 100, value % 100
+        century_word = _english_number(century)
+        if remainder == 0:
+            forms.append(f"{century_word} hundred")
+        elif remainder < 10:
+            forms.append(
+                f"{century_word} oh {_english_number(remainder)}")
+        else:
+            rest = _english_number(remainder)
+            forms.append(f"{century_word} {rest}")
+            forms.append(f"{century_word} {rest.replace(' ', '-')}")
+    if 6 <= len(term) <= 8:
+        split = len(term) // 2
+        forms += [f"{term[:split]} {term[split:]}",
+                  f"{term[:split]}-{term[split:]}"]
+        if len(term) == 7:
+            forms += [f"{term[:3]} {term[3:]}",
+                      f"{term[:4]} {term[4:]}"]
+    if len(term) == 10 and term[0] not in "6789":
+        for std_len in (2, 3, 4):
+            std, subscriber = term[:std_len], term[std_len:]
+            forms += [f"0{std} {subscriber}",
+                      f"0{std}-{subscriber}",
+                      f"+91 {std} {subscriber}"]
     return forms
 
 
@@ -2459,6 +2685,19 @@ def _time_prefilter_forms(term: str) -> list[str]:
         forms.append("noon")
     if (hour, minute) == (0, 0):
         forms += ["midnight", "24:00"]
+    # P35-EXTRACT-RAG: night/evening and noon/midnight
+    # spoken spellings (9 at night, quarter past noon).
+    if minute == 0 and hour >= 17:
+        forms += [f"{hour12} at night",
+                  f"{hour12} in the evening"]
+    forms += {
+        (12, 15): ["quarter past noon"],
+        (12, 30): ["half past noon"],
+        (11, 45): ["quarter to noon"],
+        (0, 15): ["quarter past midnight"],
+        (0, 30): ["half past midnight"],
+        (23, 45): ["quarter to midnight"],
+    }.get((hour, minute), [])
     return forms
 
 

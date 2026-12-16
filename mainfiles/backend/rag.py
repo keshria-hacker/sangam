@@ -604,7 +604,7 @@ def _split_fence_unit(unit: str, target_chars: int) -> list[str] | None:
     return pieces or None
 
 
-def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa: PLR0912 — one branch per list shape
+def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa: PLR0911, PLR0912, PLR0915 — one branch per list shape
     """Split an oversized list/blockquote by items/lines
     (P32-EXTRACT-RAG), like the table/fence splitters: the
     generic splitter's overlap carry opened continuation
@@ -612,10 +612,41 @@ def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa:
     losing the marker that says what the lines are. None
     when the unit is not a clean list or blockquote."""
     lines = [line for line in unit.splitlines() if line.strip()]
-    if len(lines) < 2:
-        return None
     item_re = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
+    # P35-EXTRACT-RAG: a short list intro ("Shopping list:")
+    # rides on every piece like a heading, instead of
+    # chunking alone or defeating the list splitter.
+    first_item = next(
+        (i for i, line in enumerate(lines) if item_re.match(line)),
+        None)
+    if first_item and first_item <= 2:
+        prefix = "\n".join(lines[:first_item])
+        if len(prefix) < target_chars // 2:
+            pieces = _split_list_unit(
+                "\n".join(lines[first_item:]),
+                target_chars - len(prefix) - 2)
+            if pieces:
+                return [f"{prefix}\n\n{piece}" for piece in pieces]
+    if len(lines) < 2:
+        # P35-EXTRACT-RAG: one long blockquote line split
+        # generically lost the ">" marker on continuations.
+        if lines and lines[0].lstrip().startswith(">"):
+            body = re.sub(r"^\s*>\s?", "", lines[0])
+            return ["\n".join(
+                        f"> {line}" if line else ">"
+                        for line in piece.splitlines())
+                    for piece in _split_oversized(
+                        body, max(40, target_chars - 4), 0)]
+        return None
     if all(line.lstrip().startswith(">") for line in lines):
+        if any(len(line) > target_chars for line in lines):
+            body = "\n".join(
+                re.sub(r"^\s*>\s?", "", line) for line in lines)
+            return ["\n".join(
+                        f"> {line}" if line else ">"
+                        for line in piece.splitlines())
+                    for piece in _split_oversized(
+                        body, max(40, target_chars - 4), 0)]
         items = [[line] for line in lines]
     elif item_re.match(lines[0]):
         # P33-EXTRACT-RAG: only a marker at the list's own
@@ -711,14 +742,24 @@ def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
             # Oversized unit: flush, then boundary-split it whole —
             # never stuff it into one giant chunk, never drop its
             # tail (P21-EXTRACT; the paragraph path did both).
+            # P35-EXTRACT-RAG: a tiny unit before it (a claim, an
+            # intro) rides on the first piece instead of
+            # chunking alone as bare evidence.
+            tiny = ""
             if current:
-                chunks.append("\n\n".join(current))
+                joined = "\n\n".join(current)
+                if len(joined) <= max(80, target_chars // 4):
+                    tiny = joined
+                else:
+                    chunks.append(joined)
                 current, current_len = [], 0
             pieces = (_split_table_unit(unit, target_chars)
                       or _split_fence_unit(unit, target_chars)
                       or _split_list_unit(unit, target_chars)
                       or _split_headed_unit(unit, target_chars,
                                             overlap_chars))
+            if tiny and pieces:
+                pieces = [f"{tiny}\n\n{pieces[0]}", *pieces[1:]]
             chunks.extend(pieces[:-1])
             if pieces:
                 current, current_len = [pieces[-1]], len(pieces[-1])
@@ -837,6 +878,14 @@ def chunk_text(
             merged[-1] = merged[-1] + "\n\n" + para
         elif merged and merged[-1].lstrip().startswith("![") \
                 and caption_re.match(para) and "\n" not in para:
+            merged[-1] = merged[-1] + "\n\n" + para
+        elif merged and "\n" not in merged[-1] \
+                and merged[-1].rstrip().endswith(":") \
+                and len(merged[-1]) <= 120 \
+                and re.match(r"\s*(?:[-*+]|\d+[.)])\s+\S", para):
+            # P35-EXTRACT-RAG: a list intro ending in a colon
+            # accrues with its list (the caption defect, one
+            # shape over).
             merged[-1] = merged[-1] + "\n\n" + para
         else:
             merged.append(para)
@@ -1482,9 +1531,13 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
         _AMOUNT_PHRASE_RE,
         _AMOUNT_SCALES,
         _CARDINALS,
+        _FREQUENCY_RE,
         _K_AMOUNT_RE,
+        _LANDLINE_RE,
+        _NIGHT_TIME_RE,
         _ORDINALS,
         _SPOKEN_TIME_RE,
+        _SPOKEN_YEAR_RE,
         _TIME_RE,
         _fold_token,
         _parse_amount_phrase,
@@ -1564,7 +1617,10 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
     # day-first, the Indian format, unless only month-first
     # names a real date).
     def _spoken_sub(match):
-        if not match.group(4):
+        # P35-EXTRACT-RAG: noon/midnight state the half-day
+        # themselves, like a meridiem.
+        if not match.group(4) and match.group(3).casefold() \
+                not in ("noon", "midnight"):
             return match.group(0)
         canonicals = [canonical for canonical, _s
                       in _phrase_canonicals(match.group(0))
@@ -1572,6 +1628,39 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
         return canonicals[0] if canonicals else match.group(0)
 
     folded = _SPOKEN_TIME_RE.sub(_spoken_sub, folded)
+    # P35-EXTRACT-RAG: spoken years, STD landlines, frequency
+    # phrases and night times fold as presentation; a
+    # different year/number/count still proves nothing.
+    def _canonical_sub(match, prefix=""):
+        canonicals = [canonical for canonical, _s
+                      in _phrase_canonicals(match.group(0))
+                      if canonical.startswith(prefix)]
+        return canonicals[0] if canonicals else match.group(0)
+
+    folded = _SPOKEN_YEAR_RE.sub(_canonical_sub, folded)
+    folded = _LANDLINE_RE.sub(
+        lambda m: min(
+            (c for c, _s in _phrase_canonicals(m.group(0))
+             if c.isdigit()), key=len, default=m.group(0)),
+        folded)
+    folded = _NIGHT_TIME_RE.sub(
+        lambda m: _canonical_sub(m, "time"), folded)
+
+    def _frequency_sub(match):
+        canonicals = [c for c, _s
+                      in _phrase_canonicals(match.group(0))
+                      if c.startswith("freq")]
+        # Unit + bare count both ride, so "thrice" (bare)
+        # matches "three times daily" while a stated unit
+        # must still agree.
+        return " ".join(canonicals) if canonicals \
+            else match.group(0)
+
+    folded = _FREQUENCY_RE.sub(_frequency_sub, folded)
+    folded = re.sub(r"\bok\b", "okay", folded)
+    folded = re.sub(r"\bsq\.?\s*m\.?\b", "square metres", folded)
+    folded = re.sub(r"\bbldg\b", "building", folded)
+    folded = re.sub(r"\bhwy\b", "highway", folded)
     from datetime import date as _date  # noqa: PLC0415
 
     def _date_canonical(year, month, day, original):

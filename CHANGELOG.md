@@ -24,6 +24,37 @@
   Excel/ODS import, so repointing the name moves the
   chart; words that do not match are never guessed.
 - Counts stay 729/4/0; local only.
+### Phase 35 P35-EXTRACT-RAG — spoken years, landlines, frequency, form controls, metadata honesty (2026-12-16)
+- Search: spoken years (twenty twenty-six/2026, nineteen
+  ninety-nine/1999), STD landlines (011-4155 1234 = the bare
+  subscriber number), frequency phrases (twice a day/two
+  times daily, thrice, every other day/alternate days),
+  night/noon spoken times (9 at night/21:00, quarter past
+  noon/12:15), and bldg/hwy/ok/hrs/sq m/i.e./a/c/w-o/bare-%
+  spellings meet in both directions, prefilter included.
+  Biweekly and unit conversions stay unfolded (ambiguous /
+  arithmetic, not spelling).
+- Extraction: published form controls in content render as
+  labelled lines (select options with the selected one
+  stated, textarea default, visible input value; hidden and
+  password values never surface, search/login chrome forms
+  stay out); metadata descriptions are plain text, never
+  raw HTML; structured author lists no longer glue and
+  Person/Organization/JobPosting/HowTo fields (worksFor,
+  website, applicants-from, step names) are stated; the
+  markdown truncation warning states its true total even
+  beside another cap warning; double-encoded text is stated
+  as published; inline HTML in markdown converts to
+  markdown (fenced code verbatim).
+- Chunking/citations: a list intro chunks with its list, a
+  long blockquote keeps its `>` marker on continuations, a
+  tiny claim rides with the following body; citation quotes
+  differing only in spoken year, landline, frequency, night
+  time, ok/okay or sq m fold as presentation.
+- Verified: P35 18 passed (17 failing-first on base),
+  P17–P35 extract-RAG 319 passed, neighbours 353 passed
+  (incl. P35), real-Chroma probe scored exactly the intended
+  chunks. Counts stay 729/4/0; local only.
 
 ### Phase 34 COMPLETE — milestone verification + docs consolidation (2026-12-16)
 

@@ -7718,3 +7718,17 @@ re-links named heading table (no-match never guessed).
 274 office tests passed incl. 9 new (1 P10 slides artifact
 standalone-green), LibreOffice 24.2.7.2 both ways,
 Chromium 12/12. Counts 729/4/0; local only, gates stand.
+## Phase 35 P35-EXTRACT-RAG (2026-12-16, branch p35-extract)
+Spoken years, STD landlines, frequency phrases, night/noon
+spoken times and abbreviation/unit folding (prefilter-spelled,
+real Chroma verified; biweekly/unit conversions stay unfolded);
+published form controls as labelled lines (hidden/password
+never surface, chrome forms out); metadata plain-text honesty,
+structured-shell fields, cap-warning coexistence with true
+totals, mojibake stated; list-intro/blockquote/tiny-unit chunk
+context; markdown inline HTML conversion; citation folding
+for the new families. 18 new tests (17 failing-first on
+`9b7756df`), P17–P35 extract-RAG 319 passed, neighbours
+353 passed (incl. P35). Counts 729/4/0, language held, flagged
+untouched, local only, no push/packaging. Detail:
+`docs/planning/phase35/P35-EXTRACT-RAG.md`.
