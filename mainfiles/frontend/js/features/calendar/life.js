@@ -639,6 +639,14 @@ export function renderEverydaySection(container) {
           <option value="tractor_hire">Tractor hire (tractor 5 acres, 1.5 hours an acre, ₹900 an hour)</option>
           <option value="flour_mill">Flour mill (flour mill 50 kg wheat, grinding ₹4 per kg, loss 2%)</option>
           <option value="borewell_cost">Borewell cost (borewell 300 feet at ₹90 per foot, casing 100 feet at ₹250 per foot)</option>
+          <option value="water_can">Water can (water can 20 litres at ₹40, 15 cans a month, deposit ₹150)</option>
+          <option value="meter_units">Meter units (meter reading 12345 to 12595, ₹7 per unit)</option>
+          <option value="mandi_sale">Mandi sale (mandi sale ₹50000, commission 2%, transport ₹1500)</option>
+          <option value="flower_garland">Flower garland (garland 12 garlands, 80 flowers each, waste 10%)</option>
+          <option value="bead_necklace">Bead necklace (bead necklace 45 cm long, bead 8 mm, strand 40 cm at ₹120)</option>
+          <option value="flex_banner">Flex banner (flex banner 6 ft x 3 ft, ₹25 per sq ft, 4 banners)</option>
+          <option value="nursery_trays">Nursery trays (nursery 1000 seedlings, 98 cells a tray, extra 10%)</option>
+          <option value="screen_printing">Screen printing (screen printing 100 shirts, ₹80 a shirt, screen ₹500)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
