@@ -181,9 +181,11 @@ def test_openapi_byte_identical_and_tables_unchanged():
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
     assert len(spec["paths"]) == 2334
-    # The Phase 41 seam pin: this batch changes serving, not schema.
+    # Phase 42 seam re-base (see note in p37-p41 pins):
+    # P42-AUTO idempotency_key fields move the hash;
+    # P42-PERF alone was byte-identical to Phase 41.
     assert hashlib.sha256(blob).hexdigest() == (
-        "3136c1d42a166b10787ceec53d927d5d68cf3171186af4042f0e47446ec8a843")
+        "3983da71a95d6f8b3bf92807de5c5296341a04511afe86c09ddf09bb47ae4582")
     assert len(Base.metadata.tables) == 184
 
 
@@ -199,7 +201,9 @@ def test_openapi_served_cached_bytes_etag_gzip():
     assert plain.status_code == 200
     # Byte-identical to what FastAPI/Starlette served before.
     assert plain.content == JSONResponse(content=spec).body
-    assert len(plain.content) == 2328801
+    # Phase 42 seam: +1,984 B of P42-AUTO idempotency_key
+    # schema; cached bytes still byte-identical serving.
+    assert len(plain.content) == 2330785
     etag = plain.headers["etag"]
     again = client.get("/openapi.json", headers={
         "Accept-Encoding": "identity", "If-None-Match": etag})

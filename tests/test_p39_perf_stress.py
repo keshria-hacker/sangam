@@ -216,8 +216,13 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # 2,334, tables unchanged at 184. P41-PERF alone was
     # byte-identical to the Phase 40 hash, so no perf drift
     # hides in the new hash.
+    # Re-based at the Phase 42 seam: P42-AUTO-AGENT added
+    # idempotency_key fields to group/podcast/typed/two-axis/
+    # media-graph/engineering schemas; paths 2,334 / tables 184
+    # unchanged. P42-PERF alone was byte-identical to the
+    # Phase 41 hash, so no perf drift hides in the new hash.
     assert hashlib.sha256(blob).hexdigest() == (
-        "3136c1d42a166b10787ceec53d927d5d68cf3171186af4042f0e47446ec8a843")
+        "3983da71a95d6f8b3bf92807de5c5296341a04511afe86c09ddf09bb47ae4582")
     assert len(Base.metadata.tables) == 184
 
 
