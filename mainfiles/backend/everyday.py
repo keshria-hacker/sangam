@@ -8995,6 +8995,451 @@ def _screen_printing(text: str) -> dict:
                     "delivery are the printer's own rules."}
 
 
+# P41-CREATIVE-EVERYDAY: egg tray, tuition classes, coconut
+# sale, rangoli powder, mehndi cones, agarbatti packs, diya
+# batch, sugarcane juice. Exact Decimal maths, paise-exact
+# money with parts summing to totals, every rate/price/count
+# the user's own entered number — no price or fee feed.
+def _egg_tray(text: str) -> dict:
+    """Egg trays, broken eggs and cost a good egg (P41).
+
+    "eggs 10 trays, 30 eggs a tray, ₹180 a tray, broken 12
+    eggs". Broken optional. The tray price is the seller's
+    entered one; broken eggs raise the cost of each good egg.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"eggs\s+(\d+)\s+trays?\s*,\s*(\d+)\s+eggs?\s+a\s+tray"
+        rf"\s*,\s*rs\s*{num}\s+a\s+tray"
+        rf"(?:\s*,\s*broken\s+(\d+)\s+eggs?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: eggs 10 trays, 30 eggs a tray, "
+            "₹180 a tray, broken 12 eggs.")
+    trays, a_tray = int(match.group(1)), int(match.group(2))
+    if trays < 1 or trays > 100000:
+        raise EverydayError("Enter how many trays, above zero.")
+    if a_tray < 1 or a_tray > 100:
+        raise EverydayError(
+            "That eggs-a-tray looks like a typing slip — "
+            "count the eggs in one tray.")
+    eggs_total = trays * a_tray
+    broken = (int(match.group(4))
+              if match.group(4) is not None else None)
+    if broken is not None and broken >= eggs_total:
+        raise EverydayError(
+            "Every egg broken leaves no good egg to price — "
+            "check the trays and the broken count.")
+    good = eggs_total - (broken or 0)
+    total = _paise(trays * _money_in(match.group(3)))
+    per_good = _paise(total / good)
+    shown = (f"{trays} tray(s) is {eggs_total} eggs, "
+             f"₹{_plain_number(total)}")
+    if broken:
+        shown += f"; {good} good after {broken} broken"
+    shown += f" — ₹{_plain_number(per_good)} a good egg"
+    return {"ok": True, "action": "egg_tray",
+            "trays": trays, "eggs_a_tray": a_tray,
+            "eggs_total": eggs_total, "broken_eggs": broken,
+            "good_eggs": good, "total_cost": float(total),
+            "cost_per_good_egg": float(per_good),
+            "output": shown + ".",
+            "note": "From the trays, price and broken count "
+                    "entered. Egg size, freshness and delivery "
+                    "are the seller's side — Sangam does not "
+                    "judge them."}
+
+
+def _tuition_classes(text: str) -> dict:
+    """Tuition classes in a month, less missed ones (P41).
+
+    "tuition 16 classes a month at ₹500 a class, missed 2
+    classes". Missed optional. The class fee is the entered
+    one; whether a missed class is charged is the teacher's
+    rule, so the missed amount is shown apart, never assumed.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"tuition\s+(\d+)\s+classes\s+a\s+month\s+at\s+rs\s*"
+        rf"{num}\s+a\s+class"
+        rf"(?:\s*,\s*missed\s+(\d+)\s+classes)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: tuition 16 classes a month at "
+            "₹500 a class, missed 2 classes.")
+    classes = int(match.group(1))
+    if classes < 1 or classes > 100:
+        raise EverydayError(
+            "Enter the classes in the month, above zero.")
+    missed = (int(match.group(3))
+              if match.group(3) is not None else None)
+    if missed is not None and missed > classes:
+        raise EverydayError(
+            "More classes missed than there are in the month "
+            "— check both counts.")
+    fee = _money_in(match.group(2))
+    full = _paise(classes * fee)
+    missed_amount = _paise((missed or 0) * fee)
+    payable = full - missed_amount
+    attended = classes - (missed or 0)
+    shown = (f"{classes} class(es) is ₹{_plain_number(full)}")
+    if missed:
+        shown += (f"; {attended} attended, "
+                  f"₹{_plain_number(payable)} for those, "
+                  f"₹{_plain_number(missed_amount)} for the "
+                  f"{missed} missed")
+    return {"ok": True, "action": "tuition_classes",
+            "classes": classes, "missed": missed,
+            "attended": attended,
+            "full_amount": float(full),
+            "missed_amount": float(missed_amount),
+            "payable": float(payable),
+            "output": shown + ".",
+            "note": "From the classes and fee entered. Whether "
+                    "a missed class is charged, made up or "
+                    "refunded is the teacher's own rule — "
+                    "match what was agreed."}
+
+
+def _coconut_sale(text: str) -> dict:
+    """Coconut sale less spoilt nuts and transport (P41).
+
+    "coconut 500 nuts at ₹18 each, spoilt 20 nuts, transport
+    ₹1000". Spoilt and transport optional, in order. The nut
+    price is the entered one; Sangam has no coconut rate.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"coconut\s+(\d+)\s+nuts?\s+at\s+rs\s*{num}\s+each"
+        rf"(?:\s*,\s*spoilt\s+(\d+)\s+nuts?)?"
+        rf"(?:\s*,\s*transport\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: coconut 500 nuts at ₹18 each, "
+            "spoilt 20 nuts, transport ₹1000.")
+    nuts = int(match.group(1))
+    if nuts < 1 or nuts > 1000000:
+        raise EverydayError("Enter how many nuts, above zero.")
+    spoilt = (int(match.group(3))
+              if match.group(3) is not None else None)
+    if spoilt is not None and spoilt >= nuts:
+        raise EverydayError(
+            "Every nut spoilt leaves nothing to sell — "
+            "check both counts.")
+    sellable = nuts - (spoilt or 0)
+    sale = _paise(sellable * _money_in(match.group(2)))
+    transport = (_paise(_money_in(match.group(4)))
+                 if match.group(4) is not None else None)
+    net = sale - (transport or 0)
+    if net <= 0:
+        raise EverydayError(
+            "Transport eats the whole sale — check the nut "
+            "price and the transport charge.")
+    shown = f"{sellable} sellable nut(s) is ₹{_plain_number(sale)}"
+    if transport is not None:
+        shown += (f", transport ₹{_plain_number(transport)} "
+                  f"— ₹{_plain_number(net)} in hand")
+    return {"ok": True, "action": "coconut_sale",
+            "nuts": nuts, "spoilt": spoilt,
+            "sellable": sellable, "sale": float(sale),
+            "transport": (None if transport is None
+                          else float(transport)),
+            "net": float(net),
+            "output": shown + ".",
+            "note": "From the counts, price and transport "
+                    "entered. Nut size, water, husk or copra "
+                    "value and weighing are the buyer's and "
+                    "seller's own terms."}
+
+
+def _rangoli_powder(text: str) -> dict:
+    """Rangoli powder for a design area (P41, creative).
+
+    "rangoli 3 ft x 3 ft, powder 50 g per sq ft, colours 5,
+    powder ₹80 per kg". Colours and price optional, in order.
+    The spread rate is the maker's own entered one — Sangam
+    does not recommend how thick to lay the powder.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"rangoli\s+{num}\s*ft\s*x\s*{num}\s*ft\s*,"
+        rf"\s*powder\s+{num}\s*g\s+per\s+sq\s+ft"
+        rf"(?:\s*,\s*colours\s+(\d+))?"
+        rf"(?:\s*,\s*powder\s+rs\s*{num}\s+per\s+kg)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: rangoli 3 ft x 3 ft, powder "
+            "50 g per sq ft, colours 5, powder ₹80 per kg.")
+    width = _entered_decimal(match.group(1))
+    height = _entered_decimal(match.group(2))
+    if width <= 0 or width > 100 or height <= 0 or height > 100:
+        raise EverydayError(
+            "That rangoli size looks like a typing slip — "
+            "enter width and height in feet.")
+    spread = _entered_decimal(match.group(3))
+    if spread <= 0 or spread > 1000:
+        raise EverydayError(
+            "That powder spread looks like a typing slip — "
+            "enter the grams you lay on one square foot.")
+    area = width * height
+    powder_g = area * spread
+    colours = (int(match.group(4))
+               if match.group(4) is not None else None)
+    if colours is not None and not 1 <= colours <= 50:
+        raise EverydayError("Enter how many colours, above zero.")
+    per_colour = (None if colours is None
+                  else powder_g / colours)
+    total = (_paise(powder_g / 1000 * _money_in(match.group(5)))
+             if match.group(5) is not None else None)
+    shown = (f"A {_plain_number(_shown2(area))} sq ft rangoli "
+             f"takes {_plain_number(_shown2(powder_g))} g "
+             f"of powder")
+    if per_colour is not None:
+        shown += (f", about "
+                  f"{_plain_number(_shown2(per_colour))} g "
+                  f"a colour if split evenly")
+    if total is not None:
+        shown += f" — ₹{_plain_number(total)}"
+    return {"ok": True, "action": "rangoli_powder",
+            "width_ft": _shown2(width),
+            "height_ft": _shown2(height),
+            "area_sq_ft": _shown2(area),
+            "powder_g": _shown2(powder_g),
+            "colours": colours,
+            "powder_per_colour_g": (
+                None if per_colour is None
+                else _shown2(per_colour)),
+            "total": None if total is None else float(total),
+            "output": shown + ".",
+            "note": "Area at the spread rate entered, split "
+                    "evenly across colours only as a guide — "
+                    "a real design uses more of some colours "
+                    "than others, and outlines and filled "
+                    "parts spread differently."}
+
+
+def _mehndi_cones(text: str) -> dict:
+    """Mehndi cones from a weight of powder (P41, creative).
+
+    "mehndi 1000 g powder, 30 g a cone, sell ₹25 a cone".
+    Sell price optional; without it no sale value is faked.
+    Powder a cone is the maker's own entered figure.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"mehndi\s+{num}\s*g\s+powder\s*,\s*{num}\s*g\s+a\s+cone"
+        rf"(?:\s*,\s*sell\s+rs\s*{num}\s+a\s+cone)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: mehndi 1000 g powder, 30 g a "
+            "cone, sell ₹25 a cone.")
+    powder_g = _entered_decimal(match.group(1))
+    a_cone = _entered_decimal(match.group(2))
+    if powder_g <= 0 or powder_g > 1000000:
+        raise EverydayError(
+            "Enter the powder in grams, above zero.")
+    if a_cone <= 0 or a_cone > 500:
+        raise EverydayError(
+            "That powder-a-cone looks like a typing slip — "
+            "enter the grams one cone takes.")
+    cones = math.floor(powder_g / a_cone)
+    if cones < 1:
+        raise EverydayError(
+            "That powder does not fill even one cone — "
+            "check both weights.")
+    leftover = powder_g - cones * a_cone
+    sale = (_paise(cones * _money_in(match.group(3)))
+            if match.group(3) is not None else None)
+    shown = (f"{_plain_number(_shown2(powder_g))} g of powder "
+             f"makes {cones} cone(s), "
+             f"{_plain_number(_shown2(leftover))} g left")
+    if sale is not None:
+        shown += f" — ₹{_plain_number(sale)} if all sell"
+    return {"ok": True, "action": "mehndi_cones",
+            "powder_g": _shown2(powder_g),
+            "grams_a_cone": _shown2(a_cone),
+            "cones": cones,
+            "leftover_g": _shown2(leftover),
+            "sale_value": None if sale is None else float(sale),
+            "output": shown + ".",
+            "note": "From the powder weight and grams a cone "
+                    "entered. Liquid, oils, cone plastic, "
+                    "mixing loss and how long paste keeps "
+                    "are outside — Sangam does not judge "
+                    "the paste or its stain."}
+
+
+def _agarbatti_packs(text: str) -> dict:
+    """Agarbatti sticks into packs (P41, creative making).
+
+    "agarbatti 1000 sticks, 20 sticks a pack, sell ₹40 a
+    pack, cost ₹1200". Sell price and cost optional, in
+    order; a missing one never fakes a margin.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"agarbatti\s+(\d+)\s+sticks?\s*,\s*(\d+)\s+sticks?"
+        rf"\s+a\s+pack(?:\s*,\s*sell\s+rs\s*{num}\s+a\s+pack)?"
+        rf"(?:\s*,\s*cost\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: agarbatti 1000 sticks, 20 "
+            "sticks a pack, sell ₹40 a pack, cost ₹1200.")
+    sticks, a_pack = int(match.group(1)), int(match.group(2))
+    if sticks < 1 or sticks > 10000000:
+        raise EverydayError("Enter how many sticks, above zero.")
+    if a_pack < 1 or a_pack > 1000:
+        raise EverydayError(
+            "That sticks-a-pack looks like a typing slip — "
+            "count the sticks in one pack.")
+    packs, leftover = divmod(sticks, a_pack)
+    if packs < 1:
+        raise EverydayError(
+            "Those sticks do not fill even one pack — "
+            "check both counts.")
+    sale = (_paise(packs * _money_in(match.group(3)))
+            if match.group(3) is not None else None)
+    cost = (_paise(_money_in(match.group(4)))
+            if match.group(4) is not None else None)
+    margin = (None if sale is None or cost is None
+              else sale - cost)
+    shown = (f"{sticks} stick(s) make {packs} pack(s), "
+             f"{leftover} stick(s) left")
+    if sale is not None:
+        shown += f" — ₹{_plain_number(sale)} if all sell"
+    if margin is not None:
+        shown += (f", ₹{_plain_number(abs(margin))} "
+                  f"{'over' if margin >= 0 else 'short of'} "
+                  f"the cost entered")
+    return {"ok": True, "action": "agarbatti_packs",
+            "sticks": sticks, "sticks_a_pack": a_pack,
+            "packs": packs, "leftover_sticks": leftover,
+            "sale_value": None if sale is None else float(sale),
+            "cost": None if cost is None else float(cost),
+            "margin": None if margin is None else float(margin),
+            "output": shown + ".",
+            "note": "From the counts, price and cost entered. "
+                    "Packaging, fragrance, breakage and "
+                    "unsold packs are outside — the margin "
+                    "is only against the cost entered."}
+
+
+def _diya_batch(text: str) -> dict:
+    """Clay and sale value for a batch of diyas (P41, creative).
+
+    "diyas 200 diyas, clay 100 g each, clay ₹20 per kg, sell
+    ₹15 each". Clay price and sell price optional, in order;
+    a missing one never fakes a margin.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"diyas\s+(\d+)\s+diyas?\s*,\s*clay\s+{num}\s*g\s+each"
+        rf"(?:\s*,\s*clay\s+rs\s*{num}\s+per\s+kg)?"
+        rf"(?:\s*,\s*sell\s+rs\s*{num}\s+each)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: diyas 200 diyas, clay 100 g "
+            "each, clay ₹20 per kg, sell ₹15 each.")
+    diyas = int(match.group(1))
+    if diyas < 1 or diyas > 1000000:
+        raise EverydayError("Enter how many diyas, above zero.")
+    clay_each = _entered_decimal(match.group(2))
+    if clay_each <= 0 or clay_each > 5000:
+        raise EverydayError(
+            "That clay-a-diya looks like a typing slip — "
+            "enter the grams one diya takes.")
+    clay_kg = diyas * clay_each / 1000
+    clay_cost = (_paise(clay_kg * _money_in(match.group(3)))
+                 if match.group(3) is not None else None)
+    sale = (_paise(diyas * _money_in(match.group(4)))
+            if match.group(4) is not None else None)
+    margin = (None if sale is None or clay_cost is None
+              else sale - clay_cost)
+    shown = (f"{diyas} diya(s) take "
+             f"{_plain_number(_shown2(clay_kg))} kg of clay")
+    if clay_cost is not None:
+        shown += f", ₹{_plain_number(clay_cost)}"
+    if sale is not None:
+        shown += f" — ₹{_plain_number(sale)} if all sell"
+    if margin is not None:
+        shown += (f", ₹{_plain_number(abs(margin))} "
+                  f"{'over' if margin >= 0 else 'short of'} "
+                  f"the clay cost")
+    return {"ok": True, "action": "diya_batch",
+            "diyas": diyas,
+            "clay_grams_each": _shown2(clay_each),
+            "clay_kg": _shown2(clay_kg),
+            "clay_cost": (None if clay_cost is None
+                          else float(clay_cost)),
+            "sale_value": None if sale is None else float(sale),
+            "margin": None if margin is None else float(margin),
+            "output": shown + ".",
+            "note": "From the count, clay and prices entered. "
+                    "Drying, firing fuel, breakage, paint "
+                    "and unsold diyas are outside — the "
+                    "margin is only against the clay cost."}
+
+
+def _sugarcane_juice(text: str) -> dict:
+    """Sugarcane juice glasses, litres and sale (P41).
+
+    "sugarcane juice 100 glasses, 250 ml a glass, ₹30 a
+    glass, cane ₹2000". Cane cost optional. Glass size and
+    price are the stall's entered ones.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"sugarcane\s+juice\s+(\d+)\s+glasses?\s*,\s*{num}"
+        rf"\s*ml\s+a\s+glass\s*,\s*rs\s*{num}\s+a\s+glass"
+        rf"(?:\s*,\s*cane\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: sugarcane juice 100 glasses, "
+            "250 ml a glass, ₹30 a glass, cane ₹2000.")
+    glasses = int(match.group(1))
+    if glasses < 1 or glasses > 1000000:
+        raise EverydayError("Enter how many glasses, above zero.")
+    ml_a_glass = _entered_decimal(match.group(2))
+    if ml_a_glass <= 0 or ml_a_glass > 2000:
+        raise EverydayError(
+            "That glass size looks like a typing slip — "
+            "enter the ml in one glass.")
+    litres = glasses * ml_a_glass / 1000
+    sale = _paise(glasses * _money_in(match.group(3)))
+    cane = (_paise(_money_in(match.group(4)))
+            if match.group(4) is not None else None)
+    left = None if cane is None else sale - cane
+    shown = (f"{glasses} glass(es) is "
+             f"{_plain_number(_shown2(litres))} litres, "
+             f"₹{_plain_number(sale)}")
+    if left is not None:
+        shown += (f" — ₹{_plain_number(abs(left))} "
+                  f"{'left after' if left >= 0 else 'short of'} "
+                  f"the cane cost entered")
+    return {"ok": True, "action": "sugarcane_juice",
+            "glasses": glasses,
+            "ml_a_glass": _shown2(ml_a_glass),
+            "juice_litres": _shown2(litres),
+            "sale": float(sale),
+            "cane_cost": None if cane is None else float(cane),
+            "left_after_cane": (None if left is None
+                                else float(left)),
+            "output": shown + ".",
+            "note": "From the glasses, size, price and cane "
+                    "cost entered. Ice, lemon, ginger, cups, "
+                    "machine power and unsold juice are "
+                    "outside — Sangam does not judge the "
+                    "juice itself."}
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -9261,6 +9706,22 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _nursery_trays(text)
     if action == "screen_printing":
         return _screen_printing(text)
+    if action == "egg_tray":
+        return _egg_tray(text)
+    if action == "tuition_classes":
+        return _tuition_classes(text)
+    if action == "coconut_sale":
+        return _coconut_sale(text)
+    if action == "rangoli_powder":
+        return _rangoli_powder(text)
+    if action == "mehndi_cones":
+        return _mehndi_cones(text)
+    if action == "agarbatti_packs":
+        return _agarbatti_packs(text)
+    if action == "diya_batch":
+        return _diya_batch(text)
+    if action == "sugarcane_juice":
+        return _sugarcane_juice(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -9511,7 +9972,11 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "meter_units", "mandi_sale",
                   "flower_garland", "bead_necklace",
                   "flex_banner", "nursery_trays",
-                  "screen_printing"):
+                  "screen_printing", "egg_tray",
+                  "tuition_classes", "coconut_sale",
+                  "rangoli_powder", "mehndi_cones",
+                  "agarbatti_packs", "diya_batch",
+                  "sugarcane_juice"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -9557,8 +10022,11 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "pickle jars, tractor hire, a flour mill, a "
         "borewell cost, a water can month, meter units, a "
         "mandi sale, flower garlands, a bead necklace, a "
-        "flex banner, nursery trays, screen printing, or "
-        "test a pattern.")
+        "flex banner, nursery trays, screen printing, "
+        "egg trays, tuition classes, a coconut sale, "
+        "rangoli powder, mehndi cones, agarbatti packs, "
+        "a diya batch, sugarcane juice, or test a "
+        "pattern.")
 
 
 # ---------------------------------------------------- P18: colour
