@@ -34,8 +34,8 @@
   hunt/team/crawl races claimed exactly once.
 - Milestone: 8,344 passed-equivalent / 0 genuine /
   112 skipped of 8,481; tabs 406 + smoke 155; counts
-  729/4/0. Phase 36 pushed (`3f464983`); Phase 37–39
-  local only.
+  729/4/0. Phase 38 pushed 2026-12-16 (`5152b7be`) and
+  pulled by the owner; Phase 39 local only.
 - Late defect fixes (same evening, real laptop/phone
   evidence): Auto chat now falls back to a working/local
   model instead of dying on a dead online pick; plain
