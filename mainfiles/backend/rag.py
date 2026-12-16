@@ -874,8 +874,13 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
     Step N: instruction list and a timestamped log are the
     same entry shape — the generic split orphaned "river."
     / "soup gently…" / a log line's tail with the speaker,
-    step or timestamp that names it lost. None when not a
-    clean entry list of one family."""
+    step or timestamp that names it lost. P42-EXTRACT-RAG:
+    an agenda's time entries, a Day N: itinerary, a diary's
+    date entries, a [time] chat export and a year timeline
+    are the same shape — continuations opened mid-entry
+    ("today", "entry 23 today") with the time/day/date/year
+    that names it lost. None when not a clean entry list
+    of one family."""
     lines = [line for line in unit.splitlines() if line.strip()]
     prefix: list[str] = []
     while lines and len(prefix) < 2 and re.match(
@@ -893,6 +898,15 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
                    r"(?::\d{2})?\b.*\S"),
         re.compile(r"^([A-Z][\w.'-]*"
                    r"(?: [A-Z][\w.'-]*){0,2}):\s+\S"),
+        # P42-EXTRACT-RAG: agenda / itinerary / diary /
+        # timestamped-chat / timeline entries.
+        re.compile(r"^\s*\[\d{1,2}:\d{2}(?::\d{2})?\]\s+\S"),
+        re.compile(r"^\s*Day\s+\d+\s*[:.)-]\s+\S",
+                   re.IGNORECASE),
+        re.compile(r"^\s*\d{4}-\d{2}-\d{2}\s+\S"),
+        re.compile(r"^\s*\d{1,2}:\d{2}(?::\d{2})?"
+                   r"\s*(?:am|pm)?\s+\S", re.IGNORECASE),
+        re.compile(r"^\s*\d{4}\s*:\s+\S"),
     )
     entry_re = next(
         (family for family in families
@@ -2260,6 +2274,84 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0912, PLR0915 — one fold p
             ("playground", "play ground"),
             ("workplace", "work place"),
             ("marketplace", "market place")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P42-EXTRACT-RAG: renamed places continued, river/food
+    # transliterations, network/app/medical acronyms and
+    # joined compounds fold as presentation — still
+    # normalized, never exact; a different city still
+    # proves nothing.
+    for short, words in (
+            ("mangalore", "mangaluru"),
+            ("shimoga", "shivamogga"), ("tumkur", "tumakuru"),
+            ("bellary", "ballari"), ("bijapur", "vijayapura"),
+            ("cuddapah", "kadapa"), ("bezwada", "vijayawada"),
+            ("cocanada", "kakinada"),
+            ("masulipatnam", "machilipatnam"),
+            ("tellicherry", "thalassery"),
+            ("kasargod", "kasaragod"), ("wynad", "wayanad"),
+            ("chingleput", "chengalpattu"),
+            ("negapatam", "nagapattinam"),
+            ("ramnad", "ramanathapuram"),
+            ("burdwan", "bardhaman"),
+            ("midnapore", "medinipur"),
+            ("berhampore", "baharampur"),
+            ("balasore", "baleshwar"),
+            ("keonjhar", "kendujhar"), ("nowgong", "nagaon"),
+            ("monghyr", "munger"), ("purnea", "purnia"),
+            ("brindavan", "vrindavan"),
+            ("rhodesia", "zimbabwe"),
+            ("abyssinia", "ethiopia"), ("dahomey", "benin"),
+            ("basutoland", "lesotho"),
+            ("bechuanaland", "botswana"),
+            ("nyasaland", "malawi"),
+            ("constantinople", "istanbul"),
+            ("smyrna", "izmir"), ("angora", "ankara"),
+            ("ganga", "ganges"), ("jumna", "yamuna"),
+            ("kistna", "krishna"), ("nerbudda", "narmada"),
+            ("satluj", "sutlej"), ("hugli", "hooghly"),
+            ("bagdad", "baghdad"), ("teheran", "tehran"),
+            ("baisakhi", "vaisakhi"),
+            ("rasogolla", "rasgulla"), ("burfi", "barfi"),
+            ("laddoo", "laddu"), ("jilapi", "jalebi"),
+            ("halva", "halwa"), ("chapatti", "chapati"),
+            ("wada", "vada"), ("oothappam", "uttapam"),
+            ("sms", "short message service"),
+            ("vpn", "virtual private network"),
+            ("lan", "local area network"),
+            ("dns", "domain name system"),
+            ("seo", "search engine optimization"),
+            ("crm", "customer relationship management"),
+            ("erp", "enterprise resource planning"),
+            ("iot", "internet of things"),
+            ("nfc", "near field communication"),
+            ("lcd", "liquid crystal display"),
+            ("dna", "deoxyribonucleic acid"),
+            ("hiv", "human immunodeficiency virus"),
+            ("ecg", "electrocardiogram"),
+            ("mri", "magnetic resonance imaging"),
+            ("vip", "very important person"),
+            ("rto", "regional transport office"),
+            ("puc", "pollution under control"),
+            ("aka", "also known as"),
+            ("fyi", "for your information"),
+            ("ui", "user interface"),
+            ("ux", "user experience")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for joined, spaced in (
+            ("upload", "up load"), ("haircut", "hair cut"),
+            ("toothpaste", "tooth paste"),
+            ("sunscreen", "sun screen"),
+            ("lipstick", "lip stick"), ("makeup", "make up"),
+            ("handshake", "hand shake"),
+            ("eyebrow", "eye brow"), ("forehead", "fore head"),
+            ("dishwasher", "dish washer"),
+            ("microwave", "micro wave"),
+            ("bookshelf", "book shelf"),
+            ("bedsheet", "bed sheet"), ("raincoat", "rain coat"),
+            ("volleyball", "volley ball"),
+            ("chessboard", "chess board"),
+            ("wallpaper", "wall paper"),
+            ("wristwatch", "wrist watch")):
         folded = re.sub(rf"\b{joined}\b", spaced, folded)
     # "mrp 500 rupees" reorders to "maximum retail price
     # rupees 500" above; the currency word between the

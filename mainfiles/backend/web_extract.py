@@ -260,7 +260,13 @@ def _empty_metadata() -> dict:
             # journal/rights) and series navigation
             # (prev/next) the page publishes.
             "doi": "", "journal": "", "rights": "",
-            "prev_url": "", "next_url": ""}
+            "prev_url": "", "next_url": "",
+            # P42-EXTRACT-RAG: the rest of the scholarly
+            # identity (volume/issue/pages/ISSN/ISBN/
+            # publisher) and the article section.
+            "volume": "", "issue": "", "pages": "",
+            "issn": "", "isbn": "", "publisher": "",
+            "section": ""}
 
 
 def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
@@ -1180,6 +1186,13 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
     keywords = [keyword for keyword in keywords
                 if not (keyword.casefold() in seen_keywords
                         or seen_keywords.add(keyword.casefold()))][:20]
+    # P42-EXTRACT-RAG: a citation's page range is published
+    # as first/last page; either alone is still the pages.
+    first_page = meta.get("citation_firstpage") or ""
+    last_page = meta.get("citation_lastpage") or ""
+    pages = (f"{first_page}-{last_page}"
+             if first_page and last_page and first_page != last_page
+             else first_page or last_page)
     metadata = _empty_metadata()
     metadata.update({
         "description": (meta.get("description") or meta.get("og:description")
@@ -1222,6 +1235,22 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                     or meta.get("citation_conference_title")
                     or meta.get("prism.publicationname") or ""),
         "rights": meta.get("dc.rights") or "",
+        # P42-EXTRACT-RAG: volume/issue/pages/ISSN/ISBN/
+        # publisher complete the citation a reader needs
+        # to find the paper; the section is where an
+        # article sits in its publication.
+        "volume": (meta.get("citation_volume")
+                   or meta.get("prism.volume") or ""),
+        "issue": (meta.get("citation_issue")
+                  or meta.get("prism.number") or ""),
+        "pages": pages,
+        "issn": (meta.get("citation_issn")
+                 or meta.get("prism.issn") or ""),
+        "isbn": meta.get("citation_isbn") or "",
+        "publisher": (meta.get("citation_publisher")
+                      or meta.get("dc.publisher") or ""),
+        "section": (meta.get("article:section")
+                    or meta.get("prism.section") or ""),
         "prev_url": prev_url,
         "next_url": next_url,
         "license_url": license_url,
@@ -1497,9 +1526,16 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                 for desc in _walk(child):
                     if desc.tag != "track":
                         continue
+                    # P42-EXTRACT-RAG: chapter/description
+                    # tracks are reader content beside
+                    # captions/subtitles, and a track with
+                    # no kind is subtitles by the HTML
+                    # default; a metadata track stays out.
                     track_kind = (desc.attrs.get("kind")
-                                  or "").strip().lower()
-                    if track_kind not in ("captions", "subtitles"):
+                                  or "subtitles").strip().lower()
+                    if track_kind not in (
+                            "captions", "subtitles",
+                            "chapters", "descriptions"):
                         continue
                     track_url = _http_url(
                         base_url,
@@ -3148,12 +3184,40 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                     "administrationRoute"),
                                    ("Warning", "warning"),
                                    ("Manufacturer",
-                                    "manufacturer")):
+                                    "manufacturer"),
+                                   # P42-EXTRACT-RAG: a
+                                   # vehicle (product kind)
+                                   # stated only its brand;
+                                   # fuel/transmission/body/
+                                   # doors/seats/year are
+                                   # the listing.
+                                   ("Fuel", "fuelType"),
+                                   ("Transmission",
+                                    "vehicleTransmission"),
+                                   ("Body", "bodyType"),
+                                   ("Drive",
+                                    "driveWheelConfiguration"),
+                                   ("Doors", "numberOfDoors"),
+                                   ("Seats", "seatingCapacity"),
+                                   ("Model year",
+                                    "vehicleModelDate"),
+                                   ("Engine", "vehicleEngine")):
                     value = _ld_plain(item.get(key))
                     if value and not any(
                             f.startswith(f"{label}:")
                             for f in facts):
                         facts.append(f"{label}: {value}")
+                mileage = item.get("mileageFromOdometer")
+                if isinstance(mileage, dict):
+                    amount = _ld_plain(mileage.get("value"))
+                    unit = _ld_plain(mileage.get("unitText"))
+                    if amount:
+                        facts.append(
+                            f"Mileage: {amount}"
+                            + (f" {unit}" if unit else ""))
+                elif _ld_plain(mileage):
+                    facts.append(
+                        f"Mileage: {_ld_plain(mileage)}")
                 weight = item.get("weight")
                 if isinstance(weight, dict):
                     amount = _ld_plain(weight.get("value"))
@@ -3249,7 +3313,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                     "maximumAttendeeCapacity"),
                                    ("Places left",
                                     "remainingAttendeeCapacity"),
-                                   ("Language", "inLanguage")):
+                                   ("Language", "inLanguage"),
+                                   # P42-EXTRACT-RAG: who
+                                   # sponsors/funds it and
+                                   # who it is for by age.
+                                   ("Sponsor", "sponsor"),
+                                   ("Funder", "funder"),
+                                   ("Ages", "typicalAgeRange")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3342,7 +3412,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("ISBN", "isbn"),
                                    ("Pages", "numberOfPages"),
                                    ("Edition", "bookEdition"),
-                                   ("Language", "inLanguage")):
+                                   ("Language", "inLanguage"),
+                                   # P42-EXTRACT-RAG: the
+                                   # illustrator/translator
+                                   # beside the author.
+                                   ("Illustrator", "illustrator"),
+                                   ("Translator", "translator")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3574,7 +3649,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    # nationality and the
                                    # published profile links.
                                    ("Nationality", "nationality"),
-                                   ("Profile", "sameAs")):
+                                   ("Profile", "sameAs"),
+                                   # P42-EXTRACT-RAG: awards
+                                   # and languages beside
+                                   # the job title.
+                                   ("Award", "award"),
+                                   ("Languages",
+                                    "knowsLanguage")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3811,10 +3892,29 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    # P41-EXTRACT-RAG: who a
                                    # place is for, beside
                                    # its hours.
-                                   ("For", "touristType")):
+                                   ("For", "touristType"),
+                                   # P42-EXTRACT-RAG: how a
+                                   # visitor pays, beside
+                                   # the price range.
+                                   ("Currencies",
+                                    "currenciesAccepted"),
+                                   ("Payment",
+                                    "paymentAccepted")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                # P42-EXTRACT-RAG: public access and
+                # smoking decide a visit like free entry.
+                public = item.get("publicAccess")
+                if public is True:
+                    facts.append("Public access: yes")
+                elif public is False:
+                    facts.append("Public access: no")
+                smoking = item.get("smokingAllowed")
+                if smoking is True:
+                    facts.append("Smoking: yes")
+                elif smoking is False:
+                    facts.append("Smoking: no")
                 # P41-EXTRACT-RAG: published coordinates are
                 # how a visitor finds a place with no street
                 # address; geo was dropped whole. Stated as
@@ -3841,7 +3941,10 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         # P40-EXTRACT-RAG: risk factors
                         # beside symptoms/treatment.
                         ("Risk factor", "riskFactor"),
-                        ("Cause", "cause")):
+                        ("Cause", "cause"),
+                        # P42-EXTRACT-RAG: the test that
+                        # confirms it, beside symptoms.
+                        ("Test", "typicalTest")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3917,7 +4020,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         # the release date say what changed
                         # and how current the version is.
                         ("Release notes", "releaseNotes"),
-                        ("Published", "datePublished")):
+                        ("Published", "datePublished"),
+                        # P42-EXTRACT-RAG: permissions and
+                        # storage/memory decide whether
+                        # it can be installed at all.
+                        ("Permissions", "permissions"),
+                        ("Storage", "storageRequirements"),
+                        ("Memory", "memoryRequirements")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -4651,11 +4760,15 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                                        "height": None})
             # P31: caption/subtitle tracks are published text
             # resources; surface them as links, never fetched.
+            # P42-EXTRACT-RAG: chapters/descriptions likewise,
+            # and no kind means subtitles (HTML default).
             for desc in _walk(node):
                 if desc.tag != "track":
                     continue
-                kind = (desc.attrs.get("kind") or "").strip().lower()
-                if kind not in ("captions", "subtitles"):
+                kind = (desc.attrs.get("kind")
+                        or "subtitles").strip().lower()
+                if kind not in ("captions", "subtitles",
+                                "chapters", "descriptions"):
                     continue
                 track_url = _http_url(
                     base_url, (desc.attrs.get("src") or "").strip())

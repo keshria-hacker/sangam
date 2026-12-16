@@ -116,7 +116,10 @@ def test_fullwidth_and_turkish_dotted_capital_fold():
     assert tokenize("Ｈｅｌｌｏ") == ["hello"]
     assert bm25_scores("hello", ["Ｈｅｌｌｏ world today", "other"])[0] > 0
     assert _prefetched("hello", "Ｈｅｌｌｏ world today")
-    assert tokenize("İstanbul") == ["istanbul"]
+    # P42-EXTRACT-RAG: constantinople/istanbul joined the
+    # renamed-place aliases, so the folded token carries
+    # its alias beside it; the dotted capital still folds.
+    assert tokenize("İstanbul") == ["istanbul", "constantinople"]
     assert bm25_scores("istanbul", ["İstanbul is a big city", "other"])[0] > 0
     assert _prefetched("istanbul", "İstanbul is a big city")
 
