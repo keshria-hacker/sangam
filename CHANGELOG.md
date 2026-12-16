@@ -54,6 +54,21 @@
   P17–P34 extract-RAG 301 passed, rag/document/knowledge
   neighbours 335 passed, real-Chroma probe scored exactly
   the intended chunks. Counts stay 729/4/0; local only.
+### Phase 34 P34-AUTO-AGENT — debate/council idempotency (2026-12-16)
+
+- Debate runs (the Phase 33 leftover) and council deliberation
+  now take a client idempotency key and reserve the global
+  budget worst case before any model call: exactly one
+  execution wins a double-click/retry/concurrent replay, a
+  replay returns the original stored result (secret-scrubbed)
+  from the durable run record — debate poll/report survive
+  job eviction/restart, council appends its outcome-ledger
+  entry exactly once and answers a still-running replay with a
+  plain 409 instead of a fake verdict. Budget refusals burn no
+  intent; undecidable claims fail closed (503); corrupt debate
+  caps (NaN/infinite/negative cost, bool/text counts) and
+  flood inputs are refused at the door. No new table, route,
+  tool or migration; counts stay 729/4/0; local only.
 
 ### Phase 33 COMPLETE — milestone verification (2026-12-16)
 

@@ -56,6 +56,13 @@ const CHAT_WAV_MIMES = new Set(['', 'audio/wav', 'audio/x-wav', 'audio/wave', 'a
 const MAX_CHAT_WAV_BYTES = 2 * 1024 * 1024;
 const MAX_CHAT_FILES = 10;
 const MAX_CHAT_PROMPT_LENGTH = 100_000;
+// P34-AUTO-AGENT: one idempotency key per council intent (scoped
+// to question+model), kept while the outcome is unknown (network
+// failure, abort, or the 409 still-running answer) so resending
+// the restored draft replays the original deliberation instead of
+// spending and ledger-appending again; rotated after a definitive
+// answer, so a deliberate re-ask really deliberates.
+let councilIntent = null;
 const tokenEncoder = new TextEncoder();
 const historyTokenEstimates = new WeakMap();
 const CHAT_AUDIO_CLIPBOARD_NAMES = new Map([
@@ -2920,14 +2927,25 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         setAbortController(controller);
         setIsGenerating(true);
         setSendButtonState(true);
+        const intentScope = JSON.stringify([userMsg.content, originModelId]);
+        if (!councilIntent || councilIntent.scope !== intentScope) {
+          councilIntent = { scope: intentScope, key: globalThis.crypto?.randomUUID?.()
+            || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+        }
         try {
           const res = await apiFetch('/teams/council/deliberate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ question: userMsg.content, model: originModelId }),
+            body: JSON.stringify({ question: userMsg.content, model: originModelId, idempotency_key: councilIntent.key }),
             signal: controller.signal,
           });
           const data = await res.json().catch(() => ({}));
+          if (res.ok) {
+            councilIntent = null;
+            if (data.deduplicated) showToast({ type: 'info', title: 'Already ran — not run twice', message: data.detail || '' });
+          } else if (res.status !== 409) {
+            councilIntent = null;
+          }
           if (controller.signal.aborted || getChatHistoryLoad() !== history) {
             if (controller.signal.aborted && getChatHistoryLoad() === history) {
               restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
@@ -2951,6 +2969,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             completePendingDraft(pendingDraft?.id);
           } catch (e) { handleTurnSaveFailure(e); }
         } catch (err) {
+          // Definitive HTTP answer rotates; network-unknown, abort
+          // and 409 still-running keep the intent for the replay.
+          if (err?.status && err.status !== 409) councilIntent = null;
           if (getChatHistoryLoad() === history) {
             restorePendingSubmittedDraft(originChatId, pendingDraft?.id);
           }
