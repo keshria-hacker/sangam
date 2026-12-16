@@ -221,7 +221,7 @@ def test_backend_main_import_uses_cache_and_keeps_routes(tmp_path):
     )
     assert result.returncode == 0, result.stderr[-2000:]
     stats = eval(result.stdout.strip().splitlines()[-1])  # noqa: S307 - own output
-    # Distinct definitions cached (78 at Phase 34 lazy slice 10; was 817 eager),
+    # Distinct definitions cached (50 at Phase 35 lazy slice 11; 78 at slice 10; was 817 eager),
     # far fewer than the 2,836 fields constructed.
-    assert 50 < stats["adapters"] < 1500
-    assert stats["signatures"] > 100
+    assert 30 < stats["adapters"] < 1500
+    assert stats["signatures"] > 50  # 83 at lazy slice 11

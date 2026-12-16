@@ -454,7 +454,11 @@ async def test_compare_stream_accepts_single_model_for_retry(auth_client, monkey
             "text": "Retried model reply"} in events
     assert any(event["type"] == "model_done" and event["model"] == "mock::first"
                for event in events)
-    assert events[-1] == {"type": "compare_done"}
+    # P35-AUTO exactly-once: compare_done carries the run record id
+    # and whether this response was a deduplicated replay.
+    assert events[-1]["type"] == "compare_done"
+    assert events[-1]["deduplicated"] is False
+    assert events[-1]["record_id"].startswith("run-")
 
 
 @pytest.mark.asyncio

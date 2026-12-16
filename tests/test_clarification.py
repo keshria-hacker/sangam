@@ -2641,7 +2641,11 @@ async def test_parallel_comparison_uses_distinct_sessions_and_isolates_failures(
     assert {"type": "model_chunk", "model": first, "text": "First model reply"} in events
     assert any(event["type"] == "model_done" and event["model"] == first for event in events)
     assert any(event["type"] == "model_error" and event["model"] == second for event in events)
-    assert events[-1] == {"type": "compare_done"}
+    # P35-AUTO exactly-once: compare_done carries the run record id
+    # and whether this response was a deduplicated replay.
+    assert events[-1]["type"] == "compare_done"
+    assert events[-1]["deduplicated"] is False
+    assert events[-1]["record_id"].startswith("run-")
 
 
 @pytest.mark.asyncio
