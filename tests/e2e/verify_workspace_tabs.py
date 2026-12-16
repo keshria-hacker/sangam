@@ -10004,6 +10004,9 @@ def verify_knowledge_state(page, url):
     overlay.get_by_role('button', name='Cancel').click()
     expect(content).to_have_value('A newer draft')
     editor.get_by_role('button', name='Clear editor').click()
+    # P32-UI25: Clear now confirms before discarding unsaved edits.
+    expect(overlay).to_be_visible()
+    overlay.get_by_role('button', name='Discard changes').click()
     expect(editor).to_have_attribute('data-workspace-draft', 'false')
     print('PASS: Memory editing sends changed fields, retains newer edits and guards switching records')
 

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Phase 32 COMPLETE — milestone verification (2026-12-16)
+
+- Seven batches merged (defined names/LET/spill, spelling search +
+  extraction honesty, run-now/delegate/crew idempotency, UI round
+  25, rainwater/LPG/stairs/power-bank/video/typing/rent tools +
+  contact sheet, lazy-route perf + settings races, docs accuracy);
+  seam fixes: egress before run-done, pin re-bases, tabs harness
+  memory-clear confirm.
+- Milestone: raw 7,826 passed / 31 failed / 112 skipped of 7,969
+  collected in 24 sections + integration; 6 genuine seam failures
+  fixed and delta-verified (49 passed), 25 known virtual-adapter LAN
+  environment failures (pairing not claimed) — **7,832
+  passed-equivalent / 0 genuine / 112 skipped**; tabs 406 PASS +
+  smoke 155 PASS; first-load 448,154 B gz. Counts 729/4/0; local only.
+
 ### Phase 31 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged (office formula parity, extract/RAG depth,

@@ -7601,3 +7601,40 @@ tabs / 65 tools / 46 steps / 135 settings / 20 artwork (68 variants) /
 Counts 729/4/0. Leftovers/gates as in RESUME Phase 31 section
 (Windows/phone retest pending, pairing not claimed; live legs
 unexercised; 4 Partials). Phase 32 next, non-stop.
+
+## Phase 32 COMPLETE (2026-12-16)
+
+Seven batches merged on base `d7a7f4d4`: OFFICE `b6bd52ec`
+(defined names workbook/sheet-local + LET + visual spill both
+engines, XLSX/ODS round-trip, LibreOffice verified; LAMBDA still
+`#NAME?`), EXTRACT-RAG `026ba465` (British/American + number-word +
+abbreviation + irregular search forms, metadata URL honesty,
+embeds/frontmatter, list/heading chunks, citation folding,
+reindex-to-empty deletes stale chunks), AUTO-AGENT `0fa51a2d`
+(idempotency claims on automation run-now / agent delegate / crew
+start — 184 tables, Alembic 68 `p32auto1a2b3`; corrupt caps fail
+closed; secret-scrub siblings; email still no send tool, drafts
+never auto-activate), UI25 `104c5ced` (runs crew/team/needs-you/
+approaches, learnings, memory editor, catalogue, work loader
+unseen-state honesty, Chromium 68/68), CREATIVE-EVERYDAY
+`7e41fc02` (rainwater/LPG/stairs/power-bank/video-size/typing/
+rent-rise + contact sheet, no AI, exact Decimal), PERF-STRESS
+`4dcdb2a1` (lazy slice 8: 90 modules/1,132 routes, eager shared
+233→170, import CPU median 2.522→2.176 s interleaved, OpenAPI
+byte-identical for the slice; settings-migration/preset races
+fixed), DOCS `35aca573` (12 stale-claim groups vs Phase 31-close
+tree). Merge head `d50bbe36`; seams `193f77fb` (ruff pin),
+`0651e4f3` (egress recorded before run shows done; fin4/stab4/
+duplication pin re-bases), tabs harness memory-clear confirm pin.
+Milestone: raw 7,826/31/112 of 7,969 in 24 sections + integration
+42/42; 6 genuine seam failures fixed, delta 49 passed, 25 known
+virtual-adapter LAN env failures — **7,832 passed-equivalent / 0
+genuine / 112 skipped**; tabs 406 + smoke 155 PASS (one timing
+flake each, proven standalone); gates green; shape 1,329 routes /
+111 modules / 184 tables / Alembic 68 / 155 JS / 560 test files
+(554 top-level) / 29 tabs / 65 tools / 46 steps / 135 settings /
+20 artwork (68 variants) / 179 icons / 46 skills / lazy 90/1,132
+(170 eager shared) / first-load 448,154 B gz. Counts 729/4/0.
+Leftovers/gates as in RESUME Phase 32 section (Windows/phone
+retest pending, pairing not claimed; live legs unexercised;
+4 Partials). Phase 33 next, non-stop.

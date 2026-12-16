@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A130
-through Phase 31 (no new row since A130), reimplemented natively, with source, licence and notice
+through Phase 32 (no new row since A130), reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
