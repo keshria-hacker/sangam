@@ -5374,6 +5374,553 @@ def _dilution(text: str) -> dict:
                     "label says to."}
 
 
+# P34-CREATIVE-EVERYDAY: gold by karat, daily wage, printing,
+# milk bill, sheet cutting, yarn balls, pump fill, bus pass.
+# Exact Decimal/Fraction maths, paise-exact money with parts
+# summing to totals, every rate/price the user's own entered
+# number — no live gold rate, wage table, tariff or fare feed.
+def _entered_raw(text: str) -> str:
+    raw = " ".join((text or "").strip().lower().split())
+    return " ".join(raw.replace("₹", " rs ")
+                    .replace("rs.", "rs").split())
+
+
+def _entered_decimal(value: str):
+    from decimal import Decimal  # noqa: PLC0415
+
+    return Decimal(value.replace(",", ""))
+
+
+def _shown2(value) -> float:
+    from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
+
+    return float(Decimal(str(value)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def _gold_price(text: str) -> dict:
+    """Gold value by karat from the user's entered rate (P34).
+
+    "gold 10 g, 22 karat, ₹7000 per gram, making 12%, tax 3%".
+    The per-gram rate is for 24 karat and is the user's own —
+    Sangam has no live gold rate and will not invent one.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"gold\s+{num}\s*(?:g|grams?)\s*,\s*{num}\s*karat\s*,"
+        rf"\s*rs\s*{num}\s*per\s+gram"
+        rf"(?:\s*,\s*making\s+{num}\s*%)?"
+        rf"(?:\s*,\s*tax\s+{num}\s*%)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: gold 10 g, 22 karat, ₹7000 per "
+            "gram, making 12%, tax 3% — the rate for 24 karat "
+            "gold, copied from the shop's board or bill.")
+    weight = _entered_decimal(match.group(1))
+    karat = _entered_decimal(match.group(2))
+    rate = _money_in(match.group(3))
+    if weight <= 0 or weight > 100000:
+        raise EverydayError("Enter the gold weight in grams, "
+                            "above zero.")
+    if karat <= 0 or karat > 24:
+        raise EverydayError(
+            "Karat must be above zero and at most 24 — 24 "
+            "karat is pure gold, so a higher number cannot "
+            "be right. Check the hallmark or bill.")
+    metal = _paise(weight * rate * karat / 24)
+    making = None
+    if match.group(4) is not None:
+        making_percent = _entered_decimal(match.group(4))
+        if making_percent < 0 or making_percent > 100:
+            raise EverydayError(
+                "Making charge must be between 0 and 100 "
+                "percent.")
+        making = _paise(metal * making_percent / 100)
+    subtotal = metal + (making or 0)
+    tax = None
+    if match.group(5) is not None:
+        tax_percent = _entered_decimal(match.group(5))
+        if tax_percent < 0 or tax_percent > 100:
+            raise EverydayError(
+                "Tax must be between 0 and 100 percent.")
+        tax = _paise(subtotal * tax_percent / 100)
+    total = subtotal + (tax or 0)
+    parts = [f"metal value ₹{_plain_number(metal)}"]
+    if making is not None:
+        parts.append(f"making ₹{_plain_number(making)}")
+    if tax is not None:
+        parts.append(f"tax ₹{_plain_number(tax)}")
+    return {"ok": True, "action": "gold_price",
+            "metal_value": float(metal),
+            "making_charge": (None if making is None
+                              else float(making)),
+            "tax": None if tax is None else float(tax),
+            "total": float(total),
+            "output": (f"{_plain_number(weight)} g of "
+                       f"{_plain_number(karat)} karat gold: "
+                       + ", ".join(parts)
+                       + f" — total ₹{_plain_number(total)}."),
+            "note": "From the rate you entered only — Sangam "
+                    "has no live gold rate. Purity is taken "
+                    "as karat divided by 24. Stones, wastage, "
+                    "hallmark charges and buyback terms are "
+                    "not included; match this against the "
+                    "shop's bill breakup before paying."}
+
+
+def _daily_wage(text: str) -> dict:
+    """Daily-wage pay with overtime and advance (P34).
+
+    "wage ₹600 a day, 26 days, overtime 10 hours at ₹100 an
+    hour, advance ₹2000". Wage and overtime rate are entered;
+    Sangam does not state any minimum wage.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"wage\s+rs\s*{num}\s+a\s+day\s*,\s*(\d+)\s+days?"
+        rf"(?:\s*,\s*overtime\s+{num}\s+hours?\s+at\s+rs\s*"
+        rf"{num}\s+an\s+hour)?"
+        rf"(?:\s*,\s*advance\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: wage ₹600 a day, 26 days, "
+            "overtime 10 hours at ₹100 an hour, advance "
+            "₹2000.")
+    wage = _money_in(match.group(1))
+    days = int(match.group(2))
+    if days < 1 or days > 31:
+        raise EverydayError(
+            "Enter the days worked in the month, from 1 "
+            "to 31.")
+    base = _paise(wage * days)
+    overtime = None
+    if match.group(3) is not None:
+        hours = _entered_decimal(match.group(3))
+        hour_rate = _money_in(match.group(4))
+        if hours <= 0 or hours > 744:
+            raise EverydayError(
+                "Enter the overtime hours, above zero.")
+        overtime = _paise(hours * hour_rate)
+    earned = base + (overtime or 0)
+    advance = None
+    if match.group(5) is not None:
+        advance = _paise(_entered_decimal(match.group(5)))
+        if advance < 0 or advance > 10 ** 12:
+            raise EverydayError("Enter the advance amount.")
+        if advance > earned:
+            raise EverydayError(
+                f"The advance ₹{_plain_number(advance)} is "
+                f"more than the ₹{_plain_number(earned)} "
+                "earned here, so nothing would be left to "
+                "pay. Check the days, wage and advance.")
+    net = earned - (advance or 0)
+    parts = [f"base ₹{_plain_number(base)}"]
+    if overtime is not None:
+        parts.append(f"overtime ₹{_plain_number(overtime)}")
+    if advance is not None:
+        parts.append(f"less advance ₹{_plain_number(advance)}")
+    return {"ok": True, "action": "daily_wage",
+            "base_pay": float(base),
+            "overtime_pay": (None if overtime is None
+                             else float(overtime)),
+            "advance": (None if advance is None
+                        else float(advance)),
+            "net_pay": float(net),
+            "output": (", ".join(parts)
+                       + f" — to pay ₹{_plain_number(net)}."),
+            "note": "From the wage and days you entered only. "
+                    "PF, ESI, tax, paid holidays and leave "
+                    "are not included, and this does not say "
+                    "what the minimum wage is — that is set "
+                    "by your state and your agreement."}
+
+
+def _printing_cost(text: str) -> dict:
+    """Printing/photocopy cost with copies and binding (P34).
+
+    "print 120 pages, 2 copies, ₹3 a page, binding ₹50 a
+    copy". The page rate is the shop's entered rate.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        r"print\s+(\d+)\s+pages?"
+        r"(?:\s*,\s*(\d+)\s+cop(?:y|ies))?"
+        rf"\s*,\s*rs\s*{num}\s+a\s+page"
+        rf"(?:\s*,\s*binding\s+rs\s*{num}\s+a\s+copy)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: print 120 pages, 2 copies, ₹3 "
+            "a page, binding ₹50 a copy.")
+    pages = int(match.group(1))
+    copies = int(match.group(2)) if match.group(2) else 1
+    page_rate = _money_in(match.group(3))
+    if pages < 1 or pages > 1000000:
+        raise EverydayError("Enter the pages, above zero.")
+    if copies < 1 or copies > 10000:
+        raise EverydayError("Enter the copies, above zero.")
+    printed = pages * copies
+    if printed > 10000000:
+        raise EverydayError(
+            "That is over 10,000,000 printed pages — check "
+            "the pages and copies.")
+    printing = _paise(printed * page_rate)
+    binding = None
+    if match.group(4) is not None:
+        binding = _paise(copies * _money_in(match.group(4)))
+    total = printing + (binding or 0)
+    parts = [f"{printed:,} printed page(s) "
+             f"₹{_plain_number(printing)}"]
+    if binding is not None:
+        parts.append(f"binding ₹{_plain_number(binding)}")
+    return {"ok": True, "action": "printing_cost",
+            "printed_pages": printed, "copies": copies,
+            "printing_charge": float(printing),
+            "binding_charge": (None if binding is None
+                               else float(binding)),
+            "total": float(total),
+            "output": (", ".join(parts)
+                       + f" — total ₹{_plain_number(total)}."),
+            "note": "Pages here are printed sides, as "
+                    "entered: printing on both sides halves "
+                    "the sheets, not the sides. Colour, "
+                    "paper size and lamination cost extra "
+                    "unless they are already in the rate you "
+                    "entered."}
+
+
+def _milk_bill(text: str) -> dict:
+    """Monthly milk bill with missed days (P34).
+
+    "milk 1.5 litres a day, ₹62 per litre, 30 days, missed
+    2 days" or "milk 500 ml a day, ...". Rate is entered.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"milk\s+{num}\s*(litres?|liters?|ml)\s+a\s+day\s*,"
+        rf"\s*rs\s*{num}\s+per\s+litre\s*,\s*(\d+)\s+days?"
+        r"(?:\s*,\s*missed\s+(\d+)\s+days?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: milk 1.5 litres a day, ₹62 per "
+            "litre, 30 days, missed 2 days.")
+    amount = _entered_decimal(match.group(1))
+    per_day = amount / 1000 if match.group(2) == "ml" else amount
+    rate = _money_in(match.group(3))
+    days = int(match.group(4))
+    missed = (int(match.group(5))
+              if match.group(5) is not None else None)
+    if per_day <= 0 or per_day > 1000:
+        raise EverydayError(
+            "Enter the milk a day, above zero.")
+    if days < 1 or days > 366:
+        raise EverydayError("Enter the days, from 1 to 366.")
+    if missed is not None and missed > days:
+        raise EverydayError(
+            "Missed days cannot be more than the days in "
+            "the bill — check the two numbers.")
+    taken = days - (missed or 0)
+    total_litres = per_day * taken
+    total = _paise(total_litres * rate)
+    return {"ok": True, "action": "milk_bill",
+            "days_taken": taken,
+            "missed_days": missed,
+            "total_litres": _shown2(total_litres),
+            "total": float(total),
+            "output": (f"{taken} day(s) taken, "
+                       f"{_plain_number(total_litres)} litres "
+                       f"in all — bill ₹{_plain_number(total)}."),
+            "note": "From the daily amount, rate and missed "
+                    "days you entered only. Packet or "
+                    "delivery charges, curd and other extras, "
+                    "and any price change during the month "
+                    "are not included."}
+
+
+def _sheet_cut(text: str) -> dict:
+    """Cutting a sheet into equal pieces (P34, creative/home).
+
+    "sheet 8 ft x 4 ft, pieces 2 ft x 1.5 ft, need 10 pieces,
+    ₹2400 a sheet" — optionally ", keep grain direction" to
+    forbid turning pieces. Exact Fraction grid maths; units
+    ft, inch, cm or m, mixed freely.
+    """
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    unit = r"(ft|feet|inch|inches|in|cm|m|metres?|meters?)"
+    match = re.fullmatch(
+        rf"sheet\s+{num}\s*{unit}\s*x\s*{num}\s*{unit}\s*,"
+        rf"\s*pieces?\s+{num}\s*{unit}\s*x\s*{num}\s*{unit}\s*,"
+        r"\s*need\s+(\d+)\s+pieces?"
+        rf"(?:\s*,\s*rs\s*{num}\s+a\s+sheet)?"
+        r"(?:\s*,\s*keep\s+grain\s+direction)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: sheet 8 ft x 4 ft, pieces 2 ft "
+            "x 1.5 ft, need 10 pieces, ₹2400 a sheet. Add "
+            "', keep grain direction' if pieces must not "
+            "be turned.")
+    millimetres = {"ft": Fraction(1524, 5),
+                   "feet": Fraction(1524, 5),
+                   "inch": Fraction(127, 5),
+                   "inches": Fraction(127, 5),
+                   "in": Fraction(127, 5),
+                   "cm": Fraction(10), "m": Fraction(1000),
+                   "metre": Fraction(1000),
+                   "metres": Fraction(1000),
+                   "meter": Fraction(1000),
+                   "meters": Fraction(1000)}
+
+    def side(value: str, unit_name: str) -> Fraction:
+        return (Fraction(value.replace(",", ""))
+                * millimetres[unit_name])
+
+    sheet_w = side(match.group(1), match.group(2))
+    sheet_h = side(match.group(3), match.group(4))
+    piece_w = side(match.group(5), match.group(6))
+    piece_h = side(match.group(7), match.group(8))
+    need = int(match.group(9))
+    if min(sheet_w, sheet_h, piece_w, piece_h) <= 0 \
+            or max(sheet_w, sheet_h) > 100000:
+        raise EverydayError(
+            "Enter sheet and piece sizes above zero.")
+    if need < 1 or need > 100000:
+        raise EverydayError(
+            "Enter how many pieces you need, above zero.")
+    keep_grain = raw.endswith("keep grain direction")
+
+    def grid(width: Fraction, height: Fraction) -> int:
+        return int(width // piece_w) * int(height // piece_h)
+
+    def grid_turned(width: Fraction, height: Fraction) -> int:
+        return int(width // piece_h) * int(height // piece_w)
+
+    per_sheet = grid(sheet_w, sheet_h)
+    if not keep_grain:
+        per_sheet = max(per_sheet, grid_turned(sheet_w, sheet_h))
+    if per_sheet < 1:
+        raise EverydayError(
+            "That piece does not fit on that sheet either "
+            "way round. Check the sheet and piece sizes — "
+            "Sangam will not plan a join it cannot see.")
+    sheets = -(-need // per_sheet)
+    spare = sheets * per_sheet - need
+    bought_area = sheets * sheet_w * sheet_h
+    used_area = need * piece_w * piece_h
+    waste_percent = round(
+        float(100 * (1 - used_area / bought_area)), 2)
+    cost = None
+    if match.group(10) is not None:
+        cost = _paise(sheets * _money_in(match.group(10)))
+    shown = (f"{per_sheet} piece(s) a sheet, so {sheets} "
+             f"sheet(s) for {need} piece(s)")
+    if spare:
+        shown += f", with room for {spare} spare"
+    if cost is not None:
+        shown += f" — ₹{_plain_number(cost)}"
+    return {"ok": True, "action": "sheet_cut",
+            "pieces_per_sheet": per_sheet, "sheets": sheets,
+            "spare_pieces": spare,
+            "waste_percent": waste_percent,
+            "cost": None if cost is None else float(cost),
+            "output": shown + ".",
+            "note": "A simple straight grid. The saw blade's "
+                    "kerf, edge trimming, defects and the "
+                    "sheet's true measured size are not "
+                    "taken off, and offcuts may still be "
+                    "usable — about "
+                    f"{_plain_number(waste_percent)}% of the "
+                    "bought sheet area is outside the pieces "
+                    "you asked for. Measure the real sheet "
+                    "before cutting."}
+
+
+def _yarn_balls(text: str) -> dict:
+    """Yarn balls needed for a pattern length (P34, creative).
+
+    "yarn need 850 m, 120 m a ball, ₹90 a ball". The length
+    needed is the pattern's entered estimate.
+    """
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"yarn\s+need\s+{num}\s*(?:m|metres?|meters?)\s*,"
+        rf"\s*{num}\s*(?:m|metres?|meters?)\s+a\s+ball"
+        rf"(?:\s*,\s*rs\s*{num}\s+a\s+ball)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: yarn need 850 m, 120 m a ball, "
+            "₹90 a ball.")
+    need = _entered_decimal(match.group(1))
+    per_ball = _entered_decimal(match.group(2))
+    if need <= 0 or need > 1000000:
+        raise EverydayError(
+            "Enter the yarn length the pattern needs, "
+            "above zero.")
+    if per_ball <= 0 or per_ball > 100000:
+        raise EverydayError(
+            "Enter the metres in one ball, from its label, "
+            "above zero.")
+    balls = -(-Fraction(need) // Fraction(per_ball))
+    total_metres = per_ball * balls
+    left = total_metres - need
+    cost = None
+    if match.group(3) is not None:
+        cost = _paise(balls * _money_in(match.group(3)))
+    shown = (f"{balls} ball(s) give "
+             f"{_plain_number(total_metres)} m, "
+             f"{_plain_number(left)} m left over")
+    if cost is not None:
+        shown += f" — ₹{_plain_number(cost)}"
+    return {"ok": True, "action": "yarn_balls",
+            "balls": int(balls),
+            "total_metres": _shown2(total_metres),
+            "left_metres": _shown2(left),
+            "cost": None if cost is None else float(cost),
+            "output": shown + ".",
+            "note": "From the pattern length and the ball "
+                    "label you entered. Your gauge, tension "
+                    "and size changes alter how much yarn "
+                    "you really use, so a spare ball is "
+                    "cheap insurance — buy balls from the "
+                    "same dye lot, and check the shop's "
+                    "return rule for unopened balls."}
+
+
+def _pump_fill(text: str) -> dict:
+    """Pump fill time and energy for a tank (P34).
+
+    "pump 20 litres a minute, tank 1000 litres, from 25% to
+    100%, 750 W, ₹7 per unit". Flow, watts and price entered.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"pump\s+{num}\s+litres?\s+a\s+minute\s*,\s*tank\s+"
+        rf"{num}\s+litres?\s*,\s*from\s+{num}\s*%\s+to\s+"
+        rf"{num}\s*%"
+        rf"(?:\s*,\s*{num}\s*w"
+        rf"(?:\s*,\s*rs\s*{num}\s+per\s+unit)?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: pump 20 litres a minute, tank "
+            "1000 litres, from 25% to 100%, 750 W, ₹7 per "
+            "unit. Watts must come before the price.")
+    flow = _entered_decimal(match.group(1))
+    tank = _entered_decimal(match.group(2))
+    start = _entered_decimal(match.group(3))
+    finish = _entered_decimal(match.group(4))
+    if flow <= 0 or flow > 100000:
+        raise EverydayError(
+            "Enter the pump flow in litres a minute, "
+            "above zero.")
+    if tank <= 0 or tank > 10000000:
+        raise EverydayError(
+            "Enter the tank size in litres, above zero.")
+    if start < 0 or finish > 100 or finish <= start:
+        raise EverydayError(
+            "The finish level must be higher than the "
+            "start level, and both between 0% and 100% — "
+            "a pump cannot fill a tank backwards.")
+    litres = tank * (finish - start) / 100
+    minutes = litres / flow
+    units = None
+    cost = None
+    if match.group(5) is not None:
+        watts = _entered_decimal(match.group(5))
+        if watts <= 0 or watts > 1000000:
+            raise EverydayError(
+                "Enter the pump watts from its label, "
+                "above zero.")
+        units = watts / 1000 * minutes / 60
+        if match.group(6) is not None:
+            cost = _paise(units * _money_in(match.group(6)))
+    shown = (f"{_plain_number(litres)} litres to fill, "
+             f"about {_plain_number(minutes)} minute(s) at "
+             "that flow")
+    if units is not None:
+        shown += f", using {_plain_number(units)} unit(s)"
+    if cost is not None:
+        shown += f" — ₹{_plain_number(cost)}"
+    return {"ok": True, "action": "pump_fill",
+            "litres_to_fill": _shown2(litres),
+            "minutes": _shown2(minutes),
+            "units": None if units is None else _shown2(units),
+            "cost": None if cost is None else float(cost),
+            "output": shown + ".",
+            "note": "At the flow you entered. A real pump's "
+                    "flow falls as the height (head) it "
+                    "lifts against grows, and with narrow "
+                    "pipes and low voltage, so filling "
+                    "usually takes longer. The percent is "
+                    "the share of the tank's volume, as "
+                    "entered."}
+
+
+def _bus_pass(text: str) -> dict:
+    """Bus pass versus daily tickets (P34).
+
+    "bus ₹30 a trip, 2 trips a day, 22 days, pass ₹900".
+    Fare and pass price are entered; no fare feed is invented.
+    """
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"bus\s+rs\s*{num}\s+a\s+trip\s*,\s*(\d+)\s+trips?"
+        rf"\s+a\s+day\s*,\s*(\d+)\s+days?\s*,\s*pass\s+rs\s*"
+        rf"{num}", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: bus ₹30 a trip, 2 trips a day, "
+            "22 days, pass ₹900.")
+    fare = _money_in(match.group(1))
+    trips_a_day = int(match.group(2))
+    days = int(match.group(3))
+    pass_price = _paise(_money_in(match.group(4)))
+    if trips_a_day < 1 or trips_a_day > 50:
+        raise EverydayError(
+            "Enter the trips a day, above zero.")
+    if days < 1 or days > 366:
+        raise EverydayError("Enter the days, from 1 to 366.")
+    trips = trips_a_day * days
+    ticket_total = _paise(fare * trips)
+    saving = ticket_total - pass_price
+    break_even = -(-Fraction(pass_price) // Fraction(fare))
+    cheaper = ("pass" if saving > 0
+               else "tickets" if saving < 0 else "equal")
+    if cheaper == "pass":
+        verdict = (f"the pass saves ₹{_plain_number(saving)}")
+    elif cheaper == "tickets":
+        verdict = ("tickets are cheaper by "
+                   f"₹{_plain_number(-saving)}")
+    else:
+        verdict = "both cost the same"
+    return {"ok": True, "action": "bus_pass",
+            "trips": trips,
+            "ticket_total": float(ticket_total),
+            "saving_with_pass": float(saving),
+            "break_even_trips": int(break_even),
+            "cheaper": cheaper,
+            "output": (f"{trips} trip(s) in tickets cost "
+                       f"₹{_plain_number(ticket_total)}; "
+                       f"{verdict}. The pass pays for itself "
+                       f"at {break_even} trip(s)."),
+            "note": "From the fare, trips and pass price "
+                    "you entered only. Pass validity, the "
+                    "routes it covers and transfer rules "
+                    "are the operator's — a pass that does "
+                    "not cover your route saves nothing."}
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -5528,6 +6075,22 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _grain_sale(text)
     if action == "dilution":
         return _dilution(text)
+    if action == "gold_price":
+        return _gold_price(text)
+    if action == "daily_wage":
+        return _daily_wage(text)
+    if action == "printing_cost":
+        return _printing_cost(text)
+    if action == "milk_bill":
+        return _milk_bill(text)
+    if action == "sheet_cut":
+        return _sheet_cut(text)
+    if action == "yarn_balls":
+        return _yarn_balls(text)
+    if action == "pump_fill":
+        return _pump_fill(text)
+    if action == "bus_pass":
+        return _bus_pass(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -5753,7 +6316,9 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "typing", "rent_rise", "slab_bill",
                   "cgpa", "steel_rod", "plaster",
                   "ev_charge", "recharge", "grain_sale",
-                  "dilution"):
+                  "dilution", "gold_price", "daily_wage",
+                  "printing_cost", "milk_bill", "sheet_cut",
+                  "yarn_balls", "pump_fill", "bus_pass"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -5780,7 +6345,10 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "typing speed, rent rise year by year, a slab bill, "
         "CGPA, steel rod weight, plaster materials, EV "
         "charging, recharge cost a day, a grain sale, a "
-        "dilution mix, or test a pattern.")
+        "dilution mix, gold price by karat, daily wage, "
+        "printing cost, a milk bill, sheet cutting, yarn "
+        "balls, pump fill time, bus pass or tickets, or "
+        "test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour

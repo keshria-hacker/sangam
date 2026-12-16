@@ -1857,7 +1857,28 @@ everyday_tool_tool = ToolDefinition(
         "like 'grain 12 quintal 35 kg, ₹2275 per quintal'), "
         "parts dilution mix from the label ratio (dilution, "
         "like 'mix 1 part concentrate with 9 parts water, "
-        "make 5 litres'; dose never decided); "
+        "make 5 litres'; dose never decided), gold price "
+        "by karat from the entered 24-karat rate "
+        "(gold_price, like 'gold 10 g, 22 karat, ₹7000 per "
+        "gram, making 12%, tax 3%'; no live rate), daily "
+        "wage pay with overtime and advance (daily_wage, "
+        "like 'wage ₹600 a day, 26 days, overtime 10 hours "
+        "at ₹100 an hour, advance ₹2000'; no minimum wage "
+        "stated), printing cost with copies and binding "
+        "(printing_cost, like 'print 120 pages, 2 copies, "
+        "₹3 a page, binding ₹50 a copy'), monthly milk "
+        "bill with missed days (milk_bill, like 'milk 1.5 "
+        "litres a day, ₹62 per litre, 30 days, missed 2 "
+        "days'), cutting a sheet into pieces (sheet_cut, "
+        "like 'sheet 8 ft x 4 ft, pieces 2 ft x 1.5 ft, "
+        "need 10 pieces, ₹2400 a sheet'), yarn balls "
+        "needed (yarn_balls, like 'yarn need 850 m, 120 m "
+        "a ball, ₹90 a ball'), pump fill time and energy "
+        "(pump_fill, like 'pump 20 litres a minute, tank "
+        "1000 litres, from 25% to 100%, 750 W, ₹7 per "
+        "unit'), bus pass versus tickets (bus_pass, like "
+        "'bus ₹30 a trip, 2 trips a day, 22 days, pass "
+        "₹900'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1914,7 +1935,11 @@ everyday_tool_tool = ToolDefinition(
                                  "cgpa", "steel_rod",
                                  "plaster", "ev_charge",
                                  "recharge", "grain_sale",
-                                 "dilution"]},
+                                 "dilution", "gold_price",
+                                 "daily_wage",
+                                 "printing_cost", "milk_bill",
+                                 "sheet_cut", "yarn_balls",
+                                 "pump_fill", "bus_pass"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

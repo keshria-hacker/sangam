@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Phase 34 P34-CREATIVE-EVERYDAY — gold/wage/printing/milk/sheet/yarn/pump/bus (2026-12-16)
+
+- Eight new no-AI everyday tools on the existing everyday
+  surface and agent `everyday_tool` (no new route/tool/table):
+  gold price by karat from the entered 24-karat rate (making
+  and tax parts paise-exact; karat above 24 refused, no live
+  rate), daily-wage pay with overtime and advance (advance
+  above earnings refused, no minimum wage stated), printing
+  cost with copies and binding (printed sides, duplex named),
+  monthly milk bill with missed days (litres or ml), sheet
+  cutting into pieces (exact grid, ft/inch/cm/m, grain
+  direction honoured, kerf named), yarn balls needed (dye
+  lot named), pump fill time/energy/cost (head losses named,
+  price without watts refused), and bus pass versus tickets
+  with break-even trips (operator validity named). Every
+  rate/price is the user's entered number.
+- Evidence: 9 new tests (9 failing-first), P18–P34 everyday
+  neighbours 118 passed, Chromium desktop+mobile probe 9/9
+  with 0 page errors and 0 mobile overflow, modules 155/155,
+  design-slop 0 FAIL, ruff 188 = base. Counts stay 729/4/0;
+  local only.
+
 ### Phase 33 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged (office named ranges/LAMBDA, extract-RAG
