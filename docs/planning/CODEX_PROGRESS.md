@@ -7564,3 +7564,15 @@ byte-identical, import CPU 2.50→2.41s median), full-suite
 coverage union 86.39% (100,319/116,118; 7,617/39/7/112,
 failures classified, none Q3-caused). Record:
 docs/planning/Q3-QUALITY.md. Counts 729/4/0; no push.
+
+## White-box/black-box verification + Q1-Q3 refinement (2026-12-16)
+
+Full report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`.
+Launcher cold-open root cause fixed (browser now opens by itself),
+68 malformed-input 500s → 0, log secret-leak fixed, 164 black-box
+opens clean, requirements sample 179/733 0 FAILs, laws 9/9 after
+fix, Q1 calm/plain transcript, Q2 console/discovery/mobile/a11y,
+Q3 bounded slow paths + SSRF pin + lazy 79/916 (eager 344) +
+coverage 86.39%. Final tabs 406/smoke 155, first-load 448,144 B
+gz. Counts 729/4/0, local only; Windows/phone retest pending,
+pairing not claimed.

@@ -8784,3 +8784,28 @@ push/packaging; language/flagged held.
   7 errors / 112 skipped, none Q3-caused (25 LAN-adapter env,
   frontend pin rot, browser-launch load errors; classified in
   Q3 doc). fail_under=66 not raised — follow-up decision.
+
+## White-box + black-box verification + refinement COMPLETE (2026-12-16)
+
+Owner-approved sequence after Phase 30 (app felt broken/unable to
+open perfectly): white box + black box (manual + automation) →
+re-test vs 733 requirements + owner laws → report
+(`docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`) →
+defect fixes → quality/access/usability refinement (Q1-CALM
+`6c31c76d`, Q2-ACCESS `084808fd`, Q3-QUALITY `b6457b5e`) → final
+regression. Headline root cause fixed: launcher gave up after ~8 s
+and never opened the browser (cold ready 13–22 s); stale-cache,
+welcome timeout, first-chat LiteLLM/Chroma warm, port-killing,
+key/BOM/cert traps fixed (WB-STARTUP). White box: 1,330-route
+auth sweep 0 5xx, 6,128 malformed/wrong-typed requests 68 500s →
+0, log secret-leak (diagnose) fixed, model drift fixed, coverage
+86.39%. Black box: 164 tab/settings opens 0 errors/overflow,
+journeys pass, agent-mock + dead-QR fixed. Requirements sample
+179/733 0 feature FAILs (729 includes 3 process rules not
+runtime-verified; inventory 726/4/3); 4 Partials honest. Laws
+9/9 PASS after approval-UX fix. Final: tabs 406 + smoke 155 PASS,
+delta 58+23 passed, gates green, first-load 448,144 B gz,
+cold-open banner ~6 s/15 log lines/0 spam. Counts 729/4/0, local
+only. Remaining: real Windows/phone retest (pairing not claimed;
+pull + Ctrl+Shift+R once), live legs unexercised. Next phases may
+dispatch non-stop; gates stand.
