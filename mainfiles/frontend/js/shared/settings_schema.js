@@ -88,6 +88,15 @@ export const SETTINGS_SCHEMA = [
   { key: 'welcomeArt', label: 'Welcome artwork', description: 'Artwork in the welcome frame: Sri Krishna teaching the Bhagavad Gita, hand-drawn in dry chalk or oil, or a simple diya motif.', type: 'select',
     options: [{ v: 'chalk', l: 'Krishna & the Gita — dry chalk' }, { v: 'oil', l: 'Krishna & the Gita — oil' }, { v: 'motif', l: 'Diya motif (simple)' }],
     default: 'chalk', category: 'appearance' },
+  // P38-ARTIFACT-PANEL: the side panel beside chat.
+  { key: 'artifactOpenMode', label: 'Open artifacts and files', description: 'Where a document, artifact or chat file opens when you open it from the conversation: in the side panel beside the chat (you keep chatting), or as a full tab that replaces the chat. On phones the side panel becomes a sheet over the chat.', type: 'select',
+    options: [{ v: 'beside', l: 'Side panel beside the chat' }, { v: 'tab', l: 'Full tab' }],
+    default: 'beside', category: 'appearance' },
+  { key: 'panelSide', label: 'Side panel position', description: 'Which side of the chat the panel opens on.', type: 'select',
+    options: [{ v: 'right', l: 'Right' }, { v: 'left', l: 'Left' }],
+    default: 'right', category: 'appearance' },
+  { key: 'panelWidth', label: 'Side panel width (%)', description: 'How much of the window the side panel takes on wide screens. Dragging the divider between chat and panel changes this too.', type: 'number',
+    default: 50, min: 30, max: 70, category: 'appearance' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',

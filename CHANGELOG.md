@@ -20,6 +20,17 @@
   skipped of 8,314; tabs 406 + smoke 155; counts 729/4/0.
 
 ## Unreleased
+### Phase 38 P38-ARTIFACT-PANEL — side panel beside chat (2026-12-16)
+
+- Artifacts, documents, code and chat files opened from the
+  conversation now open in a side panel beside the chat by default
+  (chat stays usable, draft untouched) instead of replacing it;
+  on phones the panel is a sheet over the chat with Close + Esc.
+- The panel divider drags and resizes by keyboard (30–70%);
+  plain Appearance settings choose side (right/left), width and
+  default open mode (side panel / full tab), persisted and
+  resettable, applied live. Research:
+  docs/planning/phase38/P38-ARTIFACT-PANEL.md.
 ### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
 
 - The modern dotted spellings calculate in the grid and

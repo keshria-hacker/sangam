@@ -203,6 +203,10 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P9-WELCOME: welcome greeting/artwork/shloka on/off (mirrors settings_schema.js).
     "welcomeGreeting": {"type": "boolean", "default": True},
     "welcomeArt": {"type": "select", "default": "chalk", "options": ["chalk", "oil", "motif"]},
+    # P38-ARTIFACT-PANEL: side panel beside chat (mirrors settings_schema.js).
+    "artifactOpenMode": {"type": "select", "default": "beside", "options": ["beside", "tab"]},
+    "panelSide": {"type": "select", "default": "right", "options": ["right", "left"]},
+    "panelWidth": {"type": "number", "default": 50, "min": 30, "max": 70},
     "followUpPrompt": {"type": "string", "default": ""},
     "autocompletePrompt": {"type": "string", "default": ""},
     "webSearchProvider": {"type": "select", "default": "auto", "options": ["auto", "duckduckgo", "tavily", "brave", "searxng"]},
