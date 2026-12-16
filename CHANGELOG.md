@@ -1,6 +1,20 @@
 # Sangam changelog
 
 ## Unreleased
+### Phase 37 P37-DOCS — docs accuracy vs Phase 36-close tree (2026-12-16)
+
+- Re-measured shape confirmed (1,329 routes, 584 test files
+  (578 top-level), lazy 102/1,281 (37 eager), first-load
+  448,751 B gz unchanged, 1,560 commits at base, counts
+  729/4/0, reference 95, credits A1–A130); 8 stale groups
+  fixed: README Phase 36 clause, ARCHITECTURE §15/§12.1/shape
+  to Phase 36, DESIGN round ranges to UI29, docs/* heads to
+  Phase 36 close, notices Phase 36 row, register/credits/
+  docs/DESIGN re-verified, AGENTS size. Drift pin rolled;
+  145 passed isolated, check scripts exit 0. Pairing not
+  claimed, pull unconfirmed, local only.
+  See `docs/planning/phase37/P37-DOCS.md`.
+
 - Phase 36 COMPLETE (2026-12-16): 70 everyday spreadsheet functions in both engines (LibreOffice-verified spelling), search folding/extraction honesty depth, eval exactly-once + budget gate, UI round 29 Create-tools honesty, 8 no-AI everyday tools, lazy slice 12 (102/1,281, eager 37), docs accuracy. Milestone 8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249; tabs 406 + smoke 155. Counts 729/4/0, local only.
 
 ### Phase 36 P36-OFFICE — everyday formulas calculate (2026-12-16)

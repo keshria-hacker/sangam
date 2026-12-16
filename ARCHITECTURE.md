@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 35 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-35-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 36 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-36-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -1363,23 +1363,23 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (579 `test_*.py` files in the P36-CREATIVE-EVERYDAY worktree: 573 top-level,
+The test suite is a single unified tree at `tests/` (584 `test_*.py` files at Phase 36 close: 578 top-level,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
-Latest milestone (Phase 35 close,
-2026-12-16): **8,041 passed-equivalent / 0 genuine / 112 skipped of 8,178 collected** (full reconciliation
-in 24 sequential sections round-robin (572 top-level files + 4 integration); raw 8,037 passed / 29 failed / 112 skipped — 4 genuine seam pins fixed and delta-verified (27 passed), 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed; no single green full run
-claimed); smoke 155 PASS, tabs 406 PASS. The Phase 34 milestone was 7,975 passed-equivalent of 8,112. The white-box/black-box verification + Q1–Q3 refinement that
+Latest milestone (Phase 36 close,
+2026-12-16): **8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249 collected** (full reconciliation
+in 24 sequential sections round-robin (578 top-level files + 4 integration); raw 8,110 passed / 27 failed / 112 skipped — 2 genuine seam failures fixed and delta-verified (19 passed/1 skipped), 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed; no single green full run
+claimed); smoke 155 PASS, tabs 406 PASS. The Phase 35 milestone was 8,041 passed-equivalent of 8,178. The white-box/black-box verification + Q1–Q3 refinement that
 followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
 is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
 full-suite coverage run measured **86.39% union** (100,319/116,118 statements;
 7,617 passed / 39 failed / 7 errors / 112 skipped under coverage, failures
-classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 34 milestone
-(7,975 passed-equivalent of 8,112), Phase 33 milestone
-(7,907 passed-equivalent of 8,044) and Phase 32 milestone
-(7,832 passed-equivalent of 7,969) are the prior records; the
-Phase 35 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 35 milestone
+(8,041 passed-equivalent of 8,178), Phase 34 milestone
+(7,975 passed-equivalent of 8,112) and Phase 33 milestone
+(7,907 passed-equivalent of 8,044) are the prior records; the
+Phase 36 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -3282,7 +3282,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 35 to Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 36 to Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3451,14 +3451,14 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P29-REF +2: design-guide import-markdown + token export), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **184 tables**, **68 Alembic revisions** (single head
-`p32auto1a2b3`), **578 test files** (572 top-level), **155 frontend JS
+`p32auto1a2b3`), **584 test files** (578 top-level), **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, lazy routes 100 modules / 1,267 routes (51 eager shared, 0 eager public),
-first-load text wire 448,751 B gzipped at Phase 35 close
+46 indexed skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public),
+first-load text wire 448,751 B gzipped at Phase 36 close
 (budget <455,000 B, 6,249 B headroom; pinned by `tests/test_p12_perf.py`,
 `tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`). (Historical
 P7-19 part B
@@ -3868,7 +3868,8 @@ large-run confirmation tied to the exact operations, bounded
 poll retry in place, per-run insert state across poll
 re-renders. No routes, tables or counts change (729/4/0); all
 three modules lazy, first-load unchanged (walk 448,422 B gz at
-base and branch; recorded 448,751 B seam, < 455,000). Record:
+base and branch omitted manifest.json 329 B; reconciled at
+Phase 36 close — recorded 448,751 B stands, < 455,000). Record:
 `docs/planning/phase36/P36-UI29.md`.
 P36-DOCS (2026-12-16, docs accuracy vs Phase 35-close tree):
 shape re-measured and confirmed (1,329 `/api` routes, 111 route

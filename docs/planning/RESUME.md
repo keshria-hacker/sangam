@@ -9539,3 +9539,34 @@ measured Q3); Instagram teams UNVERIFIED; 4 Partials stay
 Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 37 next, non-stop.
+
+## Phase 37 P37-DOCS (2026-12-16, branch `p37-docs`, base `4ca884ad`)
+
+Docs accuracy vs the measured Phase 36-close tree (re-measured
+here: 1,329 routes / 111 modules / 184 tables / Alembic 68
+`p32auto1a2b3` / 155 JS / 584 test files (578 top-level) / 29
+tabs / 65 tools / 46 steps / 135 settings / 20 artwork / 68
+variants / 179 icons / 46 skills / lazy 102/1,281 (37 eager
+shared, 0 eager public) / first-load 448,751 B gz unchanged,
+headroom 6,249 / counts 729/4/0 / reference 95, credits
+A1–A130 / 1,560 commits at base). P36-DOCS read first, not
+redone: Phase 36 consolidation had left current-state heads at
+Phase 35 close; 8 stale groups fixed: README Phase 36 clause
+added; ARCH §15 heading/TOC + §12.1 milestone/prior-records +
+shape paragraph + UI29 seam → Phase 36; DESIGN ranges
+17–29/18–29/19–29 + UI29 clause; docs/* heads (TEST_EVIDENCE,
+ALL_IN_ONE, runbook counts + 1,560 commits, UI_SIMPLIFICATION,
+REPO_COVERAGE, frozen audits) → Phase 36 close; notices
+through-Phase-36 + Phase 36 §5 row; register Phase 18–36 +
+credits re-verified P37-DOCS; docs/DESIGN P37 re-read (OLED
+still `style.css:5242`); AGENTS RESUME size ~9,500. Drift pin
+rolled/extended in `test_docs_routes_drift.py` (no new test
+file). Windows cold-open + link-phone text re-read vs
+`start.py` (180 s, browser auto-open, foreign holder never
+killed, 5500/8001) and devices states — already current;
+pairing not claimed, owner's Phase 32 pull unconfirmed, Phase
+33+ local. Evidence: drift + neighbours 145 passed isolated
+(`/dev/shm/p37docs`), check scripts exit 0 (slop 0 FAIL/1
+WARN). Counts 729/4/0, i18n held, flagged untouched, local
+only, no push/packaging. Record:
+`docs/planning/phase37/P37-DOCS.md`.
