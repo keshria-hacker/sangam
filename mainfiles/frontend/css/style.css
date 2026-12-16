@@ -5342,6 +5342,9 @@ body{--ui-scale:1;--chat-bg-opacity:.35;--chat-bg-blur:0px;--chat-column-width:8
 body[data-pref-widescreen-mode="narrow"]{--chat-column-width:680px;}
 body[data-pref-widescreen-mode="wide"]{--chat-column-width:1180px;}
 body[data-pref-widescreen-mode="full"]{--chat-column-width:100%;}
+/* P39-UI32-CUSTOM: letter spacing (Normal writes no rule, reset is exact). */
+body[data-pref-letter-spacing="wide"]{letter-spacing:.02em;}
+body[data-pref-letter-spacing="wider"]{letter-spacing:.04em;}
 .chat-messages,.chat-scroll .messages,.message-list{max-width:var(--chat-column-width);}
 body[data-pref-chat-bubble="true"] .msg{border-radius:18px;padding:var(--space-5) var(--space-7);background:var(--bg-elevated);}
 body[data-pref-chat-bubble="true"] .msg{border-radius:var(--radius-lg);padding:var(--space-5) var(--space-7);background:var(--bg-elevated);}

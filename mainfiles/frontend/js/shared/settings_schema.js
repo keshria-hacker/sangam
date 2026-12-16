@@ -123,6 +123,19 @@ export const SETTINGS_SCHEMA = [
     default: true, category: 'chat' },
   { key: 'showMessageAvatars', label: 'Show message pictures', description: 'Show the small picture beside each message in a chat.', type: 'boolean',
     default: true, category: 'chat' },
+  // P39-UI32-CUSTOM: the "+" menu is yours (deferred in P38-CUSTOMIZE),
+  // plus letter spacing and exact chat width. The picker lists are
+  // JSON-string settings edited in Personalization › Your + menu, never
+  // as raw JSON (FRIENDLY_EDITOR_ONLY_KEYS below).
+  { key: 'pickerStartHere', label: 'Start here in the + menu', description: 'The everyday jobs named first in the + menu, in your order. Change them in Personalization, under Your + menu.', type: 'string',
+    default: '["create.documents","work.automations","work.email","work.calendar","create.image","knowledge.files"]', category: 'appearance' },
+  { key: 'pickerHiddenFeatures', label: 'Hidden from the + menu', description: 'Features you hid from the + menu. They stay reachable from Pages and Ctrl+P. Change them in Personalization, under Your + menu.', type: 'string',
+    default: '[]', category: 'appearance' },
+  { key: 'letterSpacing', label: 'Letter spacing', description: 'Space between letters. Wider spacing is easier to read for many people.', type: 'select',
+    options: [{ v: 'normal', l: 'Normal' }, { v: 'wide', l: 'Wide' }, { v: 'wider', l: 'Wider' }],
+    default: 'normal', category: 'appearance' },
+  { key: 'chatColumnWidth', label: 'Chat width (exact pixels)', description: 'Exact width of the conversation column. 0 uses Widescreen mode; 560 to 1600 sets exact pixels (values outside are held to that range).', type: 'number',
+    default: 0, min: 0, max: 1600, step: 20, category: 'chat' },
   // P38-ARTIFACT-PANEL: the side panel beside chat.
   { key: 'artifactOpenMode', label: 'Open artifacts and files', description: 'Where a document, artifact or chat file opens when you open it from the conversation: in the side panel beside the chat (you keep chatting), or as a full tab that replaces the chat. On phones the side panel becomes a sheet over the chat.', type: 'select',
     options: [{ v: 'beside', l: 'Side panel beside the chat' }, { v: 'tab', l: 'Full tab' }],
@@ -433,6 +446,7 @@ export const SETTINGS_SCHEMA = [
 export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
   'customShortcuts', 'customThemeTokens', 'savedThemes', 'routingCostCapUsd',
   'surfaceTweaks', 'userVariables', 'labelOverrides', 'folderDefaults', 'customCss',
+  'pickerStartHere', 'pickerHiddenFeatures',
 ]);
 
 /** Get the default value for a key. */

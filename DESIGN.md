@@ -188,13 +188,22 @@ replacing typed work, renders/creates/deletes/exports fire once,
 earlier-words results are labelled, review choices never silently
 reset; Automations/Compare/Research UI31 — typed words never
 silently discarded, scope-load failure holds the save, winner
-buttons re-enable after a run); one calm
+buttons re-enable after a run; Email/Calendar UI32 — editor
+words are asked about before discard, words typed while saving
+stay named unsaved, a stale saved draft is never sent over
+newer unsaved edits, failed loads keep the shown list labelled
+possibly out of date); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
 bar is see-through by default, blending with the page ground (active
 tab a clear chip), with Solid / Soft tint + strength as the user's
-choice in Appearance (P38-TABBAR); verify in a
+choice in Appearance (P38-TABBAR) and captured by saved themes
+(P39-UI32-CUSTOM); the "+" menu's Start here list and hidden
+features are the user's choice in Personalization › Your + menu —
+hiding never removes a destination (Pages and Ctrl+P still reach
+it); letter spacing and exact chat width are plain Appearance/Chat
+settings; verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,
@@ -206,7 +215,8 @@ with a model, a key, or a strong laptop.
 ## Known gaps
 
 Line spacing is a user setting since P38-CUSTOMIZE (Compact–Extra
-roomy; Comfortable is the shipped 1.55/1.7). Some editor toolbars keep many
+roomy; Comfortable is the shipped 1.55/1.7); letter spacing and
+exact chat width joined it in P39-UI32-CUSTOM. Some editor toolbars keep many
 distinct Tab stops by decision. Live legs (real phone, real provider,
 physical screen reader) remain unproven until exercised on real
 devices — say so rather than claiming perfection from local probes.
