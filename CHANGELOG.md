@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Phase 31 P31-OFFICE — unknown-by-name formulas closed (2026-12-16)
+
+- The P30 recorded leftovers now calculate in both engines
+  (Python + JS mirror): `IFS`/`SWITCH`/`CHOOSE` (lazy),
+  `OFFSET`/`INDIRECT`/`ADDRESS`/`ROWS`/`COLUMNS`/`ISREF`
+  (dynamic references stay inside this workbook — another
+  file, a URL or a path is `#REF!`, refused in plain words
+  in rule authoring and named in export notes), `TEXT`
+  number/date/time formatting, the financial family
+  (`PMT`/`PV`/`FV`/`NPER`/`RATE`/`IPMT`/`PPMT`/`NPV`/`IRR`/
+  `XNPV`/`XIRR`/`SLN`/`SYD`/`DDB`, bounded solvers, honest
+  `#NUM!`), and the dynamic-array family (`SORT`/`SORTBY`/
+  `UNIQUE`/`FILTER`/`SEQUENCE`/`TRANSPOSE`/`TAKE`/`DROP`/
+  `HSTACK`/`VSTACK`/`TOCOL`/`TOROW`) with shaped array
+  values, broadcast arithmetic and spill references (`AA1#`);
+  a bare multi-cell array stays honest `#VALUE!` (no visual
+  spill yet). XLSX spells `IFS`/`SWITCH` as `_xlfn.` and
+  arrays as `_xlfn._xlws.`; ODS writes `COM.MICROSOFT.IFS`/
+  `SWITCH` and names the dynamic-array limit LibreOffice
+  24.2 cannot calculate. Verified against real LibreOffice
+  conversions both ways; neighbours 354 passed. Counts
+  729/4/0 unchanged; local only.
+
 ### Q1-CALM — quality/access/usability refinement (2026-12-16)
 
 - No-provider state said the same refusal five-plus times (setup

@@ -152,8 +152,8 @@ def test_rules_may_use_the_new_functions():
     assert "error" not in ok, ok
     bad = conditional_rule_from_spec({
         "range": "B1:B4", "kind": "formula",
-        "value": "=OFFSET(B1,1,0)>50", "fill": "#ffc7ce"})
-    assert "OFFSET" in bad.get("error", ""), bad
+        "value": '=WEBSERVICE("https://example.com")="x"', "fill": "#ffc7ce"})
+    assert "WEBSERVICE" in bad.get("error", ""), bad
 
 
 def test_xlsx_spelling_prefixes_newer_functions_both_ways():

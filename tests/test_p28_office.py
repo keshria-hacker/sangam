@@ -156,8 +156,8 @@ def test_expression_bounds_author_and_enforce():
     assert validation_check(sheet, "H2", "5", wb) is not None
     bad = validation_rule_from_spec({
         "range": "A1:A5", "kind": "whole",
-        "operator": "less_than", "value": "=OFFSET(A1,1,0)"})
-    assert "OFFSET" in bad.get("error", ""), bad
+        "operator": "less_than", "value": '=WEBSERVICE("https://example.com")'})
+    assert "WEBSERVICE" in bad.get("error", ""), bad
 
 
 def test_unreadable_imported_bound_never_blocks():
@@ -166,7 +166,7 @@ def test_unreadable_imported_bound_never_blocks():
     wb["sheets"][0]["validations"] = [
         {"range": "A1:A5", "kind": "date",
          "operator": "greater_than_or_equal",
-         "values": ["OFFSET(A1,1,0)"]},
+         "values": ['WEBSERVICE("https://example.com")']},
         {"range": "B1:B5", "kind": "whole",
          "operator": "less_than", "values": ["[.$B$1]"]}]
     wb = normalize_workbook(wb)
@@ -212,8 +212,8 @@ def test_cell_is_expression_bound_and_icon_formula_thresholds():
     assert styles["C2"]["icon"]["index"] == 2     # 95 >= 70
     bad = conditional_rule_from_spec({
         "range": "C1:C3", "kind": "icon_set", "iconSet": "3Arrows",
-        "thresholdType": "formula", "thresholds": "0; =OFFSET(A1,1,0); 9"})
-    assert "OFFSET" in bad.get("error", ""), bad
+        "thresholdType": "formula", "thresholds": '0; =WEBSERVICE("https://example.com"); 9'})
+    assert "WEBSERVICE" in bad.get("error", ""), bad
 
 
 # ------------------------------------------------- newer icon sets
