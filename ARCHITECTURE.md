@@ -3914,3 +3914,12 @@ fine, excess baggage, barcode check, cron explainer); no
 new route/tool/table; 585 test files (579 top-level) in
 this worktree; first-load 448,751 B gz unchanged. Counts
 729/4/0. Record: `docs/planning/phase37/P37-CREATIVE-EVERYDAY.md`.
+
+P38-CREATIVE-EVERYDAY (2026-12-16, branch `p38-creative`):
+eight no-AI everyday tools on existing surfaces (room rent
+split by days stayed, maid/cook wage, water tanker, spray
+mix, poultry feed, tailor cloth, biogas yield, chit fund);
+no new route/tool/table; 591 test files (585 top-level) in
+this worktree; life.js stays out of the first-load graph.
+Counts 729/4/0. Record:
+`docs/planning/phase38/P38-CREATIVE-EVERYDAY.md`.

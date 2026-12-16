@@ -623,6 +623,14 @@ export function renderEverydaySection(container) {
           <option value="excess_baggage">Excess baggage (baggage 23 kg allowed, bag 27.5 kg, ₹400 per extra kg)</option>
           <option value="barcode_check">Barcode check (barcode 9780306406157)</option>
           <option value="cron_explain">Cron explainer (cron 30 9 * * 1-5)</option>
+          <option value="room_rent_split">Room rent split (room rent ₹9000, stayed 30, 20, 10 days)</option>
+          <option value="maid_wage">Maid/cook wage (maid ₹4000 a month, 26 working days, absent 3 days)</option>
+          <option value="water_tanker">Water tanker (tanker 5000 litres at ₹800, need 12000 litres)</option>
+          <option value="spray_mix">Spray mix (spray tank 15 litres, dose 2 ml per litre, spray 200 litres)</option>
+          <option value="poultry_feed">Poultry feed (poultry 500 birds, 110 g feed a bird a day, 30 days, bag 50 kg at ₹1800)</option>
+          <option value="tailor_cloth">Tailor cloth (tailor 4 kurtas, 2.5 m cloth each, cloth ₹180 per metre, stitching ₹600 each)</option>
+          <option value="biogas_yield">Biogas (biogas 40 kg dung a day, yield 0.04 cubic metres per kg)</option>
+          <option value="chit_fund">Chit fund (chit ₹100000, 20 members, auction discount ₹18000)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
