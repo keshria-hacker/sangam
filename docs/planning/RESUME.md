@@ -9575,4 +9575,28 @@ except TEXTSPLIT/REGEX and XLSX .INTL/ISO.CEILING,
 preserved and re-imported intact). Leftovers:
 A-variants, MIRR/EFFECT, DAYS360, omitted middle
 arguments; `_xlfn.` not verified against real Excel.
+## Phase 37 P37-EXTRACT-RAG batch (2026-12-16, branch p37-extract)
+On base `4ca884ad` (Phase 36 complete): period adverbs
+(every day/daily, hourly), glued rs/litre (500rs/2l),
+degree/country acronyms (B.Tech/MBA/USA), address
+shortenings (inst/extn/blk/flr), compass/pincode/cannot
+compounds, kWh, cubic units, sl/ref no with prefilter
+parity (real Chroma verified; canonical spellings no
+longer starved by variant terms — 1.5 hours prefetches
+90 minutes; tonne/ton, 9h30, bed and unit conversions
+stay unfolded); markdown autolinks survive, reference
+images keep alt and are images, link titles kept;
+lettered/roman list labels as published; datalist
+options with cap totals and input required/min/max/
+placeholder/help stated; ClaimReview rating scale +
+claim source and dropped structured fields stated;
+headed code-fence chunks keep fence/language; WHATWG
+charset labels (gb-18030/windows-932/iso-ir-100);
+citation folding for the new families (normalized,
+never exact). 15 new tests (11 failing-first, 4
+shared-word passes then coverage-strengthened), P17-P37
+extract-RAG 348 passed, neighbours 350 passed (incl.
+P37). Counts 729/4/0, language held, flagged untouched,
+local only, no push/packaging; coordinator merges.
+Detail: `docs/planning/phase37/P37-EXTRACT-RAG.md`.
 Phase 37 continues non-stop.

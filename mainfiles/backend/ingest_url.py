@@ -377,6 +377,11 @@ _CP1252_LABELS = frozenset({
     "iso-8859-1", "iso8859-1", "iso88591", "latin1", "latin-1",
     "us-ascii", "ascii", "ansi_x3.4-1968",
     "windows-1252", "cp1252", "cp-1252",
+    # P37-EXTRACT-RAG: the remaining WHATWG latin-1 labels;
+    # strict iso8859-1 turned smart quotes into controls.
+    "iso-ir-100", "csisolatin1", "iso8859", "iso-8859",
+    "csascii", "iso-ir-6", "ansi_x3.4-1986", "iso_646.irv:1991",
+    "iso646-us", "us", "ibm819", "cp819",
 })
 # P27-EXTRACT-RAG: WHATWG encoding labels Python's codec registry
 # does not know (or knows differently), mapped to the decoder
@@ -404,6 +409,13 @@ _CHARSET_ALIASES = {
     "cn-big5": "big5hkscs", "csbig5": "big5hkscs",
     "iso-8859-8-i": "iso8859_8", "iso-8859-8-e": "iso8859_8",
     "utf-7": "", "csiso2022kr": "iso2022_kr",
+    # P37-EXTRACT-RAG: labels Python's registry does not
+    # know (gb-18030 decoded as Arabic soup through the
+    # recovery scorer; windows-932/x-mac-roman fell back).
+    "gb-18030": "gb18030", "windows-932": "cp932",
+    "windows-874": "cp874", "x-mac-roman": "mac_roman",
+    "x-euc-jp": "euc_jp", "unicode-1-1-utf-8": "utf-8",
+    "csunicode": "utf-16-le", "unicode": "utf-16-le",
 }
 _CHARSET_SNIFF_BYTES = 65_536
 

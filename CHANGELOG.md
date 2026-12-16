@@ -19,6 +19,36 @@
   calculate yet are named in the export note.
 - Counts stay 729/4/0; local only.
 
+
+### Phase 37 P37-EXTRACT-RAG — period adverbs, degree acronyms, markdown autolinks, lettered lists, datalist/constraints (2026-12-16)
+
+- Search now meets period adverbs (`every day`/`daily`,
+  `every week`/`weekly`, `hourly`/`per hour`), glued
+  `500rs`/`rs500`/`2l`, degree and country acronyms
+  (`B.Tech`, `MBA`, `USA`), address shortenings (`inst`,
+  `extn`, `blk`, `flr`), compass/pincode/cannot compounds,
+  `kWh`/`kilowatt hour`, cubic units and `sl no`/`ref no`,
+  with prefilter parity verified on real Chroma; canonical
+  prefilter spellings (`1.5 hours` -> `90 minutes`) are no
+  longer starved by variant terms.
+- A markdown autolink (`<https://...>`, `<help@example.com>`)
+  is a link instead of vanishing; reference images keep
+  their alt text and are images, and link titles are kept.
+  Lettered/roman ordered lists keep their published labels
+  (`A.`/`iii.`) instead of renumbering to `1.`.
+- Datalist options (cap stated with its true total) and
+  input required/min/max/placeholder/help are stated form
+  lines; a ClaimReview rating states its scale (`2 / 5`)
+  and claim source, and dropped published structured fields
+  (article modified/keywords/dateline, recipe
+  protein/category/cuisine/diet, book edition, course
+  instructor, person alumni/knows-about, organisation
+  employees/slogan, movie genre, HowTo estimated cost) are
+  kept. A headed code fence's continuation chunks keep the
+  fence and its language; WHATWG charset labels
+  (`gb-18030`, `windows-932`, `iso-ir-100`) decode as
+  browsers decode them.
+- Counts stay 729/4/0; local only.
 - Phase 36 COMPLETE (2026-12-16): 70 everyday spreadsheet functions in both engines (LibreOffice-verified spelling), search folding/extraction honesty depth, eval exactly-once + budget gate, UI round 29 Create-tools honesty, 8 no-AI everyday tools, lazy slice 12 (102/1,281, eager 37), docs accuracy. Milestone 8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249; tabs 406 + smoke 155. Counts 729/4/0, local only.
 
 ### Phase 36 P36-OFFICE — everyday formulas calculate (2026-12-16)
